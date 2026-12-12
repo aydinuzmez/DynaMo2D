@@ -54,6 +54,7 @@
 #include <QApplication>
 #include <QSignalBlocker>
 #include <QTreeWidget>
+#include <QTableWidget>
 #include <QVBoxLayout>
 
 namespace foundation {
@@ -139,6 +140,10 @@ class RigControls {
         context_font.setBold(true);
         inspector_context_->setFont(context_font);
         property_layout->addWidget(inspector_context_);
+        inspector_edit_scope_ = new QLabel(properties);
+        inspector_edit_scope_->setWordWrap(true);
+        inspector_edit_scope_->hide();
+        property_layout->addWidget(inspector_edit_scope_);
         property_layout->addWidget(name_);
         auto* transform = new QGroupBox("Transform", properties);
         auto* category = new QGroupBox("Properties", properties);
@@ -1851,7 +1856,8 @@ class RigControls {
                          {{2, 2}, {32, -32}, {1, 0}, {{bone_ref, 1}}},
                          {{2, 3}, {0, 32}, {0.5, 1}, {{bone_ref, 1}}}};
         mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
-        mesh.bones = {{bone_ref, {}}};
+        const auto alternate_bone_ref = rig_transaction_ref(2);
+        mesh.bones = {{bone_ref, {}}, {alternate_bone_ref, {}}};
         const std::array<ProjectCommand, 4> fixture{
             CreateObject{"Artwork rig", {}, {}, {}, SkeletonDefinition{}},
             CreateObject{"Artwork bone", rig_transaction_ref(0), {}, {}, BoneDefinition{24}},
@@ -1996,6 +2002,7 @@ class RigControls {
         const auto proof_path = qEnvironmentVariable("DYNAMO_ATTACHMENT_EVIDENCE", directory.absolutePath());
         if (!QDir().mkpath(proof_path)) return fail(__LINE__);
         const auto capture_contains = [&](const QString& file, int component) {
+            const auto request = viewport_.reserve_capture_id();
             const auto path = QDir(proof_path).filePath(file);
             struct Result { bool finished = false, saved = false; };
             const auto result = std::make_shared<Result>();
@@ -2009,7 +2016,7 @@ class RigControls {
             deadline.start(5000);
             const bool trace = qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
             if (trace)
-                qInfo() << "Attachment capture readiness start" << file
+                qInfo() << "Attachment capture readiness start" << request << file
                         << "revision" << viewport_.document().revision() << "exposed" << viewport_.isExposed()
                         << "host active" << window_.isActiveWindow()
                         << "application state" << QApplication::applicationState()
@@ -2029,30 +2036,36 @@ class RigControls {
             wait.exec();
             viewport_.observe_outline_frames({});
             if (!presented || !deadline.isActive()) {
-                qWarning() << "Attachment capture waiting for a presented frame" << file
+                qWarning() << "Attachment capture waiting for a presented frame" << request << file
                            << "exposed" << viewport_.isExposed() << "revision" << viewport_.document().revision()
                            << "elapsed ms" << capture_elapsed.elapsed();
                 return false;
             }
             if (trace)
-                qInfo() << "Attachment capture ready" << file << "elapsed ms" << capture_elapsed.elapsed();
+                qInfo() << "Attachment capture ready" << request << file << "elapsed ms" << capture_elapsed.elapsed();
             viewport_.capture(path, [result, tracked](bool okay) {
                 result->finished = true;
                 result->saved = okay;
                 if (tracked) tracked->quit();
-            });
+            }, request);
             if (!result->finished) wait.exec();
             if (!result->saved) {
-                qWarning() << "Attachment capture did not publish" << file << "callback delivered" << result->finished
+                qWarning() << "Attachment capture did not publish" << request << file << "callback delivered" << result->finished
                            << "elapsed ms" << capture_elapsed.elapsed();
                 return false;
             }
             QFile pixels(path);
-            if (!pixels.open(QIODevice::ReadOnly)) return false;
+            if (!pixels.open(QIODevice::ReadOnly)) {
+                qWarning() << "Attachment capture PNG open failed" << request << file;
+                return false;
+            }
             const auto bytes = pixels.readAll();
             const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
                                                    static_cast<std::size_t>(bytes.size())});
-            if (!image) return false;
+            if (!image) {
+                qWarning() << "Attachment capture PNG decode failed" << request << file;
+                return false;
+            }
             std::size_t count = 0;
             for (std::size_t at = 0; at + 3 < image->rgba.size(); at += 4) {
                 if (component == 3) {
@@ -2063,7 +2076,8 @@ class RigControls {
                         image->rgba[at + (primary + 2) % 3] < 45) ++count;
                 }
             }
-            if (count <= 100) qWarning() << "Attachment capture pixel assertion" << file << count;
+            if (trace || count <= 100)
+                qInfo() << "Attachment capture pixel validation" << request << file << count << (count > 100);
             return count > 100;
         };
         if (!actions_.invoke("viewport.frame_all") || !capture_contains("green-front.png", 1))
@@ -2226,6 +2240,85 @@ class RigControls {
             return fail(__LINE__);
         viewport_.preview_character({});
 
+        const auto inherited_mesh = project.object(ids[3]);
+        const auto edit_weights = [&](bool reset) {
+            viewport_.preview_character(second);
+            viewport_.select_object(blue);
+            bool applied = false;
+            QTimer::singleShot(0, &window_, [&] {
+                auto* editor = window_.findChild<QDialog*>("dynamo.mesh-geometry");
+                if (!editor) return;
+                const auto buttons = editor->findChildren<QPushButton*>();
+                const auto control = std::ranges::find_if(buttons, [&](const auto* button) {
+                    return button->text() == (reset ? "Reset All Character Weights" : "Assign Selected");
+                });
+                if (control != buttons.end()) {
+                    if (reset) {
+                        (*control)->click();
+                        applied = true;
+                    } else {
+                        const auto combos = editor->findChildren<QComboBox*>();
+                        const auto bones = std::ranges::find_if(combos, [](const auto* combo) {
+                            return combo->findText("Alternate bone") >= 0;
+                        });
+                        auto* vertices = editor->findChild<QTableWidget*>();
+                        if (bones != combos.end() && vertices) {
+                            (*bones)->setCurrentText("Alternate bone");
+                            vertices->selectRow(0);
+                            (*control)->click();
+                            applied = true;
+                        }
+                    }
+                }
+                editor->accept();
+            });
+            return actions_.invoke("mesh.edit_character_weights") && applied;
+        };
+        const auto weight_revision = project.revision();
+        if (!edit_weights(false) || project.revision() != weight_revision + 1) return fail(__LINE__);
+        const auto weighted = project.object(second);
+        const auto& weights = std::get<CharacterDefinition>(weighted->rig).mesh_weights;
+        const auto row = weights.find(ids[3]);
+        if (row == weights.end() || row->second.vertices.size() != 1 ||
+            !row->second.vertices.contains(mesh.vertices.front().id) ||
+            row->second.vertices.at(mesh.vertices.front().id) != std::vector<MeshInfluence>{{ids[2], 1}} ||
+            project.object(ids[3]) != inherited_mesh || project.object(first) != peer ||
+            project.object(third) != twilight_before || project.object(fourth) != surveyor_before)
+            return fail(__LINE__);
+        if (!edit_weights(true) || project.object(second) != assigned ||
+            !project.undo() || project.object(second) != weighted ||
+            !project.redo() || project.object(second) != assigned ||
+            !project.undo() || project.object(second) != weighted)
+            return fail(__LINE__);
+        viewport_.preview_character({});
+
+        const auto bone_tip = [&](ObjectId character) {
+            viewport_.preview_character(character);
+            viewport_.prepare_authoring_frame();
+            return viewport_.inspector_bone_tip(ids[1]);
+        };
+        std::array<Vector2, 4> inherited_tips;
+        for (std::size_t i = 0; i < characters.size(); ++i) {
+            const auto tip = bone_tip(characters[i]);
+            if (!tip) return fail(__LINE__);
+            inherited_tips[i] = *tip;
+        }
+        if (inherited_tips[3].x - inherited_tips[0].x != 11) return fail(__LINE__);
+        viewport_.preview_character({});
+        const auto master_bone = project.object(ids[1]);
+        auto translated = master_bone->local;
+        const Vector2 delta{15, 0};
+        translated.translation = translated.translation + delta;
+        if (!project.execute(UpdateTransform{ids[1], translated})) return fail(__LINE__);
+        for (std::size_t i = 0; i < characters.size(); ++i)
+            if (bone_tip(characters[i]) != inherited_tips[i] + delta) return fail(__LINE__);
+        if (project.object(second) != weighted || project.object(first) != peer ||
+            project.object(third) != twilight_before || project.object(fourth) != surveyor_before ||
+            !project.undo() || bone_tip(first) != inherited_tips.front() ||
+            !project.redo() || bone_tip(first) != inherited_tips.front() + delta ||
+            !project.undo() || project.object(ids[1]) != master_bone) return fail(__LINE__);
+        viewport_.preview_character({});
+
         const auto clip = project.execute(CreateObject{"Slot animation", {}, {}, {},
             AnimationDefinition{.rig = ids[0], .duration = 48000}});
         if (!clip || !property_animation_) return fail(__LINE__);
@@ -2265,6 +2358,30 @@ class RigControls {
             project.revision() != revision + 4 || !actions_.invoke("animation.mode") || !order(red, green))
             return fail(__LINE__);
 
+        const auto watermark = project.animation_key_watermark(clip_id);
+        if (!project.execute(EditAnimationKeys{clip_id, {
+                {ids[1], AnimationChannel::translation_x, watermark + 1, AnimationKey{watermark + 1, 0, 0.0}},
+                {ids[1], AnimationChannel::translation_x, watermark + 2, AnimationKey{watermark + 2, 24000, 24.0}}}}))
+            return fail(__LINE__);
+        const auto compiled = compile_animation(project, clip_id);
+        if (!compiled) return fail(__LINE__);
+        const auto playback_revision = project.revision();
+        for (std::size_t i = 0; i < characters.size(); ++i) {
+            const auto tick = static_cast<AnimationTick>(i * 6000);
+            viewport_.preview_character(characters[i]);
+            viewport_.animate_clip(*compiled, tick);
+            viewport_.prepare_authoring_frame();
+            if (viewport_.inspector_bone_tip(ids[1]) !=
+                inherited_tips[i] + Vector2{static_cast<double>(i * 6), 0}) return fail(__LINE__);
+        }
+        viewport_.preview_character(first);
+        viewport_.animate_clip(*compiled, 0);
+        viewport_.prepare_authoring_frame();
+        if (viewport_.inspector_bone_tip(ids[1]) != inherited_tips[0] ||
+            project.revision() != playback_revision) return fail(__LINE__);
+        viewport_.animate_clip({}, 0);
+        viewport_.preview_character({});
+
         const auto persisted = std::array{front, back, red, green, blue, default_skin, alternate_skin, ids[3],
                                           clip_id, first, second, third, fourth, variant.skin};
         std::vector<std::optional<ObjectRecord>> records;
@@ -2283,6 +2400,24 @@ class RigControls {
         viewport_.preview_character(second);
         if (!order(red, blue) || !capture_contains("linked-mesh-reopened.png", 2)) return fail(__LINE__);
         viewport_.preview_character({});
+        if (qEnvironmentVariableIsSet("DYNAMO_ATTACHMENT_EVIDENCE")) {
+            const QDir preserved(QDir(proof_path).filePath("project"));
+            if (!QDir().mkpath(preserved.absolutePath())) return fail(__LINE__);
+            const auto write = [&](const QString& name, const QByteArray& bytes) {
+                QSaveFile output(preserved.filePath(name));
+                return output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size() && output.commit();
+            };
+            if (!write("Four Characters.dynamo", original) || !preserved.mkpath("../source"))
+                return fail(__LINE__);
+            QFile recovered_image(directory.filePath("../source/source.png"));
+            if (!recovered_image.open(QIODevice::ReadOnly) ||
+                !write("../source/source.png", recovered_image.readAll())) return fail(__LINE__);
+            for (const auto* name : image_names) {
+                QFile input(directory.filePath(QString::fromLatin1(name)));
+                if (!input.open(QIODevice::ReadOnly) || !write(QString::fromLatin1(name), input.readAll()))
+                    return fail(__LINE__);
+            }
+        }
         const auto master_pin = ExternalRigPin{viewport_.document().id(), viewport_.document().revision()};
         const auto external_path = directory.filePath("PinnedArtwork.dynamo");
         if (!QFile::copy(path, external_path)) return fail(__LINE__);
@@ -3206,6 +3341,15 @@ class RigControls {
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
         if (refresh_layout) {
+            auto scopes = QStringList{};
+            if (!animate) {
+                if (posed && character) scopes.append(rig_edit_scope(character));
+                else scopes = rig_edit_scopes(selected_ids);
+            }
+            const auto scope = scopes.join(QStringLiteral("\n"));
+            inspector_edit_scope_->setText(scope);
+            inspector_edit_scope_->setVisible(!scope.isEmpty());
+            viewport_.set_edit_scope_status(scopes.join(QStringLiteral("  •  ")));
             inspector_local_selection_ = std::ranges::all_of(inspected_objects_, [&](ObjectId object) {
                 return project.object(object).has_value();
             });
@@ -4382,6 +4526,11 @@ class RigControls {
         QDialog dialog(&window_);
         dialog.setWindowTitle("Slot Draw Order");
         QVBoxLayout layout(&dialog);
+        const auto session = viewport_.project_session();
+        const auto selection = std::vector<ObjectId>(viewport_.selected_objects().begin(),
+                                                     viewport_.selected_objects().end());
+        QLabel scope(rig_edit_scope(viewport_.selected_object()), &dialog);
+        scope.setWordWrap(true);
         QLabel direction("Back to front", &dialog);
         QListWidget list(&dialog);
         list.setAccessibleName("Slot draw order, back to front");
@@ -4415,10 +4564,13 @@ class RigControls {
         }
         QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        layout.addWidget(&scope);
         layout.addWidget(&direction);
         layout.addWidget(&list);
         layout.addWidget(&buttons);
-        if (dialog.exec() != QDialog::Accepted) return;
+        if (dialog.exec() != QDialog::Accepted || !master_setup() ||
+            viewport_.project_session() != session ||
+            !std::ranges::equal(viewport_.selected_objects(), selection)) return;
         std::vector<ObjectId> ids;
         for (int row = 0; row < list.count(); ++row)
             ids.push_back({list.item(row)->data(Qt::UserRole).toULongLong(),
@@ -4868,11 +5020,20 @@ class RigControls {
             .arg(QString::fromStdString(owner->name), name)
             .arg(project.rig_dependents(owner->id).size());
     }
-    void populate_hierarchy_menu(QMenu& context) {
-        if (viewport_.selected_objects().size() == 1) {
-            const auto scope = rig_edit_scope(viewport_.selected_object());
-            if (!scope.isEmpty()) context.addSection(scope);
+    QStringList rig_edit_scopes(std::span<const ObjectId> selection) const {
+        QStringList scopes;
+        std::set<ObjectId> owners;
+        for (const auto id : selection) {
+            const auto owner = selection.size() == 1 ? id : skeleton_owner(id);
+            if (owners.insert(owner ? owner : id).second) {
+                const auto scope = rig_edit_scope(owner ? owner : id);
+                if (!scope.isEmpty()) scopes.append(scope);
+            }
         }
+        return scopes;
+    }
+    void populate_hierarchy_menu(QMenu& context) {
+        for (const auto& scope : rig_edit_scopes(viewport_.selected_objects())) context.addSection(scope);
         for (const auto& id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"}) {
             const auto found = actions_.actions().find(QString::fromLatin1(id));
             if (found == actions_.actions().end()) continue;
@@ -5599,11 +5760,15 @@ class RigControls {
         const auto document = project.id();
         const auto session = viewport_.project_session();
         const auto revision = project.revision();
+        const auto selected_target = viewport_.selected_object();
 
         QDialog dialog(&window_);
         dialog.setObjectName("dynamo.constraint-dialog");
         dialog.setWindowTitle(id ? "Configure Constraint" : "New Constraint");
         QFormLayout layout(&dialog);
+        QLabel scope(rig_edit_scope(id ? id : rig));
+        scope.setWordWrap(true);
+        layout.addRow(&scope);
         QLineEdit label(QString::fromStdString(original_name));
         label.setObjectName("constraint.name");
         layout.addRow("Name", &label);
@@ -5721,7 +5886,8 @@ class RigControls {
         layout.addRow(&buttons);
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-            if (viewport_.project_session() != session || viewport_.document().revision() != revision) {
+            if (viewport_.project_session() != session || viewport_.document().revision() != revision ||
+                !master_setup() || viewport_.selected_object() != selected_target) {
                 diagnostic.setText("The rig changed. Reopen the constraint to edit the current revision.");
                 return;
             }
@@ -5840,7 +6006,7 @@ class RigControls {
     Revision property_revision_{};
     std::uint64_t property_session_{};
     AnimationPanel* property_animation_{};
-    QLabel *inspector_ = nullptr, *inspector_context_ = nullptr;
+    QLabel *inspector_ = nullptr, *inspector_context_ = nullptr, *inspector_edit_scope_ = nullptr;
     QGroupBox *transform_group_{}, *property_group_{};
     QFormLayout *transform_fields_{}, *property_fields_{};
     DocumentId document_;

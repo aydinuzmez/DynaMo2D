@@ -2283,7 +2283,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native four-character fixture verifies appearance, embedded mesh assignment, stale dialog rejection and deterministic reopen. Full shared-edit scope, integrated weights and independent poses, and capture reliability remain open.",
+              "acceptance_evidence": "The native four-character fixture verifies appearance, sparse weights and inheritance reset, master propagation, independent clip evaluation, deterministic reopen and cold restart. Gesture scope coverage and historical capture diagnosis remain partial.",
               "depends_on": [
                 "DYN-P07-VIEWPORT-OUTLINES"
               ]

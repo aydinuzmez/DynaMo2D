@@ -971,6 +971,19 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
     dialog.setObjectName("dynamo.mesh-geometry");
     dialog.setWindowTitle(QString::fromStdString(record->name) + (character ? QStringLiteral(" — Character Weights") : QString{}));
     auto* layout = new QVBoxLayout(&dialog);
+    const auto session = viewport.project_session();
+    const auto preview_character = viewport.previewed_character();
+    const auto selected_target = viewport.selected_object();
+    const auto owner = project.object(character ? character : record->parent);
+    if (owner) {
+        auto* scope = new QLabel(&dialog);
+        scope->setWordWrap(true);
+        const auto name = QString::fromStdString(owner->name);
+        scope->setText(character ? QStringLiteral("Linked character: %1").arg(name)
+                                 : QStringLiteral("Master rig: %1 · %2 linked characters")
+                                       .arg(name).arg(project.rig_dependents(owner->id).size()));
+        layout->addWidget(scope);
+    }
     auto* status = new QLabel(&dialog);
     status->setWordWrap(true);
     auto* canvas = new WeightCanvas(dialog, viewport, mesh, *status);
@@ -1146,6 +1159,13 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
         if (weights.vertices.empty()) link.mesh_weights.erase(mesh);
         return UpdateRig{character, std::move(link)};
     };
+    const auto current_context = [&] {
+        if (viewport.project_session() == session && viewport.previewed_character() == preview_character &&
+            viewport.selected_object() == selected_target && (!animation || animation->is_animating() == animate))
+            return true;
+        status->setText(QStringLiteral("The edit context changed. Reopen the mesh editor for the current target."));
+        return false;
+    };
     const auto submit = [&](const ProjectCommand& command, EditContext context) {
         const auto result = project.execute(command, context);
         status->setText(result ? QString{} : QString::fromStdString(result.error().detail));
@@ -1156,9 +1176,10 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
     };
     if (character) {
         canvas->commit_weights = [&](EditMeshVertices edit, EditContext context) {
-            submit(character_command(edit), context);
+            if (current_context()) submit(character_command(edit), context);
         };
         QObject::connect(inherit_selected, &QPushButton::clicked, &dialog, [&] {
+            if (!current_context()) return;
             auto link = std::get<CharacterDefinition>(project.object(character)->rig);
             const auto at = link.mesh_weights.find(mesh);
             if (at == link.mesh_weights.end()) return;
@@ -1167,13 +1188,14 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
             submit(UpdateRig{character, std::move(link)}, {project.id(), revision});
         });
         QObject::connect(inherit_all, &QPushButton::clicked, &dialog, [&] {
+            if (!current_context()) return;
             auto link = std::get<CharacterDefinition>(project.object(character)->rig);
             link.mesh_weights.clear();
             submit(UpdateRig{character, std::move(link)}, {project.id(), revision});
         });
     }
     const auto commit = [&](ProjectCommand command) {
-        if (animate || (animation && animation->is_animating())) return;
+        if (animate || !current_context()) return;
         if (character) {
             if (const auto* edit = std::get_if<EditMeshVertices>(&command))
                 submit(character_command(*edit), {project.id(), revision});
@@ -1267,6 +1289,7 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
         }, false);
     });
     canvas->deform = [&](const std::vector<AnimationPreviewValue>& values) {
+        if (!current_context()) return;
         if (animate) {
             animation->stage_deformation(values);
             refresh();

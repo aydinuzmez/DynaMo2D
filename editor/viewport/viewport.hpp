@@ -146,7 +146,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool project_dirty() const { return scene_.dirty(); }
     [[nodiscard]] QString project_path() const { return scene_.path(); }
     [[nodiscard]] QString file_message() const { return scene_.message(); }
-    void capture(const QString& path, std::function<void(bool)> done);
+    [[nodiscard]] std::uint64_t reserve_capture_id() noexcept { return ++capture_sequence_; }
+    void capture(const QString& path, std::function<void(bool)> done, std::uint64_t request = 0);
     [[nodiscard]] std::size_t gpu_deformed_vertices() const noexcept;
     void use_cpu_deformation() noexcept { gpu_deformation_ = false; }
     void benchmark_animation(std::size_t count) { animation_bench_count_ = count; }
@@ -194,6 +195,7 @@ class Viewport final : public QWindow {
         schedule_draw();
     }
     void redraw() { schedule_draw(); }
+    void set_edit_scope_status(QString scope) { edit_scope_status_ = std::move(scope); }
 
   private:
     void schedule_draw(int delay_ms = 0);
@@ -252,6 +254,7 @@ class Viewport final : public QWindow {
     bool mesh_pointer_ = false;
     void preview_mesh_gesture(MeshGesture& gesture);
     QString mesh_edit_message_;
+    QString edit_scope_status_;
     struct PaintGesture {
         ObjectId mesh;
         ObjectId character;
@@ -345,6 +348,7 @@ class Viewport final : public QWindow {
     std::size_t pixel_draw_attempts_ = 0, pixel_presentations_ = 0, pixel_waits_ = 0, pixel_losses_ = 0;
     std::size_t pixel_hidden_polls_ = 0;
     std::uint64_t capture_sequence_{};
+    std::uint64_t capture_request_{};
     QElapsedTimer capture_timer_;
     QString capture_path_;
     std::function<void(bool)> capture_done_;

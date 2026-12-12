@@ -485,10 +485,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     std::unique_ptr<foundation::Workspaces> workspaces;
     viewport = new foundation::Viewport(
         [&](QSize pixels) {
-            window.report_metrics(viewport->status());
             window.report_problem(viewport->file_message());
             if (animation_panel) animation_panel->refresh();
             if (rig_controls) rig_controls->refresh();
+            window.report_metrics(viewport->status());
             if (window.viewport)
                 window.refresh_title();
             if (restart_smoke) {

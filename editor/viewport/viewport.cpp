@@ -194,7 +194,7 @@ void Viewport::draw() {
     if (failed_permanently_) return;
     if (!isExposed() || size().isEmpty()) {
         if (!capture_path_.isEmpty() && qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE"))
-            qInfo() << "Capture waiting for exposure" << capture_sequence_ << isExposed() << size() << capture_timer_.elapsed();
+            qInfo() << "Capture waiting for exposure" << capture_request_ << isExposed() << size() << capture_timer_.elapsed();
         if (renderer_) {
             if (pixel_test_ && renderer_->capture_pending()) ++pixel_hidden_polls_;
             if (renderer_->poll_capture()) schedule_draw(16);
@@ -434,7 +434,7 @@ void Viewport::draw() {
         alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {
         const bool trace = qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
-        const auto capture_id = capture_sequence_;
+        const auto capture_id = capture_request_;
         const auto timer = capture_timer_;
         if (trace) qInfo() << "Capture frame offered" << capture_id << document().revision()
                            << size() * devicePixelRatio() << "elapsed ms" << timer.elapsed();
@@ -509,11 +509,11 @@ namespace {
 Vector2 point(QPointF position) { return {position.x(), position.y()}; }
 } // namespace
 
-void Viewport::capture(const QString& path, std::function<void(bool)> done) {
-    ++capture_sequence_;
+void Viewport::capture(const QString& path, std::function<void(bool)> done, std::uint64_t request) {
+    capture_request_ = request ? request : reserve_capture_id();
     if (qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE")) {
         capture_timer_.start();
-        qInfo() << "Capture requested" << capture_sequence_ << document().revision() << isExposed() << size();
+        qInfo() << "Capture requested" << capture_request_ << document().revision() << isExposed() << size();
     }
     capture_path_ = path;
     capture_done_ = std::move(done);
@@ -1375,7 +1375,8 @@ QString Viewport::status() const {
             name = QString::fromStdString(record->name) + QStringLiteral("  •  ");
     const auto editor_mode = input_actions_ && input_actions_->mode() == input::EditorMode::animate
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
-    return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + name +
+    const auto scope = edit_scope_status_.isEmpty() ? QString{} : edit_scope_status_ + QStringLiteral("  •  ");
+    return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + scope + name +
            QStringLiteral("%1%   %2 selected   %3 draws   %4 triangles")
                .arg(camera_.zoom * 100, 0, 'f', 0)
                .arg(selected_.size())
