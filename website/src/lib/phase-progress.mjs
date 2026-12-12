@@ -48,7 +48,7 @@ export function activePhaseProgress(items, phase) {
     }));
     const total = criteria.length;
     return {total, segments, label: 'Acceptance criteria passed',
-      percentage: Math.floor(100 * segments[0].count / total)};
+      percentage: Math.round(1000 * segments[0].count / total) / 10};
   }
 
   const total = tasks.length;

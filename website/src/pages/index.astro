@@ -48,6 +48,18 @@ const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress',
     </> : <p>No tracked tasks yet.</p>}
    </div>
   ))}
+  <section class="current-development" aria-labelledby="current-development-title">
+   <h3 id="current-development-title">Current development</h3>
+   {open.length ? <ul>
+    {open.map(row => {
+     const issueNumber = row.issue.match(/\/issues\/(\d+)$/)?.[1];
+     return <li>
+      <a href={row.issue}>{row.title} <span>{issueNumber ? `#${issueNumber}` : row.id}</span></a>
+      <span class="development-status">{row.workflow}</span>
+     </li>;
+    })}
+   </ul> : <p>No task is currently marked In Progress or Testing.</p>}
+  </section>
   <div class="release-progress-row release-progress-footer">
    <small id="phase-progress-metric">Counts completed phases. Engineering effort varies by phase.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
    <a href={base+'/roadmap/'}>Interactive roadmap</a>
@@ -58,8 +70,5 @@ const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress',
   <article class="panel"><p class="kicker">In development</p><h2>Current work</h2><p>Follow active work and its verification results.</p><a href={base+'/roadmap/'}>Inspect the verification results</a></article>
   <article class="panel"><p class="kicker">Planned</p><h2>Connected production tools</h2><p>Python, MCP, motion tracking and game runtimes.</p><a href={base+'/docs/'}>Read the technical documentation</a></article>
  </section>
- <section class="section"><h2>Current development</h2>
- {open.length ? <ul>{open.map(row => <li><a href={row.issue}>{row.title}</a> · {row.workflow}</li>)}</ul> : <p>No task is currently marked In Progress or Testing.</p>}
- <a href={base+'/community/'}>Contribute to DynaMo</a>
- </section>
+ <p class="homepage-contribute"><a href={base+'/community/'}>Contribute to DynaMo</a></p>
 </Site>

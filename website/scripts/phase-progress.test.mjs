@@ -63,3 +63,12 @@ test('falls back to tracked task completion and excludes subtasks', () => {
   assert.deepEqual(result.segments.map(segment => segment.count), [1, 1]);
   assert.equal(activePhaseProgress([active], active).total, 0);
 });
+
+test('preserves fractional acceptance progress', () => {
+  const active = phase('DYN-P42', 'Testing');
+  const criteria = Array.from({length: 40}, (_, index) => ({
+    ...item('task', `${active.id}-AC${index + 1}`, 'Testing', index < 13 ? 'PASS' : 'PARTIAL'),
+    parent: active.id,
+  }));
+  assert.equal(activePhaseProgress([active, ...criteria], active).percentage, 32.5);
+});

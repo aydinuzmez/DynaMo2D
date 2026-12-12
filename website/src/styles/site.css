@@ -65,7 +65,15 @@ summary small{font-weight:400;color:var(--muted)}
 .progress-segments .partial,.progress-legend .partial{background:var(--orange)}
 .progress-segments .unverified,.progress-legend .unverified{background:#708895}
 .progress-segments .failed,.progress-legend .failed{background:#f18c92}
+.current-development{border-top:1px solid var(--line);padding-top:12px}
+.current-development h3{font-size:.75rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.current-development ul{list-style:none;margin:4px 0 0;padding:0}
+.current-development li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 14px;padding-block:5px;font-size:.95rem}
+.current-development li a span{color:var(--muted);font-size:.85rem;white-space:nowrap}
+.current-development p{margin:4px 0 0;font-size:.875rem}
+.development-status{border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--orange);font-size:.75rem;white-space:nowrap}
 .release-progress-footer{font-size:.875rem}
+.homepage-contribute{margin:18px 0 0}
 .homepage-status{grid-template-columns:repeat(3,minmax(0,1fr))}
 .homepage-status .panel{padding:11px 12px;font-size:.92rem;line-height:1.4}
 .homepage-status .kicker{margin-bottom:4px;font-size:.75rem}
