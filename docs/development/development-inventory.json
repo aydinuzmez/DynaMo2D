@@ -3233,14 +3233,14 @@
             {
               "id": "DYN-P07-AC15",
               "title": "Main viewport mesh editing",
-              "workflow": "Backlog",
+              "workflow": "Testing",
               "verification": "PARTIAL",
               "evidence": [
                 "docs/development/PHASE_07_VERIFICATION.md#L164"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native Metal and CPU fallback smoke verifies direct nonlinear vertex, edge and face editing, including prepared-preview and committed render-geometry agreement. Complete topology and UV authoring in the main workspace remain open.",
+              "acceptance_evidence": "Native Metal and CPU fallback exercise nonlinear drags, numeric UV editing and vertex insertion. Setup viewport topology actions are available. Operation-by-operation native topology and conversion evidence remains open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

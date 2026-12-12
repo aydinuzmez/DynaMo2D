@@ -86,7 +86,9 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
         std::pair{"animation.mode", "Setup"}, std::pair{"tool.translate", "Move"},
         std::pair{"tool.rotate", "Rotate"}, std::pair{"tool.scale", "Scale"}, std::pair{"tool.shear", "Shear"},
         std::pair{"tool.create", "Create"},
-        std::pair{"mesh.viewport_vertices", "Vertices"}, std::pair{"tool.weights", "Weights"},
+        std::pair{"mesh.viewport_vertices", "Vertices"}, std::pair{"mesh.viewport_edges", "Edges"},
+        std::pair{"mesh.viewport_faces", "Faces"}, std::pair{"mesh.viewport_uv", "UV"},
+        std::pair{"mesh.viewport_split", "Split Edge"}, std::pair{"tool.weights", "Weights"},
         std::pair{"mesh.viewport_warp", "Warp"}, std::pair{"animation.play_forward", "Play"},
         std::pair{"workspace.maximize_viewport", "Focus View"}};
     for (const auto& [id, label] : tools) {
@@ -219,6 +221,10 @@ void Workspaces::update_toolbar() {
     show("tool.scale", !mesh && !weights);
     show("tool.shear", !mesh && !weights);
     show("mesh.viewport_vertices", mesh || deformation);
+    show("mesh.viewport_edges", mesh);
+    show("mesh.viewport_faces", mesh);
+    show("mesh.viewport_uv", mesh);
+    show("mesh.viewport_split", mesh);
     show("tool.weights", weights || mesh);
     show("mesh.viewport_warp", deformation);
     show("animation.play_forward", animation || deformation);

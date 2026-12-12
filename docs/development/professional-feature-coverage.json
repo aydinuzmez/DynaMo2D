@@ -881,12 +881,12 @@
       "area": "Mesh and deformation",
       "requirement": "Direct mesh topology editing",
       "reference": "https://en.esotericsoftware.com/spine-meshes",
-      "equivalent": "Native vertex, edge and face authoring",
+      "equivalent": "Main viewport element tools, command-backed topology actions and linked weight conflict rejection",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L164"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -905,12 +905,12 @@
       "area": "Mesh and deformation",
       "requirement": "Manual and automatic triangulation",
       "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
-      "equivalent": "Existing triangulation command and native fixture",
+      "equivalent": "Existing triangulator and registered main viewport boundary action",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L164"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -949,12 +949,12 @@
       "area": "Mesh and deformation",
       "requirement": "UV workflows",
       "reference": "https://en.esotericsoftware.com/spine-meshes",
-      "equivalent": "Stored vertex UVs and numeric mesh controls",
+      "equivalent": "Main viewport numeric UV editing with stable identity and atomic undo and redo",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L164"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",

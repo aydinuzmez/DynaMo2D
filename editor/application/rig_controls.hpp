@@ -5874,6 +5874,15 @@ class RigControls {
         for (const auto* id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"})
             add_action(id);
         const auto row = selected();
+        if (row && (std::holds_alternative<MeshAttachmentDefinition>(row->rig) ||
+                    std::holds_alternative<MeshDefinition>(row->rig))) {
+            context.addSeparator();
+            for (const auto* id : {"mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces",
+                                   "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete",
+                                   "mesh.viewport_split", "mesh.viewport_flip", "mesh.viewport_triangulate",
+                                   "mesh.viewport_uv"})
+                add_action(id);
+        }
         const auto* link = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
         if (has_selected_character() && link && link->external) {
             context.addSeparator();

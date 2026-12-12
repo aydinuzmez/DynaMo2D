@@ -1559,6 +1559,15 @@ QString Viewport::status() const {
         return scope + mesh_edit_message_;
     if (!scene_.message().isEmpty())
         return scope + scene_.message();
+    if (!mesh_gesture_ && mesh_tool_ == MeshTool::vertex && mesh_selection_.size() == 1) {
+        const auto record = viewport_mesh_record();
+        const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        const auto selected = mesh_selection_.begin()->front();
+        if (mesh && mesh_selection_topology_ == mesh->topology_revision && selected < mesh->vertices.size()) {
+            const auto uv = mesh->vertices[selected].uv;
+            return scope + QStringLiteral("Vertex %1 · UV %2, %3").arg(selected + 1).arg(uv.x).arg(uv.y);
+        }
+    }
     if (!renderer_)
         return {};
     const auto& s = renderer_->stats();
@@ -2109,6 +2118,18 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_warp", "Edit Selected Warp in Viewport", MeshTool::warp}}) {
         add(id, label, {}, {}, [activate_mesh_tool, tool] { activate_mesh_tool(tool); },
             InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; });
+    }
+    for (const auto& [id, label, operation] : std::array{
+             std::tuple{"mesh.viewport_insert", "Insert Mesh Vertex…", MeshEdit::insert},
+             std::tuple{"mesh.viewport_add_face", "Create Mesh Face", MeshEdit::face},
+             std::tuple{"mesh.viewport_delete", "Delete Mesh Elements…", MeshEdit::remove},
+             std::tuple{"mesh.viewport_split", "Split Mesh Edge", MeshEdit::split},
+             std::tuple{"mesh.viewport_flip", "Flip Mesh Edge", MeshEdit::flip},
+             std::tuple{"mesh.viewport_triangulate", "Triangulate Mesh Boundary…", MeshEdit::triangulate},
+             std::tuple{"mesh.viewport_uv", "Edit Mesh UV…", MeshEdit::uv}}) {
+        add(id, label, {}, {}, [this, operation] { edit_viewport_mesh(operation); },
+            InputContext::viewport, EditorMode::setup,
+            [this, operation] { return can_edit_mesh(operation); });
     }
     add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool",
         [activate_mesh_tool] { activate_mesh_tool(MeshTool::weights); },

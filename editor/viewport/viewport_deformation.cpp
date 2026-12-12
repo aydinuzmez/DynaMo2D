@@ -4,6 +4,9 @@
 #include <QApplication>
 #include <QDebug>
 #include <QDialog>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QRegularExpression>
 #include <QListWidget>
 #include <QDir>
 #include <QEventLoop>
@@ -70,11 +73,159 @@ std::set<MeshElement> mesh_elements(const render::Mesh& mesh, bool edges, bool f
                 result.insert({pair.first, pair.second, pair.second});
             }
     } else {
-        for (const auto index : mesh.indices)
+        for (std::uint32_t index = 0; index < mesh.vertices.size(); ++index)
             result.insert({index, index, index});
     }
     return result;
 }
+}
+
+std::optional<ObjectRecord> Viewport::viewport_mesh_record() const {
+    if (mesh_tool_ != MeshTool::vertex && mesh_tool_ != MeshTool::edge && mesh_tool_ != MeshTool::face)
+        return {};
+    const auto* item = mesh_item();
+    if (!item) return {};
+    const auto& project = *scene_.document();
+    const auto row = project.object(item->id);
+    const auto* attachment = row ? std::get_if<MeshAttachmentDefinition>(&row->rig) : nullptr;
+    const auto mesh = attachment ? project.object(attachment->mesh) : std::nullopt;
+    const auto character = project.object(previewed_character());
+    const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+    if (!mesh || (link && (link->external || link->skeleton != mesh->parent)) ||
+        (selected_object() != row->id && selected_object() != mesh->id))
+        return {};
+    return mesh;
+}
+
+bool Viewport::can_edit_mesh(MeshEdit operation) const {
+    const auto record = viewport_mesh_record();
+    if (!record || mesh_gesture_) return false;
+    const auto& mesh = std::get<MeshDefinition>(record->rig);
+    if (operation == MeshEdit::insert || operation == MeshEdit::triangulate) return true;
+    if (mesh_selection_topology_ != mesh.topology_revision || mesh_selection_.empty()) return false;
+    switch (operation) {
+    case MeshEdit::face: return mesh_tool_ == MeshTool::vertex && mesh_selection_.size() == 3;
+    case MeshEdit::split:
+    case MeshEdit::flip: return mesh_tool_ == MeshTool::edge && mesh_selection_.size() == 1;
+    case MeshEdit::uv: return mesh_tool_ == MeshTool::vertex && mesh_selection_.size() == 1;
+    default: return true;
+    }
+}
+
+void Viewport::edit_viewport_mesh(MeshEdit operation) {
+    if (!can_edit_mesh(operation)) return;
+    const auto record = viewport_mesh_record();
+    const auto& mesh = std::get<MeshDefinition>(record->rig);
+    const auto target = record->id;
+    const auto topology = mesh.topology_revision;
+    const EditContext context{document().id(), document().revision()};
+    const auto session = project_session();
+    const auto attachment = mesh_attachment_;
+    const auto character = previewed_character();
+    const auto tool = mesh_tool_;
+    const auto selection = mesh_selection_;
+    auto* parent = QApplication::activeWindow();
+    const auto scope = write_scope(target);
+    ProjectCommand command;
+    if (operation == MeshEdit::split || operation == MeshEdit::flip) {
+        const auto edge = *selection.begin();
+        if (edge[1] >= mesh.vertices.size()) return;
+        const auto first = mesh.vertices[edge[0]].id;
+        const auto second = mesh.vertices[edge[1]].id;
+        if (operation == MeshEdit::split) command = SplitMeshEdge{target, topology, first, second};
+        else command = FlipMeshEdge{target, topology, first, second};
+    } else if (operation == MeshEdit::remove) {
+        RemoveMeshElements removal{target, topology, {}, {}};
+        if (tool == MeshTool::vertex) {
+            for (const auto& vertex : selection)
+                if (vertex[0] < mesh.vertices.size()) removal.vertices.push_back(mesh.vertices[vertex[0]].id);
+        } else {
+            for (const auto& face : mesh.triangles) {
+                const auto selected = [&](const MeshElement& element) {
+                    const auto count = tool == MeshTool::edge ? 2U : 3U;
+                    for (unsigned i = 0; i < count; ++i)
+                        if (element[i] >= mesh.vertices.size() ||
+                            std::ranges::find(face.vertices, mesh.vertices[element[i]].id) == face.vertices.end())
+                            return false;
+                    return true;
+                };
+                if (std::ranges::any_of(selection, selected)) removal.faces.push_back(face.id);
+            }
+        }
+        if (QMessageBox::question(parent, QStringLiteral("Delete Mesh Elements"),
+                scope + QStringLiteral("\nRemove selected elements and incident faces?")) != QMessageBox::Yes)
+            return;
+        command = std::move(removal);
+    } else if (operation == MeshEdit::face) {
+        AddMeshFace face{target, topology, {}};
+        std::array<Vector2, 3> positions;
+        std::size_t index = 0;
+        for (const auto& element : selection) {
+            if (element[0] >= mesh.vertices.size()) return;
+            const auto& vertex = mesh.vertices[element[0]];
+            positions[index] = vertex.position;
+            face.vertices[index++] = vertex.id;
+        }
+        const auto a = positions[1] - positions[0], b = positions[2] - positions[0];
+        if (a.x * b.y - a.y * b.x < 0) std::swap(face.vertices[1], face.vertices[2]);
+        command = face;
+    } else {
+        const auto uv_index = selection.empty() ? 0U : selection.begin()->front();
+        if (operation == MeshEdit::uv && uv_index >= mesh.vertices.size()) return;
+        const auto title = operation == MeshEdit::uv ? QStringLiteral("Edit Mesh UV") :
+            operation == MeshEdit::insert ? QStringLiteral("Insert Mesh Vertex") : QStringLiteral("Triangulate Boundary");
+        const auto prompt = operation == MeshEdit::uv ? QStringLiteral("U, V") :
+            operation == MeshEdit::insert ? QStringLiteral("Rest X, Rest Y, U, V") :
+                QStringLiteral("Ordered vertex numbers (starting at 1). Replaces existing faces.");
+        QString initial;
+        if (operation == MeshEdit::uv) {
+            const auto uv = mesh.vertices[uv_index].uv;
+            initial = QStringLiteral("%1, %2").arg(uv.x, 0, 'g', 17).arg(uv.y, 0, 'g', 17);
+        }
+        bool ok = false;
+        const auto text = QInputDialog::getText(parent, title, scope + QStringLiteral("\n") + prompt,
+                                               QLineEdit::Normal, initial, &ok);
+        if (!ok) return;
+        const auto fields = text.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
+        const auto invalid = [&] { mesh_edit_message_ = QStringLiteral("Invalid mesh coordinates or boundary indices."); };
+        if (operation == MeshEdit::triangulate) {
+            TriangulateMesh triangulate{target, topology, {}};
+            for (const auto& field : fields) {
+                const auto row = field.toULongLong(&ok);
+                if (!ok || row == 0 || row > mesh.vertices.size()) return invalid();
+                triangulate.boundary.push_back(mesh.vertices[static_cast<std::size_t>(row - 1)].id);
+            }
+            command = std::move(triangulate);
+        } else {
+            const auto count = operation == MeshEdit::uv ? 2 : 4;
+            if (fields.size() != count) return invalid();
+            std::array<double, 4> values{};
+            for (int i = 0; i < count; ++i) {
+                const auto value = fields[i].toDouble(&ok);
+                if (!ok || !std::isfinite(value)) return invalid();
+                values[static_cast<std::size_t>(i)] = value;
+            }
+            if (operation == MeshEdit::uv)
+                command = EditMeshVertices{target, topology, {{mesh.vertices[uv_index].id, {}, Vector2{values[0], values[1]}}}};
+            else command = AddMeshVertex{target, topology, {values[0], values[1]}, {values[2], values[3]}};
+        }
+    }
+    if (project_session() != session || previewed_character() != character || mesh_attachment_ != attachment ||
+        mesh_tool_ != tool || mesh_selection_ != selection ||
+        input_actions_->mode() != input::EditorMode::setup || viewport_mesh_record() != record) {
+        mesh_edit_message_ = QStringLiteral("Mesh edit cancelled because its authoring context changed.");
+        return;
+    }
+    const auto result = document().execute(command, context);
+    if (!result) {
+        mesh_edit_message_ = QString::fromStdString(result.error().detail);
+        return;
+    }
+    if (const auto updated = document().object(target);
+        updated && std::get<MeshDefinition>(updated->rig).topology_revision != topology)
+        mesh_selection_.clear();
+    mesh_edit_message_.clear();
+    availability_dirty_ = true;
 }
 
 std::vector<Viewport::LatticePoint> Viewport::lattice_points() const {
@@ -396,6 +547,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
             synchronize_warp_objects();
         } else if (!additive) warp_selection_.clear();
     }
+    availability_dirty_ = true;
     if (hit) {
         if (additive && (mesh_selection_.erase(*hit) || subtractive)) {
             schedule_draw();
@@ -567,6 +719,7 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
 }
 
 void Viewport::finish_mesh_gesture(Vector2 screen) {
+    availability_dirty_ = true;
     if (mesh_tool_ == MeshTool::warp && mesh_gesture_ && !mesh_gesture_->marquee) {
         apply_lattice_gesture(mesh_gesture_->delta, true);
         scene_.preview_warp_points({});
@@ -973,6 +1126,72 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
     if (!item || item->mesh->indices.empty() ||
         !drag("01-vertex", camera_.screen(mesh_world(*item, item->mesh->indices.front())), mesh))
         return false;
+    if (!interrupt_character && !replace_document) {
+        scene_.prepare();
+        const auto* active = mesh_item();
+        if (!active || active->mesh->indices.empty()) return false;
+        const auto vertex = active->mesh->indices.front();
+        const auto where = camera_.screen(mesh_world(*active, vertex));
+        if (!send(QEvent::MouseButtonPress, where, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseButtonRelease, where, Qt::LeftButton, {}) ||
+            !input_actions_->available("mesh.viewport_uv"))
+            return false;
+        const auto original = document().object(mesh);
+        const auto revision = document().revision();
+        const auto history = document().history_usage();
+        QTimer::singleShot(0, this, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) dialog->reject();
+        });
+        if (!input_actions_->invoke("mesh.viewport_uv") || document().revision() != revision ||
+            document().history_usage().undo_entries != history.undo_entries)
+            return false;
+        QTimer::singleShot(0, this, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue("0.125, 0.375");
+                dialog->accept();
+            }
+        });
+        if (!input_actions_->invoke("mesh.viewport_uv") || document().revision() != revision + 1)
+            return false;
+        const auto updated = document().object(mesh);
+        const auto& before = std::get<MeshDefinition>(original->rig);
+        const auto& after = std::get<MeshDefinition>(updated->rig);
+        if (after.topology_revision != before.topology_revision ||
+            after.vertices[vertex].id != before.vertices[vertex].id ||
+            after.vertices[vertex].position != before.vertices[vertex].position ||
+            after.vertices[vertex].uv != Vector2{0.125, 0.375} ||
+            !frame("01-uv-commit") || !document().undo() || document().object(mesh) != original ||
+            !document().redo() || document().object(mesh) != updated || !document().undo())
+            return false;
+        qInfo("Native viewport UV dialog verified cancellation, stable vertex identity and atomic undo/redo");
+        const auto insert_revision = document().revision();
+        QTimer::singleShot(0, this, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue("1, 1, 0.25, 0.75");
+                dialog->accept();
+            }
+        });
+        if (!input_actions_->invoke("mesh.viewport_insert")) return false;
+        if (document().revision() == insert_revision) {
+            if (document().object(mesh) != original ||
+                !mesh_edit_message_.contains("weight override topology revision"))
+                return false;
+            qInfo("Native viewport insertion blocked an incompatible linked weight topology edit");
+        } else {
+            const auto inserted = document().object(mesh);
+            const auto& geometry = std::get<MeshDefinition>(inserted->rig);
+            if (document().revision() != insert_revision + 1 ||
+                geometry.vertices.size() != before.vertices.size() + 1 ||
+                geometry.vertices.back().position != Vector2{1, 1} ||
+                geometry.vertices.back().uv != Vector2{0.25, 0.75} ||
+                !std::ranges::equal(before.vertices, std::span(geometry.vertices).first(before.vertices.size())) ||
+                !mesh_selection_.empty() ||
+                !document().undo() || document().object(mesh) != original ||
+                !document().redo() || document().object(mesh) != inserted || !document().undo())
+                return false;
+            qInfo("Native viewport vertex insertion verified persistent IDs, UV and atomic undo/redo");
+        }
+    }
     scene_.prepare();
     if (!input_actions_->invoke(QStringLiteral("mesh.viewport_edges")))
         return false;

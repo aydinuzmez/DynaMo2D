@@ -227,6 +227,10 @@ class Viewport final : public QWindow {
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
     void finish_mesh_gesture(Vector2 screen);
+    enum class MeshEdit { insert, face, remove, split, flip, triangulate, uv };
+    [[nodiscard]] std::optional<ObjectRecord> viewport_mesh_record() const;
+    [[nodiscard]] bool can_edit_mesh(MeshEdit operation) const;
+    void edit_viewport_mesh(MeshEdit operation);
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
     [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;
