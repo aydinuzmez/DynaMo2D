@@ -19,3 +19,7 @@ Refresh checks the new source's identity and validates every override before com
 ## Animation binding
 
 A future clip will target a stable rig root ID and persistent bone IDs. Character appearance and setup replacements preserve these identities. A compatible rig update can rebind the same track IDs to the new runtime snapshot. Make Unique creates new rig and child IDs, so moving a clip to the copy requires an explicit binding map in the animation layer. Clip serialization and runtime animation evaluation belong to Phase 05.
+
+### Character artwork and ownership in the editor
+
+The Inspector reports the selected master rig revision and dependent count or the character's linked rig and sparse override counts. For pinned external characters it displays the pinned source document revision. Character Artwork can set an image and a translation offset for an existing attachment. Image inheritance and transform inheritance are independent. Editing translation preserves the existing linear part of the offset. The guarded dialog writes one character record through the Command API.

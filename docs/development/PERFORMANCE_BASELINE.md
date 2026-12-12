@@ -752,3 +752,13 @@ The 24-bone contextual Inspector refresh was slower than the earlier 0.5753 ms m
 The 24-bone, 60-sample timing function is identical in the contextual Inspector and integration commits. Both measure a synchronous refresh after changing selection from the rig control to 24 bones in Setup, with linked preview and Pose Mode cleared. The workspace smoke uses isolated settings. The interval excludes selection dispatch, painting and presentation. The measured code and selection are comparable, but the earlier and later samples use different editor revisions and do not control the Qt cache state across processes.
 
 Three isolated Release reruns gave Inspector refresh medians of 0.9148, 0.9272 and 0.9230 ms. The difference from the earlier 0.5753 ms observation persists on the matched fixture. The responsible change has not been isolated.
+
+### Criterion 13 linked-rig checkpoint
+
+Apple M4 Pro macOS ARM64 Release. The existing 32-bone fixture ran 20 repetitions per count. Values are CPU time in microseconds, median / P95 / P99 across repetition averages. This measures cache resolution and master edit plus resolution. A matched duplicated-rig memory comparison remains pending.
+
+| Linked characters | Shared resolve | Master edit and resolve |
+| --- | ---: | ---: |
+| 10 | 4.84 / 4.92 / 4.96 | 10.07 / 10.34 / 10.49 |
+| 100 | 10.90 / 11.19 / 11.49 | 24.30 / 24.63 / 24.92 |
+| 1000 | 81.56 / 88.15 / 92.72 | 182.37 / 187.14 / 187.78 |

@@ -155,7 +155,9 @@ def main():
             parent = next(node for node, (_, upper) in zip(nodes, groups, strict=True) if (number or 100) <= upper)
             key = f"{entry['id']}-AC{number:02}" if number else f"{entry['id']}-EX{extra:02}"
             evidence = f"{file}#L{line}"
-            task(parent, key, label, state, evidence, summary)
+            accepted = task(parent, key, label, state, evidence, summary)
+            if key == "DYN-P07-AC13" and state == "PARTIAL":
+                accepted["workflow"] = "Testing"
         expected = 16 if identifier == "04.1" else groups[-1][1]
         if numbered != set(range(1, expected + 1)):
             raise ValueError(f"Incomplete numbered criteria in {report}")

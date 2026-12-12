@@ -2131,9 +2131,19 @@ class RigControls {
         if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
                 auto* attachment = dialog.findChild<QComboBox*>("character.target");
                 auto* asset = dialog.findChild<QComboBox*>("character.asset");
-                return attachment && asset && choose_item(*attachment, "Green image") &&
-                    choose_item(*asset, image_names[2]);
+                auto* inherited = dialog.findChild<QCheckBox*>("character.inherit-offset");
+                auto* x = dialog.findChild<QDoubleSpinBox*>("character.offset-x");
+                if (!attachment || !asset || !inherited || !x || !choose_item(*attachment, "Green image") ||
+                    !choose_item(*asset, image_names[2])) return false;
+                inherited->setChecked(false);
+                x->setValue(1);
+                return true;
             })) return fail(__LINE__);
+        const auto edited = project.object(second);
+        const auto& override = std::get<CharacterDefinition>(edited->rig).regions.at(green);
+        if (!override.offset || override.offset->translation.x != 1 ||
+            !project.undo() || !std::get<CharacterDefinition>(project.object(second)->rig).regions.empty() ||
+            !project.redo() || project.object(second) != edited) return fail(__LINE__);
         viewport_.preview_character(second);
         if (!capture_contains("linked-override.png", 2)) return fail(__LINE__);
         viewport_.preview_character(first);
@@ -3210,17 +3220,21 @@ class RigControls {
             if (const auto link = std::get_if<CharacterDefinition>(&record->rig)) {
                 const auto source = project.object(link->skeleton);
                 description +=
-                    QStringLiteral("\nRig  %1\nOverridden bones  %2")
-                        .arg(source ? QString::fromStdString(source->name) : QStringLiteral("External"))
-                        .arg(link->bones.size());
+                    QStringLiteral("\n%1 · %2\nBone overrides: %3 · Artwork/offset: %4 · Weight meshes: %5")
+                        .arg(link->external ? QStringLiteral("Pinned external rig") : QStringLiteral("Linked master rig"),
+                             source ? QString::fromStdString(source->name) : QStringLiteral("Rig %1").arg(link->skeleton.sequence))
+                        .arg(link->bones.size()).arg(link->regions.size()).arg(link->mesh_weights.size());
+                const auto revision = link->external ? std::optional{link->external->revision} : project.rig_revision(link->skeleton);
+                if (revision) description += QStringLiteral("\nRig revision %1").arg(*revision);
             }
             auto owner = record;
             while (owner && owner->parent && !std::holds_alternative<SkeletonDefinition>(owner->rig))
                 owner = project.object(owner->parent);
             if (owner && std::holds_alternative<SkeletonDefinition>(owner->rig)) {
                 const auto dependents = project.rig_dependents(owner->id).size();
-                if (dependents)
-                    description.prepend(QStringLiteral("Shared master rig · %1 linked characters\n\n").arg(dependents));
+                if (const auto revision = project.rig_revision(owner->id))
+                    description.prepend(QStringLiteral("Master rig revision %1 · %2 linked characters\n\n")
+                        .arg(*revision).arg(dependents));
             }
             if (const auto scope = project.object(character); scope && character != record->id)
                 description.prepend(QStringLiteral("%1 · %2\n")
@@ -5002,9 +5016,25 @@ class RigControls {
         fill_rig_choices(target, choices, current->skin);
         form.addRow(artwork ? "Attachment" : "Skin", &target);
         std::vector<std::pair<AssetId, QString>> images{{{}, QStringLiteral("Inherited image")}};
+        QCheckBox inherit_offset("Inherit attachment transform");
+        QDoubleSpinBox offset_x, offset_y;
+        inherit_offset.setObjectName("character.inherit-offset");
+        offset_x.setObjectName("character.offset-x");
+        for (auto* field : {&offset_x, &offset_y}) {
+            field->setRange(-1e9, 1e9);
+            field->setDecimals(8);
+        }
+        Vector2 displayed_offset;
         const auto show_image = [&] {
             const auto found = current->regions.find(rig_choice(target, choices));
             fill_rig_choices(asset, images, found == current->regions.end() ? AssetId{} : found->second.image);
+            const auto offset = found == current->regions.end() ? std::optional<Transform2D>{} : found->second.offset;
+            inherit_offset.setChecked(!offset);
+            offset_x.setValue(offset ? offset->translation.x : 0);
+            offset_y.setValue(offset ? offset->translation.y : 0);
+            displayed_offset = {offset_x.value(), offset_y.value()};
+            offset_x.setEnabled(offset.has_value());
+            offset_y.setEnabled(offset.has_value());
         };
         if (artwork) {
             for (auto id : viewport_.document().asset_ids()) {
@@ -5014,6 +5044,13 @@ class RigControls {
             show_image();
             QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, [&](int) { show_image(); });
             form.addRow("Registered image", &asset);
+            form.addRow(&inherit_offset);
+            form.addRow("Offset X", &offset_x);
+            form.addRow("Offset Y", &offset_y);
+            QObject::connect(&inherit_offset, &QCheckBox::toggled, &dialog, [&](bool inherited) {
+                offset_x.setEnabled(!inherited);
+                offset_y.setEnabled(!inherited);
+            });
         }
         run_rig_form(dialog, form, [&] {
             auto next = *current;
@@ -5022,6 +5059,13 @@ class RigControls {
             else if (id) {
                 auto& override = next.regions[id];
                 override.image = rig_choice(asset, images);
+                if (inherit_offset.isChecked()) override.offset.reset();
+                else {
+                    auto offset = override.offset.value_or(Transform2D{});
+                    if (offset_x.value() != displayed_offset.x) offset.translation.x = offset_x.value();
+                    if (offset_y.value() != displayed_offset.y) offset.translation.y = offset_y.value();
+                    override.offset = offset;
+                }
                 if (!override.image && !override.offset) next.regions.erase(id);
             }
             std::vector<ProjectCommand> commands;
