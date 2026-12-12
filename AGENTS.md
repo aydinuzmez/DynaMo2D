@@ -76,3 +76,7 @@ Preserve private snapshot commits and tool-managed refs. Push only the explicitl
 ### Public website synchronization
 
 Keep GitHub Issues and Projects authoritative for live task and subtask status. Reconcile stable IDs in the development inventory and GitHub mapping after approved hierarchy changes. Keep technical requirements and evidence in their Markdown sources. Trigger the Website workflow or allow its scheduled refresh after GitHub updates. Review failed snapshots, retain the last valid deployment and preserve the decision history. Treat the website as derived read-only output.
+
+### Public README maintenance
+
+Review and update the root README in the same change as major feature completions, release milestones, platform verification changes or changes to public project links. Check claims against current verification reports, public releases and the synchronized GitHub roadmap. Link to the live phase progress display and detailed inventory. Keep implementation scope, verification and release availability explicit. Use only publication-safe branding and editor evidence.

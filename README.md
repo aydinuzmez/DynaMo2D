@@ -1,22 +1,39 @@
 # DynaMo
 
-![DynaMo application icon](assets/branding/web/dynamo-256.png)
+<img src="assets/branding/web/dynamo-256.png" alt="DynaMo logo" width="96" height="96">
 
-DynaMo is an independent, native 2D skeletal animation editor in development. The project is preparing for an open-source release and is designed for a familiar Spine-compatible authoring workflow, shared character rigs, deformation and local AI-assisted editing.
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+![C++23](https://img.shields.io/badge/C%2B%2B-23-blue)
+![Qt 6](https://img.shields.io/badge/Qt-6-green)
+![WebGPU](https://img.shields.io/badge/renderer-WebGPU-teal)
+![Development status: Active](https://img.shields.io/badge/development-active-orange)
 
-## Available today
+DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in active development. Its native desktop tools share a transactional editing API with the headless core. The same API is the foundation for planned scripting and AI integrations.
 
-- Native Qt Widgets editor with a textured Dawn/WebGPU viewport and a Metal backend on macOS.
-- C++23 core and headless project operations through an authoritative transactional command API with stable IDs, undo/redo and versioned project format v6.
-- Bone rigs, IK and transform constraints, linked rig instances and character-specific overrides.
-- Shared animation clips, timeline and curve editing, Auto Key, weighted meshes, FFD, nested warps, deformation stacks and driven parameters.
-- A versioned DynaMo Default shortcut profile and customizable editor workspaces. DynaMo is independent of Esoteric Software. Exact Spine Editor 4.3.00 behavior remains unverified.
+[Official website](https://aydinuzmez.github.io/DynaMo2D/) · [Interactive roadmap](https://aydinuzmez.github.io/DynaMo2D/roadmap/) · [GitHub Project](https://github.com/users/aydinuzmez/projects/3) · [Documentation](https://aydinuzmez.github.io/DynaMo2D/docs/) · [Contributing](CONTRIBUTING.md)
 
-Phase 07 professional editor authoring is in progress. The macOS acceptance checkpoint is **13 PASS, 25 PARTIAL and 2 NOT VERIFIED**. The native desktop build and Metal are verified on macOS ARM64. Rosetta x64 headless Debug has been exercised. Windows x64 and Direct3D 12 remain unverified. [Development roadmap](docs/development/ROADMAP.md) · [Known limitations](docs/development/KNOWN_LIMITATIONS.md)
+## Road to v1.0.0
 
-## Build and test
+**v1.0.0 is the target for the first stable release.** The live progress bar, completed and total phase counts, and active phase come from the synchronized GitHub roadmap. The metric counts completed phases and does not estimate engineering effort. Build the desktop editor from source. Downloadable desktop binaries have yet to be published. [Current phase progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Download and build options](https://aydinuzmez.github.io/DynaMo2D/download/)
 
-Install CMake, Ninja, Git, a supported C++23 toolchain and the pinned vcpkg checkout described in the build guide. From the repository root on macOS ARM64, with `VCPKG_ROOT` configured:
+## What’s available
+
+- **Rigging and skeletal animation** — bones, IK and transform constraints, shared character rigs, linked instances, character-specific overrides and shared animation clips.
+- **Mesh and deformation** — weighted skinning and weight painting, free-form deformation (FFD), nested warps, non-destructive deformation stacks and driven parameters.
+- **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts.
+- **Headless core** — C++23 project operations with stable IDs, undo/redo and project format v6.
+
+## In development
+
+Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline is **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Attachment hover and selection outlines are implemented and currently **Testing / PARTIAL**. Native Metal evidence covers alpha-aware region silhouettes and evaluated mesh boundaries. Dedicated playback and scrubbing checks and isolated performance measurements remain open. [Phase 07 verification](docs/development/PHASE_07_VERIFICATION.md) · [Attachment outlines issue](https://github.com/aydinuzmez/DynaMo2D/issues/220)
+
+## Planned
+
+Embedded Python scripting, MCP integration, extensible animation skills, camera and video motion tracking with rig retargeting, Unity and Unreal runtimes, and Bone Animation Texture (BAT) and Vertex Animation Texture (VAT) export. [Interactive roadmap](https://aydinuzmez.github.io/DynaMo2D/roadmap/)
+
+## Build and verification
+
+Install CMake, Ninja, Git, a supported C++23 toolchain and the pinned vcpkg checkout. From the repository root on macOS ARM64, with `VCPKG_ROOT` configured:
 
 ```sh
 cmake --preset mac-arm64-debug
@@ -24,12 +41,8 @@ cmake --build --preset mac-arm64-debug
 ctest --preset mac-arm64-debug --output-on-failure
 ```
 
-Use the `mac-arm64-editor-release` preset to build the app. Native editor tests require a logged-in graphical session. [Build guide](docs/development/BUILD_GUIDE.md) · [Test guide](docs/development/TESTING_GUIDE.md) · [Architecture](docs/architecture/OVERVIEW.md)
+Use the `mac-arm64-editor-release` preset for the desktop build. Native editor tests require a logged-in graphical session. The desktop editor and Metal are verified on macOS ARM64. macOS x64 headless Debug was exercised through Rosetta. **Windows x64 and Direct3D 12 remain unverified.** Exact historical Spine Editor 4.3.00 behavior also remains unverified. [Build guide](docs/development/BUILD_GUIDE.md) · [Test guide](docs/development/TESTING_GUIDE.md) · [Known limitations](docs/development/KNOWN_LIMITATIONS.md)
 
-## Planned
+## Contributing and licensing
 
-Embedded Python, external MCP, animation skills, camera and video tracking, Unity and Unreal runtimes, BAT/VAT export and distribution packaging are planned. The engine and editing API stay local-first and independent of the editor UI. [Roadmap](docs/development/ROADMAP.md)
-
-## Contributions and licensing
-
-Copyright © 2026 Aydin Uzmez. Project-owned code is licensed under Apache-2.0. External dependencies and branding assets have separate rights and notices. [Apache License 2.0](LICENSE) [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+Copyright © 2026 Aydin Uzmez. Project-owned code uses Apache-2.0. Dependencies and branding have separate terms. [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
