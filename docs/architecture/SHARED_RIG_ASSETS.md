@@ -39,3 +39,5 @@ During a weight stroke, the viewport reports the captured write owner from the s
 A native capture teardown fixture closes an auxiliary viewport with one Metal readback in flight and one capture queued. Destruction releases both callbacks, cancels viewport-owned Qt work and releases the renderer before the native surface. Destruction cancels delivery for these requests. No image is published or reported as saved.
 
 Viewport transform, Create Bone and Setup mesh gestures display the ownership scope captured at pointer press. That scope remains visible during movement, including when mesh diagnostics are shown. A change to object selection cancels active gestures before the new selection is installed. Character and mode changes use the established cancellation paths.
+
+The linked pose fixture exercises Rotate, Scale and Shear through Qt pointer events. It checks the captured character scope, sparse overrides, peer and master isolation, and exact history. The Create Bone and mesh fixtures switch the preview owner while the pointer is held and check that cancelling preserves the project and history.

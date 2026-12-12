@@ -921,7 +921,7 @@ bool Viewport::exercise_bone_names() {
     QCoreApplication::sendEvent(this, &key);
     return bone_names_;
 }
-bool Viewport::exercise_bone_tool() {
+bool Viewport::exercise_bone_tool(ObjectId interrupt_character) {
     const auto failed = [](int line) { qWarning() << "Viewport Create Tool interaction failed" << line; return false; };
     scene_.prepare();
     const auto parent = selected_object();
@@ -959,6 +959,23 @@ bool Viewport::exercise_bone_tool() {
         cancelled_history.undo_entries != history.undo_entries ||
         cancelled_history.redo_entries != history.redo_entries) return failed(__LINE__);
     qInfo() << "Native Create Bone scope and Escape verified" << expected_scope;
+    if (interrupt_character) {
+        const auto peer = document().object(interrupt_character);
+        send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+        if (!bone_creation_ || !status().contains(expected_scope)) return failed(__LINE__);
+        preview_character(interrupt_character);
+        send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+        const auto after = document().history_usage();
+        if (bone_creation_ || document().revision() != revision || document().object(interrupt_character) != peer ||
+            after.undo_entries != history.undo_entries || after.redo_entries != history.redo_entries)
+            return failed(__LINE__);
+        preview_character({});
+        select_object(parent);
+        scene_.prepare();
+        if (!input_actions_->invoke("tool.create")) return failed(__LINE__);
+        qInfo("Native Create Bone owner switch cancelled the active gesture");
+    }
     send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
     send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});

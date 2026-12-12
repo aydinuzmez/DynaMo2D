@@ -705,3 +705,19 @@ Final native Debug, Release and ASan/UBSan passed 79/79 each, including the mode
 | Weight Painting | Native integration verified linked ownership outside Pose mode and the existing Escape and history checks. The four-character fixture retains inheritance-reset evidence. | No new weight authoring behavior. |
 
 The first targeted mode integration attempt stopped at the new transform check. The final focused interaction suite passed 3/3. All five headless configurations passed 60/60, and native Debug, Release and ASan/UBSan passed 79/79 each, including the cold restart tests. Each desktop configuration passed three focused attachment/shared-rig pairs. Exposure recovery, overlap and teardown remained covered. The historical post-readiness timeout did not recur and remains unattributed. Gate A and Gate B remain PARTIAL.
+
+### Criterion 13 linked transforms and document lifetime
+
+| Surface | Native evidence | Remaining evidence |
+| --- | --- | --- |
+| Linked Rotate, Scale and Shear | Qt pointer scope at press and movement, a single character-local override, exact undo and redo, Escape, and owner, mode and selection interruption. The master bone and peer character remained unchanged. | None for the tested Setup linked pose paths. |
+| Create Bone | Switching the preview character during the active drag cancelled the staged edit. The fixture compared revision, undo/redo counts and the peer record. | Document replacement during the active gesture. |
+| Mesh Geometry | Vertex, edge, face and warp gestures each cancelled on a preview-owner switch, preserving the authored object, both character records and history. The existing commit and history checks still ran. | Document replacement during each active gesture. |
+
+The expanded focused Qt/Metal suite passed 3/3. Capture production code was unchanged. The original post-readiness timeout remains unattributed.
+
+The Quartz destination mutation renamed the destination bone in the shared master's subtree at the native drop callback. The captured revision then rejected the drop, preserving the source record, world transform and history relative to the deliberate edit. This covers a stale destination within the same-master path. Cross-master rejection remains covered by the earlier native test. The first active-document replacement attempt stopped before drag delivery because the fixture had no save path. That attempt is excluded from rejection evidence.
+
+The corrected Quartz rerun reopened a saved copy of the active document inside the native drop callback. The new editor session kept the serialized stable IDs, and the original drop was rejected with the source record, world transform, replacement revision and history unchanged. Earlier stale-context evidence is retained.
+
+All five headless configurations passed 60/60. Native Debug, Release and ASan/UBSan passed 79/79 each, including native integration and cold restart. Each desktop configuration passed all three focused attachment/shared-rig pairs. The final save-path correction affected the opt-in Quartz reopen test only, which was rebuilt and run in Debug. Deterministic exposure recovery, overlapping delivery and pending teardown retained direct evidence. The historical post-readiness timeout did not recur. Gate A remains PARTIAL for document replacement during Create Bone and mesh gestures. Gate B remains PARTIAL because the older timeout remains unattributed and no acceptance decision has made that uncertainty non-blocking.

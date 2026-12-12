@@ -764,7 +764,7 @@ class RigControls {
         if (auto* container = window_.centralWidget()) container->setFocus();
         QCoreApplication::processEvents();
         const auto original_children = project.children(source);
-        if (!viewport_.exercise_bone_tool()) return fail(__LINE__);
+        if (!viewport_.exercise_bone_tool(ember)) return fail(__LINE__);
         ObjectId bone;
         for (const auto id : project.children(source)) {
             if (std::ranges::find(original_children, id) != original_children.end()) continue;
@@ -791,6 +791,39 @@ class RigControls {
         if (!viewport_.exercise_group_drag('g', [&] { viewport_.preview_character(ember); }) ||
             project.object(bone) != setup || project.object(beacon) != beacon_before ||
             project.object(ember) != ember_before) return fail(__LINE__);
+        const auto select_linked_bone = [&] {
+            viewport_.preview_character(beacon);
+            viewport_.set_pose_mode(true);
+            viewport_.select_object(bone);
+            viewport_.prepare_authoring_frame();
+        };
+        for (const char tool : {'r', 's', 'h'}) {
+            select_linked_bone();
+            if (!viewport_.exercise_group_drag(tool, [&] { viewport_.preview_character(ember); }))
+                return fail(__LINE__);
+            select_linked_bone();
+            if (!viewport_.exercise_group_drag(tool, [&] { viewport_.select_object(source); }))
+                return fail(__LINE__);
+            select_linked_bone();
+            bool entered_animate = false;
+            if (!viewport_.exercise_group_drag(tool, [&] { entered_animate = actions_.invoke("animation.mode"); }) ||
+                !entered_animate || !actions_.invoke("animation.mode") ||
+                project.object(beacon) != beacon_before || project.object(ember) != ember_before ||
+                project.object(bone) != setup) return fail(__LINE__);
+            select_linked_bone();
+            const auto revision = project.revision();
+            if (!viewport_.exercise_group_drag(tool) || project.revision() != revision + 1 ||
+                project.object(bone) != setup || project.object(ember) != ember_before) return fail(__LINE__);
+            const auto edited = project.object(beacon);
+            const auto& overrides = std::get<CharacterDefinition>(edited->rig).bones;
+            const auto changed = overrides.find(bone);
+            if (changed == overrides.end() || !changed->second.setup ||
+                changed->second.setup->linear == setup->local.linear ||
+                !project.undo() || project.object(beacon) != beacon_before ||
+                !project.redo() || project.object(beacon) != edited ||
+                !project.undo() || project.object(beacon) != beacon_before) return fail(__LINE__);
+            qInfo() << "Linked transform scope, interruptions and exact history verified" << tool;
+        }
         viewport_.preview_character({});
         viewport_.set_pose_mode(false);
         viewport_.select_object(bone);
@@ -874,7 +907,7 @@ class RigControls {
         const auto geometry = project.object(mesh);
         if (std::get<MeshDefinition>(geometry->rig).vertices.size() !=
             std::get<MeshDefinition>(original_geometry->rig).vertices.size() + 1) return fail(__LINE__);
-        if (!viewport_.exercise_mesh_viewport()) return fail(__LINE__);
+        if (!viewport_.exercise_mesh_viewport({}, ember)) return fail(__LINE__);
         const auto switched_revision = project.revision();
         viewport_.preview_character(ember);
         viewport_.prepare_authoring_frame();
@@ -2861,6 +2894,7 @@ class RigControls {
         if (const auto handoff = qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_COORDINATES"); !handoff.isEmpty()) {
             if (!exercise_native_order(handoff, id, created_rig->created_objects[0], bone, sibling))
                 return false;
+            if (qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_CASE") == "stale-reopen") return true;
         }
         const auto click = [this](ObjectId object, Qt::KeyboardModifiers modifiers) {
             const auto point = tree_->visualItemRect(items_.at(object)).center();
@@ -4511,6 +4545,9 @@ class RigControls {
         const auto scenario = qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_CASE", "onto");
         auto source_id = scenario == "above" ? sibling : bone;
         const bool interrupted = scenario.startsWith("stale-");
+        const bool reopen = scenario == "stale-reopen";
+        const auto save_path = QFileInfo(handoff).dir().filePath("Staged Drag.dynamo");
+        if (reopen && !viewport_.save_project(save_path)) return false;
         const bool rejected_drop = interrupted || scenario == "invalid" || scenario == "cross-master";
         ObjectId interrupt_character;
         if (scenario == "stale-character") {
@@ -4597,6 +4634,21 @@ class RigControls {
             [&](ObjectId id, DropPosition position) {
                 if (!interrupted || id != target_id) return commit(id, position);
                 if (!tree_move_is_current() || !hierarchy_drop(id, position)) return false;
+                if (reopen) {
+                    const auto session = viewport_.project_session();
+                    if (!viewport_.open_project(save_path) || viewport_.project_session() == session) return false;
+                    auto& replacement = viewport_.document();
+                    viewport_.select_object(source_id);
+                    const auto revision = replacement.revision();
+                    const auto history = replacement.history_usage();
+                    const bool accepted = commit(id, position);
+                    const auto after = replacement.history_usage();
+                    const auto world = replacement.world_transform(source_id);
+                    interruption_verified = !accepted && world && *world == *original_world &&
+                        replacement.object(source_id) == original_record && replacement.revision() == revision &&
+                        history.undo_entries == after.undo_entries && history.redo_entries == after.redo_entries;
+                    return accepted;
+                }
                 bool edited = false;
                 if (scenario == "stale-selection") {
                     viewport_.select_object(sibling);
@@ -4607,7 +4659,8 @@ class RigControls {
                     // Replacing the document here would invalidate this fixture's project reference.
                     ++tree_move_->session;
                 } else {
-                    const auto changed = scenario == "stale-master" ? rig : other_root;
+                    const auto changed = scenario == "stale-master" ? rig
+                        : scenario == "stale-destination" ? id : other_root;
                     const auto edit = project.execute(RenameObject{changed, "Changed during native drag"});
                     if (!edit) return false;
                     edited = true;

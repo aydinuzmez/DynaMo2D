@@ -797,7 +797,7 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
     return false;
 }
 
-bool Viewport::exercise_mesh_viewport(const QString& directory) {
+bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interrupt_character) {
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup)
         return false;
     scene_.prepare();
@@ -898,6 +898,31 @@ bool Viewport::exercise_mesh_viewport(const QString& directory) {
             !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !status().contains(expected_scope))
             return false;
         qInfo() << "Native mesh geometry scope and Escape verified" << name << expected_scope;
+        if (interrupt_character) {
+            const auto character = previewed_character();
+            const auto active = document().object(character);
+            const auto peer = document().object(interrupt_character);
+            const auto selection = selected_;
+            const auto tool = mesh_tool_;
+            const auto warp = mesh_warp_;
+            preview_character(interrupt_character);
+            send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+            const auto after = document().history_usage();
+            if (mesh_gesture_ || document().revision() != revision || document().object(object) != old ||
+                document().object(character) != active || document().object(interrupt_character) != peer ||
+                after.undo_entries != history.undo_entries || after.redo_entries != history.redo_entries)
+                return false;
+            preview_character(character);
+            select_objects(selection);
+            scene_.prepare();
+            mesh_tool_ = tool;
+            mesh_attachment_ = id;
+            mesh_warp_ = warp;
+            if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) ||
+                !mesh_gesture_ || !status().contains(expected_scope)) return false;
+            qInfo() << "Native mesh owner switch cancelled the active gesture" << name;
+        }
         const auto* preview_item = mesh_item();
         if (!preview_item || !outline_matches_prepared_mesh(*preview_item))
             return false;

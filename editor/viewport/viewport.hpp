@@ -156,7 +156,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_rig();
     [[nodiscard]] bool exercise_character_group_pose(const std::function<bool()>& numeric);
     [[nodiscard]] bool exercise_group_drag(char tool = 'g', const std::function<void()>& interrupt = {});
-    [[nodiscard]] bool exercise_bone_tool();
+    [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {});
     [[nodiscard]] bool exercise_bone_names();
     [[nodiscard]] bool exercise_input();
     [[nodiscard]] bool exercise_attachment_outlines();
@@ -179,7 +179,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool pixel_test_polled_while_hidden() const noexcept { return pixel_hidden_polls_ > 0; }
     void force_device_loss();
     [[nodiscard]] bool exercise_editing();
-    [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {});
+    [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {});
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
     [[nodiscard]] QString sample() const;
