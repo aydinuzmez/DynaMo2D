@@ -411,6 +411,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         {document().id(), document().revision()}, screen, {}, !hit && !warp_hit, additive,
         deformation_animation_ && deformation_animation_->is_animating(), subtractive};
     mesh_edit_message_.clear();
+    if (!mesh_gesture_->animate && !mesh_gesture_->marquee) gesture_scope_ = write_scope(mesh->id);
     if ((hit || warp_hit) && mesh_gesture_->animate)
         deformation_animation_->pause_deformation_playback();
     if (hit && mesh_tool_ != MeshTool::warp) {
@@ -877,18 +878,26 @@ bool Viewport::exercise_mesh_viewport(const QString& directory) {
         };
         report("input handler", route_samples);
         report("prepared preview", preview_samples);
+        const auto expected_scope = write_scope(mesh);
+        const auto history = document().history_usage();
+        if (expected_scope.isEmpty()) return false;
         if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
-            !mesh_gesture_ || mesh_gesture_->marquee || !frame(name + "-1-selected"))
+            !mesh_gesture_ || mesh_gesture_->marquee || !status().contains(expected_scope) || !frame(name + "-1-selected"))
             return false;
         if (!send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !moved_ ||
-            document().revision() != revision || !frame(name + "-2-preview"))
+            document().revision() != revision || !status().contains(expected_scope) || !frame(name + "-2-preview"))
             return false;
-        cancel_input();
-        if (document().object(object) != old || (name == "01-vertex" && !frame(name + "-2b-cancel")))
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(this, &escape);
+        const auto cancelled_history = document().history_usage();
+        if (document().revision() != revision || cancelled_history.undo_entries != history.undo_entries ||
+            cancelled_history.redo_entries != history.redo_entries ||
+            document().object(object) != old || (name == "01-vertex" && !frame(name + "-2b-cancel")))
             return false;
         if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
-            !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton))
+            !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !status().contains(expected_scope))
             return false;
+        qInfo() << "Native mesh geometry scope and Escape verified" << name << expected_scope;
         const auto* preview_item = mesh_item();
         if (!preview_item || !outline_matches_prepared_mesh(*preview_item))
             return false;

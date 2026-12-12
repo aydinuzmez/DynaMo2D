@@ -693,3 +693,15 @@ The capture teardown fixture opens an auxiliary Qt/Metal viewport. On its second
 Quartz confirmed both ownership labels for grouped same-master reparenting and cross-master rejection. The first linked-root attempt did not enter the drag callbacks. The linked-root rerun confirmed both labels, preserved linkage and world transform, and passed single-command undo/redo. The first-attempt evidence is retained.
 
 Final native Debug, Release and ASan/UBSan passed 79/79 each, including the mode integration rerun. The five headless configurations passed 60/60 each. Three traced attachment/shared-rig pairs passed in each desktop configuration. Twelve traced attachment runs exercised pending teardown, exposure recovery and overlapping delivery. The historical post-readiness timeout did not recur. Both gates remain PARTIAL. Criterion 14, project format v6 and the Phase 07 tally remain unchanged.
+
+### Criterion 13 native interruption and gesture scope
+
+| Surface | Verified evidence | Remaining evidence |
+| --- | --- | --- |
+| Tree drag | Five Quartz drops reached the native commit callback. A character switch, selection change, revision change, source-master rename and stale session token each rejected the drop without an additional revision or undo/redo entry. The source record and world transform were preserved. | The session case invalidated the captured token at the real callback. Live document replacement and destination-master mutation during the drag were not exercised. |
+| Translate, Rotate, Scale and Shear | Setup pointer events checked master scope at press and movement and verified Escape without changing revision or history. Translate also verified cancellation on character, mode and selection changes. The character-switch case preserved the master and both character records. | Linked Rotate, Scale and Shear and the broader interruption combinations remain open. |
+| Create Bone | The native drag checked master scope at press and movement, Escape with unchanged history, mode-switch cancellation and commit undo/redo. | Additional stale document cases remain open. |
+| Mesh Geometry | Vertex, edge, face and warp tests checked master scope at press and movement, native Escape with unchanged history and successful commit undo/redo. | The broader stale-context and owner-switch matrix remains open. |
+| Weight Painting | Native integration verified linked ownership outside Pose mode and the existing Escape and history checks. The four-character fixture retains inheritance-reset evidence. | No new weight authoring behavior. |
+
+The first targeted mode integration attempt stopped at the new transform check. The final focused interaction suite passed 3/3. All five headless configurations passed 60/60, and native Debug, Release and ASan/UBSan passed 79/79 each, including the cold restart tests. Each desktop configuration passed three focused attachment/shared-rig pairs. Exposure recovery, overlap and teardown remained covered. The historical post-readiness timeout did not recur and remains unattributed. Gate A and Gate B remain PARTIAL.

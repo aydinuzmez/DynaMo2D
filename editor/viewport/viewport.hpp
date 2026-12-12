@@ -155,7 +155,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_capture_teardown();
     [[nodiscard]] bool exercise_rig();
     [[nodiscard]] bool exercise_character_group_pose(const std::function<bool()>& numeric);
-    [[nodiscard]] bool exercise_group_drag(char tool = 'g');
+    [[nodiscard]] bool exercise_group_drag(char tool = 'g', const std::function<void()>& interrupt = {});
     [[nodiscard]] bool exercise_bone_tool();
     [[nodiscard]] bool exercise_bone_names();
     [[nodiscard]] bool exercise_input();
@@ -256,6 +256,9 @@ class Viewport final : public QWindow {
     void preview_mesh_gesture(MeshGesture& gesture);
     QString mesh_edit_message_;
     QString edit_scope_status_;
+    QString gesture_scope_;
+    [[nodiscard]] QString write_scope(ObjectId target) const;
+    void capture_transform_scope(ObjectId target);
     struct PaintGesture {
         ObjectId mesh;
         ObjectId character;

@@ -784,6 +784,21 @@ class RigControls {
             if (!viewport_.exercise_group_drag(tool) || project.object(bone)->local.linear == setup->local.linear ||
                 !actions_.invoke("history.undo") || project.object(bone) != setup) return fail(__LINE__);
         }
+        const auto beacon_before = project.object(beacon), ember_before = project.object(ember);
+        viewport_.preview_character(beacon);
+        viewport_.set_pose_mode(true);
+        viewport_.select_object(bone);
+        if (!viewport_.exercise_group_drag('g', [&] { viewport_.preview_character(ember); }) ||
+            project.object(bone) != setup || project.object(beacon) != beacon_before ||
+            project.object(ember) != ember_before) return fail(__LINE__);
+        viewport_.preview_character({});
+        viewport_.set_pose_mode(false);
+        viewport_.select_object(bone);
+        bool switched_mode = false;
+        if (!viewport_.exercise_group_drag('g', [&] { switched_mode = actions_.invoke("animation.mode"); }) ||
+            !switched_mode || !actions_.invoke("animation.mode") || project.object(bone) != setup) return fail(__LINE__);
+        if (!viewport_.exercise_group_drag('g', [&] { viewport_.select_object(source); }) ||
+            project.object(bone) != setup) return fail(__LINE__);
         if (!actions_.invoke("character.pose_mode") || !viewport_.authoring_pose() ||
             !actions_.invoke("character.pose_mode") || viewport_.authoring_pose()) return fail(__LINE__);
 
@@ -4495,7 +4510,15 @@ class RigControls {
         auto& project = viewport_.document();
         const auto scenario = qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_CASE", "onto");
         auto source_id = scenario == "above" ? sibling : bone;
-        const bool rejected_drop = scenario == "invalid" || scenario == "cross-master";
+        const bool interrupted = scenario.startsWith("stale-");
+        const bool rejected_drop = interrupted || scenario == "invalid" || scenario == "cross-master";
+        ObjectId interrupt_character;
+        if (scenario == "stale-character") {
+            const auto link = project.execute(CreateObject{"Drag interruption character", {}, {}, {},
+                                                            CharacterDefinition{rig, {}, {}}});
+            if (!link) return false;
+            interrupt_character = link->created_objects.front();
+        }
         ObjectId target_id = scenario == "above" ? bone : sibling;
         ObjectId destination = scenario == "above" || scenario == "below" ? rig : sibling;
         if (scenario == "cross" || scenario == "invalid") {
@@ -4551,6 +4574,8 @@ class RigControls {
         if (!scope_label) return false;
         const auto source_scope = surface->scope;
         const auto accepts = surface->accepts;
+        const auto commit = surface->commit;
+        bool interruption_verified = false;
         bool source_observed = false, target_observed = false;
         QScopedValueRollback source_hook(surface->scope, std::function<QString()>{[&] {
             const auto shown = source_scope();
@@ -4568,6 +4593,36 @@ class RigControls {
             }
             return accepted;
         }});
+        QScopedValueRollback commit_hook(surface->commit, std::function<bool(ObjectId, DropPosition)>{
+            [&](ObjectId id, DropPosition position) {
+                if (!interrupted || id != target_id) return commit(id, position);
+                if (!tree_move_is_current() || !hierarchy_drop(id, position)) return false;
+                bool edited = false;
+                if (scenario == "stale-selection") {
+                    viewport_.select_object(sibling);
+                } else if (scenario == "stale-character") {
+                    viewport_.preview_character(interrupt_character);
+                    viewport_.select_object(source_id);
+                } else if (scenario == "stale-session") {
+                    // Replacing the document here would invalidate this fixture's project reference.
+                    ++tree_move_->session;
+                } else {
+                    const auto changed = scenario == "stale-master" ? rig : other_root;
+                    const auto edit = project.execute(RenameObject{changed, "Changed during native drag"});
+                    if (!edit) return false;
+                    edited = true;
+                }
+                const auto revision = project.revision();
+                const auto history = project.history_usage();
+                const auto accepted = commit(id, position);
+                const auto after = project.history_usage();
+                const auto world = project.world_transform(source_id);
+                interruption_verified = !accepted && world && *world == *original_world && project.revision() == revision &&
+                    history.undo_entries == after.undo_entries && history.redo_entries == after.redo_entries &&
+                    project.object(source_id) == original_record;
+                if (edited && !project.undo()) interruption_verified = false;
+                return accepted;
+            }});
         const auto source = point(source_id, 0), target = point(target_id, edge);
         const auto coordinates = QString("%1 %2 %3 %4\n").arg(source.x()).arg(source.y())
                                      .arg(target.x()).arg(target.y()).toUtf8();
@@ -4578,7 +4633,7 @@ class RigControls {
         const auto previous = project.revision();
         const auto before = project.ordered_children(destination);
         const auto after_drop = project.subscribe([&](const ProjectChange& change) {
-            if (change.previous_revision == previous)
+            if (!interrupted && change.previous_revision == previous)
                 QTimer::singleShot(0, &wait_for_drop, &QEventLoop::quit);
         });
         QTimer::singleShot(rejected_drop ? 3000 : 10000, &wait_for_drop, &QEventLoop::quit);
@@ -4588,6 +4643,11 @@ class RigControls {
             return false;
         }
         qInfo() << "Native drag source and target scope verified" << scenario;
+        if (interrupted) {
+            if (interrupt_character) viewport_.preview_character({});
+            qInfo() << "Native interrupted hierarchy drop verified" << scenario << interruption_verified;
+            return interruption_verified;
+        }
         if (rejected_drop) {
             const bool rejected = project.revision() == previous && project.object(source_id) == original_record;
             qInfo() << "OS-mediated invalid hierarchy drop rejected" << scenario << rejected;

@@ -37,3 +37,5 @@ The native attachment fixture uses a real Qt hide/show transition during capture
 During a weight stroke, the viewport reports the captured write owner from the stroke context. A linked stroke identifies the character even outside Pose mode. A master stroke identifies the owning rig and its dependent count. The Tree drag image identifies the source, and the status bar identifies the hovered drop target and whether it is available.
 
 A native capture teardown fixture closes an auxiliary viewport with one Metal readback in flight and one capture queued. Destruction releases both callbacks, cancels viewport-owned Qt work and releases the renderer before the native surface. Destruction cancels delivery for these requests. No image is published or reported as saved.
+
+Viewport transform, Create Bone and Setup mesh gestures display the ownership scope captured at pointer press. That scope remains visible during movement, including when mesh diagnostics are shown. A change to object selection cancels active gestures before the new selection is installed. Character and mode changes use the established cancellation paths.

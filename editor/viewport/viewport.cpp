@@ -761,7 +761,7 @@ bool Viewport::exercise_rig() {
     scene_.prepare();
     return !scene_.bones.empty() && !scene_.items.empty() && document().object(selected.id) == original;
 }
-bool Viewport::exercise_group_drag(char tool) {
+bool Viewport::exercise_group_drag(char tool, const std::function<void()>& interrupt) {
     scene_.prepare();
     select_tool(tool);
     const auto gizmo = transform_gizmo();
@@ -796,14 +796,56 @@ bool Viewport::exercise_group_drag(char tool) {
               static_cast<double>(samples[49]) / 1e6, static_cast<double>(samples[94]) / 1e6,
               static_cast<double>(samples[98]) / 1e6);
     }
-    if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
-        !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !scene_.dragging()) {
+    const auto expected = input_actions_->mode() == input::EditorMode::setup
+        ? write_scope(scene_.posed() && previewed_character() ? previewed_character() : selected_object()) : QString{};
+    const auto matches_scope = [&] {
+        const auto displayed = status();
+        if (expected.isEmpty() || displayed.contains(expected)) return true;
+        qWarning() << "Transform gesture scope mismatch" << tool << expected << displayed;
+        return false;
+    };
+    const auto pointer = [&](QEvent::Type type, Vector2 at, Qt::MouseButton button, Qt::MouseButtons held) {
+        const QPointF point(at.x, at.y);
+        QMouseEvent event(type, point, point, button, held, {});
+        QCoreApplication::sendEvent(this, &event);
+    };
+    if (!expected.isEmpty()) {
+        const auto revision = document().revision();
+        const auto history = document().history_usage();
+        pointer(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        if (!matches_scope()) return false;
+        pointer(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+        if (!scene_.dragging() || !matches_scope()) return false;
+        if (interrupt) interrupt();
+        else {
+            if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QCoreApplication::sendEvent(this, &escape);
+        }
+        pointer(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+        const auto after = document().history_usage();
+        if (scene_.dragging() || document().revision() != revision ||
+            history.undo_entries != after.undo_entries || history.redo_entries != after.redo_entries) {
+            qWarning() << "Transform gesture cancellation changed state" << tool << revision << document().revision();
+            return false;
+        }
+        if (interrupt) {
+            qInfo() << "Native transform interruption preserved revision and history" << tool << expected;
+            return true;
+        }
+    }
+    pointer(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    if (!matches_scope()) return false;
+    pointer(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    if (!scene_.dragging() || !matches_scope()) {
         qWarning() << "Group gesture did not start" << pressed_object_.sequence << "selection" << selected_.size()
                    << "button" << pressed_button_ << "moved" << moved_ << "start" << from.x << from.y;
         cancel_input();
         return false;
     }
-    return send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+    pointer(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+    if (!expected.isEmpty()) qInfo() << "Native transform gesture scope and Escape verified" << tool << expected;
+    return !scene_.dragging();
 }
 bool Viewport::exercise_character_group_pose(const std::function<bool()>& numeric) {
     auto& project = document();
@@ -902,13 +944,21 @@ bool Viewport::exercise_bone_tool() {
         QCoreApplication::sendEvent(this, &event);
     };
     const auto revision = document().revision();
+    const auto expected_scope = write_scope(parent);
+    const auto history = document().history_usage();
     send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    if (expected_scope.isEmpty() || !status().contains(expected_scope)) return failed(__LINE__);
     send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    if (!status().contains(expected_scope)) return failed(__LINE__);
     if (!bone_creation_ || document().revision() != revision) return failed(__LINE__);
     QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QCoreApplication::sendEvent(this, &escape);
     send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
-    if (bone_creation_ || document().revision() != revision || selected_object() != parent) return failed(__LINE__);
+    const auto cancelled_history = document().history_usage();
+    if (bone_creation_ || document().revision() != revision || selected_object() != parent ||
+        cancelled_history.undo_entries != history.undo_entries ||
+        cancelled_history.redo_entries != history.redo_entries) return failed(__LINE__);
+    qInfo() << "Native Create Bone scope and Escape verified" << expected_scope;
     send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
     send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
@@ -1413,11 +1463,43 @@ void Viewport::reset_project_tools() {
     framed_ = false;
     schedule_draw();
 }
+QString Viewport::write_scope(ObjectId target) const {
+    const auto& project = *scene_.document();
+    auto record = project.object(target);
+    if (record && std::holds_alternative<CharacterDefinition>(record->rig))
+        return QStringLiteral("Linked character: %1").arg(QString::fromStdString(record->name));
+    while (record && record->parent) record = project.object(record->parent);
+    if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig)) return {};
+    return QStringLiteral("Master rig: %1 · %2 linked characters")
+        .arg(QString::fromStdString(record->name)).arg(project.rig_dependents(record->id).size());
+}
+
+void Viewport::capture_transform_scope(ObjectId target) {
+    if (input_actions_ && input_actions_->mode() == input::EditorMode::animate) return;
+    if (scene_.posed() && previewed_character()) {
+        gesture_scope_ = write_scope(previewed_character());
+        return;
+    }
+    if (!target) return;
+    QStringList scopes;
+    const auto add = [&](ObjectId id) {
+        const auto scope = write_scope(id);
+        if (!scope.isEmpty() && !scopes.contains(scope)) scopes.append(scope);
+    };
+    if (std::ranges::find(selected_, target) != selected_.end()) {
+        for (const auto id : selected_) add(id);
+    } else add(target);
+    gesture_scope_ = scopes.join(QStringLiteral("  •  "));
+}
+
 QString Viewport::status() const {
+    const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope
+        : gesture_scope_.isEmpty() ? edit_scope_status_ : gesture_scope_;
+    const auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
     if (!mesh_edit_message_.isEmpty())
-        return mesh_edit_message_;
+        return scope + mesh_edit_message_;
     if (!scene_.message().isEmpty())
-        return scene_.message();
+        return scope + scene_.message();
     if (!renderer_)
         return {};
     const auto& s = renderer_->stats();
@@ -1427,8 +1509,6 @@ QString Viewport::status() const {
             name = QString::fromStdString(record->name) + QStringLiteral("  •  ");
     const auto editor_mode = input_actions_ && input_actions_->mode() == input::EditorMode::animate
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
-    const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope : edit_scope_status_;
-    const auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
     return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + scope + name +
            QStringLiteral("%1%   %2 selected   %3 draws   %4 triangles")
                .arg(camera_.zoom * 100, 0, 'f', 0)
@@ -1467,6 +1547,8 @@ void Viewport::wheelEvent(QWheelEvent* event) {
 void Viewport::change_selection(std::vector<ObjectId> selection) {
     if (selection == selected_)
         return;
+    if (scene_.dragging() || scene_.dragging_target() || bone_creation_ || paint_gesture_ || mesh_gesture_)
+        cancel_input();
     synchronize_mesh_selection(selection);
     if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
@@ -1546,6 +1628,7 @@ void Viewport::enter_animate_mode() {
     if (mesh_tool_ == MeshTool::weights) mesh_tool_ = MeshTool::none;
 }
 void Viewport::cancel_input() {
+    gesture_scope_.clear();
     outline_pointer_.reset();
     bone_creation_.reset();
     mesh_gesture_.reset();
@@ -1585,6 +1668,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     if (pressed_button_ != Qt::NoButton)
         return;
     requestActivate();
+    gesture_scope_.clear();
     press_at_ = last_ = point(event->position());
     pressed_button_ = event->button();
     command_drag_ = event->modifiers().testFlag(input::primary_modifier());
@@ -1605,6 +1689,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
                 bone_creation_ = BoneCreation{selected_object(), {document().id(), document().revision()},
                                               *inverse, world, world,
                                               event->modifiers().testFlag(Qt::ShiftModifier)};
+                gesture_scope_ = write_scope(bone_creation_->parent);
                 schedule_draw();
                 return;
             }
@@ -1619,6 +1704,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         for (const auto& label : std::views::reverse(bone_label_hits_)) {
             if (label.bounds.contains(event->position())) {
                 pressed_object_ = label.bone;
+                capture_transform_scope(pressed_object_);
                 return;
             }
         }
@@ -1632,10 +1718,12 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             if ((mode_ == 's' && distance(gizmo->uniform) <= 8) ||
                 (mode_ == 'r' && std::abs(distance(gizmo->center) - 34) <= 8)) {
                 pressed_object_ = selected_object();
+                capture_transform_scope(pressed_object_);
                 return;
             }
             if (const auto x = distance(gizmo->x), y = distance(gizmo->y); mode_ != 'r' && std::min(x, y) <= 9) {
                 pressed_object_ = selected_object();
+                capture_transform_scope(pressed_object_);
                 pressed_axis_ = x < y ? ViewportScene::TransformAxis::x : ViewportScene::TransformAxis::y;
                 return;
             }
@@ -1655,6 +1743,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
                        world.y - selected->transform.translation.y) <= 42 / camera_.zoom)
             pressed_object_ = selected->id;
     }
+    if (!command_drag_) capture_transform_scope(pressed_object_);
 }
 const render::Item* Viewport::hovered_attachment() const {
     if (!overlays_ || !outline_pointer_ || pressed_button_ != Qt::NoButton || mesh_tool_ != MeshTool::none ||
@@ -1854,6 +1943,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
             if (result && !gesture.keep_parent) select_object(result->created_objects.front());
             if (!result) qWarning().noquote() << QString::fromStdString(result.error().detail);
         }
+        gesture_scope_.clear();
         schedule_draw();
         return;
     }
@@ -1864,6 +1954,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
             finish_mesh_gesture(point(event->position()));
         mesh_pointer_ = false;
         pressed_button_ = Qt::NoButton;
+        gesture_scope_.clear();
         schedule_draw();
         return;
     }
@@ -1905,6 +1996,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
     scene_.finish_target(true);
     pressed_button_ = Qt::NoButton;
     pointer_mode_ = input::GestureBinding::none;
+    gesture_scope_.clear();
     schedule_draw();
 }
 void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
