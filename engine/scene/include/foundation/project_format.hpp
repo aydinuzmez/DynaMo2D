@@ -27,6 +27,11 @@ public:
     /// Explicitly loads and validates a pinned external dependency without writing to it.
     [[nodiscard]] static ProjectResult<std::unique_ptr<Project>>
     load_rig_dependency(const Project& owner, ObjectId character, const std::filesystem::path& directory);
+    /// Verifies the reviewed source pin and atomically registers its relative path and character.
+    [[nodiscard]] static ProjectResult<EditReceipt>
+    link_rig_dependency(Project& owner, const std::filesystem::path& directory,
+                        const std::filesystem::path& source, ExternalRigPin expected,
+                        ObjectId rig, std::string name, EditContext context = {});
     /// Validates a replacement pin and applies the refresh through the project command API.
     [[nodiscard]] static ProjectResult<EditReceipt>
     refresh_rig_dependency(Project& owner, ObjectId character, const std::filesystem::path& directory,

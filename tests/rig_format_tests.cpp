@@ -123,26 +123,45 @@ TEST(RigFormat, CharacterWeightsKeepSharedGeometryAndBakeWhenMadeUnique) {
     ASSERT_TRUE(ProjectFormat::save(project, source_file));
 
     Project dependent;
-    const auto registered = dependent.execute(RegisterAsset{"source.dynamo", {}});
-    ASSERT_TRUE(registered);
     auto external = linked;
     external.external = ExternalRigPin{project.id(), project.revision()};
-    const auto created_external = dependent.execute(
-        CreateObject{"External", {}, {}, registered->created_assets.front(), external});
-    ASSERT_TRUE(created_external);
+    auto stale_pin = *external.external;
+    ++stale_pin.revision;
+    EXPECT_FALSE(ProjectFormat::link_rig_dependency(
+        dependent, directory / "relocated", source_file, stale_pin, ids[0], "Stale"));
+    EXPECT_TRUE(dependent.asset_ids().empty());
+    EXPECT_TRUE(dependent.traversal().empty());
+    EXPECT_EQ(dependent.history_usage().undo_entries, 0U);
+    const auto created_external = ProjectFormat::link_rig_dependency(
+        dependent, directory / "relocated", source_file, *external.external, ids[0], "External");
+    ASSERT_TRUE(created_external) << created_external.error().detail;
     const auto external_id = created_external->created_objects.front();
-    ASSERT_TRUE(ProjectFormat::load_rig_dependency(dependent, external_id, directory));
+    const auto reference = dependent.object(external_id)->asset;
+    EXPECT_EQ(dependent.asset(reference)->path, "../source.dynamo");
+    ASSERT_TRUE(dependent.undo());
+    EXPECT_FALSE(dependent.asset(reference));
+    EXPECT_FALSE(dependent.object(external_id));
+    ASSERT_TRUE(dependent.redo());
+    EXPECT_EQ(dependent.object(external_id)->asset, reference);
+    const auto another = ProjectFormat::link_rig_dependency(
+        dependent, directory / "relocated", source_file, *external.external, ids[0], "Another");
+    ASSERT_TRUE(another);
+    EXPECT_TRUE(another->created_assets.empty());
+    EXPECT_EQ(dependent.object(another->created_objects.front())->asset, reference);
+    ASSERT_TRUE(dependent.undo());
+    ASSERT_TRUE(dependent.execute(UpdateRig{external_id, external}));
+    ASSERT_TRUE(ProjectFormat::load_rig_dependency(dependent, external_id, directory / "relocated"));
     const auto before_refresh = ProjectFormat::encode(dependent).value();
     ASSERT_TRUE(project.execute(RenameObject{ids[4], "Compatible source rename"}));
     ASSERT_TRUE(ProjectFormat::save(project, source_file));
-    ASSERT_TRUE(ProjectFormat::refresh_rig_dependency(dependent, external_id, directory));
+    ASSERT_TRUE(ProjectFormat::refresh_rig_dependency(dependent, external_id, directory / "relocated"));
     ASSERT_TRUE(dependent.undo());
     EXPECT_EQ(std::get<CharacterDefinition>(dependent.object(external_id)->rig).external, external.external);
     ASSERT_TRUE(dependent.redo());
     EXPECT_NE(ProjectFormat::encode(dependent).value(), before_refresh);
 
     const auto relocated_file = directory / "relocated" / "dependent.dynamo";
-    ASSERT_TRUE(ProjectFormat::save_as(dependent, directory, relocated_file));
+    ASSERT_TRUE(ProjectFormat::save_as(dependent, directory / "relocated", relocated_file));
     const auto reopened_dependent = ProjectFormat::load(relocated_file);
     ASSERT_TRUE(reopened_dependent);
     auto source = ProjectFormat::load_rig_dependency(**reopened_dependent, external_id, relocated_file.parent_path());

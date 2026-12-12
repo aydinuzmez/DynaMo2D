@@ -34,6 +34,10 @@
 #include <QSlider>
 #include <QScopedValueRollback>
 #include <QInputDialog>
+#include <QFileDialog>
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include "foundation/project_format.hpp"
+#endif
 #include <QHeaderView>
 #include <QGroupBox>
 #include <QLabel>
@@ -629,6 +633,11 @@ class RigControls {
                     viewport_.preview_character(viewport_.selected_object());
                 });
         });
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        add(menu, "character.link_external", "", "", QStringLiteral("Link External Character…"),
+            [this] { link_external_character(); }, input::EditorMode::setup,
+            [this] { return !viewport_.project_path().isEmpty(); });
+#endif
         add(menu, "character.preview", "", "", QStringLiteral("Preview Character…"), [this] {
             if (const auto id = choose(QStringLiteral("Character"), {7}))
                 viewport_.preview_character(id);
@@ -653,6 +662,10 @@ class RigControls {
             if (!viewport_.refresh_character_source(record->id))
                 QMessageBox::warning(&window_, QStringLiteral("External Rig"), viewport_.file_message());
             viewport_.redraw();
+        }, input::EditorMode::setup, [this] {
+            const auto row = selected();
+            const auto* link = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
+            return viewport_.selected_objects().size() == 1 && link && link->external;
         });
         add(menu, "character.translation", "", "", QStringLiteral("Character Bone Translation…"),
             [this] { edit_character_translation(); });
@@ -2765,19 +2778,90 @@ class RigControls {
         if (!viewport_.open_project(path)) return fail(__LINE__);
         qInfo("Native Duplicate Rig and Make Unique verified ownership, history, Metal pixels and deterministic reopen");
 
+#ifdef FOUNDATION_VIEWPORT_FORMAT
         const auto master_pin = ExternalRigPin{viewport_.document().id(), viewport_.document().revision()};
         const auto external_path = directory.filePath("PinnedArtwork.dynamo");
         if (!QFile::copy(path, external_path)) return fail(__LINE__);
         viewport_.new_project();
         auto& owner = viewport_.document();
-        const auto refs = owner.execute(std::array<ProjectCommand, 2>{
-            RegisterAsset{"PinnedArtwork.dynamo", {}}, RegisterAsset{"fixture-blue.png", {}}});
-        if (!refs) return fail(__LINE__);
-        const auto external_link = owner.execute(CreateObject{"Pinned artwork character", {}, {}, refs->created_assets.front(),
-            CharacterDefinition{.skeleton = ids[0], .external = master_pin}});
-        if (!external_link || !viewport_.save_project(directory.filePath("ArtworkOwner.dynamo"))) return fail(__LINE__);
-        const auto external_id = external_link->created_objects.front();
+        const auto owner_path = directory.filePath("ArtworkOwner.dynamo");
+        if (!owner.execute(RegisterAsset{"fixture-blue.png", {}}) || !viewport_.save_project(owner_path))
+            return fail(__LINE__);
+        auto* external_action = menu_action("character.link_external");
+        auto* refresh_action = menu_action("character.refresh");
+        if (!external_action || !refresh_action) return fail(__LINE__);
+        const auto activate_rig_menu = [&](QAction* action) {
+            rig_menu->popup(window_.mapToGlobal(QPoint(32, 32)));
+            const bool enabled = action->isEnabled();
+            if (enabled) {
+                rig_menu->setActiveAction(action);
+                QKeyEvent accept(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QCoreApplication::sendEvent(rig_menu, &accept);
+            }
+            rig_menu->hide();
+            return enabled;
+        };
+        bool link_verified = false;
+        const auto link_revision = owner.revision();
+        const auto link_history = owner.history_usage();
+        QTimer link_dialog;
+        QObject::connect(&link_dialog, &QTimer::timeout, &window_, [&] {
+            auto* dialog = window_.findChild<QDialog*>("dynamo.external-link");
+            if (!dialog || !dialog->isVisible()) return;
+            link_dialog.stop();
+            auto* source = dialog->findChild<QLineEdit*>("external.path");
+            auto* label = dialog->findChild<QLineEdit*>("external.name");
+            auto* list = dialog->findChild<QComboBox*>("external.rig");
+            auto* identity = dialog->findChild<QLabel*>("external.identity");
+            auto* problem = dialog->findChild<QLabel*>("rig.problem");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            const auto controls = dialog->findChildren<QPushButton*>();
+            const auto inspect = std::ranges::find_if(controls, [](const auto* button) {
+                return button->text() == QStringLiteral("Load Source");
+            });
+            if (!source || !label || !list || !identity || !problem || !buttons || inspect == controls.end()) {
+                dialog->reject();
+                return;
+            }
+            auto* apply = buttons->button(QDialogButtonBox::Ok);
+            source->setText(directory.filePath("Missing.dynamo"));
+            (*inspect)->click();
+            const bool missing = !apply->isEnabled() && !problem->text().isEmpty();
+            source->setText(owner_path);
+            (*inspect)->click();
+            const bool self = !apply->isEnabled() && problem->text().contains("itself");
+            source->setText(external_path);
+            (*inspect)->click();
+            label->setText("Pinned artwork character");
+            if (!missing || !self || !apply->isEnabled() || !choose_item(*list, "Artwork rig") ||
+                !identity->text().contains(QString::fromStdString(id_string(master_pin.document))) ||
+                owner.revision() != link_revision || owner.history_usage().undo_entries != link_history.undo_entries) {
+                dialog->reject();
+                return;
+            }
+            apply->click();
+            link_verified = !dialog->isVisible();
+            if (!link_verified) {
+                qWarning() << problem->text();
+                dialog->reject();
+            }
+        });
+        link_dialog.start(1);
+        if (!activate_rig_menu(external_action) || !link_verified || owner.revision() != link_revision + 1 ||
+            owner.history_usage().undo_entries != link_history.undo_entries + 1)
+            return fail(__LINE__);
+        const auto external_id = viewport_.selected_object();
+        const auto linked_record = owner.object(external_id);
+        if (!linked_record || std::get<CharacterDefinition>(linked_record->rig).external != master_pin ||
+            owner.asset(linked_record->asset)->path != "PinnedArtwork.dynamo" ||
+            !owner.undo() || owner.object(external_id) || owner.asset(linked_record->asset) ||
+            !owner.redo() || owner.object(external_id) != linked_record)
+            return fail(__LINE__);
+        viewport_.preview_character(external_id);
         viewport_.select_object(external_id);
+        refresh();
+        if (!items_.contains(external_id) || !inspector_->text().contains("Pinned external rig"))
+            return fail(__LINE__);
         if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
                 auto* attachment = dialog.findChild<QComboBox*>("character.target");
                 auto* asset = dialog.findChild<QComboBox*>("character.asset");
@@ -2786,8 +2870,94 @@ class RigControls {
             }) || !capture_contains("external-override.png", 2) || !owner.undo() ||
             !capture_contains("external-inherited.png", 1) || !owner.redo())
             return fail(__LINE__);
-        QFile pinned(external_path);
-        if (!pinned.open(QIODevice::ReadOnly) || pinned.readAll() != original) return fail(__LINE__);
+        const auto peer_link = ProjectFormat::link_rig_dependency(owner, project_file_path(directory.absolutePath()),
+            project_file_path(external_path), master_pin, ids[0], "External peer");
+        if (!peer_link) return fail(__LINE__);
+        const auto external_peer = peer_link->created_objects.front();
+        const auto external_peer_record = owner.object(external_peer);
+        auto override_setup = std::get<CharacterDefinition>(owner.object(external_id)->rig);
+        override_setup.bones[ids[1]].length = 30;
+        if (!owner.execute(UpdateRig{external_id, override_setup})) return fail(__LINE__);
+        if (bone_tip(external_peer) != inherited_tips.front() ||
+            bone_tip(external_id) != inherited_tips.front() + Vector2{6, 0})
+            return fail(__LINE__);
+        viewport_.select_object(external_id);
+        const auto read_bytes = [](const QString& name) {
+            QFile file(name);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        if (read_bytes(external_path) != original) return fail(__LINE__);
+        auto updated_source = ProjectFormat::load(project_file_path(external_path));
+        if (!updated_source || !(*updated_source)->execute(UpdateTransform{ids[1], translated}) ||
+            !ProjectFormat::save(**updated_source, project_file_path(external_path))) return fail(__LINE__);
+        const auto source_bytes = read_bytes(external_path);
+        const auto old_link = owner.object(external_id);
+        const auto refresh_revision = owner.revision();
+        const auto before_history = owner.history_usage();
+        if (!activate_rig_menu(refresh_action) || owner.revision() != refresh_revision + 1 ||
+            read_bytes(external_path) != source_bytes) return fail(__LINE__);
+        auto expected_link = *old_link;
+        const auto updated_revision = (*updated_source)->revision();
+        std::get<CharacterDefinition>(expected_link.rig).external->revision = updated_revision;
+        const auto refreshed = owner.object(external_id);
+        viewport_.prepare_authoring_frame();
+        refresh();
+        if (refreshed != expected_link || !items_.contains(external_id) ||
+            !inspector_->text().contains(QStringLiteral("Rig revision %1").arg(updated_revision)) ||
+            viewport_.inspector_bone_tip(ids[1]) != inherited_tips.front() + delta + Vector2{6, 0} ||
+            owner.object(external_peer) != external_peer_record ||
+            owner.history_usage().undo_entries != before_history.undo_entries + 1 ||
+            !owner.undo() || owner.object(external_id) != old_link ||
+            !owner.redo() || owner.object(external_id) != refreshed ||
+            !capture_contains("external-refreshed.png", 2)) return fail(__LINE__);
+
+        const auto backup = directory.filePath("PinnedArtwork.accepted.dynamo");
+        if (!QFile::rename(external_path, backup)) return fail(__LINE__);
+        Project incompatible;
+        if (!ProjectFormat::save(incompatible, project_file_path(external_path))) return fail(__LINE__);
+        const auto incompatible_bytes = read_bytes(external_path);
+        const auto failed_revision = owner.revision();
+        const auto failed_history = owner.history_usage();
+        bool diagnosed = false;
+        QTimer warning_timer;
+        QObject::connect(&warning_timer, &QTimer::timeout, &window_, [&] {
+            auto* warning = window_.findChild<QMessageBox*>();
+            if (!warning || !warning->isVisible()) return;
+            warning_timer.stop();
+            diagnosed = warning->text().contains("source identity changed");
+            warning->accept();
+        });
+        warning_timer.start(1);
+        if (!activate_rig_menu(refresh_action) || !diagnosed || owner.revision() != failed_revision ||
+            owner.object(external_id) != refreshed || owner.history_usage().undo_entries != failed_history.undo_entries ||
+            owner.history_usage().redo_entries != failed_history.redo_entries ||
+            read_bytes(external_path) != incompatible_bytes ||
+            !QFile::remove(external_path) || !QFile::rename(backup, external_path))
+            return fail(__LINE__);
+
+        if (!owner.execute(DeleteObject{external_peer}) || !directory.mkpath("portable")) return fail(__LINE__);
+        const auto portable = directory.filePath("portable/ArtworkOwner.dynamo");
+        if (!viewport_.save_project(portable)) return fail(__LINE__);
+        const auto portable_bytes = read_bytes(portable);
+        if (portable_bytes.isEmpty() || !viewport_.open_project(portable) ||
+            viewport_.document().object(external_id) != refreshed ||
+            viewport_.document().asset(refreshed->asset)->path != "../PinnedArtwork.dynamo" ||
+            !viewport_.save_project(portable) || read_bytes(portable) != portable_bytes ||
+            read_bytes(external_path) != source_bytes) return fail(__LINE__);
+        viewport_.preview_character(external_id);
+        if (!capture_contains("external-portable.png", 2)) return fail(__LINE__);
+        if (qEnvironmentVariableIsSet("DYNAMO_ATTACHMENT_EVIDENCE")) {
+            const QDir external_evidence(QDir(proof_path).filePath("external"));
+            if (!QDir().mkpath(external_evidence.filePath("portable")) ||
+                !QFile::copy(portable, external_evidence.filePath("portable/ArtworkOwner.dynamo")) ||
+                !QFile::copy(external_path, external_evidence.filePath("PinnedArtwork.dynamo")))
+                return fail(__LINE__);
+            for (const auto* image : image_names)
+                if (!QFile::copy(directory.filePath(QString::fromLatin1(image)),
+                                external_evidence.filePath(QString::fromLatin1(image)))) return fail(__LINE__);
+        }
+        qInfo("Native external link, compatible refresh, incompatible rejection and portable reopen verified");
+#endif
         if (!viewport_.exercise_capture_teardown()) return fail(__LINE__);
         qInfo("Verified native attachment and skin authoring, painter-order Metal pixels, linked artwork isolation, animation and deterministic reopen");
         return true;
@@ -5596,6 +5766,111 @@ class RigControls {
             viewport_.select_object(result->created_objects.front());
         viewport_.redraw();
     }
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    static std::filesystem::path project_file_path(const QString& value) {
+        const auto bytes = value.toUtf8();
+        return std::filesystem::path(std::u8string(bytes.cbegin(), bytes.cend()));
+    }
+
+    void link_external_character() {
+        const auto owner_path = viewport_.project_path();
+        const auto session = viewport_.project_session();
+        const EditContext context{viewport_.document().id(), viewport_.document().revision()};
+        QDialog dialog(&window_);
+        dialog.setWindowTitle(QStringLiteral("Link External Character"));
+        dialog.setObjectName(QStringLiteral("dynamo.external-link"));
+        QFormLayout form(&dialog);
+        QLineEdit path;
+        path.setObjectName(QStringLiteral("external.path"));
+        QPushButton browse(QStringLiteral("Browse…"));
+        QPushButton inspect(QStringLiteral("Load Source"));
+        QComboBox rigs;
+        rigs.setObjectName(QStringLiteral("external.rig"));
+        QLineEdit name(QStringLiteral("Character"));
+        name.setObjectName(QStringLiteral("external.name"));
+        QLabel identity, problem;
+        identity.setObjectName(QStringLiteral("external.identity"));
+        problem.setObjectName(QStringLiteral("rig.problem"));
+        identity.setWordWrap(true);
+        problem.setWordWrap(true);
+        identity.setTextFormat(Qt::PlainText);
+        problem.setTextFormat(Qt::PlainText);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        auto* accept = buttons.button(QDialogButtonBox::Ok);
+        accept->setEnabled(false);
+        form.addRow(QStringLiteral("Source project"), &path);
+        form.addRow(&browse, &inspect);
+        form.addRow(&identity);
+        form.addRow(QStringLiteral("Master rig"), &rigs);
+        form.addRow(QStringLiteral("Character name"), &name);
+        form.addRow(&problem);
+        form.addRow(&buttons);
+        std::vector<ObjectId> roots;
+        ExternalRigPin pin{};
+        QObject::connect(&path, &QLineEdit::textChanged, &dialog, [&] {
+            roots.clear();
+            rigs.clear();
+            identity.clear();
+            problem.clear();
+            accept->setEnabled(false);
+        });
+        QObject::connect(&browse, &QPushButton::clicked, &dialog, [&] {
+            const auto file = QFileDialog::getOpenFileName(&dialog, QStringLiteral("Select External Project"),
+                QFileInfo(owner_path).absolutePath(), QStringLiteral("DynaMo Projects (*.dynamo);;All Files (*)"));
+            if (!file.isEmpty()) {
+                path.setText(file);
+                inspect.click();
+            }
+        });
+        QObject::connect(&inspect, &QPushButton::clicked, &dialog, [&] {
+            roots.clear();
+            rigs.clear();
+            identity.clear();
+            accept->setEnabled(false);
+            auto source = ProjectFormat::load(project_file_path(path.text()));
+            if (!source) {
+                problem.setText(QString::fromStdString(source.error().detail));
+                return;
+            }
+            if ((*source)->id() == context.document) {
+                problem.setText(QStringLiteral("A project cannot link to itself."));
+                return;
+            }
+            pin = {(*source)->id(), (*source)->revision()};
+            for (const auto id : (*source)->children()) {
+                const auto record = (*source)->object(id);
+                if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig)) continue;
+                roots.push_back(id);
+                rigs.addItem(rig_item_name(*record));
+            }
+            identity.setText(QStringLiteral("Read-only source: %1\nDocument %2 · Revision %3")
+                .arg(QFileInfo(path.text()).fileName(), QString::fromStdString(id_string(pin.document)))
+                .arg(pin.revision));
+            problem.setText(roots.empty() ? QStringLiteral("The source has no master rigs.") : QString{});
+            accept->setEnabled(!roots.empty());
+        });
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            if (session != viewport_.project_session() || animating_() || viewport_.project_path() != owner_path) {
+                problem.setText(QStringLiteral("The consuming project changed. Reopen the link dialog."));
+                return;
+            }
+            if (rigs.currentIndex() < 0) return;
+            auto result = ProjectFormat::link_rig_dependency(viewport_.document(),
+                project_file_path(QFileInfo(owner_path).absolutePath()), project_file_path(path.text()), pin,
+                roots.at(static_cast<std::size_t>(rigs.currentIndex())), name.text().toStdString(), context);
+            if (!result) {
+                problem.setText(QString::fromStdString(result.error().detail));
+                return;
+            }
+            const auto id = result->created_objects.front();
+            viewport_.preview_character(id);
+            viewport_.select_object(id);
+            dialog.accept();
+        });
+        dialog.exec();
+    }
+#endif
     void edit_character_translation() {
         const auto record = selected();
         if (!record || !std::holds_alternative<CharacterDefinition>(record->rig))

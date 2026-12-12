@@ -2276,14 +2276,14 @@
             {
               "id": "DYN-P07-AC13",
               "title": "Shared rig and linked characters",
-              "workflow": "Testing",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/PHASE_07_VERIFICATION.md#L162"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The four-character macOS fixture covers shared ownership, distinct appearance, independent playback, sparse overrides, Duplicate Rig and embedded Make Unique, including deterministic v6 reopen and Metal output. Direct native external link creation and menu-to-result refresh evidence remain open.",
+              "acceptance_evidence": "Native macOS Qt and Metal fixtures verify the four-character shared rig, Duplicate Rig and Make Unique, external link creation and compatible refresh, incompatible-source rejection, override isolation, atomic history, portable reopen and cold launch.",
               "depends_on": [
                 "DYN-P07-VIEWPORT-OUTLINES"
               ]

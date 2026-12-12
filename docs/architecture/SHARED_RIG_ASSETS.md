@@ -16,6 +16,12 @@ Register a project-relative path to a source file and pin its document ID and sa
 
 Refresh checks the new source's identity and validates every override before committing the pin. External Make Unique materializes a fresh embedded rig and rebases existing texture paths into the dependent project. The source project file and textures stay on disk. Use an explicit Save As to relocate a project while preserving references. It starts a clean session for the relocated copy. Full self-contained packaging is outside this phase.
 
+In Setup, save the consuming project, then use **Rig → Link External Character**. Load a DynaMo project, review its read-only document identity and revision, and choose one of its master rigs and a character name. The action revalidates the reviewed pin and compiles the selected rig before submitting the edit. The consuming project registers or reuses the source's relative path. A new registration and character share one undo entry. The transaction uses the earlier registration command's index to resolve the asset ID, and the project format retains its existing relative linked-path representation.
+
+Select a pinned character in the Tree and use **Rig → Refresh External Rig** to accept a compatible saved source revision. The Inspector shows the accepted revision and the current override counts. Refresh updates the selected pin and retains the character's overrides. Undo restores the earlier pin, whose source revision must still be available at the registered path for resolution. A different document identity or incompatible override produces an error and leaves the pin and history intact. Linking and refreshing only read the source project.
+
+Criterion 13 covers these integrated link and refresh flows. Criterion 14 tracks broader external override authoring, conflict resolution and advanced revision diagnostics.
+
 ## Animation binding
 
 A future clip will target a stable rig root ID and persistent bone IDs. Character appearance and setup replacements preserve these identities. A compatible rig update can rebind the same track IDs to the new runtime snapshot. Make Unique creates new rig and child IDs, so moving a clip to the copy requires an explicit binding map in the animation layer. Clip serialization and runtime animation evaluation belong to Phase 05.

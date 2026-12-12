@@ -373,6 +373,38 @@ ProjectResult<std::unique_ptr<Project>> ProjectFormat::load_rig_dependency(
     return source;
 }
 
+ProjectResult<EditReceipt> ProjectFormat::link_rig_dependency(
+    Project& owner, const std::filesystem::path& directory, const std::filesystem::path& source_path,
+    ExternalRigPin expected, ObjectId rig, std::string name, EditContext context) {
+    if (auto checked = owner.state_->check_context(context); !checked) return std::unexpected(checked.error());
+    std::error_code ec;
+    const auto base = std::filesystem::canonical(directory, ec);
+    if (ec) return fail(io, "Cannot resolve the consuming project directory");
+    const auto file = std::filesystem::canonical(source_path, ec);
+    if (ec || !std::filesystem::is_regular_file(file, ec) || ec)
+        return fail(io, "External rig project is missing or cannot be read");
+    auto source = load(file);
+    if (!source) return std::unexpected(source.error());
+    if ((*source)->id() == owner.id()) return fail(cycle, "A project cannot link to itself");
+    if (ExternalRigPin{(*source)->id(), (*source)->revision()} != expected)
+        return fail(invalid_reference, "External source changed. Load the source again before linking.");
+    if (auto compiled = compile_rig(**source, rig); !compiled) return std::unexpected(compiled.error());
+    const auto relative = file.lexically_relative(base).generic_u8string();
+    const std::string path(relative.begin(), relative.end());
+    const bool linked = path.starts_with("../");
+    if (!project_detail::valid_asset_path(path, linked))
+        return fail(invalid_path, "External rig path cannot be made relative to this project");
+    CreateObject character{std::move(name), {}, {}, {}, CharacterDefinition{.skeleton = rig, .external = expected}};
+    for (const auto id : owner.asset_ids()) {
+        if (owner.asset(id)->path != path) continue;
+        character.asset = id;
+        return owner.execute(std::move(character), context);
+    }
+    character.asset_command = 0;
+    return owner.execute(std::array<ProjectCommand, 2>{
+        RegisterAsset{path, {}, linked}, std::move(character)}, context);
+}
+
 ProjectResult<EditReceipt> ProjectFormat::refresh_rig_dependency(
     Project& owner, ObjectId id, const std::filesystem::path& directory, EditContext context) {
     if (auto checked = owner.state_->check_context(context); !checked) return std::unexpected(checked.error());

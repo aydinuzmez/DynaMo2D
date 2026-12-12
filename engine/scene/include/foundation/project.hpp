@@ -379,7 +379,7 @@ struct AssetRecord {
 };
 
 enum class ReparentMode { preserve_local, preserve_world };
-struct CreateObject { std::string name; ObjectId parent{}; Transform2D local{}; AssetId asset{}; RigDefinition rig{}; std::optional<std::size_t> parent_command{}; };
+struct CreateObject { std::string name; ObjectId parent{}; Transform2D local{}; AssetId asset{}; RigDefinition rig{}; std::optional<std::size_t> parent_command{}; std::optional<std::size_t> asset_command{}; };
 struct DeleteObject { ObjectId id; }; // Deletes the subtree.
 struct RenameObject { ObjectId id; std::string name; };
 struct UpdateTransform { ObjectId id; Transform2D local; };
@@ -393,7 +393,7 @@ struct OrderObjects {
 };
 struct UpdateMetadata { ProjectMetadata value; };
 struct UpdateSettings { Properties value; };
-struct RegisterAsset { std::string path; Properties metadata; };
+struct RegisterAsset { std::string path; Properties metadata; bool linked = false; };
 struct RemoveAsset { AssetId id; }; // Rejects live references.
 struct UpdateRig { ObjectId id; RigDefinition definition; };
 /// Modify selected stable vertices without changing topology. Omitted properties remain unchanged.

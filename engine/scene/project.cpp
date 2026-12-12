@@ -345,6 +345,7 @@ struct Project::State::Draft {
     }
 
     std::map<std::size_t,ObjectId> created;
+    std::map<std::size_t, AssetId> registered_assets;
     std::size_t command_index=0;
     bool rig_check=false;
 
@@ -452,6 +453,12 @@ struct Project::State::Draft {
         if (command.parent_command) {
             if (command.parent) return fail(invalid_reference,"Use a parent ID or a transaction reference");
             command.parent=rig_transaction_ref(*command.parent_command);
+        }
+        if (command.asset_command) {
+            const auto registered = registered_assets.find(*command.asset_command);
+            if (command.asset || registered == registered_assets.end())
+                return fail(invalid_reference, "Expected an earlier asset registration in this transaction");
+            command.asset = registered->second;
         }
         if (!resolve(command.parent) || !resolve(command.rig))
             return fail(invalid_reference,"Unknown transaction reference");
@@ -605,7 +612,7 @@ struct Project::State::Draft {
     }
 
     [[nodiscard]] ProjectResult<void> apply(const RegisterAsset& command) {
-        if (!valid_asset_path(command.path)) return fail(invalid_path, "Expected a normalized project-relative path");
+        if (!valid_asset_path(command.path, command.linked)) return fail(invalid_path, "Expected a normalized project-relative path");
         if (!valid_properties(command.metadata)) return fail(invalid_name, "Invalid asset metadata");
         const auto path = lookup(paths, command.path);
         if ((path && *path) || (!path && base.asset_paths.contains(command.path))) {
@@ -614,7 +621,8 @@ struct Project::State::Draft {
         if (next == std::numeric_limits<std::uint64_t>::max()) return fail(exhausted, "Identity space exhausted");
         const AssetId id{base.identity_scope, next++};
         if (asset(id)) return fail(duplicate, "Asset identity collision");
-        put(id, AssetRecord{id, command.path, command.metadata});
+        put(id, AssetRecord{id, command.path, command.metadata, command.linked});
+        registered_assets.emplace(command_index, id);
         return {};
     }
 
