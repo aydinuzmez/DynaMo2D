@@ -15,7 +15,7 @@ Issue [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / P
 | Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
 | Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
 
-Remaining work includes contextual Inspector and constraint groups, and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
+Remaining work includes dedicated constraint authoring groups and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
 
 ## Work item 1
 
@@ -31,7 +31,7 @@ Present the same hierarchy and stable IDs in both modes. Setup exposes asset-aut
 
 ## Work item 4
 
-Use contextual property layouts for skeletons, bones, slots, regions, meshes, skins, constraints, animation channels, rig controls and deformation objects. In Setup expose supported structural operations. Animate exposes supported keyable properties and consistently disables structural edits. Verify typed selection, linked scope, animation key state and atomic history.
+Use contextual property layouts for skeletons, bones, slots, regions, meshes, skins, constraints, animation channels, rig controls and deformation objects. In Setup expose supported structural operations. Animate exposes supported keyable properties and consistently disables structural edits. The existing Inspector groups applicable transforms and typed properties under selection-specific labels. It preserves the shared selection and routes Setup overrides and Animate keys through their existing transaction paths. [Native contextual Inspector verification](../development/PHASE_07_VERIFICATION.md#contextual-inspector)
 
 ## Work item 5
 

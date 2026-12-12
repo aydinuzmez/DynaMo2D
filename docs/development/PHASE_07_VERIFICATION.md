@@ -478,3 +478,15 @@ Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Windows x64, Direct3D 
 The initial Release matrix observed a failure in the external-artwork portion of the attachment regression. The unchanged test passed three consecutive focused reruns and the full Release rerun. The transient failure could not be reproduced.
 
 The five headless configurations passed 60/60 each, including the new index test. macOS ARM64 desktop Debug, Release and ASan/UBSan suites passed 78/78 each. The workspace, restart and animation cases also passed the final focused Debug and Release reruns after tightening selection restoration on structural edits.
+
+## Contextual Inspector
+
+Issue #270 verifies the existing typed Inspector on macOS ARM64 with native Qt and Metal. The Inspector groups applicable transforms and Setup or keyable properties. Entity headings cover skeletons, bones, slots, region and mesh attachments, skins, constraints, clips, rig controls, FFD, warp and stack objects. The active clip reports its selected channel and authored key count. Unsupported context fields are hidden or disabled. Constraint-specific authoring controls remain tracked by Issue #273.
+
+The workspace fixture checks typed contexts, mixed values, numeric previews, Escape, focus loss and stale selection rejection. With a linked character selected, changing a Setup control writes only its sparse override, and Reset to Inherited removes that override. Animate edits in the same character context write to the clip. Keying and playhead changes update authored indicators without rebuilding the property list. Dedicated native attachment, constraint, animation, mesh and shared-rig tests cover pickers, Auto Key, Key Edited, independent embedded and external rigs, undo/redo and save/reopen.
+
+Run `ctest --preset mac-arm64-editor-release -R '^editor\.(workspaces|constraint-authoring|attachment-authoring|gpu-animation-smoke|gpu-shared-rig-smoke)$' -V`. The capture harness can show the Inspector in both modes on the generated animation demo. [Inspector performance](PERFORMANCE_BASELINE.md#phase-07-contextual-inspector)
+
+Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Windows x64, Direct3D 12 and historical Spine parity remain unverified.
+
+The five headless configurations passed 60/60 each. Native desktop Debug, Release and ASan/UBSan passed 78/78 each. The final Release workspace and cold-restart cases passed again after the capture harness adjustment. The native captures show Setup Transform and Pose Transform on the original Beacon fixture, including a key marker in Animate.

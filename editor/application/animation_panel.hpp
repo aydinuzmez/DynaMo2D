@@ -11,6 +11,8 @@ class AnimationPanel final : public QDockWidget {
     ~AnimationPanel() override;
     void refresh();
     [[nodiscard]] std::shared_ptr<const CompiledAnimation> hierarchy_clip() const;
+    /// Read-only active channel for this clip, valid until the panel refreshes its clip data.
+    [[nodiscard]] const AnimationTrack* current_channel(ObjectId clip) const;
     void register_views(QMenu& menu, input::ActionRegistry& registry);
     void on_mode_change(std::function<void()> before, std::function<void(bool)> after);
     /// The setup value is the neutral value when the property has no existing key at the playhead.

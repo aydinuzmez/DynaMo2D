@@ -922,7 +922,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
                 (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy()) &&
                 workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy() &&
-                workspaces->exercise_views(*viewport, actions, *shortcuts) && rig_controls->exercise_mode_tree();
+                workspaces->exercise_views(*viewport, actions, *shortcuts) && rig_controls->exercise_mode_tree() &&
+                rig_controls->exercise_contextual_inspector();
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||

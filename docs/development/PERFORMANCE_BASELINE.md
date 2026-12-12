@@ -678,3 +678,9 @@ The Apple M4 Pro Release workspace fixture measured **15.460 / 17.972 / 20.624 m
 ### Phase 07 mode-aware Tree
 
 The Apple M4 Pro native Release fixture used 1,600 bones and 400 keyed tracks. Across 60 consecutive playhead steps, synchronous Tree key-state calculation and Qt item notifications measured **0.0068 / 0.0086 / 0.1941 ms** (median / P95 / P99). Every track started with a key at tick zero, so the first step clears 400 previous key states. Subsequent ticks contain six or seven keyed rows. The scope excludes clip compilation, index construction, animation sampling, Qt repaint and Metal presentation. Reproduce with `DYNAMO_MEASURE_TREE_KEYS=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.
+
+### Phase 07 Contextual Inspector
+
+The Apple M4 Pro native Release fixture switched from a rig control to 24 mixed-position bones and sent a Qt drag preview to the Local X scrub control. Sixty samples measured **0.5753 / 0.6856 / 0.7452 ms** for synchronous selection presentation and Inspector refresh, and **0.0287 / 0.0393 / 0.0794 ms** for the drag move and prepared preview (median / P95 / P99). The timer excludes repaint and Metal presentation. Each drag was cancelled and the document revision remained stable. Reproduce with `DYNAMO_MEASURE_CONTEXT_INSPECTOR=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.
+
+The smaller existing selection fixture measured 0.2553 / 0.2936 / 0.4137 ms for synchronous Inspector refresh, compared with 0.1132 / 0.1330 / 0.2308 ms at the preceding checkpoint. The newer fixture includes contextual layout updates. These samples do not isolate the cost of individual controls.

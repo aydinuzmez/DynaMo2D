@@ -246,6 +246,17 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, c
         } else if (name == "Animate Mode") {
             if (!actions.invoke("animation.mode")) return false;
         } else if (!activate(name)) return false;
+        if (qEnvironmentVariableIsSet("DYNAMO_CAPTURE_INSPECTOR")) {
+            window_.resize(1050, 820);
+            window_.resizeDocks({docks_[0], docks_[1]}, {180, 440}, Qt::Vertical);
+            for (const auto id : viewport.document().traversal()) {
+                const auto record = viewport.document().object(id);
+                if (record && std::holds_alternative<BoneDefinition>(record->rig)) {
+                    viewport.select_object(id);
+                    break;
+                }
+            }
+        }
         const auto raw = temporary.filePath("viewport.png");
         QEventLoop loop;
         auto captured = std::make_shared<bool>(false);

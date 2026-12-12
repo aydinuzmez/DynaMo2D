@@ -33,6 +33,7 @@
 #include <QScopedValueRollback>
 #include <QInputDialog>
 #include <QHeaderView>
+#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include "renderer/png.hpp"
@@ -131,9 +132,22 @@ class RigControls {
         name_ = new QLineEdit(properties);
         name_->setAccessibleName("Selected object name");
         name_->setPlaceholderText("Object name");
+        inspector_context_ = new QLabel(properties);
+        auto context_font = inspector_context_->font();
+        context_font.setBold(true);
+        inspector_context_->setFont(context_font);
+        property_layout->addWidget(inspector_context_);
         property_layout->addWidget(name_);
-        auto* fields = new QFormLayout;
-        property_layout->addLayout(fields);
+        auto* transform = new QGroupBox("Transform", properties);
+        auto* category = new QGroupBox("Properties", properties);
+        category->setObjectName("dynamo.inspector.context-properties");
+        transform_group_ = transform;
+        property_group_ = category;
+        transform_fields_ = new QFormLayout(transform);
+        property_fields_ = new QFormLayout(category);
+        property_layout->addWidget(transform);
+        property_layout->addWidget(category);
+        auto* fields = property_fields_;
         const std::array labels{"Local X", "Local Y", "Bone Length", "Constraint Mix", "Slot Draw Order",
                                 "Rotation (deg)", "Scale X", "Scale Y", "Shear X"};
         for (std::size_t i = 0; i < numeric_.size(); ++i) {
@@ -154,7 +168,7 @@ class RigControls {
                 label->start = [this, i] { return begin_numeric_scrub(i); };
                 label->move = [this](double dx) { preview_numeric_scrub(dx); };
                 label->finish = [this](bool commit) { finish_numeric_scrub(commit); };
-                fields->addRow(label, field);
+                transform_fields_->addRow(label, field);
             } else {
                 fields->addRow(QString::fromLatin1(labels[i]), field);
             }
@@ -276,7 +290,7 @@ class RigControls {
         });
         inspector_ = new QLabel(properties);
         inspector_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-        inspector_->setMargin(10);
+        inspector_->setMargin(4);
         property_layout->addWidget(inspector_, 1);
         scroll->setWidget(properties);
         inspector_dock->setWidget(scroll);
@@ -801,6 +815,101 @@ class RigControls {
             return fail(__LINE__);
         qInfo("Native mode-aware Tree verified clip and key edits, linked selection, filtering and reopen");
         return !qEnvironmentVariableIsSet("DYNAMO_MEASURE_TREE_KEYS") || measure_tree_keys();
+    }
+
+    bool exercise_contextual_inspector() {
+        const auto fail = [](int line) { qWarning() << "Contextual Inspector failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto entities = project.execute(std::array<ProjectCommand, 5>{
+            CreateObject{"Context rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Context bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Context control", rig_transaction_ref(0), {}, {}, ControlDefinition{}},
+            CreateObject{"Context character", {}, {}, {}, CharacterDefinition{rig_transaction_ref(0), {}, {}}},
+            CreateObject{"Peer character", {}, {}, {}, CharacterDefinition{rig_transaction_ref(0), {}, {}}}});
+        if (!entities || !property_animation_) return fail(__LINE__);
+        const auto& ids = entities->created_objects;
+        const auto bone = ids[1], control = ids[2], character = ids[3];
+        const auto peer_before = project.object(ids[4]), master_before = project.object(control);
+        AnimationDefinition clip{ids[0], 48000, 24};
+        clip.tracks = {{control, AnimationChannel::control_value, {{1, 0, 0.25}, {2, 2000, 0.5}}}};
+        const auto created = project.execute(CreateObject{"Context clip", {}, {}, {}, clip});
+        if (!created) return fail(__LINE__);
+        const auto clip_id = created->created_objects.front();
+        property_animation_->refresh();
+        viewport_.preview_character(character);
+        viewport_.set_pose_mode(true);
+        viewport_.select_object(control);
+        refresh();
+        if (inspector_context_->text() != "Rig Control" || property_selector_->currentText() != "Control value" ||
+            property_value_label_->text() != "Inherited" || !property_input_->isEnabled() ||
+            !transform_group_->isHidden()) return fail(__LINE__);
+        property_number_->setValue(0.4);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        if (std::get<CharacterDefinition>(project.object(character)->rig).controls.at(control) != 0.4 ||
+            property_value_label_->text() != "Override") return fail(__LINE__);
+        property_reset_->click();
+        const auto inherited = project.object(character);
+        if (!inherited || !std::get<CharacterDefinition>(inherited->rig).controls.empty() ||
+            !actions_.invoke("animation.mode")) return fail(__LINE__);
+        property_animation_->refresh();
+        refresh();
+        if (property_group_->title() != "Keyable Properties" || !property_input_->isEnabled() ||
+            property_selector_->findText("Control minimum") >= 0 || !property_reset_->isHidden() ||
+            !property_value_label_->text().endsWith(QStringLiteral("◆"))) return fail(__LINE__);
+        auto* label = property_value_label_;
+        const auto send = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const auto point = label->rect().center() + QPoint(dx, 0);
+            QMouseEvent event(type, point, label->mapToGlobal(point), button, buttons, {});
+            QCoreApplication::sendEvent(label, &event);
+        };
+        const auto before = project.revision();
+        send(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, 10, Qt::NoButton, Qt::LeftButton);
+        if (!property_scrub_) return fail(__LINE__);
+        QFocusEvent focus_out(QEvent::FocusOut);
+        QCoreApplication::sendEvent(label, &focus_out);
+        send(QEvent::MouseButtonRelease, 10, Qt::LeftButton, {});
+        if (property_scrub_ || project.revision() != before || property_number_->value() != 0.25)
+            return fail(__LINE__);
+        auto* const property_model = property_selector_->model();
+        int resets = 0;
+        const auto spy = QObject::connect(property_model, &QAbstractItemModel::rowsRemoved, tree_,
+                                          [&] { ++resets; });
+        if (!actions_.invoke("animation.next_frame")) return fail(__LINE__);
+        refresh();
+        QObject::disconnect(spy);
+        if (resets != 0 || property_number_->value() != 0.5 ||
+            !property_value_label_->text().endsWith(QStringLiteral("◆"))) return fail(__LINE__);
+        property_number_->setValue(0.65);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        if (project.revision() == before && !actions_.invoke("animation.key_edited")) return fail(__LINE__);
+        if (project.revision() != before + 1 || project.object(character) != inherited ||
+            project.object(ids[4]) != peer_before || project.object(control) != master_before ||
+            !project.undo() || std::get<AnimationDefinition>(project.object(clip_id)->rig).tracks != clip.tracks ||
+            !project.redo()) return fail(__LINE__);
+        property_animation_->refresh();
+        viewport_.select_object(clip_id);
+        refresh();
+        if (inspector_context_->text() != "Animation Clip" || !inspector_->text().contains("Active clip") ||
+            !inspector_->text().contains("2 keys") || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.set_pose_mode(false);
+        viewport_.preview_character({});
+        viewport_.select_object(bone);
+        refresh();
+        if (inspector_context_->text() != "Bone" || transform_group_->isHidden() || !name_->isEnabled())
+            return fail(__LINE__);
+        const auto bone_before = project.object(bone);
+        numeric_[0]->setValue(40);
+        viewport_.select_object(control);
+        QMetaObject::invokeMethod(numeric_[0], "editingFinished", Qt::DirectConnection);
+        if (project.object(bone) != bone_before || !project.execute(DeleteObject{bone})) return fail(__LINE__);
+        viewport_.select_object(bone);
+        refresh();
+        if (name_->isEnabled() || !transform_group_->isHidden() || property_input_->isEnabled())
+            return fail(__LINE__);
+        qInfo("Contextual Inspector verified ownership, keyable mode, focus cancellation and stale selection");
+        return !qEnvironmentVariableIsSet("DYNAMO_MEASURE_CONTEXT_INSPECTOR") || measure_context_inspector(ids[0], control);
     }
 
     bool exercise_bone_creation() {
@@ -1733,6 +1842,16 @@ class RigControls {
         const auto created = project.execute(fixture);
         if (!created) { qWarning().noquote() << QString::fromStdString(created.error().detail); return fail(__LINE__); }
         const auto& ids = created->created_objects;
+        for (const auto& [index, title] : std::array{
+                 std::pair{0U, "Skeleton"}, std::pair{1U, "Bone"}, std::pair{2U, "Slot"},
+                 std::pair{3U, "Mesh"}, std::pair{4U, "Mesh Attachment"}, std::pair{5U, "Skin"},
+                 std::pair{6U, "Rig Control"}, std::pair{7U, "Driven Parameter"},
+                 std::pair{8U, "Stack Operation"}, std::pair{9U, "FFD Vertex"},
+                 std::pair{10U, "Warp"}, std::pair{11U, "Warp Control Point"}}) {
+            viewport_.select_object(ids[index]);
+            refresh();
+            if (inspector_context_->text() != QString::fromLatin1(title)) return fail(__LINE__);
+        }
         viewport_.prepare_authoring_frame();
         const auto position = [&]() -> std::optional<Vector2> {
             viewport_.prepare_authoring_frame();
@@ -2544,8 +2663,17 @@ class RigControls {
         const auto stack_selection = viewport_.selected_stack_stage();
         const bool posed = viewport_.authoring_pose();
         const auto tick = viewport_.authoring_tick();
-        if (!rebuilt && !hierarchy_selection_dirty_ && stack_selection == inspected_stage_ && std::ranges::equal(viewport_.selected_objects(), inspected_objects_) && inspected_revision_ == project.revision() && inspector_animate_ == animate && inspector_pose_ == posed &&
-            (!animate || inspected_tick_ == tick))
+        const auto clip = animate && property_animation_ ? property_animation_->hierarchy_clip() : nullptr;
+        const auto character = viewport_.previewed_character();
+        const auto selected_ids = viewport_.selected_objects();
+        const auto* track = clip && id == clip->id() ? property_animation_->current_channel(id) : nullptr;
+        const auto channel = track ? std::optional{std::pair{track->target, track->channel}} : std::nullopt;
+        const bool selection_changed = !std::ranges::equal(selected_ids, inspected_objects_);
+        const bool context_changed = rebuilt || selection_changed || stack_selection != inspected_stage_ ||
+            clip != inspector_clip_ || character != inspector_character_ ||
+            inspector_animate_ != animate || inspector_pose_ != posed;
+        if (!context_changed && !hierarchy_selection_dirty_ && inspected_revision_ == project.revision() &&
+            channel == inspector_channel_ && (!animate || inspected_tick_ == tick))
             return;
         if (property_scrub_) {
             property_scrub_.reset();
@@ -2556,11 +2684,15 @@ class RigControls {
             viewport_.finish_numeric_transform(false);
         }
         const QScopedValueRollback updating(refreshing_, true);
+        const bool refresh_layout = context_changed || property_revision_ != project.revision();
         inspected_stage_ = stack_selection;
+        inspector_clip_ = clip;
+        inspector_channel_ = channel;
+        inspector_character_ = character;
         inspector_pose_ = posed;
+        inspector_animate_ = animate;
         inspected_tick_ = tick;
-        const auto selected_ids = viewport_.selected_objects();
-        if (rebuilt || hierarchy_selection_dirty_ || !std::ranges::equal(selected_ids, inspected_objects_)) {
+        if (rebuilt || hierarchy_selection_dirty_ || selection_changed) {
             hierarchy_selection_dirty_ = false;
             tree_->clearSelection();
             tree_->setCurrentItem(items_.contains(id) ? items_.at(id) : nullptr, 0, QItemSelectionModel::NoUpdate);
@@ -2571,12 +2703,18 @@ class RigControls {
         inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
-        refresh_properties(animate, posed);
+        if (refresh_layout) {
+            inspector_local_selection_ = std::ranges::all_of(inspected_objects_, [&](ObjectId object) {
+                return project.object(object).has_value();
+            });
+            refresh_properties(animate, posed);
+        } else display_property();
         refresh_key_state(animate);
         configure_artwork_->hide();
         slot_attachment_->hide();
         if (inspected_objects_.size() > 1) {
             refresh_multiple(project, animate);
+            if (refresh_layout) update_inspector_sections(nullptr);
             inspected_ = id;
             inspected_revision_ = project.revision();
             inspector_animate_ = animate;
@@ -2585,14 +2723,15 @@ class RigControls {
         inspected_ = id;
         inspected_revision_ = project.revision();
         inspector_animate_ = animate;
-        const auto record = project.object(id);
-        name_->setEnabled(record.has_value() && !animate && !posed);
+        const auto record = viewport_.inspector_source(id);
+        const bool local_record = inspector_local_selection_;
+        name_->setEnabled(local_record && !animate && !posed);
         name_->setText(record ? QString::fromStdString(record->name) : QString{});
         const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
         const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
-        inheritance_->setEnabled(bone && !animate && !posed);
+        inheritance_->setEnabled(local_record && bone && !animate && !posed);
         inheritance_->setCurrentIndex(bone ? static_cast<int>(bone->inheritance) : -1);
-        enabled_->setEnabled(constraint && !animate && !posed);
+        enabled_->setEnabled(local_record && constraint && !animate && !posed);
         enabled_->setChecked(constraint && constraint->enabled);
         configure_constraint_->setVisible(constraint != nullptr);
         configure_constraint_->setEnabled(constraint && !animate && !posed && selected_ids.size() == 1 &&
@@ -2626,7 +2765,7 @@ class RigControls {
         for (std::size_t i = 0; i < numeric_.size(); ++i) {
             const QSignalBlocker block(numeric_[i]);
             const auto value = record ? displayed_property(*record, i, animate || posed) : std::nullopt;
-            numeric_[i]->setEnabled(value && *value >= numeric_[i]->minimum() &&
+            numeric_[i]->setEnabled(local_record && value && *value >= numeric_[i]->minimum() &&
                                     *value <= numeric_[i]->maximum());
             numeric_[i]->setPrefix({});
             numeric_[i]->setSpecialValueText(value ? QString{} : QStringLiteral("—"));
@@ -2635,16 +2774,22 @@ class RigControls {
             numeric_[i]->clear_modified();
         }
         if (record) {
-            const auto& t = record->local;
-            auto description = QStringLiteral("Setup position  %1, %2\nLinear  %3  %4  %5  %6")
-                                   .arg(t.translation.x, 0, 'f', 1)
-                                   .arg(t.translation.y, 0, 'f', 1)
-                                   .arg(t.linear.m00, 0, 'f', 2)
-                                   .arg(t.linear.m01, 0, 'f', 2)
-                                   .arg(t.linear.m10, 0, 'f', 2)
-                                   .arg(t.linear.m11, 0, 'f', 2);
-            if (bone)
-                description += QStringLiteral("\nLength  %1").arg(bone->length, 0, 'f', 1);
+            QString description;
+            if (const auto* motion = std::get_if<AnimationDefinition>(&record->rig)) {
+                description = QStringLiteral("%1 s · %2 fps · %3 channels")
+                    .arg(static_cast<double>(motion->duration) / 48000, 0, 'f', 2)
+                    .arg(motion->frames_per_second).arg(motion->tracks.size());
+                if (clip && clip->id() == id) description.prepend(QStringLiteral("Active clip\n"));
+                if (track) {
+                    const auto target = project.object(track->target);
+                    description += QStringLiteral("\n%1 · %2 · %3 keys")
+                        .arg(target ? QString::fromStdString(target->name) : QString{},
+                             QString::fromLatin1(animation_channel_info(track->channel).label))
+                        .arg(track->keys.size());
+                    if (keyed_here_(track->target, track->channel)) description += QStringLiteral(" ◆");
+                }
+            }
+
             if (stack_selection && stack_selection->mesh == record->id)
                 description += QStringLiteral("\nDeformer stage %1").arg(stack_selection->operation);
             if (const auto* control = std::get_if<ControlDefinition>(&record->rig))
@@ -2664,12 +2809,101 @@ class RigControls {
                 if (dependents)
                     description.prepend(QStringLiteral("Shared master rig · %1 linked characters\n\n").arg(dependents));
             }
-            inspector_->setText(description);
+            if (const auto scope = project.object(character); scope && character != record->id)
+                description.prepend(QStringLiteral("%1 · %2\n")
+                    .arg(posed && !animate ? QStringLiteral("Character overrides") : QStringLiteral("Preview character"),
+                         QString::fromStdString(scope->name)));
+            inspector_->setText(description.trimmed());
         } else
-            inspector_->clear();
+            inspector_->setText("Select an object to inspect its properties.");
+        if (refresh_layout) update_inspector_sections(record ? &*record : nullptr);
     }
 
   private:
+    bool measure_context_inspector(ObjectId rig, ObjectId control) {
+        std::vector<ProjectCommand> commands;
+        for (int i = 0; i < 24; ++i)
+            commands.emplace_back(CreateObject{"Inspector sample " + std::to_string(i), rig,
+                {{}, {static_cast<double>(i), 0}}, {}, BoneDefinition{}});
+        const auto group = viewport_.document().execute(commands);
+        if (!group) return false;
+        std::array<qint64, 60> refresh_times{}, preview_times{};
+        QElapsedTimer timer;
+        auto* label = scrub_labels_[0];
+        const auto send = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const auto point = label->rect().center() + QPoint(dx, 0);
+            QMouseEvent event(type, point, label->mapToGlobal(point), button, buttons, {});
+            QCoreApplication::sendEvent(label, &event);
+        };
+        const auto revision = viewport_.document().revision();
+        for (std::size_t i = 0; i < refresh_times.size(); ++i) {
+            viewport_.select_object(control);
+            refresh();
+            viewport_.select_objects(group->created_objects);
+            timer.start();
+            refresh();
+            refresh_times[i] = timer.nsecsElapsed();
+            send(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+            if (!numeric_scrub_) return false;
+            timer.start();
+            send(QEvent::MouseMove, 5, Qt::NoButton, Qt::LeftButton);
+            preview_times[i] = timer.nsecsElapsed();
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QCoreApplication::sendEvent(label, &escape);
+            if (numeric_scrub_ || viewport_.document().revision() != revision) return false;
+        }
+        const auto report = [](const char* label_text, auto samples) {
+            std::ranges::sort(samples);
+            qInfo("%s (24 selected bones, 60 samples): median %.4f ms, P95 %.4f ms, P99 %.4f ms", label_text,
+                  static_cast<double>(samples[29]) / 1e6, static_cast<double>(samples[56]) / 1e6,
+                  static_cast<double>(samples[59]) / 1e6);
+        };
+        report("Contextual Inspector refresh", refresh_times);
+        report("Numeric drag preview", preview_times);
+        return true;
+    }
+
+    void update_inspector_sections(const ObjectRecord* record) {
+        static constexpr std::array titles{
+            "Object", "Skeleton", "Bone", "Slot", "Region Attachment", "Skin", "Constraint",
+            "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
+            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation"};
+        const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
+            record ? QString::fromLatin1(titles.at(record->rig.index())) : QStringLiteral("Properties");
+        const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
+        inspector_context_->setText(title);
+        inspector_context_->setVisible(record || !inspected_objects_.empty());
+        property_group_->setTitle(inspector_animate_ ? "Keyable Properties" : "Setup Properties");
+        property_group_->setAccessibleName(title);
+        name_->setVisible(record != nullptr);
+        transform_group_->setTitle(inspector_animate_ || inspector_pose_ ? "Pose Transform" : "Setup Transform");
+        bool transforms = false;
+        bool contextual = property_selector_->count() > 0;
+        for (std::size_t i = 0; i < numeric_.size(); ++i) {
+            const bool applicable = numeric_[i]->isEnabled();
+            if (transform_field(i)) {
+                transform_fields_->setRowVisible(numeric_[i], applicable);
+                transforms |= applicable;
+            } else {
+                property_fields_->setRowVisible(numeric_[i], applicable);
+                contextual |= applicable;
+            }
+        }
+        transform_group_->setVisible(transforms);
+        const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
+        const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+        property_fields_->setRowVisible(inheritance_, bone && inheritance_->isEnabled());
+        property_fields_->setRowVisible(enabled_, constraint && enabled_->isEnabled());
+        property_fields_->setRowVisible(property_selector_, property_selector_->count() > 0);
+        property_fields_->setRowVisible(property_input_, property_selector_->count() > 0);
+        property_fields_->setRowVisible(property_reset_, property_reset_->isEnabled());
+        const bool show_constraint = constraint != nullptr && inspected_objects_.size() == 1;
+        configure_constraint_->setVisible(show_constraint && configure_constraint_->isEnabled());
+        constraint_details_->setVisible(show_constraint);
+        property_group_->setVisible(contextual || show_constraint || !configure_artwork_->isHidden() ||
+                                    !slot_attachment_->isHidden() || !key_edited_->isHidden());
+    }
+
     const inspector::Property* active_property() const {
         const auto index = property_selector_->currentIndex();
         if (index < 0) return nullptr;
@@ -2727,8 +2961,8 @@ class RigControls {
             for (std::size_t i = 0; i < fields.size(); ++i) {
                 const auto& field = fields[i];
                 if (animate && (!field.channel || !property_animation_)) continue;
-                if (posed && (animate || (field.id != "bone.length" && field.id != "constraint.mix" &&
-                                         field.id != "control.value"))) continue;
+                if (posed && !animate && field.id != "bone.length" && field.id != "constraint.mix" &&
+                    field.id != "control.value") continue;
                 if (std::ranges::all_of(records, [&](const auto& record) {
                     if (!read_property(field, record)) return false;
                     if (!animate) return true;
@@ -2744,13 +2978,15 @@ class RigControls {
     void display_property() {
         const auto* field = active_property();
         property_input_->setEnabled(field != nullptr);
-        const auto linked = viewport_.authoring_pose() ? viewport_.document().object(viewport_.previewed_character())
+        const auto linked = viewport_.authoring_pose() && !animating_() ? viewport_.document().object(viewport_.previewed_character())
                                                        : std::nullopt;
         const auto* character = linked ? std::get_if<CharacterDefinition>(&linked->rig) : nullptr;
         property_reset_->setText(character ? "Reset to Inherited" : "Reset Property");
-        property_reset_->setEnabled(field && (character || field->default_value) && !animating_());
-        property_input_->setEnabled(field && (field->write || field->stack_owner) &&
-                                    (!viewport_.authoring_pose() || character));
+        const bool writable = field && (field->write || field->stack_owner) &&
+                              (character || (inspector_local_selection_ && (!viewport_.authoring_pose() || animating_())));
+        property_reset_->setEnabled(writable && (character || field->default_value) && !animating_());
+        property_fields_->setRowVisible(property_reset_, property_reset_->isEnabled());
+        property_input_->setEnabled(writable);
         property_value_label_->setText("Value");
         if (!field) return;
         std::optional<inspector::Value> first;
@@ -2898,12 +3134,14 @@ class RigControls {
     void edit_property(const inspector::Value& value, bool inherited = false) {
         auto& project = viewport_.document();
         const auto* field = active_property();
-        if (refreshing_ || !field || (!field->write && !field->stack_owner) || property_revision_ != project.revision() ||
+        if (refreshing_ || !field || !property_input_->isEnabled() || property_revision_ != project.revision() ||
             property_session_ != viewport_.project_session() || animating_() != inspector_animate_ ||
             viewport_.authoring_pose() != inspector_pose_ || (animating_() && viewport_.authoring_tick() != inspected_tick_) ||
             !std::ranges::equal(viewport_.selected_objects(), inspected_objects_) ||
+            viewport_.previewed_character() != inspector_character_ ||
+            (animating_() && property_animation_ && property_animation_->hierarchy_clip() != inspector_clip_) ||
             value.index() != current_value_.index()) return;
-        if (viewport_.authoring_pose()) {
+        if (viewport_.authoring_pose() && !animating_()) {
             const auto character = project.object(viewport_.previewed_character());
             const auto* existing = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
             if (!existing || !std::holds_alternative<double>(value)) return;
@@ -3764,7 +4002,9 @@ class RigControls {
         const bool pose = animate || viewport_.authoring_pose();
         if (!numeric_[field]->isEnabled() || refreshing_ || project.id() != document_ ||
             animate != inspector_animate_ || viewport_.authoring_pose() != inspector_pose_ ||
-            (animate && viewport_.authoring_tick() != inspected_tick_) ||
+            viewport_.previewed_character() != inspector_character_ ||
+            (animate && (viewport_.authoring_tick() != inspected_tick_ ||
+                         (property_animation_ && property_animation_->hierarchy_clip() != inspector_clip_))) ||
             project.revision() != inspected_revision_ ||
             !std::ranges::equal(viewport_.selected_objects(), inspected_objects_) ||
             (value == displayed_numbers_[field] && !numeric_[field]->modified()))
@@ -4844,6 +5084,10 @@ class RigControls {
     std::optional<Viewport::StackSelection> inspected_stage_;
     AnimationTick inspected_tick_{};
     bool inspector_pose_ = false;
+    bool inspector_local_selection_ = false;
+    ObjectId inspector_character_;
+    std::shared_ptr<const CompiledAnimation> inspector_clip_;
+    std::optional<std::pair<ObjectId, AnimationChannel>> inspector_channel_;
     std::array<double, 9> displayed_numbers_{};
     ObjectId inspected_;
     Revision inspected_revision_ = 0;
@@ -4876,7 +5120,9 @@ class RigControls {
     Revision property_revision_{};
     std::uint64_t property_session_{};
     AnimationPanel* property_animation_{};
-    QLabel* inspector_ = nullptr;
+    QLabel *inspector_ = nullptr, *inspector_context_ = nullptr;
+    QGroupBox *transform_group_{}, *property_group_{};
+    QFormLayout *transform_fields_{}, *property_fields_{};
     DocumentId document_;
     std::uint64_t tree_session_{};
     Revision revision_ = 0;

@@ -1477,6 +1477,10 @@ std::shared_ptr<const CompiledAnimation> AnimationPanel::hierarchy_clip() const 
     return state_->animating() ? state_->compiled : nullptr;
 }
 
+const AnimationTrack* AnimationPanel::current_channel(ObjectId clip) const {
+    return state_->animating() && state_->id == clip ? state_->active_track() : nullptr;
+}
+
 void AnimationPanel::refresh() {
     auto& s = *state_;
     const auto& project = s.viewport.document();
