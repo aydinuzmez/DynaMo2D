@@ -2283,7 +2283,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native attachment offset editing, embedded character mesh assignment and rig revision and scope inspection are available. Full shared-edit scope and integrated four-character verification remain open.",
+              "acceptance_evidence": "Native four-character fixture verifies appearance, embedded mesh assignment, stale dialog rejection and deterministic reopen. Full shared-edit scope, integrated weights and independent poses, and capture reliability remain open.",
               "depends_on": [
                 "DYN-P07-VIEWPORT-OUTLINES"
               ]

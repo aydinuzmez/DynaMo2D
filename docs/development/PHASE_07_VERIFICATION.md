@@ -595,3 +595,31 @@ The continuation matrix passed 60/60 in each headless configuration (ARM64 Debug
 Five consecutive traced Debug runs passed both the attachment and shared-rig Metal tests. The blue-skin capture completed in those runs. No capture code, timeouts or pixel thresholds changed in this increment.
 
 The existing shared-rig demo was opened from its relocated project in four separate native Release launches. Beacon, Ember, Twilight and Surveyor each produced a distinct Metal framebuffer and exited cleanly. This verifies the four existing appearances on fresh launches. The demo captures do not exercise the integrated four-character mesh, sparse weight, animation and persistence authoring sequence.
+
+### Four-character fixture and capture diagnostics
+
+The native attachment fixture now creates Beacon, Ember, Twilight and Surveyor in one document. It exercises alternate skin resolution, a distinct proportion and offset record, linked artwork isolation, and embedded mesh assignment. It checks that switching to another character with the mesh dialog open rejects the edit, then verifies assignment, undo and redo, peer records, existing attachment animation, persistent IDs, byte-identical resave and a Metal capture of the assigned mesh after reopen.
+
+| Shared edit surface | Scope audit |
+| --- | --- |
+| Tree | Single-selection menus identify the master rig or linked character. Multi-selection and drag/drop pre-commit scope remain open. |
+| Inspector and numeric drags | Current selection shows revision and ownership. Property commits already check session, revision, mode, selection and character. Consistent scope disclosure for all shared fields and multi-object drags remains open. |
+| Rig and attachment dialogs | Guarded forms identify the edit target and check owner context before mutation. Separate constraint, draw-order and mesh-specific dialogs still require review for consistent scope disclosure. |
+| Viewport transforms and authoring | A preview-character change cancels active viewport input before changing owners. Precise shared scope feedback during gestures remains open. |
+| Mesh and weights | Existing weight commits distinguish character-local edits from master edits. Complete scope feedback and integrated sparse weight editing and reset for the four-character fixture remain open. |
+
+Capture tracing now distinguishes the readiness wait, Qt lifecycle and exposure, Dawn submission, map completion, PNG publication and delivery of the Qt completion callback. The bounded frame-readiness wait and pixel thresholds are unchanged. If a capture stalls before readiness, inspect host activation and exposure events. If it stalls after the frame is offered, find the last event with that request ID to distinguish submission, mapping, publication or delivery.
+
+Criterion 13 remains Testing / PARTIAL. The fixture does not yet exercise sparse weight editing, master edit propagation, independent animated poses and cold restart as one integrated authoring sequence. The standalone workspace restart gate retains its existing scope.
+
+During development the stale-dialog test first failed because switching the preview clears selection, so the fixture now reselects the original character before opening a fresh form. A separate diagnostic run exposed a stale test reference after project reopen. The trace now reads the current document from the viewport. The corrected focused run verified 17 Metal captures. The first full Debug run then reproduced a capture timeout on the normal-blending frame after readiness, with no completion callback delivered. That run finished 78/79. The failure remains part of the gate evidence even if traced reruns pass.
+
+In the traced Debug runs, the blue-skin request completed through PNG publication and callback delivery. One observed loss of exposure happened after publication and before Qt completion delivery, with delivery still succeeding. This separates a late exposure event from the earlier failure that stalled before frame readiness. The normal-blending failure in the untraced full run cannot yet be attributed to Dawn mapping or Qt callback delivery.
+
+The first full ASan/UBSan run reproduced the other boundary on the replacement-undo frame. The viewport stayed unexposed while waiting for the presented frame, and the test stopped before requesting GPU readback. The timeout produced no sanitizer diagnostic. The full Release run passed 79/79 and all five headless configurations passed 60/60 each.
+
+The first full Debug and ASan/UBSan runs each finished 78/79. The shared-rig and workspace restart tests passed in all three full configurations. Three traced repetitions per desktop configuration passed both focused tests, including blue-skin capture and callback delivery. The passing repetitions establish the observed result only. Capture reliability remains an open acceptance blocker.
+
+The traced full Debug rerun observed blue-skin readiness start with the host inactive and viewport unexposed. Exposure returned, a frame became ready after 159 ms, and request 3 completed submission, mapping, PNG publication and callback delivery. This establishes a recovery for that observation. It does not explain the earlier readiness timeout or the missing post-readiness callback.
+
+The traced full Debug rerun passed 79/79. Criterion 13 remains PARTIAL and the Phase 07 tally remains 13 PASS, 25 PARTIAL and 2 NOT VERIFIED. The matched compiled-rig memory workload and the Inspector performance record are unchanged.

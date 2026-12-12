@@ -131,6 +131,13 @@ Viewport::Viewport(std::function<void(QSize)> presented, std::function<void()> f
 Viewport::~Viewport() = default;
 
 bool Viewport::event(QEvent* event) {
+    if ((event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut ||
+         event->type() == QEvent::Show || event->type() == QEvent::Hide ||
+         event->type() == QEvent::PlatformSurface) &&
+        qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE")) {
+        qInfo() << "Capture viewport lifecycle" << capture_sequence_ << event->type()
+                << "active" << isActive() << "exposed" << isExposed();
+    }
     switch (event->type()) {
     case QEvent::PlatformSurface:
         if (static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() ==
@@ -161,6 +168,9 @@ bool Viewport::event(QEvent* event) {
 }
 
 void Viewport::exposeEvent(QExposeEvent*) {
+    if (qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE"))
+        qInfo() << "Capture viewport exposure" << capture_sequence_ << isExposed()
+                << "active" << isActive() << "size" << size();
     if (isExposed()) {
         schedule_draw();
     } else {
@@ -440,7 +450,10 @@ void Viewport::draw() {
                                << "elapsed ms" << timer.elapsed();
             auto finished = std::exchange(capture_done_, {});
             if (finished)
-                QTimer::singleShot(0, this, [finished = std::move(finished), saved] { finished(saved); });
+                QTimer::singleShot(0, this, [finished = std::move(finished), saved, trace, capture_id] {
+                    if (trace) qInfo() << "Capture completion delivered" << capture_id << saved;
+                    finished(saved);
+                });
         }, trace ? capture_id : 0);
     }
     const QSize pixels = size() * devicePixelRatio();
@@ -1284,6 +1297,7 @@ void Viewport::blend_clip(std::shared_ptr<const CompiledAnimation> clip, Animati
     schedule_draw();
 }
 void Viewport::preview_character(ObjectId id) {
+    if (id != previewed_character()) cancel_input();
     scene_.preview_character(id);
     availability_dirty_ = true;
     framed_ = false;

@@ -2007,6 +2007,13 @@ class RigControls {
             deadline.setSingleShot(true);
             QObject::connect(&deadline, &QTimer::timeout, &wait, &QEventLoop::quit);
             deadline.start(5000);
+            const bool trace = qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
+            if (trace)
+                qInfo() << "Attachment capture readiness start" << file
+                        << "revision" << viewport_.document().revision() << "exposed" << viewport_.isExposed()
+                        << "host active" << window_.isActiveWindow()
+                        << "application state" << QApplication::applicationState()
+                        << "modal open" << (QApplication::activeModalWidget() != nullptr);
             // Native modal dismissal may leave the viewport obscured. Wait for the tested
             // scene to present before asking Dawn to read back a subsequent drawable.
             if (!viewport_.isExposed()) {
@@ -2023,10 +2030,12 @@ class RigControls {
             viewport_.observe_outline_frames({});
             if (!presented || !deadline.isActive()) {
                 qWarning() << "Attachment capture waiting for a presented frame" << file
-                           << "exposed" << viewport_.isExposed() << "revision" << project.revision()
+                           << "exposed" << viewport_.isExposed() << "revision" << viewport_.document().revision()
                            << "elapsed ms" << capture_elapsed.elapsed();
                 return false;
             }
+            if (trace)
+                qInfo() << "Attachment capture ready" << file << "elapsed ms" << capture_elapsed.elapsed();
             viewport_.capture(path, [result, tracked](bool okay) {
                 result->finished = true;
                 result->saved = okay;
@@ -2127,11 +2136,24 @@ class RigControls {
             !capture_contains("missing-mapping.png", 0) || !project.undo() || project.object(default_skin) != saved_mapping || !order(red, green))
             return fail(__LINE__);
 
-        const auto character_defs = project.execute(std::array<ProjectCommand, 2>{
-            CreateObject{"Original character", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
-            CreateObject{"Recolored character", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}}});
+        auto surveyor = CharacterDefinition{ids[0], {}, {}};
+        surveyor.regions[green].offset = Transform2D{{}, {12, 0}};
+        surveyor.bones[ids[1]].length = 35;
+        const auto character_defs = project.execute(std::array<ProjectCommand, 4>{
+            CreateObject{"Beacon", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
+            CreateObject{"Ember", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
+            CreateObject{"Twilight", {}, {}, {}, CharacterDefinition{ids[0], alternate_skin, {}}},
+            CreateObject{"Surveyor", {}, {}, {}, std::move(surveyor)}});
         if (!character_defs) return fail(__LINE__);
-        const auto first = character_defs->created_objects.front(), second = character_defs->created_objects.back();
+        const auto& characters = character_defs->created_objects;
+        const auto first = characters[0], second = characters[1];
+        const auto third = characters[2], fourth = characters[3];
+        const auto twilight_before = project.object(third), surveyor_before = project.object(fourth);
+        viewport_.preview_character(third);
+        if (!order(red, blue) || !capture_contains("twilight.png", 2)) return fail(__LINE__);
+        viewport_.preview_character(fourth);
+        if (!order(red, green) || !capture_contains("surveyor.png", 1)) return fail(__LINE__);
+        viewport_.preview_character({});
         const auto master = project.object(green), peer = project.object(first);
         viewport_.select_object(second);
         if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
@@ -2160,6 +2182,24 @@ class RigControls {
         viewport_.select_object(second);
         const auto original_skin = project.object(default_skin);
         const auto before_variant = project.revision();
+        bool stale_rejected = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = window_.findChild<QDialog*>("dynamo.character-mesh-dialog");
+            if (!dialog) return;
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            auto* problem = dialog->findChild<QLabel*>("rig.problem");
+            if (buttons && problem) {
+                viewport_.preview_character(first);
+                buttons->button(QDialogButtonBox::Ok)->click();
+                stale_rejected = dialog->isVisible() && !problem->text().isEmpty();
+            }
+            dialog->reject();
+        });
+        if (!actions_.invoke("character.mesh_attachment") || !stale_rejected ||
+            project.revision() != before_variant || project.object(first) != peer || project.object(second) != edited)
+            return fail(__LINE__);
+        viewport_.preview_character({});
+        viewport_.select_object(second);
         if (!form("character.mesh_attachment", "dynamo.character-mesh-dialog", [&](QDialog& dialog) {
                 auto* mapping = dialog.findChild<QComboBox*>("character.mesh-mapping");
                 auto* mesh = dialog.findChild<QComboBox*>("character.mesh-attachment");
@@ -2177,11 +2217,12 @@ class RigControls {
         if (!variant_record || project.revision() != before_variant + 1 ||
             variant.regions != std::get<CharacterDefinition>(edited->rig).regions ||
             project.object(default_skin) != original_skin || project.object(first) != peer ||
+            project.object(third) != twilight_before || project.object(fourth) != surveyor_before ||
             !project.undo() || project.object(variant.skin) || project.object(second) != edited ||
             !project.redo() || project.object(second) != assigned)
             return fail(__LINE__);
         viewport_.preview_character(second);
-        if (!order(red, blue) || !capture_contains("linked-mesh-variant.png", 2) || !project.undo())
+        if (!order(red, blue) || !capture_contains("linked-mesh-variant.png", 2))
             return fail(__LINE__);
         viewport_.preview_character({});
 
@@ -2225,7 +2266,7 @@ class RigControls {
             return fail(__LINE__);
 
         const auto persisted = std::array{front, back, red, green, blue, default_skin, alternate_skin, ids[3],
-                                          clip_id, first, second};
+                                          clip_id, first, second, third, fourth, variant.skin};
         std::vector<std::optional<ObjectRecord>> records;
         for (auto id : persisted) records.push_back(project.object(id));
         const auto path = viewport_.project_path();
@@ -2239,6 +2280,9 @@ class RigControls {
             !file.open(QIODevice::ReadOnly) || file.readAll() != original) return fail(__LINE__);
         for (std::size_t i = 0; i < persisted.size(); ++i)
             if (viewport_.document().object(persisted[i]) != records[i]) return fail(__LINE__);
+        viewport_.preview_character(second);
+        if (!order(red, blue) || !capture_contains("linked-mesh-reopened.png", 2)) return fail(__LINE__);
+        viewport_.preview_character({});
         const auto master_pin = ExternalRigPin{viewport_.document().id(), viewport_.document().revision()};
         const auto external_path = directory.filePath("PinnedArtwork.dynamo");
         if (!QFile::copy(path, external_path)) return fail(__LINE__);
@@ -4811,7 +4855,24 @@ class RigControls {
     static ObjectId item_id(const QTreeWidgetItem& item) {
         return {item.data(0, Qt::UserRole).toULongLong(), item.data(0, Qt::UserRole + 1).toULongLong()};
     }
+    QString rig_edit_scope(ObjectId target) const {
+        const auto& project = viewport_.document();
+        const auto row = project.object(target);
+        if (!row) return {};
+        const auto name = QString::fromStdString(row->name);
+        if (std::holds_alternative<CharacterDefinition>(row->rig))
+            return QStringLiteral("Linked character: %1").arg(name);
+        const auto owner = project.object(skeleton_owner(target));
+        if (!owner) return {};
+        return QStringLiteral("Master rig: %1 · Target: %2 · %3 linked characters")
+            .arg(QString::fromStdString(owner->name), name)
+            .arg(project.rig_dependents(owner->id).size());
+    }
     void populate_hierarchy_menu(QMenu& context) {
+        if (viewport_.selected_objects().size() == 1) {
+            const auto scope = rig_edit_scope(viewport_.selected_object());
+            if (!scope.isEmpty()) context.addSection(scope);
+        }
         for (const auto& id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"}) {
             const auto found = actions_.actions().find(QString::fromLatin1(id));
             if (found == actions_.actions().end()) continue;
@@ -4968,6 +5029,12 @@ class RigControls {
         const auto& project = viewport_.document();
         const EditContext context{project.id(), project.revision()};
         const auto session = viewport_.project_session();
+        const auto target = viewport_.selected_object();
+        const auto character = viewport_.previewed_character();
+        const auto animate = animating_();
+        QLabel scope(rig_edit_scope(target));
+        scope.setWordWrap(true);
+        if (!scope.text().isEmpty()) form.addRow(&scope);
         QLabel problem;
         problem.setWordWrap(true);
         problem.setObjectName("rig.problem");
@@ -4976,8 +5043,10 @@ class RigControls {
         form.addRow(&buttons);
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-            if (viewport_.project_session() != session || viewport_.document().revision() != context.revision) {
-                problem.setText("The rig changed. Reopen this editor to edit the current revision.");
+            if (viewport_.project_session() != session || viewport_.document().revision() != context.revision ||
+                viewport_.selected_object() != target || viewport_.previewed_character() != character ||
+                animating_() != animate) {
+                problem.setText("The edit context changed. Reopen this editor for the current target.");
                 return;
             }
             const auto commands = build();
