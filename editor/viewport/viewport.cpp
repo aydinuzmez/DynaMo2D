@@ -438,7 +438,8 @@ void Viewport::draw() {
         const auto timer = capture_timer_;
         if (trace) qInfo() << "Capture frame offered" << capture_id << document().revision()
                            << size() * devicePixelRatio() << "elapsed ms" << timer.elapsed();
-        renderer_->capture([this, capture_id, trace, timer, path = std::exchange(capture_path_, {})](render::Image image) {
+        renderer_->capture([this, capture_id, trace, timer, path = std::exchange(capture_path_, {}),
+                            finished = std::exchange(capture_done_, {})](render::Image image) mutable {
             if (trace) qInfo() << "Capture mapped pixels" << capture_id << image.width << image.height << image.rgba.size();
             const auto png = render::encode_png(image);
             QSaveFile file(path);
@@ -448,7 +449,6 @@ void Viewport::draw() {
                                file.commit();
             if (trace) qInfo() << "Capture PNG publication" << capture_id << saved << size
                                << "elapsed ms" << timer.elapsed();
-            auto finished = std::exchange(capture_done_, {});
             if (finished)
                 QTimer::singleShot(0, this, [finished = std::move(finished), saved, trace, capture_id] {
                     if (trace) qInfo() << "Capture completion delivered" << capture_id << saved;
@@ -478,7 +478,8 @@ void Viewport::draw() {
         if (pixel_test_) ++pixel_presentations_;
         retry_window_.invalidate();
         frame_ms_ = static_cast<double>(elapsed.nsecsElapsed()) / 1e6;
-        if (animated_ || renderer_->capture_pending())
+        // Event processing during draw may finish a readback after the handoff check.
+        if (animated_ || renderer_->capture_pending() || !capture_path_.isEmpty())
             schedule_draw(16);
         if (outline_observer_) outline_observer_();
         presented_(pixels);

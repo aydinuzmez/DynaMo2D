@@ -2283,7 +2283,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The native four-character fixture verifies appearance, sparse weights and inheritance reset, master propagation, independent clip evaluation, deterministic reopen and cold restart. Native keyboard draw order and guarded Tree drag scope have additional coverage. Gesture scope and historical capture diagnosis remain partial.",
+              "acceptance_evidence": "The native four-character fixture verifies appearance, sparse weights and inheritance reset, master propagation, independent clip evaluation, deterministic reopen and cold restart. Native tests exercise exposure-loss recovery and overlapping capture delivery. Gesture scope, complete native drag coverage and historical capture diagnosis remain partial.",
               "depends_on": [
                 "DYN-P07-VIEWPORT-OUTLINES"
               ]

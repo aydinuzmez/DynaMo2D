@@ -2022,10 +2022,12 @@ class RigControls {
 
         const auto proof_path = qEnvironmentVariable("DYNAMO_ATTACHMENT_EVIDENCE", directory.absolutePath());
         if (!QDir().mkpath(proof_path)) return fail(__LINE__);
-        const auto capture_contains = [&](const QString& file, int component) {
+        const auto capture_contains = [&](const QString& file, int component, bool exercise_exposure = false) {
             const auto request = viewport_.reserve_capture_id();
             const auto path = QDir(proof_path).filePath(file);
-            struct Result { bool finished = false, saved = false; };
+            struct Result {
+                bool finished = false, saved = false, following = false, followup_saved = false;
+            };
             const auto result = std::make_shared<Result>();
             QEventLoop wait;
             QPointer<QEventLoop> tracked(&wait);
@@ -2057,24 +2059,39 @@ class RigControls {
             } exposure_loss;
             bool presented = false;
             bool activated_after_loss = false;
+            int recovery_requests = 0;
+            bool injected = false;
+            const auto withdraw_exposure = [&] {
+                injected = true;
+                viewport_.hide();
+            };
             exposure_loss.lost = [&] {
-                if (activated_after_loss) return;
+                if (activated_after_loss || (exercise_exposure && !injected)) return;
                 activated_after_loss = true;
                 QTimer::singleShot(0, &wait, [&] {
                     if (presented || !deadline.isActive() || viewport_.isExposed()) return;
-                    if (trace) qInfo() << "Attachment capture restoring exposure" << request << file;
+                    ++recovery_requests;
+                    if (trace || exercise_exposure)
+                        qInfo() << "Attachment capture restoring exposure" << request << file;
+                    if (exercise_exposure) viewport_.show();
                     activate_host();
                 });
             };
             viewport_.installEventFilter(&exposure_loss);
             if (!viewport_.isExposed()) activate_host();
             viewport_.observe_outline_frames([&] {
+                if (exercise_exposure && !injected) {
+                    withdraw_exposure();
+                    return;
+                }
                 presented = true;
                 wait.quit();
             });
+            if (exercise_exposure && viewport_.isExposed()) withdraw_exposure();
             viewport_.redraw();
             if (!presented) wait.exec();
             viewport_.removeEventFilter(&exposure_loss);
+            if (exercise_exposure && !viewport_.isVisible()) viewport_.show();
             viewport_.observe_outline_frames({});
             if (!presented || !deadline.isActive()) {
                 qWarning() << "Attachment capture waiting for a presented frame" << request << file
@@ -2082,14 +2099,38 @@ class RigControls {
                            << "elapsed ms" << capture_elapsed.elapsed();
                 return false;
             }
+            if (exercise_exposure && recovery_requests != 1) {
+                qWarning() << "Capture lifecycle activation count" << request << recovery_requests;
+                return false;
+            }
             if (trace)
                 qInfo() << "Attachment capture ready" << request << file << "elapsed ms" << capture_elapsed.elapsed();
-            viewport_.capture(path, [result, tracked](bool okay) {
+            const auto following_path = QDir(proof_path).filePath("replacement-undo-following.png");
+            if (exercise_exposure) {
+                viewport_.observe_outline_frames([&] {
+                    if (result->following) return;
+                    result->following = true;
+                    viewport_.capture(following_path, [result, tracked](bool okay) {
+                        result->followup_saved = okay;
+                        if (tracked) tracked->quit();
+                    });
+                });
+            }
+            viewport_.capture(path, [result, tracked, exercise_exposure](bool okay) {
                 result->finished = true;
                 result->saved = okay;
-                if (tracked) tracked->quit();
+                if (tracked && !exercise_exposure) tracked->quit();
             }, request);
-            if (!result->finished) wait.exec();
+            if (!result->finished || exercise_exposure) wait.exec();
+            if (exercise_exposure) {
+                viewport_.observe_outline_frames({});
+                if (!result->finished || !result->followup_saved) {
+                    qWarning() << "Overlapping capture completion failed" << request
+                               << result->finished << result->followup_saved;
+                    return false;
+                }
+                qInfo() << "Overlapping capture completions verified" << request;
+            }
             if (!result->saved) {
                 qWarning() << "Attachment capture did not publish" << request << file << "callback delivered" << result->finished
                            << "elapsed ms" << capture_elapsed.elapsed();
@@ -2119,6 +2160,8 @@ class RigControls {
             }
             if (trace || count <= 100)
                 qInfo() << "Attachment capture pixel validation" << request << file << count << (count > 100);
+            if (exercise_exposure && count > 100)
+                qInfo() << "Attachment capture lifecycle verified" << request << recovery_requests;
             return count > 100;
         };
         if (!actions_.invoke("viewport.frame_all") || !capture_contains("green-front.png", 1))
@@ -2146,7 +2189,7 @@ class RigControls {
                 auto* asset = dialog.findChild<QComboBox*>("attachment.asset");
                 return asset && choose_item(*asset, image_names[2]) && set_label(dialog, "Replaced image");
             }) || !order(red, green) || !capture_contains("replacement.png", 2) ||
-            !project.undo() || !capture_contains("replacement-undo.png", 1)) return fail(__LINE__);
+            !project.undo() || !capture_contains("replacement-undo.png", 1, true)) return fail(__LINE__);
 
         viewport_.select_object(front);
         if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {
@@ -4432,9 +4475,8 @@ class RigControls {
                                ObjectId bone, ObjectId sibling) {
         auto& project = viewport_.document();
         const auto scenario = qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_CASE", "onto");
-        const auto source_id = scenario == "above" ? sibling : bone;
-        const auto original_world = project.world_transform(source_id);
-        if (!original_world) return false;
+        auto source_id = scenario == "above" ? sibling : bone;
+        const bool rejected_drop = scenario == "invalid" || scenario == "cross-master";
         ObjectId target_id = scenario == "above" ? bone : sibling;
         ObjectId destination = scenario == "above" || scenario == "below" ? rig : sibling;
         if (scenario == "cross" || scenario == "invalid") {
@@ -4442,6 +4484,23 @@ class RigControls {
             if (!marker) return false;
             target_id = marker->created_objects.front();
         }
+        if (scenario == "linked-root") {
+            const auto links = project.execute(std::array<ProjectCommand, 2>{
+                CreateObject{"Scope character A", {}, {}, {}, CharacterDefinition{rig, {}, {}}},
+                CreateObject{"Scope character B", {}, {}, {}, CharacterDefinition{rig, {}, {}}}});
+            if (!links) return false;
+            source_id = links->created_objects[0];
+            target_id = links->created_objects[1];
+            destination = {};
+        }
+        if (scenario == "cross-master") {
+            const auto master = project.execute(CreateObject{"Other master", {}, {}, {}, SkeletonDefinition{}});
+            if (!master) return false;
+            target_id = master->created_objects.front();
+        }
+        const auto original_world = project.world_transform(source_id);
+        const auto original_record = project.object(source_id);
+        if (!original_world || !original_record) return false;
         if (scenario == "group") {
             const auto marker = project.execute(CreateObject{"Group destination", rig, {}, {}, BoneDefinition{}});
             if (!marker) return false;
@@ -4455,6 +4514,10 @@ class RigControls {
         window_.activateWindow();
         tree_->expandAll();
         QCoreApplication::processEvents();
+        if (scenario == "linked-root" || scenario == "cross-master") {
+            tree_->scrollToItem(items_.at(target_id), QAbstractItemView::PositionAtCenter);
+            QCoreApplication::processEvents();
+        }
         const auto point = [this](ObjectId object, int edge) {
             const auto rect = tree_->visualItemRect(items_.at(object));
             auto position = rect.center();
@@ -4462,7 +4525,7 @@ class RigControls {
             if (edge > 0) position.setY(rect.bottom() - 1);
             return tree_->viewport()->mapToGlobal(position);
         };
-        const int edge = scenario == "above" || scenario == "cross" ? -1 : scenario == "below" ? 1 : 0;
+        const int edge = scenario == "above" || scenario == "cross" ? -1 : (scenario == "below" || scenario == "linked-root") ? 1 : 0;
         if (scenario == "invalid") target_id = other_root;
         const auto source = point(source_id, 0), target = point(target_id, edge);
         const auto coordinates = QString("%1 %2 %3 %4\n").arg(source.x()).arg(source.y())
@@ -4477,11 +4540,11 @@ class RigControls {
             if (change.previous_revision == previous)
                 QTimer::singleShot(0, &wait_for_drop, &QEventLoop::quit);
         });
-        QTimer::singleShot(scenario == "invalid" ? 3000 : 10000, &wait_for_drop, &QEventLoop::quit);
+        QTimer::singleShot(rejected_drop ? 3000 : 10000, &wait_for_drop, &QEventLoop::quit);
         wait_for_drop.exec();
-        if (scenario == "invalid") {
-            const bool rejected = project.revision() == previous;
-            qInfo() << "OS-mediated invalid hierarchy drop rejected" << rejected;
+        if (rejected_drop) {
+            const bool rejected = project.revision() == previous && project.object(source_id) == original_record;
+            qInfo() << "OS-mediated invalid hierarchy drop rejected" << scenario << rejected;
             return rejected;
         }
         const auto moved = project.object(source_id);
@@ -4492,7 +4555,8 @@ class RigControls {
             (scenario == "above" && after.front() != sibling) ||
             (scenario == "below" && after.back() != bone) ||
             (scenario == "cross" && after.front() != bone) ||
-            (scenario == "group" && after != std::vector{bone, sibling})) {
+            (scenario == "group" && after != std::vector{bone, sibling}) ||
+            (scenario == "linked-root" && (after.back() != source_id || moved->rig != original_record->rig))) {
             QStringList order_names;
             for (const auto id : after) order_names.push_back(QString::fromStdString(project.object(id)->name));
             qWarning() << "OS-mediated hierarchy drag failed" << scenario << project.revision() << previous
