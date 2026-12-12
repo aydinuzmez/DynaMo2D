@@ -67,6 +67,7 @@ class RigControls {
                 std::function<bool(ObjectId, AnimationChannel)> keyed_here)
         : window_(window), viewport_(viewport), actions_(actions), animating_(std::move(animating)), keyed_here_(std::move(keyed_here)) {
         auto* menu = window.menuBar()->addMenu(QStringLiteral("&Rig"));
+        menu->setObjectName(QStringLiteral("dynamo.rig-menu"));
         auto* dock = new QDockWidget(QStringLiteral("Rig hierarchy"), &window);
         dock->setObjectName("hierarchy");
         auto* panel = new QWidget(dock);
@@ -663,16 +664,18 @@ class RigControls {
             const auto record = selected();
             if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig))
                 return;
-            name(QStringLiteral("New Rig Name"),
-                 QString::fromStdString(record->name) + QStringLiteral(" Copy"),
+            rig_copy_name(record->id, QStringLiteral(" Copy"),
                  [&](std::string value) { edit(DuplicateRig{record->id, std::move(value)}); });
+        }, input::EditorMode::setup, [this] {
+            const auto record = selected();
+            return viewport_.selected_objects().size() == 1 && record &&
+                std::holds_alternative<SkeletonDefinition>(record->rig);
         });
         add(menu, "character.make_unique", "", "", QStringLiteral("Make Character Rig Unique…"), [this] {
             const auto record = selected();
             if (!record || !std::holds_alternative<CharacterDefinition>(record->rig))
                 return;
-            name(QStringLiteral("New Rig Name"),
-                 QString::fromStdString(record->name) + QStringLiteral(" Rig"), [&](std::string value) {
+            rig_copy_name(record->id, QStringLiteral(" Rig"), [&](std::string value) {
                      if (std::get<CharacterDefinition>(record->rig).external) {
                          if (!viewport_.make_external_unique(record->id, std::move(value)))
                              QMessageBox::warning(&window_, QStringLiteral("External Rig"),
@@ -682,6 +685,10 @@ class RigControls {
                          edit(MakeUnique{record->id, std::move(value)});
                      }
                  });
+        }, input::EditorMode::setup, [this] {
+            const auto record = selected();
+            return viewport_.selected_objects().size() == 1 && record &&
+                std::holds_alternative<CharacterDefinition>(record->rig);
         });
         pose_action_ = actions_.menu(*menu, {"character.pose_mode",
                                            "Pose Mode",
@@ -1935,11 +1942,13 @@ class RigControls {
         mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
         const auto alternate_bone_ref = rig_transaction_ref(2);
         mesh.bones = {{bone_ref, {}}, {alternate_bone_ref, {}}};
-        const std::array<ProjectCommand, 4> fixture{
+        const std::array<ProjectCommand, 5> fixture{
             CreateObject{"Artwork rig", {}, {}, {}, SkeletonDefinition{}},
             CreateObject{"Artwork bone", rig_transaction_ref(0), {}, {}, BoneDefinition{24}},
             CreateObject{"Alternate bone", rig_transaction_ref(0), {}, {}, BoneDefinition{24}},
-            CreateObject{"Reusable geometry", rig_transaction_ref(0), {}, {}, mesh}};
+            CreateObject{"Reusable geometry", rig_transaction_ref(0), {}, {}, mesh},
+            CreateObject{"Artwork aim", rig_transaction_ref(0), {}, {},
+                ConstraintDefinition{.bone = bone_ref, .target = alternate_bone_ref, .enabled = false}}};
         const auto base = project.execute(fixture);
         if (!base) return fail(__LINE__);
         const auto ids = base->created_objects;
@@ -2314,9 +2323,11 @@ class RigControls {
         auto surveyor = CharacterDefinition{ids[0], {}, {}};
         surveyor.regions[green].offset = Transform2D{{}, {12, 0}};
         surveyor.bones[ids[1]].length = 35;
+        auto ember = CharacterDefinition{ids[0], {}, {}};
+        ember.bones[ids[1]].length = 29;
         const auto character_defs = project.execute(std::array<ProjectCommand, 4>{
             CreateObject{"Beacon", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
-            CreateObject{"Ember", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
+            CreateObject{"Ember", {}, {}, {}, std::move(ember)},
             CreateObject{"Twilight", {}, {}, {}, CharacterDefinition{ids[0], alternate_skin, {}}},
             CreateObject{"Surveyor", {}, {}, {}, std::move(surveyor)}});
         if (!character_defs) return fail(__LINE__);
@@ -2585,6 +2596,175 @@ class RigControls {
                     return fail(__LINE__);
             }
         }
+        auto& reopened = viewport_.document();
+        // Exercise the same menu and modal used by desktop authoring.
+        auto* rig_menu = window_.findChild<QMenu*>("dynamo.rig-menu");
+        if (!rig_menu) return fail(__LINE__);
+        const auto rig_actions = rig_menu->actions();
+        const auto menu_action = [&](const QString& id) -> QAction* {
+            const auto found = std::ranges::find_if(rig_actions, [&](const auto* action) {
+                return action->data().toString() == id;
+            });
+            return found == rig_actions.end() ? nullptr : *found;
+        };
+        auto* duplicate = menu_action(QStringLiteral("rig.duplicate"));
+        auto* unique = menu_action(QStringLiteral("character.make_unique"));
+        if (!duplicate || !unique) return fail(__LINE__);
+        const auto choose_menu_action = [&](QAction* action, const QString& scope, auto interrupt) {
+            bool visited = false;
+            rig_menu->popup(window_.mapToGlobal(QPoint(32, 32)));
+            if (!action->isEnabled()) {
+                rig_menu->hide();
+                return false;
+            }
+            rig_menu->setActiveAction(action);
+            QTimer completion;
+            QObject::connect(&completion, &QTimer::timeout, &window_, [&] {
+                if (auto* dialog = window_.findChild<QInputDialog*>(); dialog && dialog->isVisible()) {
+                    completion.stop();
+                    visited = dialog->labelText().contains(scope);
+                    interrupt();
+                    dialog->accept();
+                }
+            });
+            completion.start(1);
+            QKeyEvent activate(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(rig_menu, &activate);
+            rig_menu->hide();
+            return visited;
+        };
+        const auto named = [&](const std::string& name) {
+            for (const auto id : reopened.traversal())
+                if (reopened.object(id)->name == name) return id;
+            return ObjectId{};
+        };
+        const auto originals = reopened.traversal();
+        std::vector<ObjectRecord> original_records;
+        for (const auto id : originals) original_records.push_back(*reopened.object(id));
+        const auto unchanged = [&](ObjectId except = {}) {
+            return std::ranges::all_of(original_records, [&](const ObjectRecord& record) {
+                return record.id == except || reopened.object(record.id) == record;
+            });
+        };
+        const auto initial_history = reopened.history_usage();
+        const auto initial_revision = reopened.revision();
+        viewport_.select_object(ids[1]);
+        rig_menu->popup(window_.mapToGlobal(QPoint(32, 32)));
+        const bool unsupported = !unique->isEnabled() && !duplicate->isEnabled();
+        rig_menu->hide();
+        if (!unsupported || actions_.invoke("character.make_unique") || actions_.invoke("rig.duplicate"))
+            return fail(__LINE__);
+        viewport_.select_object(second);
+        if (!choose_menu_action(unique, "Linked character: Ember", [&] { viewport_.select_object(first); }) ||
+            reopened.revision() != initial_revision || !unchanged() ||
+            reopened.history_usage().undo_entries != initial_history.undo_entries ||
+            reopened.history_usage().redo_entries != initial_history.redo_entries)
+            return fail(__LINE__);
+
+        viewport_.select_object(ids[0]);
+        if (!choose_menu_action(duplicate, "4 linked characters", [] {}) ||
+            reopened.revision() != initial_revision + 1 || !unchanged()) return fail(__LINE__);
+        const auto copied_root = named("Artwork rig Copy");
+        if (!copied_root) return fail(__LINE__);
+        const auto rig_records = [&](ObjectId root) {
+            std::vector<ObjectId> result{root};
+            for (std::size_t i = 0; i < result.size(); ++i)
+                for (const auto id : reopened.children(result[i])) result.push_back(id);
+            return result;
+        };
+        const auto source_ids = rig_records(ids[0]);
+        const auto copied_ids = rig_records(copied_root);
+        if (source_ids.size() != copied_ids.size()) return fail(__LINE__);
+        std::map<ObjectId, ObjectId> copied;
+        for (std::size_t i = 0; i < source_ids.size(); ++i) {
+            const auto source = reopened.object(source_ids[i]), copy = reopened.object(copied_ids[i]);
+            if (std::ranges::find(originals, copy->id) != originals.end() ||
+                source->rig.index() != copy->rig.index() || source->local != copy->local ||
+                source->asset != copy->asset ||
+                (i && (source->name != copy->name || copied.at(source->parent) != copy->parent)))
+                return fail(__LINE__);
+            copied.emplace(source->id, copy->id);
+        }
+        const auto copied_constraint = std::get<ConstraintDefinition>(reopened.object(copied.at(ids[4]))->rig);
+        if (copied_constraint.bone != copied.at(ids[1]) || copied_constraint.target != copied.at(ids[2]) ||
+            copied_constraint.enabled ||
+            std::get<MeshAttachmentDefinition>(reopened.object(copied.at(blue))->rig).mesh != copied.at(ids[3]) ||
+            !reopened.undo() || reopened.object(copied_root) || !unchanged() ||
+            !reopened.redo() || rig_records(copied_root) != copied_ids) return fail(__LINE__);
+        auto edited_copy = reopened.object(copied.at(ids[1]))->local;
+        edited_copy.translation.x += 3;
+        if (!reopened.execute(std::array<ProjectCommand, 2>{
+                UpdateTransform{copied.at(ids[1]), edited_copy},
+                OrderObjects{{copied.at(ids[2])}, copied_root, copied.at(ids[1])}}) || !unchanged())
+            return fail(__LINE__);
+
+        const auto owner_before = reopened.object(second);
+        const auto tip_before = bone_tip(second);
+        viewport_.select_object(second);
+        const auto unique_revision = reopened.revision();
+        if (!choose_menu_action(unique, "Linked character: Ember", [] {}) ||
+            reopened.revision() != unique_revision + 1 || !unchanged(second)) return fail(__LINE__);
+        const auto owner_after = reopened.object(second);
+        const auto& independent = std::get<CharacterDefinition>(owner_after->rig);
+        const auto unique_root = independent.skeleton;
+        if (unique_root == ids[0] || unique_root == copied_root || !reopened.object(unique_root) ||
+            independent != CharacterDefinition{unique_root, {}, {}})
+            return fail(__LINE__);
+        viewport_.preview_character({});
+        viewport_.select_object(unique_root);
+        refresh();
+        if (inspector_edit_scope_->isHidden() ||
+            !inspector_edit_scope_->text().contains("Master rig: Ember Rig"))
+            return fail(__LINE__);
+        const auto unique_ids = rig_records(unique_root);
+        if (unique_ids.size() != source_ids.size()) return fail(__LINE__);
+        std::map<ObjectId, ObjectId> remapped;
+        for (std::size_t i = 0; i < source_ids.size(); ++i) remapped.emplace(source_ids[i], unique_ids[i]);
+        const auto unique_mesh = std::get<MeshDefinition>(reopened.object(remapped.at(ids[3]))->rig);
+        const auto& region_override = std::get<CharacterDefinition>(owner_before->rig).regions.at(green);
+        const auto unique_region = reopened.object(remapped.at(green));
+        if (std::get<BoneDefinition>(reopened.object(remapped.at(ids[1]))->rig).length != 29 ||
+            unique_region->asset != region_override.image ||
+            unique_region->local != reopened.object(green)->local * *region_override.offset ||
+            std::get<MeshAttachmentDefinition>(reopened.object(remapped.at(blue))->rig).mesh != remapped.at(ids[3]) ||
+            unique_mesh.vertices.front().influences != std::vector<MeshInfluence>{{remapped.at(ids[2]), 1}} ||
+            !reopened.undo() || reopened.object(unique_root) || reopened.object(second) != owner_before ||
+            !reopened.redo() || reopened.object(second) != owner_after || rig_records(unique_root) != unique_ids)
+            return fail(__LINE__);
+        const auto unique_tip = [&] {
+            viewport_.preview_character(second);
+            viewport_.prepare_authoring_frame();
+            return viewport_.inspector_bone_tip(remapped.at(ids[1]));
+        };
+        if (!tip_before || unique_tip() != tip_before || !capture_contains("unique-rig.png", 2))
+            return fail(__LINE__);
+        if (!reopened.execute(UpdateTransform{ids[1], translated}) ||
+            bone_tip(first) != inherited_tips.front() + delta || unique_tip() != tip_before ||
+            !reopened.undo() || !unchanged(second))
+            return fail(__LINE__);
+
+        const auto copy_path = directory.filePath("Independent Rigs.dynamo");
+        const auto final_ids = reopened.traversal();
+        std::vector<ObjectRecord> final_records;
+        for (const auto id : final_ids) final_records.push_back(*reopened.object(id));
+        QFile saved(copy_path);
+        if (!viewport_.save_project(copy_path) || !saved.open(QIODevice::ReadOnly)) return fail(__LINE__);
+        const auto copy_bytes = saved.readAll();
+        saved.close();
+        if (!copy_bytes.contains("\"version\": 6") ||
+            !viewport_.open_project(copy_path) || viewport_.document().traversal() != final_ids ||
+            !viewport_.save_project(copy_path) || !saved.open(QIODevice::ReadOnly) || saved.readAll() != copy_bytes)
+            return fail(__LINE__);
+        for (std::size_t i = 0; i < final_ids.size(); ++i)
+            if (viewport_.document().object(final_ids[i]) != final_records[i]) return fail(__LINE__);
+        if (unique_tip() != tip_before || !capture_contains("unique-rig-reopened.png", 2))
+            return fail(__LINE__);
+        if (qEnvironmentVariableIsSet("DYNAMO_ATTACHMENT_EVIDENCE") &&
+            !QFile::copy(copy_path, QDir(proof_path).filePath("project/Independent Rigs.dynamo")))
+            return fail(__LINE__);
+        if (!viewport_.open_project(path)) return fail(__LINE__);
+        qInfo("Native Duplicate Rig and Make Unique verified ownership, history, Metal pixels and deterministic reopen");
+
         const auto master_pin = ExternalRigPin{viewport_.document().id(), viewport_.document().revision()};
         const auto external_path = directory.filePath("PinnedArtwork.dynamo");
         if (!QFile::copy(path, external_path)) return fail(__LINE__);
@@ -5370,6 +5550,21 @@ class RigControls {
             QInputDialog::getText(&window_, QStringLiteral("Rig"), label, QLineEdit::Normal, initial, &ok);
         if (ok && !value.isEmpty())
             callback(value.toStdString());
+    }
+    template <typename Callback> void rig_copy_name(ObjectId target, const QString& suffix, Callback callback) {
+        const auto record = viewport_.document().object(target);
+        if (!record) return;
+        const auto session = viewport_.project_session();
+        const auto revision = viewport_.document().revision();
+        const auto character = viewport_.previewed_character();
+        name(rig_edit_scope(target) + QStringLiteral("\nNew Rig Name"),
+             QString::fromStdString(record->name) + suffix, [&](std::string value) {
+            if (session != viewport_.project_session() || revision != viewport_.document().revision() ||
+                character != viewport_.previewed_character() || animating_() ||
+                viewport_.selected_objects().size() != 1 || target != viewport_.selected_object())
+                return;
+            callback(std::move(value));
+        });
     }
     ObjectId choose(const QString& title, std::initializer_list<std::size_t> types) {
         QStringList names;

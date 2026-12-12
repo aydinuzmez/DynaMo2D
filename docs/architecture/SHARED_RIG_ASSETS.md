@@ -43,3 +43,9 @@ Viewport transform, Create Bone and Setup mesh gestures display the ownership sc
 The linked pose fixture exercises Rotate, Scale and Shear through Qt pointer events. It checks the captured character scope, sparse overrides, peer and master isolation, and exact history. The Create Bone and mesh fixtures switch the preview owner while the pointer is held and check that cancelling preserves the project and history.
 
 The cold-restart fixture reopens the saved document during Create Bone and mesh vertex, edge, face and warp gestures. Session replacement cancels the captured input before installing the replacement. The old movement and release leave the replacement's records, revision and history intact. Each gesture can start again on the new session.
+
+### Duplicate Rig and embedded Make Unique
+
+The Rig menu enables Duplicate Rig for a single skeleton and Make Character Rig Unique for a single linked character in Setup. The name prompt identifies the source master and dependent count or the character whose rig will change. Accepting the prompt requires the captured document session, revision, preview character, selection and Setup mode to remain current.
+
+Duplicate Rig creates a new skeleton and descendants with independent persistent object IDs. Internal references such as constraint targets and mesh attachments point to the copied records. Registered artwork assets can remain shared. Embedded Make Unique retains the character ID, creates an independent embedded rig with fresh IDs, and points the character at that rig. Supported sparse setup, artwork, constraint and weight overrides are materialized into the new rig. Other characters keep their original links. Undo and redo restore the linkage and copied records as a single history entry. Transient runtime poses and animation clip rebinding remain distinct from this setup and appearance workflow.
