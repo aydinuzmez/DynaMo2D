@@ -37,7 +37,7 @@ function updateReadout(data) {
     progress.append(panel);
   }
   const release = phaseProgress(rows);
-  const core = element('div', 'Core v1.0 release', 'panel');
+  const core = element('div', 'Historical Core phases', 'panel');
   core.append(element('strong', release.completed + ' / ' + release.total + ' phases complete'));
   progress.append(core);
   for (const [scope, label] of [['Future', 'Future Features'], ['R&D', 'Research & Development']]) {

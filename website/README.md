@@ -23,3 +23,7 @@ Active phase acceptance uses the Core subset of numbered criteria and falls back
 The exporter verifies Core, Future and R&D classifications against the reviewed inventory and Project fields. The same classifications drive the hierarchy, Kanban and list filters. The reviewed committed snapshot remains the build fallback.
 
 The Professional Feature Coverage panel reads the reviewed audit inventory. It counts only applicable Core requirements whose implementation is Implemented and whose verification is PASS. Phase counts remain independent, and the homepage cannot display full completion while this cross-phase coverage gate is open. The roadmap includes a coverage filter for the linked issues.
+
+## Release management
+
+See the [roadmap data contract](../docs/design/ROADMAP_DATA_CONTRACT.md) for field ownership, verified coverage, release gates and deployment recovery.

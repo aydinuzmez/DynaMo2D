@@ -7,6 +7,8 @@ on:
       - 'assets/branding/web/**'
       - 'docs/development/github-roadmap-mapping.json'
       - 'docs/development/development-inventory.json'
+      - 'docs/development/professional-feature-coverage.json'
+      - 'docs/development/release-gates.json'
       - '.github/workflows/website.yml'
   workflow_dispatch:
   schedule:

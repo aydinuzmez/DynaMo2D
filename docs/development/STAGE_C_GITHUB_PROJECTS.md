@@ -48,3 +48,7 @@ GitHub Issues and Projects are authoritative for live status. Phase specificatio
 The public Project retains its historical issue hierarchy, workflow states, verification, engineering priority and board columns. Release classification uses Scope, Feature Priority, Target Release and Release Blocker. Target Release reuses the existing field. All Development, Core Roadmap, Current Development, Future Features and Research & Development are independent views. Current Development uses live workflow states. The [inventory](development-inventory.json) is the complete approved mapping. The synchronization script applies release metadata and adds newly mapped issue records without rewriting existing workflow states.
 
 The [Core release policy](ROADMAP.md#release-scope) defines release acceptance for mixed-scope parents. A deferred child remains open when unfinished. The parent can satisfy the Core gate after its Core requirements pass.
+
+## Release management
+
+See the [roadmap data contract](../design/ROADMAP_DATA_CONTRACT.md) for field ownership, verified coverage, release gates and deployment recovery.

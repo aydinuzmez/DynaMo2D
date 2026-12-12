@@ -83,13 +83,34 @@ export function activePhaseProgress(items, phase, coreOnly = false) {
 
 /** Audit evidence is independent of the historical phase and issue workflow states. */
 export function professionalCoverage(requirements) {
-  const applicable = requirements.filter(row => row.release === 'Core v1.0');
+  const applicable = requirements.filter(row => row.release === 'Core v1.0' && row.implementation !== 'Not Applicable');
   const verifiedCount = applicable.filter(row =>
-    row.implementation === 'Implemented' && row.verification === 'PASS').length;
+    row.implementation === 'Implemented' && row.verification === 'PASS' &&
+    row.test_evidence?.length > 0 && Boolean(row.platform?.trim())).length;
   return {
     total: applicable.length,
     verified: verifiedCount,
     pending: applicable.length - verifiedCount,
+    percentage: applicable.length ? Math.floor(1000 * verifiedCount / applicable.length) / 10 : 0,
+    implemented: applicable.filter(row => row.implementation === 'Implemented').length,
+    partial: applicable.filter(row => row.implementation === 'Partial').length,
+    notApplicable: requirements.filter(row => row.implementation === 'Not Applicable').length,
     missing: applicable.filter(row => row.implementation === 'Missing').length,
   };
+}
+
+/** Release sign-offs are explicit. Issue closure alone cannot satisfy a gate. */
+export function releaseReadiness(items, coverage, definitions) {
+  const core = items.filter(item => ['task', 'subtask'].includes(item.kind) &&
+    isCore(item) && applicable(item) && item.release_blocker === 'Yes');
+  const gates = definitions.map(gate => {
+    if (gate.source === 'requirements') {
+      return {...gate, verification: coverage.total > 0 && coverage.pending === 0 ? 'PASS' : 'PARTIAL'};
+    }
+    if (gate.source === 'engineering') {
+      return {...gate, verification: core.length > 0 && core.every(verified) ? 'PASS' : 'PARTIAL'};
+    }
+    return gate;
+  });
+  return {gates, ready: gates.length > 0 && gates.every(gate => gate.verification === 'PASS')};
 }

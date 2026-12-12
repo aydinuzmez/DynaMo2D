@@ -31,6 +31,10 @@ class ExportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing or inconsistent"):
             module.validate(self.rows, self.seed, self.milestones)
 
+    def test_duplicate_seed_id(self):
+        with self.assertRaisesRegex(ValueError, "Duplicate roadmap ID"):
+            module.seeds({"publication_gates": [{"id": "gate"}, {"id": "gate"}], "phases": []})
+
     def test_dependency_cycle(self):
         one, two = list(self.rows)[:2]
         self.rows[one]["depends_on"] = [two]

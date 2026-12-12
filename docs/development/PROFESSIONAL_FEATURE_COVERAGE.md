@@ -194,3 +194,7 @@ These complexity estimates indicate relative engineering breadth. They are indep
 | 4 | Events, transfer, audio and media [#308](https://github.com/aydinuzmez/DynaMo2D/issues/308) [#305](https://github.com/aydinuzmez/DynaMo2D/issues/305) [#304](https://github.com/aydinuzmez/DynaMo2D/issues/304) [#306](https://github.com/aydinuzmez/DynaMo2D/issues/306) | High. Stable IDs, event authoring and timebase semantics precede interoperable retiming, audio and batch rendering. |
 | 5 | Atlas and Unity/Unreal runtime [#303](https://github.com/aydinuzmez/DynaMo2D/issues/303) [#235](https://github.com/aydinuzmez/DynaMo2D/issues/235) [#234](https://github.com/aydinuzmez/DynaMo2D/issues/234) | Very high. Validate complete export semantics and build host fixtures before release packaging. |
 | Parallel after API stability | Core Python and MCP | High. Use the existing transactional APIs and validate permissions and extension boundaries. |
+
+## Release management
+
+See the [roadmap data contract](../design/ROADMAP_DATA_CONTRACT.md) for field ownership, verified coverage, release gates and deployment recovery.

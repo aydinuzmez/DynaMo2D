@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { phaseProgress, professionalCoverage } from '../src/lib/phase-progress.mjs';
+import { phaseProgress, professionalCoverage, releaseReadiness } from '../src/lib/phase-progress.mjs';
 
 const root = new URL('../../', import.meta.url);
 const json = async name => JSON.parse(await readFile(new URL(name, root), 'utf8'));
@@ -49,11 +49,37 @@ test('a cross-phase functional gap blocks 100% without changing historical phase
     {...core, id: 'gate', kind: 'gate', release_blocker: 'Yes'},
   ];
   const excluded = {release: 'Outside benchmark', implementation: 'Not Applicable', verification: 'NOT VERIFIED'};
-  const ready = {release: 'Core v1.0', implementation: 'Implemented', verification: 'PASS'};
+  const ready = {release: 'Core v1.0', implementation: 'Implemented', verification: 'PASS', platform: 'macOS ARM64', test_evidence: ['test']};
   const partial = {release: 'Core v1.0', implementation: 'Partial', verification: 'PARTIAL'};
   const incomplete = professionalCoverage([ready, partial, excluded]);
-  assert.deepEqual(incomplete, {total: 2, verified: 1, pending: 1, missing: 0});
+  assert.deepEqual(incomplete, {total: 2, verified: 1, pending: 1, missing: 0, percentage: 50, implemented: 1, partial: 1, notApplicable: 1});
   assert.deepEqual(phaseProgress(items, incomplete),
     {completed: 1, total: 1, active: [], awaitingReleaseGates: true, percentage: 99});
   assert.equal(phaseProgress(items, professionalCoverage([ready, excluded])).percentage, 100);
+});
+
+
+test('release readiness requires independent gates and evidence for coverage', () => {
+  const claim = {release: 'Core v1.0', implementation: 'Implemented', verification: 'PASS'};
+  assert.equal(professionalCoverage([claim]).verified, 0);
+  const coverage = professionalCoverage([{...claim, platform: 'macOS', test_evidence: ['native test']}]);
+  const gates = [{id: 'coverage', source: 'requirements'}, {id: 'windows', verification: 'NOT VERIFIED'}];
+  assert.equal(coverage.percentage, 100);
+  assert.equal(releaseReadiness([], coverage, gates).ready, false);
+  assert.equal(releaseReadiness([], coverage, [gates[0], {...gates[1], verification: 'PASS'}]).ready, true);
+});
+
+
+test('mandatory release gate definitions are complete and traceable', async () => {
+  const gates = await json('docs/development/release-gates.json');
+  assert.equal(new Set(gates.map(gate => gate.id)).size, gates.length);
+  assert.deepEqual(gates.flatMap(gate => gate.source ?? []), ['requirements', 'engineering']);
+  for (const gate of gates.filter(gate => !gate.source)) {
+    assert.ok(['PASS', 'PARTIAL', 'NOT VERIFIED', 'FAIL'].includes(gate.verification));
+    assert.ok(gate.roadmap_ids.length && gate.roadmap_ids.every(id => rows.has(id)), gate.id);
+    if (gate.verification === 'PASS') {
+      assert.ok(gate.evidence?.length && gate.platform, gate.id);
+      for (const path of gate.evidence) await access(new URL(path.split('#')[0], root));
+    }
+  }
 });

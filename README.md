@@ -14,7 +14,7 @@ DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in
 
 ## Road to v1.0.0
 
-**v1.0.0 is the target for the first stable release.** The live progress bar, completed and total phase counts, and active phase come from the synchronized GitHub roadmap. The metric counts completed phases and does not estimate engineering effort. Build the desktop editor from source. Downloadable desktop binaries have yet to be published. [Current phase progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Download and build options](https://aydinuzmez.github.io/DynaMo2D/download/)
+**v1.0.0 is the target for the first stable release.** Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. Build the desktop editor from source. Downloadable desktop binaries have yet to be published. [Live progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/roadmap/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
 
 ## What’s available
 

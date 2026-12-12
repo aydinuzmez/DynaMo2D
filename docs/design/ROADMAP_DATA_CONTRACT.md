@@ -1,22 +1,26 @@
-# Public roadmap data contract
+# Roadmap data contract
 
-The future website reads a versioned sanitized static JSON snapshot. GitHub Issues, native sub-issues, milestones and Project item fields own live workflow. The local inventory provides the historical seed and identifiers. Phase specifications own technical requirements, ADRs own architectural decisions and verification reports own test evidence.
+DynaMo uses engineering phases for sequencing and verified feature requirements for product coverage. Release readiness requires independent sign-offs. Workflow tracks the work queue.
 
-## Public snapshot
+| Data | Authority | Published representation |
+| --- | --- | --- |
+| Stable roadmap IDs, approved hierarchy and release classifications | Development inventory | GitHub issues and Project mirrors checked by the exporter |
+| Issue and item identity | GitHub issue node IDs and Project item IDs recorded in the mapping | Public issue URLs |
+| Current workflow, task verification, platform and native issue dependencies | GitHub Projects and Issues | Read-only website snapshot |
+| Requirements, acceptance, implementation, verification scope and many-to-many work links | Professional feature coverage registry | Website requirement details and coverage aggregate |
+| Mandatory release gates | Release gate register, with coverage and Core work gates derived | Release overview |
+| Detailed engineering evidence | Phase specs and verification reports | Reviewed summaries and repository evidence links |
 
-- Root fields include `schema_version`, verified repository and Project URLs, snapshot timestamp, source commit SHA and the arrays `phases`, `milestones`, `tasks` and `subtasks`. A snapshot timestamp records export time.
-- Each node has a stable DynaMo ID, title, kind, parent ID, phase and milestone IDs, category, priority, workflow, verification, platform assessments and dependency IDs. Use null for unknown priorities, releases and historical dates.
-- GitHub references include issue node ID, number and URL, milestone ID and URL, and Project item ID where available. Explicit active-subtask IDs may refer only to children of active tasks. Multiple active tasks are possible.
-- Evidence contains a concise public summary, scope and an allowlisted public link. Commits and pull requests must resolve to the approved public repository. Documentation links are checked against public tree paths before export. Historical local evidence without a publishable URL gets a scoped summary. Preserve issue creation time separately from implementation or verification history.
-- Export explicit `depends_on` edges and preserve native parent-child relationships. Reject unknown parents, duplicate IDs, dependency cycles and invalid verification values.
-- Each measured platform has its own result and scope. Windows compilation and physical D3D12 behavior are separate entries. Stage B evidence remains separate from Phase 07 acceptance.
+The mapping is an identity ledger. Its captured fields describe reconciliation evidence. They never override live workflow or verification on export. Phase completion and issue closure never grant feature credit. The read-only exporter validates mirrors and hierarchy, projects allowlisted facts and replaces the local snapshot atomically. Deployment renders the same snapshot for the homepage and interactive roadmap. The workflow publishes no writeback commit or Project edit.
 
-Use a least-privilege reader in a future static export job. Build the public snapshot from an allowlist of fields and URLs. Exclude raw issue comments, credentials, private paths, account metadata and proprietary evidence. Preserve owner edits by reading live Project fields and issue data. Publish only after schema, hierarchy and content validation.
+## Aggregation
 
-## Views and progress
+Count each stable Core requirement once. Exclude Not Applicable, Future and R&D. Count fully Implemented requirements with PASS, a stated platform scope and direct test evidence. Display Implemented, Partial, Missing and Not Applicable separately. A scope change must record the old and new denominator and its impact in the coverage audit. Round down to one decimal place so incomplete coverage cannot display 100%.
 
-The same snapshot must support Kanban, list, hierarchy, timeline, phase/category filters, expandable details, current work and development history. Leave milestones and completed work with unknown dates undated. Never use migration creation timestamp to place historical work.
+Evaluate mandatory gates independently of the coverage display. Manual PASS requires cited evidence and verification scope. Planned target platform checks are separate from historical macOS verification. Engineering phase counts remain historical.
 
-Export counts by node kind and workflow. Export acceptance results by phase and platform separately. Compute acceptance progress as PASS divided by the count of applicable criteria. Include PARTIAL and NOT VERIFIED in the denominator. Show NOT APPLICABLE separately. Display the numerator and denominator with the verification scope. These measures are independent of engineering effort.
+## Validation and recovery
 
-Stage C defines the contract. The website, export workflow and GitHub Pages deployment are Stage D work.
+The exporter rejects duplicate identities, inconsistent issue mappings, bad hierarchy, invalid classifications and cyclic issue dependencies. Website tests check requirement IDs, mapped work and evidence, snapshot schema, hierarchy and release contradictions. A failed live export or failing build leaves the last deployed site available. Resolve the specific mismatch in its authoritative source and rerun Website. Scheduled refresh skips publication when live access is unavailable. The reviewed committed snapshot supports local builds and manual fallback when no token is configured. Compare repeated exports after excluding their export timestamps.
+
+GitHub Project views use task fields and labels. Canonical requirement and release-gate rows are rendered on the website because Projects views operate on Project items. Requirement mappings remain many-to-many in the registry. No duplicate issues are needed.

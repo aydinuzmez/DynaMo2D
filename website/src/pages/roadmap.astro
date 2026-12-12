@@ -1,22 +1,70 @@
 ---
 import Site from '../layouts/Site.astro';
 import featureAudit from '../../../docs/development/professional-feature-coverage.json';
-import { professionalCoverage } from '../lib/phase-progress.mjs';
+import snapshot from '../../public/data/roadmap.json';
+import gates from '../../../docs/development/release-gates.json';
+import { currentDevelopment, phaseProgress, professionalCoverage, releaseReadiness } from '../lib/phase-progress.mjs';
 const coverage = professionalCoverage(featureAudit.requirements);
 const coverageIds = [...new Set(featureAudit.requirements.filter(row => row.release === 'Core v1.0').flatMap(row => row.roadmap_ids))];
+const readiness = releaseReadiness(snapshot.items, coverage, gates);
+const active = currentDevelopment(snapshot.items);
+const phases = phaseProgress(snapshot.items);
+const byId = new Map(snapshot.items.map(item => [item.id, item]));
+const repo = 'https://github.com/aydinuzmez/DynaMo2D/blob/develop/';
+const workLink = id => byId.get(id)?.issue;
+const sections = [
+ ['release-overview', 'Release Overview'], ['coverage-title', 'Feature Coverage'],
+ ['progress-title', 'Engineering Phases'], ['current-work', 'Current Development'],
+ ['release-blockers', 'Release Blockers'], ['future-work', 'Future Features'], ['research-work', 'Research & Development'],
+];
+const groupedWork = [
+ ['future-work', 'Future Features', 'Future'], ['research-work', 'Research & Development', 'R&D'],
+];
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
 <Site title="Development roadmap">
  <p class="kicker">Development roadmap</p><h1>Follow the work.</h1>
  <p class="lead">Explore phases, milestones and tasks from the public GitHub Project. Workflow and verification describe separate results.</p>
  <div class="meta"><a href="https://github.com/users/aydinuzmez/projects/3">Open GitHub Project</a><span id="freshness"></span></div>
- <section class="section" aria-labelledby="progress-title"><h2 id="progress-title">Progress</h2><div id="progress" class="metrics"></div><p class="caption">Historical completion, Core release completion, and optional work are tracked separately. Counts describe tracked work.</p><p class="caption">macOS ARM64 desktop Release: 72/72 from the published checkout. Windows x64 compilation and Direct3D 12 remain unverified. <a href="https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448">Hosted checks</a></p></section>
+ <nav class="meta" aria-label="Roadmap sections">
+  {sections.map(([id, label]) => <a href={'#'+id}>{label}</a>)}
+ </nav>
+ <section class="section panel" aria-labelledby="release-overview">
+  <h2 id="release-overview">Release Overview</h2>
+  <p><strong>{coverage.percentage}% verified feature coverage.</strong> {readiness.ready ? 'All release gates passed.' : 'Mandatory release gates are open.'}</p>
+  <h3 id="release-blockers">Release Blockers</h3>
+  <ul>{readiness.gates.map(gate => <li><strong>{gate.title}</strong> · {gate.verification}
+   {gate.roadmap_ids?.filter(workLink).map(id => <span> · <a href={workLink(id)}>{id}</a></span>)}
+  </li>)}</ul>
+ </section>
+ <section class="section" aria-labelledby="progress-title"><h2 id="progress-title">Engineering Phases</h2>
+  <p>{phases.completed} of {phases.total} historical Core phases complete.</p>
+  <div id="progress" class="metrics"></div>
+ </section>
+ <section class="section" aria-labelledby="current-work">
+  <h2 id="current-work">Current Development</h2>
+  {active.length ? <ul>{active.map(row => <li>{row.issue ? <a href={row.issue}>{row.title}</a> : row.title} · {row.workflow}</li>)}</ul> :
+   <p>No task is currently marked In Progress or Testing.</p>}
+ </section>
  <section class="section panel" aria-labelledby="coverage-title">
   <h2 id="coverage-title">Professional Feature Coverage</h2>
   <p><strong>{coverage.verified} of {coverage.total} Core requirements verified.</strong>
    {coverage.pending} await implementation or verification, including {coverage.missing} missing capabilities.</p>
   <p>Release readiness requires this coverage gate and the existing release gates. The historical phase tally remains separate.</p>
   <a href="https://github.com/aydinuzmez/DynaMo2D/blob/develop/docs/development/PROFESSIONAL_FEATURE_COVERAGE.md">Read the coverage audit</a>
+  <p>{coverage.implemented} implemented · {coverage.partial} partial · {coverage.missing} missing · {coverage.notApplicable} not applicable</p>
+  {featureAudit.requirements.map(row => <details id={row.id}>
+   <summary>{row.id} · {row.requirement} · {row.implementation} / {row.verification}</summary>
+   <p>{row.area} · {row.release} · {row.platform}</p>
+   <p><strong>Acceptance</strong> {row.acceptance}</p>
+   <p>{row.applicability_reason ?? row.gap}</p>
+   <ul>
+    {row.roadmap_ids.map(id => <li>Related work · {workLink(id) ? <a href={workLink(id)}>{id}</a> : id}</li>)}
+    {row.dependencies.map(id => <li>Dependency · {workLink(id) ? <a href={workLink(id)}>{id}</a> : id}</li>)}
+    {row.test_evidence.map(path => <li>Verification evidence · <a href={repo + path}>{path}</a></li>)}
+   </ul>
+  </details>)}
+
  </section>
  <section class="section" aria-labelledby="work-title" id="roadmap" data-source={base+'/data/roadmap.json'} data-coverage-ids={coverageIds.join(' ')}>
   <h2 id="work-title">Work inventory</h2>
@@ -34,5 +82,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   <div id="results"></div>
   <noscript><p>Enable JavaScript to browse the site’s snapshot. <a href="https://github.com/users/aydinuzmez/projects/3">Browse the public GitHub Project.</a></p></noscript>
  </section>
+ {groupedWork.map(([id, name, scope]) => <section class="section" aria-labelledby={id}>
+  <h2 id={id}>{name}</h2>
+  <ul>{snapshot.items.filter(row => row.kind === 'task' && row.scope === scope).map(row =>
+   <li>{row.issue ? <a href={row.issue}>{row.title}</a> : row.title} · {row.workflow}</li>)}</ul>
+ </section>)}
  <script src="../scripts/roadmap.js"></script>
 </Site>

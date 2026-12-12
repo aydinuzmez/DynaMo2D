@@ -78,15 +78,24 @@ def evidence_url(value, published_paths):
 
 
 def seeds(data):
-    rows = {x["id"]: ("gate", x) for x in data["publication_gates"]}
+    rows = {}
+
+    def add(kind, record):
+        identifier = record["id"]
+        if identifier in rows:
+            raise ValueError(f"Duplicate roadmap ID: {identifier}")
+        rows[identifier] = (kind, record)
+
+    for gate in data["publication_gates"]:
+        add("gate", gate)
     for phase in data["phases"]:
-        rows[phase["id"]] = ("phase", phase)
+        add("phase", phase)
         for milestone in phase["milestones"]:
-            rows[milestone["id"]] = ("milestone", milestone)
+            add("milestone", milestone)
             for task in milestone["tasks"]:
-                rows[task["id"]] = ("task", task)
+                add("task", task)
                 for subtask in task["subtasks"]:
-                    rows[subtask["id"]] = ("subtask", subtask)
+                    add("subtask", subtask)
     return rows
 
 
@@ -126,8 +135,11 @@ def generate():
     mapping = json.loads((DEVELOPMENT / "github-roadmap-mapping.json").read_text())
     published = set(json.loads((HOME / "public-doc-paths.json").read_text()))
     index = seeds(seed)
-    assert mapping["project"] == PROJECT and set(mapping["issues"]) == set(index)
+    if mapping["project"] != PROJECT or mapping["issues"].keys() != index.keys():
+        raise ValueError("Inventory and Project mapping differ")
     ids = {item["node_id"]: key for key, item in mapping["issues"].items()}
+    if len(ids) != len(index):
+        raise ValueError("Duplicate GitHub issue mappings")
     output = {}
     for item in items():
         issue = item["content"] or {}
@@ -137,6 +149,8 @@ def generate():
         key = ids.get(issue["id"])
         if markers != [key] or key in output or item["id"] != mapping["issues"][key]["project_item_id"]:
             raise ValueError("Unknown or duplicate stable issue ID")
+        if issue["url"] != mapping["issues"][key]["html_url"] or issue["number"] != mapping["issues"][key]["number"]:
+            raise ValueError(f"Issue URL or number differs from the approved mapping: {key}")
         kind, facts = index[key]
         fields = {entry["field"]["name"]: entry.get("name", entry.get("text"))
                   for entry in item["fieldValues"]["nodes"] if entry.get("field")}

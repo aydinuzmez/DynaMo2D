@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Apply reviewed release metadata and add missing release roadmap records."""
+import argparse
 import json
 
 from apply_github_roadmap import (
@@ -16,14 +17,19 @@ FIELDS = {
 }
 VIEWS = {
     "All Development": "",
-    "Core Roadmap": 'scope:Core',
+    "v1.0 Release Overview": 'scope:Core "target release":v1.0 "release blocker":Yes',
+    "Professional Feature Coverage": "label:professional-coverage",
+    "Core v1.0 Roadmap": 'scope:Core "target release":v1.0',
+    "Engineering Phases": "",
+    "Release Blockers": '"release blocker":Yes -verification:PASS',
+    "Verification and Testing": 'status:Testing,Done',
     "Current Development": 'status:"In Progress",Testing',
     "Future Features": 'scope:Future',
     "Research & Development": 'scope:"R&D"',
 }
 
 
-def main():
+def main(views_only=False):
     development = CHECKOUT / "docs/development"
     mapped_path = development / "github-roadmap-mapping.json"
     mapping = json.loads(mapped_path.read_text())
@@ -32,6 +38,9 @@ def main():
     if not project["public"] or project["url"] != mapping["project"]:
         raise ValueError("Expected the reviewed public Project")
     project_id = project["id"]
+    if views_only:
+        sync_views(project_id, field_list(project["number"]))
+        return
     live = issues()
     for key, record in mapping["issues"].items():
         if live[key]["node_id"] != record["node_id"] or rows[key]["parent"] != record["parent"]:
@@ -104,10 +113,22 @@ def main():
         else:
             mapping["issues"][key] = dict(**record, parent=row["parent"], project_item_id=item["id"], fields=values)
     mapped_path.write_text(json.dumps(mapping, indent=2, ensure_ascii=False) + "\n")
+    sync_views(project_id, fields)
+    print(f"Verified {len(rows)} release classifications")
+
+
+def sync_views(project_id, fields):
     views = graphql('{node(id:' + literal(project_id) +
-                    '){... on ProjectV2{views(first:30){nodes{id name filter}}}}}')["node"]["views"]["nodes"]
+                    '){... on ProjectV2{views(first:100){nodes{id name filter}}}}}')["node"]["views"]["nodes"]
     views = {view["name"]: view for view in views}
+    aliases = {"Engineering Phases": "Phase Roadmap", "Core v1.0 Roadmap": "Core Roadmap",
+               "Verification and Testing": "Verification"}
     for name, clause in VIEWS.items():
+        if name not in views and aliases.get(name) in views:
+            op = mutation("updateProjectV2View", {"viewId": views[aliases[name]]["id"], "name": name},
+                          "projectV2View{id name filter}")
+            views[name] = graphql("mutation {" + op + "}")["updateProjectV2View"]["projectV2View"]
+
         if name not in views:
             op = mutation("createProjectV2View", {"projectId": project_id, "name": name, "layout": "TABLE_LAYOUT",
                 "configuration": {"visibleFieldIds": [
@@ -120,8 +141,10 @@ def main():
             updated = graphql("mutation {" + op + "}")["updateProjectV2View"]["projectV2View"]
             if updated["filter"] != clause:
                 raise ValueError(f"View filter did not round-trip: {name}")
-    print(f"Verified {len(rows)} release classifications and {len(VIEWS)} views")
+    print(f"Verified {len(VIEWS)} roadmap views")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--views-only", action="store_true")
+    main(parser.parse_args().views_only)

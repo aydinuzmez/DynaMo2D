@@ -1,13 +1,15 @@
 ---
 import logo from "../../../assets/branding/web/dynamo-256.webp?url";
 import Site from '../layouts/Site.astro';
-import { activePhaseProgress, currentDevelopment, phaseProgress, professionalCoverage } from '../lib/phase-progress.mjs';
+import { activePhaseProgress, currentDevelopment, phaseProgress, professionalCoverage, releaseReadiness } from '../lib/phase-progress.mjs';
 import featureAudit from '../../../docs/development/professional-feature-coverage.json';
+import gates from '../../../docs/development/release-gates.json';
 import snapshot from '../../public/data/roadmap.json';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const coverage = professionalCoverage(featureAudit.requirements);
 const progress = phaseProgress(snapshot.items, coverage);
 const active = progress.active.map(phase => ({phase, ...activePhaseProgress(snapshot.items, phase, true)}));
+const readiness = releaseReadiness(snapshot.items, coverage, gates);
 const open = currentDevelopment(snapshot.items);
 ---
 <Site>
@@ -25,11 +27,13 @@ const open = currentDevelopment(snapshot.items);
     <span>First stable release target <strong>v1.0.0</strong></span>
    </div>
    <div class="release-total">
-    <strong>{progress.percentage}%</strong>
-    <span>{progress.completed} of {progress.total} Core phases complete</span>
+    <strong>{coverage.percentage}%</strong>
+    <span>{coverage.verified} of {coverage.total} applicable Core requirements verified</span>
    </div>
   </div>
-  <progress value={progress.percentage} max="100" aria-label="Development phase completion" aria-describedby="phase-progress-metric"></progress>
+  <progress value={coverage.percentage} max="100" aria-label="Verified feature coverage" aria-describedby="phase-progress-metric"></progress>
+  <p>{coverage.implemented} implemented · {coverage.partial} partial · {coverage.missing} missing · {coverage.notApplicable} not applicable</p>
+  <p>{progress.completed} of {progress.total} historical Core phases complete · <a href={base+'/roadmap/#release-overview'}>{readiness.ready ? 'Release gates passed' : 'Release gates open'}</a></p>
   {active.map(({phase, total, percentage, label, segments}) => (
    <div class="active-phase">
     <div class="release-progress-row">
@@ -54,16 +58,16 @@ const open = currentDevelopment(snapshot.items);
    <h3 id="current-development-title">Current development</h3>
    {open.length ? <ul>
     {open.map(row => {
-     const issueNumber = row.issue.match(/\/issues\/(\d+)$/)?.[1];
+     const issueNumber = row.issue?.match(/\/issues\/(\d+)$/)?.[1];
      return <li>
-      <a href={row.issue}>{row.title} <span>{issueNumber ? `#${issueNumber}` : row.id}</span></a>
+      {row.issue ? <a href={row.issue}>{row.title} <span>{issueNumber ? `#${issueNumber}` : row.id}</span></a> : <span>{row.title}</span>}
       <span class="development-status">{row.workflow}</span>
      </li>;
     })}
    </ul> : <p>No task is currently marked In Progress or Testing.</p>}
   </section>
   <div class="release-progress-row release-progress-footer">
-   <small id="phase-progress-metric">Counts completed Core v1.0 phases. Engineering effort varies by phase. Professional coverage has {coverage.verified} of {coverage.total} requirements verified.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
+   <small id="phase-progress-metric">Coverage counts verified requirements. Engineering effort varies by requirement.</small>
    <a href={base+'/roadmap/'}>Interactive roadmap</a>
   </div>
  </section>
