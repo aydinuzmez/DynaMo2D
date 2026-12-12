@@ -386,3 +386,38 @@ Set `DYNAMO_OUTLINE_CAPTURE` to a writable PNG path and run the Release editor w
 For playback evidence, run the linked nonlinear fixture in `--gpu-mesh-smoke` with `DYNAMO_OUTLINE_PLAYBACK_EVIDENCE` set to an existing writable directory. The native Metal test saves `forward.png` and `reverse.png` from presented frames. It checks evaluated boundary endpoints through the playback and timeline paths. Framebuffer captures are local evidence. Physical flicker and scanout were not measured.
 
 Final verification ran the established five headless presets and three desktop configurations with `UBSAN_OPTIONS=halt_on_error=1` for sanitizer runs. The matched benchmark commands reuse `--gpu-outline-smoke` and select the legacy and current paths with `DYNAMO_OUTLINE_BENCHMARK`. [Final measurements](PERFORMANCE_BASELINE.md#attachment-outline-final-measurements)
+
+## Mode-Aware Editor and Workspace Checkpoint
+
+The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / PARTIAL**. Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. This checkpoint does not close an original criterion.
+
+| Issue | Status | Evidence or remaining requirement |
+| --- | --- | --- |
+| #267 Setup and Animate mode architecture | Testing / PARTIAL | Central mode and Setup action gating, shared document and selection, and cancellation of a native viewport creation gesture. A complete selection-sensitive availability audit and save/reopen workflow are pending. |
+| #268 Mode-aware views | Backlog / NOT VERIFIED | Animate opens the existing Animation dock by default. The complete view inventory and visibility feedback need dedicated verification. |
+| #269 Mode-aware Tree | Backlog / NOT VERIFIED | Reuses the existing Tree and routes its context menu through registered rules. Channel/key indicators and a mode-specific Tree interaction audit remain open. |
+| #270 Contextual Inspector | Backlog / NOT VERIFIED | Preserves current property editing. Full mode-specific contextual layouts remain open. |
+| #271 Mode-aware mesh editing | Backlog / NOT VERIFIED | Structural menu actions reject Animate. Existing direct mesh and warp paths passed regression. The complete requested control audit remains open. |
+| #272 Mode-aware transform tools | Backlog / NOT VERIFIED | Main Create is unavailable in Animate. The mode-switch gesture fixture verifies no revision change, stable selection and cancellation. Selection-sensitive action presentation and a dedicated coverage matrix remain open. |
+| #273 Mode-aware constraint Inspector | Backlog / NOT VERIFIED | The existing native constraint tests run in the regression suite. New property grouping and context-specific verification remain open. |
+| #274 Mode-specific workspace layouts | Testing / PARTIAL | Verified independent dock visibility, floating-state restoration and Animate settings readback. Cold application restart and dedicated Tree scroll and expansion checks remain open. |
+| #275 Reference documentation | Backlog / NOT VERIFIED | The current checkpoint is documented. Historical Spine 4.3.00 behavior was not directly verified. |
+| #276 Integration and verification | Backlog / NOT VERIFIED | The checkpoint regressions don't establish acceptance for workflows that remain open. |
+
+The native input fixture uses Qt-delivered events. The Create test explicitly focuses the viewport container after the modal dialog workflow. This preserves normal text-input isolation while allowing the test to send the actual DynaMo Default Create key. The first sanitizer run reached the 25-second workspace deadline after the new timing loop. The 30-sample benchmark now runs separately. The regression still checks repeated real mode switches, cancellation and layout restoration with the original deadline. The mode capture combines the native Qt editor shell with a Metal readback from the same viewport. It is a still capture, with no physical input or display scanout verification.
+
+### Reproduction
+
+Use the established presets and sanitizer configuration listed above. Run the focused workspace case with `ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`. To reproduce the native evidence, generate a fixture with `python3 scripts/create_animation_demo.py build/mac-arm64-release/foundation_headless OUTPUT_DIRECTORY` and pass the generated `relocated/DynaMo Animation.dynamo` path using `--project PROJECT --capture-workspaces CAPTURE_DIRECTORY` to the Release desktop executable. The capture produces `setup-mode.png` and `animate-mode.png` with isolated settings. [Performance measurements](PERFORMANCE_BASELINE.md#phase-07-setup-and-animate-mode-switching)
+
+Windows x64, Direct3D 12, physical input and display scanout remain NOT VERIFIED.
+
+### Regression results
+
+| Configuration | Result |
+| --- | --- |
+| ARM64 headless Debug, Release, RelWithDebInfo and ASan/UBSan | 59/59 each |
+| Rosetta x64 headless Debug | 59/59 |
+| ARM64 desktop Debug, Release and ASan/UBSan with native Metal | 76/76 each |
+
+The checkpoint does not change project format v6 or the DynaMo Default shortcut profile.

@@ -1680,13 +1680,11 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Mesh"));
     const auto action = [&](QString id, QString label, auto handler) {
         registry.menu(*menu, {std::move(id), std::move(label), "Mesh", {}, input::InputContext::global,
-                              false, false, [&viewport, &animation, handler](input::Trigger) {
-            if (animation.is_animating())
-                return;
+                              false, false, [&viewport, handler](input::Trigger) {
             auto& project = viewport.document();
             if (const auto selected = project.object(viewport.selected_object()))
                 handler(*selected, EditContext{project.id(), project.revision()});
-        }});
+        }, {}, input::EditorMode::setup});
     };
     registry.menu(*menu, {"mesh.edit_deformation", "Edit Deformation Properties…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
@@ -1905,9 +1903,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             apply_property(window, viewport, CreateObject{name.toStdString(), selected.id, {}, {}, std::move(control)}, context);
     });
     registry.menu(*menu, {"mesh.from_region", "Create Mesh from Region…", "Mesh", {},
-        input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
-            if (animation.is_animating())
-                return;
+        input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
             auto& project = viewport.document();
             const auto commands = mesh_from_region(project, viewport.selected_object());
             if (!commands) {
@@ -1921,7 +1917,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 viewport.select_object(created->created_objects.front());
                 viewport.redraw();
             }
-        }});
+        }, {}, input::EditorMode::setup});
     const auto open = [&window, &viewport, &animation](MeshCanvasTool preferred) {
         const auto selected = viewport.document().object(viewport.selected_object());
         if (!selected)
@@ -1932,8 +1928,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             edit_mesh(window, viewport, attachment->mesh, false, &animation, preferred);
     };
     registry.menu(*menu, {"mesh.edit_character_weights", "Edit Character Weights…", "Mesh", {},
-        input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
-            if (animation.is_animating()) return;
+        input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
             auto& project = viewport.document();
             const auto character = viewport.previewed_character();
             const auto record = project.object(character);
@@ -1981,7 +1976,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             const auto geometry = source.object(mesh);
             if (geometry && geometry->parent == link->skeleton && std::holds_alternative<MeshDefinition>(geometry->rig))
                 edit_mesh(window, viewport, mesh, false, nullptr, MeshCanvasTool::weights, {}, character, external.get());
-        }});
+        }, {}, input::EditorMode::setup});
     registry.menu(*menu, {"mesh.edit", "Edit Mesh in Viewport", "Attachments", "Mesh - Edit Mesh",
         input::InputContext::global, false, false, [&registry](input::Trigger) {
             static_cast<void>(registry.invoke(QStringLiteral("mesh.viewport_vertices")));

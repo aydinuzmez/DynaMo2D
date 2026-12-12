@@ -476,7 +476,6 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 rig_controls->refresh();
             if (animation_panel) {
                 animation_panel->refresh();
-                if (workspaces) workspaces->indicate_animate(animation_panel->is_animating());
             }
             if (window.viewport)
                 window.refresh_title();
@@ -814,6 +813,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (!data.isEmpty()) window.enable_recovery(QDir(data).filePath("Recovery"));
         }
         workspaces = std::make_unique<foundation::Workspaces>(window, actions, *workspace_settings);
+
         if (profile_at < 0)
             if (auto profile = foundation::input::ShortcutProfile::deserialize(
                     workspace_settings->value("input/v1/profile").toByteArray());
@@ -821,10 +821,16 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 shortcuts->use_profile(std::move(*profile));
         foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings);
     }
+    if (animation_panel)
+        animation_panel->on_mode_change([&] {
+            rig_controls->cancel_mode_gestures();
+            router->interrupt();
+        }, workspaces ? std::function<void(bool)>{[&](bool animate) { workspaces->switch_mode(animate); }}
+                      : std::function<void(bool)>{});
     window.show();
     if (workspace_capture)
         QTimer::singleShot(0, &app, [&] {
-            const bool ok = workspaces && workspaces->capture_presets(*viewport, arguments.at(workspace_capture_at + 1));
+            const bool ok = workspaces && workspaces->capture_presets(*viewport, arguments.at(workspace_capture_at + 1), actions);
             app.exit(ok ? 0 : 1);
         });
     if (workspace_smoke)
@@ -852,7 +858,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 rig_controls->exercise_bone_creation() && rig_controls->exercise_property_editors() &&
                 foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&
                 window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
-                (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy());
+                (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy()) &&
+                workspaces->exercise_modes(actions);
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||

@@ -771,13 +771,14 @@ bool Viewport::exercise_bone_names() {
     return bone_names_;
 }
 bool Viewport::exercise_bone_tool() {
+    const auto failed = [](int line) { qWarning() << "Viewport Create Tool interaction failed" << line; return false; };
     scene_.prepare();
     const auto parent = selected_object();
     const auto frame = scene_.bone_creation_parent(parent);
-    if (!frame) return false;
+    if (!frame) return failed(__LINE__);
     QKeyEvent tool(QEvent::KeyPress, Qt::Key_N, Qt::NoModifier, "n");
     QCoreApplication::sendEvent(this, &tool);
-    if (mode_ != 'n') return false;
+    if (mode_ != 'n') return failed(__LINE__);
     const auto screen = camera_.screen(frame->local_to_world({12, 9}));
     const auto tip = camera_.screen(frame->local_to_world({40, 26}));
     const QPointF start(screen.x, screen.y), end(tip.x, tip.y);
@@ -789,22 +790,22 @@ bool Viewport::exercise_bone_tool() {
     const auto revision = document().revision();
     send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
-    if (!bone_creation_ || document().revision() != revision) return false;
+    if (!bone_creation_ || document().revision() != revision) return failed(__LINE__);
     QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QCoreApplication::sendEvent(this, &escape);
     send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
-    if (bone_creation_ || document().revision() != revision || selected_object() != parent) return false;
+    if (bone_creation_ || document().revision() != revision || selected_object() != parent) return failed(__LINE__);
     send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
     send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
     const auto child = selected_object();
     const auto object = document().object(child);
-    if (!object || object->parent != parent || document().revision() != revision + 1) return false;
+    if (!object || object->parent != parent || document().revision() != revision + 1) return failed(__LINE__);
     const auto* bone = std::get_if<BoneDefinition>(&object->rig);
     if (!bone || std::abs(bone->length - std::hypot(28., 17.)) > 1e-6 ||
         std::hypot(object->local.translation.x - 12, object->local.translation.y - 9) > 1e-6 ||
         !document().undo() || document().object(child) ||
-        !document().redo() || document().object(child) != object) return false;
+        !document().redo() || document().object(child) != object) return failed(__LINE__);
     select_object(parent);
     send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier);
     send(QEvent::MouseButtonRelease, start, Qt::LeftButton, {}, Qt::ShiftModifier);
@@ -814,9 +815,18 @@ bool Viewport::exercise_bone_tool() {
             const auto row = document().object(id);
             const auto* value = row ? std::get_if<BoneDefinition>(&row->rig) : nullptr;
             return value && value->length == 0;
-        })) return false;
-    select_tool('g');
-    qInfo("Viewport Create Tool verified transient drag, Escape, click, Shift and atomic history");
+        })) return failed(__LINE__);
+    const auto before_mode_switch = document().revision();
+    send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    if (!bone_creation_ || !input_actions_ || !input_actions_->invoke("animation.mode") ||
+        bone_creation_ || mode_ == 'n' || input_actions_->invoke("tool.create"))
+        return failed(__LINE__);
+    send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+    if (document().revision() != before_mode_switch || selected_object() != parent ||
+        !input_actions_->invoke("animation.mode"))
+        return failed(__LINE__);
+    qInfo("Viewport Create Tool verified transient drag, Escape, click, Shift, atomic history and mode-switch cancellation");
     return true;
 }
 bool Viewport::exercise_attachment_hover(ObjectId id, bool reposition) {
@@ -1298,7 +1308,9 @@ QString Viewport::status() const {
     if (selected_.size() == 1)
         if (const auto record = scene_.document()->object(selected_.front()))
             name = QString::fromStdString(record->name) + QStringLiteral("  •  ");
-    return (scene_.posed() ? QStringLiteral("Pose  •  ") : QStringLiteral("Setup  •  ")) + name +
+    const auto editor_mode = input_actions_ && input_actions_->mode() == input::EditorMode::animate
+        ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
+    return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + name +
            QStringLiteral("%1%   %2 selected   %3 draws   %4 triangles")
                .arg(camera_.zoom * 100, 0, 'f', 0)
                .arg(selected_.size())
@@ -1386,10 +1398,16 @@ void Viewport::selection_history(bool next) {
     schedule_draw();
 }
 void Viewport::select_tool(char tool) {
+    if (tool == 'n' && input_actions_ && input_actions_->mode() == input::EditorMode::animate) return;
     if (mode_ != tool)
         std::swap(last_tool_, mode_);
     mode_ = tool;
     schedule_draw();
+}
+void Viewport::enter_animate_mode() {
+    if (mode_ == 'n') select_tool('g');
+    if (last_tool_ == 'n') last_tool_ = 'g';
+    if (mesh_tool_ == MeshTool::weights) mesh_tool_ = MeshTool::none;
 }
 void Viewport::cancel_input() {
     outline_pointer_.reset();
@@ -1763,12 +1781,12 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     input_actions_ = &registry;
     using namespace input;
     const auto add = [&](QString id, QString label, QString group, QString name, auto fn,
-                         InputContext context = InputContext::viewport) {
+                         InputContext context = InputContext::viewport, std::optional<EditorMode> required_mode = {}) {
         registry.menu(view_menu, {std::move(id), std::move(label), std::move(group), std::move(name), context,
                                   false, false, [this, fn](Trigger) {
                                       fn();
                                       schedule_draw();
-                                  }});
+                                  }, {}, required_mode});
     };
     add(
         "history.undo", "Undo", "General", "Undo",
@@ -1807,7 +1825,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         if (record && std::holds_alternative<BoneDefinition>(record->rig))
             paint_bone_ = record->id;
         mesh_tool(MeshTool::weights);
-    });
+    }, InputContext::viewport, EditorMode::setup);
     add("mesh.viewport_weight_bone", "Use Selected Bone for Weight Painting", {}, {}, [this] {
         const auto record = document().object(selected_object());
         if (record && std::holds_alternative<BoneDefinition>(record->rig))
@@ -1860,8 +1878,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         }
     }
     add("tool.create", "Create Tool", "Tools", "Create Tool", [this] {
-        if (!deformation_animation_ || !deformation_animation_->is_animating()) select_tool('n');
-    });
+        select_tool('n');
+    }, InputContext::viewport, EditorMode::setup);
     add("tool.last", "Last Tool", "Tools", "Last Tool", [this] { select_tool(last_tool_); });
     add("selection.clear", "Deselect", "Selection", "Deselect", [this] {
         const bool active_drag = bone_creation_.has_value() || (pressed_button_ != Qt::NoButton && moved_);

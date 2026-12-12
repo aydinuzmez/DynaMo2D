@@ -2723,8 +2723,8 @@
             {
               "id": "DYN-P07-MODE-WORKSPACE",
               "title": "Mode-Aware Editor & Workspace System",
-              "workflow": "To Do",
-              "verification": "NOT VERIFIED",
+              "workflow": "Testing",
+              "verification": "PARTIAL",
               "evidence": [
                 "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md"
               ],
@@ -2732,8 +2732,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S01",
                   "title": "Setup and Animate mode architecture",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Testing",
+                  "verification": "PARTIAL",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-1"
                   ]
@@ -2795,8 +2795,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S08",
                   "title": "Mode-specific workspace layouts",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Testing",
+                  "verification": "PARTIAL",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-8"
                   ]

@@ -34,6 +34,7 @@ class Viewport final : public QWindow {
     void register_input(input::ActionRegistry& registry, QMenu& view_menu);
     void use_animation_panel(AnimationPanel& panel) noexcept { deformation_animation_ = &panel; }
     void cancel_input();
+    void enter_animate_mode();
     [[nodiscard]] bool route_pointer(QEvent& event);
     [[nodiscard]] QString status() const;
     [[nodiscard]] Project& document() { return *scene_.document(); }

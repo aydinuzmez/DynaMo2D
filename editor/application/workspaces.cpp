@@ -33,11 +33,6 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
       window.findChild<QDockWidget*>("inspector"), window.findChild<QDockWidget*>("animation"),
       window.findChild<QDockWidget*>("rigControls")} {
     window_.setDockNestingEnabled(true);
-    const auto saved = settings_.value("workspace/v1/layouts").toMap();
-    for (auto it = saved.cbegin(); it != saved.cend(); ++it)
-        if (const auto state = it.value().toByteArray(); !state.isEmpty())
-            layouts_.insert(it.key(), state);
-
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Workspace"));
     using namespace input;
     const auto add = [&](QString id, QString label, auto run) {
@@ -87,6 +82,7 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
     const std::array tools{
         std::pair{"animation.mode", "Setup"}, std::pair{"tool.translate", "Move"},
         std::pair{"tool.rotate", "Rotate"}, std::pair{"tool.scale", "Scale"},
+        std::pair{"tool.create", "Create"},
         std::pair{"mesh.viewport_vertices", "Vertices"}, std::pair{"tool.weights", "Weights"},
         std::pair{"mesh.viewport_warp", "Warp"}, std::pair{"animation.play_forward", "Play"},
         std::pair{"workspace.maximize_viewport", "Focus View"}};
@@ -95,17 +91,16 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
         if (found == actions.actions().end()) continue;
         auto* action = toolbar->addAction(QString::fromLatin1(label));
         action->setToolTip(found->second.label);
-        action->setData(found->first);
         toolbar_actions_.insert(found->first, action);
-        QObject::connect(action, &QAction::triggered, action, [&actions, key = found->first] {
-            static_cast<void>(actions.invoke(key));
-        });
+        actions.bind(*action, found->first);
     }
-    const auto start = settings_.value("workspace/v1/active", presets.front()).toString();
-    if (!activate(start)) activate(presets.front());
+    load_mode();
 }
 
-Workspaces::~Workspaces() { persist(); }
+Workspaces::~Workspaces() {
+    persist();
+    settings_.sync();
+}
 
 bool Workspaces::restore(const QByteArray& layout) {
     if (layout.isEmpty()) return false;
@@ -124,14 +119,16 @@ void Workspaces::apply_default(const QString& name) {
         dock->setFloating(false);
         window_.removeDockWidget(dock);
     }
-    const auto mesh_layout = name == "Mesh Editing";
-    window_.addDockWidget(mesh_layout ? Qt::RightDockWidgetArea : Qt::LeftDockWidgetArea, docks_[0]);
+    const bool mesh_layout = name == "Mesh Editing";
+    const bool authoring_default = name == "Rigging" || (animate_ && name == "Animation");
+    window_.addDockWidget(mesh_layout || authoring_default ? Qt::RightDockWidgetArea : Qt::LeftDockWidgetArea, docks_[0]);
     window_.addDockWidget(mesh_layout ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea, docks_[1]);
+    if (authoring_default) window_.splitDockWidget(docks_[0], docks_[1], Qt::Vertical);
     window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
     window_.addDockWidget(Qt::RightDockWidgetArea, docks_[3]);
     docks_[3]->setVisible(name == "Rig Controls");
     docks_[0]->setVisible(name != "Weight Painting");
-    docks_[1]->setVisible(name != "Animation");
+    docks_[1]->setVisible(animate_ || name != "Animation");
     docks_[2]->setVisible(name == "Animation" || name == "Deformation");
     if (auto* diagnostics = window_.findChild<QDockWidget*>("diagnostics"))
         diagnostics->hide();
@@ -180,12 +177,28 @@ void Workspaces::maximize_viewport() {
     for (auto* dock : window_.findChildren<QDockWidget*>()) dock->hide();
 }
 
-void Workspaces::indicate_animate(bool animate) {
-    if (auto* action = toolbar_actions_.value("animation.mode")) {
-        const auto mode = animate ? QStringLiteral("Animate") : QStringLiteral("Setup");
-        if (action->text() != mode)
-            action->setText(mode);
-    }
+QString Workspaces::settings_key() const {
+    return animate_ ? QStringLiteral("workspace/v2/animate/") : QStringLiteral("workspace/v1/");
+}
+
+void Workspaces::load_mode() {
+    layouts_.clear();
+    const auto saved = settings_.value(settings_key() + "layouts").toMap();
+    for (auto it = saved.cbegin(); it != saved.cend(); ++it)
+        if (const auto state = it.value().toByteArray(); !state.isEmpty())
+            layouts_.insert(it.key(), state);
+    const auto fallback = animate_ ? QStringLiteral("Animation") : presets.front();
+    const auto start = settings_.value(settings_key() + "active", fallback).toString();
+    if (!activate(start)) activate(fallback);
+}
+
+void Workspaces::switch_mode(bool animate) {
+    if (animate == animate_) return;
+    persist();
+    active_.clear();
+    animate_ = animate;
+    load_mode();
+    toolbar_actions_.value("animation.mode")->setText(animate ? QStringLiteral("Animate") : QStringLiteral("Setup"));
 }
 
 void Workspaces::update_toolbar() {
@@ -212,18 +225,23 @@ void Workspaces::persist() {
     layouts_[active_] = current_layout();
     QVariantMap state;
     for (auto it = layouts_.cbegin(); it != layouts_.cend(); ++it) state.insert(it.key(), it.value());
-    settings_.setValue("workspace/v1/layouts", state);
-    settings_.setValue("workspace/v1/active", active_);
-    settings_.sync();
+    settings_.setValue(settings_key() + "layouts", state);
+    settings_.setValue(settings_key() + "active", active_);
 }
 
-bool Workspaces::capture_presets(Viewport& viewport, const QString& directory) {
+bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, const input::ActionRegistry& actions) {
     const QDir output(directory);
     QTemporaryDir temporary;
     if (directory.isEmpty() || !temporary.isValid() || !output.mkpath("."))
         return false;
-    for (const auto& name : presets) {
-        if (!activate(name)) return false;
+    auto captures = presets;
+    captures.append({"Setup Mode", "Animate Mode"});
+    for (const auto& name : captures) {
+        if (name == "Setup Mode") {
+            if (!activate("Rigging")) return false;
+        } else if (name == "Animate Mode") {
+            if (!actions.invoke("animation.mode")) return false;
+        } else if (!activate(name)) return false;
         const auto raw = temporary.filePath("viewport.png");
         QEventLoop loop;
         auto captured = std::make_shared<bool>(false);
@@ -275,6 +293,48 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory) {
     return true;
 }
 
+bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
+    const auto* create = toolbar_actions_.value("tool.create");
+    const auto* mode = toolbar_actions_.value("animation.mode");
+    const auto menus = window_.menuBar()->findChildren<QAction*>();
+    const auto create_menu = std::ranges::find_if(menus, [](const auto* action) {
+        return action->data().toString() == "tool.create";
+    });
+    if (!create || !mode || create_menu == menus.end() || !create->isEnabled() || !(*create_menu)->isEnabled())
+        return false;
+    docks_[1]->hide();
+    if (!actions.invoke("animation.mode") || mode->text() != "Animate" ||
+        create->isEnabled() || (*create_menu)->isEnabled() || actions.invoke("tool.create") ||
+        actions.invoke("rig.bone_create") || actions.invoke("mesh.from_region") ||
+        docks_[1]->isHidden() || docks_[2]->isHidden())
+        return false;
+    docks_[2]->setFloating(true);
+    if (!actions.invoke("animation.mode") || mode->text() != "Setup" ||
+        !create->isEnabled() || !(*create_menu)->isEnabled() || !docks_[1]->isHidden() ||
+        !actions.invoke("animation.mode") || !docks_[2]->isFloating() ||
+        !actions.invoke("animation.mode"))
+        return false;
+    settings_.sync();
+    QSettings reopened(settings_.fileName(), settings_.format());
+    const auto saved = reopened.value("workspace/v2/animate/layouts").toMap().value("Animation").toByteArray();
+    if (saved.isEmpty() || settings_.status() != QSettings::NoError) return false;
+    qInfo("Editor mode action and dock restoration verified in the native workspace");
+    if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_MODE_SWITCH")) {
+        std::array<qint64, 30> samples{};
+        QElapsedTimer timer;
+        for (auto& sample : samples) {
+            timer.start();
+            if (!actions.invoke("animation.mode")) return false;
+            sample = timer.nsecsElapsed();
+        }
+        std::ranges::sort(samples);
+        qInfo("Setup/Animate mode switch (30 switches): median %.3f ms, P95 %.3f ms, P99 %.3f ms",
+              static_cast<double>(samples[14]) / 1e6, static_cast<double>(samples[28]) / 1e6,
+              static_cast<double>(samples[29]) / 1e6);
+    }
+    return true;
+}
+
 bool Workspaces::exercise() {
     for (const auto& name : presets)
         if (!activate(name)) return false;
@@ -303,6 +363,7 @@ bool Workspaces::exercise() {
     maximize_viewport();
     if (docks_[1]->isHidden()) return false;
     persist();
+    settings_.sync();
     QSettings reopened(settings_.fileName(), settings_.format());
     return settings_.status() == QSettings::NoError &&
            reopened.value("workspace/v1/active").toString() == "Renamed Test" &&

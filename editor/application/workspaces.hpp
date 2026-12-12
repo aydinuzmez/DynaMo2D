@@ -26,9 +26,10 @@ class Workspaces {
     bool rename_custom(const QString& name);
     void reset();
     void maximize_viewport();
-    void indicate_animate(bool animate);
+    void switch_mode(bool animate);
+    bool exercise_modes(const input::ActionRegistry& actions);
     bool exercise();
-    bool capture_presets(Viewport& viewport, const QString& directory);
+    bool capture_presets(Viewport& viewport, const QString& directory, const input::ActionRegistry& actions);
 
   private:
     static constexpr int layout_version = 1;
@@ -37,11 +38,14 @@ class Workspaces {
     void apply_default(const QString& name);
     void update_toolbar();
     void persist();
+    void load_mode();
+    QString settings_key() const;
     QMainWindow& window_;
     QSettings& settings_;
     std::array<QDockWidget*, 4> docks_;
     QMap<QString, QByteArray> layouts_;
     QString active_;
+    bool animate_ = false;
     QByteArray maximized_layout_;
     QMap<QString, QAction*> toolbar_actions_;
 };

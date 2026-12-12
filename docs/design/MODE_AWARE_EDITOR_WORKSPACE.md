@@ -2,6 +2,21 @@
 
 Phase 07 work package `DYN-P07-MODE-WORKSPACE`, High priority. Current native evidence covers workspace persistence, shared selection, Setup creation, Animate editing and linked-character overrides. Historical Spine Editor 4.3.00 equivalence remains unverified. No approved reference screenshots were available for this planning pass. Request the specific Setup and Animate captures if measuring reference parity, and keep them private unless cleared for publication. Preserve DynaMo's visual identity. [Editor architecture](../architecture/EDITOR_PRESENTATION.md) · [Phase 07 evidence](../development/PHASE_07_VERIFICATION.md)
 
+## Implementation checkpoint
+
+Issues [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222), [#267](https://github.com/aydinuzmez/DynaMo2D/issues/267) and [#274](https://github.com/aydinuzmez/DynaMo2D/issues/274) are **Testing / PARTIAL**. The native editor shares one mode policy, gates Setup authoring actions, cancels active gestures on a mode switch and restores separate Setup and Animate layouts. Other subtasks remain open.
+
+| Action family | Setup behavior | Animate behavior |
+| --- | --- | --- |
+| Main Create and structural rig menu actions | Enabled by mode. Individual operations still check selection and authoring scope. | Unavailable in bound menus, toolbar, hierarchy context menu and shortcut dispatch. |
+| Weight painting and character weight editing | Available through the existing tools. | Setup weight edits are unavailable. |
+| Mesh creation and structural Mesh menu commands | Available in their existing selection contexts. | Unavailable. |
+| Edit Mesh, warp, skin preview and slot attachment choice | Existing setup functionality. | Existing FFD, warp and preview functionality, with slot keying where supported. |
+| Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
+| Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
+
+Remaining work includes a complete Views audit, Tree channel indicators, contextual Inspector and constraint groups, the requested mesh-control inventory, selection-sensitive Create presentation, and cold-launch workspace restoration verification. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint).
+
 ## Work item 1
 
 Switch Setup and Animate behavior centrally while sharing one authoritative document. Persist each mode's layout and restore suitable selection, hierarchy context and prior dock state. Menu, toolbar, shortcut and context-menu availability share the same registered action rules. Preserve the existing mode-switch shortcut. Acceptance verifies repeated switches, save and reopen, cancellation and consistent action availability across entry points.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QKeyEvent>
+#include <QPointer>
 #include <QStringList>
 #include <QtCore/QObject>
 #include <functional>
@@ -31,6 +32,7 @@ enum class InputContext {
     drag
 };
 enum class Trigger { press, release };
+enum class EditorMode { setup, animate };
 struct Binding {
     int key = 0;
     QString text;
@@ -64,16 +66,24 @@ struct Action {
     bool momentary = false;
     std::function<void(Trigger)> run;
     std::function<bool()> available{};
+    std::optional<EditorMode> required_mode{};
 };
 class ActionRegistry {
   public:
     bool add(Action action);
     [[nodiscard]] bool invoke(const QString& id, Trigger trigger = Trigger::press) const;
     QAction* menu(QMenu& menu, Action action);
+    void bind(QAction& item, const QString& id);
+    void set_mode(EditorMode mode);
+    [[nodiscard]] EditorMode mode() const noexcept { return mode_; }
+    [[nodiscard]] bool available(const Action& action) const;
     [[nodiscard]] const std::map<QString, Action>& actions() const { return actions_; }
 
   private:
+    [[nodiscard]] bool mode_allows(const Action& action) const;
+    EditorMode mode_ = EditorMode::setup;
     std::map<QString, Action> actions_;
+    std::vector<QPointer<QAction>> mode_items_;
 };
 
 class ConflictResolver {

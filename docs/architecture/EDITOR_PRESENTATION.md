@@ -6,6 +6,10 @@ The Qt main window owns a central native viewport and independently dockable hie
 
 Workspace presets expose Rigging, Animation, Mesh Editing, Weight Painting, Deformation and Rig Controls. They arrange the same editor panels. The Workspace menu switches presets, saves the current layout under a custom name, reopens and renames custom layouts, restores defaults, and temporarily hides docks for viewport focus. Saving with a new name duplicates the current layout. The active workspace and each edited layout are stored per user. The Rig Controls layout opens its native control selection dock beside the Inspector. The dock shares object IDs with the main hierarchy.
 
+Setup and Animate share the existing document, selection and undo history. The ActionRegistry owns the session mode. AnimationPanel coordinates mode transitions, cancels input and Inspector gestures, updates playback and asks Workspaces to restore the mode's layout. Workspaces restores the existing dock widgets without rebuilding the hierarchy. Setup retains the existing `workspace/v1` preferences. Animate stores its active workspace and custom dock layouts under `workspace/v2/animate`. The editor opens in Setup after restart. The mode and layouts are editor preferences and do not change the project format.
+
+Menu, toolbar and hierarchy context menu actions bind through the ActionRegistry. Mode restrictions apply to those surfaces, shortcut matching and direct action dispatch. A momentary action can still receive its release after becoming unavailable. Editor-specific checks such as whether the selected bone can accept a new child and whether the active clip supports a property continue to guard its authoring path.
+
 The authoring toolbar invokes existing action IDs through the ActionRegistry. The native shell palette and common style rules live in one editor module. Viewport rendering and existing custom canvas colors remain under their own presentation code.
 
 ## Hierarchy and inspector

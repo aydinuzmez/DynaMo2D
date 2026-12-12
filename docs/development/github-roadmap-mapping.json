@@ -3546,11 +3546,11 @@
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZM",
       "fields": {
         "Title": "Mode-Aware Editor & Workspace System",
-        "Status": "To Do",
+        "Status": "Testing",
         "Phase": "07",
         "Category": "Editor Architecture",
         "Priority": "High",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PARTIAL"
       },
       "parent": "DYN-P07-M06"
     },
@@ -3562,10 +3562,10 @@
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylcA",
       "fields": {
         "Title": "Setup and Animate mode architecture",
-        "Status": "Backlog",
+        "Status": "Testing",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PARTIAL"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },
@@ -3667,10 +3667,10 @@
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfY",
       "fields": {
         "Title": "Mode-specific workspace layouts",
-        "Status": "Backlog",
+        "Status": "Testing",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PARTIAL"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },

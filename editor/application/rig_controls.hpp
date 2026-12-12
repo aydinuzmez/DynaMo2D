@@ -28,6 +28,7 @@
 #include <QWindow>
 #include <ranges>
 #include <QFormLayout>
+#include <QScrollArea>
 #include <QScopedValueRollback>
 #include <QInputDialog>
 #include <QHeaderView>
@@ -119,7 +120,10 @@ class RigControls {
         });
         auto* inspector_dock = new QDockWidget(QStringLiteral("Inspector"), &window);
         inspector_dock->setObjectName("inspector");
-        auto* properties = new QWidget(inspector_dock);
+        auto* scroll = new QScrollArea(inspector_dock);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto* properties = new QWidget(scroll);
         auto* property_layout = new QVBoxLayout(properties);
         name_ = new QLineEdit(properties);
         name_->setAccessibleName("Selected object name");
@@ -271,7 +275,8 @@ class RigControls {
         inspector_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
         inspector_->setMargin(10);
         property_layout->addWidget(inspector_, 1);
-        inspector_dock->setWidget(properties);
+        scroll->setWidget(properties);
+        inspector_dock->setWidget(scroll);
         QObject::connect(name_, &QLineEdit::editingFinished, &connection_context_, [this] {
             auto& project = viewport_.document();
             const auto record = project.object(inspected_);
@@ -320,7 +325,7 @@ class RigControls {
         QObject::connect(tree_, &QTreeWidget::customContextMenuRequested, &connection_context_,
             [this](const QPoint& point) {
                 auto* item = tree_->itemAt(point);
-                if (!item || animating_()) return;
+                if (!item) return;
                 if (!item->isSelected()) tree_->setCurrentItem(item);
                 else tree_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
                 QMenu context(tree_);
@@ -328,9 +333,7 @@ class RigControls {
                     const auto found = actions_.actions().find(QString::fromLatin1(id));
                     if (found == actions_.actions().end()) continue;
                     auto* item_action = context.addAction(found->second.label);
-                    QObject::connect(item_action, &QAction::triggered, &context, [this, key = found->first] {
-                        static_cast<void>(actions_.invoke(key));
-                    });
+                    actions_.bind(*item_action, found->first);
                 }
                 context.exec(tree_->viewport()->mapToGlobal(point));
             });
@@ -445,7 +448,7 @@ class RigControls {
             actions_.add({QStringLiteral("spine.selection.") + QString::fromLatin1(id), QString::fromLatin1(name),
                           "Selection", QString::fromLatin1(name), input::InputContext::viewport, false, false,
                           [this, delta](input::Trigger) { move_draw_order(delta); },
-                          [this] { return !animating_(); }});
+                          {}, input::EditorMode::setup});
         }
         add(menu, "character.reset_transform", "", "", QStringLiteral("Reset Selected Transforms to Inherited"), [this] {
             if (animating_() || !viewport_.authoring_pose()) return;
@@ -487,17 +490,17 @@ class RigControls {
         add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
             [this] { edit_skin(true); });
         add(menu, "rig.slot_attachment", "", "", QStringLiteral("Choose Slot Attachment…"),
-            [this] { choose_slot_attachment(); });
+            [this] { choose_slot_attachment(); }, {});
         add(menu, "rig.skin_select", "", "", QStringLiteral("Choose Skin…"), [this] {
             if (const auto id = choose(QStringLiteral("Skin"), {5}))
                 viewport_.choose_skin(id);
-        });
+        }, {});
         add(menu, "rig.skin_default", "", "", QStringLiteral("Default Skin"),
-            [this] { viewport_.choose_skin({}); });
+            [this] { viewport_.choose_skin({}); }, {});
         add(menu, "spine.general.next_skin", "General", "Next Skin", QStringLiteral("Next Skin"),
-            [this] { cycle_skin(1); });
+            [this] { cycle_skin(1); }, {});
         add(menu, "spine.general.previous_skin", "General", "Previous Skin", QStringLiteral("Previous Skin"),
-            [this] { cycle_skin(-1); });
+            [this] { cycle_skin(-1); }, {});
         menu->addSeparator();
         add(menu, "character.link", "", "", QStringLiteral("Link Character…"), [this] {
             const auto source = choose(QStringLiteral("Source Rig"), {1});
@@ -511,9 +514,9 @@ class RigControls {
         add(menu, "character.preview", "", "", QStringLiteral("Preview Character…"), [this] {
             if (const auto id = choose(QStringLiteral("Character"), {7}))
                 viewport_.preview_character(id);
-        });
+        }, {});
         add(menu, "character.show_rigs", "", "", QStringLiteral("Show Rig Assets"),
-            [this] { viewport_.preview_character({}); });
+            [this] { viewport_.preview_character({}); }, {});
         add(menu, "character.skin", "", "", QStringLiteral("Character Skin…"),
             [this] { edit_character_appearance(false); });
         add(menu, "character.artwork", "", "", QStringLiteral("Character Artwork…"),
@@ -586,9 +589,14 @@ class RigControls {
                 if (edit_batch(commands, context)) viewport_.select_object({});
             });
         add(menu, "character.reset_pose", "", "", QStringLiteral("Reset Pose"),
-            [this] { viewport_.reset_pose(); });
+            [this] { viewport_.reset_pose(); }, {});
         register_tree_navigation();
         refresh();
+    }
+
+    void cancel_mode_gestures() {
+        finish_property_scrub(false);
+        finish_numeric_scrub(false);
     }
 
     bool exercise_bone_creation() {
@@ -622,6 +630,7 @@ class RigControls {
             !project.undo() || project.object(child) || !project.redo() || project.object(child) != created)
             return false;
         qInfo("Bone creation dialog verified cancellation, parent tip placement and undo/redo");
+        window_.centralWidget()->setFocus(Qt::OtherFocusReason);
         return viewport_.exercise_bone_tool();
     }
 
@@ -3750,10 +3759,11 @@ class RigControls {
         return viewport_.document().object(viewport_.selected_object());
     }
     template <typename Callback>
-    void add(QMenu* menu, QString id, QString category, QString reference, QString title, Callback callback) {
+    void add(QMenu* menu, QString id, QString category, QString reference, QString title, Callback callback,
+             std::optional<input::EditorMode> required_mode = input::EditorMode::setup) {
         actions_.menu(*menu, {std::move(id), std::move(title), std::move(category), std::move(reference),
                               input::InputContext::global, false, false,
-                              [callback = std::move(callback)](input::Trigger) { callback(); }});
+                              [callback = std::move(callback)](input::Trigger) { callback(); }, {}, required_mode});
     }
     template <typename Callback> void name(const QString& label, const QString& initial, Callback callback) {
         bool ok = false;

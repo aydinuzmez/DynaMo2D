@@ -364,6 +364,9 @@ struct AnimationCanvas final : QWidget {
 struct AnimationPanel::State {
     AnimationPanel& panel;
     Viewport& viewport;
+    input::ActionRegistry& actions;
+    std::function<void()> mode_changing;
+    std::function<void(bool)> mode_changed;
     QComboBox *clips{}, *channels{};
     QLineEdit* filter{};
     QTreeWidget* hierarchy{};
@@ -391,14 +394,16 @@ struct AnimationPanel::State {
     QElapsedTimer clock;
     AnimationTick clock_ticks{};
     QTimer timer;
-    bool animate = false, looping = false, snap = true, auto_key = false, ghosting = false;
+    bool looping = false, snap = true, auto_key = false, ghosting = false;
     std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>> pending;
     AnimationTick pending_time{};
     std::vector<AnimationEvent> events;
     std::vector<AnimationKeyEdit> clipboard;
     ObjectId clipboard_rig;
 
-    State(AnimationPanel& owner, Viewport& target) : panel(owner), viewport(target) {}
+    State(AnimationPanel& owner, Viewport& target, input::ActionRegistry& registry)
+        : panel(owner), viewport(target), actions(registry) {}
+    bool animating() const { return actions.mode() == input::EditorMode::animate; }
     void edit(ProjectCommand command) {
         auto& project = viewport.document();
         const auto result = project.execute(command, {project.id(), project.revision()});
@@ -417,13 +422,13 @@ struct AnimationPanel::State {
                     deformation_preview.push_back({target.first, target.second, *number});
                 else deformation_preview.push_back({target.first, target.second, 0, std::get<std::string>(value)});
             }
-        viewport.animate_clip(animate ? compiled : nullptr, playback.time(), deformation_preview);
-        if (animate && incoming && transition_ticks > 0)
+        viewport.animate_clip(animating() ? compiled : nullptr, playback.time(), deformation_preview);
+        if (animating() && incoming && transition_ticks > 0)
             viewport.blend_clip(incoming, incoming_clock.time(),
                                 static_cast<double>(transition_progress) /
                                     static_cast<double>(transition_ticks));
         status->setText(
-            (animate ? QStringLiteral("Animate") : QStringLiteral("Setup")) +
+            (animating() ? QStringLiteral("Animate") : QStringLiteral("Setup")) +
             QStringLiteral("   %1 s").arg(static_cast<double>(playback.time()) / 48000, 0, 'f', 3) +
             (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
@@ -543,17 +548,21 @@ struct AnimationPanel::State {
         draw();
     }
     void mode() {
-        animate = !animate;
-        if (animate)
-            panel.show();
-        else {
+        if (mode_changing) mode_changing();
+        else viewport.cancel_input();
+        actions.set_mode(animating() ? input::EditorMode::setup : input::EditorMode::animate);
+        if (animating()) {
+            viewport.enter_animate_mode();
+            if (!mode_changed) panel.show();
+        } else {
             playback.pause();
             timer.stop();
         }
+        if (mode_changed) mode_changed(animating());
         draw();
     }
     void play(bool reverse) {
-        if (!animate)
+        if (!animating())
             mode();
         if (!compiled)
             return;
@@ -572,7 +581,7 @@ struct AnimationPanel::State {
         timer.start(16);
     }
     void crossfade() {
-        if (!animate || !compiled)
+        if (!animating() || !compiled)
             return;
         std::vector<std::shared_ptr<const CompiledAnimation>> choices;
         QStringList names;
@@ -608,7 +617,7 @@ struct AnimationPanel::State {
         timer.start(16);
     }
     void set_loop_marker(bool end) {
-        if (!animate || !data)
+        if (!animating() || !data)
             return;
         auto changed = *data;
         auto range = changed.loop.value_or(std::pair{AnimationTick{}, changed.duration});
@@ -621,13 +630,13 @@ struct AnimationPanel::State {
     }
     void key_edit(AnimationKey key) {
         const auto index = channel_index();
-        if (!animate || !data || index < 0)
+        if (!animating() || !data || index < 0)
             return;
         const auto& track = data->tracks[static_cast<std::size_t>(index)];
         edit(EditAnimationKeys{id, {{track.target, track.channel, key.id, std::move(key)}}});
     }
     void insert() {
-        if (!animate || !data || channel_index() < 0)
+        if (!animating() || !data || channel_index() < 0)
             return;
         const auto& track = data->tracks[static_cast<std::size_t>(channel_index())];
         if (track.channel == AnimationChannel::attachment)
@@ -652,7 +661,7 @@ struct AnimationPanel::State {
         key_edit(std::move(key));
     }
     void key_pending() {
-        if (!animate || !data || pending.empty())
+        if (!animating() || !data || pending.empty())
             return;
         EditAnimationKeys edits{id, {}};
         auto watermark = viewport.document().animation_key_watermark(id);
@@ -690,7 +699,7 @@ struct AnimationPanel::State {
         panel.refresh();
     }
     bool bone_edit(std::span<const ViewportScene::BoneTransformEdit> edits) {
-        if (!animate || !data) return false;
+        if (!animating() || !data) return false;
         std::map<std::pair<ObjectId, AnimationChannel>, double> staged;
         for (const auto& [bone, setup, original, value] : edits) {
             if (value.translation != original.translation) {
@@ -727,7 +736,7 @@ struct AnimationPanel::State {
         return true;
     }
     void key_scope(int scope) {
-        if (!animate || !data)
+        if (!animating() || !data)
             return;
         auto watermark = viewport.document().animation_key_watermark(id);
         EditAnimationKeys batch{id, {}};
@@ -826,12 +835,12 @@ struct AnimationPanel::State {
         }
         id = result->created_objects.front();
         panel.refresh();
-        if (!animate)
+        if (!animating())
             mode();
     }
     void track() {
         const auto node = viewport.document().object(viewport.selected_object());
-        if (!animate || !data || !node)
+        if (!animating() || !data || !node)
             return;
         auto changed = *data;
         QStringList names;
@@ -861,7 +870,7 @@ struct AnimationPanel::State {
     }
     void drag(AnimationKey key, const std::set<std::uint64_t>& selected, bool graph) {
         const auto* track = active_track();
-        if (!animate || !track)
+        if (!animating() || !track)
             return;
         const auto original = std::ranges::find(track->keys, key.id, &AnimationKey::id);
         if (original == track->keys.end())
@@ -889,7 +898,7 @@ struct AnimationPanel::State {
             edit(std::move(edits));
     }
     void copy_keys() {
-        if (!animate || !data)
+        if (!animating() || !data)
             return;
         clipboard.clear();
         clipboard_rig = data->rig;
@@ -900,7 +909,7 @@ struct AnimationPanel::State {
         std::ranges::stable_sort(clipboard, {}, [](const auto& item) { return item.value->time; });
     }
     void paste_keys() {
-        if (!animate || !data || clipboard.empty() || clipboard_rig != data->rig)
+        if (!animating() || !data || clipboard.empty() || clipboard_rig != data->rig)
             return;
         auto watermark = viewport.document().animation_key_watermark(id);
         if (clipboard.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
@@ -916,7 +925,7 @@ struct AnimationPanel::State {
         edit(std::move(edits));
     }
     void delete_keys() {
-        if (!animate || !data)
+        if (!animating() || !data)
             return;
         EditAnimationKeys edits{id, {}};
         for (const auto& row : data->tracks)
@@ -928,7 +937,7 @@ struct AnimationPanel::State {
     }
     void scale_key_times() {
         const auto* track = active_track();
-        if (!animate || !track || selection().empty())
+        if (!animating() || !track || selection().empty())
             return;
         const auto anchor = std::ranges::find_if(
             track->keys, [&](const AnimationKey& key) { return selection().contains(key.id); });
@@ -948,7 +957,7 @@ struct AnimationPanel::State {
         edit(std::move(edits));
     }
     void duration() {
-        if (!animate || !data)
+        if (!animating() || !data)
             return;
         bool ok = false;
         const auto seconds =
@@ -963,14 +972,14 @@ struct AnimationPanel::State {
         edit(UpdateRig{id, std::move(changed)});
     }
     void remove_track() {
-        if (!animate || !active_track())
+        if (!animating() || !active_track())
             return;
         auto changed = *data;
         changed.tracks.erase(changed.tracks.begin() + channel_index());
         edit(UpdateRig{id, std::move(changed)});
     }
     void change_curve() {
-        if (!animate || !data || channel_index() < 0)
+        if (!animating() || !data || channel_index() < 0)
             return;
         const auto& row = data->tracks[static_cast<std::size_t>(channel_index())];
         const auto& selected = selected_keys;
@@ -1004,7 +1013,7 @@ struct AnimationPanel::State {
 };
 
 AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::ActionRegistry& registry)
-    : QDockWidget("Animation", &owner), state_(std::make_unique<State>(*this, viewport)) {
+    : QDockWidget("Animation", &owner), state_(std::make_unique<State>(*this, viewport, registry)) {
     auto& s = *state_;
     viewport.set_animation_edit([&s](std::span<const ViewportScene::BoneTransformEdit> edits) {
         return s.bone_edit(edits);
@@ -1060,7 +1069,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     };
     add("animation.mode", "Setup / Animate", "General", "Setup/Animate Mode", [&s] { s.mode(); });
     add("animation.auto_key", "Auto Key", "Animate Mode", "Auto Key", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.auto_key = !s.auto_key;
             s.draw();
         }
@@ -1085,11 +1094,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.duration", "Set Duration…", {}, {}, [&s] { s.duration(); });
     add("animation.remove_track", "Remove Track", {}, {}, [&s] { s.remove_track(); });
     add("animation.play_forward", "Play Forward", "Playback", "Play Forward", [&s] {
-        if (s.animate)
+        if (s.animating())
             s.play(false);
     });
     add("animation.play_reverse", "Play Backward", "Playback", "Play Backward", [&s] {
-        if (s.animate)
+        if (s.animating())
             s.play(true);
     });
     add("animation.ghosting", "Ghost Skeleton Poses", "Ghosting", "Ghosting", [&s] {
@@ -1101,7 +1110,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         [&s] { s.set_loop_marker(false); });
     add("animation.loop_end", "Set Loop End", "Dopesheet", "Set Loop End", [&s] { s.set_loop_marker(true); });
     add("animation.repeat", "Repeat", "Playback", "Repeat", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.looping = !s.looping;
             s.playback.repeat(s.looping);
         }
@@ -1113,57 +1122,57 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.draw();
     });
     add("animation.next_clip", "Next Animation", "Animate Mode", "Next Animation", [&s] {
-        if (s.animate && s.clips->count())
+        if (s.animating() && s.clips->count())
             s.clips->setCurrentIndex((s.clips->currentIndex() + 1) % s.clips->count());
     });
     add("animation.previous_clip", "Previous Animation", "Animate Mode", "Previous Animation", [&s] {
-        if (s.animate && s.clips->count())
+        if (s.animating() && s.clips->count())
             s.clips->setCurrentIndex((s.clips->currentIndex() + s.clips->count() - 1) % s.clips->count());
     });
     add("animation.first_key", "First Key", "Playback", "First Key", [&s] {
-        if (s.animate && s.compiled && !s.compiled->key_times().empty()) {
+        if (s.animating() && s.compiled && !s.compiled->key_times().empty()) {
             s.playback.seek(s.compiled->key_times().front());
             s.draw();
         }
     });
     add("animation.last_key", "Last Key", "Playback", "Last Key", [&s] {
-        if (s.animate && s.compiled && !s.compiled->key_times().empty()) {
+        if (s.animating() && s.compiled && !s.compiled->key_times().empty()) {
             s.playback.seek(s.compiled->key_times().back());
             s.draw();
         }
     });
     add("animation.next_key", "Next Key", "Playback", "Next Key", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.playback.step_key(true);
             s.draw();
         }
     });
     add("animation.previous_key", "Previous Key", "Playback", "Previous Key", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.playback.step_key(false);
             s.draw();
         }
     });
     add("animation.next_frame", "Next Frame", "Playback", "Next Frame", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.playback.step_frames(1);
             s.draw();
         }
     });
     add("animation.previous_frame", "Previous Frame", "Playback", "Previous Frame", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.playback.step_frames(-1);
             s.draw();
         }
     });
     add("animation.forward_10", "Next Frame (10)", "Playback", "Next Frame (10)", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.playback.step_frames(10);
             s.draw();
         }
     });
     add("animation.back_10", "Previous Frame (10)", "Playback", "Previous Frame (10)", [&s] {
-        if (s.animate) {
+        if (s.animating()) {
             s.playback.step_frames(-10);
             s.draw();
         }
@@ -1341,7 +1350,7 @@ double AnimationPanel::deformation_value(ObjectId target, AnimationChannel chann
 
 bool AnimationPanel::can_edit_inspector_channel(ObjectId target, AnimationChannel channel) const {
     const auto& s = *state_;
-    if (!s.animate || !s.data || !s.compiled) return false;
+    if (!s.animating() || !s.data || !s.compiled) return false;
     const auto& project = s.viewport.document();
     auto record = project.object(target);
     if (!record || !animation_target_matches(channel, record->rig)) return false;
@@ -1369,7 +1378,7 @@ std::string AnimationPanel::inspector_attachment(ObjectId target, std::string se
 
 bool AnimationPanel::keyed_here(ObjectId target, AnimationChannel channel) const {
     const auto& s = *state_;
-    if (!s.animate || !s.data) return false;
+    if (!s.animating() || !s.data) return false;
     const auto track = std::ranges::find_if(s.data->tracks, [&](const auto& value) {
         return value.target == target && value.channel == channel;
     });
@@ -1390,7 +1399,7 @@ void AnimationPanel::stage_deformation(std::span<const AnimationPreviewValue> va
 
 void AnimationPanel::stage_inspector_values(std::span<const AnimationPreviewValue> values) {
     auto& s = *state_;
-    if (!s.animate || !s.data)
+    if (!s.animating() || !s.data)
         return;
     if (s.pending_time != s.playback.time())
         s.pending.clear();
@@ -1411,8 +1420,13 @@ void AnimationPanel::stage_inspector_values(std::span<const AnimationPreviewValu
         s.draw();
 }
 
+void AnimationPanel::on_mode_change(std::function<void()> before, std::function<void(bool)> after) {
+    state_->mode_changing = std::move(before);
+    state_->mode_changed = std::move(after);
+}
+
 bool AnimationPanel::is_animating() const noexcept {
-    return state_->animate;
+    return state_->animating();
 }
 
 void AnimationPanel::refresh() {
@@ -1470,7 +1484,7 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     refresh();
     if (!s.data || !s.compiled)
         return false;
-    if (!s.animate)
+    if (!s.animating())
         s.mode();
     s.playback.seek(2000);
     std::vector<AnimationPreviewValue> values;
@@ -1566,7 +1580,7 @@ bool AnimationPanel::exercise() {
     auto& s = *state_;
     if (!s.compiled || !s.active_track() || s.active_track()->keys.size() < 2)
         return failed(__LINE__);
-    if (!s.animate)
+    if (!s.animating())
         s.mode();
     const auto first = s.active_track()->keys.front();
     const auto target = s.active_track()->target;

@@ -660,3 +660,7 @@ Same ARM64 Metal Release setup. Each mode uses ten warmup frames and 64 timed ca
 | Deformed mesh, frame callback | 8.337 / 10.510 / 22.569 | 8.347 / 13.145 / 16.825 |
 
 The warm multi-selection rerun did not reproduce the previous GPU tail, while the deformed pair did. The transition legacy run also produced a 5.1118 ms GPU P99. With 32–40 timestamp samples per run, P99 is the largest completed measurement. The results indicate an intermittent tail with no established cause. No rendering optimization was selected from these samples. Pointer-handler time excludes waiting for presentation. Physical scanout and allocator instrumentation were outside the measurement.
+
+### Phase 07 Setup and Animate mode switching
+
+The native Qt and Metal workspace fixture on Apple M4 Pro, macOS 26.6.1 ARM64 Release, took **29.786 / 35.424 / 37.549 ms** (median / P95 / P99) across 30 alternating Setup and Animate transitions. The test times synchronous action dispatch, cancellation and Qt layout restoration. It excludes submitted GPU presentation, physical display scanout and disk flushes. The earlier workspace preset benchmark has a different boundary and does not establish the incremental cost of mode switching. Reproduce with `DYNAMO_MEASURE_MODE_SWITCH=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.

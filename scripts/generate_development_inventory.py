@@ -240,9 +240,9 @@ def main():
         "Preserve dependency pinning. Run Windows Debug and Release builds and applicable tests on hosted CI.",
         "Record hosted results separately from native D3D12 and physical input evidence.",
     ], platform="Windows x64")
-    mode = task(group, "DYN-P07-MODE-WORKSPACE", "Mode-Aware Editor & Workspace System", "NOT VERIFIED",
+    mode = task(group, "DYN-P07-MODE-WORKSPACE", "Mode-Aware Editor & Workspace System", "PARTIAL",
                 "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md")
-    mode.update(category="Editor Architecture", priority="High", workflow="To Do",
+    mode.update(category="Editor Architecture", priority="High", workflow="Testing",
                 acceptance_refs=[f"DYN-P07-AC{n:02}" for n in (1, 2, 4, 5, 6, 8, 9, 10, 11, 15, 17, 22, 23, 24, 25, 26, 27, 34, 38, 40)])
     for index, topic in enumerate((
         "Setup and Animate mode architecture", "Mode-aware views", "Mode-aware Tree",
@@ -250,8 +250,10 @@ def main():
         "Mode-aware constraint Inspector", "Mode-specific workspace layouts",
         "Reference documentation", "Integration and verification",
     ), 1):
+        testing = index in (1, 8)
         mode["subtasks"].append({"id": f"{mode['id']}-S{index:02}", "title": topic,
-                                 "workflow": "Backlog", "verification": "NOT VERIFIED",
+                                 "workflow": "Testing" if testing else "Backlog",
+                                 "verification": "PARTIAL" if testing else "NOT VERIFIED",
                                  "evidence": [f"docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-{index}"]})
     icon = task(group, "DYN-BRANDING-MAC-ICON", "macOS App Icon Refinement", "NOT VERIFIED",
                 f"{DEVELOPMENT}/BRANDING_INTEGRATION.md")

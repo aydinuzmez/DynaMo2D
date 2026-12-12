@@ -191,9 +191,23 @@ bool ActionRegistry::add(Action action) {
     const auto id = action.id;
     return !id.isEmpty() && action.run && actions_.try_emplace(id, std::move(action)).second;
 }
+bool ActionRegistry::mode_allows(const Action& action) const {
+    return !action.required_mode || *action.required_mode == mode_;
+}
+bool ActionRegistry::available(const Action& action) const {
+    return mode_allows(action) && (!action.available || action.available());
+}
+void ActionRegistry::set_mode(EditorMode mode) {
+    if (mode == mode_) return;
+    mode_ = mode;
+    std::erase_if(mode_items_, [](const auto& item) { return item.isNull(); });
+    for (const auto& item : mode_items_)
+        if (item) item->setEnabled(mode_allows(actions_.at(item->data().toString())));
+}
 bool ActionRegistry::invoke(const QString& id, Trigger trigger) const {
     const auto found = actions_.find(id);
-    if (found == actions_.end() || (found->second.available && !found->second.available()))
+    if (found == actions_.end() ||
+        (!(trigger == Trigger::release && found->second.momentary) && !available(found->second)))
         return false;
     found->second.run(trigger);
     return true;
@@ -204,9 +218,18 @@ QAction* ActionRegistry::menu(QMenu& menu, Action action) {
     if (!add(std::move(action)))
         return nullptr;
     auto* item = menu.addAction(label);
-    item->setData(id);
-    QObject::connect(item, &QAction::triggered, item, [this, id] { static_cast<void>(invoke(id)); });
+    bind(*item, id);
     return item;
+}
+void ActionRegistry::bind(QAction& item, const QString& id) {
+    const auto& action = actions_.at(id);
+    item.setData(id);
+    if (action.required_mode) {
+        item.setEnabled(mode_allows(action));
+        std::erase_if(mode_items_, [](const auto& bound) { return bound.isNull(); });
+        mode_items_.emplace_back(&item);
+    }
+    QObject::connect(&item, &QAction::triggered, &item, [this, id] { static_cast<void>(invoke(id)); });
 }
 int ConflictResolver::priority(InputContext context, InputContext active) {
     if (active == InputContext::text || active == InputContext::search || active == InputContext::modal)
@@ -245,6 +268,9 @@ QStringList ShortcutManager::conflicts() const {
     QStringList result;
     const auto check = [&](const RegisteredBinding& left, const RegisteredBinding& right) {
         if (left.action == right.action || left.action->context != right.action->context)
+            return;
+        if (left.action->required_mode && right.action->required_mode &&
+            left.action->required_mode != right.action->required_mode)
             return;
         const auto& a = left.binding;
         const auto& b = right.binding;
@@ -289,7 +315,7 @@ const Action* ShortcutManager::match(const QKeyEvent& event, InputContext contex
                     ? event.modifiers() | Qt::KeypadModifier : event.modifiers();
                 const int score = priority * 2 + (option.binding.modifiers == modifiers ? 1 : 0);
                 if (priority < 0 || score < best || !option.binding.matches(event) ||
-                    (action.available && !action.available()))
+                    !registry_.available(action))
                     continue;
                 if (score > best) {
                     chosen = &action;

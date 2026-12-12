@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QLineEdit>
+#include <QMenu>
 #include <QWidget>
 #include <gtest/gtest.h>
 #include <iostream>
@@ -88,6 +89,41 @@ TEST(Input, ExactShiftTakesPrecedenceOverPlusAlias) {
     EXPECT_EQ(shortcuts.match(plain, InputContext::viewport)->id, "up");
     EXPECT_EQ(shortcuts.match(shifted, InputContext::viewport)->id, "up5");
     EXPECT_TRUE(shortcuts.conflicts().isEmpty());
+}
+TEST(Input, ModeAvailabilityAcrossBoundActionsAndShortcuts) {
+    ActionRegistry actions;
+    QMenu menu;
+    QAction toolbar;
+    int setup_presses = 0, releases = 0, animate_presses = 0;
+    auto* create = actions.menu(menu, {"setup.create", "Create", {}, {}, InputContext::viewport, false, true,
+        [&](Trigger trigger) { trigger == Trigger::press ? ++setup_presses : ++releases; }, {}, EditorMode::setup});
+    ASSERT_TRUE(create);
+    actions.bind(toolbar, "setup.create");
+    ASSERT_TRUE(actions.add({"animate.key", "Key", {}, {}, InputContext::viewport, false, false,
+        [&](Trigger) { ++animate_presses; }, {}, EditorMode::animate}));
+    const auto profile = ShortcutProfile::import_spine("--- DynaMo ---\nsetup.create: A\nanimate.key: A\n");
+    const ShortcutManager shortcuts(actions, profile);
+    const QKeyEvent key(QEvent::KeyPress, Qt::Key_A, {}, "a");
+    EXPECT_TRUE(shortcuts.conflicts().isEmpty());
+    ASSERT_TRUE(shortcuts.match(key, InputContext::viewport));
+    EXPECT_EQ(shortcuts.match(key, InputContext::viewport)->id, "setup.create");
+    create->trigger();
+    toolbar.trigger();
+    EXPECT_EQ(setup_presses, 2);
+    actions.set_mode(EditorMode::animate);
+    EXPECT_FALSE(create->isEnabled());
+    EXPECT_FALSE(toolbar.isEnabled());
+    EXPECT_FALSE(actions.invoke("setup.create"));
+    EXPECT_TRUE(actions.invoke("setup.create", Trigger::release));
+    EXPECT_EQ(releases, 1);
+    ASSERT_TRUE(shortcuts.match(key, InputContext::viewport));
+    EXPECT_EQ(shortcuts.match(key, InputContext::viewport)->id, "animate.key");
+    EXPECT_TRUE(actions.invoke("animate.key"));
+    EXPECT_EQ(animate_presses, 1);
+    actions.set_mode(EditorMode::setup);
+    EXPECT_TRUE(create->isEnabled());
+    EXPECT_TRUE(toolbar.isEnabled());
+    EXPECT_FALSE(actions.invoke("animate.key"));
 }
 TEST(Input, ContextConflictsAndReset) {
     ActionRegistry actions;
