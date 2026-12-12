@@ -73,6 +73,8 @@ Use the existing SpineProject directory containing this file as the primary chec
 
 Preserve private snapshot commits and tool-managed refs. Push only the explicitly intended public branch. Before committing, review staged paths and diffs for original branding metadata, private reports, credentials, nested repositories, and build artifacts. Inspect `git status --short`, stage each reviewed path with `git add -- <path>`, and check `git diff --cached --name-only` and `git diff --cached` before committing. Preserve unrelated working edits. Use the reviewed public logo and icon variants for publication.
 
+Keep public repository content free of private operational instructions, account-specific configuration, credentials, personal filesystem paths, and internal administrative details. Store environment-specific configuration locally.
+
 ### Public website synchronization
 
 Keep GitHub Issues and Projects authoritative for live task and subtask status. Reconcile stable IDs in the development inventory and GitHub mapping after approved hierarchy changes. Keep technical requirements and evidence in their Markdown sources. Trigger the Website workflow or allow its scheduled refresh after GitHub updates. Review failed snapshots, retain the last valid deployment and preserve the decision history. Treat the website as derived read-only output.
