@@ -7,6 +7,7 @@ const search = document.querySelector('#find-task');
 const selectors = [...container.querySelectorAll('select')];
 const buttons = [...container.querySelectorAll('.view-switch button')];
 const PAGE = 18;
+const coverageIds = new Set((container.dataset.coverageIds || '').split(' '));
 
 function element(tag, label, className) {
   const node = document.createElement(tag);
@@ -166,9 +167,12 @@ function start(data) {
     term = search.value.trim().toLowerCase();
     filtering = term.length > 0 || selectors.some(select => select.value);
     const visible = rows.filter(row => (!term || row.searchText.includes(term)) &&
-      selectors.every(select => !select.value || (select.dataset.filter === 'scope' && select.value === 'Core'
-        ? row.scope === 'Core' && row.release === 'v1.0'
-        : row[select.dataset.filter] === select.value)));
+      selectors.every(select => {
+        if (!select.value) return true;
+        if (select.dataset.filter === 'scope' && select.value === 'professional') return coverageIds.has(row.id);
+        if (select.dataset.filter === 'scope' && select.value === 'Core') return row.scope === 'Core' && row.release === 'v1.0';
+        return row[select.dataset.filter] === select.value;
+      }));
     retained = new Set();
     for (const match of visible) {
       for (let row = match; row && !retained.has(row.id); row = index.get(row.parent)) retained.add(row.id);

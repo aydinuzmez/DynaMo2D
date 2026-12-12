@@ -5586,6 +5586,196 @@
         "Phase": "11",
         "Category": "Performance"
       }
+    },
+    "DYN-PRO-COVER-PATH": {
+      "node_id": "I_kwDOWQOmB88AAAABn5NfUw",
+      "number": 299,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/299",
+      "state": "open",
+      "parent": "DYN-P07-M02",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HJw",
+      "fields": {
+        "Title": "Path attachments and spline constraints",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-PHYS": {
+      "node_id": "I_kwDOWQOmB88AAAABn5Ngbw",
+      "number": 300,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/300",
+      "state": "open",
+      "parent": "DYN-P07-M02",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HKI",
+      "fields": {
+        "Title": "Physics constraints and secondary motion",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-APPEAR": {
+      "node_id": "I_kwDOWQOmB88AAAABn5NhYQ",
+      "number": 301,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/301",
+      "state": "open",
+      "parent": "DYN-P07-M02",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HM8",
+      "fields": {
+        "Title": "Professional attachment and skin coverage",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-ART": {
+      "node_id": "I_kwDOWQOmB88AAAABn5NicQ",
+      "number": 302,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/302",
+      "state": "open",
+      "parent": "DYN-P07-M02",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HMw",
+      "fields": {
+        "Title": "Layered artwork import and reimport",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-ATLAS": {
+      "node_id": "I_kwDOWQOmB88AAAABn5NjJw",
+      "number": 303,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/303",
+      "state": "open",
+      "parent": "DYN-P07-M02",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HNc",
+      "fields": {
+        "Title": "Texture atlas packing and inspection",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-MEDIA": {
+      "node_id": "I_kwDOWQOmB88AAAABn5Nj8g",
+      "number": 304,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/304",
+      "state": "open",
+      "parent": "DYN-P07-M04",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HOo",
+      "fields": {
+        "Title": "Audio reference and timeline synchronization",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-TRANSFER": {
+      "node_id": "I_kwDOWQOmB88AAAABn5Nkrw",
+      "number": 305,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/305",
+      "state": "open",
+      "parent": "DYN-P07-M04",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HOg",
+      "fields": {
+        "Title": "Project and animation interchange within DynaMo",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-OUTPUT": {
+      "node_id": "I_kwDOWQOmB88AAAABn5NlgQ",
+      "number": 306,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/306",
+      "state": "open",
+      "parent": "DYN-P07-M05",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8HPw",
+      "fields": {
+        "Title": "Rendered media and batch export",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-CONSTRAINTS": {
+      "node_id": "I_kwDOWQOmB88AAAABn5PjQA",
+      "number": 307,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/307",
+      "state": "open",
+      "parent": "DYN-P07-M02",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8JKs",
+      "fields": {
+        "Title": "Extended constraint and bone compensation authoring",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
+    },
+    "DYN-PRO-COVER-EVENTS": {
+      "node_id": "I_kwDOWQOmB88AAAABn5Pj7A",
+      "number": 308,
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/308",
+      "state": "open",
+      "parent": "DYN-P07-M04",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ8JLg",
+      "fields": {
+        "Title": "Animation event authoring and runtime delivery",
+        "Scope": "Core",
+        "Feature Priority": "Must Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "Yes",
+        "Status": "Backlog",
+        "Verification": "NOT VERIFIED",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      }
     }
   },
   "milestones": {

@@ -21,3 +21,5 @@ Without the secret, pushes and manual runs build the reviewed committed snapshot
 Active phase acceptance uses the Core subset of numbered criteria and falls back to verified Core tasks for phases without applicable acceptance criteria. The roadmap also shows full-phase acceptance and separate Future and R&D verification. Current Development uses live In Progress and Testing tasks and subtasks. Scope metadata affects neither workflow nor verification state.
 
 The exporter verifies Core, Future and R&D classifications against the reviewed inventory and Project fields. The same classifications drive the hierarchy, Kanban and list filters. The reviewed committed snapshot remains the build fallback.
+
+The Professional Feature Coverage panel reads the reviewed audit inventory. It counts only applicable Core requirements whose implementation is Implemented and whose verification is PASS. Phase counts remain independent, and the homepage cannot display full completion while this cross-phase coverage gate is open. The roadmap includes a coverage filter for the linked issues.

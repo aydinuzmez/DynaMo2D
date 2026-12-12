@@ -4,7 +4,7 @@ const applicable = item => item.verification !== 'NOT APPLICABLE';
 const verified = item => item.workflow === 'Done' && item.verification === 'PASS';
 
 /** Release phase counts use Core obligations; historical verification remains separate. */
-export function phaseProgress(items) {
+export function phaseProgress(items, coverage = null) {
   const phases = items.filter(item => item.kind === 'phase' && isCore(item));
   const byId = new Map(items.map(item => [item.id, item]));
   const blockers = items.filter(item => isCore(item) && item.release_blocker === 'Yes' && applicable(item));
@@ -21,7 +21,8 @@ export function phaseProgress(items) {
   const releaseRequirements = blockers.filter(item => item.kind !== 'gate');
   const releaseGatesSatisfied = gates.length > 0 && releaseRequirements.length > 0 &&
     gates.every(gate => gate.workflow === 'Done' && !['PARTIAL', 'FAIL', 'NOT VERIFIED'].includes(gate.verification)) &&
-    releaseRequirements.every(verified);
+    releaseRequirements.every(verified) &&
+    (!coverage || coverage.total > 0 && coverage.pending === 0);
   const total = phases.length;
   const percentage = total ? Math.floor(100 * completed / total) : 0;
   const awaitingReleaseGates = percentage === 100 && !releaseGatesSatisfied;
@@ -77,5 +78,18 @@ export function activePhaseProgress(items, phase, coreOnly = false) {
       {label: 'Done', style: 'passed', count: done},
       {label: 'Open', style: 'unverified', count: total - done},
     ],
+  };
+}
+
+/** Audit evidence is independent of the historical phase and issue workflow states. */
+export function professionalCoverage(requirements) {
+  const applicable = requirements.filter(row => row.release === 'Core v1.0');
+  const verifiedCount = applicable.filter(row =>
+    row.implementation === 'Implemented' && row.verification === 'PASS').length;
+  return {
+    total: applicable.length,
+    verified: verifiedCount,
+    pending: applicable.length - verifiedCount,
+    missing: applicable.filter(row => row.implementation === 'Missing').length,
   };
 }

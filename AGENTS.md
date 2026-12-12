@@ -55,6 +55,8 @@ DynaMo is an independently developed 2D skeletal animation editor and runtime. S
 
 Independently author or appropriately license all DynaMo source code, configuration, visual assets and branding. Keep proprietary source, protected artwork and proprietary reference files out of the project. Credit relevant workflow references without implying affiliation, endorsement or certified compatibility.
 
+DynaMo is an independent, open-source professional editor. Use industry products as functional benchmarks and implement equivalent capabilities with DynaMo’s architecture and visual identity. Respect copyrights, trademarks, patents and third-party licenses. Keep proprietary source, shaders, runtime implementations, icons, assets and documentation out of DynaMo, and avoid implying partnership or endorsement. Assess third-party project and data interoperability separately for technical feasibility and licensing. Preserve factual benchmark references and configurable shortcuts.
+
 ## Project Language Policy
 
 English is the official language of DynaMo. All project-authored source code identifiers, comments, documentation, issues, pull requests, commit messages, roadmap entries, test reports, public-facing content, and default UI text must use English. Developer conversations may use other languages, but project deliverables must remain in English.
@@ -69,7 +71,7 @@ Set the task status to Testing during verification. Record actual results, evide
 
 ### Release scope
 
-Prioritize Core work until v1.0. Future and R&D work does not block release. Record and classify new ideas before implementation and obtain explicit owner approval to implement experimental technology. Keep scope, feature priority, target release and blocker metadata synchronized across GitHub Projects, the inventory, roadmap documentation and website progress. Preserve historical verification, keep deferred items discoverable, and mark work complete only when its acceptance evidence supports that status.
+Prioritize Core work until v1.0. Track comprehensive applicable stable professional feature coverage as a separate release gate. Preserve evidence on narrower historical milestones. Future and R&D work does not block release. Record and classify new ideas before implementation and obtain explicit owner approval to implement experimental technology. Keep scope, feature priority, target release and blocker metadata synchronized across GitHub Projects, the inventory, roadmap documentation and website progress. Preserve historical verification, keep deferred items discoverable, and mark work complete only when its acceptance evidence supports that status.
 
 ### Primary Git checkout
 

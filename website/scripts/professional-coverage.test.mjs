@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { access, readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { phaseProgress, professionalCoverage } from '../src/lib/phase-progress.mjs';
+
+const root = new URL('../../', import.meta.url);
+const json = async name => JSON.parse(await readFile(new URL(name, root), 'utf8'));
+const audit = await json('docs/development/professional-feature-coverage.json');
+const snapshot = await json('website/public/data/roadmap.json');
+const rows = new Map(snapshot.items.map(item => [item.id, item]));
+
+test('coverage IDs, evidence and Core tracking mappings are complete', async () => {
+  assert.match(audit.reference_version, /^\d+\.\d+\.\d+$/);
+  assert.ok(audit.requirements.length > 0);
+  assert.equal(new Set(audit.requirements.map(row => row.id)).size, audit.requirements.length);
+  for (const row of audit.requirements) {
+    assert.match(row.id, /^PRO-\d{3}$/);
+    for (const field of ['requirement', 'reference', 'equivalent', 'acceptance', 'gap', 'platform'])
+      assert.ok(row[field], row.id + ' missing ' + field);
+    assert.ok(['Implemented', 'Partial', 'Missing', 'Not Applicable'].includes(row.implementation));
+    assert.ok(['PASS', 'PARTIAL', 'NOT VERIFIED'].includes(row.verification));
+    if (row.verification === 'PASS') {
+      assert.equal(row.implementation, 'Implemented');
+      assert.ok(row.test_evidence.length, row.id);
+    }
+    if (row.implementation === 'Not Applicable') {
+      assert.ok(row.applicability_reason && row.release === 'Outside benchmark');
+    } else {
+      assert.equal(row.release, 'Core v1.0');
+      assert.ok(row.roadmap_ids.some(id => rows.get(id)?.scope === 'Core'), row.id);
+    }
+    for (const id of [...row.roadmap_ids, ...row.dependencies]) assert.ok(rows.has(id), id);
+    for (const path of [...row.implementation_evidence, ...row.test_evidence])
+      await access(new URL(path.split('#')[0], root));
+  }
+  for (const item of rows.values()) {
+    if (!item.id.startsWith('DYN-PRO-COVER-')) continue;
+    assert.equal(item.release, 'v1.0');
+    assert.equal(item.release_blocker, 'Yes');
+    assert.ok(audit.requirements.some(row => row.roadmap_ids.includes(item.id)));
+  }
+});
+
+test('a cross-phase functional gap blocks 100% without changing historical phase counts', () => {
+  const core = {scope: 'Core', release: 'v1.0', workflow: 'Done', verification: 'PASS'};
+  const items = [
+    {...core, id: 'phase', kind: 'phase'},
+    {...core, id: 'package', kind: 'task', parent: 'phase', release_blocker: 'Yes'},
+    {...core, id: 'gate', kind: 'gate', release_blocker: 'Yes'},
+  ];
+  const excluded = {release: 'Outside benchmark', implementation: 'Not Applicable', verification: 'NOT VERIFIED'};
+  const ready = {release: 'Core v1.0', implementation: 'Implemented', verification: 'PASS'};
+  const partial = {release: 'Core v1.0', implementation: 'Partial', verification: 'PARTIAL'};
+  const incomplete = professionalCoverage([ready, partial, excluded]);
+  assert.deepEqual(incomplete, {total: 2, verified: 1, pending: 1, missing: 0});
+  assert.deepEqual(phaseProgress(items, incomplete),
+    {completed: 1, total: 1, active: [], awaitingReleaseGates: true, percentage: 99});
+  assert.equal(phaseProgress(items, professionalCoverage([ready, excluded])).percentage, 100);
+});

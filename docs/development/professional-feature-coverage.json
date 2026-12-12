@@ -1,0 +1,2160 @@
+{
+  "reference_version": "4.3.26",
+  "audit_date": "2026-12-12",
+  "audited_commit": "398bd19",
+  "requirements": [
+    {
+      "id": "PRO-001",
+      "area": "Project and authoring",
+      "requirement": "Skeletons and multi-rig projects",
+      "reference": "https://en.esotericsoftware.com/spine-skeletons",
+      "equivalent": "Native skeleton roots and shared-rig fixture",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L150"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC01"
+      ],
+      "gap": "Verify independent selection, origin and editing across multiple skeletons in one project.",
+      "acceptance": "Verify independent selection, origin and editing across multiple skeletons in one project.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-002",
+      "area": "Project and authoring",
+      "requirement": "Asset registry and image relinking",
+      "reference": "https://en.esotericsoftware.com/spine-images",
+      "equivalent": "Relative asset registry and PNG-backed viewport",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L181"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC32"
+      ],
+      "gap": "Complete missing-image discovery, relink, folder workflows and persisted portable references.",
+      "acceptance": "Complete missing-image discovery, relink, folder workflows and persisted portable references.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-003",
+      "area": "Project and authoring",
+      "requirement": "Setup and Animate",
+      "reference": "https://en.esotericsoftware.com/spine-animating",
+      "equivalent": "Verified mode-aware workspace package",
+      "implementation_evidence": [
+        "tests/editor_workspace_restart.cmake"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint",
+        "tests/editor_workspace_restart.cmake"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-MODE-WORKSPACE"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Exercise mode-specific edit availability, persistent shared selection and cancellation.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-004",
+      "area": "Project and authoring",
+      "requirement": "Hierarchy, filtering and grouping",
+      "reference": "https://en.esotericsoftware.com/spine-tree",
+      "equivalent": "Native reparenting and incremental Tree",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L150",
+        "docs/development/PHASE_07_VERIFICATION.md#L158"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC01",
+        "DYN-P07-AC09"
+      ],
+      "gap": "Complete non-transform organizational groups and group operations without changing rig bindings.",
+      "acceptance": "Complete non-transform organizational groups and group operations without changing rig bindings.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-005",
+      "area": "Project and authoring",
+      "requirement": "Transform tools and spaces",
+      "reference": "https://en.esotericsoftware.com/spine-tools",
+      "equivalent": "Native transform tools",
+      "implementation_evidence": [
+        "tests/editor_rig_smoke.cmake"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L157",
+        "tests/editor_rig_smoke.cmake"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC08"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Exercise local and world translate, rotate, scale and shear with reflected parents and atomic history.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-006",
+      "area": "Project and authoring",
+      "requirement": "Compensation and inheritance controls",
+      "reference": "https://en.esotericsoftware.com/spine-bones",
+      "equivalent": "Affine inheritance in Rig.AffineInheritanceAndSeparatePoses",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-CONSTRAINTS"
+      ],
+      "gap": "Author compensation and inheritance modes with native world-pose checks.",
+      "acceptance": "Author compensation and inheritance modes with native world-pose checks.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-007",
+      "area": "Project and authoring",
+      "requirement": "Reference images and visual organization",
+      "reference": "https://en.esotericsoftware.com/spine-images",
+      "equivalent": "PNG attachment workflow only",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P07-AC32"
+      ],
+      "gap": "Add non-exported transformable staging references and visibility controls.",
+      "acceptance": "Add non-exported transformable staging references and visibility controls.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-008",
+      "area": "Project and authoring",
+      "requirement": "Viewport navigation and display options",
+      "reference": "https://en.esotericsoftware.com/spine-tools",
+      "equivalent": "Native navigation and scoped inputs",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L156"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC07"
+      ],
+      "gap": "Verify view flip, framing, overlays and interaction at high DPI.",
+      "acceptance": "Verify view flip, framing, overlays and interaction at high DPI.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-009",
+      "area": "Project and authoring",
+      "requirement": "Selection groups and rapid selection",
+      "reference": "https://en.esotericsoftware.com/spine-tree",
+      "equivalent": "Unified typed selection",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L150",
+        "docs/development/PHASE_07_VERIFICATION.md#L155"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC01",
+        "DYN-P07-AC06"
+      ],
+      "gap": "Persist and recall named or numbered selection groups across supported tools.",
+      "acceptance": "Persist and recall named or numbered selection groups across supported tools.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-010",
+      "area": "Project and authoring",
+      "requirement": "Undo, redo and cancellation",
+      "reference": "https://en.esotericsoftware.com/spine-tools",
+      "equivalent": "Transactional Project journal and native gesture tests",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L183"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC34"
+      ],
+      "gap": "Verify cancellation and one-step history across complete authoring surfaces.",
+      "acceptance": "Verify cancellation and one-step history across complete authoring surfaces.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-011",
+      "area": "Project and authoring",
+      "requirement": "Workspaces and docking",
+      "reference": "https://en.esotericsoftware.com/spine-views",
+      "equivalent": "Native workspace cold-restart fixture",
+      "implementation_evidence": [
+        "tests/editor_workspace_restart.cmake"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L154",
+        "tests/editor_workspace_restart.cmake"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC05"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Restore independent layouts, floating docks and focus.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-012",
+      "area": "Project and authoring",
+      "requirement": "Project recovery",
+      "reference": "https://en.esotericsoftware.com/spine-settings",
+      "equivalent": "Native recovery fixture",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L182",
+        "editor/application/rig_controls.hpp"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC33"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Recover unsaved edits while preserving the source file and asset paths.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-013",
+      "area": "Project and authoring",
+      "requirement": "Editor settings and shortcuts",
+      "reference": "https://en.esotericsoftware.com/spine-settings",
+      "equivalent": "Versioned DynaMo Default and shortcut preferences",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L184",
+        "docs/development/PHASE_07_VERIFICATION.md#L180"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC35",
+        "DYN-P07-AC31"
+      ],
+      "gap": "Verify discoverability, conflict handling, accessibility and complete settings persistence.",
+      "acceptance": "Verify discoverability, conflict handling, accessibility and complete settings persistence.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-014",
+      "area": "Project and authoring",
+      "requirement": "Welcome and recent projects",
+      "reference": "https://en.esotericsoftware.com/spine-welcome-screen",
+      "equivalent": "Project Open and New actions only",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P07-AC01"
+      ],
+      "gap": "Provide accessible recent-project access and sample discovery.",
+      "acceptance": "Provide accessible recent-project access and sample discovery.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-015",
+      "area": "Project and authoring",
+      "requirement": "Attachment visibility and picking feedback",
+      "reference": "https://en.esotericsoftware.com/spine-outline",
+      "equivalent": "Issue 220 native Metal outline verification",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#attachment-hover--selection-outlines"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-VIEWPORT-OUTLINES"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Verify alpha-aware outline and evaluated mesh picking through playback.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-016",
+      "area": "Rigging and constraints",
+      "requirement": "Bone creation and hierarchy",
+      "reference": "https://en.esotericsoftware.com/spine-bones",
+      "equivalent": "Native Setup authoring and rig dependency checks",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L160"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC11"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Verify stable IDs, reparenting, duplication and editable bone lengths.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-017",
+      "area": "Rigging and constraints",
+      "requirement": "Forward kinematics",
+      "reference": "https://en.esotericsoftware.com/spine-bones",
+      "equivalent": "Rig.AffineInheritanceAndSeparatePoses",
+      "implementation_evidence": [
+        "tests/rig_tests.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L160",
+        "tests/rig_tests.cpp"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC11"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Verify evaluated transforms for inherited and reflected chains.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-018",
+      "area": "Rigging and constraints",
+      "requirement": "IK target and bend authoring",
+      "reference": "https://en.esotericsoftware.com/spine-ik-constraints",
+      "equivalent": "Analytic two-bone IK and Aim",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/rig_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-CONSTRAINTS"
+      ],
+      "gap": "Verify supported IK modes including compress, stretch and softness equivalents.",
+      "acceptance": "Verify supported IK modes including compress, stretch and softness equivalents.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-019",
+      "area": "Rigging and constraints",
+      "requirement": "Transform constraint property mapping",
+      "reference": "https://en.esotericsoftware.com/spine-transform-constraints",
+      "equivalent": "Authorable transform offsets and local/world influences",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/rig_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-CONSTRAINTS"
+      ],
+      "gap": "Cover arbitrary supported channel mappings, mix, clamping and ordered targets.",
+      "acceptance": "Cover arbitrary supported channel mappings, mix, clamping and ordered targets.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-020",
+      "area": "Rigging and constraints",
+      "requirement": "Path attachments",
+      "reference": "https://en.esotericsoftware.com/spine-paths",
+      "equivalent": "No spline attachment variant",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-PATH"
+      ],
+      "gap": "Author persistent editable and weighted spline paths with stable IDs.",
+      "acceptance": "Author persistent editable and weighted spline paths with stable IDs.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-021",
+      "area": "Rigging and constraints",
+      "requirement": "Path constraint evaluation",
+      "reference": "https://en.esotericsoftware.com/spine-path-constraints",
+      "equivalent": "ConstraintKind has Aim, two-bone and transform",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-PATH"
+      ],
+      "gap": "Verify spacing, position and rotation modes along open and closed paths.",
+      "acceptance": "Verify spacing, position and rotation modes along open and closed paths.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-022",
+      "area": "Rigging and constraints",
+      "requirement": "Physics constraints and secondary motion",
+      "reference": "https://en.esotericsoftware.com/spine-physics-constraints",
+      "equivalent": "No rig physics constraint variant",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-PHYS"
+      ],
+      "gap": "Author inertia, damping, strength and force settings with deterministic stepping and reset.",
+      "acceptance": "Author inertia, damping, strength and force settings with deterministic stepping and reset.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-023",
+      "area": "Rigging and constraints",
+      "requirement": "Constraint ordering and mixing",
+      "reference": "https://en.esotericsoftware.com/spine-constraints",
+      "equivalent": "Ordered constraints tested for current types",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L160"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC11",
+        "DYN-PRO-COVER-PATH",
+        "DYN-PRO-COVER-PHYS"
+      ],
+      "gap": "Verify ordered composition across all supported constraint families.",
+      "acceptance": "Verify ordered composition across all supported constraint families.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-024",
+      "area": "Rigging and constraints",
+      "requirement": "Keyable constraint properties",
+      "reference": "https://en.esotericsoftware.com/spine-constraints",
+      "equivalent": "Existing keyable constraint Inspector fields",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L175"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC26",
+        "DYN-PRO-COVER-PATH",
+        "DYN-PRO-COVER-PHYS"
+      ],
+      "gap": "Persist and evaluate parameters and reset timelines for new families.",
+      "acceptance": "Persist and evaluate parameters and reset timelines for new families.",
+      "dependencies": [
+        "DYN-P07-AC11"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-025",
+      "area": "Rigging and constraints",
+      "requirement": "Skin-dependent bones and constraints",
+      "reference": "https://en.esotericsoftware.com/spine-skins",
+      "equivalent": "Skin entries map slots to attachments",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Author skin-specific membership and verify evaluation and switching.",
+      "acceptance": "Author skin-specific membership and verify evaluation and switching.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-026",
+      "area": "Rigging and constraints",
+      "requirement": "Sliders and reusable animation controls",
+      "reference": "https://en.esotericsoftware.com/spine-sliders",
+      "equivalent": "Custom controls and driven properties",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L169",
+        "docs/development/PHASE_07_VERIFICATION.md#L170"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC20",
+        "DYN-P07-AC21"
+      ],
+      "gap": "Drive authored multi-channel animation poses from a keyable scalar with consistent preview and mixing.",
+      "acceptance": "Drive authored multi-channel animation poses from a keyable scalar with consistent preview and mixing.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-027",
+      "area": "Attachments and appearance",
+      "requirement": "Region attachments",
+      "reference": "https://en.esotericsoftware.com/spine-regions",
+      "equivalent": "Native Qt attachment authoring and Metal colors",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L161"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC12"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Create, assign, transform and round-trip textured regions.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-028",
+      "area": "Attachments and appearance",
+      "requirement": "Mesh attachments",
+      "reference": "https://en.esotericsoftware.com/spine-meshes",
+      "equivalent": "Native mesh attachment and linked artwork fixture",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L161"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC12"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Assign mesh assets and verify evaluated textured output.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-029",
+      "area": "Attachments and appearance",
+      "requirement": "Linked meshes and inherited deformation",
+      "reference": "https://en.esotericsoftware.com/spine-meshes",
+      "equivalent": "MeshAttachmentDefinition can share a geometry ID",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "tests/rig_format_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Support source-mesh inheritance across slots with controllable deform and sequence inheritance.",
+      "acceptance": "Support source-mesh inheritance across slots with controllable deform and sequence inheritance.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-030",
+      "area": "Attachments and appearance",
+      "requirement": "Bounding box attachments",
+      "reference": "https://en.esotericsoftware.com/spine-bounding-boxes",
+      "equivalent": "No bounding box attachment variant",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Create keyable persistent polygon hit shapes and expose evaluated bounds.",
+      "acceptance": "Create keyable persistent polygon hit shapes and expose evaluated bounds.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-031",
+      "area": "Attachments and appearance",
+      "requirement": "Clipping attachments",
+      "reference": "https://en.esotericsoftware.com/spine-clipping",
+      "equivalent": "No clipping attachment variant",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Author animated masks with configurable end slot and inverse clipping.",
+      "acceptance": "Author animated masks with configurable end slot and inverse clipping.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-032",
+      "area": "Attachments and appearance",
+      "requirement": "Point attachments",
+      "reference": "https://en.esotericsoftware.com/spine-points",
+      "equivalent": "No point attachment variant",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Author named local origin and orientation markers and expose evaluated coordinates.",
+      "acceptance": "Author named local origin and orientation markers and expose evaluated coordinates.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-033",
+      "area": "Attachments and appearance",
+      "requirement": "Image sequences",
+      "reference": "https://en.esotericsoftware.com/spine-regions",
+      "equivalent": "Static asset references",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Assign ordered frames and key index, rate and playback behavior for regions and meshes.",
+      "acceptance": "Assign ordered frames and key index, rate and playback behavior for regions and meshes.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-034",
+      "area": "Attachments and appearance",
+      "requirement": "Skins and skin placeholders",
+      "reference": "https://en.esotericsoftware.com/spine-skins",
+      "equivalent": "SkinDefinition slot/key entries and fallback",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L161"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC12"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Verify selection, fallback and attachment switching with stable persistent keys.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-035",
+      "area": "Attachments and appearance",
+      "requirement": "Draw order and grouped sorting",
+      "reference": "https://en.esotericsoftware.com/spine-slots",
+      "equivalent": "Native slot reorder and keying",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "tests/rig_format_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Author reusable grouped ordering and key group moves with predictable composition.",
+      "acceptance": "Author reusable grouped ordering and key group moves with predictable composition.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-036",
+      "area": "Attachments and appearance",
+      "requirement": "Slot color and blending",
+      "reference": "https://en.esotericsoftware.com/spine-slot-color",
+      "equivalent": "Metal tint and additive evidence",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "tests/rig_format_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Verify all supported blend modes, straight/PMA rendering and secondary tint authoring.",
+      "acceptance": "Verify all supported blend modes, straight/PMA rendering and secondary tint authoring.",
+      "dependencies": [
+        "DYN-P07-AC12"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-037",
+      "area": "Mesh and deformation",
+      "requirement": "Direct mesh topology editing",
+      "reference": "https://en.esotericsoftware.com/spine-meshes",
+      "equivalent": "Native vertex, edge and face authoring",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L164"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC15"
+      ],
+      "gap": "Verify production topology editing, invalid edit rejection and UV preservation.",
+      "acceptance": "Verify production topology editing, invalid edit rejection and UV preservation.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-038",
+      "area": "Mesh and deformation",
+      "requirement": "Manual and automatic triangulation",
+      "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
+      "equivalent": "Existing triangulation command and native fixture",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L164"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC15"
+      ],
+      "gap": "Provide artist-directed edges plus automatic valid triangulation with reversible rebuild.",
+      "acceptance": "Provide artist-directed edges plus automatic valid triangulation with reversible rebuild.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-039",
+      "area": "Mesh and deformation",
+      "requirement": "Hull generation and outline tracing",
+      "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
+      "equivalent": "Manual topology and selection",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P07-AC15"
+      ],
+      "gap": "Generate editable hulls using image coverage and support repeatable re-triangulation.",
+      "acceptance": "Generate editable hulls using image coverage and support repeatable re-triangulation.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-040",
+      "area": "Mesh and deformation",
+      "requirement": "UV workflows",
+      "reference": "https://en.esotericsoftware.com/spine-meshes",
+      "equivalent": "Stored vertex UVs and numeric mesh controls",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L164"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC15"
+      ],
+      "gap": "Verify native UV editing, image resize behavior and attachment-local transforms.",
+      "acceptance": "Verify native UV editing, image resize behavior and attachment-local transforms.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-041",
+      "area": "Mesh and deformation",
+      "requirement": "Weight binding and painting",
+      "reference": "https://en.esotericsoftware.com/spine-weights",
+      "equivalent": "Direct viewport strokes and mesh influences",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L165"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC16"
+      ],
+      "gap": "Verify automatic binding, brush modes, bone locks and assignment in the textured viewport.",
+      "acceptance": "Verify automatic binding, brush modes, bone locks and assignment in the textured viewport.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-042",
+      "area": "Mesh and deformation",
+      "requirement": "Weight normalization, smoothing and pruning",
+      "reference": "https://en.esotericsoftware.com/spine-weights",
+      "equivalent": "Normalized model and tested stroke modes",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L165"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC16"
+      ],
+      "gap": "Add controlled smoothing, pruning and stable influence limits across locked bones.",
+      "acceptance": "Add controlled smoothing, pruning and stable influence limits across locked bones.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-043",
+      "area": "Mesh and deformation",
+      "requirement": "Weight transfer and welding",
+      "reference": "https://en.esotericsoftware.com/spine-weights",
+      "equivalent": "Mesh influence representation only",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P07-AC16"
+      ],
+      "gap": "Copy and project weights between compatible meshes and weld matching boundaries.",
+      "acceptance": "Copy and project weights between compatible meshes and weld matching boundaries.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-044",
+      "area": "Mesh and deformation",
+      "requirement": "FFD and deform keys",
+      "reference": "https://en.esotericsoftware.com/spine-meshes",
+      "equivalent": "Phase 06 Auto Key and native deformation fixtures",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L166"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC17"
+      ],
+      "gap": "Complete multi-vertex editing, falloff and transferable deform keys.",
+      "acceptance": "Complete multi-vertex editing, falloff and transferable deform keys.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-045",
+      "area": "Mesh and deformation",
+      "requirement": "Mesh and vertex selection tools",
+      "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
+      "equivalent": "Typed vertices, edges and faces",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L164"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC15"
+      ],
+      "gap": "Verify region, edge-loop and geometry selection usable during authoring.",
+      "acceptance": "Verify region, edge-loop and geometry selection usable during authoring.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-046",
+      "area": "Animation",
+      "requirement": "Animation clips and channel binding",
+      "reference": "https://en.esotericsoftware.com/spine-animations-view",
+      "equivalent": "AnimationFormat.VersionFourRoundTrips and animation smoke",
+      "implementation_evidence": [
+        "tests/rig_format_tests.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L175",
+        "tests/rig_format_tests.cpp"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC26"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Persist clips with stable key IDs and deterministic channel evaluation.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-047",
+      "area": "Animation",
+      "requirement": "Keyframe editing and Auto Key",
+      "reference": "https://en.esotericsoftware.com/spine-keys",
+      "equivalent": "Native Auto Key and Key Edited coverage",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L175"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC26"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Create, revise and undo supported keys with correct channel and playhead binding.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-048",
+      "area": "Animation",
+      "requirement": "Dopesheet and timeline",
+      "reference": "https://en.esotericsoftware.com/spine-dopesheet",
+      "equivalent": "Native typed track and key selection",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L172"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC23"
+      ],
+      "gap": "Verify retiming, channel filtering and selected-key operations in production workflows.",
+      "acceptance": "Verify retiming, channel filtering and selected-key operations in production workflows.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-049",
+      "area": "Animation",
+      "requirement": "Graph Editor and curve authoring",
+      "reference": "https://en.esotericsoftware.com/spine-graph",
+      "equivalent": "CurvesAndFrameConversion and native Graph interactions",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L173"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC24"
+      ],
+      "gap": "Complete multi-channel tangent editing, handles, interpolation and numeric controls.",
+      "acceptance": "Complete multi-channel tangent editing, handles, interpolation and numeric controls.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-050",
+      "area": "Animation",
+      "requirement": "Pose clipboard and animation reuse",
+      "reference": "https://en.esotericsoftware.com/spine-animating",
+      "equivalent": "SharedClipPreservesCharacterSetupAndSupportsLayering",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L175"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-TRANSFER",
+        "DYN-P07-AC26"
+      ],
+      "gap": "Copy poses and animation across compatible rigs with explicit mapping and validation.",
+      "acceptance": "Copy poses and animation across compatible rigs with explicit mapping and validation.",
+      "dependencies": [
+        "DYN-P07-AC13",
+        "DYN-P07-AC26"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-051",
+      "area": "Animation",
+      "requirement": "Animation mixing and layer controls",
+      "reference": "https://en.esotericsoftware.com/spine-preview",
+      "equivalent": "Engine layered clip evaluation",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L174"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC25"
+      ],
+      "gap": "Author and preview overlapping clips, blend curves and additive versus replacement tracks.",
+      "acceptance": "Author and preview overlapping clips, blend curves and additive versus replacement tracks.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-052",
+      "area": "Animation",
+      "requirement": "Playback, scrubbing and loops",
+      "reference": "https://en.esotericsoftware.com/spine-playback",
+      "equivalent": "PlaybackMarkersLoopReverseAndIndependentClocks and native playback smoke",
+      "implementation_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L174",
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC25"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Verify supported forward/reverse, seeking and looping with independent clocks.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-053",
+      "area": "Animation",
+      "requirement": "Event definition and timeline authoring",
+      "reference": "https://en.esotericsoftware.com/spine-events",
+      "equivalent": "AnimationEvent and marker delivery in headless playback",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-EVENTS",
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Expose named events with typed payloads and editing through timeline and runtime callbacks.",
+      "acceptance": "Expose named events with typed payloads and editing through timeline and runtime callbacks.",
+      "dependencies": [
+        "DYN-P07-AC26"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-054",
+      "area": "Animation",
+      "requirement": "Audio reference and synchronization",
+      "reference": "https://en.esotericsoftware.com/spine-audio-view",
+      "equivalent": "Phase 07 Views report records absence of Audio view",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-MEDIA"
+      ],
+      "gap": "Import and synchronize audio, waveform and timeline references with explicit supported formats.",
+      "acceptance": "Import and synchronize audio, waveform and timeline references with explicit supported formats.",
+      "dependencies": [
+        "DYN-P07-AC25"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-055",
+      "area": "Animation",
+      "requirement": "Onion skin and ghosting",
+      "reference": "https://en.esotericsoftware.com/spine-ghosting",
+      "equivalent": "Ghosting dock and prior native smoke",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L174"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC25"
+      ],
+      "gap": "Verify configurable sampled ghosts during playback and edits.",
+      "acceptance": "Verify configurable sampled ghosts during playback and edits.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-056",
+      "area": "Animation",
+      "requirement": "Preview and evaluation tools",
+      "reference": "https://en.esotericsoftware.com/spine-preview",
+      "equivalent": "Native viewport preview and runtime scene evaluation",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L174",
+        "docs/development/PHASE_07_VERIFICATION.md#L188"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC25",
+        "DYN-P07-AC39"
+      ],
+      "gap": "Verify skin, animation mix and constraint previews without changing saved state.",
+      "acceptance": "Verify skin, animation mix and constraint previews without changing saved state.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-057",
+      "area": "Animation",
+      "requirement": "Operational metrics and structure diagnostics",
+      "reference": "https://en.esotericsoftware.com/spine-metrics",
+      "equivalent": "Metrics view and benchmark suite",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L184",
+        "docs/development/PHASE_07_VERIFICATION.md#L186"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC35",
+        "DYN-P07-AC37"
+      ],
+      "gap": "Expose actionable project metrics and visualize selected attachment costs.",
+      "acceptance": "Expose actionable project metrics and visualize selected attachment costs.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-058",
+      "area": "Animation",
+      "requirement": "Timing transforms and key reuse",
+      "reference": "https://en.esotericsoftware.com/spine-keys",
+      "equivalent": "Existing key editing, drag and timeline controls",
+      "implementation_evidence": [
+        "engine/animation/animation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L172",
+        "docs/development/PHASE_07_VERIFICATION.md#L173"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC23",
+        "DYN-P07-AC24"
+      ],
+      "gap": "Verify offset, scale, reverse, hold-paste and reuse workflows with undo.",
+      "acceptance": "Verify offset, scale, reverse, hold-paste and reuse workflows with undo.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-059",
+      "area": "Import and export",
+      "requirement": "Image asset import and updates",
+      "reference": "https://en.esotericsoftware.com/spine-images",
+      "equivalent": "Native asset registration and texture decoding",
+      "implementation_evidence": [
+        "engine/scene/project_format.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L181"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC32"
+      ],
+      "gap": "Verify supported image formats, image size changes and replacement diagnostics.",
+      "acceptance": "Verify supported image formats, image size changes and replacement diagnostics.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-060",
+      "area": "Import and export",
+      "requirement": "Layered PSD import",
+      "reference": "https://en.esotericsoftware.com/spine-import-psd",
+      "equivalent": "No layered artwork importer",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-ART"
+      ],
+      "gap": "Import layer offsets, visibility and ordering to native attachments with deterministic naming.",
+      "acceptance": "Import layer offsets, visibility and ordering to native attachments with deterministic naming.",
+      "dependencies": [
+        "DYN-P07-AC32"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-061",
+      "area": "Import and export",
+      "requirement": "Layered artwork reimport",
+      "reference": "https://en.esotericsoftware.com/spine-import-psd",
+      "equivalent": "No PSD refresh pipeline",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-ART"
+      ],
+      "gap": "Update matching images without losing stable attachment IDs, rigging or user overrides.",
+      "acceptance": "Update matching images without losing stable attachment IDs, rigging or user overrides.",
+      "dependencies": [
+        "DYN-P07-AC32"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-062",
+      "area": "Import and export",
+      "requirement": "Native project and clip merge",
+      "reference": "https://en.esotericsoftware.com/spine-import",
+      "equivalent": "Native format supports open and save",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-TRANSFER"
+      ],
+      "gap": "Merge chosen skeletons and clips with collision handling, references and atomic undo.",
+      "acceptance": "Merge chosen skeletons and clips with collision handling, references and atomic undo.",
+      "dependencies": [
+        "DYN-P07-AC13",
+        "DYN-P07-AC26"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-063",
+      "area": "Import and export",
+      "requirement": "Texture atlas generation",
+      "reference": "https://en.esotericsoftware.com/spine-texture-packer",
+      "equivalent": "Standalone texture assets only",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-ATLAS"
+      ],
+      "gap": "Pack deterministic per-project or per-skin atlas pages with region metadata.",
+      "acceptance": "Pack deterministic per-project or per-skin atlas pages with region metadata.",
+      "dependencies": [
+        "DYN-PRO-COVER-ART"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-064",
+      "area": "Import and export",
+      "requirement": "Runtime JSON and binary exports",
+      "reference": "https://en.esotericsoftware.com/spine-export",
+      "equivalent": "Native authoring JSON only",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P10-PLAN02"
+      ],
+      "gap": "Produce independently specified versioned text and binary skeleton packages consumable by both runtimes.",
+      "acceptance": "Produce independently specified versioned text and binary skeleton packages consumable by both runtimes.",
+      "dependencies": [
+        "DYN-PRO-COVER-ATLAS",
+        "DYN-PRO-COVER-APPEAR",
+        "DYN-PRO-COVER-PATH",
+        "DYN-PRO-COVER-PHYS"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-065",
+      "area": "Import and export",
+      "requirement": "Still and image sequence export",
+      "reference": "https://en.esotericsoftware.com/spine-export",
+      "equivalent": "Native viewport PNG capture",
+      "implementation_evidence": [
+        "engine/scene/project_format.cpp"
+      ],
+      "test_evidence": [
+        "tests/project_cli.cmake"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-OUTPUT"
+      ],
+      "gap": "Render offline frames with camera, duration, resolution, frame range and transparent background.",
+      "acceptance": "Render offline frames with camera, duration, resolution, frame range and transparent background.",
+      "dependencies": [
+        "DYN-P07-AC25",
+        "DYN-PRO-COVER-MEDIA"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-066",
+      "area": "Import and export",
+      "requirement": "Video and animated image export",
+      "reference": "https://en.esotericsoftware.com/spine-export",
+      "equivalent": "PNG capture only",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-OUTPUT"
+      ],
+      "gap": "Export common video and animated image deliverables with documented codec support.",
+      "acceptance": "Export common video and animated image deliverables with documented codec support.",
+      "dependencies": [
+        "DYN-P07-AC25",
+        "DYN-PRO-COVER-MEDIA"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-067",
+      "area": "Import and export",
+      "requirement": "Layered pose or frame export",
+      "reference": "https://en.esotericsoftware.com/spine-export",
+      "equivalent": "No layered PSD export",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-OUTPUT"
+      ],
+      "gap": "Export editable layered pose and animation imagery through a supported layered format.",
+      "acceptance": "Export editable layered pose and animation imagery through a supported layered format.",
+      "dependencies": [
+        "DYN-P07-AC25",
+        "DYN-PRO-COVER-MEDIA"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-068",
+      "area": "Import and export",
+      "requirement": "CLI and batch pipeline",
+      "reference": "https://en.esotericsoftware.com/spine-command-line-interface",
+      "equivalent": "Project CLI and reproducible headless fixtures",
+      "implementation_evidence": [
+        "engine/scene/project_format.cpp"
+      ],
+      "test_evidence": [
+        "tests/project_cli.cmake"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-OUTPUT",
+        "DYN-P10-PLAN02"
+      ],
+      "gap": "Batch import, atlas and media/runtime exports with stable diagnostics and reusable settings.",
+      "acceptance": "Batch import, atlas and media/runtime exports with stable diagnostics and reusable settings.",
+      "dependencies": [
+        "DYN-P07-AC25",
+        "DYN-PRO-COVER-MEDIA"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-069",
+      "area": "Import and export",
+      "requirement": "Independent runtime validation preview",
+      "reference": "https://en.esotericsoftware.com/spine-skeleton-viewer",
+      "equivalent": "Editor viewport uses authoring data",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Load exported runtime packages independently to diagnose import or rendering differences.",
+      "acceptance": "Load exported runtime packages independently to diagnose import or rendering differences.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-070",
+      "area": "Runtime",
+      "requirement": "Unity integration",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes",
+      "equivalent": "Planned Phase 10 runtime",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Import and render animated assets in representative supported Unity builds.",
+      "acceptance": "Import and render animated assets in representative supported Unity builds.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-071",
+      "area": "Runtime",
+      "requirement": "Unreal integration",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes",
+      "equivalent": "Planned Phase 10 runtime",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Import and render animated assets in representative supported Unreal builds.",
+      "acceptance": "Import and render animated assets in representative supported Unreal builds.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-072",
+      "area": "Runtime",
+      "requirement": "Runtime playback and procedural pose control",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Headless RigPose and animation evaluator",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Consume exported packages and verify seek, loop and procedural override semantics in both hosts.",
+      "acceptance": "Consume exported packages and verify seek, loop and procedural override semantics in both hosts.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-073",
+      "area": "Runtime",
+      "requirement": "Runtime skin and attachment switching",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Native skin switching in editor evaluation",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01",
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Expose instance-safe selection of skins, placeholders and sequence state to both hosts.",
+      "acceptance": "Expose instance-safe selection of skins, placeholders and sequence state to both hosts.",
+      "dependencies": [
+        "DYN-P07-AC12",
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-074",
+      "area": "Runtime",
+      "requirement": "Runtime blending and mixing",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Core blend evaluator",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Verify transitions, layers, mix curves and additive behavior through host APIs.",
+      "acceptance": "Verify transitions, layers, mix curves and additive behavior through host APIs.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-075",
+      "area": "Runtime",
+      "requirement": "Runtime events",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Headless marker evaluation",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Dispatch events exactly once over supported time transitions in Unity and Unreal.",
+      "acceptance": "Dispatch events exactly once over supported time transitions in Unity and Unreal.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-076",
+      "area": "Runtime",
+      "requirement": "Runtime mesh deformation",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Phase 06 CPU/GPU deformation verified in editor",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Match exported mesh evaluation and appearance in both runtime hosts.",
+      "acceptance": "Match exported mesh evaluation and appearance in both runtime hosts.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-077",
+      "area": "Runtime",
+      "requirement": "Runtime constraints and secondary motion",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Existing solver families in native evaluation",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01",
+        "DYN-PRO-COVER-PATH",
+        "DYN-PRO-COVER-PHYS"
+      ],
+      "gap": "Match supported ordered constraint types, seek/reset and secondary motion in both hosts.",
+      "acceptance": "Match supported ordered constraint types, seek/reset and secondary motion in both hosts.",
+      "dependencies": [
+        "DYN-P07-AC11",
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-078",
+      "area": "Runtime",
+      "requirement": "Runtime clipping, tint and rendering",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "No host renderer or clipping attachment",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01",
+        "DYN-PRO-COVER-APPEAR"
+      ],
+      "gap": "Verify host rendering against native reference including masks, color and order.",
+      "acceptance": "Verify host rendering against native reference including masks, color and order.",
+      "dependencies": [
+        "DYN-P07-AC12",
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-079",
+      "area": "Runtime",
+      "requirement": "Independent runtime instances",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Core per-instance pose arrays",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp"
+      ],
+      "test_evidence": [
+        "tests/animation_tests.cpp"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Verify instances share immutable assets and keep clocks, overrides and physics isolated in game hosts.",
+      "acceptance": "Verify instances share immutable assets and keep clocks, overrides and physics isolated in game hosts.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-080",
+      "area": "Runtime",
+      "requirement": "Runtime diagnostics and performance",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
+      "equivalent": "Native test benchmarks only",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01",
+        "DYN-P11-PLAN02"
+      ],
+      "gap": "Provide host diagnostics and report scaling, memory and allocations on supported platforms.",
+      "acceptance": "Provide host diagnostics and report scaling, memory and allocations on supported platforms.",
+      "dependencies": [
+        "DYN-P10-PLAN02"
+      ],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-081",
+      "area": "Runtime",
+      "requirement": "Other vendor-specific engine SDKs and web embeds",
+      "reference": "https://en.esotericsoftware.com/spine-runtimes",
+      "equivalent": "Independent approved Unity and Unreal distribution targets",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Not Applicable",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P10-PLAN01"
+      ],
+      "gap": "Equivalent runtime behavior is covered above. Other vendor-specific wrappers and web embeds serve different deployment targets.",
+      "acceptance": "Equivalent runtime behavior is covered above. Other vendor-specific wrappers and web embeds serve different deployment targets.",
+      "dependencies": [],
+      "release": "Outside benchmark",
+      "applicability_reason": "Equivalent runtime behavior is covered above. Other vendor-specific wrappers and web embeds serve different deployment targets."
+    },
+    {
+      "id": "PRO-082",
+      "area": "Runtime",
+      "requirement": "Proprietary project interchange",
+      "reference": "https://en.esotericsoftware.com/spine-import",
+      "equivalent": "Independent DynaMo project format",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Not Applicable",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-PRO-COVER-TRANSFER"
+      ],
+      "gap": "Equivalent import workflows use independently specified data. Third-party project compatibility requires separate interoperability and licensing approval.",
+      "acceptance": "Equivalent import workflows use independently specified data. Third-party project compatibility requires separate interoperability and licensing approval.",
+      "dependencies": [
+        "DYN-P07-AC13",
+        "DYN-P07-AC26"
+      ],
+      "release": "Outside benchmark",
+      "applicability_reason": "Equivalent import workflows use independently specified data. Third-party project compatibility requires separate interoperability and licensing approval."
+    },
+    {
+      "id": "PRO-083",
+      "area": "DynaMo Core extensions",
+      "requirement": "Shared Rig and Linked Characters",
+      "reference": "docs/development/ROADMAP.md#release-scope",
+      "equivalent": "Native four-character Qt and Metal fixture",
+      "implementation_evidence": [
+        "tests/editor_shared_rig_smoke.cmake"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L162",
+        "tests/editor_shared_rig_smoke.cmake"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal or cited native/headless scope",
+      "roadmap_ids": [
+        "DYN-P07-AC13"
+      ],
+      "gap": "Covered in stated scope",
+      "acceptance": "Verify linked reference identity, independent appearance and atomic duplicate and unique flows.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-084",
+      "area": "DynaMo Core extensions",
+      "requirement": "External rigs and overrides",
+      "reference": "docs/development/ROADMAP.md#release-scope",
+      "equivalent": "Criterion 13 verified external link and refresh",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L163"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC14"
+      ],
+      "gap": "Complete advanced override authoring, conflict controls and revision diagnostics.",
+      "acceptance": "Complete advanced override authoring, conflict controls and revision diagnostics.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-085",
+      "area": "DynaMo Core extensions",
+      "requirement": "Nested Warp Deformers",
+      "reference": "docs/development/ROADMAP.md#release-scope",
+      "equivalent": "Phase 06 native deformation paths",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L167"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC18"
+      ],
+      "gap": "Complete production workspace and nested selection workflows.",
+      "acceptance": "Complete production workspace and nested selection workflows.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-086",
+      "area": "DynaMo Core extensions",
+      "requirement": "Non-destructive Deformer Stack",
+      "reference": "docs/development/ROADMAP.md#release-scope",
+      "equivalent": "Phase 06 stack evaluation and authoring dialogs",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L168"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC19"
+      ],
+      "gap": "Complete reorder and stage editing with clear validation and contextual preview.",
+      "acceptance": "Complete reorder and stage editing with clear validation and contextual preview.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-087",
+      "area": "DynaMo Core extensions",
+      "requirement": "Custom Rig Controls and Driven Parameters",
+      "reference": "docs/development/ROADMAP.md#release-scope",
+      "equivalent": "Phase 06 compiled control dependencies",
+      "implementation_evidence": [
+        "engine/scene/include/foundation/project.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#L169",
+        "docs/development/PHASE_07_VERIFICATION.md#L170"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Existing cited editor or headless evidence only",
+      "roadmap_ids": [
+        "DYN-P07-AC20",
+        "DYN-P07-AC21"
+      ],
+      "gap": "Complete authoring, response editing and production fixtures.",
+      "acceptance": "Complete authoring, response editing and production fixtures.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-088",
+      "area": "DynaMo Core extensions",
+      "requirement": "Embedded Python",
+      "reference": "docs/development/ROADMAP.md#release-scope",
+      "equivalent": "Binding architecture and ABI exploration",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P08-PLAN01",
+        "DYN-P08-PLAN02"
+      ],
+      "gap": "Ship validated transactional scripting, console, headless and diagnostic workflows.",
+      "acceptance": "Ship validated transactional scripting, console, headless and diagnostic workflows.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    },
+    {
+      "id": "PRO-089",
+      "area": "DynaMo Core extensions",
+      "requirement": "Provider-agnostic MCP and core skills",
+      "reference": "docs/development/ROADMAP.md#release-scope",
+      "equivalent": "Planned capability and permission boundaries",
+      "implementation_evidence": [],
+      "test_evidence": [],
+      "implementation": "Missing",
+      "verification": "NOT VERIFIED",
+      "platform": "None",
+      "roadmap_ids": [
+        "DYN-P09-PLAN01",
+        "DYN-P09-PLAN02",
+        "DYN-P09-PLAN03",
+        "DYN-P09-PLAN04"
+      ],
+      "gap": "Verify tool and resource discovery, transactional edit and extensible skill loading under scoped permissions.",
+      "acceptance": "Verify tool and resource discovery, transactional edit and extensible skill loading under scoped permissions.",
+      "dependencies": [],
+      "release": "Core v1.0",
+      "applicability_reason": null
+    }
+  ]
+}

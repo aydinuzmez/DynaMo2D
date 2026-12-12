@@ -29,6 +29,8 @@ Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline
 
 ## Planned
 
+The independent v1.0 goal is comprehensive functional coverage of applicable stable Spine Professional capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)
+
 Core v1.0 includes professional editor workflows, embedded Python, provider-agnostic MCP, basic extensible skills and standard Unity and Unreal skeletal runtimes. Post-v1.0 work includes motion tracking and retargeting, advanced scripting and skills, and BAT/VAT export. AI-Assisted 2.5D Rotation is research. [Interactive roadmap](https://aydinuzmez.github.io/DynaMo2D/roadmap/)
 
 ## Build and verification

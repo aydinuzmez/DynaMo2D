@@ -1,10 +1,12 @@
 ---
 import logo from "../../../assets/branding/web/dynamo-256.webp?url";
 import Site from '../layouts/Site.astro';
-import { activePhaseProgress, currentDevelopment, phaseProgress } from '../lib/phase-progress.mjs';
+import { activePhaseProgress, currentDevelopment, phaseProgress, professionalCoverage } from '../lib/phase-progress.mjs';
+import featureAudit from '../../../docs/development/professional-feature-coverage.json';
 import snapshot from '../../public/data/roadmap.json';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const progress = phaseProgress(snapshot.items);
+const coverage = professionalCoverage(featureAudit.requirements);
+const progress = phaseProgress(snapshot.items, coverage);
 const active = progress.active.map(phase => ({phase, ...activePhaseProgress(snapshot.items, phase, true)}));
 const open = currentDevelopment(snapshot.items);
 ---
@@ -61,7 +63,7 @@ const open = currentDevelopment(snapshot.items);
    </ul> : <p>No task is currently marked In Progress or Testing.</p>}
   </section>
   <div class="release-progress-row release-progress-footer">
-   <small id="phase-progress-metric">Counts completed Core v1.0 phases. Engineering effort varies by phase.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
+   <small id="phase-progress-metric">Counts completed Core v1.0 phases. Engineering effort varies by phase. Professional coverage has {coverage.verified} of {coverage.total} requirements verified.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
    <a href={base+'/roadmap/'}>Interactive roadmap</a>
   </div>
  </section>
