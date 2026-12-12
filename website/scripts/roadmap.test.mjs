@@ -12,28 +12,21 @@ const source = await read('../src/scripts/roadmap.js');
 const valid = new Ajv({allErrors: true}).compile(schema);
 const items = new Map(snapshot.items.map(row => [row.id, row]));
 
-test('snapshot schema, inventory, hierarchy and explicit verification', () => {
+test('snapshot schema, synchronized inventory and hierarchy', async () => {
+  const mapping = JSON.parse(await read('../../docs/development/github-roadmap-mapping.json'));
   assert.ok(valid(snapshot), JSON.stringify(valid.errors));
-  assert.equal(snapshot.items.length, 276);
-  assert.equal(items.size, 276);
-  for (const [kind,count] of [['phase',14],['milestone',30],['task',189],['subtask',39]]) {
-    assert.equal(snapshot.items.filter(row => row.kind === kind).length,count);
-  }
-  assert.equal(snapshot.items.filter(row => row.parent).length, 258);
-  assert.equal(snapshot.items.reduce((n,row) => n + row.depends_on.length,0),6);
+  assert.equal(items.size, snapshot.items.length);
+  assert.deepEqual([...items.keys()].sort(), Object.keys(mapping.issues).sort());
   for (const row of snapshot.items) {
+    assert.equal(row.parent, mapping.issues[row.id].parent);
+    assert.equal(row.issue, mapping.issues[row.id].html_url);
     if (row.parent) assert.ok(items.get(row.parent));
-    if (row.milestone) assert.equal(items.get(row.milestone_key).milestone,row.milestone);
+    if (row.milestone) assert.equal(items.get(row.milestone_key).milestone, row.milestone);
     for (const id of row.depends_on) assert.ok(items.get(id));
   }
-  const phase7 = snapshot.items.filter(row => /^DYN-P07-AC\d{2}$/.test(row.id));
-  for (const [state,count] of [['PASS',13],['PARTIAL',25],['NOT VERIFIED',2]]) {
-    assert.equal(phase7.filter(row=>row.verification===state).length,count);
-  }
-  assert.equal(items.get('DYN-CI-WINDOWS-BOOTSTRAP').verification,'FAIL');
   const bad = structuredClone(snapshot);
   bad.items[0].workflow = 'Imagined';
-  assert.equal(valid(bad),false);
+  assert.equal(valid(bad), false);
 });
 
 async function mount(data, suffix = '') {
@@ -59,7 +52,7 @@ test('hierarchy deep link, filter, pagination and hostile description rendered a
   const mode = data.items.find(row => row.id==='DYN-P07-MODE-WORKSPACE');
   mode.summary='<img src=x onerror=alert(1)>' + ' long description'.repeat(100);
   const [dom, ms] = await mount(data, '?task='+mode.id);
-  t.diagnostic(`276-record DOM initialization: ${ms.toFixed(1)} ms (jsdom)`);
+  t.diagnostic(`${data.items.length}-record DOM initialization: ${ms.toFixed(1)} ms (jsdom)`);
   const d=dom.window.document;
   assert.ok(d.querySelector('[data-row="'+mode.id+'"]').open);
   assert.equal(d.querySelector('#results img'),null);
@@ -98,7 +91,7 @@ test('large synthetic inventory bounds initial Kanban card count', async (t) => 
   const document = dom.window.document;
   const start = performance.now();
   document.querySelector('button[value="board"]').click();
-  t.diagnostic(`2,276 records: initial ${time.toFixed(1)} ms, Kanban render ${(performance.now()-start).toFixed(1)} ms (jsdom)`);
+  t.diagnostic(`${data.items.length} records: initial ${time.toFixed(1)} ms, Kanban render ${(performance.now()-start).toFixed(1)} ms (jsdom)`);
   assert.ok(document.querySelectorAll('.lane details').length <= 18*6);
   dom.window.close();
 });

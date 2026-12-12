@@ -1,8 +1,10 @@
 ---
 import logo from "../../../assets/branding/web/dynamo-256.webp?url";
 import Site from '../layouts/Site.astro';
+import { phaseProgress } from '../lib/phase-progress.mjs';
 import snapshot from '../../public/data/roadmap.json';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const progress = phaseProgress(snapshot.items);
 const phase = snapshot.items.filter(row => row.kind === 'task' && /^DYN-P07-AC\d\d$/.test(row.id));
 const passing = phase.filter(row => row.verification === 'PASS').length;
 const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress','Testing'].includes(row.workflow));
@@ -15,6 +17,21 @@ const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress',
   </div>
   <img src={logo} width="256" height="256" alt="DynaMo logo" />
  </div>
+ <section class="panel release-progress" aria-labelledby="release-progress-title">
+  <div class="release-progress-row">
+   <h2 id="release-progress-title">Road to v1.0</h2>
+   <span><strong>{progress.percentage}%</strong> · {progress.completed} of {progress.total} phases complete</span>
+  </div>
+  <progress value={progress.percentage} max="100" aria-label="Development phase completion" aria-describedby="phase-progress-metric"></progress>
+  <div class="release-progress-row">
+   <span>{progress.active.length ? <>Active {progress.active.length === 1 ? 'phase' : 'phases'}: <strong>{progress.active.map(item => item.title).join(' · ')}</strong></> : 'No phase currently marked active'}</span>
+   <span>First stable release target: <strong>v1.0.0</strong></span>
+  </div>
+  <div class="release-progress-row">
+   <small id="phase-progress-metric">Phase completion metric, not an estimate of engineering effort.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
+   <a href={base+'/roadmap/'}>Interactive roadmap</a>
+  </div>
+ </section>
  <section class="grid" aria-label="Project status">
   <article class="panel"><p class="kicker">Implemented</p><h2>Native rigging and animation</h2><p>Shared rigs, constraints, keyframes, mesh deformation and warp editing have verified macOS workflows.</p><a href={base+'/features/'}>Feature coverage</a></article>
   <article class="panel"><p class="kicker">In development</p><h2>Professional editor</h2><p>{passing} of {phase.length} Phase 07 acceptance criteria pass within their recorded scope.</p><a href={base+'/roadmap/'}>Inspect the verification results</a></article>
