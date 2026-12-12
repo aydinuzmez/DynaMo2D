@@ -59,6 +59,17 @@ TEST(RigFormat, CharacterWeightsKeepSharedGeometryAndBakeWhenMadeUnique) {
     RigPose inherited(second->definition);
     EXPECT_EQ(painted.mesh_positions(ids[5])[0], (Vector2{4, 0}));
     EXPECT_EQ(inherited.mesh_positions(ids[5])[0], (Vector2{0, 0}));
+    auto reset = std::get<CharacterDefinition>((*reopened)->object(ids[7])->rig);
+    reset.mesh_weights.erase(ids[4]);
+    const auto sibling = (*reopened)->object(ids[8]);
+    ASSERT_TRUE((*reopened)->execute(UpdateRig{ids[7], reset}));
+    EXPECT_TRUE(cache.resolve(**reopened, ids[7]).value().mesh_weights.empty());
+    EXPECT_EQ((*reopened)->object(ids[8]), sibling);
+    EXPECT_EQ((*reopened)->object(ids[4]), master);
+    ASSERT_TRUE((*reopened)->undo());
+    EXPECT_EQ(cache.resolve(**reopened, ids[7]).value().mesh_weights, linked.mesh_weights);
+    ASSERT_TRUE((*reopened)->redo());
+    EXPECT_TRUE(cache.resolve(**reopened, ids[7]).value().mesh_weights.empty());
     ASSERT_TRUE(painted.override_bone(ids[2], {{}, {7, 0}}));
     painted.evaluate();
     EXPECT_EQ(painted.mesh_positions(ids[5])[0], (Vector2{7, 0}));

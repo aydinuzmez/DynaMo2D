@@ -1171,6 +1171,7 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
         });
     }
     const auto commit = [&](ProjectCommand command) {
+        if (animate || (animation && animation->is_animating())) return;
         if (character) {
             if (const auto* edit = std::get_if<EditMeshVertices>(&command))
                 submit(character_command(*edit), {project.id(), revision});
@@ -1707,7 +1708,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     registry.menu(*menu, {"mesh.edit_warp_lattice", "Edit Warp Lattice in Viewport", "Mesh", {},
         input::InputContext::global, false, false, [&registry](input::Trigger) {
             static_cast<void>(registry.invoke(QStringLiteral("mesh.viewport_warp")));
-        }});
+        }, [&registry] { return registry.available(QStringLiteral("mesh.viewport_warp")); }});
     registry.menu(*menu, {"mesh.inspect_warp_lattice", "Warp Lattice Values…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
             if (const auto selected = viewport.document().object(viewport.selected_object()))
@@ -1996,18 +1997,29 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             const auto geometry = source.object(mesh);
             if (geometry && geometry->parent == link->skeleton && std::holds_alternative<MeshDefinition>(geometry->rig))
                 edit_mesh(window, viewport, mesh, false, nullptr, MeshCanvasTool::weights, {}, character, external.get());
-        }, {}, input::EditorMode::setup});
+        }, [&viewport] {
+            const auto character = viewport.document().object(viewport.previewed_character());
+            const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+            if (!link) return false;
+            if (link->external) return !viewport.project_path().isEmpty();
+            const auto selected = viewport.document().object(viewport.selected_object());
+            if (!selected) return false;
+            const auto* attachment = std::get_if<MeshAttachmentDefinition>(&selected->rig);
+            const auto geometry = attachment ? viewport.document().object(attachment->mesh) : selected;
+            return geometry && geometry->parent == link->skeleton &&
+                   std::holds_alternative<MeshDefinition>(geometry->rig);
+        }, input::EditorMode::setup});
     registry.menu(*menu, {"mesh.edit", "Edit Mesh in Viewport", "Attachments", "Mesh - Edit Mesh",
         input::InputContext::global, false, false, [&registry](input::Trigger) {
             static_cast<void>(registry.invoke(QStringLiteral("mesh.viewport_vertices")));
-        }});
-    registry.menu(*menu, {"mesh.inspect_geometry", "Mesh Geometry Values…", "Mesh", {},
-        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }});
+        }, [&registry] { return registry.available(QStringLiteral("mesh.viewport_vertices")); }});
     const auto mesh_selected = [&viewport] {
         const auto row = viewport.document().object(viewport.selected_object());
         return row && (std::holds_alternative<MeshDefinition>(row->rig) ||
                        std::holds_alternative<MeshAttachmentDefinition>(row->rig));
     };
+    registry.menu(*menu, {"mesh.inspect_geometry", "Mesh Geometry Values…", "Mesh", {},
+        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }, mesh_selected});
     registry.menu(*menu, {"mesh.show_tools", "Mesh Tools", "Views", "Mesh Tools View",
         input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }, mesh_selected});
     registry.menu(*menu, {"mesh.show_weights", "Weights", "Views", "Weights View",

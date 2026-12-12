@@ -223,6 +223,7 @@ class Viewport final : public QWindow {
     void finish_mesh_gesture(Vector2 screen);
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
+    [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;
     struct LatticePoint {
         ObjectId id;
         WarpPointDefinition definition;
@@ -251,6 +252,7 @@ class Viewport final : public QWindow {
     QString mesh_edit_message_;
     struct PaintGesture {
         ObjectId mesh;
+        ObjectId character;
         EditContext context;
         Transform2D world_to_rest;
         MeshDefinition geometry;

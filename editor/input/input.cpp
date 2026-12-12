@@ -197,6 +197,10 @@ bool ActionRegistry::mode_allows(const Action& action) const {
 bool ActionRegistry::available(const Action& action) const {
     return mode_allows(action) && (!action.available || action.available());
 }
+bool ActionRegistry::available(const QString& id) const {
+    const auto found = actions_.find(id);
+    return found != actions_.end() && available(found->second);
+}
 void ActionRegistry::set_mode(EditorMode mode) {
     if (mode == mode_) return;
     mode_ = mode;

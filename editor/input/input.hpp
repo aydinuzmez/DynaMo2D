@@ -78,6 +78,7 @@ class ActionRegistry {
     void refresh_availability() const;
     [[nodiscard]] EditorMode mode() const noexcept { return mode_; }
     [[nodiscard]] bool available(const Action& action) const;
+    [[nodiscard]] bool available(const QString& id) const;
     [[nodiscard]] const std::map<QString, Action>& actions() const { return actions_; }
 
   private:

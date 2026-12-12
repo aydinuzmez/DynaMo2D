@@ -1829,60 +1829,43 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             scene_.history(true);
         },
         InputContext::global);
-    const auto mesh_tool = [this](MeshTool tool) {
+    const auto activate_mesh_tool = [this](MeshTool tool) {
+        const auto* target = mesh_tool_target(tool);
+        if (!target) return;
+        const auto attachment = target->id;
         cancel_input();
         mesh_selection_.clear();
         warp_selection_.clear();
-        mesh_attachment_ = {};
-        for (const auto& item : scene_.items) {
-            const auto record = document().object(item.id);
-            const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
-            if (attachment && (item.id == selected_object() || attachment->mesh == selected_object())) {
-                mesh_attachment_ = item.id;
-                break;
-            }
-        }
+        mesh_attachment_ = attachment;
+        mesh_warp_ = tool == MeshTool::warp ? selected_object() : ObjectId{};
         mesh_tool_ = mesh_tool_ == tool ? MeshTool::none : tool;
         availability_dirty_ = true;
     };
-    add("mesh.viewport_vertices", "Edit Mesh Vertices in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::vertex); });
-    add("mesh.viewport_edges", "Edit Mesh Edges in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::edge); });
-    add("mesh.viewport_faces", "Edit Mesh Faces in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::face); });
-    add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool", [this, mesh_tool] {
+    for (const auto& [id, label, tool] : std::array{
+             std::tuple{"mesh.viewport_vertices", "Edit Mesh Vertices in Viewport", MeshTool::vertex},
+             std::tuple{"mesh.viewport_edges", "Edit Mesh Edges in Viewport", MeshTool::edge},
+             std::tuple{"mesh.viewport_faces", "Edit Mesh Faces in Viewport", MeshTool::face},
+             std::tuple{"mesh.viewport_warp", "Edit Selected Warp in Viewport", MeshTool::warp}}) {
+        add(id, label, {}, {}, [activate_mesh_tool, tool] { activate_mesh_tool(tool); },
+            InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; });
+    }
+    add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool",
+        [activate_mesh_tool] { activate_mesh_tool(MeshTool::weights); },
+        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; });
+    const auto bone_selected = [this] {
         const auto record = document().object(selected_object());
-        if (record && std::holds_alternative<BoneDefinition>(record->rig))
-            paint_bone_ = record->id;
-        mesh_tool(MeshTool::weights);
-    }, InputContext::viewport, EditorMode::setup);
-    add("mesh.viewport_weight_bone", "Use Selected Bone for Weight Painting", {}, {}, [this] {
-        const auto record = document().object(selected_object());
-        if (record && std::holds_alternative<BoneDefinition>(record->rig))
-            paint_bone_ = record->id;
-    });
-    add("mesh.viewport_weight_add", "Weight Paint Add", {}, {}, [this] { paint_mode_ = WeightPaintMode::add; });
-    add("mesh.viewport_weight_subtract", "Weight Paint Subtract", {}, {}, [this] { paint_mode_ = WeightPaintMode::subtract; });
-    add("mesh.viewport_weight_replace", "Weight Paint Replace", {}, {}, [this] { paint_mode_ = WeightPaintMode::replace; });
-    add("mesh.viewport_weight_smooth", "Weight Paint Smooth", {}, {}, [this] { paint_mode_ = WeightPaintMode::smooth; });
-    add("mesh.viewport_warp", "Edit Selected Warp in Viewport", {}, {}, [this, mesh_tool] {
-        const auto id = selected_object();
-        auto record = document().object(id);
-        if (!record || !std::holds_alternative<WarpDefinition>(record->rig))
-            return;
-        while (record && std::holds_alternative<WarpDefinition>(record->rig))
-            record = document().object(record->parent);
-        if (!record || !std::holds_alternative<MeshDefinition>(record->rig))
-            return;
-        for (const auto& item : scene_.items) {
-            const auto attachment = document().object(item.id);
-            const auto* mesh = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
-            if (mesh && mesh->mesh == record->id) {
-                mesh_tool(MeshTool::warp);
-                mesh_warp_ = id;
-                mesh_attachment_ = item.id;
-                break;
-            }
-        }
-    });
+        return record && std::holds_alternative<BoneDefinition>(record->rig);
+    };
+    add("mesh.viewport_weight_bone", "Use Selected Bone for Weight Painting", {}, {},
+        [this] { paint_bone_ = selected_object(); }, InputContext::viewport, EditorMode::setup, bone_selected);
+    for (const auto& [id, label, mode] : std::array{
+             std::tuple{"mesh.viewport_weight_add", "Weight Paint Add", WeightPaintMode::add},
+             std::tuple{"mesh.viewport_weight_subtract", "Weight Paint Subtract", WeightPaintMode::subtract},
+             std::tuple{"mesh.viewport_weight_replace", "Weight Paint Replace", WeightPaintMode::replace},
+             std::tuple{"mesh.viewport_weight_smooth", "Weight Paint Smooth", WeightPaintMode::smooth}}) {
+        add(id, label, {}, {}, [this, mode] { paint_mode_ = mode; }, InputContext::viewport,
+            EditorMode::setup, [this] { return mesh_tool_ == MeshTool::weights && mesh_item(); });
+    }
     add("tool.rotate", "Rotate", "Tools", "Rotate Tool", [this] { select_tool('r'); });
     add("tool.translate", "Translate", "Tools", "Translate Tool", [this] { select_tool('g'); });
     add("tool.scale", "Scale", "Tools", "Scale Tool", [this] { select_tool('s'); });

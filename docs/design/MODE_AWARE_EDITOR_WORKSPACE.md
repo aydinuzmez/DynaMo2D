@@ -15,7 +15,7 @@ Issue [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / P
 | Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
 | Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
 
-Remaining work includes dedicated constraint authoring groups and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
+Remaining work includes dedicated constraint authoring groups. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
 
 ## Work item 1
 
@@ -35,7 +35,23 @@ Use contextual property layouts for skeletons, bones, slots, regions, meshes, sk
 
 ## Work item 5
 
-Keep the compact contextual controls and direct textured viewport workflow in both modes. Setup edits structure. Animate edits supported deformation without changing topology. Audit Modify, Create, Delete, Reset, Generate, Trace, Triangles, Dim, Isolate and Deformed for actual availability. Verify the distinction between setup geometry and animated deformation, including Auto Key and explicit keying.
+Direct vertices, edges, faces and warp lattice editing use the evaluated textured viewport. In Setup, edits to positions and topology belong to the authored rig. In Animate, mesh gestures edit existing FFD bindings and warp gestures edit existing lattice points through the animation panel, with Auto Key or explicit keying. A stroke on an embedded linked character writes sparse weight overrides for that character. Pinned external character weights use **Edit Character Weights**. That editor can select a source mesh and save overrides in the referencing document.
+
+| Reference control | DynaMo behavior and selection prerequisites | Default input | Setup / Animate |
+| --- | --- | --- | --- |
+| Modify | Main Viewport Vertices, Edges and Faces require a selected mesh or visible mesh attachment. Warp requires a warp with a visible owning mesh. The geometry values dialog supports positions and UVs in Setup and bound FFD in Animate. | Menu, toolbar where present, or pointer drag. Alt+E opens Mesh Tools. | Rest positions and warp setup offsets / existing FFD bindings and authored warp points. |
+| Create | Add Vertex, Add Face, Split Edge and Bind Selected Vertex to FFD are in Mesh Geometry Values. Add Face needs three selected vertices. Edge operations need the endpoints; FFD binding needs one vertex. | Dialog buttons. | Setup only. |
+| Delete | Delete Selection removes selected vertices, a selected face, or incident faces of the selected edge after confirmation and validation. | Dialog button. | Setup only. |
+| New | Create Mesh from Region converts a local rig region attachment using its slot, bind bone and UV mapping. | Mesh menu. | Setup only. |
+| Reset | Reset Selected FFD requires selected bound vertices. Auto Weights / Reset needs a bound mesh. Character weight reset removes selected or all sparse overrides. | Dialog buttons. | FFD reset works in both modes. Weight reset is Setup only. |
+| Generate | Triangulate uses a user-supplied ordered boundary. There is no automatic geometry generator. | Dialog button and boundary row input. | Setup only. |
+| Trace | No alpha tracing control. | Unassigned. | Unavailable. |
+| Triangles | Faces selects and displays the evaluated triangle geometry during viewport editing. The geometry dialog also shows topology. | Mesh or viewport menu and pointer. | Editable faces in Setup; Animate edits applicable bound vertices. No independent triangles toggle. |
+| Dim | No dedicated mesh dim control. | Unassigned. | Unavailable. |
+| Isolate | No dedicated mesh isolation toggle. | Unassigned. | Unavailable. |
+| Deformed | The main viewport shows evaluated geometry during mesh and lattice edits including active skinning and deformation stacks. | Automatic on tool activation and during playback. | Evaluated preview in both modes. No separate deformed toggle. |
+
+The default viewport weight shortcut is G in a valid Setup mesh context. Alt+W opens Weights for a selected local mesh in Setup. The mesh topology buttons remain in the geometry dialog and use the same validated commands and history as the viewport. See [native mesh verification](../development/PHASE_07_VERIFICATION.md#mode-aware-mesh-editing).
 
 ## Work item 6
 

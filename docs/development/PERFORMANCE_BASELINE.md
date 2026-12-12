@@ -684,3 +684,18 @@ The Apple M4 Pro native Release fixture used 1,600 bones and 400 keyed tracks. A
 The Apple M4 Pro native Release fixture switched from a rig control to 24 mixed-position bones and sent a Qt drag preview to the Local X scrub control. Sixty samples measured **0.5753 / 0.6856 / 0.7452 ms** for synchronous selection presentation and Inspector refresh, and **0.0287 / 0.0393 / 0.0794 ms** for the drag move and prepared preview (median / P95 / P99). The timer excludes repaint and Metal presentation. Each drag was cancelled and the document revision remained stable. Reproduce with `DYNAMO_MEASURE_CONTEXT_INSPECTOR=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.
 
 The smaller existing selection fixture measured 0.2553 / 0.2936 / 0.4137 ms for synchronous Inspector refresh, compared with 0.1132 / 0.1330 / 0.2308 ms at the preceding checkpoint. The newer fixture includes contextual layout updates. These samples do not isolate the cost of individual controls.
+
+## Phase 07 mode-aware mesh editing
+
+Apple M4 Pro, macOS ARM64 Release, native Qt and Dawn Metal, using the Beacon deformation demo. The fixture sent 100 press/move samples per gesture and cancelled each sampled preview. Input handler includes the routed press and move. Prepared preview includes CPU evaluation and overlay preparation. Values are median / P95 / P99 in milliseconds.
+
+| Gesture | Input handler | Prepared preview |
+| --- | ---: | ---: |
+| Vertex | 0.026 / 0.029 / 0.032 | 0.040 / 0.044 / 0.047 |
+| Edge | 0.029 / 0.032 / 0.036 | 0.032 / 0.035 / 0.039 |
+| Warp lattice | 0.005 / 0.006 / 0.012 | 0.011 / 0.018 / 0.025 |
+| Weight stroke | — | 0.007 / 0.008 / 0.012 |
+
+With CPU deformation forced, prepared vertex, edge and warp previews measured 0.041 / 0.042 / 0.047, 0.031 / 0.039 / 0.042 and 0.011 / 0.019 / 0.024 ms respectively. Reproduce with `ctest --preset mac-arm64-editor-release -R '^editor.gpu-mesh-smoke$' -V`.
+
+Separately, the optional Metal drawable observer reported 59 intervals at 16.667 / 100.000 / 408.332 ms during the native capture workflow. These intervals include waits between gestures, image readback and dialog transitions. They describe drawable presentation cadence in that run. Input-to-presentation latency and physical display scanout remain unmeasured.

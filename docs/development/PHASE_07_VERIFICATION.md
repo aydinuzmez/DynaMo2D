@@ -397,7 +397,7 @@ The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222)
 | #268 Mode-aware views | Backlog / NOT VERIFIED | Animate opens the existing Animation dock by default. The complete view inventory and visibility feedback need dedicated verification. |
 | #269 Mode-aware Tree | Backlog / NOT VERIFIED | Reuses the existing Tree and routes its context menu through registered rules. Channel/key indicators and a mode-specific Tree interaction audit remain open. |
 | #270 Contextual Inspector | Backlog / NOT VERIFIED | Preserves current property editing. Full mode-specific contextual layouts remain open. |
-| #271 Mode-aware mesh editing | Backlog / NOT VERIFIED | Structural menu actions reject Animate. Existing direct mesh and warp paths passed regression. The complete requested control audit remains open. |
+| #271 Mode-aware mesh editing | Done / PASS (macOS ARM64) | Shared mesh action gating, direct Setup and Animate gestures, linked weight ownership and the control audit. |
 | #272 Mode-aware transform tools | Backlog / NOT VERIFIED | Main Create is unavailable in Animate. The mode-switch gesture fixture verifies no revision change, stable selection and cancellation. Selection-sensitive action presentation and a dedicated coverage matrix remain open. |
 | #273 Mode-aware constraint Inspector | Backlog / NOT VERIFIED | The existing native constraint tests run in the regression suite. New property grouping and context-specific verification remain open. |
 | #274 Mode-specific workspace layouts | Testing / PARTIAL | Verified independent dock visibility, floating-state restoration and Animate settings readback. Cold application restart and dedicated Tree scroll and expansion checks remain open. |
@@ -490,3 +490,16 @@ Run `ctest --preset mac-arm64-editor-release -R '^editor\.(workspaces|constraint
 Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Windows x64, Direct3D 12 and historical Spine parity remain unverified.
 
 The five headless configurations passed 60/60 each. Native desktop Debug, Release and ASan/UBSan passed 78/78 each. The final Release workspace and cold-restart cases passed again after the capture harness adjustment. The native captures show Setup Transform and Pose Transform on the original Beacon fixture, including a key marker in Animate.
+
+## Mode-aware mesh editing
+
+Issue #271 passed within the native macOS ARM64 scope. Phase 07 stays at **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Parent #222 remains Testing / PARTIAL.
+
+- The native mesh fixture checks that dispatch rejects missing mesh contexts in Setup and rejects structural and weight actions in Animate. The registered menu and toolbar actions share the same availability rules. Existing workspace tests cover Views, shortcuts and mode restoration.
+- On the textured Metal viewport, the Beacon demo exercised vertex, edge, face and warp editing, live evaluated previews, cancellation and one-step history. Animate exercised FFD Auto Key without changing the authored mesh, then forward and reverse playback and timeline scrubbing. Existing evaluation tests cover nested warps, stack animation and driven parameters.
+- A Setup viewport brush stroke on an embedded character committed a sparse override to that character while leaving the master unchanged. The native external weight editor exercised numeric edits, painting, reset and undo/redo against a pinned source. Headless fixtures cover sibling isolation, source integrity, topology validation and serialization, including reset after reopening and history replay.
+- macOS headless Debug, Release, RelWithDebInfo, ASan/UBSan and Rosetta x64 Debug passed **60/60** each. Native ARM64 desktop Debug, Release and ASan/UBSan passed **78/78** each. A separate capture invocation initially supplied a directory where the harness expects a PNG filename. It passed after correcting the argument. Existing intermittent hierarchy/viewport findings remain tracked separately.
+
+Run the focused native suite with `ctest --preset mac-arm64-editor-release -R 'editor.gpu-mesh-smoke|editor.workspaces|editor.gpu-workspace-restart' -V`. The native capture fixture uses the Beacon deformation demo and `--gpu-mesh-smoke --capture-weight-editor <output.png>`. It produces Setup mesh and warp previews, an Animate Auto Key capture and a weight editor capture from original demo artwork. See the [mesh-control matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-5) and [performance results](PERFORMANCE_BASELINE.md#phase-07-mode-aware-mesh-editing).
+
+Dedicated Trace, Dim and Isolate controls and a separate Deformed toggle have no current equivalents. Topology operations and pinned external weight editing use the geometry and character-weight dialogs. Historical Spine parity, Windows x64, Direct3D 12 and physical display scanout remain NOT VERIFIED.

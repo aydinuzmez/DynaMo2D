@@ -22,6 +22,36 @@ const render::Item* Viewport::mesh_item() const {
     return found == scene_.items.end() || !found->visible || !found->mesh ? nullptr : &*found;
 }
 
+const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
+    const auto& project = *scene_.document();
+    const auto character = project.object(previewed_character());
+    const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+    if (link && link->external) return nullptr;
+    const auto selected = selected_object();
+    auto owner = project.object(selected);
+    if (!owner) return nullptr;
+    if (tool == MeshTool::warp) {
+        if (!std::holds_alternative<WarpDefinition>(owner->rig)) return nullptr;
+        do {
+            owner = project.object(owner->parent);
+        } while (owner && std::holds_alternative<WarpDefinition>(owner->rig));
+        if (!owner || !std::holds_alternative<MeshDefinition>(owner->rig)) return nullptr;
+    }
+    const auto found = std::ranges::find_if(scene_.items, [&](const render::Item& item) {
+        if (!item.visible || !item.mesh) return false;
+        if (std::holds_alternative<MeshAttachmentDefinition>(owner->rig) && item.id != selected)
+            return false;
+        const auto attachment = project.object(item.id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        if (!binding || (item.id != selected && binding->mesh != owner->id)) return false;
+        if (tool != MeshTool::weights) return true;
+        const auto mesh = project.object(binding->mesh);
+        const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+        return geometry && !geometry->bones.empty();
+    });
+    return found == scene_.items.end() ? nullptr : &*found;
+}
+
 namespace {
 using MeshElement = std::array<std::uint32_t, 3>;
 Vector2 mesh_world(const render::Item& item, std::uint32_t index) {
@@ -190,9 +220,33 @@ void Viewport::finish_mesh_weights() {
     scene_.clear_weight_preview();
     if (!stroke || stroke->changes.empty())
         return;
-    EditMeshVertices command{stroke->mesh, stroke->geometry.topology_revision, {}};
-    for (auto& [vertex, influences] : stroke->changes)
-        command.edits.push_back({vertex, {}, {}, std::move(influences)});
+    if (stroke->context.revision != document().revision() ||
+        (stroke->character && stroke->character != previewed_character())) return;
+    EditMeshVertices edits{stroke->mesh, stroke->geometry.topology_revision, {}};
+    ProjectCommand command;
+    if (stroke->character) {
+        const auto character = document().object(stroke->character);
+        const auto geometry = document().object(stroke->mesh);
+        if (!character || !geometry) return;
+        auto link = std::get<CharacterDefinition>(character->rig);
+        const auto& inherited = std::get<MeshDefinition>(geometry->rig);
+        auto& weights = link.mesh_weights[stroke->mesh];
+        weights.topology_revision = edits.topology_revision;
+        for (auto& [id, influences] : stroke->changes) {
+            const auto vertex = std::ranges::find(inherited.vertices, id, &MeshVertex::id);
+            if (vertex == inherited.vertices.end()) return;
+            if (vertex->influences == influences)
+                weights.vertices.erase(id);
+            else
+                weights.vertices.insert_or_assign(id, std::move(influences));
+        }
+        if (weights.vertices.empty()) link.mesh_weights.erase(stroke->mesh);
+        command = UpdateRig{stroke->character, std::move(link)};
+    } else {
+        for (auto& [vertex, influences] : stroke->changes)
+            edits.edits.push_back({vertex, {}, {}, std::move(influences)});
+        command = std::move(edits);
+    }
     const auto result = document().execute(command, stroke->context);
     if (!result)
         qWarning() << QString::fromStdString(result.error().detail);
@@ -233,6 +287,7 @@ void Viewport::synchronize_mesh_selection(std::span<const ObjectId> selection) {
 bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive) {
     const auto world = camera_.world(screen);
     if (!mesh_item()) {
+        if (mesh_tool_ == MeshTool::warp) return false;
         mesh_attachment_ = render::pick(scene_.items, world);
         mesh_selection_.clear();
     }
@@ -243,7 +298,10 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
     const auto mesh = attachment ? document().object(attachment->mesh) : std::nullopt;
     const auto* authored = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
-    if (!authored || authored->vertices.size() != item->mesh->vertices.size()) {
+    const auto character = document().object(previewed_character());
+    const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+    if (!authored || authored->vertices.size() != item->mesh->vertices.size() ||
+        (link && (link->external || mesh->parent != link->skeleton))) {
         mesh_attachment_ = {};
         return false;
     }
@@ -264,7 +322,17 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         if (!inverse) return true;
         if (std::ranges::find(authored->bones, paint_bone_, &MeshBindBone::id) == authored->bones.end())
             paint_bone_ = authored->bones.front().id;
-        paint_gesture_ = PaintGesture{mesh->id, {document().id(), document().revision()}, *inverse, *authored, {}, {}};
+        auto weights = *authored;
+        if (link) {
+            if (const auto overrides = link->mesh_weights.find(mesh->id); overrides != link->mesh_weights.end()) {
+                if (overrides->second.topology_revision != authored->topology_revision) return true;
+                for (auto& vertex : weights.vertices)
+                    if (const auto row = overrides->second.vertices.find(vertex.id); row != overrides->second.vertices.end())
+                        vertex.influences = row->second;
+            }
+        }
+        paint_gesture_ = PaintGesture{mesh->id, link ? character->id : ObjectId{},
+            {document().id(), document().revision()}, *inverse, std::move(weights), {}, {}};
         dab_mesh_weights(screen);
         return true;
     }
@@ -653,6 +721,8 @@ bool Viewport::outline_matches_prepared_mesh(const render::Item& item) {
 
 bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& directory) {
     scene_.prepare();
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::animate)
+        return false;
     for (const auto& item : scene_.items) {
         const auto attachment = document().object(item.id);
         const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
@@ -674,7 +744,13 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
             const auto before = document().object(clip);
             const auto revision = document().revision();
             select_object(item.id);
-            if (!input_actions_->invoke(QStringLiteral("mesh.viewport_vertices")))
+            for (const auto* id : {"mesh.from_region", "mesh.edit_character_weights", "mesh.show_weights", "tool.weights",
+                                   "mesh.viewport_weight_bone", "mesh.viewport_weight_add"})
+                if (input_actions_->invoke(QString::fromLatin1(id)))
+                    return false;
+            if (!input_actions_->available(QStringLiteral("mesh.edit")) ||
+                !input_actions_->available(QStringLiteral("mesh.show_tools")) ||
+                !input_actions_->invoke(QStringLiteral("mesh.viewport_vertices")))
                 return false;
             const auto send = [&](QEvent::Type type, Vector2 at, Qt::MouseButton button, Qt::MouseButtons held) {
                 const QPointF position(at.x, at.y);
@@ -714,9 +790,18 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
 }
 
 bool Viewport::exercise_mesh_viewport(const QString& directory) {
-    if (!input_actions_)
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup)
         return false;
     scene_.prepare();
+    const auto previous = selected_;
+    const auto selection_revision = document().revision();
+    select_object({});
+    for (const auto* id : {"mesh.edit", "mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces",
+                           "mesh.viewport_warp", "tool.weights", "mesh.viewport_weight_bone", "mesh.viewport_weight_add",
+                           "mesh.from_region", "mesh.show_tools", "mesh.show_weights", "mesh.inspect_geometry"})
+        if (input_actions_->invoke(QString::fromLatin1(id))) return false;
+    if (document().revision() != selection_revision) return false;
+    select_objects(previous);
     const auto attachment = std::ranges::find_if(scene_.items, [this](const render::Item& item) {
         const auto record = document().object(item.id);
         return record && std::holds_alternative<MeshAttachmentDefinition>(record->rig);
@@ -892,6 +977,8 @@ bool Viewport::exercise_mesh_viewport(const QString& directory) {
         const auto at = camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
             mesh_world(*item, item->mesh->indices[1]) + mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0));
         const auto revision = document().revision();
+        const auto painted_owner = previewed_character() ? previewed_character() : mesh;
+        const auto previous_owner = document().object(painted_owner);
         if (!send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
             !paint_gesture_ || document().revision() != revision || scene_.previewed_weight_vertices() == 0)
             return false;
@@ -899,8 +986,13 @@ bool Viewport::exercise_mesh_viewport(const QString& directory) {
         if (scene_.previewed_weight_vertices() != 0 || document().object(mesh) != original ||
             !send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
             !send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {}) ||
-            document().revision() != revision + 1 || document().object(mesh) == original ||
-            !document().undo() || document().object(mesh) != original)
+            document().revision() != revision + 1 || document().object(painted_owner) == previous_owner ||
+            (painted_owner != mesh && document().object(mesh) != original))
+            return false;
+        const auto changed_owner = document().object(painted_owner);
+        if (!document().undo() || document().object(painted_owner) != previous_owner ||
+            !document().redo() || document().object(painted_owner) != changed_owner ||
+            !document().undo() || document().object(painted_owner) != previous_owner)
             return false;
         mesh_tool_ = MeshTool::none;
         mesh_selection_.clear();

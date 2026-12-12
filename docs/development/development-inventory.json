@@ -2768,8 +2768,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S05",
                   "title": "Mode-aware mesh editing",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-5"
                   ]
