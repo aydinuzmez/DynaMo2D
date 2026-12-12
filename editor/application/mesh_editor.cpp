@@ -2003,10 +2003,15 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         }});
     registry.menu(*menu, {"mesh.inspect_geometry", "Mesh Geometry Values…", "Mesh", {},
         input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }});
+    const auto mesh_selected = [&viewport] {
+        const auto row = viewport.document().object(viewport.selected_object());
+        return row && (std::holds_alternative<MeshDefinition>(row->rig) ||
+                       std::holds_alternative<MeshAttachmentDefinition>(row->rig));
+    };
     registry.menu(*menu, {"mesh.show_tools", "Mesh Tools", "Views", "Mesh Tools View",
-        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }});
+        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }, mesh_selected});
     registry.menu(*menu, {"mesh.show_weights", "Weights", "Views", "Weights View",
-        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::weights); }});
+        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::weights); }, mesh_selected, input::EditorMode::setup});
 
 }
 

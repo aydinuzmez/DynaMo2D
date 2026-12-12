@@ -15,7 +15,7 @@ Issue [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / P
 | Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
 | Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
 
-Remaining work includes a complete Views audit, Tree channel indicators, contextual Inspector and constraint groups, and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
+Remaining work includes Tree channel indicators, contextual Inspector and constraint groups, and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
 
 ## Work item 1
 
@@ -23,7 +23,7 @@ Switch Setup and Animate behavior centrally while sharing one authoritative docu
 
 ## Work item 2
 
-Expose rigging and authoring views in Setup. Animate additionally offers supported Animations, Curves, Dopesheet, Graph, Ghosting, Playback and Timeline panels. Audio depends on actual feature support. Acceptance checks available view entries, mode transitions and visibility feedback.
+Expose rigging and authoring views in Setup. Animate additionally offers supported Animations, Curves, Dopesheet, Graph, Ghosting, Playback and Timeline panels. The native Views menu exposes Tree, Inspector, Rig Controls, Metrics and Diagnostics, Mesh Tools, Weights, Skins, Slot Color, character preview and selection overlays. It reuses the Animation dock for Dopesheet, Timeline, and Graph and Curves. Animations, Playback Controls and Ghosting appear in Animate. Audio remains planned. See [native Views verification](../development/PHASE_07_VERIFICATION.md#mode-aware-views).
 
 ## Work item 3
 

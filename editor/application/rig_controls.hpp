@@ -106,7 +106,6 @@ class RigControls {
         controls_dock->setWidget(controls_list_);
         window.addDockWidget(Qt::RightDockWidgetArea, controls_dock);
         controls_dock->hide();
-        menu->addAction(controls_dock->toggleViewAction());
         QObject::connect(controls_list_, &QListWidget::itemSelectionChanged, &connection_context_, [this] {
             std::vector<ObjectId> ids;
             const auto read = [](const QListWidgetItem& item) {
@@ -301,8 +300,6 @@ class RigControls {
         dock->setWidget(panel);
         window.addDockWidget(Qt::LeftDockWidgetArea, dock);
         dock->hide();
-        menu->addAction(dock->toggleViewAction());
-        menu->addAction(inspector_dock->toggleViewAction());
         QObject::connect(tree_, &QTreeWidget::itemSelectionChanged, &connection_context_, [this] {
             std::vector<ObjectId> ids;
             const auto* primary = tree_->currentItem();
@@ -507,7 +504,23 @@ class RigControls {
         add(menu, "rig.skin_select", "", "", QStringLiteral("Choose Skin…"), [this] {
             if (const auto id = choose(QStringLiteral("Skin"), {5}))
                 viewport_.choose_skin(id);
-        }, {});
+        }, {}, [this] { return has_rig_type<SkinDefinition>(); });
+        actions_.add({"view.slot_color", "Slot Color", "Views", {}, input::InputContext::global, false, false,
+            [this, inspector_dock](input::Trigger) {
+                refresh();
+                const auto index = property_selector_->findText(animating_() ? "Tint red" : "Tint");
+                if (index < 0) return;
+                property_selector_->setCurrentIndex(index);
+                display_property();
+                inspector_dock->show();
+                property_selector_->setFocus();
+            }, [this] {
+                const auto row = selected();
+                if (!row || viewport_.selected_objects().size() != 1 || viewport_.authoring_pose()) return false;
+                const bool tint = std::holds_alternative<SlotDefinition>(row->rig);
+                return tint && (!animating_() || (property_animation_ &&
+                    property_animation_->can_edit_inspector_channel(row->id, AnimationChannel::tint_r)));
+            }});
         add(menu, "rig.skin_default", "", "", QStringLiteral("Default Skin"),
             [this] { viewport_.choose_skin({}); }, {});
         add(menu, "spine.general.next_skin", "General", "Next Skin", QStringLiteral("Next Skin"),
@@ -527,7 +540,7 @@ class RigControls {
         add(menu, "character.preview", "", "", QStringLiteral("Preview Character…"), [this] {
             if (const auto id = choose(QStringLiteral("Character"), {7}))
                 viewport_.preview_character(id);
-        }, {});
+        }, {}, [this] { return has_rig_type<CharacterDefinition>(); });
         add(menu, "character.show_rigs", "", "", QStringLiteral("Show Rig Assets"),
             [this] { viewport_.preview_character({}); }, {});
         add(menu, "character.skin", "", "", QStringLiteral("Character Skin…"),
@@ -3855,6 +3868,13 @@ class RigControls {
             auto* item_action = context.addAction(found->second.label);
             actions_.bind(*item_action, found->first);
         }
+    }
+    template<class Definition> bool has_rig_type() const {
+        const auto& project = viewport_.document();
+        return std::ranges::any_of(project.traversal(), [&](ObjectId id) {
+            const auto row = project.object(id);
+            return row && std::holds_alternative<Definition>(row->rig);
+        });
     }
     std::optional<ObjectRecord> selected() const {
         return viewport_.document().object(viewport_.selected_object());

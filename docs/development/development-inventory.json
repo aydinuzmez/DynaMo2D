@@ -2741,8 +2741,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S02",
                   "title": "Mode-aware views",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-2"
                   ]

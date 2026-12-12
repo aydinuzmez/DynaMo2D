@@ -10,7 +10,7 @@ class QAction;
 class QDockWidget;
 class QSettings;
 
-namespace foundation::input { class ActionRegistry; }
+namespace foundation::input { class ActionRegistry; class ShortcutManager; }
 
 namespace foundation {
 
@@ -28,6 +28,7 @@ class Workspaces {
     void maximize_viewport();
     void switch_mode(bool animate);
     bool exercise_restart(bool writing, const input::ActionRegistry& actions);
+    bool exercise_views(Viewport& viewport, const input::ActionRegistry& actions, const input::ShortcutManager& shortcuts);
     bool exercise_modes(const input::ActionRegistry& actions);
     bool exercise();
     bool capture_presets(Viewport& viewport, const QString& directory, const input::ActionRegistry& actions);

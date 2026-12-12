@@ -23,6 +23,7 @@
 #include <QDebug>
 #include <QDockWidget>
 #include <QLineEdit>
+#include <QLabel>
 #include <QInputDialog>
 #include <QImage>
 #include <QPixmap>
@@ -113,6 +114,12 @@ class EditorWindow final : public QMainWindow {
         dock->setObjectName("diagnostics");
         auto* content = new QWidget(dock);
         auto* layout = new QVBoxLayout(content);
+        metrics_ = new QLabel(content);
+        metrics_->setAccessibleName("Viewport metrics");
+        QObject::connect(dock, &QDockWidget::visibilityChanged, metrics_, [this](bool visible) {
+            if (visible && viewport) metrics_->setText(viewport->status());
+        });
+        layout->addWidget(metrics_);
         auto* filter = new QLineEdit(content);
         diagnostics_filter_ = filter;
         filter->setAccessibleName("Filter diagnostics");
@@ -132,6 +139,10 @@ class EditorWindow final : public QMainWindow {
         });
         registry.menu(*menuBar()->addMenu("Diagnostics"), {"diagnostics.panel", "Toggle Diagnostics", "Diagnostics",
             {}, InputContext::global, false, false, [dock](Trigger) { dock->setVisible(dock->isHidden()); }});
+    }
+    void report_metrics(const QString& text) {
+        statusBar()->showMessage(text);
+        if (metrics_ && metrics_->isVisible() && metrics_->text() != text) metrics_->setText(text);
     }
     void enable_recovery(const QString& root) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -325,6 +336,7 @@ class EditorWindow final : public QMainWindow {
         report_problem(viewport->file_message());
         QMessageBox::critical(this, QStringLiteral("Project File"), viewport->file_message());
     }
+    QLabel* metrics_{};
     QListWidget* diagnostics_{};
     QLineEdit* diagnostics_filter_{};
     QString last_problem_;
@@ -472,7 +484,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     std::unique_ptr<foundation::Workspaces> workspaces;
     viewport = new foundation::Viewport(
         [&](QSize pixels) {
-            window.statusBar()->showMessage(viewport->status());
+            window.report_metrics(viewport->status());
             window.report_problem(viewport->file_message());
             if (rig_controls)
                 rig_controls->refresh();
@@ -802,6 +814,44 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         viewport->use_animation_panel(*animation_panel);
         rig_controls->use_animation_panel(*animation_panel);
         foundation::register_mesh_editor(window, *viewport, *animation_panel, actions);
+        auto* views = window.menuBar()->addMenu(QStringLiteral("Views"));
+        views->setObjectName("dynamo.views");
+        using namespace foundation::input;
+        for (const auto& [id, label, name] : std::array{
+                 std::tuple{"view.tree", "Tree", "hierarchy"},
+                 std::tuple{"view.inspector", "Inspector", "inspector"},
+                 std::tuple{"view.rig_controls", "Rig Controls", "rigControls"},
+                 std::tuple{"diagnostics.panel", "Metrics and Diagnostics", "diagnostics"}}) {
+            auto* dock = window.findChild<QDockWidget*>(name);
+            auto* item = views->addAction(QString::fromLatin1(label));
+            if (!actions.actions().contains(id))
+                actions.add({id, label, "Views", {}, InputContext::global, false, false,
+                    [dock](Trigger) { dock->setVisible(dock->isHidden()); }});
+            actions.bind(*item, id);
+            item->setCheckable(true);
+            item->setChecked(!dock->isHidden());
+            QObject::connect(dock, &QDockWidget::visibilityChanged, item, [dock, item] {
+                item->setChecked(!dock->isHidden());
+            });
+        }
+        const auto bind_view = [&](const char* id, const char* label) {
+            auto* item = views->addAction(QString::fromUtf8(label));
+            actions.bind(*item, QString::fromLatin1(id));
+            return item;
+        };
+        views->addSeparator();
+        bind_view("mesh.show_tools", "Mesh Tools…");
+        bind_view("mesh.show_weights", "Weights…");
+        bind_view("rig.skin_select", "Skins…");
+        bind_view("view.slot_color", "Slot Color");
+        bind_view("character.preview", "Preview Character…");
+        auto* outline = bind_view("viewport.overlays", "Outline and Selection Overlays");
+        outline->setCheckable(true);
+        const auto sync_outline = [viewport, outline] { outline->setChecked(viewport->selection_overlays()); };
+        QObject::connect(views, &QMenu::aboutToShow, outline, sync_outline);
+        QObject::connect(outline, &QAction::triggered, outline, sync_outline);
+        views->addSeparator();
+        animation_panel->register_views(*views, actions);
         shortcuts = std::make_unique<foundation::input::ShortcutManager>(actions, std::move(*defaults));
         if (custom)
             shortcuts->use_profile(std::move(*custom));
@@ -874,7 +924,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&
                 window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
                 (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy()) &&
-                workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy();
+                workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy() &&
+                workspaces->exercise_views(*viewport, actions, *shortcuts);
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||

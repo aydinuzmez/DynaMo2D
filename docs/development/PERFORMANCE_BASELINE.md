@@ -670,3 +670,7 @@ Checkpoint 2 measured **16.076 / 19.100 / 19.208 ms** (median / P95 / P99) for 3
 ### Phase 07 mode action availability
 
 On the Apple M4 Pro native Release workspace fixture, 30 Setup/Animate transitions measured **22.469 / 26.959 / 27.485 ms** (median / P95 / P99). This is higher than the preceding checkpoint's 16.076 / 19.100 / 19.208 ms and close to the earlier 22.559 / 26.555 / 27.284 ms observation. The measurement includes Qt docking and action refresh, excludes presentation, and does not isolate predicate cost. During ordinary rendering, action refresh is gated on selection, project revision, authoring context or mode changes. Reproduce with `DYNAMO_MEASURE_MODE_SWITCH=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.
+
+### Phase 07 mode-aware Views
+
+The Apple M4 Pro Release workspace fixture measured **15.460 / 17.972 / 20.624 ms** (median / P95 / P99) for 30 synchronous Setup/Animate switches. The prior observation was 22.469 / 26.959 / 27.485 ms. The two samples show no measured regression and do not isolate the Views menu's contribution. The test includes Qt layout restoration and excludes GPU presentation. Reproduce with `DYNAMO_MEASURE_MODE_SWITCH=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.

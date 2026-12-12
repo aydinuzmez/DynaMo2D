@@ -250,8 +250,8 @@ def main():
         "Mode-aware constraint Inspector", "Mode-specific workspace layouts",
         "Reference documentation", "Integration and verification",
     ), 1):
-        workflow, verification = {1: ("Done", "PASS"), 8: ("Done", "PASS")}.get(
-            index, ("Backlog", "NOT VERIFIED"))
+        workflow, verification = (
+            ("Done", "PASS") if index in (1, 2, 8) else ("Backlog", "NOT VERIFIED"))
         mode["subtasks"].append({"id": f"{mode['id']}-S{index:02}", "title": topic,
                                  "workflow": workflow, "verification": verification,
                                  "evidence": [f"docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-{index}"]})

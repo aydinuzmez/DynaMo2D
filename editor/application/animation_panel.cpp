@@ -1102,10 +1102,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         if (s.animating())
             s.play(true);
     });
-    add("animation.ghosting", "Ghost Skeleton Poses", "Ghosting", "Ghosting", [&s] {
-        s.ghosting = !s.ghosting;
-        s.viewport.ghosting(s.ghosting);
-    });
+    registry.menu(*menu, {"animation.ghosting", "Ghost Skeleton Poses", "Ghosting", "Ghosting",
+        input::InputContext::global, false, false, [&s](input::Trigger) {
+            s.ghosting = !s.ghosting;
+            s.viewport.ghosting(s.ghosting);
+        }, {}, input::EditorMode::animate});
     add("animation.transition", "Crossfade to Clip…", {}, {}, [&s] { s.crossfade(); });
     add("animation.loop_start", "Set Loop Start", "Dopesheet", "Set Loop Start",
         [&s] { s.set_loop_marker(false); });
@@ -1268,6 +1269,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         });
     const auto button = [&](QString title, QString action) {
         auto* item = new QPushButton(title, panel);
+        if (action == "animation.play_forward") item->setObjectName("dynamo.play");
         row->addWidget(item);
         connect(item, &QPushButton::clicked, this,
                 [&registry, action] { static_cast<void>(registry.invoke(action)); });
@@ -1335,6 +1337,47 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     refresh();
 }
+void AnimationPanel::register_views(QMenu& menu, input::ActionRegistry& registry) {
+    using namespace input;
+    auto& s = *state_;
+    auto* tabs = findChild<QTabWidget*>();
+    auto* animations = registry.menu(menu, {"view.animations", "Animations", "Views", {},
+        InputContext::global, false, false, [this, &s](Trigger) {
+            setVisible(isHidden());
+            if (!isHidden()) s.clips->setFocus();
+        }, {}, EditorMode::animate});
+    const auto bind = [&](const char* id, const char* label) {
+        auto* item = menu.addAction(QString::fromLatin1(label));
+        registry.bind(*item, QString::fromLatin1(id));
+        return item;
+    };
+    auto* dopesheet = bind("animation.show_dopesheet", "Dopesheet");
+    auto* timeline = bind("animation.show_timeline", "Timeline");
+    auto* graph = bind("animation.show_graph", "Graph and Curves");
+    auto* playback = registry.menu(menu, {"view.playback", "Playback Controls", "Views", {},
+        InputContext::global, false, false, [this](Trigger) {
+            show();
+            widget()->findChild<QPushButton*>("dynamo.play")->setFocus();
+        }, {}, EditorMode::animate});
+    auto* ghost = bind("animation.ghosting", "Ghosting");
+    for (auto* item : {animations, dopesheet, timeline, graph, ghost}) item->setCheckable(true);
+    const auto sync = [this, &s, tabs, animations, dopesheet, timeline, graph, ghost, playback] {
+        animations->setVisible(s.animating());
+        playback->setVisible(s.animating());
+        ghost->setVisible(s.animating());
+        animations->setChecked(!isHidden());
+        dopesheet->setChecked(!isHidden() && tabs->currentIndex() == 0);
+        timeline->setChecked(dopesheet->isChecked());
+        graph->setChecked(!isHidden() && tabs->currentIndex() == 1);
+        ghost->setChecked(s.ghosting);
+    };
+    connect(&menu, &QMenu::aboutToShow, this, sync);
+    connect(this, &QDockWidget::visibilityChanged, &menu, sync);
+    connect(tabs, &QTabWidget::currentChanged, &menu, sync);
+    for (auto* item : {animations, dopesheet, timeline, graph, ghost}) connect(item, &QAction::triggered, &menu, sync);
+    sync();
+}
+
 AnimationPanel::~AnimationPanel() = default;
 double AnimationPanel::deformation_value(ObjectId target, AnimationChannel channel, double setup) const {
     const auto& s = *state_;

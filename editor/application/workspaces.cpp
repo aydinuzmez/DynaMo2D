@@ -22,6 +22,7 @@
 #include <QToolBar>
 #include <QScrollBar>
 #include <QTreeWidget>
+#include <QTabWidget>
 #include <QVariantMap>
 #include <algorithm>
 
@@ -236,7 +237,8 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, c
     QTemporaryDir temporary;
     if (directory.isEmpty() || !temporary.isValid() || !output.mkpath("."))
         return false;
-    auto captures = presets;
+    QStringList captures;
+    if (!qEnvironmentVariableIsSet("DYNAMO_CAPTURE_MODE_VIEWS")) captures = presets;
     captures.append({"Setup Mode", "Animate Mode"});
     for (const auto& name : captures) {
         if (name == "Setup Mode") {
@@ -272,26 +274,102 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, c
         QPainter painter(&shell);
         painter.drawImage(window_.centralWidget()->geometry(), rendered);
         painter.end();
-        const auto composite = shell.toImage().convertToFormat(QImage::Format_RGBA8888);
-        render::Image image{static_cast<std::uint32_t>(composite.width()),
-                            static_cast<std::uint32_t>(composite.height()), {}};
-        const auto stride = static_cast<std::size_t>(image.width) * 4;
-        image.rgba.reserve(stride * image.height);
-        for (int y = 0; y < composite.height(); ++y) {
-            const auto* row = composite.constScanLine(y);
-            image.rgba.insert(image.rgba.end(), row, row + stride);
+        const auto save_image = [&](const QPixmap& pixmap, const QString& filename) {
+            if (pixmap.isNull()) return false;
+            const auto rgba = pixmap.toImage().convertToFormat(QImage::Format_RGBA8888);
+            render::Image image{static_cast<std::uint32_t>(rgba.width()),
+                                static_cast<std::uint32_t>(rgba.height()), {}};
+            const auto stride = static_cast<std::size_t>(image.width) * 4;
+            image.rgba.reserve(stride * image.height);
+            for (int y = 0; y < rgba.height(); ++y) {
+                const auto* row = rgba.constScanLine(y);
+                image.rgba.insert(image.rgba.end(), row, row + stride);
+            }
+            const auto png = render::encode_png(image);
+            QSaveFile file(output.filePath(filename));
+            const auto size = static_cast<qint64>(png.size());
+            return !png.empty() && file.open(QIODevice::WriteOnly) &&
+                   file.write(reinterpret_cast<const char*>(png.data()), size) == size && file.commit();
+        };
+        const auto basename = name.toLower().replace(' ', '-');
+        if (!save_image(shell, basename + ".png")) return false;
+        if (name == "Setup Mode" || name == "Animate Mode") {
+            auto* views = window_.findChild<QMenu*>("dynamo.views");
+            if (!views) return false;
+            views->popup(window_.mapToGlobal(QPoint(20, 40)));
+            QCoreApplication::processEvents();
+            const auto menu_image = views->grab();
+            views->hide();
+            if (!save_image(menu_image, basename + "-views.png")) {
+                qWarning() << "Could not capture Views menu";
+                return false;
+            }
         }
-        const auto png = render::encode_png(image);
-        const auto output_name = name.toLower().replace(' ', '-') + ".png";
-        QSaveFile file(output.filePath(output_name));
-        const auto size = static_cast<qint64>(png.size());
-        if (png.empty() || !file.open(QIODevice::WriteOnly) ||
-            file.write(reinterpret_cast<const char*>(png.data()), size) != size || !file.commit()) {
-            qWarning() << "Could not encode the workspace screenshot" << output_name;
-            return false;
-        }
-
     }
+    return true;
+}
+
+bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry& actions, const input::ShortcutManager& shortcuts) {
+    using namespace input;
+    auto* menu = window_.findChild<QMenu*>("dynamo.views");
+    if (!menu) return false;
+    const auto item = [menu](const char* id) {
+        for (auto* action : menu->actions())
+            if (action->data().toString() == id) return action;
+        return static_cast<QAction*>(nullptr);
+    };
+    const auto fail = [](int line) { qWarning() << "Views workflow failed" << line; return false; };
+    auto* tree = item("view.tree");
+    auto* graph = item("animation.show_graph");
+    auto* dopesheet = item("animation.show_dopesheet");
+    auto* animations = item("view.animations");
+    auto* ghosting = item("animation.ghosting");
+    auto* tabs = docks_[2]->findChild<QTabWidget*>();
+    if (!tree || !graph || !dopesheet || !animations || !ghosting || !tabs) return fail(__LINE__);
+    const auto* colors = item("view.slot_color");
+    const auto* weights = item("mesh.show_weights");
+    if (!colors || !weights || item("view.audio") || colors->isEnabled() || weights->isEnabled() ||
+        actions.invoke("mesh.show_tools") || actions.invoke("animation.ghosting")) return fail(__LINE__);
+    tree->trigger();
+    if (tree->isChecked() != !docks_[0]->isHidden() || !actions.invoke("view.tree") ||
+        tree->isChecked() != !docks_[0]->isHidden()) return fail(__LINE__);
+    const QKeyEvent graph_key(QEvent::KeyPress, Qt::Key_G, Qt::AltModifier, "g");
+    const auto* graph_binding = shortcuts.match(graph_key, InputContext::global);
+    if (!graph_binding || graph_binding->id != "animation.show_graph" ||
+        !actions.invoke(graph_binding->id) || !graph->isChecked() ||
+        dopesheet->isChecked() || tabs->currentIndex() != 1) return fail(__LINE__);
+    docks_[2]->setFloating(true);
+    docks_[2]->hide();
+    if (graph->isChecked() || !actions.invoke("animation.mode")) return fail(__LINE__);
+    if (!actions.invoke("view.animations") || !actions.invoke("view.playback")) return fail(__LINE__);
+    if (animations->isChecked() != !docks_[2]->isHidden() ||
+        !actions.invoke("animation.ghosting") || !actions.invoke("animation.mode") ||
+        !docks_[2]->isFloating() || !docks_[2]->isHidden()) return fail(__LINE__);
+    reset();
+    if (docks_[2]->isFloating() || tree->isChecked() != !docks_[0]->isHidden()) return fail(__LINE__);
+    auto& document = viewport.document();
+    ObjectId bone;
+    for (auto id : document.traversal()) {
+        const auto row = document.object(id);
+        if (row && std::holds_alternative<BoneDefinition>(row->rig)) {
+            bone = id;
+            break;
+        }
+    }
+    if (!bone) return fail(__LINE__);
+    const auto created = document.execute(CreateObject{"Views test slot", bone, {}, {}, SlotDefinition{}});
+    if (!created) return fail(__LINE__);
+    viewport.set_pose_mode(false);
+    viewport.select_object(created->created_objects.front());
+    const auto revision = document.revision();
+    if (!colors->isEnabled() || !actions.invoke("view.slot_color") || docks_[1]->isHidden() ||
+        !actions.invoke("animation.mode") || colors->isEnabled() ||
+        actions.invoke("view.slot_color") || document.revision() != revision ||
+        !actions.invoke("animation.mode")) return fail(__LINE__);
+    viewport.new_project();
+    actions.refresh_availability();
+    if (colors->isEnabled() || weights->isEnabled() || !tree->isEnabled()) return fail(__LINE__);
+    qInfo("Native Views verified menu state, selection gating, shortcuts, floating restore and reset");
     return true;
 }
 

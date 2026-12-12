@@ -3573,14 +3573,14 @@
       "number": 268,
       "node_id": "I_kwDOWQOmB88AAAABnvTduQ",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/268",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldA",
       "fields": {
         "Title": "Mode-aware views",
-        "Status": "Backlog",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },
