@@ -1,4 +1,5 @@
 #include "foundation/animation.hpp"
+#include "../editor/application/tree_key_state.hpp"
 
 #include <gtest/gtest.h>
 #include <numbers>
@@ -36,6 +37,34 @@ struct Fixture {
         right = receipt.created_objects[4];
     }
 };
+TEST(Animation, HierarchyKeyIndexFollowsAuthoredEditsAndHistory) {
+    Fixture f;
+    TreeKeyState state;
+    const auto rebuild = [&] {
+        const auto clip = compile_animation(f.project, f.clip).value();
+        state.assign(&clip->clip());
+    };
+    rebuild();
+    EXPECT_EQ(state.authored().at(f.bone).size(), 3U);
+    EXPECT_EQ(state.at(0).at(f.bone).size(), 3U);
+    EXPECT_TRUE(state.at(2000).empty());
+    ASSERT_TRUE(f.project.execute(EditAnimationKeys{f.clip, {
+        {f.bone, AnimationChannel::translation_x, 1, AnimationKey{1, 2000, 4.0}},
+        {f.bone, AnimationChannel::rotation, 3, std::nullopt}
+    }}));
+    rebuild();
+    EXPECT_EQ(state.at(2000).at(f.bone), TreeKeyState::Channels{AnimationChannel::translation_x});
+    EXPECT_EQ(state.at(0).at(f.bone), TreeKeyState::Channels{AnimationChannel::scale_x});
+    ASSERT_TRUE(f.project.undo());
+    rebuild();
+    EXPECT_EQ(state.at(0).at(f.bone).size(), 3U);
+    ASSERT_TRUE(f.project.redo());
+    rebuild();
+    EXPECT_EQ(state.at(0).at(f.bone).size(), 1U);
+    state.assign(nullptr);
+    EXPECT_TRUE(state.authored().empty());
+    EXPECT_TRUE(state.at(2000).empty());
+}
 TEST(Animation, InspectorConstraintPreviewUsesPoseWithoutChangingSetup) {
     Fixture fixture;
     ConstraintDefinition aim{ConstraintKind::aim, fixture.bone, {}, {}, {0, 100}};

@@ -15,7 +15,7 @@ Issue [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / P
 | Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
 | Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
 
-Remaining work includes Tree channel indicators, contextual Inspector and constraint groups, and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
+Remaining work includes contextual Inspector and constraint groups, and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
 
 ## Work item 1
 
@@ -27,7 +27,7 @@ Expose rigging and authoring views in Setup. Animate additionally offers support
 
 ## Work item 3
 
-Present the same hierarchy and stable IDs in both modes. Setup exposes asset-authoring categories where relevant. Animate adds channel and key-state indicators. Preserve selection, expansion and scroll anchors where applicable. Verify tree and viewport synchronization through repeated switches and document edits.
+Present the same hierarchy and stable IDs in both modes. Setup exposes asset-authoring categories where relevant. Animate adds a Keys column with the number of channels keyed at the playhead and the total authored channels for an object. Tooltips name the channels and identify the source rig. The selected clip has an Active marker. Setup retains the original Name and Kind columns. The same object rows, selection, expansion and scroll anchors serve both modes. [Native Tree verification](../development/PHASE_07_VERIFICATION.md#mode-aware-tree)
 
 ## Work item 4
 

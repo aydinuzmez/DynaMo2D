@@ -2750,8 +2750,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S03",
                   "title": "Mode-aware Tree",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-3"
                   ]

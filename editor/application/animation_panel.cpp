@@ -1473,6 +1473,10 @@ bool AnimationPanel::is_animating() const noexcept {
     return state_->animating();
 }
 
+std::shared_ptr<const CompiledAnimation> AnimationPanel::hierarchy_clip() const {
+    return state_->animating() ? state_->compiled : nullptr;
+}
+
 void AnimationPanel::refresh() {
     auto& s = *state_;
     const auto& project = s.viewport.document();

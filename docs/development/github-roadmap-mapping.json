@@ -3588,14 +3588,14 @@
       "number": 269,
       "node_id": "I_kwDOWQOmB88AAAABnvTePQ",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/269",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldY",
       "fields": {
         "Title": "Mode-aware Tree",
-        "Status": "Backlog",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },

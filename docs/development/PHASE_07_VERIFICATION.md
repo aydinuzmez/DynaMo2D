@@ -464,3 +464,17 @@ The native workspace regression covers empty and populated documents, Tree show/
 Reproduce with `ctest --preset mac-arm64-editor-release -R '^editor\.(workspaces|gpu-workspace-restart)$' -V`. The editor's `--capture-workspaces` harness can capture the two mode layouts and their Qt menus against the generated animation demo. Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Windows x64, Direct3D 12 and historical Spine parity remain unverified.
 
 All five headless configurations passed 59/59. macOS ARM64 desktop Debug, Release and ASan/UBSan passed 77/77 each. The final Release workspace and cold-restart cases were rerun after checking menu label encoding. The Setup and Animate Views captures use the original Beacon animation fixture and isolated workspace preferences. [Mode-switch measurements](PERFORMANCE_BASELINE.md#phase-07-mode-aware-views)
+
+## Mode-aware Tree
+
+Issue #269 verifies the same incremental hierarchy in Setup and Animate on macOS ARM64 with native Qt and Metal. Animate shows the number of channels with an exact key at the playhead and the total with authored keys. Tooltips identify the channels and their key state. The active clip is marked in its own row. Shared-rig tracks follow source object IDs, including when the user previews another compatible character. The column reports the active clip during blends. Presentation state is neither serialized nor added to project history.
+
+The native workspace fixture verifies Qt parent/child multi-selection, the primary row, expansion, selected rows outside the search filter, two linked characters, different active clips, key creation/move/deletion, undo/redo, incremental insertion/removal/reparenting, and project reopen. The workspace restart regression also exercises Tree scroll and expansion through repeated transitions. The focused headless test checks the index against compiled clip data after authoritative key edits and undo/redo. The original animation and Inspector regressions cover timeline and property synchronization.
+
+Reproduce the focused cases with `ctest --preset mac-arm64-editor-release -R 'HierarchyKeyIndex|^editor.workspaces$|^editor.gpu-workspace-restart$' -V`. The native capture harness shows the original Beacon demo in both modes. [Tree update timing](PERFORMANCE_BASELINE.md#phase-07-mode-aware-tree)
+
+Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Windows x64, Direct3D 12 and historical Spine parity remain unverified.
+
+The initial Release matrix observed a failure in the external-artwork portion of the attachment regression. The unchanged test passed three consecutive focused reruns and the full Release rerun. The transient failure could not be reproduced.
+
+The five headless configurations passed 60/60 each, including the new index test. macOS ARM64 desktop Debug, Release and ASan/UBSan suites passed 78/78 each. The workspace, restart and animation cases also passed the final focused Debug and Release reruns after tightening selection restoration on structural edits.

@@ -674,3 +674,7 @@ On the Apple M4 Pro native Release workspace fixture, 30 Setup/Animate transitio
 ### Phase 07 mode-aware Views
 
 The Apple M4 Pro Release workspace fixture measured **15.460 / 17.972 / 20.624 ms** (median / P95 / P99) for 30 synchronous Setup/Animate switches. The prior observation was 22.469 / 26.959 / 27.485 ms. The two samples show no measured regression and do not isolate the Views menu's contribution. The test includes Qt layout restoration and excludes GPU presentation. Reproduce with `DYNAMO_MEASURE_MODE_SWITCH=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.
+
+### Phase 07 mode-aware Tree
+
+The Apple M4 Pro native Release fixture used 1,600 bones and 400 keyed tracks. Across 60 consecutive playhead steps, synchronous Tree key-state calculation and Qt item notifications measured **0.0068 / 0.0086 / 0.1941 ms** (median / P95 / P99). Every track started with a key at tick zero, so the first step clears 400 previous key states. Subsequent ticks contain six or seven keyed rows. The scope excludes clip compilation, index construction, animation sampling, Qt repaint and Metal presentation. Reproduce with `DYNAMO_MEASURE_TREE_KEYS=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`.

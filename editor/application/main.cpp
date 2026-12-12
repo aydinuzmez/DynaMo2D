@@ -486,11 +486,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         [&](QSize pixels) {
             window.report_metrics(viewport->status());
             window.report_problem(viewport->file_message());
-            if (rig_controls)
-                rig_controls->refresh();
-            if (animation_panel) {
-                animation_panel->refresh();
-            }
+            if (animation_panel) animation_panel->refresh();
+            if (rig_controls) rig_controls->refresh();
             if (window.viewport)
                 window.refresh_title();
             if (restart_smoke) {
@@ -925,7 +922,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
                 (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy()) &&
                 workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy() &&
-                workspaces->exercise_views(*viewport, actions, *shortcuts);
+                workspaces->exercise_views(*viewport, actions, *shortcuts) && rig_controls->exercise_mode_tree();
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||

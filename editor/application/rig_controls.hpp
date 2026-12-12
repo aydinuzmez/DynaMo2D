@@ -3,6 +3,7 @@
 #include "../transform_components.hpp"
 #include "inspector_properties.hpp"
 #include "animation_panel.hpp"
+#include "tree_key_state.hpp"
 #include <QColorDialog>
 #include <QStackedWidget>
 #include <numbers>
@@ -94,7 +95,10 @@ class RigControls {
         tree_ = authoring_tree;
         tree_->setAccessibleName("Project hierarchy");
         tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind")});
+        tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind"), QStringLiteral("Keys")});
+        tree_->header()->setSectionResizeMode(2, QHeaderView::Fixed);
+        tree_->header()->resizeSection(2, 72);
+        tree_->setColumnHidden(2, true);
         tree_->header()->setStretchLastSection(false);
         tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
@@ -703,6 +707,100 @@ class RigControls {
             return fail(__LINE__);
         qInfo("Native mode policy verified Create contexts, linked selection, ownership, history and project reopen");
         return true;
+    }
+
+    bool exercise_mode_tree() {
+        const auto fail = [](int line) { qWarning() << "Mode-aware Tree workflow failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto rig = project.execute(std::array<ProjectCommand, 4>{
+            CreateObject{"Tree rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Parent bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Tracked child", rig_transaction_ref(1), {}, {}, BoneDefinition{}},
+            CreateObject{"Other parent", rig_transaction_ref(0), {}, {}, BoneDefinition{}}});
+        if (!rig) return fail(__LINE__);
+        const auto& ids = rig->created_objects;
+        const auto parent = ids[1], bone = ids[2], other = ids[3];
+        AnimationDefinition first{ids[0], 48000, 24};
+        first.tracks = {{bone, AnimationChannel::translation_x, {{1, 0, 2.0}, {2, 2000, 12.0}}},
+                        {bone, AnimationChannel::rotation, {{3, 0, 0.0}}}};
+        AnimationDefinition second{ids[0], 48000, 24};
+        second.tracks = {{parent, AnimationChannel::translation_y, {{1, 0, 5.0}}}};
+        const auto assets = project.execute(std::array<ProjectCommand, 4>{
+            CreateObject{"First clip", {}, {}, {}, first},
+            CreateObject{"Second clip", {}, {}, {}, second},
+            CreateObject{"First linked character", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
+            CreateObject{"Second linked character", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}}});
+        if (!assets || !property_animation_) return fail(__LINE__);
+        const auto& created = assets->created_objects;
+        const auto synchronize = [&] { property_animation_->refresh(); refresh(); };
+        viewport_.preview_character(created[2]);
+        synchronize();
+        auto* row = items_.at(bone);
+        auto* parent_row = items_.at(parent);
+        parent_row->setExpanded(true);
+        tree_->setCurrentItem(parent_row);
+        row->setSelected(true);
+        const auto expected = std::array{parent, bone};
+        if (!std::ranges::equal(viewport_.selected_objects(), expected) || !tree_->isColumnHidden(2))
+            return fail(__LINE__);
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        synchronize();
+        if (tree_->isColumnHidden(2) || row->text(2) != "2 / 2" || !row->toolTip(2).contains("key at playhead") ||
+            items_.at(created[0])->text(2) != "Active" || tree_->currentItem() != parent_row ||
+            !std::ranges::equal(viewport_.selected_objects(), expected) || !parent_row->isExpanded())
+            return fail(__LINE__);
+        if (!actions_.invoke("animation.next_frame")) return fail(__LINE__);
+        synchronize();
+        if (row->text(2) != "1 / 2" || items_.at(bone) != row) return fail(__LINE__);
+        search_->setText("Other parent");
+        if (!row->isHidden() || !std::ranges::equal(viewport_.selected_objects(), expected)) return fail(__LINE__);
+        const EditAnimationKeys edit{created[0], {
+            {bone, AnimationChannel::translation_x, 2, AnimationKey{2, 4000, 13.0}},
+            {bone, AnimationChannel::rotation, 3, std::nullopt},
+            {bone, AnimationChannel::translation_y, 4, AnimationKey{4, 2000, 7.0}}}};
+        if (!project.execute(edit)) return fail(__LINE__);
+        synchronize();
+        if (row->text(2) != "1 / 2" || row->toolTip(2).contains("Rotation") ||
+            !row->toolTip(2).contains("Translate Y (key at playhead)") || !project.undo())
+            return fail(__LINE__);
+        synchronize();
+        if (!row->toolTip(2).contains("Rotation") || !project.redo()) return fail(__LINE__);
+        synchronize();
+        if (row->toolTip(2).contains("Rotation")) return fail(__LINE__);
+        search_->clear();
+        viewport_.preview_character(created[3]);
+        viewport_.select_objects({parent, bone});
+        if (!actions_.invoke("animation.next_clip")) return fail(__LINE__);
+        synchronize();
+        if (!row->text(2).isEmpty() || parent_row->text(2) != "1 / 1" ||
+            items_.at(created[1])->text(2) != "Active" || viewport_.previewed_character() != created[3] ||
+            !std::ranges::equal(viewport_.selected_objects(), expected))
+            return fail(__LINE__);
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        synchronize();
+        const auto temporary = project.execute(CreateObject{"Temporary Tree node", other, {}, {}, BoneDefinition{}});
+        if (!temporary) return fail(__LINE__);
+        const auto added = temporary->created_objects.front();
+        if (!items_.contains(added) || !project.execute(ReparentObject{bone, other, ReparentMode::preserve_world}) ||
+            items_.at(bone) != row || row->parent() != items_.at(other) ||
+            !project.execute(DeleteObject{added}) || items_.contains(added) || !tree_->isColumnHidden(2))
+            return fail(__LINE__);
+        synchronize();
+        if (!row->isSelected() || tree_->currentItem() != parent_row ||
+            !std::ranges::equal(viewport_.selected_objects(), expected)) return fail(__LINE__);
+        QTemporaryDir fixture;
+        const auto path = fixture.filePath("tree.dynamo");
+        if (!fixture.isValid() || !viewport_.save_project(path) || !viewport_.open_project(path))
+            return fail(__LINE__);
+        synchronize();
+        if (items_.at(bone)->parent() != items_.at(other) || !actions_.invoke("animation.mode"))
+            return fail(__LINE__);
+        synchronize();
+        if (items_.at(bone)->text(2) != "1 / 2" || !actions_.invoke("animation.mode"))
+            return fail(__LINE__);
+        qInfo("Native mode-aware Tree verified clip and key edits, linked selection, filtering and reopen");
+        return !qEnvironmentVariableIsSet("DYNAMO_MEASURE_TREE_KEYS") || measure_tree_keys();
     }
 
     bool exercise_bone_creation() {
@@ -2386,6 +2484,7 @@ class RigControls {
                 for (const auto id : resequence)
                     if (!id || items_.contains(id)) reorder_rows(id);
                 if (!resequence.empty() || !insertions.empty() || !removals.empty()) {
+                    hierarchy_selection_dirty_ = true;
                     const auto row = items_.find(anchor);
                     bool visible = row != items_.end() && !row->second->isHidden();
                     if (visible)
@@ -2440,11 +2539,12 @@ class RigControls {
             if (preserve_view) tree_->verticalScrollBar()->setValue(top_position);
         }
         refresh_control_selection(project, rebuilt);
+        refresh_tree_keys(rebuilt);
         const auto animate = animating_();
         const auto stack_selection = viewport_.selected_stack_stage();
         const bool posed = viewport_.authoring_pose();
         const auto tick = viewport_.authoring_tick();
-        if (!rebuilt && stack_selection == inspected_stage_ && std::ranges::equal(viewport_.selected_objects(), inspected_objects_) && inspected_revision_ == project.revision() && inspector_animate_ == animate && inspector_pose_ == posed &&
+        if (!rebuilt && !hierarchy_selection_dirty_ && stack_selection == inspected_stage_ && std::ranges::equal(viewport_.selected_objects(), inspected_objects_) && inspected_revision_ == project.revision() && inspector_animate_ == animate && inspector_pose_ == posed &&
             (!animate || inspected_tick_ == tick))
             return;
         if (property_scrub_) {
@@ -2459,13 +2559,16 @@ class RigControls {
         inspected_stage_ = stack_selection;
         inspector_pose_ = posed;
         inspected_tick_ = tick;
-        tree_->clearSelection();
-        tree_->setCurrentItem(items_.contains(id) ? items_.at(id) : nullptr, 0, QItemSelectionModel::NoUpdate);
         const auto selected_ids = viewport_.selected_objects();
+        if (rebuilt || hierarchy_selection_dirty_ || !std::ranges::equal(selected_ids, inspected_objects_)) {
+            hierarchy_selection_dirty_ = false;
+            tree_->clearSelection();
+            tree_->setCurrentItem(items_.contains(id) ? items_.at(id) : nullptr, 0, QItemSelectionModel::NoUpdate);
+            for (const auto selected_id : selected_ids)
+                if (const auto row = items_.find(selected_id); row != items_.end())
+                    row->second->setSelected(true);
+        }
         inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
-        for (const auto selected_id : inspected_objects_)
-            if (const auto row = items_.find(selected_id); row != items_.end())
-                row->second->setSelected(true);
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
         refresh_properties(animate, posed);
@@ -3177,6 +3280,101 @@ class RigControls {
         std::optional<std::pair<QRect, DropPosition>> indicator_;
 
     };
+
+    bool measure_tree_keys() {
+        constexpr std::size_t rows = 1600, tracks = 400;
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        std::vector<ProjectCommand> commands;
+        commands.reserve(rows + 1);
+        commands.emplace_back(CreateObject{"Tree timing rig", {}, {}, {}, SkeletonDefinition{}});
+        for (std::size_t i = 0; i < rows; ++i)
+            commands.emplace_back(CreateObject{"Bone " + std::to_string(i), rig_transaction_ref(0), {}, {}, BoneDefinition{}});
+        const auto objects = project.execute(commands);
+        if (!objects) return false;
+        AnimationDefinition clip{objects->created_objects.front(), 128000, 24};
+        for (std::size_t i = 0; i < tracks; ++i) {
+            const auto tick = static_cast<AnimationTick>(i % 60 + 1) * 2000;
+            clip.tracks.push_back({objects->created_objects[i + 1], AnimationChannel::translation_x,
+                {{2*i + 1, 0, 0.0}, {2*i + 2, tick, 1.0}}});
+        }
+        if (!project.execute(CreateObject{"Tree timing clip", {}, {}, {}, std::move(clip)})) return false;
+        property_animation_->refresh();
+        refresh();
+        if (!actions_.invoke("animation.mode")) return false;
+        refresh_tree_keys(false);
+        std::array<qint64, 60> samples{};
+        QElapsedTimer timer;
+        for (auto& sample : samples) {
+            if (!actions_.invoke("animation.next_frame")) return false;
+            timer.start();
+            refresh_tree_keys(false);
+            sample = timer.nsecsElapsed();
+        }
+        std::ranges::sort(samples);
+        qInfo("Tree key notifications (1600 bones, 400 tracks, 60 ticks): median %.4f ms, P95 %.4f ms, P99 %.4f ms",
+              static_cast<double>(samples[29]) / 1e6, static_cast<double>(samples[56]) / 1e6,
+              static_cast<double>(samples[59]) / 1e6);
+        return actions_.invoke("animation.mode");
+    }
+
+    void refresh_tree_keys(bool rebuilt) {
+        const bool animate = animating_();
+        if (tree_->isColumnHidden(2) == animate) tree_->setColumnHidden(2, !animate);
+        auto clip = property_animation_ ? property_animation_->hierarchy_clip() : nullptr;
+        const auto tick = viewport_.authoring_tick();
+        const auto update = [&](ObjectId id, const TreeKeyState::Channels* authored,
+                                const TreeKeyState::Channels* keyed) {
+            const auto row = items_.find(id);
+            if (row == items_.end()) return;
+            QStringList lines;
+            if (authored) {
+                for (const auto channel : *authored) {
+                    auto label = QString::fromLatin1(animation_channel_info(channel).label);
+                    if (keyed && std::ranges::find(*keyed, channel) != keyed->end())
+                        label += QStringLiteral(" (key at playhead)");
+                    lines.append(label);
+                }
+            }
+            row->second->setText(2, authored ? QStringLiteral("%1 / %2")
+                .arg(keyed ? keyed->size() : 0).arg(authored->size()) : QString{});
+            row->second->setToolTip(2, lines.join(QLatin1Char('\n')));
+        };
+        if (rebuilt || clip != tree_clip_) {
+            auto previous = std::move(tree_keys_);
+            if (tree_clip_ && (!clip || tree_clip_->id() != clip->id()))
+                update(tree_clip_->id(), nullptr, nullptr);
+            tree_clip_ = std::move(clip);
+            tree_keys_.assign(tree_clip_ ? &tree_clip_->clip() : nullptr);
+            for (const auto& [id, channels] : previous.authored()) {
+                static_cast<void>(channels);
+                if (!tree_keys_.authored().contains(id)) update(id, nullptr, nullptr);
+            }
+            const auto& keyed = tree_keys_.at(tick);
+            for (const auto& [id, channels] : tree_keys_.authored()) {
+                const auto here = keyed.find(id);
+                update(id, &channels, here == keyed.end() ? nullptr : &here->second);
+            }
+            if (tree_clip_) {
+                const auto source = viewport_.document().object(tree_clip_->clip().rig);
+                const auto owner = source ? QString::fromStdString(source->name) : QString{};
+                tree_->headerItem()->setToolTip(2, QStringLiteral("Keys at playhead / authored channels. Source rig: %1").arg(owner));
+                if (const auto row = items_.find(tree_clip_->id()); row != items_.end()) {
+                    row->second->setText(2, "Active");
+                    row->second->setToolTip(2, "Active animation clip");
+                }
+            }
+        } else if (tick != tree_key_tick_) {
+            const auto& keyed = tree_keys_.at(tick);
+            for (const auto& [id, channels] : tree_keys_.at(tree_key_tick_)) {
+                static_cast<void>(channels);
+                if (!keyed.contains(id)) update(id, &tree_keys_.authored().at(id), nullptr);
+            }
+            for (const auto& [id, channels] : keyed)
+                update(id, &tree_keys_.authored().at(id), &channels);
+        }
+        tree_key_tick_ = tick;
+    }
 
     void refresh_control_selection(const Project& project, bool rebuilt) {
         const auto selection = viewport_.selected_objects();
@@ -4683,6 +4881,10 @@ class RigControls {
     std::uint64_t tree_session_{};
     Revision revision_ = 0;
     std::map<ObjectId, QTreeWidgetItem*> items_;
+    TreeKeyState tree_keys_;
+    std::shared_ptr<const CompiledAnimation> tree_clip_;
+    AnimationTick tree_key_tick_{};
+    bool hierarchy_selection_dirty_{};
     QObject connection_context_;
 };
 } // namespace foundation
