@@ -2639,10 +2639,10 @@
             {
               "id": "DYN-P07-VIEWPORT-OUTLINES",
               "title": "Attachment Hover & Selection Outlines",
-              "workflow": "To Do",
-              "verification": "NOT VERIFIED",
+              "workflow": "Testing",
+              "verification": "PARTIAL",
               "evidence": [
-                "docs/development/ROADMAP.md#editor-follow-up"
+                "docs/development/PHASE_07_VERIFICATION.md#attachment-hover--selection-outlines"
               ],
               "subtasks": [
                 {

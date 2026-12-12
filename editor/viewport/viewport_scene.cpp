@@ -261,7 +261,7 @@ void ViewportScene::initialize_demo() {
             return ObjectId{};
         const auto id = result->created_objects.front();
         styles_.emplace(
-            id, Item{id, {}, indexed ? &mesh : &sprite, texture, blend, Filter::linear, {1, 1, 1, 0.86f}});
+            id, Item{id, {}, indexed ? &mesh : &sprite, texture, blend, Filter::linear, {1, 1, 1, 0.86f}, true, {}, indexed});
         return id;
     };
     const auto root = add("Turquoise", {-110, 32}, 0.26, {1.7, 1.35}, {0.12, 0}, {}, 1, Blend::normal, false);
@@ -798,7 +798,7 @@ void ViewportScene::evaluate_rigs() {
                              (brush || attachment.sparse_weights || rest_preview_mesh_ == attachment.definition->id()) ? render::SkinInput{} :
                                 render::SkinInput{attachment.definition, rig.pose->world(), deformation.offsets,
                                     attachment.attachment_local, deformation.warps, deformation.controls,
-                                    deformation.warp_linear}});
+                                    deformation.warp_linear}, true});
         }
         if (has_meshes)
             std::ranges::sort(std::span(items).subspan(item_base), {}, [&](const render::Item& item) {

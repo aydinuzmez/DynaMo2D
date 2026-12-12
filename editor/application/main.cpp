@@ -372,7 +372,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool direct_mesh_smoke = arguments.contains(QStringLiteral("--gpu-direct-mesh-smoke"));
     const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke ||
                            arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
-    const bool input_smoke = arguments.contains(QStringLiteral("--gpu-input-smoke"));
+    const bool outline_smoke = arguments.contains(QStringLiteral("--gpu-outline-smoke"));
+    const auto outline_benchmark = qEnvironmentVariable("DYNAMO_OUTLINE_BENCHMARK");
+    const bool measure_outlines = outline_smoke && (outline_benchmark == "legacy" || outline_benchmark == "current");
+    const bool input_smoke = outline_smoke || arguments.contains(QStringLiteral("--gpu-input-smoke"));
     const bool character_pose_smoke = arguments.contains(QStringLiteral("--gpu-character-pose-smoke"));
     QFile profile_resource(QStringLiteral(":/shortcuts/dynamo-default.json"));
     if (!profile_resource.open(QIODevice::ReadOnly)) {
@@ -458,6 +461,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     foundation::Viewport* viewport = nullptr;
     std::unique_ptr<foundation::RigControls> rig_controls;
     bool input_smoke_started = false;
+    std::size_t outline_frames = 0;
+    QElapsedTimer outline_interval;
+    std::optional<QTemporaryDir> outline_fixture;
     foundation::AnimationPanel* animation_panel = nullptr;
     std::optional<QTemporaryDir> workspace_fixture;
     std::unique_ptr<QSettings> workspace_settings;
@@ -544,6 +550,54 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             if (hidden_pixel_smoke) {
                 window.hide();
+                return;
+            }
+            if (outline_smoke) {
+                if (!std::exchange(input_smoke_started, true)) {
+                    const auto ok = viewport->exercise_attachment_outlines();
+                    qInfo() << "Attachment outline geometry and hover history" << ok;
+                    const auto evidence = qEnvironmentVariable("DYNAMO_OUTLINE_CAPTURE");
+                    if (!ok)
+                        app.exit(1);
+                    else if (measure_outlines) {
+                        outline_interval.start();
+                        viewport->redraw_outline_sample();
+                    } else {
+                        outline_fixture.emplace();
+                        if (evidence.isEmpty() && !outline_fixture->isValid()) {
+                            app.exit(1);
+                            return;
+                        }
+                        const auto output = evidence.isEmpty() ? outline_fixture->filePath("outlines.png") : evidence;
+                        viewport->capture(output, [&app, output](bool captured) {
+                            QFile file(output);
+                            const auto png = captured && file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+                            const auto image = foundation::render::decode_png({
+                                reinterpret_cast<const std::uint8_t*>(png.constData()),
+                                static_cast<std::size_t>(png.size())});
+                            std::size_t white = 0, turquoise = 0;
+                            if (image) for (std::size_t i = 0; i + 3 < image->rgba.size(); i += 4) {
+                                const auto r = image->rgba[i], g = image->rgba[i + 1], b = image->rgba[i + 2];
+                                white += r >= 248 && g >= 248 && b >= 248;
+                                turquoise += std::abs(r - 66) <= 4 && std::abs(g - 226) <= 4 &&
+                                    std::abs(b - 207) <= 4;
+                            }
+                            const bool verified = white >= 16 && turquoise >= 16;
+                            qInfo() << "Native outline pixels" << verified << white << turquoise;
+                            app.exit(verified ? 0 : 1);
+                        });
+                    }
+                } else if (measure_outlines) {
+                    const auto interval = static_cast<double>(outline_interval.nsecsElapsed()) / 1e6;
+                    outline_interval.restart();
+                    if (++outline_frames > 10)
+                        qInfo().noquote() << "outline_sample" << viewport->outline_preparation_ms()
+                                          << interval << viewport->sample();
+                    if (outline_frames == 74)
+                        app.exit(0);
+                    else
+                        viewport->redraw_outline_sample();
+                }
                 return;
             }
             if (input_smoke) {
@@ -641,6 +695,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         },
         failure_smoke,
         arguments.size() > 2 && arguments.at(1) == QStringLiteral("--project") ? arguments.at(2) : QString{});
+    if (measure_outlines)
+        viewport->benchmark_outlines(outline_benchmark == "legacy");
     if (cpu_deformation)
         viewport->use_cpu_deformation();
     if (animation_bench)

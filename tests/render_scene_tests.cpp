@@ -1,5 +1,7 @@
+#include "renderer/attachment_outline.hpp"
 #include "renderer/scene.hpp"
 #include <gtest/gtest.h>
+#include <algorithm>
 
 namespace foundation::render {
 namespace {
@@ -48,6 +50,59 @@ TEST(RenderScene, DynamicVerticesRetainTopologyAndAlpha) {
     const Color destination{0.2f, 0.3f, 0.4f, 1};
     for (auto mode : {Blend::normal, Blend::additive, Blend::multiply, Blend::screen})
         EXPECT_EQ(composite({0.9f, 0.6f, 0.2f, 0}, destination, mode), destination);
+}
+} // namespace
+} // namespace foundation::render
+
+
+namespace foundation::render {
+namespace {
+TEST(AttachmentOutline, ConcaveBoundaryOmitsTriangulationAndFormsOnePath) {
+    // An L-shaped mesh with three internal diagonals.
+    const std::array<std::uint32_t, 12> indices{0,1,3, 1,2,3, 0,3,5, 3,4,5};
+    const auto edges = mesh_boundary(indices);
+    const std::vector<BoundaryEdge> expected{{0,1},{0,5},{1,2},{2,3},{3,4},{4,5}};
+    EXPECT_EQ(edges, expected);
+    ASSERT_EQ(boundary_paths(edges).size(), 1U);
+    EXPECT_EQ(boundary_paths(edges).front(), (std::vector<std::uint32_t>{0,1,2,3,4,5,0}));
+    EXPECT_TRUE(mesh_boundary(std::array<std::uint32_t, 3>{0,0,0}).empty());
+}
+
+TEST(AttachmentOutline, AlphaPaddingHolesAndIslandsSurviveCropping) {
+    constexpr unsigned width = 7, height = 6;
+    std::array<std::uint8_t, width * height * 4> rgba{};
+    const auto alpha = [&](unsigned x, unsigned y, std::uint8_t value) {
+        rgba[(y * width + x) * 4 + 3] = value;
+    };
+    for (unsigned y = 1; y < 4; ++y)
+        for (unsigned x = 1; x < 4; ++x) alpha(x, y, 128);
+    alpha(2, 2, 127);
+    alpha(5, 4, 255);
+    const auto outline = alpha_outline(rgba, width, height, {0, 0, 1, 1});
+    ASSERT_GE(outline.size(), 12U);
+    const auto in_hole = [](Vector2 uv) { return uv.x > 0.25 && uv.x < 0.5 && uv.y > 0.3 && uv.y < 0.53; };
+    EXPECT_TRUE(std::ranges::any_of(outline, [&](auto edge) { return in_hole(edge.a) && in_hole(edge.b); }));
+    EXPECT_TRUE(std::ranges::any_of(outline, [](auto edge) { return edge.a.x > 0.7 && edge.b.x > 0.7; }));
+    for (const auto& edge : outline)
+        for (const auto point : {edge.a, edge.b})
+            EXPECT_TRUE(point.x > 0 && point.y > 0 && point.x < 1 && point.y < 1);
+    const auto reversed_crop = alpha_outline(rgba, width, height, {0.45f, 0.4f, 0.44f, 0.2f});
+    EXPECT_GE(reversed_crop.size(), 4U);
+    EXPECT_TRUE(alpha_outline({}, width, height, {0,0,1,1}).empty());
+}
+
+TEST(AttachmentOutline, CoverageFringesDoNotAlterPainterPicking) {
+    Geometry geometry;
+    geometry.antialiased_line({0,0}, {10,0}, 1.5, 0.5, white);
+    ASSERT_EQ(geometry.vertices.size(), 8U);
+    EXPECT_EQ(geometry.indices.size(), 18U);
+    EXPECT_EQ(geometry.vertices[0].color[3], 0);
+    EXPECT_EQ(geometry.vertices[1].color[3], 1);
+    EXPECT_FLOAT_EQ(geometry.vertices[0].y, 1.25f);
+    auto mesh = quad(20,20);
+    const std::array items{Item{{1,1},{},&mesh}, Item{{1,2},{},&mesh}};
+    EXPECT_EQ(pick(items, {0,0}), items.back().id);
+    EXPECT_EQ(pick_item(items, {0,0}), &items.back());
 }
 } // namespace
 } // namespace foundation::render

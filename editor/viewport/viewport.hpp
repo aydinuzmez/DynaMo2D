@@ -3,6 +3,7 @@
 #include "../input/input.hpp"
 #include "viewport_scene.hpp"
 #include "foundation/deformation.hpp"
+#include "renderer/attachment_outline.hpp"
 #include <QElapsedTimer>
 #include <QWindow>
 #include <functional>
@@ -151,6 +152,11 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_bone_tool();
     [[nodiscard]] bool exercise_bone_names();
     [[nodiscard]] bool exercise_input();
+    [[nodiscard]] bool exercise_attachment_outlines();
+    [[nodiscard]] bool exercise_attachment_hover(ObjectId id, bool reposition);
+    void benchmark_outlines(bool legacy) { outline_benchmark_ = legacy; }
+    void redraw_outline_sample() { schedule_draw(); }
+    [[nodiscard]] double outline_preparation_ms() const noexcept { return outline_preparation_ms_; }
     void commit_pose() {
         scene_.commit_pose();
         schedule_draw();
@@ -261,6 +267,25 @@ class Viewport final : public QWindow {
     ViewportScene scene_;
     render::Camera camera_;
     render::Geometry geometry_;
+    void draw_attachment_outlines(double unit);
+    [[nodiscard]] const render::Item* hovered_attachment() const;
+    [[nodiscard]] bool outline_matches_prepared_mesh(const render::Item& item);
+    std::optional<Vector2> outline_pointer_;
+    std::optional<bool> outline_benchmark_;
+    double outline_preparation_ms_ = 0;
+
+    struct RegionContour {
+        std::weak_ptr<const render::Image> source;
+        bool has_source = false;
+        std::vector<render::OutlineSegment> segments;
+    };
+    struct MeshContour {
+        std::vector<std::uint32_t> topology;
+        std::vector<std::vector<std::uint32_t>> paths;
+    };
+    std::map<std::pair<render::TextureKey, std::array<float, 4>>, RegionContour> region_contours_;
+    std::map<ObjectId, MeshContour> mesh_contours_;
+
     std::vector<ObjectId> selected_;
     std::uint64_t project_session_{};
     Revision selection_revision_{};

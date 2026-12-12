@@ -617,6 +617,33 @@ void Viewport::draw_mesh_edit() {
     }
 }
 
+bool Viewport::outline_matches_prepared_mesh(const render::Item& item) {
+    if (!item.mesh_attachment || !item.mesh) return false;
+    const auto paths = render::boundary_paths(render::mesh_boundary(item.mesh->indices));
+    geometry_.rebuild({});
+    draw_attachment_outlines(1 / camera_.zoom);
+    const auto close = [](Vector2 a, Vector2 b) {
+        return std::hypot(a.x - b.x, a.y - b.y) <= 1e-4;
+    };
+    if (paths.empty()) return false;
+    std::size_t offset = 0;
+    for (const auto& path : paths) {
+        for (std::size_t i = 1; i < path.size(); ++i) {
+            const auto a = mesh_world(item, path[i - 1]), b = mesh_world(item, path[i]);
+            if (a == b) continue;
+            if (offset + 7 >= geometry_.vertices.size()) return false;
+            const auto center = [&](std::size_t first) {
+                const auto left = geometry_.vertices[first], right = geometry_.vertices[first + 3];
+                return Vector2{(static_cast<double>(left.x) + right.x) * 0.5,
+                               (static_cast<double>(left.y) + right.y) * 0.5};
+            };
+            if (!close(a, center(offset)) || !close(b, center(offset + 4))) return false;
+            offset += 8;
+        }
+    }
+    return offset > 0 && offset == geometry_.vertices.size();
+}
+
 bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& directory) {
     scene_.prepare();
     for (const auto& item : scene_.items) {
@@ -650,7 +677,11 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
             if (!send(QEvent::MouseButtonPress, where, Qt::LeftButton, Qt::LeftButton) ||
                 !mesh_gesture_ || !mesh_gesture_->animate || !mesh_selection_.contains({index, index, index}) ||
                 !send(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton) ||
-                document().revision() != revision ||
+                document().revision() != revision)
+                return false;
+            scene_.prepare();
+            const auto* preview = mesh_item();
+            if (!preview || !outline_matches_prepared_mesh(*preview) ||
                 !send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, {}))
                 return false;
             const auto after = document().object(clip);
@@ -760,7 +791,7 @@ bool Viewport::exercise_mesh_viewport(const QString& directory) {
             !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton))
             return false;
         const auto* preview_item = mesh_item();
-        if (!preview_item)
+        if (!preview_item || !outline_matches_prepared_mesh(*preview_item))
             return false;
         const auto preview_vertices = preview_item->mesh->vertices;
         if (!send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {}) ||
@@ -768,7 +799,8 @@ bool Viewport::exercise_mesh_viewport(const QString& directory) {
             return false;
         scene_.prepare();
         const auto* committed_item = mesh_item();
-        if (!committed_item || !std::ranges::equal(preview_vertices, committed_item->mesh->vertices,
+        if (!committed_item || !outline_matches_prepared_mesh(*committed_item) ||
+            !std::ranges::equal(preview_vertices, committed_item->mesh->vertices,
             [](const render::Vertex& first, const render::Vertex& second) {
                 return std::hypot(first.x - second.x, first.y - second.y) <= 1e-4;
             }))

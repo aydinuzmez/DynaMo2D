@@ -361,3 +361,24 @@ wait "$driver"
 Set `DYNAMO_HIERARCHY_DRAG_CASE` to `above`, `below`, `onto`, `cross`, `group` or `invalid`. The runs are recorded in `build/phase07/targeted/final-order-*.log`.
 
 Phase 08 remains outside this checkpoint.
+
+## Attachment Hover & Selection Outlines
+
+Task-level verification for [Issue #220](https://github.com/aydinuzmez/DynaMo2D/issues/220). Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**.
+
+| # | Acceptance item | Result | Evidence |
+|---|---|---|---|
+| Item 1 | White region hover | PASS | Metal capture at 1.35× camera zoom shows the white contour around padded art, its hole and a separate island. |
+| Item 2 | Turquoise region selection | PASS | Metal capture shows both selected regions and retained gizmo. |
+| Item 3 | Dashed mesh hover | PASS | Concave fixture checks dash geometry and white framebuffer pixels. |
+| Item 4 | Solid mesh selection | PASS | Selected edges replace dashes even under the same hover hit. |
+| Item 5 | Contextual vertices | PASS | Auto Key and vertex edit captures show the existing markers alongside the mesh boundary. |
+| Item 6 | Evaluated geometry | PASS | Linked weighted mesh fixture compares boundary endpoints to the evaluated geometry during and after vertex, edge, face, warp and Animate FFD edits. A separate nonlinear fixture includes reflected shear and nested warps. |
+| Item 7 | Picking, selection and transforms | PASS | Painter order, multi-selection, skin switch, transform tools and history regressions passed. |
+| Item 8 | Hover leaves project untouched | PASS | Moving and leaving preserve dirty state, revision, undo and redo counts and history memory. Deletion removes the hover hit and undo restores it. |
+| Item 9 | Setup and Animate workflows | PARTIAL | Native Setup and Animate Auto Key are verified. Timeline and Key Edited regression suites passed. Dedicated outline assertions during continuous playback and timeline scrubbing remain outstanding. |
+| Item 10 | Native Metal visual evidence | PASS | Original fixtures produced Setup, zoomed hover, evaluated warp, and Animate Auto Key framebuffer captures on macOS ARM64. Reproduce with the commands below. |
+| Item 11 | Rendering overhead | PARTIAL | Matched multi-selection and hovered concave mesh measurements are recorded. Isolated cold contour, hover transition, and actively deformed mesh GPU timings remain outstanding. |
+| Item 12 | Regression matrix | PASS | 59/59 in each of five established headless configurations. 76/76 each in ARM64 desktop Debug, Release and ASan/UBSan. |
+
+Set `DYNAMO_OUTLINE_CAPTURE` to a writable PNG path and run the Release editor with `--gpu-outline-smoke`. Set `DYNAMO_OUTLINE_REGION_HOVER=1 DYNAMO_OUTLINE_ZOOM=1` for the second capture. For the linked nonlinear fixture, generate the deformation demo using `scripts/create_deformation_demo.py` with `--nonlinear-closeout`, then run the editor with `--project <fixture> --character Beacon --gpu-mesh-smoke --capture-weight-editor <output-directory>/weight-editor.png`. Captures and raw logs are local evidence. Windows, Direct3D 12, historical Spine parity and physical display scanout remain unverified.

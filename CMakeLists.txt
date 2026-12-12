@@ -51,7 +51,7 @@ if(FOUNDATION_PROJECT_FORMAT)
     foundation_target(foundation_format)
 endif()
 
-add_library(foundation_render_scene STATIC engine/renderer/scene.cpp)
+add_library(foundation_render_scene STATIC engine/renderer/scene.cpp engine/renderer/attachment_outline.cpp)
 target_include_directories(foundation_render_scene PUBLIC engine)
 target_link_libraries(foundation_render_scene PUBLIC foundation_core)
 foundation_target(foundation_render_scene)

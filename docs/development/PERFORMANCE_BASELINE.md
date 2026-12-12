@@ -630,3 +630,15 @@ The native ARM64 Release workspace run on Apple M4 Pro measured 30 layout switch
 | Refresh selection and Inspector | 0.110 ms | 0.127 ms | 0.205 ms |
 
 The attachment authoring integration fixture ran in 3.43 seconds end to end, including document recovery, dialog interactions, Metal framebuffer readback and project save and reopen. The workspace samples exclude framebuffer readback and physical display scanout. [Native Release details](../../build/phase07/criterion12/mac-arm64-editor-release-detail.log) · [Release suite](../../build/phase07/criterion12/mac-arm64-editor-release.log)
+
+### Phase 07 attachment outlines
+
+Apple M4 Pro, macOS 26.6.1, canonical ARM64 Release and Metal at 2× device scale. `DYNAMO_OUTLINE_BENCHMARK=legacy` and `current` with `--gpu-outline-smoke` select the old rectangle or new contour path in the same binary. Each run warmed ten frames and recorded 64 callbacks for two selected region attachments and one hovered concave mesh, with the same camera and assets.
+
+| Metric (ms) | Legacy median / P95 / P99 | Outlines median / P95 / P99 |
+|---|---|---|
+| CPU outline preparation | 0.0004 / 0.0005 / 0.0006 | 0.0144 / 0.0168 / 0.0182 |
+| Frame callback interval | 8.3340 / 9.1116 / 16.6180 | 8.3344 / 16.1671 / 16.6694 |
+| GPU render pass | 0.1311 / 0.1966 / 0.1966 | 0.0655 / 1.0486 / 4.5790 |
+
+GPU timestamps were available on 33 legacy and 34 current frames. Draw batches stayed at seven. Current staging had 3,855 vertices and 2,722 triangles versus 719 and 362 for legacy. Last sampled renderer-reported resource bytes were 410,644 versus 123,924, including shared buffers and textures. These are single-run distributions. GPU tail variance was greater in the outline run and the sample does not establish a GPU improvement. Callback timing measures software presentation cadence. Physical scanout, isolated hover transition and deformation GPU cost, and allocation counts remain unmeasured.

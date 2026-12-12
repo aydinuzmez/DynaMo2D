@@ -101,3 +101,5 @@ Live issue tracking includes the [Windows CI Bootstrap Fix](https://github.com/a
 ## Public website
 
 Stage D adds a static Astro website with a searchable documentation index and a read-only roadmap derived from GitHub Projects. Its hierarchy, Kanban and list modes use the same snapshot and display the export timestamp. Site deployment is separate from application release and Windows CI repair. [Website maintenance](../../website/README.md) · [Stage D verification](STAGE_D_WEBSITE_VERIFICATION.md)
+
+Attachment Hover & Selection Outlines is implemented and in verification. The native macOS matrix passed. Dedicated playback and scrubbing outline checks and isolated performance measurements remain open. The task-level result does not change the Phase 07 acceptance totals. [Outline verification](PHASE_07_VERIFICATION.md#attachment-hover--selection-outlines)

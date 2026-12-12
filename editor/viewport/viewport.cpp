@@ -138,6 +138,12 @@ bool Viewport::event(QEvent* event) {
             retry_window_.invalidate();
         }
         break;
+    case QEvent::Leave:
+        if (outline_pointer_) {
+            outline_pointer_.reset();
+            schedule_draw();
+        }
+        break;
     case QEvent::Resize:
         schedule_draw();
         break;
@@ -185,7 +191,8 @@ void Viewport::draw() {
     if (!renderer_) {
         renderer_ = make_renderer(*this, test_device_failure_);
         renderer_->gpu_deformation(gpu_deformation_);
-        renderer_->profile(benchmark_count_ != 0 || rig_benchmark_ || animation_bench_count_ != 0);
+        renderer_->profile(benchmark_count_ != 0 || rig_benchmark_ || animation_bench_count_ != 0 ||
+                           outline_benchmark_.has_value());
     }
     QElapsedTimer elapsed;
     elapsed.start();
@@ -352,9 +359,22 @@ void Viewport::draw() {
     }
     if (overlays_) {
         constexpr render::Color outline{1, 0.61f, 0.22f, 1};
-        for (const auto& item : items)
-            if (std::ranges::find(selected_, item.id) != selected_.end())
-                geometry_.rectangle(render::bounds(item), unit, outline);
+        if (!pixel_test_ && !benchmark_count_) {
+            if (outline_benchmark_) {
+                QElapsedTimer outline_timer;
+                outline_timer.start();
+                if (*outline_benchmark_) {
+                    for (const auto& item : items)
+                        if (std::ranges::find(selected_, item.id) != selected_.end())
+                            geometry_.rectangle(render::bounds(item), unit, outline);
+                } else {
+                    draw_attachment_outlines(unit);
+                }
+                outline_preparation_ms_ = static_cast<double>(outline_timer.nsecsElapsed()) / 1e6;
+            } else {
+                draw_attachment_outlines(unit);
+            }
+        }
         if (const auto gizmo = transform_gizmo()) {
             const auto center = gizmo->center;
             if (mode_ == 'r') geometry_.circle(center, 34 * unit, 2 * unit, outline);
@@ -797,6 +817,111 @@ bool Viewport::exercise_bone_tool() {
     qInfo("Viewport Create Tool verified transient drag, Escape, click, Shift and atomic history");
     return true;
 }
+bool Viewport::exercise_attachment_hover(ObjectId id, bool reposition) {
+    if (reposition) select_tool('g');
+    scene_.prepare();
+    const auto matches = [&] {
+        const auto* item = hovered_attachment();
+        return item && item->id == id;
+    };
+    if (!reposition) return matches();
+    const auto saved = outline_pointer_;
+    for (int y = 4; y < height(); y += 4) {
+        for (int x = 4; x < width(); x += 4) {
+            outline_pointer_ = Vector2{static_cast<double>(x), static_cast<double>(y)};
+            if (matches()) {
+                schedule_draw();
+                return true;
+            }
+        }
+    }
+    outline_pointer_ = saved;
+    return false;
+}
+bool Viewport::exercise_attachment_outlines() {
+    const auto& items = scene_.items;
+    if (items.size() < 3 || !items.back().mesh_attachment) return false;
+    const auto selected_region = items.front().id;
+    const auto mesh = items.back().id;
+    // Indent a convex demo vertex to exercise a concave boundary without changing the document.
+    scene_.mesh.vertices[3].x = 24;
+    scene_.mesh.vertices[3].y = 17;
+    constexpr std::uint32_t side = 48;
+    auto pattern = std::make_shared<render::Image>(
+        render::Image{side, side, std::vector<std::uint8_t>(side * side * 4)});
+    for (std::uint32_t y = 0; y < side; ++y) {
+        for (std::uint32_t x = 0; x < side; ++x) {
+            const bool shape = x >= 5 && x < 41 && y >= 6 && y < 40 &&
+                !(x >= 14 && x < 29 && y >= 14 && y < 29) && !(x > 29 && y < 17);
+            const bool island = x > 34 && y > 3 && y < 12 && x < 44;
+            const auto i = (std::size_t{y} * side + x) * 4;
+            pattern->rgba[i] = 110;
+            pattern->rgba[i + 1] = 52;
+            pattern->rgba[i + 2] = 146;
+            pattern->rgba[i + 3] = shape || island ? 255 : 0;
+        }
+    }
+    scene_.images[items.front().texture] = pattern;
+    const auto locate = [&](ObjectId id) -> std::optional<QPointF> {
+        for (int y = 16; y < height(); y += 7) {
+            for (int x = 16; x < width(); x += 7) {
+                if (render::pick(items, camera_.world({static_cast<double>(x), static_cast<double>(y)})) == id)
+                    return QPointF{x * 1.0, y * 1.0};
+            }
+        }
+        return {};
+    };
+    const auto hover = [&](QPointF at) {
+        QMouseEvent event(QEvent::MouseMove, at, at, Qt::NoButton, {}, {});
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const auto hovered_id = [&] {
+        const auto* item = hovered_attachment();
+        return item ? item->id : ObjectId{};
+    };
+    const auto mesh_at = locate(mesh);
+    if (!mesh_at) return false;
+    const auto revision = document().revision();
+    const auto was_dirty = document().dirty();
+    const auto usage = document().history_usage();
+    hover(*mesh_at);
+    if (hovered_id() != mesh || !selected_.empty()) return false;
+    geometry_.rebuild({});
+    draw_attachment_outlines(1 / camera_.zoom);
+    if (geometry_.vertices.size() <= 8 * 6) return false; // Six long outer edges must generate multiple dashes.
+    const auto white = geometry_.vertices[1].color;
+    select_objects({mesh});
+    geometry_.rebuild({});
+    draw_attachment_outlines(1 / camera_.zoom);
+    if (geometry_.vertices.size() != 8 * 6 || white != render::white ||
+        geometry_.vertices[1].color == white) return false;
+    QEvent leave(QEvent::Leave);
+    QCoreApplication::sendEvent(this, &leave);
+    if (hovered_attachment()) return false;
+    const auto end = document().history_usage();
+    if (document().revision() != revision || document().dirty() != was_dirty ||
+        end.undo_entries != usage.undo_entries || end.redo_entries != usage.redo_entries ||
+        end.estimated_bytes != usage.estimated_bytes) return false;
+
+    hover(*mesh_at);
+    if (!document().execute(DeleteObject{mesh})) return false;
+    scene_.prepare();
+    if (hovered_id() == mesh || !document().undo()) return false;
+    scene_.prepare();
+    if (hovered_id() != mesh) return false;
+
+    if (qEnvironmentVariableIsSet("DYNAMO_OUTLINE_ZOOM")) {
+        camera_.zoom_at(camera_.viewport * 0.5, 1.35);
+    }
+    const bool region_hover = qEnvironmentVariableIsSet("DYNAMO_OUTLINE_REGION_HOVER");
+    const auto target = region_hover ? selected_region : mesh;
+    const auto at = locate(target);
+    if (!at) return false;
+    select_objects({region_hover ? mesh : selected_region, items[2].id});
+    hover(*at);
+    return hovered_id() == target && selected_.size() == 2;
+}
+
 bool Viewport::exercise_input() {
     if (scene_.items.empty())
         return false;
@@ -1108,6 +1233,9 @@ bool Viewport::open_recovery(const QString& path) {
 
 void Viewport::reset_project_tools() {
     ++project_session_;
+    outline_pointer_.reset();
+    region_contours_.clear();
+    mesh_contours_.clear();
     selection_revision_ = document().revision();
     mesh_tool_ = MeshTool::none;
     mesh_attachment_ = mesh_warp_ = {};
@@ -1227,6 +1355,7 @@ void Viewport::select_tool(char tool) {
     schedule_draw();
 }
 void Viewport::cancel_input() {
+    outline_pointer_.reset();
     bone_creation_.reset();
     mesh_gesture_.reset();
     mesh_edit_message_.clear();
@@ -1336,10 +1465,122 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             pressed_object_ = selected->id;
     }
 }
+const render::Item* Viewport::hovered_attachment() const {
+    if (!overlays_ || !outline_pointer_ || pressed_button_ != Qt::NoButton || mesh_tool_ != MeshTool::none ||
+        pan_key_ || zoom_key_ || mode_ == 'n')
+        return {};
+    const auto world = camera_.world(*outline_pointer_);
+    if (scene_.pick_target(world, 11 / camera_.zoom) || scene_.pick_bone(world, 8 / camera_.zoom))
+        return {};
+    return render::pick_item(scene_.items, world);
+}
+
+void Viewport::draw_attachment_outlines(double unit) {
+    const auto hovered = hovered_attachment();
+    const auto* editing = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
+    if (!hovered && !editing && selected_.empty()) return;
+    constexpr render::Color selection{0.055f, 0.76f, 0.62f, 1};
+    constexpr std::size_t cache_limit = 128;
+    const auto fringe = unit * 0.7 / devicePixelRatio();
+    for (const auto& item : scene_.items) {
+        if (!item.id || !item.visible || !item.mesh || item.tint[3] <= 0) continue;
+        const bool selected = &item == editing || std::ranges::find(selected_, item.id) != selected_.end();
+        if (!selected && &item != hovered) continue;
+        const auto color = selected ? selection : render::white;
+        const auto line = [&](Vector2 a, Vector2 b) {
+            geometry_.antialiased_line(a, b, 1.5 * unit, fringe, color);
+        };
+        if (item.mesh_attachment) {
+            if (mesh_contours_.size() >= cache_limit && !mesh_contours_.contains(item.id))
+                mesh_contours_.clear();
+            auto [entry, inserted] = mesh_contours_.try_emplace(item.id);
+            auto& cache = entry->second;
+            if (inserted || cache.topology != item.mesh->indices) {
+                cache.topology = item.mesh->indices;
+                cache.paths = render::boundary_paths(render::mesh_boundary(cache.topology));
+            }
+            const auto world = [&](std::uint32_t i) {
+                const auto& v = item.mesh->vertices[i];
+                return item.transform.local_to_world({v.x, v.y});
+            };
+            for (const auto& path : cache.paths) {
+                constexpr double period = 11, dash = 6;
+                double phase = 0;
+                for (std::size_t i = 1; i < path.size(); ++i) {
+                    if (std::max(path[i-1], path[i]) >= item.mesh->vertices.size()) continue;
+                    const auto a = world(path[i-1]), b = world(path[i]);
+                    if (selected) {
+                        line(a, b);
+                        continue;
+                    }
+                    // Preserve the dash phase through corners and across offscreen segments.
+                    const auto start = camera_.screen(a), end = camera_.screen(b);
+                    const auto delta = end - start;
+                    const auto length = std::hypot(delta.x, delta.y);
+                    if (!(length > 0) || !std::isfinite(length)) continue;
+                    const auto initial = phase;
+                    phase = std::fmod(initial + length, period);
+                    double lo = 0, hi = 1;
+                    const auto clip = [&](double origin, double direction, double size) {
+                        if (direction == 0) return origin >= -2 && origin <= size + 2;
+                        const auto first = (-2 - origin) / direction;
+                        const auto last = (size + 2 - origin) / direction;
+                        const auto [near, far] = std::minmax(first, last);
+                        lo = std::max(lo, near);
+                        hi = std::min(hi, far);
+                        return lo <= hi;
+                    };
+                    if (!clip(start.x, delta.x, camera_.viewport.x) ||
+                        !clip(start.y, delta.y, camera_.viewport.y)) continue;
+                    const auto offset = std::floor((initial + lo * length) / period) * period - initial;
+                    const auto extent = hi * length - offset;
+                    for (double distance = 0; distance < extent; distance += period) {
+                        const auto from = std::max(lo, (offset + distance) / length);
+                        const auto to = std::min(hi, (offset + distance + dash) / length);
+                        if (from < to) line(a + (b - a) * from, a + (b - a) * to);
+                    }
+                }
+            }
+            continue;
+        }
+        if (item.mesh->vertices.size() != 4) continue;
+        const auto& lower = item.mesh->vertices[0];
+        const auto& upper = item.mesh->vertices[2];
+        if (lower.u == upper.u || lower.v == upper.v) continue;
+        const auto crop = std::array{lower.u, upper.v, upper.u, lower.v};
+        const auto key = std::pair{item.texture, crop};
+        if (region_contours_.size() >= cache_limit && !region_contours_.contains(key))
+            region_contours_.clear();
+        auto [entry, inserted] = region_contours_.try_emplace(key);
+        const auto found = scene_.images.find(item.texture);
+        const auto source = found == scene_.images.end() ? nullptr : found->second;
+        auto& cache = entry->second;
+        if (inserted || cache.has_source != static_cast<bool>(source) || cache.source.lock() != source) {
+            cache.source = source;
+            cache.has_source = static_cast<bool>(source);
+            constexpr std::array<std::uint8_t, 4> solid{255, 255, 255, 255};
+            cache.segments = source ? render::alpha_outline(source->rgba, source->width, source->height, crop)
+                                    : render::alpha_outline(solid, 1, 1, crop);
+        }
+        const auto world = [&](Vector2 uv) {
+            return item.transform.local_to_world({
+                std::lerp(lower.x, upper.x, (uv.x - lower.u) / (upper.u - lower.u)),
+                std::lerp(lower.y, upper.y, (uv.y - lower.v) / (upper.v - lower.v))});
+        };
+        for (const auto& segment : cache.segments)
+            line(world(segment.a), world(segment.b));
+    }
+}
+
 void Viewport::mouseMoveEvent(QMouseEvent* event) {
-    if (pressed_button_ == Qt::NoButton)
-        return;
     const auto now = point(event->position());
+    if (pressed_button_ == Qt::NoButton) {
+        const auto previous = hovered_attachment();
+        outline_pointer_ = now;
+        if (previous != hovered_attachment())
+            schedule_draw();
+        return;
+    }
     if (bone_creation_) {
         const auto delta = now - press_at_;
         moved_ |= std::abs(delta.x) + std::abs(delta.y) >= QApplication::startDragDistance();
@@ -1403,6 +1644,11 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != pressed_button_)
         return;
     mouseMoveEvent(event);
+    const auto cursor = point(event->position());
+    if (QRectF(QPointF{}, QSizeF(size())).contains(event->position()))
+        outline_pointer_ = cursor;
+    else
+        outline_pointer_.reset();
     if (bone_creation_) {
         const auto gesture = *std::exchange(bone_creation_, std::nullopt);
         pressed_button_ = Qt::NoButton;

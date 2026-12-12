@@ -1322,8 +1322,12 @@ class RigControls {
             !capture_contains("red-front.png", 0) || !project.undo() || !order(red, green) ||
             !project.redo() || !order(green, red) || !project.undo()) return fail(__LINE__);
         viewport_.select_object(front);
+        if (!viewport_.exercise_attachment_hover(green, true)) return fail(__LINE__);
         if (!actions_.invoke("spine.general.previous_skin") || viewport_.active_skin(ids[0]) != alternate_skin ||
-            !order(red, blue) || !capture_contains("blue-skin.png", 2) ||
+            !order(red, blue)) return fail(__LINE__);
+        if (viewport_.exercise_attachment_hover(green, false) ||
+            !viewport_.exercise_attachment_hover(blue, true)) return fail(__LINE__);
+        if (!capture_contains("blue-skin.png", 2) ||
             !actions_.invoke("spine.general.next_skin") || viewport_.active_skin(ids[0]) != default_skin ||
             !order(red, green)) return fail(__LINE__);
 

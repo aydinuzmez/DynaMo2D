@@ -61,9 +61,11 @@ struct Item {
     Color tint = white;
     bool visible = true;
     SkinInput skin{};
+    bool mesh_attachment = false;
 };
 
 /// Entries are painter ordered from back to front. The newest matching triangle wins.
+[[nodiscard]] const Item* pick_item(std::span<const Item> items, Vector2 world) noexcept;
 [[nodiscard]] ObjectId pick(std::span<const Item> items, Vector2 world) noexcept;
 [[nodiscard]] BoundingBox2D bounds(const Item& item) noexcept;
 [[nodiscard]] std::vector<ObjectId> select_bounds(std::span<const Item> items, BoundingBox2D region);
@@ -94,6 +96,8 @@ struct Geometry {
     void rebuild(std::span<const Item> items);
     void append(std::span<const Item> items);
     void line(Vector2 a, Vector2 b, double width, Color color);
+    /// Screen-scaled line with a one-pixel coverage fringe on both sides.
+    void antialiased_line(Vector2 a, Vector2 b, double width, double fringe, Color color);
     void rectangle(BoundingBox2D box, double width, Color color);
     void circle(Vector2 center, double radius, double width, Color color);
 

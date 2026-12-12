@@ -27,6 +27,12 @@ ${log}")
         message(FATAL_ERROR "The readback did not complete on the hidden viewport:
 ${log}")
     endif()
+elseif(MODE STREQUAL "gpu-outline-smoke")
+    if(NOT log MATCHES "Attachment outline geometry and hover history true" OR
+       NOT log MATCHES "Native outline pixels true")
+        message(FATAL_ERROR "Attachment outline smoke failed:
+${log}")
+    endif()
 elseif(MODE STREQUAL "gpu-input-smoke")
     if(NOT log MATCHES "Shortcut dispatch and gesture cancellation true")
         message(FATAL_ERROR "Input dispatch did not pass:
