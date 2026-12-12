@@ -51,3 +51,9 @@ class ExportTest(unittest.TestCase):
         with patch.object(module.subprocess, "run", return_value=failed):
             with self.assertRaisesRegex(RuntimeError, "^GitHub Project query failed"):
                 module.query("query", {})
+
+    def test_optional_work_cannot_be_a_release_blocker(self):
+        task = next(row for row in self.rows.values() if row["scope"] == "Future")
+        task["release_blocker"] = "Yes"
+        with self.assertRaisesRegex(ValueError, "Invalid release classification"):
+            module.validate(self.rows, self.seed, self.milestones)

@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import Ajv from 'ajv';
+import { activePhaseProgress, phaseProgress } from '../src/lib/phase-progress.mjs';
 import { JSDOM } from 'jsdom';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 const snapshot = JSON.parse(await read('../public/data/roadmap.json'));
 const schema = JSON.parse(await read('../roadmap.schema.json'));
-const source = await read('../src/scripts/roadmap.js');
+const source = (await read('../src/scripts/roadmap.js')).replace(/^import .*;\n/, '');
 const valid = new Ajv({allErrors: true}).compile(schema);
 const items = new Map(snapshot.items.map(row => [row.id, row]));
 
@@ -32,7 +33,7 @@ test('snapshot schema, synchronized inventory and hierarchy', async () => {
 async function mount(data, suffix = '') {
   const dom = new JSDOM(`<section id="roadmap" data-source="/DynaMo2D/data/roadmap.json">
   <div class="view-switch"><button value="tree"></button><button value="board"></button><button value="list"></button><button value="timeline"></button></div>
-  <input id="find-task"><select data-filter="workflow"><option value="">All</option></select>
+  <input id="find-task"><select data-filter="scope"><option value="">All</option><option value="Core">Core</option><option value="Future">Future</option><option value="R&amp;D">R&amp;D</option></select><select data-filter="workflow"><option value="">All</option></select>
   <p id="result-count"></p><div id="results"></div></section><span id="freshness"></span><div id="progress"></div>`,
   {url: 'https://aydinuzmez.github.io/DynaMo2D/roadmap/' + suffix, runScripts: 'outside-only'});
   dom.window.fetch = async (url) => {
@@ -42,6 +43,7 @@ async function mount(data, suffix = '') {
   dom.window.CSS ??= {};
   dom.window.CSS.escape ??= id=>id;
   const begin = performance.now();
+  Object.assign(dom.window, { activePhaseProgress, phaseProgress });
   dom.window.eval(source);
   await wait(0);
   return [dom, performance.now()-begin];
@@ -93,5 +95,27 @@ test('large synthetic inventory bounds initial Kanban card count', async (t) => 
   document.querySelector('button[value="board"]').click();
   t.diagnostic(`${data.items.length} records: initial ${time.toFixed(1)} ms, Kanban render ${(performance.now()-start).toFixed(1)} ms (jsdom)`);
   assert.ok(document.querySelectorAll('.lane details').length <= 18*6);
+  dom.window.close();
+});
+
+test('release scope filters hierarchy, board and list without treating ancestors as matches', async () => {
+  const [dom] = await mount(snapshot);
+  const document = dom.window.document;
+  const scope = document.querySelector('[data-filter="scope"]');
+  const choose = value => {
+    scope.value = value;
+    scope.dispatchEvent(new dom.window.Event('change'));
+  };
+  const research = snapshot.items.find(row => row.scope === 'R&D' && row.kind === 'task');
+  const selector = '[data-row="' + research.id + '"]';
+  choose('R&D');
+  assert.ok(document.querySelector(selector));
+  for (const view of ['board', 'list']) {
+    document.querySelector('button[value="' + view + '"]').click();
+    assert.ok(document.querySelector(selector));
+    choose('Core');
+    assert.equal(document.querySelector(selector), null);
+    choose('R&D');
+  }
   dom.window.close();
 });

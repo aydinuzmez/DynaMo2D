@@ -6,13 +6,16 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
  <p class="kicker">Development roadmap</p><h1>Follow the work.</h1>
  <p class="lead">Explore phases, milestones and tasks from the public GitHub Project. Workflow and verification describe separate results.</p>
  <div class="meta"><a href="https://github.com/users/aydinuzmez/projects/3">Open GitHub Project</a><span id="freshness"></span></div>
- <section class="section" aria-labelledby="progress-title"><h2 id="progress-title">Progress</h2><div id="progress" class="metrics"></div><p class="caption">Completion uses Done records in each group. Acceptance uses PASS results only. These counts describe tracked work.</p><p class="caption">macOS ARM64 desktop Release: 72/72 from the published checkout. Windows x64 compilation and Direct3D 12 remain unverified. <a href="https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448">Hosted checks</a></p></section>
+ <section class="section" aria-labelledby="progress-title"><h2 id="progress-title">Progress</h2><div id="progress" class="metrics"></div><p class="caption">Historical completion, Core release completion, and optional work are tracked separately. Counts describe tracked work.</p><p class="caption">macOS ARM64 desktop Release: 72/72 from the published checkout. Windows x64 compilation and Direct3D 12 remain unverified. <a href="https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448">Hosted checks</a></p></section>
  <section class="section" aria-labelledby="work-title" id="roadmap" data-source={base+'/data/roadmap.json'}>
   <h2 id="work-title">Work inventory</h2>
   <div class="view-switch" aria-label="Roadmap view">
    <button type="button" value="tree" aria-pressed="true">Hierarchy</button><button type="button" value="board" aria-pressed="false">Kanban</button><button type="button" value="list" aria-pressed="false">List</button><button type="button" value="timeline" aria-pressed="false" hidden>Timeline</button>
   </div>
-  <div class="filters"><label>Search<input id="find-task" type="search" placeholder="Name, stable ID, evidence" /></label>
+  <div class="filters"><label>Release scope<select data-filter="scope">
+   <option value="">All Development</option><option value="Core">Core Roadmap</option>
+   <option value="Future">Future Features</option><option value="R&amp;D">Research &amp; Development</option>
+  </select></label><label>Search<input id="find-task" type="search" placeholder="Name, stable ID, evidence" /></label>
    {['phase','category','priority','workflow','verification'].map(field => <label>{field[0].toUpperCase()+field.slice(1)}<select data-filter={field}><option value="">All</option></select></label>)}
   </div>
   <p id="result-count" role="status">Loading roadmap…</p>

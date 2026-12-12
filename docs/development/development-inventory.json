@@ -19,7 +19,11 @@
     {
       "id": "DYN-PUB-A",
       "title": "Repository and Open Source Readiness",
-      "workflow": "Done"
+      "workflow": "Done",
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "Yes"
     },
     {
       "id": "DYN-PUB-B",
@@ -27,7 +31,11 @@
       "workflow": "Done",
       "depends_on": [
         "DYN-PUB-A"
-      ]
+      ],
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "Yes"
     },
     {
       "id": "DYN-PUB-C",
@@ -35,7 +43,11 @@
       "workflow": "Done",
       "depends_on": [
         "DYN-PUB-B"
-      ]
+      ],
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "Yes"
     },
     {
       "id": "DYN-PUB-D",
@@ -44,7 +56,11 @@
       "verification": "PARTIAL",
       "depends_on": [
         "DYN-PUB-C"
-      ]
+      ],
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "Yes"
     }
   ],
   "phases": [
@@ -70,7 +86,11 @@
                 "docs/decisions/0001-native-foundation.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P01-M01-T02",
@@ -81,7 +101,11 @@
                 "docs/decisions/0001-native-foundation.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P01-M01-T03",
@@ -92,9 +116,17 @@
                 "docs/decisions/0001-native-foundation.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P01-M02",
@@ -109,7 +141,11 @@
                 "docs/development/BUILD_GUIDE.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P01-M02-T02",
@@ -120,7 +156,11 @@
                 "docs/development/BUILD_GUIDE.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P01-M02-T03",
@@ -131,9 +171,17 @@
                 "docs/development/BUILD_GUIDE.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P01-M03",
@@ -148,16 +196,28 @@
                 "docs/development/PERFORMANCE_BASELINE.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P02",
@@ -181,7 +241,11 @@
                 "docs/decisions/0003-affine-math.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P02-M01-T02",
@@ -192,9 +256,17 @@
                 "docs/decisions/0003-affine-math.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P02-M02",
@@ -209,7 +281,11 @@
                 "docs/decisions/0004-document-transactions.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P02-M02-T02",
@@ -220,7 +296,11 @@
                 "docs/decisions/0004-document-transactions.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P02-M02-T03",
@@ -231,9 +311,17 @@
                 "docs/decisions/0004-document-transactions.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P02-M03",
@@ -248,16 +336,28 @@
                 "docs/development/PERFORMANCE_BASELINE.md#phase-02-project-core-workloads"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P03",
@@ -281,7 +381,11 @@
                 "docs/decisions/0005-viewport-rendering.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P03-M01-T02",
@@ -292,7 +396,11 @@
                 "docs/decisions/0005-viewport-rendering.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P03-M01-T03",
@@ -303,9 +411,17 @@
                 "docs/decisions/0005-viewport-rendering.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P03-M02",
@@ -320,7 +436,11 @@
                 "docs/architecture/VIEWPORT.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P03-M02-T02",
@@ -331,9 +451,17 @@
                 "docs/architecture/VIEWPORT.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P03-M03",
@@ -348,16 +476,28 @@
                 "docs/development/PERFORMANCE_BASELINE.md#phase-03-viewport"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P04",
@@ -381,7 +521,11 @@
                 "docs/development/PHASE_04_VERIFICATION.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04-M01-T02",
@@ -392,7 +536,11 @@
                 "docs/development/PHASE_04_VERIFICATION.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04-M01-T03",
@@ -403,7 +551,11 @@
                 "docs/development/PHASE_04_VERIFICATION.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04-M01-T04",
@@ -414,9 +566,17 @@
                 "docs/development/PHASE_04_VERIFICATION.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P04-M02",
@@ -431,7 +591,11 @@
                 "docs/development/PERFORMANCE_BASELINE.md#phase-04-rigging"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04-M02-T02",
@@ -442,16 +606,28 @@
                 "docs/development/PERFORMANCE_BASELINE.md#phase-04-rigging"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P04.1",
@@ -476,7 +652,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Beacon, Ember, Twilight and Surveyor reference the same embedded rig ID in the relocated demo."
+              "acceptance_evidence": "Beacon, Ember, Twilight and Surveyor reference the same embedded rig ID in the relocated demo.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC02",
@@ -488,7 +668,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The SharedRig test changes one of two instances sharing a definition and observes separate evaluated transforms. An older instance retains its snapshot."
+              "acceptance_evidence": "The SharedRig test changes one of two instances sharing a definition and observes separate evaluated transforms. An older instance retains its snapshot.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC03",
@@ -500,7 +684,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The test asserts shared definition ownership. Setup and constraint overrides form variants. Appearance is resolved separately."
+              "acceptance_evidence": "The test asserts shared definition ownership. Setup and constraint overrides form variants. Appearance is resolved separately.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC04",
@@ -512,7 +700,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Tests cover bone setup and length, then reset to inheritance. Surveyor shows an image override, region offset and different bone proportion. Image overrides address existing region IDs."
+              "acceptance_evidence": "Tests cover bone setup and length, then reset to inheritance. Surveyor shows an image override, region offset and different bone proportion. Image overrides address existing region IDs.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC05",
@@ -524,7 +716,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "A master bone rename advances the rig stamp, publishes the changed root and creates a new definition. The earlier snapshot remains usable."
+              "acceptance_evidence": "A master bone rename advances the rig stamp, publishes the changed root and creates a new definition. The earlier snapshot remains usable.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC06",
@@ -536,7 +732,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "A local delete of an overridden bone leaves the revision unchanged. External stale pins are rejected. Refresh preserves valid overrides and rejects missing required bones."
+              "acceptance_evidence": "A local delete of an overridden bone leaves the revision unchanged. External stale pins are rejected. Refresh preserves valid overrides and rejects missing required bones.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC07",
@@ -548,7 +748,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Local and external tests verify new identities, baked setup and undo/redo. Later source edits leave the unique setup unchanged."
+              "acceptance_evidence": "Local and external tests verify new identities, baked setup and undo/redo. Later source edits leave the unique setup unchanged.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC08",
@@ -560,7 +764,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The relocated demo resolves its relative, pinned reference. Tests cover missing and stale sources, refresh and external materialization. Resolution stops at the referenced skeleton root."
+              "acceptance_evidence": "The relocated demo resolves its relative, pinned reference. Tests cover missing and stale sources, refresh and external materialization. Resolution stops at the referenced skeleton root.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC09",
@@ -572,7 +780,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The relocated DynaMo project opens with zero missing assets. A failed save leaves its destination absent. The relocated copy starts with empty undo history."
+              "acceptance_evidence": "The relocated DynaMo project opens with zero missing assets. A failed save leaves its destination absent. The relocated copy starts with empty undo history.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC10",
@@ -584,7 +796,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Legacy v1 and Phase 04 v2 tests pass. The generated v3 project is byte-identical after decode and re-encode."
+              "acceptance_evidence": "Legacy v1 and Phase 04 v2 tests pass. The generated v3 project is byte-identical after decode and re-encode.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC11",
@@ -596,7 +812,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Editor and CLI edits use project commands. External refresh and materialization validate before submission. Save As serializes a relocated copy."
+              "acceptance_evidence": "Editor and CLI edits use project commands. External refresh and materialization validate before submission. Save As serializes a relocated copy.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC12",
@@ -608,7 +828,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing project, edit, rig and renderer workflows pass on the tested automated configurations."
+              "acceptance_evidence": "Existing project, edit, rig and renderer workflows pass on the tested automated configurations.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC13",
@@ -620,7 +844,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The fresh matrix below covers native macOS, Rosetta headless and default ASan/UBSan."
+              "acceptance_evidence": "The fresh matrix below covers native macOS, Rosetta headless and default ASan/UBSan.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC14",
@@ -632,7 +860,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The Release baseline covers 1, 10, 100 and 1,000 linked characters. A fresh 1,000-character spot check is listed below."
+              "acceptance_evidence": "The Release baseline covers 1, 10, 100 and 1,000 linked characters. A fresh 1,000-character spot check is listed below.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC15",
@@ -644,7 +876,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Fresh Metal captures show the four linked appearances, the pinned external character and the unique copy."
+              "acceptance_evidence": "Fresh Metal captures show the four linked appearances, the pinned external character and the unique copy.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-AC16",
@@ -656,9 +892,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Tracks can target stable rig and bone IDs. A unique copy needs an explicit old-to-new ID map."
+              "acceptance_evidence": "Tracks can target stable rig and bone IDs. A unique copy needs an explicit old-to-new ID map.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P04.1-M02",
@@ -675,7 +919,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "The automated test asserts a new rig ID and a remapped bone identity.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX02",
@@ -688,7 +936,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Fresh v3 CLI round-trip matched the relocated project byte for byte. Tests cover malformed documents, unsupported versions and stable references.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX03",
@@ -701,7 +953,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Tests cover local and external Make Unique undo/redo, rejected breaking updates and existing editing transactions.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX04",
@@ -714,7 +970,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Link, preview, refresh, setup override editing and Make Unique are available. The viewport shows one character at a time. Complete linked skin authoring and self-contained packaging remain open.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX05",
@@ -727,7 +987,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Local verification covers macOS ARM64 and Rosetta headless.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX06",
@@ -740,7 +1004,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Editor router, pre-parsed shortcuts and stable handlers are wired to the native application. Pointer events feed the viewport gesture handler.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX07",
@@ -753,7 +1021,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Registered menu and keyboard actions share handlers. Rig edits continue through the project Command API.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX08",
@@ -766,7 +1038,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "The application bundles the supplied macOS baseline. Native tests exercise those defaults.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX09",
@@ -779,7 +1055,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "The 431-line file is byte-identical to the supplied file. Tests and the matrix cover 394 actions in 15 sections.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Future",
+              "feature_priority": "Should Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX10",
@@ -792,7 +1072,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Native smoke covers tools, undo/redo, both deselect keys and one selection group. The matrix differentiates verified and unverified bindings among the 56 connected entries.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX11",
@@ -805,7 +1089,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Automated parser and matching tests cover the supplied alternatives, empty entries, case, quoted punctuation and keypad distinction.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX12",
@@ -818,7 +1106,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Qt macOS Command mapping is exercised. Physical-key compatibility, independent Windows bindings and multiple hardware layouts remain open.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX13",
@@ -831,7 +1123,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Tests cover precedence, equal-context conflict suppression, text and modal isolation, repeat suppression and focus interruption.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX14",
@@ -844,7 +1140,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Context types are present. Editor tests exercise hold/release, interruption and previous-tool switching. Animation and specialist contexts await their features.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX15",
@@ -857,7 +1157,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Unknown entries are preserved. CLI export and re-import round-trip. Reset restores the immutable default. Professional profile management UI remains Phase 07 scope.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX16",
@@ -870,7 +1174,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Tested DynaMo behavior includes right click versus right drag and gesture classification. Hardware trackpad gestures, transform modifiers, scale-tool parity and exact Spine interaction comparison remain open.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX17",
@@ -883,7 +1191,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Standalone input tests and the Metal input smoke pass alongside the prior editor suites.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX18",
@@ -896,7 +1208,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Every reference action is tracked. Keyboard and pointer evidence are separate.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Future",
+              "feature_priority": "Should Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX19",
@@ -909,7 +1225,11 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "The exact editor binary was unavailable. The audit verifies the supplied binding file and tested DynaMo behavior.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Future",
+              "feature_priority": "Should Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P04.1-EX20",
@@ -922,16 +1242,28 @@
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "acceptance_evidence": "Windows input and hardware tests were unavailable.",
-              "category": "Input & Compatibility"
+              "category": "Input & Compatibility",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P05",
@@ -963,11 +1295,19 @@
                   "acceptance_evidence": "Clip ObjectIds and clip-local key and event IDs are persisted. The watermark rejects retired key IDs after deletion or undo.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L31"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Clip ObjectIds and clip-local key and event IDs are persisted. The watermark rejects retired key IDs after deletion or undo."
+              "acceptance_evidence": "Clip ObjectIds and clip-local key and event IDs are persisted. The watermark rejects retired key IDs after deletion or undo.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC02",
@@ -986,11 +1326,19 @@
                   "acceptance_evidence": "Repeated CLI samples matched byte for byte. Runtime tests exercise arbitrary-time sampling with independent pose inputs.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L32"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Repeated CLI samples matched byte for byte. Runtime tests exercise arbitrary-time sampling with independent pose inputs."
+              "acceptance_evidence": "Repeated CLI samples matched byte for byte. Runtime tests exercise arbitrary-time sampling with independent pose inputs.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC03",
@@ -1009,11 +1357,19 @@
                   "acceptance_evidence": "Batched key edits and invalid duplicate times are tested. Timeline releases commit one undoable operation.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L33"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Batched key edits and invalid duplicate times are tested. Timeline releases commit one undoable operation."
+              "acceptance_evidence": "Batched key edits and invalid duplicate times are tested. Timeline releases commit one undoable operation.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC04",
@@ -1032,11 +1388,19 @@
                   "acceptance_evidence": "Headless tests cover endpoints, stepped holds and Bézier overshoot.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L34"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Headless tests cover endpoints, stepped holds and Bézier overshoot."
+              "acceptance_evidence": "Headless tests cover endpoints, stepped holds and Bézier overshoot.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC05",
@@ -1055,11 +1419,19 @@
                   "acceptance_evidence": "Bone transforms, slot tint and alpha, attachments and draw order, plus IK mix, bend, target positions and transform constraint influences have typed channels. Advanced future property systems remain outside this implementation.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L35"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Bone transforms, slot tint and alpha, attachments and draw order, plus IK mix, bend, target positions and transform constraint influences have typed channels. Advanced future property systems remain outside this implementation."
+              "acceptance_evidence": "Bone transforms, slot tint and alpha, attachments and draw order, plus IK mix, bend, target positions and transform constraint influences have typed channels. Advanced future property systems remain outside this implementation.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC06",
@@ -1078,11 +1450,19 @@
                   "acceptance_evidence": "Animation viewport edits are transient or key the clip through the journal. Setup commit is rejected while an animation is active.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L36"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Animation viewport edits are transient or key the clip through the journal. Setup commit is rejected while an animation is active."
+              "acceptance_evidence": "Animation viewport edits are transient or key the clip through the journal. Setup commit is rejected while an animation is active.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC07",
@@ -1101,11 +1481,19 @@
                   "acceptance_evidence": "Native test samples one compiled clip on distinct resolved characters. All four demo characters share the same clip binding.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L37"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native test samples one compiled clip on distinct resolved characters. All four demo characters share the same clip binding."
+              "acceptance_evidence": "Native test samples one compiled clip on distinct resolved characters. All four demo characters share the same clip binding.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC08",
@@ -1124,11 +1512,19 @@
                   "acceptance_evidence": "Tests verify independent clocks and poses. The dock previews one character at a time.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L38"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Tests verify independent clocks and poses. The dock previews one character at a time."
+              "acceptance_evidence": "Tests verify independent clocks and poses. The dock previews one character at a time.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC09",
@@ -1147,11 +1543,19 @@
                   "acceptance_evidence": "Setup-relative motion preserves different base positions and appearance. Incompatible unique rig IDs are rejected.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L39"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Setup-relative motion preserves different base positions and appearance. Incompatible unique rig IDs are rejected."
+              "acceptance_evidence": "Setup-relative motion preserves different base positions and appearance. Incompatible unique rig IDs are rejected.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC10",
@@ -1170,11 +1574,19 @@
                   "acceptance_evidence": "Headless tests verify forward and reverse playback, loop boundaries and silent seeks.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L40"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Headless tests verify forward and reverse playback, loop boundaries and silent seeks."
+              "acceptance_evidence": "Headless tests verify forward and reverse playback, loop boundaries and silent seeks.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC11",
@@ -1193,11 +1605,19 @@
                   "acceptance_evidence": "Headless tests exercise ordered additive and override layers. The editor has a timed two-clip crossfade.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L41"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Headless tests exercise ordered additive and override layers. The editor has a timed two-clip crossfade."
+              "acceptance_evidence": "Headless tests exercise ordered additive and override layers. The editor has a timed two-clip crossfade.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC12",
@@ -1216,13 +1636,25 @@
                   "acceptance_evidence": "Forward and reverse order, loop-boundary deduplication, silent seek and bounded output are covered.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L42"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Forward and reverse order, loop-boundary deduplication, silent seek and bounded output are covered."
+              "acceptance_evidence": "Forward and reverse order, loop-boundary deduplication, silent seek and bounded output are covered.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P05-M02",
@@ -1245,11 +1677,19 @@
                   "acceptance_evidence": "Functional parent/child collapse, visibility filters and stable cross-track selection and edits extend the original timeline.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L43"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Scrubbing, key editing, snap, zoom, selection, batch retiming and clip/channel selection work. Filtered multi-track lanes use rig hierarchy labels. Cross-track selection and a collapsible hierarchy are open."
+              "acceptance_evidence": "Scrubbing, key editing, snap, zoom, selection, batch retiming and clip/channel selection work. Filtered multi-track lanes use rig hierarchy labels. Cross-track selection and a collapsible hierarchy are open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC14",
@@ -1268,11 +1708,19 @@
                   "acceptance_evidence": "Curves, value edits, handle visualization and handle dragging share the journal. Metal smoke verifies handle dragging and undo. Advanced graph tools remain open.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L44"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Curves, value edits, handle visualization and handle dragging share the journal. Metal smoke verifies handle dragging and undo. Advanced graph tools remain open."
+              "acceptance_evidence": "Curves, value edits, handle visualization and handle dragging share the journal. Metal smoke verifies handle dragging and undo. Advanced graph tools remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC15",
@@ -1291,11 +1739,19 @@
                   "acceptance_evidence": "Existing DynaMo dispatch covers r, R, Key Edited and Escape. Exact Spine behavior, native reserved shortcuts and exhaustive modifier and gesture parity remain unverified.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L45"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Animation actions are registered centrally. The Metal test covers r, R and Key Edited. Key Active, Key Selected and Key Shown apply to existing channels. Exact Spine behavior and native handling of reserved shortcuts remain unverified."
+              "acceptance_evidence": "Animation actions are registered centrally. The Metal test covers r, R and Key Edited. Key Active, Key Selected and Key Shown apply to existing channels. Exact Spine behavior and native handling of reserved shortcuts remain unverified.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC16",
@@ -1314,11 +1770,19 @@
                   "acceptance_evidence": "Persistent changes use project commands. Rig setup and clip data remain separate.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L46"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Persistent changes use project commands. Rig setup and clip data remain separate."
+              "acceptance_evidence": "Persistent changes use project commands. Rig setup and clip data remain separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC17",
@@ -1337,11 +1801,19 @@
                   "acceptance_evidence": "Native APIs expose clips, tracks, markers, curves and arbitrary pose samples. The CLI reports sampled world transforms. Higher-level trajectory and velocity reports can build on these samples.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L47"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native APIs expose clips, tracks, markers, curves and arbitrary pose samples. The CLI reports sampled world transforms. Higher-level trajectory and velocity reports can build on these samples."
+              "acceptance_evidence": "Native APIs expose clips, tracks, markers, curves and arbitrary pose samples. The CLI reports sampled world transforms. Higher-level trajectory and velocity reports can build on these samples.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC18",
@@ -1360,11 +1832,19 @@
                   "acceptance_evidence": "v4 round-trip and portable Save As verified. Legacy v1–v3 regression tests pass.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L48"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "v4 round-trip and portable Save As verified. Legacy v1–v3 regression tests pass."
+              "acceptance_evidence": "v4 round-trip and portable Save As verified. Legacy v1–v3 regression tests pass.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC19",
@@ -1383,11 +1863,19 @@
                   "acceptance_evidence": "Existing shared-rig unit and Metal smoke tests are included in the verification matrix.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L49"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing shared-rig unit and Metal smoke tests are included in the verification matrix."
+              "acceptance_evidence": "Existing shared-rig unit and Metal smoke tests are included in the verification matrix.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC20",
@@ -1406,11 +1894,19 @@
                   "acceptance_evidence": "Final macOS and Rosetta results are listed below. Windows is assessed separately.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L50"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "See the matrix below. Windows is tracked separately."
+              "acceptance_evidence": "See the matrix below. Windows is tracked separately.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC21",
@@ -1429,11 +1925,19 @@
                   "acceptance_evidence": "Representative native Metal and clip ownership benchmarks now exist. Isolated transfer and FK/constraint timings, playback-clock memory, desktop RSS and refresh cadence are not verified.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L51"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Headless compile, lookup, seek, evaluation, mixing, batch edit, serialization and RSS measured. Headless IK playback and Qt Dopesheet raster timing are recorded separately. Production GPU playback profiling and shared versus duplicated clip memory comparison remain open."
+              "acceptance_evidence": "Headless compile, lookup, seek, evaluation, mixing, batch edit, serialization and RSS measured. Headless IK playback and Qt Dopesheet raster timing are recorded separately. Production GPU playback profiling and shared versus duplicated clip memory comparison remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC22",
@@ -1452,11 +1956,19 @@
                   "acceptance_evidence": "The Beacon generator produces Idle, Locomotion and Signal. Metal captures verify the four linked appearances, attachment switching, a crossfade sample and bone ghost overlays.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L52"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The Beacon generator produces Idle, Locomotion and Signal. Metal captures verify the four linked appearances, attachment switching, a crossfade sample and bone ghost overlays."
+              "acceptance_evidence": "The Beacon generator produces Idle, Locomotion and Signal. Metal captures verify the four linked appearances, attachment switching, a crossfade sample and bone ghost overlays.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05-AC23",
@@ -1475,20 +1987,36 @@
                   "acceptance_evidence": "Remaining measurement, shortcut and Windows limitations are identified below.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L53"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Windows x64 and Direct3D 12 remain unverified. No claim of full Spine parity or complete Phase 05 acceptance."
+              "acceptance_evidence": "Windows x64 and Direct3D 12 remain unverified. No claim of full Spine parity or complete Phase 05 acceptance.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P05.1",
@@ -1513,7 +2041,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Stable key IDs span channels. Marquee, modifier selection, grouped moves, and channel-aware copy, paste, duplication and deletion are operational."
+              "acceptance_evidence": "Stable key IDs span channels. Marquee, modifier selection, grouped moves, and channel-aware copy, paste, duplication and deletion are operational.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC02",
@@ -1525,7 +2057,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "One key batch per gesture, no revision during drag, full rollback on occupied time, one committed revision per edit, undo demonstrated. Command journal regression tests cover redo."
+              "acceptance_evidence": "One key batch per gesture, no revision during drag, full rollback on occupied time, one committed revision per edit, undo demonstrated. Command journal regression tests cover redo.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC03",
@@ -1537,7 +2073,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Bones, slots, constraints and their channels are grouped by persistent ancestry. Groups can be opened or collapsed individually or in bulk."
+              "acceptance_evidence": "Bones, slots, constraints and their channels are grouped by persistent ancestry. Groups can be opened or collapsed individually or in bulk.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC04",
@@ -1549,7 +2089,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Selection belongs to the clip, survives hidden lanes and prunes deleted keys. Existing filter and new collapse cases exercise identity persistence."
+              "acceptance_evidence": "Selection belongs to the clip, survives hidden lanes and prunes deleted keys. Existing filter and new collapse cases exercise identity persistence.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC05",
@@ -1561,7 +2105,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Both canvases receive the same stable key selection. The Graph displays the active channel while retaining shared selection across channels."
+              "acceptance_evidence": "Both canvases receive the same stable key selection. The Graph displays the active channel while retaining shared selection across channels.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC06",
@@ -1573,7 +2121,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Central dispatch verified for r/R, Key Edited and Escape in the desktop scenario. Full native modifier, tool and focus workflow coverage is incomplete."
+              "acceptance_evidence": "Central dispatch verified for r/R, Key Edited and Escape in the desktop scenario. Full native modifier, tool and focus workflow coverage is incomplete.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC07",
@@ -1585,7 +2137,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native runs for 1, 10, 100 and 1,000 characters include asynchronous GPU timestamps, CPU stages, uploads and draw counts. Some requested independent timings, memory and physical refresh measurements are NOT VERIFIED."
+              "acceptance_evidence": "Native runs for 1, 10, 100 and 1,000 characters include asynchronous GPU timestamps, CPU stages, uploads and draw counts. Some requested independent timings, memory and physical refresh measurements are NOT VERIFIED.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC08",
@@ -1597,7 +2153,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Editable and compiled key payloads, estimated pose minimum, peak RSS, and timing are documented. Independent playback-clock allocation is NOT VERIFIED."
+              "acceptance_evidence": "Editable and compiled key payloads, estimated pose minimum, peak RSS, and timing are documented. Independent playback-clock allocation is NOT VERIFIED.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC09",
@@ -1609,7 +2169,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Stable targets, value types, ordering, binding, persistence, editing and UI implications are covered in the architecture audit."
+              "acceptance_evidence": "Stable targets, value types, ordering, binding, persistence, editing and UI implications are covered in the architecture audit.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC10",
@@ -1621,9 +2185,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The audit identifies closed type and metadata assumptions before new structured values can ship."
+              "acceptance_evidence": "The audit identifies closed type and metadata assumptions before new structured values can ship.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P05.1-M02",
@@ -1639,7 +2211,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Meshes, warps, stack, rig controls, driven parameters and dependency scheduling are recorded as future work."
+              "acceptance_evidence": "Meshes, warps, stack, rig controls, driven parameters and dependency scheduling are recorded as future work.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC12",
@@ -1651,7 +2227,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Console, editor, history, echo, diagnostics and shared commands are recorded as future work."
+              "acceptance_evidence": "Console, editor, history, echo, diagnostics and shared commands are recorded as future work.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC13",
@@ -1663,7 +2243,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Provider independence, authoritative commands and the approved skill model are recorded as future work."
+              "acceptance_evidence": "Provider independence, authoritative commands and the approved skill model are recorded as future work.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC14",
@@ -1675,7 +2259,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Integrated tracking and explicit approval before key creation are recorded as future work."
+              "acceptance_evidence": "Integrated tracking and explicit approval before key creation are recorded as future work.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC15",
@@ -1687,7 +2275,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Runtime targets, GPU baking controls, benchmarks and export access are recorded as future work."
+              "acceptance_evidence": "Runtime targets, GPU baking controls, benchmarks and export access are recorded as future work.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC16",
@@ -1699,7 +2291,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "See the native macOS and Rosetta test matrix below."
+              "acceptance_evidence": "See the native macOS and Rosetta test matrix below.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P05.1-AC17",
@@ -1711,16 +2307,28 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Phase 06 was recorded in the roadmap. Implementation remains in Phase 05.1."
+              "acceptance_evidence": "Phase 06 was recorded in the roadmap. Implementation remains in Phase 05.1.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P06",
@@ -1745,7 +2353,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Version 5 stores indexed mesh assets, textures and slot attachment references. Region conversion and shared skin resolution pass."
+              "acceptance_evidence": "Version 5 stores indexed mesh assets, textures and slot attachment references. Region conversion and shared skin resolution pass.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC02",
@@ -1757,7 +2369,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Vertex, edge, face and UV canvas selection and drag are implemented. Guarded add, remove, split, flip and triangulation commands preserve compatible IDs. The native test verifies transient vertex drag, Escape and commit."
+              "acceptance_evidence": "Vertex, edge, face and UV canvas selection and drag are implemented. Guarded add, remove, split, flip and triangulation commands preserve compatible IDs. The native test verifies transient vertex drag, Escape and commit.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC03",
@@ -1769,7 +2385,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Numeric UV editing and a dedicated UV canvas commit through the vertex batch. UVs survive journal replay, format round-trip and GPU deformation."
+              "acceptance_evidence": "Numeric UV editing and a dedicated UV canvas commit through the vertex batch. UVs survive journal replay, format round-trip and GPU deformation.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC04",
@@ -1781,7 +2401,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Indexed rest triangles use a deterministic extent sweep and a separating-edge test. The validator rejects interior overlap, containment, degenerate geometry and invalid incidence while accepting shared boundaries. Tests allow intentional posed overlap and verify that an invalid vertex edit keeps the previous revision and object."
+              "acceptance_evidence": "Indexed rest triangles use a deterministic extent sweep and a separating-edge test. The validator rejects interior overlap, containment, degenerate geometry and invalid incidence while accepting shared boundaries. Tests allow intentional posed overlap and verify that an invalid vertex edit keeps the previous revision and object.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC05",
@@ -1793,7 +2417,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Independent CPU and production GPU tests cover normalized affine skinning, reflection, shear, attachment/scene transforms and offsets."
+              "acceptance_evidence": "Independent CPU and production GPU tests cover normalized affine skinning, reflection, shear, attachment/scene transforms and offsets.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC06",
@@ -1805,7 +2433,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Weight dabs update deformed positions, heatmap and brush influence in the main viewport. Preview uses the evaluated pre-skin displacement and bone palette with staged weights. Native tests verify populated preview geometry before commit, Escape cleanup and CPU fallback. The main viewport and mesh dialog both support brush input."
+              "acceptance_evidence": "Weight dabs update deformed positions, heatmap and brush influence in the main viewport. Preview uses the evaluated pre-skin displacement and bone palette with staged weights. Native tests verify populated preview geometry before commit, Escape cleanup and CPU fallback. The main viewport and mesh dialog both support brush input.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC07",
@@ -1817,7 +2449,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The desktop smoke verifies a transient stroke, Escape rollback, a single persistent revision, undo and redo in both GPU and CPU viewport configurations."
+              "acceptance_evidence": "The desktop smoke verifies a transient stroke, Escape rollback, a single persistent revision, undo and redo in both GPU and CPU viewport configurations.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC08",
@@ -1829,7 +2465,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Mesh-local move, rotate and scale, soft selection, setup offsets, compatible topology-scoped copy/paste, reset, sparse interpolation, blending and Auto Key are implemented. The desktop test drags an FFD vertex and restores it by pasting the captured pose."
+              "acceptance_evidence": "Mesh-local move, rotate and scale, soft selection, setup offsets, compatible topology-scoped copy/paste, reset, sparse interpolation, blending and Auto Key are implemented. The desktop test drags an FFD vertex and restores it by pasting the captured pose.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC09",
@@ -1841,7 +2481,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Bilinear and cubic grids, stable control points, strength, multi-point lattice manipulation and same-rig multi-mesh targets are supported. Model tests verify shared lattice output on a second mesh and reject incompatible grid changes."
+              "acceptance_evidence": "Bilinear and cubic grids, stable control points, strength, multi-point lattice manipulation and same-rig multi-mesh targets are supported. Model tests verify shared lattice output on a second mesh and reject incompatible grid changes.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC10",
@@ -1853,7 +2497,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "CPU rest and continuity tests plus native float32 bilinear/cubic and nested kernel comparisons pass."
+              "acceptance_evidence": "CPU rest and continuity tests plus native float32 bilinear/cubic and nested kernel comparisons pass.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC11",
@@ -1865,7 +2513,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Child-first composition, disable passthrough, cycle rejection and shared lattice mappings are verified. The lattice editor supports selecting and editing separate nested nodes."
+              "acceptance_evidence": "Child-first composition, disable passthrough, cycle rejection and shared lattice mappings are verified. The lattice editor supports selecting and editing separate nested nodes.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC12",
@@ -1877,7 +2529,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Explicit FFD, warp, affine and terminal skinning operations have stable IDs, strength bindings, reorder controls and snapshot inspection. Tests check intermediate mesh-local and final posed coordinates. Arbitrary post-skin operations are outside the supported stack ordering."
+              "acceptance_evidence": "Explicit FFD, warp, affine and terminal skinning operations have stable IDs, strength bindings, reorder controls and snapshot inspection. Tests check intermediate mesh-local and final posed coordinates. Arbitrary post-skin operations are outside the supported stack ordering.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC13",
@@ -1889,7 +2545,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Terminal skinning is validated. An invalid order and deletion of an operation with a live strength binding are rejected."
+              "acceptance_evidence": "Terminal skinning is validated. An invalid order and deletion of an operation with a live strength binding are rejected.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC14",
@@ -1901,7 +2561,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Persistent scalar, boolean and discrete controls have ranges and stable IDs. Semantic control animation, per-character setup and transient pose overrides work. Vector input is represented by paired scalar controls."
+              "acceptance_evidence": "Persistent scalar, boolean and discrete controls have ranges and stable IDs. Semantic control animation, per-character setup and transient pose overrides work. Vector input is represented by paired scalar controls.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC15",
@@ -1913,9 +2577,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native tests cover one-to-many, many-to-one, stable ordering, curves, discrete attachment switching, slot opacity, constraint target values, and direct animation plus driven bone contributions."
+              "acceptance_evidence": "Native tests cover one-to-many, many-to-one, stable ordering, curves, discrete attachment switching, slot opacity, constraint target values, and direct animation plus driven bone contributions.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P06-M02",
@@ -1931,7 +2603,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Versioned bone transforms connect exact ordered constraint readers and writers. Per-pose reverse scheduling propagates only changed results through FK. Same-root independent branches run neither FK nor constraint solves when a neighboring cascade changes. Earlier writes overwritten by a later constraint do not invalidate final descendants. Animated controls and simultaneous edits match the independent sequential reference across seeded randomized cases. Bone versions, constraints, driven channels, and deformation stages expose execution or reuse diagnostics."
+              "acceptance_evidence": "Versioned bone transforms connect exact ordered constraint readers and writers. Per-pose reverse scheduling propagates only changed results through FK. Same-root independent branches run neither FK nor constraint solves when a neighboring cascade changes. Earlier writes overwritten by a later constraint do not invalidate final descendants. Animated controls and simultaneous edits match the independent sequential reference across seeded randomized cases. Bone versions, constraints, driven channels, and deformation stages expose execution or reuse diagnostics.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC17",
@@ -1943,7 +2619,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Transactions reject active control cycles and nested hierarchy cycles without mutating revisions."
+              "acceptance_evidence": "Transactions reject active control cycles and nested hierarchy cycles without mutating revisions.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC18",
@@ -1955,7 +2635,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Embedded and external character weight editing uses stable mesh, vertex and bone IDs. Native smoke covers a transient external stroke, numeric edits, inherited reset and history without writing the source. Model tests cover compatible refresh, incompatible source-topology rejection, portable Save As and reopened weighted external Make Unique with equivalent output and remapped identities."
+              "acceptance_evidence": "Embedded and external character weight editing uses stable mesh, vertex and bone IDs. Native smoke covers a transient external stroke, numeric edits, inherited reset and history without writing the source. Model tests cover compatible refresh, incompatible source-topology rejection, portable Save As and reopened weighted external Make Unique with equivalent output and remapped identities.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC19",
@@ -1967,7 +2651,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Only typed commands change existing topology, IDs survive compatible edits and branching does not reuse generated IDs. Removing an FFD target fails with an explicit diagnostic and unchanged saved bytes."
+              "acceptance_evidence": "Only typed commands change existing topology, IDs survive compatible edits and branching does not reuse generated IDs. Removing an FFD target fails with an explicit diagnostic and unchanged saved bytes.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC20",
@@ -1979,7 +2667,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing clips, interpolation, blend and journal cover FFD, warp, controls, stack strength, and direct versus driven values. Deformation edits stage until keyed or commit in one Auto Key batch."
+              "acceptance_evidence": "Existing clips, interpolation, blend and journal cover FFD, warp, controls, stack strength, and direct versus driven values. Deformation edits stage until keyed or commit in one Auto Key batch.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC21",
@@ -1991,7 +2683,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Common channel metadata and stable key selection expose the new numeric tracks to both editors. Desktop smoke exercises creating two FFD keys at the playhead and one-transaction undo/redo."
+              "acceptance_evidence": "Common channel metadata and stable key selection expose the new numeric tracks to both editors. Desktop smoke exercises creating two FFD keys at the playhead and one-transaction undo/redo.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC22",
@@ -2003,7 +2699,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Headless evaluation covers all currently supported model operations and remains independent of the editor and Dawn."
+              "acceptance_evidence": "Headless evaluation covers all currently supported model operations and remains independent of the editor and Dawn.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC23",
@@ -2015,7 +2715,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "A production Dawn compute pass writes the draw vertex buffer before native Metal rendering. CPU comparison covers FFD, nested bilinear/cubic warp, affine stage effects, weighted skinning and material preservation. Native smoke verifies use of the production path and the CPU fallback."
+              "acceptance_evidence": "A production Dawn compute pass writes the draw vertex buffer before native Metal rendering. CPU comparison covers FFD, nested bilinear/cubic warp, affine stage effects, weighted skinning and material preservation. Native smoke verifies use of the production path and the CPU fallback.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC24",
@@ -2027,7 +2731,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Setup vertices and edges now evaluate the actual stack with staged rest positions. Setup and Animate FFD use bounded forward sampling of the stack to find a stable local branch. Invalid intersections and singular drags retain the last valid result with a diagnostic. Existing and virtual warp cells use the same pose path. The native reflected and sheared nested-warp fixture checks preview/commit equivalence, cancellation, undo/redo, and Auto Key. Historical Spine parity is tracked separately."
+              "acceptance_evidence": "Setup vertices and edges now evaluate the actual stack with staged rest positions. Setup and Animate FFD use bounded forward sampling of the stack to find a stable local branch. Invalid intersections and singular drags retain the last valid result with a diagnostic. Existing and virtual warp cells use the same pose path. The native reflected and sheared nested-warp fixture checks preview/commit equivalence, cancellation, undo/redo, and Auto Key. Historical Spine parity is tracked separately.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC25",
@@ -2039,7 +2747,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Topology, paint, FFD, warp, stack, controls and keys all use the project journal and transaction validation."
+              "acceptance_evidence": "Topology, paint, FFD, warp, stack, controls and keys all use the project journal and transaction validation.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC26",
@@ -2051,7 +2763,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Deterministic v5 round-trips, legacy v1–v4, portable Save As, asset references and malformed/stale validation pass."
+              "acceptance_evidence": "Deterministic v5 round-trips, legacy v1–v4, portable Save As, asset references and malformed/stale validation pass.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC27",
@@ -2063,7 +2779,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Setup vertex, edge and warp input and prepared-preview percentiles were measured in both renderer configurations, including the denser fixture. Existing CPU versus GPU playback, memory, timing and Metal drawable results are preserved. Physical panel scanout is separately NOT VERIFIED and does not gate subsequent development."
+              "acceptance_evidence": "Setup vertex, edge and warp input and prepared-preview percentiles were measured in both renderer configurations, including the denser fixture. Existing CPU versus GPU playback, memory, timing and Metal drawable results are preserved. Physical panel scanout is separately NOT VERIFIED and does not gate subsequent development.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC28",
@@ -2075,7 +2795,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Headless ID-based editing and sampling, documented CPU/GPU boundaries and command schemas are available for future Python, MCP, tracking and runtime consumers."
+              "acceptance_evidence": "Headless ID-based editing and sampling, documented CPU/GPU boundaries and command schemas are available for future Python, MCP, tracking and runtime consumers.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC29",
@@ -2087,7 +2811,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The four-character fixture verifies weighted meshes, distinct topology, independent sample times, shared controls, nested warps, stack composition, discrete attachment response and atomic incompatible-topology rejection after relocation. Playback and weight-paint authoring are shown in the linked artifacts."
+              "acceptance_evidence": "The four-character fixture verifies weighted meshes, distinct topology, independent sample times, shared controls, nested warps, stack composition, discrete attachment response and atomic incompatible-topology rejection after relocation. Playback and weight-paint authoring are shown in the linked artifacts.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P06-AC30",
@@ -2099,16 +2827,28 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "See the macOS ARM64, Rosetta x64 and sanitizer matrix below."
+              "acceptance_evidence": "See the macOS ARM64, Rosetta x64 and sanitizer matrix below.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P07",
@@ -2133,7 +2873,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The workspace smoke launches the native shell, switches layouts and exercises Inspector and Settings. Additional authoring options, hierarchy and dedicated tool panels remain open."
+              "acceptance_evidence": "The workspace smoke launches the native shell, switches layouts and exercises Inspector and Settings. Additional authoring options, hierarchy and dedicated tool panels remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC02",
@@ -2145,7 +2889,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Workspace and shortcut preferences have editor-owned modules. The hierarchy remains item-based and presentation state still spans several local selection models."
+              "acceptance_evidence": "Workspace and shortcut preferences have editor-owned modules. The hierarchy remains item-based and presentation state still spans several local selection models.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC03",
@@ -2157,7 +2905,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "A shared native palette, focus and toolbar rules exist. Icon, custom canvas and component style consolidation remains open."
+              "acceptance_evidence": "A shared native palette, focus and toolbar rules exist. Icon, custom canvas and component style consolidation remains open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC04",
@@ -2169,7 +2921,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The native workspace smoke floats Animation, switches away and back, restores it and resets the layout to a docked state."
+              "acceptance_evidence": "The native workspace smoke floats Animation, switches away and back, restores it and resets the layout to a docked state.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC05",
@@ -2181,7 +2937,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The native smoke switches all six presets, saves and renames a custom layout, tests viewport focus, reopens settings and restores the saved layout."
+              "acceptance_evidence": "The native smoke switches all six presets, saves and renames a custom layout, tests viewport focus, reopens settings and restores the saved layout.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC06",
@@ -2193,7 +2953,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Viewport, hierarchy, Inspector and Rig Controls share persistent object selection. Mesh vertex, edge and face selection is attachment- and topology-scoped. Authored warp points synchronize by persistent ID and empty lattice cells retain a local cell identity. The stack dialog retains a mesh-scoped stage ID, and both animation canvases share clip-scoped track and key selection with filtering and independent cancellation. The workspace, mesh and animation tests exercise those surfaces."
+              "acceptance_evidence": "Viewport, hierarchy, Inspector and Rig Controls share persistent object selection. Mesh vertex, edge and face selection is attachment- and topology-scoped. Authored warp points synchronize by persistent ID and empty lattice cells retain a local cell identity. The stack dialog retains a mesh-scoped stage ID, and both animation canvases share clip-scoped track and key selection with filtering and independent cancellation. The workspace, mesh and animation tests exercise those surfaces.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC07",
@@ -2205,7 +2969,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing navigation and native input smoke remain available. Filtering, context-sensitive commands and full hardware workflow verification remain open."
+              "acceptance_evidence": "Existing navigation and native input smoke remain available. Filtering, context-sensitive commands and full hardware workflow verification remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC08",
@@ -2217,7 +2985,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native macOS Setup and Animate tests cover local and world transform handles, shared pivots, grouped and constrained edits, Setup bone creation, name overlays, and continuous numeric manipulation of Animate and linked poses. Tested commits are atomic and Escape restores the prior state. See the requirement checklist above."
+              "acceptance_evidence": "Native macOS Setup and Animate tests cover local and world transform handles, shared pivots, grouped and constrained edits, Setup bone creation, name overlays, and continuous numeric manipulation of Animate and linked poses. Tested commits are atomic and Escape restores the prior state. See the requirement checklist above.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC09",
@@ -2229,7 +3001,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native workflow tests cover single and grouped selection, duplication, rename, filtering, visibility, navigation and deletion. Quartz tests cover sibling ordering, world-preserving cross-parent insertion, invalid drops and slot draw order. The scale fixture verifies incremental insert/remove, nested expansion, persistent indexes and save/reopen. See the checklist above."
+              "acceptance_evidence": "Native workflow tests cover single and grouped selection, duplication, rename, filtering, visibility, navigation and deletion. Quartz tests cover sibling ordering, world-preserving cross-parent insertion, invalid drops and slot draw order. The scale fixture verifies incremental insert/remove, nested expansion, persistent indexes and save/reopen. See the checklist above.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC10",
@@ -2241,9 +3017,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native macOS Setup, Animate and linked Inspector workflows cover typed properties, evaluated Stack and Driven Response previews, cancellation, atomic history, field-level resets and v6 save/reopen. See the Criterion 10 checklist."
+              "acceptance_evidence": "Native macOS Setup, Animate and linked Inspector workflows cover typed properties, evaluated Stack and Driven Response previews, cancellation, atomic history, field-level resets and v6 save/reopen. See the Criterion 10 checklist.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P07-M02",
@@ -2259,7 +3043,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native macOS Setup creates, retargets, configures, orders, duplicates and deletes supported constraints. Tests verify IK, aim and transform outputs, diagnostics, existing bone workflows, Animate and linked poses, history and reopened v6 output. See the Criterion 11 checklist."
+              "acceptance_evidence": "Native macOS Setup creates, retargets, configures, orders, duplicates and deletes supported constraints. Tests verify IK, aim and transform outputs, diagnostics, existing bone workflows, Animate and linked poses, history and reopened v6 output. See the Criterion 11 checklist.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC12",
@@ -2271,7 +3059,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native macOS authoring verifies same-rig slot reparenting, region and mesh attachments, active/fallback skins, grouped and Quartz-dragged draw order, animation and linked artwork. Metal framebuffer checks and byte-identical v6 resave verify the integrated output. See the Criterion 12 checklist."
+              "acceptance_evidence": "Native macOS authoring verifies same-rig slot reparenting, region and mesh attachments, active/fallback skins, grouped and Quartz-dragged draw order, animation and linked artwork. Metal framebuffer checks and byte-identical v6 resave verify the integrated output. See the Criterion 12 checklist.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC13",
@@ -2286,7 +3078,11 @@
               "acceptance_evidence": "Native macOS Qt and Metal fixtures verify the four-character shared rig, Duplicate Rig and Make Unique, external link creation and compatible refresh, incompatible-source rejection, override isolation, atomic history, portable reopen and cold launch.",
               "depends_on": [
                 "DYN-P07-VIEWPORT-OUTLINES"
-              ]
+              ],
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC14",
@@ -2298,9 +3094,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Prior external weight and rig workflows remain tested. Scope, revisions and conflict diagnostics require more UI integration."
+              "acceptance_evidence": "Prior external weight and rig workflows remain tested. Scope, revisions and conflict diagnostics require more UI integration.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P07-M03",
@@ -2316,7 +3120,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native Metal and CPU fallback smoke verifies direct nonlinear vertex, edge and face editing, including prepared-preview and committed render-geometry agreement. Complete topology and UV authoring in the main workspace remain open."
+              "acceptance_evidence": "Native Metal and CPU fallback smoke verifies direct nonlinear vertex, edge and face editing, including prepared-preview and committed render-geometry agreement. Complete topology and UV authoring in the main workspace remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC16",
@@ -2328,7 +3136,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Direct viewport strokes and undo remain verified. Brush options, locking, assignment and override controls need integrated panels."
+              "acceptance_evidence": "Direct viewport strokes and undo remain verified. Brush options, locking, assignment and override controls need integrated panels.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC17",
@@ -2340,7 +3152,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native main viewport FFD and Auto Key remain tested. Soft selection and the full copy, paste, rotate and scale workflow remain open."
+              "acceptance_evidence": "Native main viewport FFD and Auto Key remain tested. Soft selection and the full copy, paste, rotate and scale workflow remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC18",
@@ -2352,7 +3168,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement."
+              "acceptance_evidence": "Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC19",
@@ -2364,7 +3184,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified."
+              "acceptance_evidence": "Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC20",
@@ -2376,7 +3200,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing dialogs and runtime evaluation remain available. The Rig Controls workspace has a selection dock synchronized with the hierarchy and Inspector. Dedicated authoring controls are open."
+              "acceptance_evidence": "Existing dialogs and runtime evaluation remain available. The Rig Controls workspace has a selection dock synchronized with the hierarchy and Inspector. Dedicated authoring controls are open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC21",
@@ -2388,9 +3216,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing validated authoring and response behavior are retained. Interactive graph and detailed diagnostics remain open."
+              "acceptance_evidence": "Existing validated authoring and response behavior are retained. Interactive graph and detailed diagnostics remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P07-M04",
@@ -2406,7 +3242,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The toolbar displays current mode. The Inspector disables Setup authoring fields in Animate. Expanded context availability and feedback remain open."
+              "acceptance_evidence": "The toolbar displays current mode. The Inspector disables Setup authoring fields in Animate. Expanded context availability and feedback remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC23",
@@ -2418,7 +3258,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing Dopesheet operations and native smoke are retained. Filter targets follow the full object selection and key selection is shared with the Graph. Remaining professional filtering, context and synchronization workflows are open."
+              "acceptance_evidence": "Existing Dopesheet operations and native smoke are retained. Filter targets follow the full object selection and key selection is shared with the Graph. Remaining professional filtering, context and synchronization workflows are open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC24",
@@ -2430,7 +3274,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The Graph shares the Dopesheet’s clip-scoped key selection, supports marquee on the active curve and uses both coordinates for numeric key picking. Rich multi-channel visibility and interaction verification remain open."
+              "acceptance_evidence": "The Graph shares the Dopesheet’s clip-scoped key selection, supports marquee on the active curve and uses both coordinates for numeric key picking. Rich multi-channel visibility and interaction verification remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC25",
@@ -2442,7 +3290,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing playback actions and animation dock remain available. Full playback settings and textured ghost controls remain open."
+              "acceptance_evidence": "Existing playback actions and animation dock remain available. Full playback settings and textured ghost controls remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC26",
@@ -2454,9 +3306,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing native animation and deformation smoke exercises key creation, Auto Key, preview and history with the authoritative clip."
+              "acceptance_evidence": "Existing native animation and deformation smoke exercises key creation, Auto Key, preview and history with the authoritative clip.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P07-M05",
@@ -2472,7 +3332,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Input unit tests and native smoke cover the shared registry, dispatch, focus isolation and router. New toolbar actions reuse the same IDs."
+              "acceptance_evidence": "Input unit tests and native smoke cover the shared registry, dispatch, focus isolation and router. New toolbar actions reuse the same IDs.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC28",
@@ -2484,7 +3348,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The bundled profile remains immutable and active by default. Native settings smoke verifies custom rebinding without altering the packaged reference."
+              "acceptance_evidence": "The bundled profile remains immutable and active by default. Native settings smoke verifies custom rebinding without altering the packaged reference.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC29",
@@ -2496,7 +3364,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "All 394 category/action pairs match the existing matrix. Coverage is 39 DynaMo-verified, 95 implemented with verification pending and 260 planned. Planned entries distinguish workflow gaps, feature dependencies and applicability pending. Per-workflow reference checks remain open."
+              "acceptance_evidence": "All 394 category/action pairs match the existing matrix. Coverage is 39 DynaMo-verified, 95 implemented with verification pending and 260 planned. Planned entries distinguish workflow gaps, feature dependencies and applicability pending. Per-workflow reference checks remain open.",
+              "scope": "Future",
+              "feature_priority": "Should Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P07-AC30",
@@ -2508,7 +3380,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "DynaMo behavior has automated coverage. Exact historical Spine Editor 4.3.00 equivalence is still unavailable and the launcher and inspected beta provide distinct evidence."
+              "acceptance_evidence": "DynaMo behavior has automated coverage. Exact historical Spine Editor 4.3.00 equivalence is still unavailable and the launcher and inspected beta provide distinct evidence.",
+              "scope": "Future",
+              "feature_priority": "Should Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P07-AC31",
@@ -2518,9 +3394,25 @@
               "evidence": [
                 "docs/development/PHASE_07_VERIFICATION.md#L180"
               ],
-              "subtasks": [],
+              "subtasks": [
+                {
+                  "id": "DYN-P07-AC31-F01",
+                  "title": "Comprehensive historical Spine interaction parity",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                }
+              ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The macOS workspace smoke exercises search, alternative and unassigned bindings, contextual conflict explanations, per-binding reset, file export, Spine text import, future-action preservation, profile switching, persistence and immutable default restoration in the editor. Unit tests cover case, punctuation, keypad and literal/physical key overlaps. Windows and physical keypad input remain unverified."
+              "acceptance_evidence": "The macOS workspace smoke exercises search, alternative and unassigned bindings, contextual conflict explanations, per-binding reset, file export, Spine text import, future-action preservation, profile switching, persistence and immutable default restoration in the editor. Unit tests cover case, punctuation, keypad and literal/physical key overlaps. Windows and physical keypad input remain unverified.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC32",
@@ -2532,7 +3424,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing open, save and portable Save As are retained. New and Open Recent actions are available. Native smoke covers creating a fresh document. Asset browsing and broader recent-file verification remain open."
+              "acceptance_evidence": "Existing open, save and portable Save As are retained. New and Open Recent actions are available. Native smoke covers creating a fresh document. Asset browsing and broader recent-file verification remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC33",
@@ -2544,7 +3440,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Dirty revisions receive atomic recovery copies in the per-user data directory. The native editor smoke rejects a malformed recovery copy, opens a valid copy as an unsaved document, saves to a different directory, reopens it, checks the rebased asset and compares the original file byte for byte. Existing Save and Save As safeguards remain covered."
+              "acceptance_evidence": "Dirty revisions receive atomic recovery copies in the per-user data directory. The native editor smoke rejects a malformed recovery copy, opens a valid copy as an unsaved document, saves to a different directory, reopens it, checks the rebased asset and compares the original file byte for byte. Existing Save and Save As safeguards remain covered.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC34",
@@ -2556,7 +3456,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing native history and Escape regressions pass. Setup group transform, Animate group Auto Key, linked-character pose, sibling ordering, numeric editing, visibility and deletion use guarded authoritative transactions. The viewport cancels an active transform with Escape before clearing the selection. Workflows for the rest of the phase remain open."
+              "acceptance_evidence": "Existing native history and Escape regressions pass. Setup group transform, Animate group Auto Key, linked-character pose, sibling ordering, numeric editing, visibility and deletion use guarded authoritative transactions. The viewport cancels an active transform with Escape before clearing the selection. Workflows for the rest of the phase remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC35",
@@ -2568,7 +3472,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The shortcut settings dialog and filtered viewport/file diagnostics dock exist. Broad preferences and structured tool diagnostics are open."
+              "acceptance_evidence": "The shortcut settings dialog and filtered viewport/file diagnostics dock exist. Broad preferences and structured tool diagnostics are open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC36",
@@ -2580,7 +3488,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "New search, Inspector and settings controls have accessible names. Native HID and accessibility workflow verification remain open."
+              "acceptance_evidence": "New search, Inspector and settings controls have accessible names. Native HID and accessibility workflow verification remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC37",
@@ -2592,7 +3504,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Workspace switching is measured through restored Qt layout. A small native selection fixture measures synchronous hierarchy and Inspector updates. Large hierarchy, inspector, playback and memory measurements remain open."
+              "acceptance_evidence": "Workspace switching is measured through restored Qt layout. A small native selection fixture measures synchronous hierarchy and Inspector updates. Large hierarchy, inspector, playback and memory measurements remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC38",
@@ -2604,7 +3520,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Workspaces and registered actions stay separate from the project. Full editor integration contracts for future panels remain open."
+              "acceptance_evidence": "Workspaces and registered actions stay separate from the project. Full editor integration contracts for future panels remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC39",
@@ -2616,7 +3536,11 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The prior four-character demo remains available. Six workspace stills use Beacon in the inherited demo. The full Phase 07 authoring and recording sequence remains pending."
+              "acceptance_evidence": "The prior four-character demo remains available. Six workspace stills use Beacon in the inherited demo. The full Phase 07 authoring and recording sequence remains pending.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-AC40",
@@ -2628,9 +3552,17 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The existing macOS matrix and the expanded workspace/Inspector/shortcut smoke cover this increment. Final Phase 07 workflow evidence and documentation remain open."
+              "acceptance_evidence": "The existing macOS matrix and the expanded workspace/Inspector/shortcut smoke cover this increment. Final Phase 07 workflow evidence and documentation remain open.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         },
         {
           "id": "DYN-P07-M06",
@@ -2649,37 +3581,61 @@
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S01",
                   "title": "White hover and turquoise selected outlines with consistent geometry",
                   "workflow": "Backlog",
-                  "verification": "NOT VERIFIED"
+                  "verification": "NOT VERIFIED",
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S02",
                   "title": "Use alpha contours for region attachments and mesh boundaries where applicable",
                   "workflow": "Backlog",
-                  "verification": "NOT VERIFIED"
+                  "verification": "NOT VERIFIED",
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S03",
                   "title": "Follow evaluated and deformed geometry",
                   "workflow": "Backlog",
-                  "verification": "NOT VERIFIED"
+                  "verification": "NOT VERIFIED",
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S04",
                   "title": "Separate regular selection from Mesh Edit Mode and keep gizmos and picking intact",
                   "workflow": "Backlog",
-                  "verification": "NOT VERIFIED"
+                  "verification": "NOT VERIFIED",
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S05",
                   "title": "Keep hover independent of document, Inspector selection and history",
                   "workflow": "Backlog",
-                  "verification": "NOT VERIFIED"
+                  "verification": "NOT VERIFIED",
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S06",
                   "title": "Verify against owner-provided references and measure native viewport behavior",
                   "workflow": "Backlog",
-                  "verification": "NOT VERIFIED"
+                  "verification": "NOT VERIFIED",
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
@@ -2698,7 +3654,11 @@
                 "Follow skinning, FFD, warp and transforms and replace inappropriate rectangular outlines.",
                 "Keep mesh editing overlays distinct and preserve transform tools, selection rules and picking.",
                 "Hover causes no project edit or undo entry. Measure rendering cost and verify on native Metal."
-              ]
+              ],
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-CI-WINDOWS-BOOTSTRAP",
@@ -2718,7 +3678,11 @@
                 "Preserve dependency pinning. Run Windows Debug and Release builds and applicable tests on hosted CI.",
                 "Record hosted results separately from native D3D12 and physical input evidence."
               ],
-              "platform": "Windows x64"
+              "platform": "Windows x64",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P07-MODE-WORKSPACE",
@@ -2736,7 +3700,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-1"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S02",
@@ -2745,7 +3713,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-2"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S03",
@@ -2754,7 +3726,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-3"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S04",
@@ -2763,7 +3739,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-4"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S05",
@@ -2772,7 +3752,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-5"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S06",
@@ -2781,7 +3765,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S07",
@@ -2790,7 +3778,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-7"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S08",
@@ -2799,7 +3791,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-8"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S09",
@@ -2808,7 +3804,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-9"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 },
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S10",
@@ -2817,7 +3817,11 @@
                   "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-10"
-                  ]
+                  ],
+                  "scope": "Core",
+                  "feature_priority": "Must Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
@@ -2844,7 +3848,11 @@
                 "DYN-P07-AC34",
                 "DYN-P07-AC38",
                 "DYN-P07-AC40"
-              ]
+              ],
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-BRANDING-MAC-ICON",
@@ -2862,16 +3870,28 @@
                 "Review canvas proportions, optical size, padding and subtle edge treatment while preserving the approved logo.",
                 "Regenerate consistent assets and preserve Windows icon compatibility.",
                 "Verify Finder, Dock and app-switcher appearance on macOS."
-              ]
+              ],
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
       ],
       "platform_verification": {
         "macOS ARM64": "See the scoped evidence and individual acceptance results",
         "Windows x64": "NOT VERIFIED",
         "Direct3D 12": "NOT VERIFIED"
-      }
+      },
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P08",
@@ -2895,7 +3915,11 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P08-PLAN02",
@@ -2905,15 +3929,64 @@
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
-              "subtasks": [],
+              "subtasks": [
+                {
+                  "id": "DYN-P08-PLAN02-F01",
+                  "title": "Advanced Script Editor autocomplete",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P08-PLAN02-F02",
+                  "title": "Advanced UI Command Echo workflows",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P08-PLAN02-F03",
+                  "title": "Extended scripting productivity tools",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                }
+              ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "requirements": [
                 "Include Python Console, Script Editor, Command History, Command Echo, and diagnostics."
+              ],
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes",
+              "core_requirements": [
+                "Provide an interactive Python console, basic Script Editor, command history, headless scripting and essential diagnostics."
               ]
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
-      ]
+      ],
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P09",
@@ -2937,7 +4010,11 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P09-PLAN02",
@@ -2947,8 +4024,38 @@
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
-              "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "subtasks": [
+                {
+                  "id": "DYN-P09-PLAN02-F01",
+                  "title": "Expanded artistic animation skill libraries",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P09-PLAN02-F02",
+                  "title": "Advanced AI animation evaluation and refinement",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                }
+              ],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes",
+              "core_requirements": [
+                "Provide basic extensible technical and animation skills with a provider-agnostic architecture."
+              ]
             },
             {
               "id": "DYN-P09-PLAN03",
@@ -2958,8 +4065,27 @@
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
-              "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "subtasks": [
+                {
+                  "id": "DYN-P09-PLAN03-F01",
+                  "title": "Advanced community skill distribution",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                }
+              ],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes",
+              "core_requirements": [
+                "Discover built-in, custom and project skill packages with version metadata and extension without recompiling."
+              ]
             },
             {
               "id": "DYN-P09-PLAN04",
@@ -2969,12 +4095,145 @@
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
-              "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "subtasks": [
+                {
+                  "id": "DYN-P09-PLAN04-F01",
+                  "title": "Advanced skill dependency management",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                }
+              ],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes",
+              "core_requirements": [
+                "Enforce controlled script permissions and support basic dependency validation for installed skill packages."
+              ]
+            },
+            {
+              "id": "DYN-P09-OPTIONAL-CHAT",
+              "title": "Embedded AI chatbot and built-in model integration",
+              "workflow": "Backlog",
+              "verification": "NOT VERIFIED",
+              "requirements": [],
+              "scope": "Future",
+              "feature_priority": "Good to Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No",
+              "subtasks": []
+            },
+            {
+              "id": "DYN-P09-RESEARCH-25D",
+              "title": "AI-Assisted 2.5D Rotation",
+              "workflow": "Backlog",
+              "verification": "NOT VERIFIED",
+              "requirements": [
+                "Investigate consistent novel viewpoints from one 2D illustration or isolated artwork attachment for an animatable rotation control.",
+                "Compare mesh-based, Gaussian splatting, neural rendering, image generation and hybrid approaches. Evaluate character identity, occlusion, silhouette, alpha and temporal consistency.",
+                "Assess non-destructive preview performance, custom rig controls and driven parameters, optional local and provider-agnostic execution, and Unity and Unreal baking compatibility."
+              ],
+              "scope": "R&D",
+              "feature_priority": "Good to Have",
+              "release": "TBD",
+              "release_blocker": "No",
+              "subtasks": [
+                {
+                  "id": "DYN-P09-RESEARCH-25D-S01",
+                  "title": "Single-Image 3D Reconstruction",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "R&D",
+                  "feature_priority": "Good to Have",
+                  "release": "TBD",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P09-RESEARCH-25D-S02",
+                  "title": "Gaussian Splatting and alternative 3D representations",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "R&D",
+                  "feature_priority": "Good to Have",
+                  "release": "TBD",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P09-RESEARCH-25D-S03",
+                  "title": "Multi-view generation and visual consistency",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "R&D",
+                  "feature_priority": "Good to Have",
+                  "release": "TBD",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P09-RESEARCH-25D-S04",
+                  "title": "Stylized character and transparent artwork preservation",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "R&D",
+                  "feature_priority": "Good to Have",
+                  "release": "TBD",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P09-RESEARCH-25D-S05",
+                  "title": "Animatable viewpoint controls and rig integration",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "R&D",
+                  "feature_priority": "Good to Have",
+                  "release": "TBD",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P09-RESEARCH-25D-S06",
+                  "title": "Runtime-compatible baking and export strategies",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "R&D",
+                  "feature_priority": "Good to Have",
+                  "release": "TBD",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P09-RESEARCH-25D-S07",
+                  "title": "Model licensing, resource requirements and local execution feasibility",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "R&D",
+                  "feature_priority": "Good to Have",
+                  "release": "TBD",
+                  "release_blocker": "No"
+                }
+              ]
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
-      ]
+      ],
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P09.1",
@@ -2998,7 +4257,11 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Future",
+              "feature_priority": "Good to Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P09.1-PLAN02",
@@ -3009,7 +4272,11 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Future",
+              "feature_priority": "Good to Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P09.1-PLAN03",
@@ -3020,7 +4287,11 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Future",
+              "feature_priority": "Good to Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             },
             {
               "id": "DYN-P09.1-PLAN04",
@@ -3031,11 +4302,23 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Future",
+              "feature_priority": "Good to Have",
+              "release": "Post-v1.0",
+              "release_blocker": "No"
             }
-          ]
+          ],
+          "scope": "Future",
+          "feature_priority": "Good to Have",
+          "release": "Post-v1.0",
+          "release_blocker": "No"
         }
-      ]
+      ],
+      "scope": "Future",
+      "feature_priority": "Good to Have",
+      "release": "Post-v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P10",
@@ -3059,7 +4342,11 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P10-PLAN02",
@@ -3069,15 +4356,75 @@
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
-              "subtasks": [],
+              "subtasks": [
+                {
+                  "id": "DYN-P10-PLAN02-F01",
+                  "title": "Bone Animation Textures (BAT)",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P10-PLAN02-F02",
+                  "title": "Vertex Animation Textures (VAT)",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P10-PLAN02-F03",
+                  "title": "Advanced GPU animation instancing",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P10-PLAN02-F04",
+                  "title": "Advanced baking precision and specialized baking workflows",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                }
+              ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
               "requirements": [
                 "Include BAT and VAT, GPU instancing, and native Unity and Unreal integration."
+              ],
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes",
+              "core_requirements": [
+                "Export standard skeletal animation for the Unity and Unreal runtimes. Verify essential export interoperability and performance."
               ]
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
-      ]
+      ],
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     },
     {
       "id": "DYN-P11",
@@ -3106,7 +4453,11 @@
                 "Measure window and dock resizing, viewport surface reconfiguration, Qt layout and event processing.",
                 "Investigate GPU synchronization, Retina and high-DPI behavior.",
                 "Report median, P95 and P99 latency in Debug and Release."
-              ]
+              ],
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             },
             {
               "id": "DYN-P11-PLAN02",
@@ -3116,12 +4467,36 @@
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
-              "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "subtasks": [
+                {
+                  "id": "DYN-P11-PLAN02-F01",
+                  "title": "Intel Mac native desktop support",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "requirements": [],
+                  "scope": "Future",
+                  "feature_priority": "Should Have",
+                  "release": "Post-v1.0",
+                  "release_blocker": "No"
+                }
+              ],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "scope": "Core",
+              "feature_priority": "Must Have",
+              "release": "v1.0",
+              "release_blocker": "Yes"
             }
-          ]
+          ],
+          "scope": "Core",
+          "feature_priority": "Must Have",
+          "release": "v1.0",
+          "release_blocker": "No"
         }
-      ]
+      ],
+      "scope": "Core",
+      "feature_priority": "Must Have",
+      "release": "v1.0",
+      "release_blocker": "No"
     }
   ]
 }

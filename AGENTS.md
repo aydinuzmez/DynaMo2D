@@ -67,6 +67,10 @@ During implementation, maintain progress, dependencies, defects, blockers and af
 
 Set the task status to Testing during verification. Record actual results, evidence and platform limitations. Update verification independently from workflow. Set Done only when the applicable completion criteria are satisfied. Link actual commits and pull requests, update affected documentation and retain open verification requirements.
 
+### Release scope
+
+Prioritize Core work until v1.0. Future and R&D work does not block release. Record and classify new ideas before implementation and obtain explicit owner approval to implement experimental technology. Keep scope, feature priority, target release and blocker metadata synchronized across GitHub Projects, the inventory, roadmap documentation and website progress. Preserve historical verification, keep deferred items discoverable, and mark work complete only when its acceptance evidence supports that status.
+
 ### Primary Git checkout
 
 Use the existing SpineProject directory containing this file as the primary checkout for development, commits, and pushes. Its upstream is `origin` at `https://github.com/aydinuzmez/DynaMo2D.git`, with local `develop` tracking `origin/develop`. Use this checkout for routine development and publication. Keep historical publication checkouts as local evidence.

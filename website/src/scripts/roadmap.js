@@ -1,3 +1,5 @@
+import { activePhaseProgress, phaseProgress } from '../lib/phase-progress.mjs';
+
 const container = document.querySelector('#roadmap');
 const results = document.querySelector('#results');
 const message = document.querySelector('#result-count');
@@ -33,12 +35,23 @@ function updateReadout(data) {
     panel.append(element('strong', done.length + ' / ' + members.length + ' done'));
     progress.append(panel);
   }
-  const criteria = rows.filter(row => /^DYN-P07-AC\d{2}$/.test(row.id));
-  const counts = Object.fromEntries(data.verifications.map(state => [state, criteria.filter(row => row.verification === state).length]));
-  const panel = element('div', 'Phase 07 acceptance', 'panel');
-  panel.append(element('strong', counts.PASS + ' / ' + (criteria.length - counts['NOT APPLICABLE']) + ' PASS'),
-               element('span', counts.PARTIAL + ' PARTIAL · ' + counts['NOT VERIFIED'] + ' NOT VERIFIED'));
-  progress.append(panel);
+  const release = phaseProgress(rows);
+  const core = element('div', 'Core v1.0 release', 'panel');
+  core.append(element('strong', release.completed + ' / ' + release.total + ' phases complete'));
+  progress.append(core);
+  for (const [scope, label] of [['Future', 'Future Features'], ['R&D', 'Research & Development']]) {
+    const work = rows.filter(row => row.scope === scope && ['task', 'subtask'].includes(row.kind));
+    const done = work.filter(row => row.workflow === 'Done' && row.verification === 'PASS');
+    const panel = element('div', label, 'panel');
+    panel.append(element('strong', done.length + ' / ' + work.length + ' verified'));
+    progress.append(panel);
+  }
+  for (const phase of release.active) {
+    const historical = activePhaseProgress(rows, phase);
+    const panel = element('div', phase.title + ' · full phase', 'panel');
+    panel.append(element('strong', historical.percentage + '% ' + historical.label.toLowerCase()));
+    progress.append(panel);
+  }
 }
 
 function start(data) {
@@ -48,10 +61,11 @@ function start(data) {
   for (const row of rows) {
     if (!children.has(row.parent)) children.set(row.parent, []);
     children.get(row.parent).push(row);
-    row.searchText = [row.title,row.id,row.summary,row.category,...row.requirements].filter(Boolean).join(' ').toLowerCase();
+    row.searchText = [row.title,row.id,row.summary,row.category,row.scope,...row.requirements,...(row.core_requirements || [])].filter(Boolean).join(' ').toLowerCase();
   }
   for (const select of selectors) {
     const key = select.dataset.filter;
+    if (key === 'scope') continue;
     const values = key === 'workflow' ? data.workflows : key === 'verification' ? data.verifications :
       [...new Set(rows.map(row => row[key]).filter(Boolean))].sort();
     select.append(...values.map(value => new Option(value, value)));
@@ -69,16 +83,22 @@ function start(data) {
 
   function detail(row) {
     const body = element('div', null, 'contents');
-    const meta = [row.id,row.category,row.priority,row.release,row.platform,row.verification_scope].filter(Boolean);
+    const meta = [row.id,row.category,row.priority,row.scope,row.feature_priority,row.release,
+      row.release_blocker === 'Yes' ? 'Release blocker' : null,row.platform,row.verification_scope].filter(Boolean);
     if (row.phase) meta.splice(1, 0, 'Phase ' + row.phase);
     if (row.milestone_key && index.has(row.milestone_key)) meta.push(index.get(row.milestone_key).title);
     body.append(element('p', meta.join(' · '), 'meta'));
     if (row.due) body.append(element('p', 'Scheduled milestone · ' + row.due.slice(0,10)));
     if (row.summary) body.append(element('p', row.summary));
+    if (row.core_requirements?.length) {
+      const list = element('ul');
+      list.append(...row.core_requirements.map(text => element('li', text)));
+      body.append(element('strong', 'Core release requirements'), list);
+    }
     if (row.requirements.length) {
       const list = element('ul');
       list.append(...row.requirements.map(text => element('li', text)));
-      body.append(element('strong','Acceptance criteria'), list);
+      body.append(element('strong',row.core_requirements?.length ? 'Original acceptance criteria' : 'Acceptance criteria'), list);
     }
     for (const [platform, verdict] of Object.entries(row.platform_evidence)) body.append(element('p', platform + ' · ' + verdict));
     const related = [['Parent', row.parent ? [row.parent] : []], ['Depends on', row.depends_on],
@@ -146,7 +166,9 @@ function start(data) {
     term = search.value.trim().toLowerCase();
     filtering = term.length > 0 || selectors.some(select => select.value);
     const visible = rows.filter(row => (!term || row.searchText.includes(term)) &&
-      selectors.every(select => !select.value || row[select.dataset.filter] === select.value));
+      selectors.every(select => !select.value || (select.dataset.filter === 'scope' && select.value === 'Core'
+        ? row.scope === 'Core' && row.release === 'v1.0'
+        : row[select.dataset.filter] === select.value)));
     retained = new Set();
     for (const match of visible) {
       for (let row = match; row && !retained.has(row.id); row = index.get(row.parent)) retained.add(row.id);

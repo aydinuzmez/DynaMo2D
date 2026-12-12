@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activePhaseProgress, phaseProgress } from '../src/lib/phase-progress.mjs';
+import { activePhaseProgress, currentDevelopment, phaseProgress } from '../src/lib/phase-progress.mjs';
 
-const item = (kind, id, workflow, verification) => ({kind, id, workflow, verification});
+const item = (kind, id, workflow, verification) => ({kind, id, workflow, verification, scope: 'Core', release: 'v1.0'});
 const phase = (id, workflow) => item('phase', id, workflow);
-const gate = workflow => item('gate', 'GATE', workflow);
-const packaging = (workflow, verification) => item('task', 'DYN-P11-PLAN02', workflow, verification);
+const gate = workflow => ({...item('gate', 'GATE', workflow), release_blocker: 'Yes'});
+const packaging = (workflow, verification) => ({...item('task', 'DYN-P11-PLAN02', workflow, verification), release_blocker: 'Yes'});
 
 test('counts phases only, floors the percentage, and identifies all active phases', () => {
   const rows = [
@@ -71,4 +71,20 @@ test('preserves fractional acceptance progress', () => {
     parent: active.id,
   }));
   assert.equal(activePhaseProgress([active, ...criteria], active).percentage, 32.5);
+});
+
+test('mixed phases complete against applicable verified Core blockers only', () => {
+  const mixed = phase('DYN-P42', 'Testing');
+  const optionalPhase = {...phase('DYN-P43', 'Backlog'), scope: 'Future', release: 'Post-v1.0'};
+  const required = {...item('task', 'DYN-P42-AC01', 'Done', 'PASS'), parent: mixed.id, release_blocker: 'Yes'};
+  const optional = {...item('task', 'DYN-P42-AC02', 'Backlog', 'NOT VERIFIED'), parent: mixed.id, scope: 'Future', release: 'Post-v1.0'};
+  const research = {...item('subtask', 'R1', 'Backlog'), parent: required.id, scope: 'R&D', release: 'TBD'};
+  const rows = [mixed, optionalPhase, required, optional, research, gate('Done')];
+  assert.equal(phaseProgress(rows).percentage, 100);
+  assert.equal(phaseProgress(rows).total, 1);
+  assert.deepEqual(currentDevelopment(rows), []);
+  assert.deepEqual(currentDevelopment([...rows, {...research, workflow: 'Testing'}]).map(row => row.id), ['R1']);
+  assert.equal(activePhaseProgress(rows, mixed, true).percentage, 100);
+  assert.equal(activePhaseProgress(rows, mixed).percentage, 50);
+  assert.equal(phaseProgress(rows.map(row => row === required ? {...row, verification: 'PARTIAL'} : row)).completed, 0);
 });

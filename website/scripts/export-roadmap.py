@@ -20,7 +20,7 @@ QUERY = """
 query($id:ID!,$cursor:String) {
  node(id:$id) { ... on ProjectV2 { public url items(first:40,after:$cursor) {
   pageInfo { hasNextPage endCursor }
-  nodes { id fieldValues(first:20) { nodes {
+  nodes { id fieldValues(first:30) { nodes {
    ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField {name} } }
    ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2Field {name} } }
   } }
@@ -97,6 +97,12 @@ def validate(rows, seed, milestones):
         kind = kinds[row["kind"]]
         if (kind is None and parent is not None) or (kind is not None and rows.get(parent, {}).get("kind") != kind):
             raise ValueError(f"Invalid hierarchy at {key}")
+        scopes = {"Core": "v1.0", "Future": "Post-v1.0", "R&D": "TBD"}
+        if (scopes.get(row["scope"]) != row["release"] or row["scope"] not in scopes or
+            row["feature_priority"] not in {"Must Have", "Should Have", "Good to Have"} or
+            row["release_blocker"] not in {"Yes", "No"} or
+            (row["scope"] != "Core" and row["release_blocker"] != "No")):
+            raise ValueError(f"Invalid release classification at {key}")
         if row["workflow"] not in [None, *seed["workflow_values"]]:
             raise ValueError(f"Invalid workflow at {key}")
         if row["verification"] not in [None, *seed["verification_values"]]:
@@ -134,6 +140,10 @@ def generate():
         kind, facts = index[key]
         fields = {entry["field"]["name"]: entry.get("name", entry.get("text"))
                   for entry in item["fieldValues"]["nodes"] if entry.get("field")}
+        for name, field in (("scope", "Scope"), ("feature_priority", "Feature Priority"),
+                            ("release", "Target Release"), ("release_blocker", "Release Blocker")):
+            if fields.get(field) != facts[name]:
+                raise ValueError(f"Release classification differs from inventory at {key}: {field}")
         relation = ids[issue["parent"]["id"]] if issue["parent"] else None
         if issue["blockedBy"]["pageInfo"]["hasNextPage"]:
             raise ValueError("Dependency list exceeds export capacity")
@@ -151,12 +161,14 @@ def generate():
             platform=safe_text(fields["Platform"], 120) if fields.get("Platform") else None,
             platform_evidence=facts.get("platform_verification", {}),
             verification_scope=facts.get("verification_scope"),
-            release=safe_text(fields["Target Release"], 120) if fields.get("Target Release") else None,
+            release=fields["Target Release"], scope=fields["Scope"],
+            feature_priority=fields["Feature Priority"], release_blocker=fields["Release Blocker"],
             depends_on=sorted(ids[other["id"]] for other in issue["blockedBy"]["nodes"]),
             milestone=milestone["number"] if milestone else None, milestone_key=milestone_key,
             due=milestone["dueOn"] if milestone and kind=="milestone" else None,
             summary=safe_text(facts.get("acceptance_evidence", "")),
             requirements=[safe_text(line) for line in facts.get("requirements", [])],
+            core_requirements=[safe_text(line) for line in facts.get("core_requirements", [])],
             evidence=[link for ref in facts.get("evidence", []) if (link := evidence_url(ref, published))],
             issue=f"{REPO}/issues/{issue['number']}", updated=issue["updatedAt"],
         )

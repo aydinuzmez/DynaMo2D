@@ -1,8 +1,20 @@
 # Roadmap
 
+## Release scope
+
+**Core v1.0** delivers a stable, professional, AI-native skeletal animation editor. It includes the Phase 01–06 foundations, essential Phase 07 authoring, Phase 08 embedded Python and transactional scripting, Phase 09 provider-agnostic MCP and basic extensible skills, Phase 10 standard Unity and Unreal skeletal runtimes and export, and Phase 11 stability and distribution. Release gates include testing, security, source and asset licensing, project integrity, packaging, macOS ARM64 with Metal, and Windows x64 with Direct3D 12. DynaMo Default, configurable shortcuts and supported authoring interactions are Core.
+
+**Future Features** are Post-v1.0 and non-blocking. Should Have work covers advanced Python productivity, community skill distribution and dependency tooling, expanded artistic and evaluation skills, BAT/VAT, advanced instancing and baking, comprehensive historical Spine parity, and native Intel Mac desktop support. Good to Have work covers all of Phase 09.1 and optional embedded models or chatbots. The existing feature designs and verification records continue to apply to their stated scopes.
+
+**Research & Development** is non-blocking with no target release. AI-Assisted 2.5D Rotation investigates consistent novel viewpoints from a single illustration or attachment. Gaussian splatting is one candidate alongside mesh-based, neural rendering, image generation and hybrid approaches. Implementation requires explicit owner approval.
+
+The [development inventory](development-inventory.json) is the complete mapping by stable ID. It contains 265 Core records, 25 Future records and 8 R&D records, including phase and milestone containers. Among the 276 existing records, 11 move to Future and 265 are Core. The 22 new records are all optional or experimental. Mixed-scope issues retain their original history and carry Core release requirements separately from optional child tasks. Only applicable Core blockers contribute to release-specific phase closure. The release panel previously showed **8 of 14 phases (57%)**. It now counts **8 of 13 Core phases (61%)**, rounded down. Phase 09.1 moves outside the denominator. The increase reflects the scope change. Phase 07 historically remains **14 of 40 passed (35%)**. Its Core subset is **14 of 38 passed (36.8%)**. These are completion measures. Engineering effort varies across phases.
+
+The next engineering task after owner review is [Criterion 14 — External rigs and overrides](https://github.com/aydinuzmez/DynaMo2D/issues/193).
+
 ## Phase 01
 
-Establish the native core, headless entry point, Qt shell, Dawn viewport, automated tests and build infrastructure. Verify the Windows targets and the Intel Mac desktop target on their respective hardware. Record GPU presentation results separately from headless CI.
+Establish the native core, headless entry point, Qt shell, Dawn viewport, automated tests and build infrastructure. Verify the Windows targets on applicable hardware. Native Intel Mac desktop verification is Post-v1.0. Record GPU presentation results separately from headless CI.
 
 ## Phase 02
 
@@ -42,23 +54,23 @@ Phase 05 introduces clip authoring, headless playback and mixing, animation insp
 - Add Custom Rig Controls with Driven Parameters and response curves. A single animatable control such as HeadTurn, HeadTilt, MouthOpen, Squash or BodyTurn can drive multiple bone, constraint, mesh, warp or attachment properties.
 - Design and document evaluation order during Phase 06. Provide deterministic dependencies and cycle rejection, dirty tracking, selective invalidation, CPU/GPU deformation optimization and animated deformation/control channels.
 
-## Phase 08 — Python scripting (approved future scope)
+## Phase 08 — Python scripting (Core and Future)
 
-Embed CPython with pybind11 bindings. Add an interactive Python Console, Script Editor, Command History, supported UI Command Echo, API introspection and autocomplete, diagnostics, extensible user scripts and tools, and headless scripting. UI and Python use the same validated, transactional and undoable Command API. Heavy evaluation stays in C++ and supported GPU implementations.
+Core embeds CPython with pybind11 bindings and delivers an interactive console, basic Script Editor, command history, essential diagnostics and headless scripting. Advanced autocomplete, UI Command Echo workflows and extended productivity tools are Post-v1.0. UI and Python use the same validated, transactional and undoable Command API. Heavy evaluation stays in C++ and supported GPU implementations.
 
-## Phase 09 — External AI architecture (approved future scope)
+## Phase 09 — External AI architecture (Core and Future)
 
 **AI-Native, MCP-First, Provider-Agnostic.** External clients discover tools and capabilities through MCP. They can inspect projects and animation, author rigs and clips, edit keys, meshes, weights, warps and rig controls, inspect previews and diagnostics, evaluate results iteratively, run authorized Python and perform headless workflows. Persistent edits use the Command API. Preserve technical, artistic, evaluation, built-in, custom, community and project-specific skills, with packages installable without engine recompilation when supported by existing APIs. An embedded model, built-in chatbot or proprietary provider is optional.
 
-## Phase 09.1 — Integrated motion tracking and retargeting (approved future scope)
+## Phase 09.1 — Integrated motion tracking and retargeting (Post-v1.0, Good to Have)
 
 Provide an integrated workspace for face detection and expression tracking, body and skeletal tracking, hands and fingers, eyes and blinks, head position and rotation, objects, markers and markerless input. Support 2D and 3D where feasible, camera and recorded video, automatic/manual/hybrid modes, custom channels, concurrent trackers and synchronized reference videos.
 
 Separate Tracking Clip, Mapping Profile and Animation Clip. Capture → Edit → Map → Preview → Approve → Apply. Provide automatic retargeting for compatible rigs and custom mappings for arbitrary rigs and controls, including non-humanoid rigs. Make tracked keys, curves, smoothing and timing editable. Tracking provides motion. The rig maps motion to bones, constraints, meshes, warps and other properties. Preview is non-destructive. Applying keys requires explicit approval, selected channels and time ranges, explicit merge or replacement and one undoable operation. Keep tracking dependencies modular and inactive when unused.
 
-## Phase 10 — Runtime and GPU animation baking (approved future scope)
+## Phase 10 — Runtime and GPU animation baking (Core and Future)
 
-Retain native Unity and Unreal runtimes with standard skeletal animation, Bone Animation Textures (BAT), Vertex Animation Textures (VAT), GPU instancing and interpolation, independent instance playback, configurable baking frame rates and FP16/FP32 precision where supported. Measure memory, speed and fidelity. Expose baking and export through future Python and MCP tools. Share bone animation data where compatible and keep baked vertex deformation character-specific. Game runtimes remain independent of Qt, editor, Python, MCP and tracking.
+Core retains native Unity and Unreal runtimes with standard skeletal animation, independent playback and essential export. BAT, VAT, advanced GPU instancing and specialized baking, including configurable precision, are Post-v1.0. Measure memory, speed and fidelity. Expose baking and export through future Python and MCP tools. Share bone animation data where compatible and keep baked vertex deformation character-specific. Game runtimes remain independent of Qt, editor, Python, MCP and tracking.
 
 The [Phase 06 production checkpoint](PHASE_06_VERIFICATION.md) covers v5 persistence, editable mesh and lattice workspaces, Auto Key, and native Metal deformation in the viewport. Remaining acceptance evidence and features stay in Phase 06 scope.
 

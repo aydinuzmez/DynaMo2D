@@ -1,4 +1,6 @@
 # DynaMo — Phase 07 Master Specification
+
+> Release scope. The original 40 criteria and historical acceptance tally are preserved. The supplied-action audit and historical compatibility criteria are Future. DynaMo Default, configurable shortcuts and essential production authoring remain Core. See the [release roadmap](../development/ROADMAP.md#release-scope).
 ## Professional Editor & Spine-Compatible User Experience
 
 ## 1. Phase Authorization

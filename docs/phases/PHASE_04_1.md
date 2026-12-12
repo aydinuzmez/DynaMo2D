@@ -1,4 +1,6 @@
 # DynaMo — Phase 04.1
+
+> Release scope. The historical input audit is preserved. Comprehensive historical Spine parity is Post-v1.0. The supported DynaMo Default profile, configurable shortcuts and essential editor interaction remain Core. See the [release roadmap](../development/ROADMAP.md#release-scope).
 ## Shared Rig & Asset Architecture
 
 ### 1. Context

@@ -1,12 +1,12 @@
 ---
 import logo from "../../../assets/branding/web/dynamo-256.webp?url";
 import Site from '../layouts/Site.astro';
-import { activePhaseProgress, phaseProgress } from '../lib/phase-progress.mjs';
+import { activePhaseProgress, currentDevelopment, phaseProgress } from '../lib/phase-progress.mjs';
 import snapshot from '../../public/data/roadmap.json';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const progress = phaseProgress(snapshot.items);
-const active = progress.active.map(phase => ({phase, ...activePhaseProgress(snapshot.items, phase)}));
-const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress','Testing'].includes(row.workflow));
+const active = progress.active.map(phase => ({phase, ...activePhaseProgress(snapshot.items, phase, true)}));
+const open = currentDevelopment(snapshot.items);
 ---
 <Site>
  <div class="hero">
@@ -24,7 +24,7 @@ const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress',
    </div>
    <div class="release-total">
     <strong>{progress.percentage}%</strong>
-    <span>{progress.completed} of {progress.total} phases complete</span>
+    <span>{progress.completed} of {progress.total} Core phases complete</span>
    </div>
   </div>
   <progress value={progress.percentage} max="100" aria-label="Development phase completion" aria-describedby="phase-progress-metric"></progress>
@@ -61,7 +61,7 @@ const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress',
    </ul> : <p>No task is currently marked In Progress or Testing.</p>}
   </section>
   <div class="release-progress-row release-progress-footer">
-   <small id="phase-progress-metric">Counts completed phases. Engineering effort varies by phase.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
+   <small id="phase-progress-metric">Counts completed Core v1.0 phases. Engineering effort varies by phase.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
    <a href={base+'/roadmap/'}>Interactive roadmap</a>
   </div>
  </section>
