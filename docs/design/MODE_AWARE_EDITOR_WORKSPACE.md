@@ -1,37 +1,39 @@
 # Mode-Aware Editor & Workspace System
 
-Phase 07 work package `DYN-P07-MODE-WORKSPACE`, High priority. Current native evidence covers workspace persistence, shared selection, Setup creation, Animate editing and linked-character overrides. Historical Spine Editor 4.3.00 equivalence remains unverified. No approved reference screenshots were available for this planning pass. Request the specific Setup and Animate captures if measuring reference parity, and keep them private unless cleared for publication. Preserve DynaMo's visual identity. [Editor architecture](../architecture/EDITOR_PRESENTATION.md) · [Phase 07 evidence](../development/PHASE_07_VERIFICATION.md)
-
-## Implementation checkpoint
-
-Issue [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / PARTIAL**. [#267](https://github.com/aydinuzmez/DynaMo2D/issues/267) is **Done / PASS** within the macOS ARM64 scope. [#274](https://github.com/aydinuzmez/DynaMo2D/issues/274) is **Done / PASS** in the macOS ARM64 scope. The native editor shares one mode policy, gates Setup authoring actions, cancels active gestures on a mode switch and restores separate Setup and Animate layouts. Other subtasks remain open.
-
-| Action family | Setup behavior | Animate behavior |
-| --- | --- | --- |
-| Main Create and structural rig menu actions | Enabled by the shared mode and context policy. Viewport Create requires one eligible skeleton or bone. New Skeleton creates a root and needs no selection. | Unavailable in bound menus, toolbar, hierarchy context menu and shortcut dispatch. |
-| Weight painting and character weight editing | Available through the existing tools. | Setup weight edits are unavailable. |
-| Mesh creation and structural Mesh menu commands | Available in their existing selection contexts. | Unavailable. |
-| Edit Mesh, warp, skin preview and slot attachment choice | Existing setup functionality. | Existing FFD, warp and preview functionality, with slot keying where supported. |
-| Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
-| Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
-
-Package-level integration remains open. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
+This is the current behavior reference for Phase 07 work package `DYN-P07-MODE-WORKSPACE`. Issues #267–274 passed within their documented native macOS ARM64 scope. [Parent #222](https://github.com/aydinuzmez/DynaMo2D/issues/222) remains Testing / PARTIAL, with [package integration #276](https://github.com/aydinuzmez/DynaMo2D/issues/276) open. The individual fixtures exercise DynaMo through Qt and Dawn on Metal. Platform and reference limits are recorded below. [Current verification](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint)
 
 ## Work item 1
 
-Switch Setup and Animate behavior centrally while sharing one authoritative document. Persist each mode's layout and restore suitable selection, hierarchy context and prior dock state. Menu, toolbar, shortcut and context-menu availability share the same registered action rules. Preserve the existing mode-switch shortcut. Acceptance verifies repeated switches, save and reopen, cancellation and consistent action availability across entry points.
+Setup and Animate share the document, selection and undo journal. Switching modes cancels active gestures, restores the destination layout and does not advance the document revision. The mode button, Animation menu and registered shortcut call `animation.mode`. The DynaMo Default profile assigns Command+Tab. macOS may reserve that chord for app switching. Use the mode button or menu when the OS consumes it. OS delivery of the physical chord is unverified.
+
+The ActionRegistry checks mode and context for bound menus, toolbars, hierarchy context actions, shortcut dispatch and direct invocation. New Skeleton (`rig.create`) can create a root with no selection, while New Bone (`rig.bone_create`) and viewport Create have distinct parent requirements. Animate blocks Setup structural operations. [Native mode and linked-context evidence](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context)
 
 ## Work item 2
 
-Expose rigging and authoring views in Setup. Animate additionally offers supported Animations, Curves, Dopesheet, Graph, Ghosting, Playback and Timeline panels. The native Views menu exposes Tree, Inspector, Rig Controls, Metrics and Diagnostics, Mesh Tools, Weights, Skins, Slot Color, character preview and selection overlays. It reuses the Animation dock for Dopesheet, Timeline, and Graph and Curves. Animations, Playback Controls and Ghosting appear in Animate. Audio remains planned. See [native Views verification](../development/PHASE_07_VERIFICATION.md#mode-aware-views).
+| View | Setup | Animate | Action and DynaMo Default shortcut |
+| --- | --- | --- | --- |
+| Tree, Inspector, Rig Controls, Metrics and Diagnostics | Toggle existing docks, including with an empty document. | Same docks. | `view.tree`, `view.inspector`, `view.rig_controls`, `diagnostics.panel`. |
+| Skins and Preview Character | Open the existing pickers when the project contains the corresponding records. | Same picker prerequisites. | `rig.skin_select`, `character.preview`. |
+| Slot Color | For one slot in the source authoring context, focus the existing Tint editor. | Requires one slot and a compatible active clip with a keyable tint channel. | `view.slot_color`. |
+| Outline and Selection Overlays | Toggle viewport overlays. | Same. | `viewport.overlays`. |
+| Mesh Tools, Weights | Require a selected local mesh or mesh attachment. | Mesh Tools opens the existing deformation controls. Weights is disabled. | `mesh.show_tools` (Option+E), `mesh.show_weights` (Option+W). |
+| Dopesheet, Timeline, Graph and Curves | Open the selected tab on request. Dopesheet and Timeline share one tab. Graph and Curves share the other. | Same tabs, with working controls determined by clip and selection. | `animation.show_dopesheet` (Option+D), `animation.show_timeline` (Option+L), `animation.show_graph` (Option+G). |
+| Animations, Playback Controls, Ghosting | Animate-only entries are hidden. | Animations toggles the Animation dock, Playback Controls focuses Play, and Ghosting toggles skeleton ghosting. | `view.animations`, `view.playback`, `animation.ghosting`. |
+| Audio | Unavailable. | Unavailable. | No Audio view. |
+
+Native macOS evidence covers view checkmarks, empty and populated documents, Slot Color availability, Graph shortcut dispatch, and floating or hidden dock restoration. The action column gives shortcuts only where the bundled profile assigns them. [Views verification](../development/PHASE_07_VERIFICATION.md#mode-aware-views)
 
 ## Work item 3
 
-Present the same hierarchy and stable IDs in both modes. Setup exposes asset-authoring categories where relevant. Animate adds a Keys column with the number of channels keyed at the playhead and the total authored channels for an object. Tooltips name the channels and identify the source rig. The selected clip has an Active marker. Setup retains the original Name and Kind columns. The same object rows, selection, expansion and scroll anchors serve both modes. [Native Tree verification](../development/PHASE_07_VERIFICATION.md#mode-aware-tree)
+Setup shows Name and Kind. Animate adds Keys for the active clip. It reports channels keyed at the exact playhead and total channels with authored keys. Tooltips identify channels and key state. The active clip row is marked Active. During blending, Keys still describes the active clip. Compatible linked-character previews resolve channels using source object IDs.
+
+Both modes reuse the same hierarchy and stable IDs. Native macOS tests cover primary and parent/child multi-selection, selected rows outside the filter, expansion, clip switching, key edits, history and incremental row changes. Headless coverage checks the key index against compiled clip data. Tree presentation does not enter the project journal or file. [Tree verification](../development/PHASE_07_VERIFICATION.md#mode-aware-tree)
 
 ## Work item 4
 
-Use contextual property layouts for skeletons, bones, slots, regions, meshes, skins, constraints, animation channels, rig controls and deformation objects. In Setup expose supported structural operations. Animate exposes supported keyable properties and consistently disables structural edits. The existing Inspector groups applicable transforms and typed properties under selection-specific labels. It preserves the shared selection and routes Setup overrides and Animate keys through their existing transaction paths. [Native contextual Inspector verification](../development/PHASE_07_VERIFICATION.md#contextual-inspector)
+The same Inspector follows viewport and Tree selection. In Setup the current entity and authoring scope determine the available structural, transform and typed property controls. Animate exposes supported channels for the active clip and displays exact-time key feedback. Multiple selection exposes shared fields with mixed-value feedback. Playhead updates refresh values and key markers while retaining the property selector model.
+
+Live numeric previews are temporary. Escape, focus loss and stale context cancel supported scrubs. Linked Setup fields show inheritance or sparse overrides when supported. Animate commits valid fields to the clip, including when entered from a linked-character context. See the keying actions under [Work item 9](#work-item-9) and the [native Inspector evidence](../development/PHASE_07_VERIFICATION.md#contextual-inspector).
 
 ## Work item 5
 
@@ -51,21 +53,21 @@ Direct vertices, edges, faces and warp lattice editing use the evaluated texture
 | Isolate | No dedicated mesh isolation toggle. | Unassigned. | Unavailable. |
 | Deformed | The main viewport shows evaluated geometry during mesh and lattice edits including active skinning and deformation stacks. | Automatic on tool activation and during playback. | Evaluated preview in both modes. No separate deformed toggle. |
 
-The default viewport weight shortcut is G in a valid Setup mesh context. Alt+W opens Weights for a selected local mesh in Setup. The mesh topology buttons remain in the geometry dialog and use the same validated commands and history as the viewport. See [native mesh verification](../development/PHASE_07_VERIFICATION.md#mode-aware-mesh-editing).
+Viewport actions are `mesh.viewport_vertices`, `mesh.viewport_edges`, `mesh.viewport_faces` and `mesh.viewport_warp`. `mesh.edit` opens the vertex tool. `mesh.from_region` converts a region in Setup. `mesh.inspect_geometry` opens the numeric editor, and `mesh.edit_character_weights` opens the Setup character-weight workflow. The default viewport weight shortcut is G in a valid Setup mesh context. Alt+W opens Weights for a selected local mesh in Setup. The mesh topology buttons remain in the geometry dialog and use the same validated commands and history as the viewport. See [native mesh verification](../development/PHASE_07_VERIFICATION.md#mode-aware-mesh-editing).
 
 ## Work item 6
 
 | Tool | Default input and entry points | Setup | Animate |
 | --- | --- | --- | --- |
-| Translate | V, View menu, authoring toolbar | Eligible authored transforms or active pose context. World and primary-object local axes. | Eligible bones in the active clip. |
-| Rotate | C, View menu, authoring toolbar | Shared pivot and rotation ring. | Eligible bones in the active clip. |
-| Scale | X, View menu, authoring toolbar | Axis and uniform handles around the shared pivot. | Eligible bones in the active clip. |
-| Shear | Z, View menu, authoring toolbar | Existing local or world shear around the shared pivot. | Eligible bones in the active clip. |
-| Pose | Rig menu, no default shortcut | Toggles Setup pose editing. Linked edits belong to the active character. Master pose commit is available in an unlinked Setup pose. | The Setup pose toggle, reset and commit are unavailable. Animate bone edits use the clip and existing key controls. |
-| Weights | G, View menu, applicable authoring toolbar | Requires an eligible bound mesh. | Unavailable. |
-| Create | N, View menu, authoring toolbar | Requires a single eligible skeleton or bone and an invertible parent frame in the source authoring context. | Unavailable, including Last Tool and viewport gestures. |
+| Translate (`tool.translate`) | V, View menu, authoring toolbar | Eligible authored transforms or active pose context. World and primary-object local axes. | Eligible bones in the active clip. |
+| Rotate (`tool.rotate`) | C, View menu, authoring toolbar | Shared pivot and rotation ring. | Eligible bones in the active clip. |
+| Scale (`tool.scale`) | X, View menu, authoring toolbar | Axis and uniform handles around the shared pivot. | Eligible bones in the active clip. |
+| Shear (`tool.shear`) | Z, View menu, authoring toolbar | Existing local or world shear around the shared pivot. | Eligible bones in the active clip. |
+| Pose (`character.pose_mode`) | Rig menu, no default shortcut | Toggles Setup pose editing. Linked edits belong to the active character. Master pose commit is available in an unlinked Setup pose. | The Setup pose toggle, reset and commit are unavailable. Animate bone edits use the clip and existing key controls. |
+| Weights (`tool.weights`) | G, View menu, applicable authoring toolbar | Requires an eligible bound mesh. | Unavailable. |
+| Create (`tool.create`) | N, View menu, authoring toolbar | Requires a single eligible skeleton or bone and an invertible parent frame in the source authoring context. | Unavailable, including Last Tool and viewport gestures. |
 
-Tool selection remains independent of whether the current selection can be dragged. The viewport only starts a transaction for a valid editable target. Transform tool activation exits an active mesh tool and cancels its uncommitted gesture. Contextual transform fields and key indicators continue to use the existing Inspector rules. See [native evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-transform-tools).
+Local and World Axes are the menu actions `spine.tools.local_axes` and `spine.tools.world_axes`, with no default keys. Tool selection remains independent of whether the current selection can be dragged. The viewport only starts a transaction for a valid editable target. Transform tool activation exits an active mesh tool and cancels its uncommitted gesture. Contextual transform fields and key indicators continue to use the existing Inspector rules. See [native evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-transform-tools).
 
 ## Work item 7
 
@@ -78,24 +80,28 @@ The single-constraint Inspector lists applicable fields in collapsible groups. C
 | Mix | Overall mix for all kinds. Transform constraints also expose translation, rotation, scale and shear influences. Numeric input, bounded sliders and live value-label scrubbing. | Applicable mix and influence channels support Auto Key, Key Edited and current-time key feedback. |
 | Properties | Enabled and evaluation order. Local coordinates for Transform. Bend direction for two-bone IK. | Bend is keyable for two-bone IK. Setup enablement, ordering and coordinate mode are hidden. |
 
-An embedded or pinned linked character in Setup Pose Mode exposes sparse mix and applicable bend replacements with Reset to Inherited. Structural commands require master Setup. A linked preview outside Pose Mode shows constraint context without exposing master edits. Match, coupled influence sliders, additive mode and solver clamp controls have no corresponding authoring operation in the current model. Existing bounded domains and solver behavior still apply. See [native verification](../development/PHASE_07_VERIFICATION.md#mode-aware-constraint-inspector).
+An embedded or pinned linked character in Setup Pose Mode exposes sparse mix and applicable bend replacements with Reset to Inherited. Configure Constraint (`rig.constraint_configure`) requires master Setup and a single local constraint. A linked preview outside Pose Mode shows constraint context without exposing master edits. Match, coupled influence sliders, additive mode and solver clamp controls have no corresponding authoring operation in the current model. Existing bounded domains and solver behavior still apply. See [native verification](../development/PHASE_07_VERIFICATION.md#mode-aware-constraint-inspector).
 
 ## Work item 8
 
-Setup defaults to a large viewport, right-side Tree and contextual properties, optional rigging and weight panels, and an optional animation timeline. Animate defaults to the viewport, Tree and contextual properties, animation panels, bottom Dopesheet and Graph, playback and keying controls. Restore customized docking and user-defined workspaces independently. The native restart test uses two desktop processes and an isolated settings file. Setup restores its custom layout at launch. Switching to Animate restores its separate custom layout and floating panel. Tree expansion and the scroll anchor survive repeated mode transitions in the reopened document. The existing workspace regression verifies layout reset.
+Setup defaults to the Rigging workspace and Animate defaults to Animation. Both arrange the shared viewport and docks. Rigging shows Tree and Inspector. Animate's default workspace also shows the Animation dock. Workspace actions include `workspace.rigging`, `workspace.animation`, `workspace.save_as`, `workspace.open_custom` and `workspace.reset`. Each mode retains its own layout preferences, including dock visibility and floating state.
+
+The editor opens in Setup after restart. The native two-process macOS test restores the saved Setup layout, then verifies the separate Animate layout after switching. Tree expansion and scroll are verified across repeated switches in the restarted session. That evidence does not establish persistence of arbitrary Tree expansion or scroll across application launches. [Cold-restart evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint-2)
 
 ## Work item 9
 
-Maintain the availability matrix as workflows are verified. Document observed behavior with version, platform and evidence. Use owner-supplied screenshots as private behavioral references unless redistribution is explicitly cleared.
+### Shared actions, linked characters and persistence
 
-| Action family | Setup target | Animate target |
-| --- | --- | --- |
-| Main Create and structural Inspector edits | Available in valid authoring contexts | Disabled |
-| Rotate, Translate, Scale, Shear, Pose, Weights | Existing tools and context rules | Supported pose, deformation and keying contexts |
-| Mesh topology | Supported structural edits | Disabled |
-| Mesh deformation | Supported setup editing | Supported animation deformation and keying |
-| Constraint editing | Supported structural and property fields | Supported animated channels |
-| Workspace layout | Restore Setup preference | Restore Animate preference |
+| Behavior | Setup | Animate | Action and evidence |
+| --- | --- | --- | --- |
+| Explicit and automatic keying | Unavailable. | Auto Key commits eligible edits to the active clip. With Auto Key off, Key Edited commits pending supported values. | `animation.auto_key` (Command+Shift+A), `animation.key_edited` (K). [Native transform keying](../development/PHASE_07_VERIFICATION.md#mode-aware-transform-tools) |
+| Linked characters | Master edits affect the shared rig. Linked pose editing writes supported sparse overrides to the active character. Pinned external sources stay immutable. | Preview can retain a linked context. Eligible edits author clip keys. | `character.preview`, `character.pose_mode`, `character.reset_transform`. [Linked-context evidence](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context) and [pinned constraint evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-constraint-inspector) |
+| Cancel and history | Successful persistent gestures use the existing journal. Escape cancels active supported gestures. | Pose and key edits use the same journal. Pending previews remain temporary. | `selection.clear` (Escape or Space), `history.undo` (Command+Z), `history.redo` (Command+Shift+Z or Command+Y). [Native transform evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-transform-tools) |
+| Save and reopen | Saves authored data, including supported overrides, in the existing project format. | Same document path, including committed animation keys. | `project.save` (Command+S), `project.save_as` (Command+Shift+S), `project.open` (Command+O). [Native persistence evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-constraint-inspector) |
+
+### Verification boundaries
+
+[DynaMo Default](../../editor/input/dynamo-default.json) is the authoritative baseline. User profiles can change assignments. Legacy action IDs and external workflow names remain identifiers and reference material. The linked fixtures establish DynaMo behavior on macOS ARM64 with generated Qt events and Metal. Windows x64, Direct3D 12, physical input and physical display scanout remain unverified. Historical Spine Editor 4.3.00 parity requires direct version-specific evidence and remains unverified. Evidence from a different version applies to that version only. [Editor input architecture](../architecture/EDITOR_INPUT.md) · [DynaMo input coverage audit](SPINE_INPUT_COMPATIBILITY.md)
 
 ## Work item 10
 

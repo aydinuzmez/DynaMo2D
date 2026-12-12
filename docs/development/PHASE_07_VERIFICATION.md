@@ -393,16 +393,18 @@ The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222)
 
 | Issue | Status | Evidence or remaining requirement |
 | --- | --- | --- |
-| #267 Setup and Animate mode architecture | Testing / PARTIAL | Central mode and Setup action gating, shared document and selection, and cancellation of a native viewport creation gesture. A complete selection-sensitive availability audit and save/reopen workflow are pending. |
-| #268 Mode-aware views | Backlog / NOT VERIFIED | Animate opens the existing Animation dock by default. The complete view inventory and visibility feedback need dedicated verification. |
-| #269 Mode-aware Tree | Backlog / NOT VERIFIED | Reuses the existing Tree and routes its context menu through registered rules. Channel/key indicators and a mode-specific Tree interaction audit remain open. |
-| #270 Contextual Inspector | Backlog / NOT VERIFIED | Preserves current property editing. Full mode-specific contextual layouts remain open. |
+| #267 Setup and Animate mode architecture | Done / PASS (macOS ARM64) | [Native mode availability, linked selection, cancellation and project reopen.](#mode-action-availability-and-linked-context) |
+| #268 Mode-aware Views | Done / PASS (macOS ARM64) | [Native view actions, shortcuts, visibility and docking checks.](#mode-aware-views) |
+| #269 Mode-aware Tree | Done / PASS (macOS ARM64) | [Native key indicators and selection, plus headless key-index coverage.](#mode-aware-tree) |
+| #270 Contextual Inspector | Done / PASS (macOS ARM64) | [Native typed fields, mode transitions, linked edits and keying.](#contextual-inspector) |
 | #271 Mode-aware mesh editing | Done / PASS (macOS ARM64) | Shared mesh action gating, direct Setup and Animate gestures, linked weight ownership and the control audit. |
 | #272 Mode-aware transform tools | Done / PASS (macOS ARM64) | Shared tool availability, Setup Pose policy and atomic Animate Auto Key and Key Edited workflows. |
 | #273 Mode-aware constraint Inspector | Done / PASS (macOS ARM64) | Native grouped controls, Setup and Animate policy, hierarchy validation and pinned-source override persistence. |
-| #274 Mode-specific workspace layouts | Testing / PARTIAL | Verified independent dock visibility, floating-state restoration and Animate settings readback. Cold application restart and dedicated Tree scroll and expansion checks remain open. |
-| #275 Reference documentation | Backlog / NOT VERIFIED | The current checkpoint is documented. Historical Spine 4.3.00 behavior was not directly verified. |
+| #274 Mode-specific workspace layouts | Done / PASS (macOS ARM64) | [Native two-process cold restart and separate hidden and floating dock restoration.](#mode-aware-editor-and-workspace-checkpoint-2) |
+| #275 Reference documentation | Done / PASS (documentation) | [Behavior matrix, action and publication checks](#mode-aware-reference-documentation). |
 | #276 Integration and verification | Backlog / NOT VERIFIED | The checkpoint regressions don't establish acceptance for workflows that remain open. |
+
+### Earlier workspace checkpoint evidence
 
 The native input fixture uses Qt-delivered events. The Create test explicitly focuses the viewport container after the modal dialog workflow. This preserves normal text-input isolation while allowing the test to send the actual DynaMo Default Create key. The first sanitizer run reached the 25-second workspace deadline after the new timing loop. The 30-sample benchmark now runs separately. The regression still checks repeated real mode switches, cancellation and layout restoration with the original deadline. The mode capture combines the native Qt editor shell with a Metal readback from the same viewport. It is a still capture, with no physical input or display scanout verification.
 
@@ -428,7 +430,7 @@ The checkpoint does not change project format v6 or the DynaMo Default shortcut 
 
 The test waits for the editor's native frame callback before checking the widgets. Reproduce with `ctest --preset mac-arm64-editor-release -R '^editor.gpu-workspace-restart$' -V`. Repeated Release starts verified the fixture after removing its assumption that the first Tree root is expandable. Workspace timing loops are opt-in. Sanitizer CTest runs unset the timing variable and retain the existing 25-second functional workspace deadline.
 
-[Issue #267](https://github.com/aydinuzmez/DynaMo2D/issues/267) remains Testing / PARTIAL. The new test reopens a generated project and toggles modes. Setup still enables the Create tool without a valid parent selected. The viewport checks the parent before beginning the gesture. Issue #267 still needs selection-sensitive availability across input surfaces and dedicated save/reopen coverage for linked character context and history. Views, Tree indicators, contextual Inspector, mesh and transform controls, constraint groups and package verification remain open. Phase 07 stays at **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**.
+At this historical checkpoint, the fixture reopened a project and toggled modes, but viewport Create still appeared available without a valid parent. The [later availability and linked-context checkpoint](#mode-action-availability-and-linked-context) records the fix and native verification. Phase 07 stays at **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**.
 
 Both Windows jobs on the preceding commit failed while bootstrapping vcpkg, before compilation. MSVC selected a Visual Studio vcpkg bootstrap path that did not exist. Windows runtime behavior and Direct3D 12 remain unverified. [Hosted CI evidence](https://github.com/aydinuzmez/DynaMo2D/actions/runs/48956713008) · [Bootstrap issue](https://github.com/aydinuzmez/DynaMo2D/issues/221)
 
@@ -481,7 +483,7 @@ The five headless configurations passed 60/60 each, including the new index test
 
 ## Contextual Inspector
 
-Issue #270 verifies the existing typed Inspector on macOS ARM64 with native Qt and Metal. The Inspector groups applicable transforms and Setup or keyable properties. Entity headings cover skeletons, bones, slots, region and mesh attachments, skins, constraints, clips, rig controls, FFD, warp and stack objects. The active clip reports its selected channel and authored key count. Unsupported context fields are hidden or disabled. Constraint-specific authoring controls remain tracked by Issue #273.
+Issue #270 verifies the existing typed Inspector on macOS ARM64 with native Qt and Metal. The Inspector groups applicable transforms and Setup or keyable properties. Entity headings cover skeletons, bones, slots, region and mesh attachments, skins, constraints, clips, rig controls, FFD, warp and stack objects. The active clip reports its selected channel and authored key count. Unsupported context fields are hidden or disabled. The dedicated [constraint Inspector checkpoint](#mode-aware-constraint-inspector) records the later grouped controls.
 
 The workspace fixture checks typed contexts, mixed values, numeric previews, Escape, focus loss and stale selection rejection. With a linked character selected, changing a Setup control writes only its sparse override, and Reset to Inherited removes that override. Animate edits in the same character context write to the clip. Keying and playhead changes update authored indicators without rebuilding the property list. Dedicated native attachment, constraint, animation, mesh and shared-rig tests cover pickers, Auto Key, Key Edited, independent embedded and external rigs, undo/redo and save/reopen.
 
@@ -528,3 +530,9 @@ Issue #273 passed within macOS ARM64 scope. Parent #222 remains Testing / PARTIA
 Reproduce with `ctest --preset mac-arm64-editor-release -R 'InspectorConstraintPreview|^editor.constraint-authoring$' -V`. See the [field matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-7) and [timings](PERFORMANCE_BASELINE.md#phase-07-mode-aware-constraint-inspector). Windows x64, Direct3D 12, physical input and historical Spine parity remain unverified.
 
 The five established headless configurations passed 60/60 each. Native ARM64 desktop Debug, Release and ASan/UBSan passed 78/78 each. The separate opt-in Release timing fixture passed.
+
+## Mode-aware reference documentation
+
+Issue #275 reconciles the current [Setup and Animate behavior matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md) with registered action IDs, DynaMo Default assignments and native verification for Issues #267–274. The current table distinguishes verified editor behavior and unsupported controls from external references. Earlier fixture results and corrections remain in their checkpoints.
+
+The audit checked 30 changed Markdown links, including their repository paths or anchors where applicable, 51 registered action IDs and 22 bundled shortcut entries. Inventory regeneration was byte-identical on repeat and the workspace entries agreed with the GitHub mapping. All six JavaScript website tests and four Python exporter tests passed. The website build generated seven pages. This is documentation acceptance. No new platform or criterion-level verification is recorded. Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Parent #222 remains Testing / PARTIAL, and #276 remains open.

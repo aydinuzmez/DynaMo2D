@@ -2804,8 +2804,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S09",
                   "title": "Reference documentation",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-9"
                   ]

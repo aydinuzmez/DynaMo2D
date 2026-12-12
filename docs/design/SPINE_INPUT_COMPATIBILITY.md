@@ -2,7 +2,7 @@
 
 DynaMo Default is the authoritative profile. This inventory preserves 394 action entries and their classifications from the editor coverage audit. There are 39 implemented and verified actions, 95 implemented but unverified actions, and 260 planned actions. Legacy IDs stay stable. Planned entries need an editor handler before they can dispatch. See the bundled profile for live defaults and the input architecture for configuration.
 
-Native DynaMo workspace tests exercise Setup/Animate mode switching and Setup-only Create behavior. These tests establish DynaMo behavior on macOS ARM64. Historical Spine 4.3.00 and physical OS shortcut handling remain unverified.
+For current DynaMo Setup and Animate behavior, action prerequisites and native evidence, see the [mode-aware reference](MODE_AWARE_EDITOR_WORKSPACE.md). The action inventory below retains the audit classifications. Native Qt and Metal workflow evidence, physical OS shortcut handling, and historical Spine 4.3.00 comparison have separate verification scopes.
 
 | DynaMo action ID | Workflow | Variant | Platform | Context | Phase | Implementation | Verification | Differences |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

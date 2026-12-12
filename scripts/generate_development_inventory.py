@@ -251,7 +251,7 @@ def main():
         "Reference documentation", "Integration and verification",
     ), 1):
         workflow, verification = (
-            ("Done", "PASS") if index in (1, 2, 3, 4, 5, 6, 7, 8) else ("Backlog", "NOT VERIFIED"))
+            ("Done", "PASS") if index in range(1, 10) else ("Backlog", "NOT VERIFIED"))
         mode["subtasks"].append({"id": f"{mode['id']}-S{index:02}", "title": topic,
                                  "workflow": workflow, "verification": verification,
                                  "evidence": [f"docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-{index}"]})

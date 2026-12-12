@@ -3678,14 +3678,14 @@
       "number": 275,
       "node_id": "I_kwDOWQOmB88AAAABnvThpA",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/275",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfs",
       "fields": {
         "Title": "Reference documentation",
-        "Status": "Backlog",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },
