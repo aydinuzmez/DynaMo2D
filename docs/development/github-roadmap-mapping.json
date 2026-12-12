@@ -3419,15 +3419,15 @@
       "number": 220,
       "node_id": "I_kwDOWQOmB88AAAABnvTFCg",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/220",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXY",
       "fields": {
         "Title": "Attachment Hover & Selection Outlines",
-        "Status": "Testing",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor UI/UX",
         "Priority": "High",
-        "Verification": "PARTIAL"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-M06"
     },

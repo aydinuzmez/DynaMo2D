@@ -260,7 +260,7 @@ def main():
         "Regenerate consistent assets and preserve Windows icon compatibility.",
         "Verify Finder, Dock and app-switcher appearance on macOS.",
     ])
-    hover.update(category="Editor UI/UX", workflow="Testing", verification="PARTIAL", evidence=[f"{DEVELOPMENT}/PHASE_07_VERIFICATION.md#attachment-hover--selection-outlines"],
+    hover.update(category="Editor UI/UX", workflow="Done", verification="PASS", evidence=[f"{DEVELOPMENT}/PHASE_07_VERIFICATION.md#attachment-hover--selection-outlines"],
                  requirements=[
                      "Use white hover and turquoise selected silhouettes from texture alpha, including region attachments.",
                      "Use dashed mesh boundaries on hover, solid selected boundaries and appropriate vertex indicators.",

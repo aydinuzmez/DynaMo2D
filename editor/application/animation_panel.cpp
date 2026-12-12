@@ -1,3 +1,4 @@
+#include <QEventLoop>
 #include "animation_panel.hpp"
 #include "../transform_components.hpp"
 
@@ -1502,7 +1503,62 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     }
     if (!project.undo() || !project.redo() || project.object(s.id) != edited)
         return false;
-    return !direct_edit || direct_edit(s.id);
+    if (!direct_edit || !direct_edit(s.id)) return false;
+    refresh();
+    if (!s.compiled) return false;
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    const auto dirty = project.dirty();
+    const auto observe = [&](bool reverse) {
+        QEventLoop loop;
+        auto previous = s.playback.time();
+        int frames = 0;
+        bool valid = true;
+        s.viewport.observe_outline_frames([&] {
+            const auto now = s.playback.time();
+            if (now == previous) return;
+            valid &= (reverse ? now < previous : now > previous) && s.viewport.exercise_outline_frame();
+            previous = now;
+            const auto evidence = qEnvironmentVariable("DYNAMO_OUTLINE_PLAYBACK_EVIDENCE");
+            if (frames == 1 && !evidence.isEmpty())
+                s.viewport.capture(evidence + (reverse ? "/reverse.png" : "/forward.png"), {});
+            if (!valid || ++frames == 5) loop.quit();
+        });
+        s.play(reverse);
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        loop.exec();
+        s.viewport.observe_outline_frames({});
+        s.timer.stop();
+        s.playback.pause();
+        qInfo() << "Outline playback samples" << reverse << frames << valid;
+        return valid && frames == 5;
+    };
+    s.playback.seek(s.compiled->clip().duration / 2);
+    if (!observe(false) || !observe(true)) return false;
+
+    QEventLoop scrub;
+    bool valid = false;
+    const auto before_scrub = s.playback.time();
+    s.viewport.observe_outline_frames([&] {
+        valid = s.playback.time() != before_scrub && s.viewport.exercise_outline_frame();
+        scrub.quit();
+    });
+    const QPointF from{s.timeline->x(s.compiled->clip().duration / 4), 8};
+    const QPointF to{s.timeline->x(s.compiled->clip().duration / 3), 8};
+    for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseMove, QEvent::MouseButtonRelease}) {
+        const auto at = type == QEvent::MouseButtonPress ? from : to;
+        QMouseEvent event(type, at, at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+        QCoreApplication::sendEvent(s.timeline, &event);
+    }
+    QTimer::singleShot(2000, &scrub, &QEventLoop::quit);
+    scrub.exec();
+    s.viewport.observe_outline_frames({});
+    const auto after = project.history_usage();
+    valid &= revision == project.revision() && dirty == project.dirty() &&
+        history.undo_entries == after.undo_entries && history.redo_entries == after.redo_entries;
+    qInfo() << "Outline playback and timeline scrub" << valid;
+    return valid;
 }
 
 bool AnimationPanel::exercise() {

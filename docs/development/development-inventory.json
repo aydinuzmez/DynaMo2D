@@ -2639,8 +2639,8 @@
             {
               "id": "DYN-P07-VIEWPORT-OUTLINES",
               "title": "Attachment Hover & Selection Outlines",
-              "workflow": "Testing",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/PHASE_07_VERIFICATION.md#attachment-hover--selection-outlines"
               ],

@@ -554,7 +554,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             if (outline_smoke) {
                 if (!std::exchange(input_smoke_started, true)) {
-                    const auto ok = viewport->exercise_attachment_outlines();
+                    const auto ok = measure_outlines && qEnvironmentVariableIsSet("DYNAMO_OUTLINE_DEFORMED")
+                        ? viewport->prepare_outline_mesh_benchmark() : viewport->exercise_attachment_outlines();
                     qInfo() << "Attachment outline geometry and hover history" << ok;
                     const auto evidence = qEnvironmentVariable("DYNAMO_OUTLINE_CAPTURE");
                     if (!ok)
@@ -592,7 +593,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                     outline_interval.restart();
                     if (++outline_frames > 10)
                         qInfo().noquote() << "outline_sample" << viewport->outline_preparation_ms()
-                                          << interval << viewport->sample();
+                                          << interval << viewport->sample() << viewport->outline_transition_ms();
                     if (outline_frames == 74)
                         app.exit(0);
                     else

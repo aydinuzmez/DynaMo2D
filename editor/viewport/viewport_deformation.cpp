@@ -617,6 +617,13 @@ void Viewport::draw_mesh_edit() {
     }
 }
 
+bool Viewport::exercise_outline_frame() {
+    const auto* item = mesh_item();
+    const bool valid = item && outline_matches_prepared_mesh(*item);
+    if (!valid) qWarning() << "Presented outline mismatch" << bool(item);
+    return valid;
+}
+
 bool Viewport::outline_matches_prepared_mesh(const render::Item& item) {
     if (!item.mesh_attachment || !item.mesh) return false;
     const auto paths = render::boundary_paths(render::mesh_boundary(item.mesh->indices));

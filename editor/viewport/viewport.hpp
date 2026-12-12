@@ -153,9 +153,14 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_bone_names();
     [[nodiscard]] bool exercise_input();
     [[nodiscard]] bool exercise_attachment_outlines();
+    /// Test one presented animation frame against its evaluated attachment geometry.
+    [[nodiscard]] bool exercise_outline_frame();
+    void observe_outline_frames(std::function<void()> observer) { outline_observer_ = std::move(observer); }
     [[nodiscard]] bool exercise_attachment_hover(ObjectId id, bool reposition);
     void benchmark_outlines(bool legacy) { outline_benchmark_ = legacy; }
-    void redraw_outline_sample() { schedule_draw(); }
+    void redraw_outline_sample();
+    [[nodiscard]] bool prepare_outline_mesh_benchmark();
+    [[nodiscard]] double outline_transition_ms() const noexcept { return outline_transition_ms_; }
     [[nodiscard]] double outline_preparation_ms() const noexcept { return outline_preparation_ms_; }
     void commit_pose() {
         scene_.commit_pose();
@@ -272,7 +277,10 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool outline_matches_prepared_mesh(const render::Item& item);
     std::optional<Vector2> outline_pointer_;
     std::optional<bool> outline_benchmark_;
+    std::function<void()> outline_observer_;
     double outline_preparation_ms_ = 0;
+    double outline_transition_ms_ = 0;
+    std::optional<Vector2> benchmark_hover_point_;
 
     struct RegionContour {
         std::weak_ptr<const render::Image> source;

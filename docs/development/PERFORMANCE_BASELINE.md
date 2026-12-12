@@ -642,3 +642,21 @@ Apple M4 Pro, macOS 26.6.1, canonical ARM64 Release and Metal at 2× device scal
 | GPU render pass | 0.1311 / 0.1966 / 0.1966 | 0.0655 / 1.0486 / 4.5790 |
 
 GPU timestamps were available on 33 legacy and 34 current frames. Draw batches stayed at seven. Current staging had 3,855 vertices and 2,722 triangles versus 719 and 362 for legacy. Last sampled renderer-reported resource bytes were 410,644 versus 123,924, including shared buffers and textures. These are single-run distributions. GPU tail variance was greater in the outline run and the sample does not establish a GPU improvement. Callback timing measures software presentation cadence. Physical scanout, isolated hover transition and deformation GPU cost, and allocation counts remain unmeasured.
+
+#### Attachment outline final measurements
+
+Same ARM64 Metal Release setup. Each mode uses ten warmup frames and 64 timed callbacks. On the original overlapping fixture, the warm pair used two selected regions and a hovered mesh. The cold pair cleared the region cache before each frame with `DYNAMO_OUTLINE_COLD=1`. The transition pair alternated entry and exit with `DYNAMO_OUTLINE_TRANSITION=1`. The mesh pair used `DYNAMO_OUTLINE_DEFORMED=1` with the linked nonlinear fixture and the same sampled Torso Bend pose, selected attachment and GPU deformation path in both modes. GPU numbers are asynchronous render-pass timestamps for the matched scene, including outlines. They exclude deformation compute and physical display timing.
+
+| Workload and metric (ms) | Legacy median / P95 / P99 | Outlines median / P95 / P99 |
+|---|---|---|
+| Warm multi-selection, CPU preparation | 0.00038 / 0.00071 / 0.00079 | 0.01550 / 0.01883 / 0.04629 |
+| Warm multi-selection, GPU pass | 0.13110 / 0.19660 / 0.19660 | 0.13110 / 0.19660 / 0.19660 |
+| Warm multi-selection, frame callback | 8.324 / 8.731 / 16.605 | 8.318 / 8.618 / 19.991 |
+| Cold region contour, CPU preparation | 0.00042 / 0.00071 / 0.00079 | 0.21217 / 0.85262 / 1.30342 |
+| Hover transition, CPU pointer handler | 0.00004 / 0.00008 / 0.00008 | 0.00321 / 0.00671 / 0.00850 |
+| Hover transition, frame callback | 8.321 / 8.703 / 16.611 | 8.356 / 8.608 / 12.976 |
+| Deformed mesh, CPU preparation | 0.00038 / 0.00112 / 0.00137 | 0.00117 / 0.00504 / 0.00554 |
+| Deformed mesh, GPU pass | 0.13110 / 0.19660 / 0.91750 | 0.13110 / 0.45880 / 4.52200 |
+| Deformed mesh, frame callback | 8.337 / 10.510 / 22.569 | 8.347 / 13.145 / 16.825 |
+
+The warm multi-selection rerun did not reproduce the previous GPU tail, while the deformed pair did. The transition legacy run also produced a 5.1118 ms GPU P99. With 32–40 timestamp samples per run, P99 is the largest completed measurement. The results indicate an intermittent tail with no established cause. No rendering optimization was selected from these samples. Pointer-handler time excludes waiting for presentation. Physical scanout and allocator instrumentation were outside the measurement.

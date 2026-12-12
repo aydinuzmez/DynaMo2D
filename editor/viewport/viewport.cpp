@@ -9,6 +9,7 @@
 #include <ranges>
 
 #include "renderer/png.hpp"
+#include "foundation/animation.hpp"
 #include <QDebug>
 #include <QEvent>
 #include <QFileInfo>
@@ -447,6 +448,7 @@ void Viewport::draw() {
         frame_ms_ = static_cast<double>(elapsed.nsecsElapsed()) / 1e6;
         if (animated_ || renderer_->capture_pending())
             schedule_draw(16);
+        if (outline_observer_) outline_observer_();
         presented_(pixels);
         break;
     case FrameResult::lost:
@@ -838,6 +840,40 @@ bool Viewport::exercise_attachment_hover(ObjectId id, bool reposition) {
     outline_pointer_ = saved;
     return false;
 }
+void Viewport::redraw_outline_sample() {
+    if (qEnvironmentVariableIsSet("DYNAMO_OUTLINE_COLD")) region_contours_.clear();
+    if (qEnvironmentVariableIsSet("DYNAMO_OUTLINE_TRANSITION") && benchmark_hover_point_) {
+        const auto at = outline_pointer_ == benchmark_hover_point_
+            ? QPointF{-50, -50} : QPointF{benchmark_hover_point_->x, benchmark_hover_point_->y};
+        QMouseEvent event(QEvent::MouseMove, at, at, Qt::NoButton, {}, {});
+        QElapsedTimer timer;
+        timer.start();
+        // Match the former idle-move path, which did no picking.
+        if (!outline_benchmark_.value_or(false)) mouseMoveEvent(&event);
+        else outline_pointer_ = point(at);
+        outline_transition_ms_ = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+    }
+    schedule_draw();
+}
+
+bool Viewport::prepare_outline_mesh_benchmark() {
+    for (const auto id : document().children()) {
+        const auto row = document().object(id);
+        if (!row || row->name != "Torso Bend") continue;
+        const auto clip = compile_animation(document(), id);
+        if (!clip) return false;
+        scene_.animate_clip(*clip, (*clip)->clip().duration / 2);
+        scene_.prepare();
+        const auto mesh = std::ranges::find_if(scene_.items, [](const auto& item) {
+            return item.mesh_attachment && item.skin.mesh && item.skin.warps.size() >= 2;
+        });
+        if (mesh == scene_.items.end()) return false;
+        select_object(mesh->id);
+        return true;
+    }
+    return false;
+}
+
 bool Viewport::exercise_attachment_outlines() {
     const auto& items = scene_.items;
     if (items.size() < 3 || !items.back().mesh_attachment) return false;
@@ -919,6 +955,7 @@ bool Viewport::exercise_attachment_outlines() {
     if (!at) return false;
     select_objects({region_hover ? mesh : selected_region, items[2].id});
     hover(*at);
+    benchmark_hover_point_ = point(*at);
     return hovered_id() == target && selected_.size() == 2;
 }
 
