@@ -1064,9 +1064,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     owner.addDockWidget(Qt::BottomDockWidgetArea, this);
     hide();
     auto* menu = owner.menuBar()->addMenu("Animation");
-    const auto add = [&](QString id, QString label, QString category, QString reference, auto fn) {
+    const auto add = [&](QString id, QString label, QString category, QString reference, auto fn,
+                         std::optional<input::EditorMode> required_mode = {}) {
         registry.menu(*menu, {std::move(id), std::move(label), std::move(category), std::move(reference),
-                              input::InputContext::global, false, false, [fn](input::Trigger) { fn(); }});
+                              input::InputContext::global, false, false, [fn](input::Trigger) { fn(); }, {}, required_mode});
     };
     add("animation.mode", "Setup / Animate", "General", "Setup/Animate Mode", [&s] { s.mode(); });
     add("animation.auto_key", "Auto Key", "Animate Mode", "Auto Key", [&s] {
@@ -1074,8 +1075,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.auto_key = !s.auto_key;
             s.draw();
         }
-    });
-    add("animation.key_edited", "Key Edited", "Keying", "Key Edited", [&s] { s.key_pending(); });
+    }, input::EditorMode::animate);
+    add("animation.key_edited", "Key Edited", "Keying", "Key Edited", [&s] { s.key_pending(); }, input::EditorMode::animate);
     add("animation.key_active", "Key Active", "Keying", "Key Active", [&s] { s.key_scope(0); });
     add("animation.key_selected", "Key Selected", "Keying", "Key Selected", [&s] { s.key_scope(1); });
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
@@ -1817,7 +1818,19 @@ bool AnimationPanel::exercise() {
             })) return failed(__LINE__);
     if (!project.undo() || project.object(s.id) != before_group || !project.redo() || project.object(s.id) != result)
         return failed(__LINE__);
-    qInfo("Animate viewport drag keyed both bones atomically, preserved Setup and verified undo/redo");
+    s.auto_key = false;
+    refresh();
+    const auto manual_revision = project.revision();
+    if (!s.viewport.exercise_group_drag() || s.pending.empty() || project.revision() != manual_revision ||
+        !s.actions.invoke("animation.key_edited") || !s.pending.empty() ||
+        project.revision() != manual_revision + 1 || project.object(siblings.front())->local != original)
+        return failed(__LINE__);
+    const auto manual = project.object(s.id);
+    if (manual == result || !project.undo() || project.object(s.id) != result ||
+        !project.redo() || project.object(s.id) != manual)
+        return failed(__LINE__);
+    s.auto_key = true;
+    qInfo("Animate viewport drag verified atomic Auto Key and Key Edited, preserved Setup and verified undo/redo");
     return true;
 }
 

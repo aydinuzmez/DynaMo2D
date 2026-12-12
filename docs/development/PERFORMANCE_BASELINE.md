@@ -699,3 +699,15 @@ Apple M4 Pro, macOS ARM64 Release, native Qt and Dawn Metal, using the Beacon de
 With CPU deformation forced, prepared vertex, edge and warp previews measured 0.041 / 0.042 / 0.047, 0.031 / 0.039 / 0.042 and 0.011 / 0.019 / 0.024 ms respectively. Reproduce with `ctest --preset mac-arm64-editor-release -R '^editor.gpu-mesh-smoke$' -V`.
 
 Separately, the optional Metal drawable observer reported 59 intervals at 16.667 / 100.000 / 408.332 ms during the native capture workflow. These intervals include waits between gestures, image readback and dialog transitions. They describe drawable presentation cadence in that run. Input-to-presentation latency and physical display scanout remain unmeasured.
+
+## Phase 07 mode-aware transform tools
+
+The native Apple M4 Pro Release fixture sent a press and move on Surveyor's two-bone translate handle 100 times per case. The timer covers Qt pointer routing, transform preview and scene preparation. Each sampled gesture was cancelled and the document revision remained stable. Values are median / P95 / P99 in milliseconds.
+
+| Context | Input through prepared preview |
+| --- | ---: |
+| Setup linked pose | 0.0021 / 0.0022 / 0.0045 |
+| Animate, Auto Key enabled | 0.0022 / 0.0022 / 0.0031 |
+| Animate, manual keying | 0.0022 / 0.0022 / 0.0026 |
+
+Reproduce by setting `DYNAMO_MEASURE_TRANSFORM=1` when running the Release editor with the Surveyor shared rig fixture and `--gpu-character-pose-smoke`, or the Surveyor animation fixture and `--gpu-animation-smoke`. The timing excludes key commit, drawing and Metal presentation. This workload establishes a baseline without a matched pre-change timing run.

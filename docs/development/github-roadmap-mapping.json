@@ -3633,14 +3633,14 @@
       "number": 272,
       "node_id": "I_kwDOWQOmB88AAAABnvTggA",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/272",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyles",
       "fields": {
         "Title": "Mode-aware transform tools",
-        "Status": "Backlog",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },

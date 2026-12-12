@@ -696,6 +696,26 @@ bool Viewport::exercise_group_drag() {
         QMouseEvent event(type, at, at, button, held, {});
         return route_pointer(event);
     };
+    if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_TRANSFORM")) {
+        QElapsedTimer timer;
+        std::array<qint64, 100> samples{};
+        const auto revision = document().revision();
+        for (auto& sample : samples) {
+            timer.start();
+            if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !scene_.dragging())
+                return false;
+            scene_.prepare();
+            sample = timer.nsecsElapsed();
+            cancel_input();
+        }
+        if (document().revision() != revision) return false;
+        std::ranges::sort(samples);
+        qInfo("Group translate input to prepared preview (%s, 100 samples): median %.4f ms, P95 %.4f ms, P99 %.4f ms",
+              input_actions_->mode() == input::EditorMode::animate ? "Animate" : "Setup",
+              static_cast<double>(samples[49]) / 1e6, static_cast<double>(samples[94]) / 1e6,
+              static_cast<double>(samples[98]) / 1e6);
+    }
     if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
         !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !scene_.dragging()) {
         qWarning() << "Group gesture did not start" << pressed_object_.sequence << "selection" << selected_.size()
@@ -1425,8 +1445,15 @@ bool Viewport::can_create_bone() const {
 void Viewport::select_tool(char tool) {
     if (tool == 'n' && (!can_create_bone() ||
         (input_actions_ && input_actions_->mode() == input::EditorMode::animate))) return;
-    if (mode_ != tool)
-        std::swap(last_tool_, mode_);
+    if (mode_ != tool || mesh_tool_ != MeshTool::none) {
+        cancel_input();
+        if (mode_ != tool) last_tool_ = mode_;
+        mesh_tool_ = MeshTool::none;
+        mesh_selection_.clear();
+        warp_selection_.clear();
+        availability_dirty_ = true;
+        if (input_actions_) input_actions_->refresh_availability();
+    }
     mode_ = tool;
     schedule_draw();
 }
@@ -1891,7 +1918,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     add("tool.create", "Create Tool", "Tools", "Create Tool", [this] {
         select_tool('n');
     }, InputContext::viewport, EditorMode::setup, [this] { return can_create_bone(); });
-    add("tool.last", "Last Tool", "Tools", "Last Tool", [this] { select_tool(last_tool_); });
+    add("tool.last", "Last Tool", "Tools", "Last Tool", [this] { select_tool(last_tool_); },
+        InputContext::viewport, {}, [this] {
+            return last_tool_ != 'n' || (input_actions_->mode() == EditorMode::setup && can_create_bone());
+        });
     add("selection.clear", "Deselect", "Selection", "Deselect", [this] {
         const bool active_drag = bone_creation_.has_value() || (pressed_button_ != Qt::NoButton && moved_);
         cancel_input();

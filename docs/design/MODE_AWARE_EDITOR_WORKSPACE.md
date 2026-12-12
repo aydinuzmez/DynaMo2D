@@ -55,7 +55,17 @@ The default viewport weight shortcut is G in a valid Setup mesh context. Alt+W o
 
 ## Work item 6
 
-Keep Rotate, Translate, Scale, Shear, Pose and Weights behavior and coordinate-space controls. Enable the main Create tool in valid Setup contexts and disable it in Animate. Show keying indicators where applicable. Verify equivalent action gating across input surfaces, Escape and grouped undo/redo.
+| Tool | Default input and entry points | Setup | Animate |
+| --- | --- | --- | --- |
+| Translate | V, View menu, authoring toolbar | Eligible authored transforms or active pose context. World and primary-object local axes. | Eligible bones in the active clip. |
+| Rotate | C, View menu, authoring toolbar | Shared pivot and rotation ring. | Eligible bones in the active clip. |
+| Scale | X, View menu, authoring toolbar | Axis and uniform handles around the shared pivot. | Eligible bones in the active clip. |
+| Shear | Z, View menu, authoring toolbar | Existing local or world shear around the shared pivot. | Eligible bones in the active clip. |
+| Pose | Rig menu, no default shortcut | Toggles Setup pose editing. Linked edits belong to the active character. Master pose commit is available in an unlinked Setup pose. | The Setup pose toggle, reset and commit are unavailable. Animate bone edits use the clip and existing key controls. |
+| Weights | G, View menu, applicable authoring toolbar | Requires an eligible bound mesh. | Unavailable. |
+| Create | N, View menu, authoring toolbar | Requires a single eligible skeleton or bone and an invertible parent frame in the source authoring context. | Unavailable, including Last Tool and viewport gestures. |
+
+Tool selection remains independent of whether the current selection can be dragged. The viewport only starts a transaction for a valid editable target. Transform tool activation exits an active mesh tool and cancels its uncommitted gesture. Contextual transform fields and key indicators continue to use the existing Inspector rules. See [native evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-transform-tools).
 
 ## Work item 7
 

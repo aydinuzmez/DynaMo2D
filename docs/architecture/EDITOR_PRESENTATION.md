@@ -68,3 +68,7 @@ Inspector Stack Strength resolves the selected stage or binding to a stable mesh
 The registered viewport actions resolve an editable, visible mesh attachment before activating a vertex, edge, face, weight or warp tool. Warp activation resolves the selected warp's parent chain to its owning mesh. The Mesh menu routes the viewport aliases through the same availability checks. Setup owns topology and weight authoring. Animate keeps the existing FFD and warp preview and keying paths. Mesh Geometry Values exposes the corresponding mode-specific tools for numerical editing.
 
 The viewport weight tool starts from effective weights in an embedded linked-character preview and commits a single sparse character override transaction against the authored topology revision. The external rig weight workflow stays in the character weight editor. See the [control audit](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-5).
+
+## Mode-aware transform tools
+
+Mode availability flows from the ActionRegistry to the View and Rig menu actions and the authoring toolbar. Setup Pose Mode reflects the viewport's pose state. Its commit and reset commands remain Setup actions. The viewport validates each transform gesture against the current selection and target. Selecting a transform tool cancels an in-flight mesh preview before leaving mesh editing. Animate uses existing clip-scoped transforms and stages manual edits for Key Edited or commits Auto Key as a single batch. See the [tool matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6).

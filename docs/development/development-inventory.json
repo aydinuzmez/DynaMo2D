@@ -2777,8 +2777,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S06",
                   "title": "Mode-aware transform tools",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6"
                   ]

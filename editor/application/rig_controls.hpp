@@ -604,7 +604,7 @@ class RigControls {
                      }
                  });
         });
-        auto* mode = actions_.menu(*menu, {"character.pose_mode",
+        pose_action_ = actions_.menu(*menu, {"character.pose_mode",
                                            "Pose Mode",
                                            {},
                                            {},
@@ -612,12 +612,16 @@ class RigControls {
                                            false,
                                            false,
                                            [this](input::Trigger) {
-                                               pose_mode_ = !pose_mode_;
-                                               viewport_.set_pose_mode(pose_mode_);
-                                           }});
-        mode->setCheckable(true);
+                                               viewport_.set_pose_mode(!viewport_.authoring_pose());
+                                               pose_action_->setChecked(viewport_.authoring_pose());
+                                           }, {}, input::EditorMode::setup});
+        pose_action_->setCheckable(true);
+        QObject::connect(menu, &QMenu::aboutToShow, &window_, [this] {
+            pose_action_->setChecked(viewport_.authoring_pose());
+        });
         add(menu, "character.commit_pose", "", "", QStringLiteral("Commit Bone Overrides to Setup"),
-            [this] { viewport_.commit_pose(); });
+            [this] { viewport_.commit_pose(); }, input::EditorMode::setup,
+            [this] { return viewport_.authoring_pose() && !viewport_.previewed_character(); });
         add(menu, "selection.delete", "Selection", "Delete", QStringLiteral("Delete Selected Subtrees…"),
             [this] {
                 if (animating_()) return;
@@ -633,7 +637,8 @@ class RigControls {
                 if (edit_batch(commands, context)) viewport_.select_object({});
             }, input::EditorMode::setup, [this] { return !selection_roots(viewport_.selected_objects()).empty(); });
         add(menu, "character.reset_pose", "", "", QStringLiteral("Reset Pose"),
-            [this] { viewport_.reset_pose(); }, {});
+            [this] { viewport_.reset_pose(); }, input::EditorMode::setup,
+            [this] { return viewport_.authoring_pose(); });
         register_tree_navigation();
         refresh();
     }
@@ -680,7 +685,8 @@ class RigControls {
         };
         viewport_.prepare_authoring_frame();
         if (!projected("rig.create", true) || !projected("tool.create", false) ||
-            !projected("rig.bone_create", false) || context_allows_rename() || actions_.invoke("rig.bone_create"))
+            !projected("character.pose_mode", true) || actions_.invoke("animation.key_edited") ||
+            actions_.invoke("animation.auto_key") || !projected("rig.bone_create", false) || context_allows_rename() || actions_.invoke("rig.bone_create"))
             return fail(__LINE__);
         viewport_.select_object(rig_id);
         if (!projected("tool.create", true) || !projected("rig.bone_create", true) ||
@@ -690,7 +696,10 @@ class RigControls {
         if (!projected("spine.new.new_slot", true) || !projected("tool.create", true) || !context_allows_rename())
             return fail(__LINE__);
         viewport_.preview_character(link);
-        viewport_.set_pose_mode(true);
+        if (viewport_.authoring_pose() && !actions_.invoke("character.pose_mode")) return fail(__LINE__);
+        if (!actions_.invoke("character.pose_mode") || !viewport_.authoring_pose() ||
+            !pose_action_->isChecked() || actions_.invoke("character.commit_pose"))
+            return fail(__LINE__);
         viewport_.select_object(bone_id);
         viewport_.prepare_authoring_frame();
         actions_.refresh_availability();
@@ -698,7 +707,9 @@ class RigControls {
         for (int i = 0; i < 2; ++i) {
             if (!actions_.invoke("animation.mode") || !projected("tool.create", false) ||
                 context_allows_rename() || actions_.invoke("rig.create") || actions_.invoke("mesh.from_region") ||
-                actions_.invoke("selection.delete") || !actions_.invoke("animation.mode") ||
+                actions_.invoke("selection.delete") || !projected("character.pose_mode", false) ||
+                actions_.invoke("character.pose_mode") || actions_.invoke("character.commit_pose") ||
+                actions_.invoke("character.reset_pose") || !actions_.invoke("animation.mode") ||
                 viewport_.previewed_character() != link || viewport_.selected_object() != bone_id ||
                 project.revision() != unchanged)
                 return fail(__LINE__);
@@ -5075,7 +5086,8 @@ class RigControls {
     std::function<bool()> animating_;
     std::function<bool(ObjectId, AnimationChannel)> keyed_here_;
     Project::Subscription subscription_;
-    bool pose_mode_ = false, needs_rebuild_ = true, inspector_animate_ = false, refreshing_ = false;
+    QAction* pose_action_{};
+    bool needs_rebuild_ = true, inspector_animate_ = false, refreshing_ = false;
     std::array<PropertySpinBox*, 9> numeric_{};
     std::array<QLabel*, 9> scrub_labels_{};
     QPushButton *key_edited_{}, *configure_constraint_{}, *configure_artwork_{}, *slot_attachment_{};

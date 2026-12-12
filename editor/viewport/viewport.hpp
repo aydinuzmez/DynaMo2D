@@ -114,8 +114,10 @@ class Viewport final : public QWindow {
     }
     [[nodiscard]] bool refresh_character_source(ObjectId id) { return scene_.refresh_character_source(id); }
     void set_pose_mode(bool pose) {
+        cancel_input();
         scene_.pose_mode(pose);
         availability_dirty_ = true;
+        if (input_actions_) input_actions_->refresh_availability();
         schedule_draw();
     }
     void reset_pose() {

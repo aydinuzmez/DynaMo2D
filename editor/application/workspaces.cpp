@@ -84,7 +84,7 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
     window_.addToolBar(toolbar);
     const std::array tools{
         std::pair{"animation.mode", "Setup"}, std::pair{"tool.translate", "Move"},
-        std::pair{"tool.rotate", "Rotate"}, std::pair{"tool.scale", "Scale"},
+        std::pair{"tool.rotate", "Rotate"}, std::pair{"tool.scale", "Scale"}, std::pair{"tool.shear", "Shear"},
         std::pair{"tool.create", "Create"},
         std::pair{"mesh.viewport_vertices", "Vertices"}, std::pair{"tool.weights", "Weights"},
         std::pair{"mesh.viewport_warp", "Warp"}, std::pair{"animation.play_forward", "Play"},
@@ -217,6 +217,7 @@ void Workspaces::update_toolbar() {
     show("tool.translate", !weights);
     show("tool.rotate", !mesh && !weights);
     show("tool.scale", !mesh && !weights);
+    show("tool.shear", !mesh && !weights);
     show("mesh.viewport_vertices", mesh || deformation);
     show("tool.weights", weights || mesh);
     show("mesh.viewport_warp", deformation);

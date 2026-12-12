@@ -398,7 +398,7 @@ The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222)
 | #269 Mode-aware Tree | Backlog / NOT VERIFIED | Reuses the existing Tree and routes its context menu through registered rules. Channel/key indicators and a mode-specific Tree interaction audit remain open. |
 | #270 Contextual Inspector | Backlog / NOT VERIFIED | Preserves current property editing. Full mode-specific contextual layouts remain open. |
 | #271 Mode-aware mesh editing | Done / PASS (macOS ARM64) | Shared mesh action gating, direct Setup and Animate gestures, linked weight ownership and the control audit. |
-| #272 Mode-aware transform tools | Backlog / NOT VERIFIED | Main Create is unavailable in Animate. The mode-switch gesture fixture verifies no revision change, stable selection and cancellation. Selection-sensitive action presentation and a dedicated coverage matrix remain open. |
+| #272 Mode-aware transform tools | Done / PASS (macOS ARM64) | Shared tool availability, Setup Pose policy and atomic Animate Auto Key and Key Edited workflows. |
 | #273 Mode-aware constraint Inspector | Backlog / NOT VERIFIED | The existing native constraint tests run in the regression suite. New property grouping and context-specific verification remain open. |
 | #274 Mode-specific workspace layouts | Testing / PARTIAL | Verified independent dock visibility, floating-state restoration and Animate settings readback. Cold application restart and dedicated Tree scroll and expansion checks remain open. |
 | #275 Reference documentation | Backlog / NOT VERIFIED | The current checkpoint is documented. Historical Spine 4.3.00 behavior was not directly verified. |
@@ -503,3 +503,15 @@ Issue #271 passed within the native macOS ARM64 scope. Phase 07 stays at **13 PA
 Run the focused native suite with `ctest --preset mac-arm64-editor-release -R 'editor.gpu-mesh-smoke|editor.workspaces|editor.gpu-workspace-restart' -V`. The native capture fixture uses the Beacon deformation demo and `--gpu-mesh-smoke --capture-weight-editor <output.png>`. It produces Setup mesh and warp previews, an Animate Auto Key capture and a weight editor capture from original demo artwork. See the [mesh-control matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-5) and [performance results](PERFORMANCE_BASELINE.md#phase-07-mode-aware-mesh-editing).
 
 Dedicated Trace, Dim and Isolate controls and a separate Deformed toggle have no current equivalents. Topology operations and pinned external weight editing use the geometry and character-weight dialogs. Historical Spine parity, Windows x64, Direct3D 12 and physical display scanout remain NOT VERIFIED.
+
+## Mode-aware transform tools
+
+Issue #272 verifies the [tool availability matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6) within the native macOS ARM64 scope. Parent #222 remains Testing / PARTIAL. The Phase 07 tally remains 13 PASS, 25 PARTIAL and 2 NOT VERIFIED.
+
+- The native workspace fixture verifies Create with and without valid Setup parents, linked pose and Animate restrictions, selection retention across mode switches, command and menu availability, override isolation, and save/reopen. Existing workspace coverage checks toolbar projection and independent layout restoration.
+- Native pointer and keyboard fixtures exercise local and world handles, shared pivots, reflection and shear, selected descendants, constraint-driven pose updates, Escape and one-step history. The linked pose fixture checks that the source rig and other instances remain unchanged.
+- In Animate the two-bone viewport fixture verifies atomic Auto Key and manual Key Edited. The revision stays unchanged while the manual edit is staged. The Inspector fixture also exercises explicit keying, key indicators, numeric gesture cancellation and existing constraint-channel edits. The initial extended fixture left Auto Key off for the subsequent Inspector exercise. The fixture now restores the expected state before handing off.
+
+Run the focused native suite with `ctest --preset mac-arm64-editor-release -R 'editor.workspaces|editor.gpu-(input|rig|animation|shared-rig|mesh)-smoke' --output-on-failure`. See the [performance baseline](PERFORMANCE_BASELINE.md#phase-07-mode-aware-transform-tools) for preview timing. Windows x64, Direct3D 12, physical input and historical Spine parity remain unverified.
+
+The five established headless configurations passed 60/60 each. Desktop macOS ARM64 Debug, Release and ASan/UBSan passed 78/78 each. The opt-in Release runs also passed for Surveyor Setup pose and Animate grouped translation. The Setup pose smoke can save a Metal framebuffer capture with `DYNAMO_BONE_NAMES_CAPTURE`.
