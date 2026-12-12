@@ -3648,14 +3648,14 @@
       "number": 273,
       "node_id": "I_kwDOWQOmB88AAAABnvTg3w",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/273",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfE",
       "fields": {
         "Title": "Mode-aware constraint Inspector",
-        "Status": "Backlog",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },

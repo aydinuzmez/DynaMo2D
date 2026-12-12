@@ -711,3 +711,14 @@ The native Apple M4 Pro Release fixture sent a press and move on Surveyor's two-
 | Animate, manual keying | 0.0022 / 0.0022 / 0.0026 |
 
 Reproduce by setting `DYNAMO_MEASURE_TRANSFORM=1` when running the Release editor with the Surveyor shared rig fixture and `--gpu-character-pose-smoke`, or the Surveyor animation fixture and `--gpu-animation-smoke`. The timing excludes key commit, drawing and Metal presentation. This workload establishes a baseline without a matched pre-change timing run.
+
+## Phase 07 mode-aware constraint Inspector
+
+The native Apple M4 Pro, macOS ARM64 Release fixture alternated between Transform and two-bone IK in Animate and sent a Qt mix scrub to the IK constraint. Each of 60 scrubs was cancelled with no project revision change.
+
+| Operation | Median / P95 / P99 (ms) |
+| --- | ---: |
+| Selection and synchronous grouped Inspector refresh | 0.1837 / 0.2442 / 0.2510 |
+| Mix scrub input through evaluated preview | 0.0195 / 0.0399 / 0.2035 |
+
+Reproduce with `DYNAMO_MEASURE_CONSTRAINT_INSPECTOR=1 ctest --preset mac-arm64-editor-release -R '^editor.constraint-authoring$' -V`. Timing excludes drawing and Metal presentation. There is no matched pre-change run for this workload.

@@ -1414,7 +1414,7 @@ void Viewport::prune_object_selection() {
             stack_selection_.reset();
     }
     if (std::erase_if(selected_, [this](ObjectId id) {
-            return !document().object(id) &&
+            return !document().object(id) && !scene_.external_inspector_record(id) &&
                 std::ranges::find(scene_.items, id, &render::Item::id) == scene_.items.end() &&
                 std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id) == scene_.bones.end();
         })) synchronize_mesh_selection(selected_);
@@ -1430,7 +1430,7 @@ void Viewport::selection_history(bool next) {
     selected_ = selections_[selection_index_];
     availability_dirty_ = true;
     std::erase_if(selected_, [&](ObjectId id) {
-        return !scene_.document()->object(id) &&
+        return !scene_.document()->object(id) && !scene_.external_inspector_record(id) &&
                std::ranges::find(scene_.items, id, &render::Item::id) == scene_.items.end() &&
                std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id) == scene_.bones.end();
     });

@@ -399,7 +399,7 @@ The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222)
 | #270 Contextual Inspector | Backlog / NOT VERIFIED | Preserves current property editing. Full mode-specific contextual layouts remain open. |
 | #271 Mode-aware mesh editing | Done / PASS (macOS ARM64) | Shared mesh action gating, direct Setup and Animate gestures, linked weight ownership and the control audit. |
 | #272 Mode-aware transform tools | Done / PASS (macOS ARM64) | Shared tool availability, Setup Pose policy and atomic Animate Auto Key and Key Edited workflows. |
-| #273 Mode-aware constraint Inspector | Backlog / NOT VERIFIED | The existing native constraint tests run in the regression suite. New property grouping and context-specific verification remain open. |
+| #273 Mode-aware constraint Inspector | Done / PASS (macOS ARM64) | Native grouped controls, Setup and Animate policy, hierarchy validation and pinned-source override persistence. |
 | #274 Mode-specific workspace layouts | Testing / PARTIAL | Verified independent dock visibility, floating-state restoration and Animate settings readback. Cold application restart and dedicated Tree scroll and expansion checks remain open. |
 | #275 Reference documentation | Backlog / NOT VERIFIED | The current checkpoint is documented. Historical Spine 4.3.00 behavior was not directly verified. |
 | #276 Integration and verification | Backlog / NOT VERIFIED | The checkpoint regressions don't establish acceptance for workflows that remain open. |
@@ -515,3 +515,16 @@ Issue #272 verifies the [tool availability matrix](../design/MODE_AWARE_EDITOR_W
 Run the focused native suite with `ctest --preset mac-arm64-editor-release -R 'editor.workspaces|editor.gpu-(input|rig|animation|shared-rig|mesh)-smoke' --output-on-failure`. See the [performance baseline](PERFORMANCE_BASELINE.md#phase-07-mode-aware-transform-tools) for preview timing. Windows x64, Direct3D 12, physical input and historical Spine parity remain unverified.
 
 The five established headless configurations passed 60/60 each. Desktop macOS ARM64 Debug, Release and ASan/UBSan passed 78/78 each. The opt-in Release runs also passed for Surveyor Setup pose and Animate grouped translation. The Setup pose smoke can save a Metal framebuffer capture with `DYNAMO_BONE_NAMES_CAPTURE`.
+
+## Mode-aware constraint Inspector
+
+Issue #273 passed within macOS ARM64 scope. Parent #222 remains Testing / PARTIAL and the Phase 07 tally remains 13 PASS, 25 PARTIAL and 2 NOT VERIFIED.
+
+- The native Qt/Metal fixture exercises collapsible sections, transform offset editing, mix slider input and Escape, and the existing Aim, two-bone IK and Transform evaluations. It checks valid reparenting with world preservation and rejection of invalid target ancestry and dependency order.
+- Animate hides structural fields and rejects Configure Constraint through direct dispatch. The native test checks live evaluated preview, Escape, Key Edited, Auto Key, exact-time key state and atomic history. Headless coverage rejects an unsupported influence channel in a mixed key batch without applying the valid edit.
+- Embedded character bend editing retains its separate mix override and leaves the master and peer unchanged. Reset removes the selected sparse component. The native external test edits mix through the grouped Inspector, exercises history, saves and reopens the owner and verifies the pinned source file byte for byte.
+- Early fixture runs caught a stale test revision after undo and the Configure action reporting a successful dispatch in a linked context. The fixture refreshes after history and Configure now uses the same availability predicate as its Inspector control.
+
+Reproduce with `ctest --preset mac-arm64-editor-release -R 'InspectorConstraintPreview|^editor.constraint-authoring$' -V`. See the [field matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-7) and [timings](PERFORMANCE_BASELINE.md#phase-07-mode-aware-constraint-inspector). Windows x64, Direct3D 12, physical input and historical Spine parity remain unverified.
+
+The five established headless configurations passed 60/60 each. Native ARM64 desktop Debug, Release and ASan/UBSan passed 78/78 each. The separate opt-in Release timing fixture passed.

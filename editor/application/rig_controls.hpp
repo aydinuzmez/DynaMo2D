@@ -30,6 +30,8 @@
 #include <ranges>
 #include <QFormLayout>
 #include <QScrollArea>
+#include <QToolButton>
+#include <QSlider>
 #include <QScopedValueRollback>
 #include <QInputDialog>
 #include <QHeaderView>
@@ -146,6 +148,27 @@ class RigControls {
         transform_fields_ = new QFormLayout(transform);
         property_fields_ = new QFormLayout(category);
         property_layout->addWidget(transform);
+        const std::array section_names{"Source and Target", "Offset", "Mix", "Properties"};
+        for (std::size_t i = 0; i < constraint_sections_.size(); ++i) {
+            auto& section = constraint_sections_[i];
+            section.toggle = new QToolButton(properties);
+            section.toggle->setText(QString::fromLatin1(section_names[i]));
+            section.toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            section.toggle->setCheckable(true);
+            section.toggle->setChecked(i != 1);
+            section.toggle->setArrowType(i == 1 ? Qt::RightArrow : Qt::DownArrow);
+            section.toggle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            property_layout->addWidget(section.toggle);
+            section.body = new QWidget(properties);
+            section.rows = new QVBoxLayout(section.body);
+            section.rows->setContentsMargins(12, 0, 0, 2);
+            property_layout->addWidget(section.body);
+            QObject::connect(section.toggle, &QToolButton::toggled, section.body,
+                [toggle = section.toggle, body = section.body](bool open) {
+                    toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+                    body->setVisible(open);
+                });
+        }
         property_layout->addWidget(category);
         auto* fields = property_fields_;
         const std::array labels{"Local X", "Local Y", "Bone Length", "Constraint Mix", "Slot Draw Order",
@@ -179,9 +202,9 @@ class RigControls {
         }
         constraint_details_ = new QLabel(properties);
         constraint_details_->setWordWrap(true);
-        fields->addRow(constraint_details_);
+        constraint_sections_[0].rows->addWidget(constraint_details_);
         configure_constraint_ = new QPushButton("Configure Constraint…", properties);
-        fields->addRow(configure_constraint_);
+        constraint_sections_[0].rows->addWidget(configure_constraint_);
         QObject::connect(configure_constraint_, &QPushButton::clicked, &connection_context_, [this] {
             static_cast<void>(actions_.invoke("rig.constraint_configure"));
         });
@@ -221,7 +244,7 @@ class RigControls {
         QObject::connect(enabled_, &QCheckBox::clicked, &connection_context_, [this](bool checked) {
             const auto record = property_record();
             const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
-            if (!constraint) return;
+            if (!constraint || viewport_.previewed_character()) return;
             auto updated = *constraint;
             updated.enabled = checked;
             if (updated != *constraint) submit_property(UpdateRig{record->id, updated});
@@ -229,6 +252,22 @@ class RigControls {
         property_selector_ = new QComboBox(properties);
         property_selector_->setAccessibleName("Inspector property");
         fields->addRow("Property", property_selector_);
+        const auto& typed_fields = inspector::properties();
+        for (std::size_t i = 0; i < typed_fields.size(); ++i) {
+            const auto& field = typed_fields[i];
+            if (!field.id.startsWith("constraint.")) continue;
+            const auto group = constraint_property_section(field);
+            auto* button = new QPushButton(field.label, constraint_sections_[group].body);
+            button->setObjectName(QStringLiteral("dynamo.inspector.") + field.id);
+            button->setCheckable(true);
+            constraint_sections_[group].rows->addWidget(button);
+            constraint_buttons_.emplace(static_cast<int>(i), button);
+            QObject::connect(button, &QPushButton::clicked, &connection_context_, [this, i, button] {
+                const auto index = property_selector_->findData(static_cast<int>(i));
+                if (index >= 0) property_selector_->setCurrentIndex(index);
+                button->setChecked(index >= 0 && property_selector_->currentIndex() == index);
+            });
+        }
         property_input_ = new QStackedWidget(properties);
         property_number_ = new PropertySpinBox(property_input_);
         property_number_->setKeyboardTracking(false);
@@ -245,6 +284,14 @@ class RigControls {
         value_label->move = [this](double dx) { preview_property_scrub(dx); };
         value_label->finish = [this](bool commit) { finish_property_scrub(commit); };
         fields->addRow(value_label, property_input_);
+        constraint_slider_ = new ConstraintSlider(properties);
+        constraint_slider_->setRange(0, 1000);
+        constraint_slider_->setTracking(false);
+        fields->addRow("Influence", constraint_slider_);
+        QObject::connect(constraint_slider_, &QSlider::valueChanged, &connection_context_, [this](int value) {
+            if (!constraint_slider_->isHidden())
+                edit_property(static_cast<double>(value) / 1000);
+        });
         property_reset_ = new QPushButton("Reset Property", properties);
         fields->addRow(property_reset_);
         QObject::connect(property_selector_, &QComboBox::currentIndexChanged, &connection_context_,
@@ -502,7 +549,9 @@ class RigControls {
             QStringLiteral("Add Transform Constraint…"),
             [this] { add_constraint(ConstraintKind::transform); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.constraint_configure", "", "", QStringLiteral("Configure Constraint…"),
-            [this] { configure_constraint(); });
+            [this] { configure_constraint(); }, input::EditorMode::setup, [this, constraint = one_of({6})] {
+                return master_setup() && constraint();
+            });
         add(menu, "spine.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
             [this] { edit_slot(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.slot_configure", "", "", QStringLiteral("Configure Slot…"),
@@ -1304,6 +1353,38 @@ class RigControls {
             return info && near(info->origin, info->position);
         };
         if (!follows()) return fail(__LINE__);
+        refresh();
+        const auto field_button = [this](const char* id) {
+            return window_.findChild<QPushButton*>(QStringLiteral("dynamo.inspector.") + QString::fromLatin1(id));
+        };
+        const auto* offset_group = constraint_sections_[1].toggle;
+        auto* offset_x = field_button("constraint.offset_x");
+        if (!offset_x || offset_group->isHidden() || offset_group->isChecked() ||
+            !constraint_sections_[1].body->isHidden()) return fail(__LINE__);
+        constraint_sections_[1].toggle->click();
+        if (constraint_sections_[1].body->isHidden() || offset_x->isHidden()) return fail(__LINE__);
+        offset_x->click();
+        const auto unshifted = project.object(follow);
+        property_number_->setValue(2.5);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        if (std::get<ConstraintDefinition>(project.object(follow)->rig).offset.translation.x != 2.5 ||
+            !project.undo() || project.object(follow) != unshifted || !follows()) return fail(__LINE__);
+        refresh();
+        auto* mix_button = field_button("constraint.mix");
+        if (!mix_button || mix_button->isHidden()) return fail(__LINE__);
+        mix_button->click();
+        const auto mix_revision = project.revision();
+        constraint_slider_->setSliderDown(true);
+        constraint_slider_->setSliderPosition(600);
+        QKeyEvent cancel_slider(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(constraint_slider_, &cancel_slider);
+        if (constraint_slider_->isHidden() || constraint_slider_->value() != 1000 ||
+            project.revision() != mix_revision) return fail(__LINE__);
+        QKeyEvent slider_right(QEvent::KeyPress, Qt::Key_Left, {});
+        QCoreApplication::sendEvent(constraint_slider_, &slider_right);
+        if (project.revision() != mix_revision + 1 ||
+            std::get<ConstraintDefinition>(project.object(follow)->rig).mix != 0.999 ||
+            !project.undo() || !follows()) return fail(__LINE__);
         viewport_.select_object(ids[6]);
         if (!dialog_edit("rig.aim_create", "Look At", "Target B", 30)) return fail(__LINE__);
         const auto aim = viewport_.selected_object();
@@ -1367,6 +1448,12 @@ class RigControls {
         if (!unsupported || unsupported->diagnostic.isEmpty() || !project.undo() ||
             !near(tip(ids[2]), {18, 33})) return fail(__LINE__);
 
+        const auto hierarchy_revision = project.revision();
+        if (project.execute(ReparentObject{ids[4], ids[2], ReparentMode::preserve_world}) ||
+            project.revision() != hierarchy_revision ||
+            !project.execute(ReparentObject{ids[4], ids[3], ReparentMode::preserve_world}) ||
+            !near(tip(ids[2]), {18, 33}) || !project.undo() || !near(tip(ids[2]), {18, 33}))
+            return fail(__LINE__);
         const auto clip = project.execute(CreateObject{"IK motion", {}, {}, {},
             AnimationDefinition{.rig = ids[0], .duration = 48000}});
         if (!clip || !property_animation_) return fail(__LINE__);
@@ -1375,7 +1462,9 @@ class RigControls {
         viewport_.select_object(ik);
         if (!actions_.invoke("animation.mode")) return fail(__LINE__);
         refresh();
-        property_selector_->setCurrentText("Constraint mix");
+        if (mix_button->isHidden() || !offset_x->isHidden() || !field_button("constraint.enabled")->isHidden() ||
+            actions_.invoke("rig.constraint_configure")) return fail(__LINE__);
+        mix_button->click();
         if (property_selector_->currentText() != "Constraint mix" || configure_constraint_->isEnabled())
             return fail(__LINE__);
         const auto revision = project.revision();
@@ -1390,6 +1479,31 @@ class RigControls {
             pointer(QEvent::MouseMove, -50, Qt::NoButton, Qt::LeftButton);
             return property_scrub_ && project.revision() == revision && !near(tip(ids[2]), {18, 33});
         };
+        if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_CONSTRAINT_INSPECTOR")) {
+            std::array<qint64, 60> select_times{}, preview_times{};
+            QElapsedTimer timer;
+            for (std::size_t sample = 0; sample < select_times.size(); ++sample) {
+                viewport_.select_object(follow);
+                refresh();
+                timer.start();
+                viewport_.select_object(ik);
+                refresh();
+                select_times[sample] = timer.nsecsElapsed();
+                mix_button->click();
+                timer.start();
+                if (!drag()) return fail(__LINE__);
+                preview_times[sample] = timer.nsecsElapsed();
+                finish_property_scrub(false);
+            }
+            const auto report = [](const char* operation, auto& samples) {
+                std::ranges::sort(samples);
+                qInfo("Constraint Inspector %s (60 samples): median %.4f ms, P95 %.4f ms, P99 %.4f ms",
+                      operation, static_cast<double>(samples[29]) / 1e6,
+                      static_cast<double>(samples[56]) / 1e6, static_cast<double>(samples[59]) / 1e6);
+            };
+            report("selection refresh", select_times);
+            report("input to evaluated preview", preview_times);
+        }
         if (!drag()) return fail(__LINE__);
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
         QCoreApplication::sendEvent(scrub, &escape);
@@ -1422,6 +1536,24 @@ class RigControls {
         if (!near(tip(ids[2]), {18, 33})) return fail(__LINE__);
         viewport_.preview_character(half);
         if (tip(ids[2]) != partial) return fail(__LINE__);
+        viewport_.set_pose_mode(true);
+        viewport_.select_object(ik);
+        refresh();
+        auto* bend = field_button("constraint.bend");
+        if (!bend || bend->isHidden() || !field_button("constraint.order")->isHidden()) return fail(__LINE__);
+        bend->click();
+        const auto master = project.object(ik), peer = project.object(full);
+        property_number_->setValue(-1);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        const auto edited_link = project.object(half);
+        const auto& overrides = std::get<CharacterDefinition>(edited_link->rig).constraints.at(ik);
+        if (overrides.bend != -1 || overrides.mix != 0.5 || project.object(ik) != master ||
+            project.object(full) != peer || !project.undo() || !project.redo() || project.object(half) != edited_link)
+            return fail(__LINE__);
+        refresh();
+        property_reset_->click();
+        if (std::get<CharacterDefinition>(project.object(half)->rig) != variation) return fail(__LINE__);
+        viewport_.set_pose_mode(false);
         viewport_.preview_character({});
         viewport_.select_object(ik);
         if (!dialog_edit("rig.constraint_configure", "Retargeted Arm IK", "Target A", 10))
@@ -1445,7 +1577,47 @@ class RigControls {
             reopened.object(aim) != saved_aim || reopened.object(clip_id) != keyed_clip ||
             !near(tip(ids[2]), {18, 33}) || !follows())
             return fail(__LINE__);
-        qInfo("Constraint authoring verified all three types, target filtering, invalid dependency order, retargeting, evaluated poses, history and reopen");
+        const QFileInfo source_path(path);
+        const auto owner_path = source_path.dir().filePath("constraint-dependent.dynamo");
+        QFile source(path);
+        if (!source.open(QIODevice::ReadOnly)) return fail(__LINE__);
+        const auto source_bytes = source.readAll();
+        source.close();
+        const ExternalRigPin pin{reopened.id(), reopened.revision()};
+        viewport_.new_project();
+        auto& dependent = viewport_.document();
+        const auto asset = dependent.execute(RegisterAsset{source_path.fileName().toStdString(), {}});
+        if (!asset) return fail(__LINE__);
+        CharacterDefinition external{ids[0], {}, {}};
+        external.external = pin;
+        const auto character = dependent.execute(CreateObject{"Pinned constraint rig", {}, {},
+            asset->created_assets.front(), external});
+        if (!character || !viewport_.save_project(owner_path)) return fail(__LINE__);
+        const auto linked = character->created_objects.front();
+        viewport_.preview_character(linked);
+        viewport_.set_pose_mode(true);
+        viewport_.prepare_authoring_frame();
+        viewport_.select_object(ik);
+        refresh();
+        if (mix_button->isHidden() || !offset_x->isHidden() || actions_.invoke("rig.constraint_configure")) {
+            qWarning() << "Pinned constraint context" << viewport_.status() << viewport_.file_message()
+                       << viewport_.inspector_source(ik).has_value() << viewport_.selected_object().sequence
+                       << mix_button->isHidden() << offset_x->isHidden();
+            return fail(__LINE__);
+        }
+        mix_button->click();
+        property_number_->setValue(0.75);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        const auto modified = dependent.object(linked);
+        const auto& external_overrides = std::get<CharacterDefinition>(modified->rig).constraints;
+        if (!external_overrides.contains(ik) || external_overrides.at(ik).mix != 0.75 || dependent.object(ik) ||
+            !dependent.undo() || std::get<CharacterDefinition>(dependent.object(linked)->rig) != external ||
+            !dependent.redo() || dependent.object(linked) != modified ||
+            !viewport_.save_project(owner_path) || !viewport_.open_project(owner_path) ||
+            viewport_.document().object(linked) != modified ||
+            !source.open(QIODevice::ReadOnly) || source.readAll() != source_bytes)
+            return fail(__LINE__);
+        qInfo("Constraint groups verified all three kinds, hierarchy validation, pose isolation and byte-identical pinned source after reopen");
         return true;
     }
 
@@ -2742,11 +2914,10 @@ class RigControls {
         const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
         inheritance_->setEnabled(local_record && bone && !animate && !posed);
         inheritance_->setCurrentIndex(bone ? static_cast<int>(bone->inheritance) : -1);
-        enabled_->setEnabled(local_record && constraint && !animate && !posed);
+        enabled_->setEnabled(local_record && constraint && !animate && !posed && !viewport_.previewed_character());
         enabled_->setChecked(constraint && constraint->enabled);
         configure_constraint_->setVisible(constraint != nullptr);
-        configure_constraint_->setEnabled(constraint && !animate && !posed && selected_ids.size() == 1 &&
-                                          !viewport_.previewed_character());
+        configure_constraint_->setEnabled(actions_.available(QStringLiteral("rig.constraint_configure")));
         constraint_details_->setVisible(constraint != nullptr);
         if (constraint) {
             auto details = describe_constraint(*constraint);
@@ -2905,14 +3076,37 @@ class RigControls {
         const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
         property_fields_->setRowVisible(inheritance_, bone && inheritance_->isEnabled());
         property_fields_->setRowVisible(enabled_, constraint && enabled_->isEnabled());
-        property_fields_->setRowVisible(property_selector_, property_selector_->count() > 0);
+        const bool show_constraint = constraint != nullptr && inspected_objects_.size() == 1;
+        property_fields_->setRowVisible(property_selector_, !show_constraint && property_selector_->count() > 0);
         property_fields_->setRowVisible(property_input_, property_selector_->count() > 0);
         property_fields_->setRowVisible(property_reset_, property_reset_->isEnabled());
-        const bool show_constraint = constraint != nullptr && inspected_objects_.size() == 1;
+        std::array<bool, 4> sections_visible{show_constraint, false, false, false};
+        for (const auto& [index, button] : constraint_buttons_) {
+            const bool visible = show_constraint && property_selector_->findData(index) >= 0;
+            button->setVisible(visible);
+            if (visible) sections_visible[constraint_property_section(inspector::properties()[static_cast<std::size_t>(index)])] = true;
+        }
+        for (std::size_t i = 0; i < constraint_sections_.size(); ++i) {
+            const auto& section = constraint_sections_[i];
+            section.toggle->setVisible(sections_visible[i]);
+            section.body->setVisible(sections_visible[i] && section.toggle->isChecked());
+        }
+        if (show_constraint) {
+            property_fields_->setRowVisible(numeric_[3], false);
+            property_fields_->setRowVisible(enabled_, false);
+        }
         configure_constraint_->setVisible(show_constraint && configure_constraint_->isEnabled());
         constraint_details_->setVisible(show_constraint);
         property_group_->setVisible(contextual || show_constraint || !configure_artwork_->isHidden() ||
                                     !slot_attachment_->isHidden() || !key_edited_->isHidden());
+    }
+
+    static std::size_t constraint_property_section(const inspector::Property& field) {
+        if (field.id == "constraint.x" || field.id == "constraint.y") return 0;
+        if (field.id.startsWith("constraint.offset_")) return 1;
+        if (field.id == "constraint.mix" || field.id == "constraint.translation" || field.id == "constraint.rotation" ||
+            field.id == "constraint.scale" || field.id == "constraint.shear") return 2;
+        return 3;
     }
 
     const inspector::Property* active_property() const {
@@ -2952,6 +3146,10 @@ class RigControls {
     }
     std::optional<inspector::Value> read_property(const inspector::Property& field, const ObjectRecord& record) const {
         if (!field.stack_owner) {
+            if (field.id == "constraint.local") {
+                const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
+                if (!constraint || constraint->kind != ConstraintKind::transform) return std::nullopt;
+            }
             if (field.channel && !animation_target_matches(*field.channel, record.rig)) return std::nullopt;
             return field.read(record);
         }
@@ -2972,8 +3170,9 @@ class RigControls {
             for (std::size_t i = 0; i < fields.size(); ++i) {
                 const auto& field = fields[i];
                 if (animate && (!field.channel || !property_animation_)) continue;
+                if (!animate && !posed && viewport_.previewed_character() && field.id.startsWith("constraint.")) continue;
                 if (posed && !animate && field.id != "bone.length" && field.id != "constraint.mix" &&
-                    field.id != "control.value") continue;
+                    field.id != "constraint.bend" && field.id != "control.value") continue;
                 if (std::ranges::all_of(records, [&](const auto& record) {
                     if (!read_property(field, record)) return false;
                     if (!animate) return true;
@@ -2988,7 +3187,14 @@ class RigControls {
     }
     void display_property() {
         const auto* field = active_property();
+        const auto active_index = property_selector_->currentData().toInt();
+        for (const auto& [index, button] : constraint_buttons_)
+            button->setChecked(field && index == active_index);
         property_input_->setEnabled(field != nullptr);
+        const QSignalBlocker slider_signals(constraint_slider_);
+        constraint_slider_->setSliderPosition(constraint_slider_->value());
+        constraint_slider_->setSliderDown(false);
+        property_fields_->setRowVisible(constraint_slider_, false);
         const auto linked = viewport_.authoring_pose() && !animating_() ? viewport_.document().object(viewport_.previewed_character())
                                                        : std::nullopt;
         const auto* character = linked ? std::get_if<CharacterDefinition>(&linked->rig) : nullptr;
@@ -3015,6 +3221,9 @@ class RigControls {
                 } else if (field->id == "constraint.mix") {
                     const auto found = character->constraints.find(id);
                     if (found != character->constraints.end() && found->second.mix) { value = *found->second.mix; ++overridden; }
+                } else if (field->id == "constraint.bend") {
+                    const auto found = character->constraints.find(id);
+                    if (found != character->constraints.end() && found->second.bend) { value = *found->second.bend; ++overridden; }
                 } else if (field->id == "control.value") {
                     const auto found = character->controls.find(id);
                     if (found != character->controls.end()) { value = found->second; ++overridden; }
@@ -3035,6 +3244,12 @@ class RigControls {
         }
         if (!first) return;
         current_value_ = *first;
+        if (writable && field->id.startsWith("constraint.") && field->minimum == 0 && field->maximum == 1)
+            if (const auto* value = std::get_if<double>(&*first)) {
+                constraint_slider_->setAccessibleName(field->label);
+                constraint_slider_->setValue(static_cast<int>(std::lround(*value * 1000)));
+                property_fields_->setRowVisible(constraint_slider_, !mixed);
+            }
         if (keys) property_value_label_->setText(keys == inspected_objects_.size() ? "Value ◆" : "Value ◇");
         else if (character) property_value_label_->setText(overridden == 0 ? "Inherited"
             : overridden == inspected_objects_.size() ? "Override" : "Mixed inheritance");
@@ -3155,24 +3370,27 @@ class RigControls {
         if (viewport_.authoring_pose() && !animating_()) {
             const auto character = project.object(viewport_.previewed_character());
             const auto* existing = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
-            if (!existing || !std::holds_alternative<double>(value)) return;
+            if (!existing || (!std::holds_alternative<double>(value) && field->id != "constraint.bend")) return;
             if (existing->external && !std::ranges::all_of(inspected_objects_, [this](ObjectId id) {
                     return !viewport_.document().object(id) && viewport_.inspector_source(id).has_value();
                 })) return;
             auto edited = *existing;
-            const auto number = std::get<double>(value);
             for (const auto id : inspected_objects_) {
                 if (field->id == "bone.length") {
                     auto& bone = edited.bones[id];
-                    bone.length = inherited ? std::nullopt : std::optional{number};
+                    bone.length = inherited ? std::nullopt : std::optional{std::get<double>(value)};
                     if (bone == CharacterBoneOverride{}) edited.bones.erase(id);
                 } else if (field->id == "constraint.mix") {
                     auto& constraint = edited.constraints[id];
-                    constraint.mix = inherited ? std::nullopt : std::optional{number};
+                    constraint.mix = inherited ? std::nullopt : std::optional{std::get<double>(value)};
+                    if (constraint == CharacterConstraintOverride{}) edited.constraints.erase(id);
+                } else if (field->id == "constraint.bend") {
+                    auto& constraint = edited.constraints[id];
+                    constraint.bend = inherited ? std::nullopt : std::optional{std::get<int>(value)};
                     if (constraint == CharacterConstraintOverride{}) edited.constraints.erase(id);
                 } else if (field->id == "control.value") {
                     if (inherited) edited.controls.erase(id);
-                    else edited.controls.insert_or_assign(id, number);
+                    else edited.controls.insert_or_assign(id, std::get<double>(value));
                 }
             }
             if (edited != *existing) {
@@ -4011,7 +4229,8 @@ class RigControls {
         auto& project = viewport_.document();
         const bool animate = animating_();
         const bool pose = animate || viewport_.authoring_pose();
-        if (!numeric_[field]->isEnabled() || refreshing_ || project.id() != document_ ||
+        if ((field == 3 && (pose || viewport_.previewed_character())) ||
+            !numeric_[field]->isEnabled() || refreshing_ || project.id() != document_ ||
             animate != inspector_animate_ || viewport_.authoring_pose() != inspector_pose_ ||
             viewport_.previewed_character() != inspector_character_ ||
             (animate && (viewport_.authoring_tick() != inspected_tick_ ||
@@ -4087,7 +4306,10 @@ class RigControls {
             : QStringLiteral("Point (%1, %2)").arg(constraint.position.x).arg(constraint.position.y);
         const auto chain = constraint.child ? name(constraint.bone) + " → " + name(constraint.child)
                                             : name(constraint.bone);
-        return QStringLiteral("%1 → %2 · Order %3").arg(chain, target).arg(constraint.order);
+        const std::array kinds{"Aim / One-Bone IK", "Two-Bone IK", "Transform"};
+        return QStringLiteral("%1 · Order %2\n%3 → %4")
+            .arg(QString::fromLatin1(kinds.at(static_cast<std::size_t>(constraint.kind))))
+            .arg(constraint.order).arg(chain, target);
     }
     void update_row(QTreeWidgetItem& item, const ObjectRecord& record) {
             constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
@@ -5091,6 +5313,28 @@ class RigControls {
     std::array<PropertySpinBox*, 9> numeric_{};
     std::array<QLabel*, 9> scrub_labels_{};
     QPushButton *key_edited_{}, *configure_constraint_{}, *configure_artwork_{}, *slot_attachment_{};
+    class ConstraintSlider final : public QSlider {
+      public:
+        explicit ConstraintSlider(QWidget* parent) : QSlider(Qt::Horizontal, parent) {}
+      protected:
+        void keyPressEvent(QKeyEvent* event) override {
+            if (event->key() == Qt::Key_Escape && isSliderDown()) {
+                setSliderPosition(value());
+                setSliderDown(false);
+                event->accept();
+                return;
+            }
+            QSlider::keyPressEvent(event);
+        }
+    };
+    ConstraintSlider* constraint_slider_{};
+    struct ConstraintSection {
+        QToolButton* toggle{};
+        QWidget* body{};
+        QVBoxLayout* rows{};
+    };
+    std::array<ConstraintSection, 4> constraint_sections_{};
+    std::map<int, QPushButton*> constraint_buttons_;
     QLabel* constraint_details_{};
     std::vector<ObjectId> inspected_objects_;
     std::optional<Viewport::StackSelection> inspected_stage_;

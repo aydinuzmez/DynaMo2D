@@ -15,7 +15,7 @@ Issue [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / P
 | Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
 | Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
 
-Remaining work includes dedicated constraint authoring groups. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
+Package-level integration remains open. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
 
 ## Work item 1
 
@@ -69,7 +69,16 @@ Tool selection remains independent of whether the current selection can be dragg
 
 ## Work item 7
 
-Audit the existing constraint model first. Expose appropriate source and target, offset, mix and property groups with collapsible sections, numeric controls and sliders. Provide linked sliders, Match, local, additive and clamp options where supported. Setup owns structural editing. Animate exposes supported keyable fields. Verify existing evaluator behavior and capture gaps before proposing new semantics.
+The single-constraint Inspector lists applicable fields in collapsible groups. Choosing a field opens the shared typed editor below the groups. Multi-selection keeps the shared field intersection and mixed values.
+
+| Group | Source rig in Setup | Animate with an eligible clip |
+| --- | --- | --- |
+| Source and Target | Affected bone or chain, target and evaluation order. Configure Constraint assigns references in a validated transaction. World-point X/Y apply to untargeted Aim and IK. | Read-only reference summary. World-point X/Y are keyable on untargeted Aim and IK. |
+| Offset | Transform constraints expose translation X/Y and four affine basis components. | Setup-only offsets are hidden. |
+| Mix | Overall mix for all kinds. Transform constraints also expose translation, rotation, scale and shear influences. Numeric input, bounded sliders and live value-label scrubbing. | Applicable mix and influence channels support Auto Key, Key Edited and current-time key feedback. |
+| Properties | Enabled and evaluation order. Local coordinates for Transform. Bend direction for two-bone IK. | Bend is keyable for two-bone IK. Setup enablement, ordering and coordinate mode are hidden. |
+
+An embedded or pinned linked character in Setup Pose Mode exposes sparse mix and applicable bend replacements with Reset to Inherited. Structural commands require master Setup. A linked preview outside Pose Mode shows constraint context without exposing master edits. Match, coupled influence sliders, additive mode and solver clamp controls have no corresponding authoring operation in the current model. Existing bounded domains and solver behavior still apply. See [native verification](../development/PHASE_07_VERIFICATION.md#mode-aware-constraint-inspector).
 
 ## Work item 8
 

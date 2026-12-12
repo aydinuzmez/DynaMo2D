@@ -84,6 +84,14 @@ TEST(Animation, InspectorConstraintPreviewUsesPoseWithoutChangingSetup) {
     EXPECT_EQ(std::get<ConstraintDefinition>(fixture.project.object(target)->rig), aim);
     ASSERT_TRUE(mixer.sample(pose, {}));
     EXPECT_EQ(pose.world().front(), solved);
+    const auto clip_before = fixture.project.object(fixture.clip);
+    const auto invalid = fixture.project.execute(EditAnimationKeys{fixture.clip, {
+        {target, AnimationChannel::constraint_mix, 10, AnimationKey{10, 2000, 0.25}},
+        {target, AnimationChannel::constraint_translation, 11, AnimationKey{11, 2000, 0.5}}
+    }});
+    EXPECT_FALSE(invalid);
+    EXPECT_EQ(fixture.project.revision(), revision);
+    EXPECT_EQ(fixture.project.object(fixture.clip), clip_before);
 }
 TEST(Animation, CurvesAndFrameConversion) {
     EXPECT_EQ(animation_time(0.5, 24), 1000);

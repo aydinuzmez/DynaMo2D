@@ -91,6 +91,19 @@ Property array_field(QString id, QString label, std::array<double, Count> Defini
         [field, index] { return std::optional<Value>{(Definition{}.*field)[index]}; }};
 }
 
+template <typename Group>
+Property constraint_offset(QString id, QString label, Group Transform2D::*group, double Group::*axis) {
+    return {std::move(id), std::move(label), {}, -1e12, 1e12, {}, {},
+        [group, axis](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
+            if (!constraint || constraint->kind != ConstraintKind::transform) return std::nullopt;
+            return (constraint->offset.*group).*axis;
+        },
+        [group, axis](ObjectRecord& record, const Value& value) {
+            (std::get<ConstraintDefinition>(record.rig).offset.*group).*axis = std::get<double>(value);
+        }, [group, axis] { return std::optional<Value>{(Transform2D{}.*group).*axis}; }};
+}
+
 inline const std::vector<Property>& properties() {
     using enum AnimationChannel;
     static const std::vector<Property> rows{
@@ -114,7 +127,14 @@ inline const std::vector<Property>& properties() {
         member("skin.fallback", "Fallback skin", &SkinDefinition::fallback),
         member("constraint.mix", "Constraint mix", &ConstraintDefinition::mix, 0, 1, {}, {}, constraint_mix),
         member("constraint.enabled", "Constraint enabled", &ConstraintDefinition::enabled),
-        member("constraint.local", "Constraint local", &ConstraintDefinition::local),
+        member("constraint.local", "Local coordinates", &ConstraintDefinition::local),
+        member("constraint.order", "Evaluation order", &ConstraintDefinition::order, -2147483648.0, 2147483647.0),
+        constraint_offset("constraint.offset_x", "Offset X", &Transform2D::translation, &Vector2::x),
+        constraint_offset("constraint.offset_y", "Offset Y", &Transform2D::translation, &Vector2::y),
+        constraint_offset("constraint.offset_xx", "Offset XX", &Transform2D::linear, &Matrix2::m00),
+        constraint_offset("constraint.offset_xy", "Offset XY", &Transform2D::linear, &Matrix2::m01),
+        constraint_offset("constraint.offset_yx", "Offset YX", &Transform2D::linear, &Matrix2::m10),
+        constraint_offset("constraint.offset_yy", "Offset YY", &Transform2D::linear, &Matrix2::m11),
         member("constraint.bend", "IK bend", &ConstraintDefinition::bend, -1, 1, {}, {}, ik_bend),
         component("constraint.x", "Target X", &ConstraintDefinition::position, &Vector2::x, -1e6, 1e6, " units", constraint_x),
         component("constraint.y", "Target Y", &ConstraintDefinition::position, &Vector2::y, -1e6, 1e6, " units", constraint_y),

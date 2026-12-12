@@ -72,3 +72,9 @@ The viewport weight tool starts from effective weights in an embedded linked-cha
 ## Mode-aware transform tools
 
 Mode availability flows from the ActionRegistry to the View and Rig menu actions and the authoring toolbar. Setup Pose Mode reflects the viewport's pose state. Its commit and reset commands remain Setup actions. The viewport validates each transform gesture against the current selection and target. Selecting a transform tool cancels an in-flight mesh preview before leaving mesh editing. Animate uses existing clip-scoped transforms and stages manual edits for Key Edited or commits Auto Key as a single batch. See the [tool matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6).
+
+## Mode-aware constraint Inspector
+
+A single selected constraint exposes collapsible Source and Target, Offset, Mix and Properties sections. Sections dispatch to the shared typed value editor. Applicability comes from the selected constraint kind, animation channel validation and the active authoring scope. The source configuration dialog and its Inspector button share a master-Setup action predicate. Affine offsets and order use the existing rig commands. Bounded sliders submit through the same guarded property transaction as numeric fields. The value label stages live evaluated previews through the existing mixer.
+
+In linked Setup Pose Mode, mix and two-bone bend write sparse CharacterConstraintOverride components in the referencing document. Reset removes the selected component and preserves the other one. The Inspector resolves external IDs from the active pinned rig, keeps valid external selections across owner revisions and reads source values without writing the source. See the [constraint field matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-7).
