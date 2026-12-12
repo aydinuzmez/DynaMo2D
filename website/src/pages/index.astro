@@ -1,12 +1,11 @@
 ---
 import logo from "../../../assets/branding/web/dynamo-256.webp?url";
 import Site from '../layouts/Site.astro';
-import { phaseProgress } from '../lib/phase-progress.mjs';
+import { activePhaseProgress, phaseProgress } from '../lib/phase-progress.mjs';
 import snapshot from '../../public/data/roadmap.json';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const progress = phaseProgress(snapshot.items);
-const phase = snapshot.items.filter(row => row.kind === 'task' && /^DYN-P07-AC\d\d$/.test(row.id));
-const passing = phase.filter(row => row.verification === 'PASS').length;
+const active = progress.active.map(phase => ({phase, ...activePhaseProgress(snapshot.items, phase)}));
 const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress','Testing'].includes(row.workflow));
 ---
 <Site>
@@ -19,26 +18,48 @@ const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress',
  </div>
  <section class="panel release-progress" aria-labelledby="release-progress-title">
   <div class="release-progress-row">
-   <h2 id="release-progress-title">Road to v1.0</h2>
-   <span><strong>{progress.percentage}%</strong> · {progress.completed} of {progress.total} phases complete</span>
+   <div>
+    <h2 id="release-progress-title">Road to v1.0</h2>
+    <span>First stable release target <strong>v1.0.0</strong></span>
+   </div>
+   <div class="release-total">
+    <strong>{progress.percentage}%</strong>
+    <span>{progress.completed} of {progress.total} phases complete</span>
+   </div>
   </div>
   <progress value={progress.percentage} max="100" aria-label="Development phase completion" aria-describedby="phase-progress-metric"></progress>
-  <div class="release-progress-row">
-   <span>{progress.active.length ? <>Active {progress.active.length === 1 ? 'phase' : 'phases'}: <strong>{progress.active.map(item => item.title).join(' · ')}</strong></> : 'No phase currently marked active'}</span>
-   <span>First stable release target: <strong>v1.0.0</strong></span>
-  </div>
-  <div class="release-progress-row">
-   <small id="phase-progress-metric">Phase completion metric, not an estimate of engineering effort.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
+  {active.map(({phase, total, percentage, label, segments}) => (
+   <div class="active-phase">
+    <div class="release-progress-row">
+     <h3>{phase.title}</h3>
+     {total > 0 && <span><strong>{percentage}%</strong> {label.toLowerCase()}</span>}
+    </div>
+    {total > 0 ? <>
+     <div class="progress-segments" aria-hidden="true">
+      {segments.filter(segment => segment.count > 0).map(({style, count}) => (
+       <span class={style} style={`flex-grow: ${count}`}></span>
+      ))}
+     </div>
+     <ul class="progress-legend" aria-label={`${phase.title} progress breakdown`}>
+      {segments.filter(({style, count}) => style !== 'failed' || count > 0).map(({style, label, count}) => (
+       <li><span class={style} aria-hidden="true"></span><strong>{count}</strong> {label}</li>
+      ))}
+     </ul>
+    </> : <p>No tracked tasks yet.</p>}
+   </div>
+  ))}
+  <div class="release-progress-row release-progress-footer">
+   <small id="phase-progress-metric">Counts completed phases. Engineering effort varies by phase.{progress.awaitingReleaseGates && ' Release gates are still open.'}</small>
    <a href={base+'/roadmap/'}>Interactive roadmap</a>
   </div>
  </section>
- <section class="grid" aria-label="Project status">
-  <article class="panel"><p class="kicker">Implemented</p><h2>Native rigging and animation</h2><p>Shared rigs, constraints, keyframes, mesh deformation and warp editing have verified macOS workflows.</p><a href={base+'/features/'}>Feature coverage</a></article>
-  <article class="panel"><p class="kicker">In development</p><h2>Professional editor</h2><p>{passing} of {phase.length} Phase 07 acceptance criteria pass within their recorded scope.</p><a href={base+'/roadmap/'}>Inspect the verification results</a></article>
-  <article class="panel"><p class="kicker">Planned</p><h2>Connected production tools</h2><p>Python, MCP, motion tracking and game engine integration remain on the roadmap.</p><a href={base+'/docs/'}>Read the technical documentation</a></article>
+ <section class="grid homepage-status" aria-label="Project status">
+  <article class="panel"><p class="kicker">Implemented</p><h2>Native rigging and animation</h2><p>Shared rigs, keyframes and deformation on macOS.</p><a href={base+'/features/'}>Feature coverage</a></article>
+  <article class="panel"><p class="kicker">In development</p><h2>Current work</h2><p>Follow active work and its verification results.</p><a href={base+'/roadmap/'}>Inspect the verification results</a></article>
+  <article class="panel"><p class="kicker">Planned</p><h2>Connected production tools</h2><p>Python, MCP, motion tracking and game runtimes.</p><a href={base+'/docs/'}>Read the technical documentation</a></article>
  </section>
  <section class="section"><h2>Current development</h2>
- {open.length ? <ul>{open.map(row => <li><a href={row.issue}>{row.title}</a> · {row.workflow}</li>)}</ul> : <p>Professional Editor remains open. The roadmap snapshot has no task marked In Progress or Testing.</p>}
+ {open.length ? <ul>{open.map(row => <li><a href={row.issue}>{row.title}</a> · {row.workflow}</li>)}</ul> : <p>No task is currently marked In Progress or Testing.</p>}
  <a href={base+'/community/'}>Contribute to DynaMo</a>
  </section>
 </Site>

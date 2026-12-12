@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { phaseProgress } from '../src/lib/phase-progress.mjs';
+import { activePhaseProgress, phaseProgress } from '../src/lib/phase-progress.mjs';
 
 const item = (kind, id, workflow, verification) => ({kind, id, workflow, verification});
 const phase = (id, workflow) => item('phase', id, workflow);
@@ -33,4 +33,33 @@ test('requires closed gates and verified packaging before showing 100%', () => {
   }
   assert.equal(phaseProgress([done, gate('Done'), packaging('Done', 'PASS')]).percentage, 100);
   assert.equal(phaseProgress([]).percentage, 0);
+});
+
+test('counts applicable acceptance criteria in the active phase hierarchy', () => {
+  const active = phase('DYN-P42', 'Testing');
+  const milestone = {...item('milestone', 'M'), parent: active.id};
+  const criteria = ['PASS', 'PARTIAL', 'NOT VERIFIED', 'NOT APPLICABLE', 'FAIL', null]
+    .map((state, index) => ({...item('task', `${active.id}-AC${index + 1}`, 'Testing', state), parent: 'M'}));
+  const result = activePhaseProgress([active, milestone, ...criteria,
+    {...item('task', 'DYN-P42-other', 'Done', 'PASS'), parent: 'M'},
+    {...item('task', 'DYN-P01-AC01', 'Done', 'PASS'), parent: 'M'},
+  ], active);
+  assert.equal(result.total, 5);
+  assert.equal(result.percentage, 20);
+  assert.deepEqual(result.segments.map(segment => segment.count), [1, 1, 2, 1]);
+});
+
+test('falls back to tracked task completion and excludes subtasks', () => {
+  const active = phase('DYN-P08', 'In Progress');
+  const tasks = [
+    {...item('task', 'TASK1', 'Done'), parent: active.id},
+    {...item('task', 'TASK2', 'Testing'), parent: active.id},
+    {...item('subtask', 'SUB', 'Done'), parent: 'TASK2'},
+  ];
+  const result = activePhaseProgress([active, ...tasks], active);
+  assert.equal(result.label, 'Tracked tasks done');
+  assert.equal(result.total, 2);
+  assert.equal(result.percentage, 50);
+  assert.deepEqual(result.segments.map(segment => segment.count), [1, 1]);
+  assert.equal(activePhaseProgress([active], active).total, 0);
 });
