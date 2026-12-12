@@ -95,6 +95,9 @@ class RigControls {
             const auto destination = hierarchy_drop(target, position);
             return destination && commit_tree_move(destination->first, destination->second);
         };
+        authoring_tree->scope = [this] {
+            return tree_move_ ? rig_edit_scopes(tree_move_->objects).join(QLatin1Char('\n')) : QString{};
+        };
         authoring_tree->end = [this] { tree_move_.reset(); };
         tree_ = authoring_tree;
         tree_->setAccessibleName("Project hierarchy");
@@ -704,6 +707,7 @@ class RigControls {
     }
 
     void cancel_mode_gestures() {
+        tree_move_.reset();
         finish_property_scrub(false);
         finish_numeric_scrub(false);
     }
@@ -1925,6 +1929,23 @@ class RigControls {
             std::get<SlotDefinition>(project.object(front)->rig).order != 2 ||
             !project.undo() || std::get<SlotDefinition>(project.object(auxiliary)->rig).order != 2)
             return fail(__LINE__);
+        viewport_.select_objects({back, front});
+        refresh();
+        tree_->setFocus(Qt::OtherFocusReason);
+        if (auto* focused = QApplication::focusWidget(); focused && focused != tree_) focused->clearFocus();
+        if (!viewport_.status().contains("Artwork rig")) return fail(__LINE__);
+        const auto grouped_revision = project.revision();
+        QKeyEvent draw_order_up(QEvent::KeyPress, Qt::Key_Equal, Qt::NoModifier, "=");
+        QCoreApplication::sendEvent(&viewport_, &draw_order_up);
+        const auto slot_order = [&](ObjectId slot) {
+            return std::get<SlotDefinition>(project.object(slot)->rig).order;
+        };
+        if (project.revision() != grouped_revision + 1 ||
+            slot_order(auxiliary) != 0 || slot_order(back) != 1 || slot_order(front) != 2 ||
+            !project.undo() || slot_order(auxiliary) != 2 ||
+            !project.redo() || slot_order(auxiliary) != 0 ||
+            !project.undo() || slot_order(auxiliary) != 2)
+            return fail(__LINE__);
         viewport_.select_object(front);
         if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {
                 auto* bone = dialog.findChild<QComboBox*>("slot.bone");
@@ -2021,19 +2042,39 @@ class RigControls {
                         << "host active" << window_.isActiveWindow()
                         << "application state" << QApplication::applicationState()
                         << "modal open" << (QApplication::activeModalWidget() != nullptr);
-            // Native modal dismissal may leave the viewport obscured. Wait for the tested
-            // scene to present before asking Dawn to read back a subsequent drawable.
-            if (!viewport_.isExposed()) {
+            // Modal dismissal can also withdraw exposure after the readiness wait starts.
+            const auto activate_host = [&] {
                 window_.raise();
                 window_.activateWindow();
-            }
+            };
+            struct ExposureLoss final : QObject {
+                std::function<void()> lost;
+                bool eventFilter(QObject* watched, QEvent* event) override {
+                    if (event->type() == QEvent::Expose && !static_cast<QWindow*>(watched)->isExposed())
+                        lost();
+                    return false;
+                }
+            } exposure_loss;
             bool presented = false;
+            bool activated_after_loss = false;
+            exposure_loss.lost = [&] {
+                if (activated_after_loss) return;
+                activated_after_loss = true;
+                QTimer::singleShot(0, &wait, [&] {
+                    if (presented || !deadline.isActive() || viewport_.isExposed()) return;
+                    if (trace) qInfo() << "Attachment capture restoring exposure" << request << file;
+                    activate_host();
+                });
+            };
+            viewport_.installEventFilter(&exposure_loss);
+            if (!viewport_.isExposed()) activate_host();
             viewport_.observe_outline_frames([&] {
                 presented = true;
                 wait.quit();
             });
             viewport_.redraw();
-            wait.exec();
+            if (!presented) wait.exec();
+            viewport_.removeEventFilter(&exposure_loss);
             viewport_.observe_outline_frames({});
             if (!presented || !deadline.isActive()) {
                 qWarning() << "Attachment capture waiting for a presented frame" << request << file
@@ -2083,7 +2124,11 @@ class RigControls {
         if (!actions_.invoke("viewport.frame_all") || !capture_contains("green-front.png", 1))
             return fail(__LINE__);
         viewport_.select_object(front);
-        if (!actions_.invoke("spine.selection.draw_order_down") || !order(green, red) ||
+        refresh();
+        if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
+        QKeyEvent draw_order_key(QEvent::KeyPress, Qt::Key_Minus, Qt::NoModifier, "-");
+        QCoreApplication::sendEvent(&viewport_, &draw_order_key);
+        if (!order(green, red) ||
             !capture_contains("red-front.png", 0) || !project.undo() || !order(red, green) ||
             !project.redo() || !order(green, red) || !project.undo()) return fail(__LINE__);
         viewport_.select_object(front);
@@ -2187,6 +2232,12 @@ class RigControls {
             !project.undo() || !std::get<CharacterDefinition>(project.object(second)->rig).regions.empty() ||
             !project.redo() || project.object(second) != edited) return fail(__LINE__);
         viewport_.preview_character(second);
+        viewport_.select_object(front);
+        const auto linked_order_revision = project.revision();
+        QKeyEvent linked_order_key(QEvent::KeyPress, Qt::Key_Minus, Qt::NoModifier, "-");
+        QCoreApplication::sendEvent(&viewport_, &linked_order_key);
+        if (project.revision() != linked_order_revision || slot_order(front) != 1)
+            return fail(__LINE__);
         if (!capture_contains("linked-override.png", 2)) return fail(__LINE__);
         viewport_.preview_character(first);
         if (!capture_contains("linked-inherited.png", 1) || master != project.object(green) ||
@@ -2972,6 +3023,10 @@ class RigControls {
         const auto before_group = project.revision();
         const auto sibling_world = project.world_transform(sibling);
         const auto bone_world = project.world_transform(bone);
+        viewport_.select_objects({sibling, bone});
+        if (!begin_tree_move(bone)) return false;
+        viewport_.select_object(sibling);
+        if (commit_tree_move(parent_id) || project.revision() != before_group) return false;
         viewport_.select_objects({sibling, bone});
         if (!sibling_world || !bone_world || !begin_tree_move(bone) || !commit_tree_move(parent_id) ||
             project.revision() != before_group + 1 || project.object(sibling)->parent != parent_id ||
@@ -4138,6 +4193,7 @@ class RigControls {
         }
         std::function<bool(ObjectId)> begin;
         std::function<bool(ObjectId, DropPosition)> accepts, commit;
+        std::function<QString()> scope;
         std::function<void()> end;
 
       protected:
@@ -4148,6 +4204,15 @@ class RigControls {
             auto* data = new QMimeData;
             data->setData("application/x-dynamo-hierarchy-item", {});
             drag->setMimeData(data);
+            const auto description = scope();
+            if (!description.isEmpty()) {
+                QLabel caption(description);
+                caption.setAutoFillBackground(true);
+                caption.setMargin(6);
+                caption.adjustSize();
+                drag->setPixmap(caption.grab());
+                drag->setHotSpot(QPoint(-12, -12));
+            }
             drag->exec(Qt::CopyAction);
             drag->deleteLater();
             clear_indicator();
@@ -4640,14 +4705,21 @@ class RigControls {
             if (std::ranges::binary_search(roots, id)) ordered.push_back(id);
         }
         if (ordered.size() != roots.size()) return false;
-        tree_move_ = TreeMove{std::move(ordered), {project.id(), project.revision()}};
+        tree_move_ = TreeMove{std::move(ordered), {project.id(), project.revision()},
+                              {selection.begin(), selection.end()}, viewport_.project_session(),
+                              viewport_.previewed_character()};
         return true;
     }
+    bool tree_move_is_current() const {
+        return tree_move_ && !animating_() && tree_move_->session == viewport_.project_session() &&
+               tree_move_->character == viewport_.previewed_character() &&
+               std::ranges::equal(tree_move_->selection, viewport_.selected_objects()) &&
+               tree_move_->context.document == viewport_.document().id() &&
+               tree_move_->context.revision == viewport_.document().revision();
+    }
     std::optional<std::pair<ObjectId, ObjectId>> hierarchy_drop(ObjectId target, DropPosition position) const {
-        if (animating_() || !tree_move_) return std::nullopt;
+        if (!tree_move_is_current()) return std::nullopt;
         const auto& project = viewport_.document();
-        if (tree_move_->context.document != project.id() || tree_move_->context.revision != project.revision())
-            return std::nullopt;
         const auto record = project.object(target);
         if (!record) return std::nullopt;
         const auto moving = [&](ObjectId id) { return std::ranges::find(tree_move_->objects, id) != tree_move_->objects.end(); };
@@ -4662,6 +4734,7 @@ class RigControls {
                 const bool slot = std::holds_alternative<SlotDefinition>(value->rig);
                 const bool bone_parent = owner && std::holds_alternative<BoneDefinition>(owner->rig);
                 const bool rig_parent = owner && std::holds_alternative<SkeletonDefinition>(owner->rig);
+                if ((bone || slot) && skeleton_owner(id) != skeleton_owner(parent)) return std::nullopt;
                 if (!(value->rig.index() == 0 || (bone && (bone_parent || rig_parent)) || (slot && bone_parent)))
                     return std::nullopt;
             }
@@ -4677,7 +4750,7 @@ class RigControls {
         return std::pair{parent, next == siblings.end() ? ObjectId{} : *next};
     }
     bool commit_tree_move(ObjectId parent, ObjectId before = {}) {
-        if (animating_() || !tree_move_) return false;
+        if (!tree_move_is_current()) return false;
         const std::array<ProjectCommand, 1> commands{
             OrderObjects{tree_move_->objects, parent, before, ReparentMode::preserve_world}};
         return edit_batch(commands, tree_move_->context);
@@ -5977,7 +6050,13 @@ class RigControls {
     std::array<double, 9> displayed_numbers_{};
     ObjectId inspected_;
     Revision inspected_revision_ = 0;
-    struct TreeMove { std::vector<ObjectId> objects; EditContext context; };
+    struct TreeMove {
+        std::vector<ObjectId> objects;
+        EditContext context;
+        std::vector<ObjectId> selection;
+        std::uint64_t session;
+        ObjectId character;
+    };
     std::optional<TreeMove> tree_move_;
     QComboBox* inheritance_{};
     QCheckBox* enabled_{};

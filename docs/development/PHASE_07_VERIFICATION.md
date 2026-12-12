@@ -637,3 +637,25 @@ The exact saved fixture reopened in a fresh process and rendered Ember's assigne
 All five headless configurations passed 60/60. Three traced attachment/shared-rig pairs passed in each of Debug, Release and ASan/UBSan. All three traced desktop suites passed 79/79, including their existing cold-restart test. The new runs produced no capture timeout. Earlier pre-readiness and post-readiness timeouts remain unresolved. The last request event now identifies the boundary if either recurs. No capture timing or renderer behavior changed.
 
 Both gates remain PARTIAL. Gate A still needs direct verification of scope at Tree drag/drop, keyboard draw-order and individual viewport gesture entry points. Gate B has passing repetition evidence and no verified fix for the historical failures. Criterion 14 and the Phase 07 tally are unchanged.
+
+### Criterion 13 native input scope and capture follow-up
+
+| Input surface | Evidence and limits |
+| --- | --- |
+| Tree drag/drop | The native drag image shows the captured source scope. Selection, session, revision, preview character and Setup mode are checked before placement. The workspace fixture changes selection during a staged group move and verifies atomic rejection. Separate Quartz runs exercise actual window-system drags. |
+| Keyboard draw order | The native attachment fixture sends the existing Equals and Minus bindings through the input router. It checks the displayed rig name, grouped order in one revision, undo/redo, changed Metal painter order, and unchanged shared order in linked preview. The keyboard operation commits immediately and has no separate draft to cancel. |
+| Translate, rotate, scale and shear | The native input fixture exercises actual pointer events and authoritative transforms. Scope text at each individual gesture and character/mode interruption across the full set still need direct assertions. |
+| Bone creation | The workspace fixture verifies the native Create drag, Escape and mode-switch cancellation. Per-gesture affected-character feedback still needs a dedicated assertion. |
+| Mesh geometry and weight editing | The native mesh fixture exercises painting and geometry gestures and the four-character fixture verifies sparse weight ownership. Gesture-time scope and cancellation for each master and linked path remain open. |
+
+During fixture development the shortcut hit testing while the previous modal editor retained protected text focus. The focused native attachment test passed after moving focus out of the text editor. Shortcut bindings and protected-input routing are unchanged.
+
+The first Quartz single-item onto case made no edit. Grouped reparenting, same-rig cross-parent insertion and invalid-target rejection passed. The first attempt remains in the evidence.
+
+Debug focused repetition 3 reproduced the pre-readiness timeout on request 5, replacement undo. The host and viewport were active and exposed when the wait started. Qt then reported exposure loss while the viewport remained active. The request never reached frame readiness or GPU submission. The harness previously requested activation only when exposure was already absent at entry. The targeted change requests activation once when Qt reports exposure loss during the existing readiness wait. The deadline, rendering, readback and pixel assertions remain unchanged. This change addresses the observed transition in the test harness. The historical post-readiness failure still requires independent evidence.
+
+The single-item Quartz onto rerun passed with world-transform preservation and undo/redo. The original unsuccessful drop remains distinct from capture reliability. Before the readiness change, the five headless suites passed 60/60 each, all three traced desktop suites passed 79/79, and eight of nine focused attachment/shared-rig pairs passed. The shared-rig test passed in the pair with the pre-readiness timeout.
+
+After the readiness change, all nine focused pairs passed and all 204 attachment capture pixel assertions passed across the focused and full runs. None of those requests needed the added exposure-loss activation. The recurrence evidence supports the targeted recovery path, while the runs establish observed stability without verifying a recovery from another occurrence. Neither a missing map callback nor a missing Qt delivery was observed. Gate B remains PARTIAL. Gate A remains PARTIAL pending linked-root and cross-master drag coverage and gesture-time scope assertions. Phase 07 and Criterion 14 retain their existing status.
+
+The final native Debug, Release and ASan/UBSan suites passed 79/79 each. The five headless configurations passed 60/60 each. No test cases were added or removed. The matched shared-rig memory and Inspector refresh measurements were preserved.
