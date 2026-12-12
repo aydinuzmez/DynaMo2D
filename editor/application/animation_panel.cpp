@@ -1,0 +1,1733 @@
+#include "animation_panel.hpp"
+#include "../transform_components.hpp"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QImage>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QMouseEvent>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSignalBlocker>
+#include <QTabWidget>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <ranges>
+#include <set>
+
+namespace foundation {
+namespace {
+
+struct AnimationCanvas final : QWidget {
+    bool graph{};
+    const AnimationTrack* track{};
+    struct Lane {
+        const AnimationTrack* track;
+        QString label;
+        int channel;
+    };
+    std::vector<Lane> lanes;
+    std::function<void(int)> choose_lane;
+    AnimationTick duration = 1;
+    AnimationTick playhead{};
+    std::set<std::uint64_t>& selected;
+    std::optional<AnimationKey> preview;
+    std::optional<std::size_t> handle;
+    double zoom = 1;
+    double offset = 0;
+    double low = -1, high = 1;
+    std::optional<QPointF> pan;
+    std::optional<QRectF> marquee;
+    Qt::KeyboardModifiers marquee_modifiers{};
+    AnimationTick drag_delta{};
+    std::function<void(AnimationTick)> seek;
+    std::function<void()> selection_changed;
+    std::function<void(AnimationKey, const std::set<std::uint64_t>&, bool)> edit;
+    AnimationCanvas(bool curve, QWidget* parent, std::set<std::uint64_t>& keys)
+        : QWidget(parent), graph(curve), selected(keys) {
+        setMinimumHeight(140);
+    }
+    int gutter() const { return graph ? 34 : 170; }
+    double lane_center(std::size_t index) const { return 34 + static_cast<double>(index) * 23; }
+    double track_center() const {
+        const auto lane = std::ranges::find(lanes, track, &Lane::track);
+        return lane == lanes.end() ? 34.0 : lane_center(static_cast<std::size_t>(lane - lanes.begin()));
+    }
+    double x(AnimationTick time) const {
+        return gutter() + (static_cast<double>(time) / static_cast<double>(duration) * zoom - offset) *
+                              std::max(1, width() - gutter() - 11);
+    }
+    AnimationTick time(double position) const {
+        const auto fraction = ((position - gutter()) / std::max(1, width() - gutter() - 11) + offset) / zoom;
+        return static_cast<AnimationTick>(
+            std::llround(std::clamp(fraction, 0.0, 1.0) * static_cast<double>(duration)));
+    }
+    double y(double value) const {
+        return graph ? height() - 19 - (value - low) / (high - low) * (height() - 34) : track_center();
+    }
+    double value(double position) const {
+        return low + (height() - 19 - position) / (height() - 34) * (high - low);
+    }
+    struct HandlePair {
+        const AnimationKey* key;
+        const AnimationKey* next;
+        std::array<QPointF, 2> handles;
+    };
+    [[nodiscard]] std::optional<HandlePair> bezier_handles() const {
+        if (!graph || !track || selected.size() != 1)
+            return {};
+        const auto source = std::ranges::find(track->keys, *selected.begin(), &AnimationKey::id);
+        if (source == track->keys.end() || std::next(source) == track->keys.end() ||
+            source->interpolation != Interpolation::bezier)
+            return {};
+        const auto& key = preview && preview->id == source->id ? *preview : *source;
+        const auto& next = *std::next(source);
+        const auto v0 = std::get_if<double>(&key.value);
+        const auto v1 = std::get_if<double>(&next.value);
+        if (!v0 || !v1 || *v0 == *v1)
+            return {};
+        const auto position = [&](std::size_t index) {
+            return QPointF(std::lerp(x(key.time), x(next.time), key.handles[index]),
+                           y(std::lerp(*v0, *v1, key.handles[index + 1])));
+        };
+        return HandlePair{&key, &next, {position(0), position(2)}};
+    }
+    void paintEvent(QPaintEvent* event) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(28, 34, 42));
+        painter.setPen(QColor(126, 142, 162));
+        for (int i = 0; i <= 8; ++i) {
+            const auto tick = time(gutter() + i * (width() - gutter() - 11) / 8.0);
+            const auto px = x(tick);
+            painter.drawLine(QPointF(px, 20), QPointF(px, height() - 12));
+            painter.drawText(QPointF(px + 2, 15), QString::number(static_cast<double>(tick) / 48000, 'f', 2));
+        }
+        if (graph && track) {
+            painter.setPen(QColor(122, 232, 196));
+            QPainterPath curve;
+            bool started = false;
+            for (int px = gutter(); px < width(); ++px) {
+                const auto sample = sample_animation_number(*track, time(px));
+                if (!sample || !std::isfinite(*sample))
+                    continue;
+                if (!started) {
+                    curve.moveTo(px, y(*sample));
+                    started = true;
+                } else
+                    curve.lineTo(px, y(*sample));
+            }
+            painter.drawPath(curve);
+        }
+        painter.setPen(QColor(250, 186, 117));
+        painter.drawLine(QPointF(x(playhead), 20), QPointF(x(playhead), height()));
+        if (!graph) {
+            const auto exposed = event->rect();
+            for (std::size_t i = 0; i < lanes.size(); ++i) {
+                const auto& row = lanes[i];
+                const auto center = lane_center(i);
+                if (!exposed.isEmpty() && (center < exposed.top() - 12 || center > exposed.bottom() + 12))
+                    continue;
+                painter.setPen(QColor(151, 164, 183));
+                const auto label = painter.fontMetrics().elidedText(row.label, Qt::ElideLeft, gutter() - 12);
+                painter.drawText(QPointF(6, center + 4), label);
+                painter.setPen(QColor(70, 83, 99));
+                painter.drawLine(QPointF(0, center + 11), QPointF(width(), center + 11));
+                if (row.track == track)
+                    continue;
+                const auto start =
+                    std::ranges::lower_bound(row.track->keys, time(gutter()), {}, &AnimationKey::time);
+                const auto end =
+                    std::ranges::upper_bound(row.track->keys, time(width()), {}, &AnimationKey::time);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor(103, 149, 186));
+                for (auto key = start; key != end; ++key) {
+                    const bool marked = selected.contains(key->id);
+                    painter.setBrush(marked ? QColor(255, 206, 121) : QColor(103, 149, 186));
+                    const auto px = x(key->time + (marked ? drag_delta : 0));
+                    painter.drawRect(QRectF(px - 3, center - 3, 6, 6));
+                }
+            }
+        }
+        if (marquee) {
+            painter.setPen(QColor(124, 195, 250));
+            painter.setBrush(QColor(124, 195, 250, 35));
+            painter.drawRect(marquee->normalized());
+        }
+        if (!track)
+            return;
+        if (const auto segment = bezier_handles()) {
+            painter.setPen(QColor(250, 186, 117));
+            painter.setBrush(QColor(28, 34, 42));
+            painter.drawLine(QPointF(x(segment->key->time), y(std::get<double>(segment->key->value))),
+                             segment->handles[0]);
+            painter.drawLine(QPointF(x(segment->next->time), y(std::get<double>(segment->next->value))),
+                             segment->handles[1]);
+            for (const auto& point : segment->handles)
+                painter.drawEllipse(point, 4, 4);
+        }
+        const auto first = std::ranges::lower_bound(track->keys, time(gutter()), {}, &AnimationKey::time);
+        const auto last = std::ranges::upper_bound(track->keys, time(width()), {}, &AnimationKey::time);
+        for (auto it = first; it != last; ++it) {
+            const auto& original = *it;
+            const auto& key = preview && preview->id == original.id ? *preview : original;
+            const auto numeric = std::get_if<double>(&key.value);
+            if (graph && !numeric)
+                continue;
+            const QPointF center(
+                x(key.time + (key.id != original.id || (&key == &original && selected.contains(key.id))
+                                  ? drag_delta
+                                  : 0)),
+                y(numeric ? *numeric : 0));
+            painter.setBrush(selected.contains(key.id) ? QColor(255, 206, 121) : QColor(134, 219, 220));
+            painter.setPen(Qt::NoPen);
+            painter.drawPolygon(QPolygonF{center + QPointF(0, -5), center + QPointF(5, 0),
+                                          center + QPointF(0, 5), center + QPointF(-5, 0)});
+        }
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::MiddleButton) {
+            pan = event->position();
+            return;
+        }
+        if (event->button() != Qt::LeftButton)
+            return;
+        preview.reset();
+        handle.reset();
+        if (!graph && event->position().y() >= 22 && !lanes.empty()) {
+            const auto row = static_cast<std::size_t>((event->position().y() - 22) / 23);
+            if (row < lanes.size() && lanes[row].track != track)
+                choose_lane(lanes[row].channel);
+        }
+        if (const auto segment = bezier_handles()) {
+            for (std::size_t i = 0; i < segment->handles.size(); ++i) {
+                const auto delta = segment->handles[i] - event->position();
+                if (std::hypot(delta.x(), delta.y()) < 9) {
+                    preview = *segment->key;
+                    handle = i * 2;
+                    return;
+                }
+            }
+        }
+        if (track && event->position().y() > 20 && event->position().x() >= gutter() &&
+            (graph || std::abs(event->position().y() - track_center()) <= 8)) {
+            auto tolerance = 8.0;
+            for (const auto& key : track->keys) {
+                const auto horizontal = x(key.time) - event->position().x();
+                const auto* value = std::get_if<double>(&key.value);
+                const auto vertical = graph ? y(value ? *value : 0) - event->position().y() : 0.0;
+                const auto distance = std::hypot(horizontal, vertical);
+                if (distance < tolerance) {
+                    preview = key;
+                    tolerance = distance;
+                }
+            }
+        }
+        const auto toggle = event->modifiers().testFlag(input::primary_modifier());
+        if (!preview && event->position().y() >= 22 && event->position().x() >= gutter()) {
+            marquee = QRectF(event->position(), event->position());
+            marquee_modifiers = event->modifiers();
+            update();
+            return;
+        }
+        if (preview && event->modifiers().testFlag(Qt::AltModifier)) {
+            selected.erase(preview->id);
+            preview.reset();
+            selection_changed();
+            return;
+        }
+        if (preview && event->modifiers().testFlag(Qt::ShiftModifier))
+            selected.insert(preview->id);
+        if (preview && toggle) {
+            if (!selected.erase(preview->id))
+                selected.insert(preview->id);
+            preview.reset();
+            selection_changed();
+            update();
+            return;
+        }
+        if (!preview || !selected.contains(preview->id))
+            selected.clear();
+        if (preview)
+            selected.insert(preview->id);
+        selection_changed();
+        seek(preview ? preview->time : time(event->position().x()));
+        update();
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (pan) {
+            offset =
+                std::clamp(offset + (pan->x() - event->position().x()) / std::max(1, width() - gutter() - 11),
+                           0.0, zoom - 1);
+            pan = event->position();
+        } else if (marquee) {
+            marquee->setBottomRight(event->position());
+        } else if (handle && preview) {
+            const auto segment = bezier_handles();
+            if (!segment)
+                return;
+            const auto dx = x(segment->next->time) - x(segment->key->time);
+            const auto start = std::get<double>(segment->key->value);
+            const auto dy = std::get<double>(segment->next->value) - start;
+            const auto relative_x = (event->position().x() - x(segment->key->time)) / dx;
+            preview->handles[*handle] = *handle == 0 ? std::clamp(relative_x, 0.0, preview->handles[2])
+                                                     : std::clamp(relative_x, preview->handles[0], 1.0);
+            preview->handles[*handle + 1] = (value(event->position().y()) - start) / dy;
+        } else if (preview) {
+            preview->time = time(event->position().x());
+            const auto source = std::ranges::find(track->keys, preview->id, &AnimationKey::id);
+            if (source != track->keys.end())
+                drag_delta = preview->time - source->time;
+            if (graph && std::holds_alternative<double>(preview->value))
+                preview->value = value(event->position().y());
+        } else if (event->buttons().testFlag(Qt::LeftButton))
+            seek(time(event->position().x()));
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::MiddleButton)
+            pan.reset();
+        if (event->button() != Qt::LeftButton)
+            return;
+        if (marquee) {
+            marquee->setBottomRight(event->position());
+            const auto area = marquee->normalized().adjusted(-3, -3, 3, 3);
+            const auto remove = marquee_modifiers.testFlag(Qt::AltModifier);
+            if (!remove && !marquee_modifiers.testFlag(Qt::ShiftModifier) &&
+                !marquee_modifiers.testFlag(input::primary_modifier()))
+                selected.clear();
+            const auto select_track = [&](const AnimationTrack& row, double ordinate) {
+                for (const auto& item : row.keys) {
+                    const auto* value = std::get_if<double>(&item.value);
+                    const auto vertical = graph ? y(value ? *value : 0) : ordinate;
+                    if (area.contains(QPointF(x(item.time), vertical))) {
+                        if (remove) selected.erase(item.id);
+                        else selected.insert(item.id);
+                    }
+                }
+            };
+            if (graph && track) select_track(*track, 0);
+            else if (!graph)
+                for (std::size_t i = 0; i < lanes.size(); ++i)
+                    select_track(*lanes[i].track, lane_center(i));
+            marquee.reset();
+            selection_changed();
+            update();
+            return;
+        }
+        if (!preview)
+            return;
+        drag_delta = 0;
+        auto key = std::exchange(preview, {});
+        handle.reset();
+        if (track) {
+            const auto original = std::ranges::find(track->keys, key->id, &AnimationKey::id);
+            if (original != track->keys.end() && *original != *key)
+                edit(std::move(*key), selected, graph);
+        }
+        update();
+    }
+    void cancel_gesture() {
+        marquee.reset();
+        drag_delta = 0;
+        preview.reset();
+        handle.reset();
+        pan.reset();
+        update();
+    }
+    void focusOutEvent(QFocusEvent*) override { cancel_gesture(); }
+    void wheelEvent(QWheelEvent* event) override {
+        const auto anchor = static_cast<double>(time(event->position().x())) / static_cast<double>(duration);
+        const auto local = (event->position().x() - gutter()) / std::max(1, width() - gutter() - 11);
+        zoom = std::clamp(zoom * std::exp(event->angleDelta().y() / 600.0), 1.0, 100.0);
+        offset = std::clamp(anchor * zoom - local, 0.0, zoom - 1);
+        update();
+    }
+};
+
+} // namespace
+
+struct AnimationPanel::State {
+    AnimationPanel& panel;
+    Viewport& viewport;
+    QComboBox *clips{}, *channels{};
+    QLineEdit* filter{};
+    QTreeWidget* hierarchy{};
+    QCheckBox *selected_only{}, *animated_only{};
+    std::set<ObjectId> collapsed;
+    // Both canvases reference this clip-scoped selection, independent of object selection.
+    std::set<std::uint64_t> selected_keys;
+    using TrackId = std::pair<ObjectId, AnimationChannel>;
+    std::set<TrackId> selected_tracks;
+    std::uint64_t viewport_session{};
+    static TrackId track_id(const AnimationTrack& track) { return {track.target, track.channel}; }
+    std::vector<ObjectId> inspected_selection;
+    QLabel* status{};
+    AnimationCanvas *timeline{}, *curve{};
+    QScrollArea* dope_scroll{};
+    std::vector<ObjectId> ids;
+    std::optional<AnimationDefinition> data;
+    std::shared_ptr<const CompiledAnimation> compiled;
+    ObjectId id;
+    DocumentId document;
+    Revision revision = std::numeric_limits<Revision>::max();
+    AnimationPlayback playback, incoming_clock;
+    std::shared_ptr<const CompiledAnimation> incoming;
+    AnimationTick transition_ticks{}, transition_progress{};
+    QElapsedTimer clock;
+    AnimationTick clock_ticks{};
+    QTimer timer;
+    bool animate = false, looping = false, snap = true, auto_key = false, ghosting = false;
+    std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>> pending;
+    AnimationTick pending_time{};
+    std::vector<AnimationEvent> events;
+    std::vector<AnimationKeyEdit> clipboard;
+    ObjectId clipboard_rig;
+
+    State(AnimationPanel& owner, Viewport& target) : panel(owner), viewport(target) {}
+    void edit(ProjectCommand command) {
+        auto& project = viewport.document();
+        const auto result = project.execute(command, {project.id(), project.revision()});
+        if (!result)
+            status->setText(QString::fromStdString(result.error().detail));
+        else
+            panel.refresh();
+    }
+    void draw() {
+        if (pending_time != playback.time())
+            pending.clear();
+        std::vector<AnimationPreviewValue> deformation_preview;
+        for (const auto& [target, value] : pending)
+            if (target.second >= AnimationChannel::tint_r) {
+                if (const auto* number = std::get_if<double>(&value))
+                    deformation_preview.push_back({target.first, target.second, *number});
+                else deformation_preview.push_back({target.first, target.second, 0, std::get<std::string>(value)});
+            }
+        viewport.animate_clip(animate ? compiled : nullptr, playback.time(), deformation_preview);
+        if (animate && incoming && transition_ticks > 0)
+            viewport.blend_clip(incoming, incoming_clock.time(),
+                                static_cast<double>(transition_progress) /
+                                    static_cast<double>(transition_ticks));
+        status->setText(
+            (animate ? QStringLiteral("Animate") : QStringLiteral("Setup")) +
+            QStringLiteral("   %1 s").arg(static_cast<double>(playback.time()) / 48000, 0, 'f', 3) +
+            (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
+            (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
+        const auto* track = active_track();
+        for (auto* canvas : {timeline, curve}) {
+            canvas->track = track;
+            canvas->duration = data ? std::max<AnimationTick>(1, data->duration) : 1;
+            canvas->playhead = playback.time();
+            canvas->update();
+        }
+        curve->low = -1;
+        curve->high = 1;
+        if (track)
+            for (const auto& key : track->keys)
+                if (const auto numeric = std::get_if<double>(&key.value);
+                    numeric && std::abs(*numeric) < 1e20) {
+                    curve->low = std::min(curve->low, *numeric);
+                    curve->high = std::max(curve->high, *numeric);
+                }
+    }
+    [[nodiscard]] int channel_index() const {
+        return channels->currentIndex() < 0 ? -1 : channels->currentData().toInt();
+    }
+    void refresh_channels() {
+        const auto selected = channel_index();
+        const QSignalBlocker blocker(channels);
+        const QSignalBlocker block_tree(hierarchy);
+        channels->clear();
+        timeline->lanes.clear();
+        hierarchy->clear();
+        if (!data) {
+            timeline->setMinimumHeight(140);
+            return;
+        }
+        std::map<ObjectId, QTreeWidgetItem*> groups;
+        for (std::size_t i = 0; i < data->tracks.size(); ++i) {
+            const auto& track = data->tracks[i];
+            if ((selected_only->isChecked() && std::ranges::find(viewport.selected_objects(), track.target) == viewport.selected_objects().end()) ||
+                (animated_only->isChecked() && track.keys.empty()))
+                continue;
+            QString channel = QString::fromLatin1(animation_channel_info(track.channel).label);
+            QString label = channel;
+            std::vector<ObjectRecord> ancestors;
+            for (auto object = viewport.document().object(track.target); object;
+                 object = viewport.document().object(object->parent)) {
+                label.prepend(QString::fromStdString(object->name) + QStringLiteral(" / "));
+                ancestors.push_back(*object);
+            }
+            if (!label.contains(filter->text(), Qt::CaseInsensitive))
+                continue;
+            QTreeWidgetItem* parent = nullptr;
+            bool hidden = false;
+            for (const auto& object : std::views::reverse(ancestors)) {
+                const auto [position, added] = groups.try_emplace(object.id, nullptr);
+                if (added) {
+                    auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(hierarchy);
+                    item->setText(0, QString::fromStdString(object.name));
+                    item->setData(0, Qt::UserRole, static_cast<qulonglong>(object.id.scope));
+                    item->setData(0, Qt::UserRole + 1, static_cast<qulonglong>(object.id.sequence));
+                    position->second = item;
+                }
+                parent = position->second;
+                hidden |= collapsed.contains(object.id);
+            }
+            if (parent) {
+                auto* item = new QTreeWidgetItem(parent);
+                item->setText(0, channel);
+                item->setData(0, Qt::UserRole + 2, static_cast<int>(i));
+                item->setSelected(selected_tracks.contains(track_id(track)));
+            }
+            if (!hidden) {
+                timeline->lanes.push_back({&track, label, channels->count()});
+                channels->addItem(label, static_cast<int>(i));
+            }
+        }
+        for (const auto& [group_id, item] : groups)
+            item->setExpanded(!collapsed.contains(group_id));
+        timeline->setMinimumHeight(std::max(140, 25 + static_cast<int>(timeline->lanes.size()) * 23));
+        const auto index = channels->findData(selected);
+        if (index >= 0)
+            channels->setCurrentIndex(index);
+    }
+    void choose(ObjectId next) {
+        if (id != next) {
+            collapsed.clear();
+            pending.clear();
+            selected_keys.clear();
+            selected_tracks.clear();
+        }
+        const auto previous = id == next ? playback.time() : 0;
+        id = next;
+        auto compiled_result = compile_animation(viewport.document(), id);
+        compiled = compiled_result ? *compiled_result : nullptr;
+        data = compiled ? std::optional{compiled->clip()} : std::nullopt;
+        if (data) {
+            std::erase_if(selected_tracks, [&](const auto& target) {
+                return std::ranges::none_of(data->tracks, [&](const auto& track) { return track_id(track) == target; });
+            });
+        } else {
+            selected_tracks.clear();
+            selected_keys.clear();
+        }
+        if (data && !selected_keys.empty()) {
+            std::set<std::uint64_t> valid;
+            for (const auto& row : data->tracks)
+                for (const auto& key : row.keys)
+                    if (selected_keys.contains(key.id))
+                        valid.insert(key.id);
+            selected_keys = std::move(valid);
+        }
+        refresh_channels();
+        incoming.reset();
+        playback.bind(compiled);
+        playback.repeat(looping);
+        playback.seek(previous);
+        timer.stop();
+        draw();
+    }
+    void mode() {
+        animate = !animate;
+        if (animate)
+            panel.show();
+        else {
+            playback.pause();
+            timer.stop();
+        }
+        draw();
+    }
+    void play(bool reverse) {
+        if (!animate)
+            mode();
+        if (!compiled)
+            return;
+        if (timer.isActive()) {
+            playback.pause();
+            timer.stop();
+            return;
+        }
+        if (!reverse && playback.time() == compiled->clip().duration)
+            playback.seek(0);
+        if (reverse && playback.time() == 0)
+            playback.seek(compiled->clip().duration);
+        playback.play(reverse);
+        clock.restart();
+        clock_ticks = 0;
+        timer.start(16);
+    }
+    void crossfade() {
+        if (!animate || !compiled)
+            return;
+        std::vector<std::shared_ptr<const CompiledAnimation>> choices;
+        QStringList names;
+        for (const auto candidate : ids) {
+            if (candidate == id)
+                continue;
+            const auto result = compile_animation(viewport.document(), candidate);
+            if (result && (*result)->clip().rig == compiled->clip().rig) {
+                choices.push_back(*result);
+                names.push_back(QString::fromStdString(viewport.document().object(candidate)->name));
+            }
+        }
+        if (choices.empty())
+            return;
+        bool ok = false;
+        const auto target =
+            QInputDialog::getItem(&panel, "Transition", "Target Animation", names, 0, false, &ok);
+        if (!ok)
+            return;
+        const auto seconds =
+            QInputDialog::getDouble(&panel, "Transition", "Duration in seconds", 0.3, 0.01, 60, 3, &ok);
+        if (!ok)
+            return;
+        incoming = choices[static_cast<std::size_t>(names.indexOf(target))];
+        incoming_clock.bind(incoming);
+        incoming_clock.repeat(looping);
+        incoming_clock.play();
+        transition_ticks = std::llround(seconds * 48000);
+        transition_progress = 0;
+        playback.play();
+        clock.restart();
+        clock_ticks = 0;
+        timer.start(16);
+    }
+    void set_loop_marker(bool end) {
+        if (!animate || !data)
+            return;
+        auto changed = *data;
+        auto range = changed.loop.value_or(std::pair{AnimationTick{}, changed.duration});
+        if (end)
+            range.second = playback.time();
+        else
+            range.first = playback.time();
+        changed.loop = range;
+        edit(UpdateRig{id, std::move(changed)});
+    }
+    void key_edit(AnimationKey key) {
+        const auto index = channel_index();
+        if (!animate || !data || index < 0)
+            return;
+        const auto& track = data->tracks[static_cast<std::size_t>(index)];
+        edit(EditAnimationKeys{id, {{track.target, track.channel, key.id, std::move(key)}}});
+    }
+    void insert() {
+        if (!animate || !data || channel_index() < 0)
+            return;
+        const auto& track = data->tracks[static_cast<std::size_t>(channel_index())];
+        if (track.channel == AnimationChannel::attachment)
+            return;
+        const auto next = viewport.document().animation_key_watermark(id);
+        if (next == std::numeric_limits<std::uint64_t>::max())
+            return;
+        const auto existing = std::ranges::find(track.keys, playback.time(), &AnimationKey::time);
+        const auto start = sample_animation_number(track, playback.time()).value_or(0);
+        bool accepted = false;
+        const auto value =
+            QInputDialog::getDouble(&panel, "Animation Key", "Value", start, -1e10, 1e10, 5, &accepted);
+        if (!accepted)
+            return;
+        const bool discrete =
+            track.channel == AnimationChannel::draw_order || track.channel == AnimationChannel::ik_bend;
+        auto key = existing == track.keys.end()
+                       ? AnimationKey{next + 1, playback.time(), value,
+                                      discrete ? Interpolation::stepped : Interpolation::linear}
+                       : *existing;
+        key.value = value;
+        key_edit(std::move(key));
+    }
+    void key_pending() {
+        if (!animate || !data || pending.empty())
+            return;
+        EditAnimationKeys edits{id, {}};
+        auto watermark = viewport.document().animation_key_watermark(id);
+        if (pending.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
+            return;
+        for (const auto& [target, value] : pending) {
+            const auto [bone, channel] = target;
+            const auto track = std::ranges::find_if(
+                data->tracks, [&](const auto& row) { return row.target == bone && row.channel == channel; });
+            const auto existing = track == data->tracks.end() ? nullptr : [&]() -> const AnimationKey* {
+                const auto key = std::ranges::find(track->keys, playback.time(), &AnimationKey::time);
+                return key == track->keys.end() ? nullptr : &*key;
+            }();
+            auto key = existing ? *existing : AnimationKey{++watermark, playback.time(), value};
+            key.value = value;
+            if (channel == AnimationChannel::ik_bend || channel == AnimationChannel::draw_order ||
+                channel == AnimationChannel::attachment)
+                key.interpolation = Interpolation::stepped;
+            if (channel == AnimationChannel::control_value) {
+                const auto record = viewport.document().object(bone);
+                if (const auto control = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
+                    control && control->kind != ControlValueKind::scalar)
+                    key.interpolation = Interpolation::stepped;
+            }
+            edits.edits.push_back({bone, channel, key.id, std::move(key)});
+        }
+        auto& project = viewport.document();
+        const auto result = project.execute(edits, {project.id(), project.revision()});
+        if (!result) {
+            status->setText(QString::fromStdString(result.error().detail));
+            return;
+        }
+        pending.clear();
+        viewport.clear_animation_edits();
+        panel.refresh();
+    }
+    bool bone_edit(std::span<const ViewportScene::BoneTransformEdit> edits) {
+        if (!animate || !data) return false;
+        std::map<std::pair<ObjectId, AnimationChannel>, double> staged;
+        for (const auto& [bone, setup, original, value] : edits) {
+            if (value.translation != original.translation) {
+                staged[{bone, AnimationChannel::translation_x}] = value.translation.x - setup.translation.x;
+                staged[{bone, AnimationChannel::translation_y}] = value.translation.y - setup.translation.y;
+            }
+            if (value.linear == original.linear) continue;
+            const auto inverse = setup.linear.inverse();
+            const auto components = inverse ? editable_linear_transform(*inverse * value.linear) : std::nullopt;
+            if (!components) {
+                status->setText("Cannot key a singular bone transform");
+                return false;
+            }
+            auto angle = components->rotation;
+            const auto rotation = std::ranges::find_if(data->tracks, [&](const auto& track) {
+                return track.target == bone && track.channel == AnimationChannel::rotation;
+            });
+            if (rotation != data->tracks.end()) {
+                const auto previous = sample_animation_number(*rotation, playback.time()).value_or(0);
+                const auto turn = 2 * std::numbers::pi;
+                angle += std::round((previous - angle) / turn) * turn;
+            }
+            staged[{bone, AnimationChannel::rotation}] = angle;
+            staged[{bone, AnimationChannel::scale_x}] = components->scale.x;
+            staged[{bone, AnimationChannel::scale_y}] = components->scale.y;
+            staged[{bone, AnimationChannel::shear_x}] = components->shear;
+            staged[{bone, AnimationChannel::shear_y}] = 0;
+        }
+        if (pending_time != playback.time()) pending.clear();
+        pending_time = playback.time();
+        for (const auto& [key, value] : staged) pending.insert_or_assign(key, value);
+        if (auto_key) key_pending();
+        else draw();
+        return true;
+    }
+    void key_scope(int scope) {
+        if (!animate || !data)
+            return;
+        auto watermark = viewport.document().animation_key_watermark(id);
+        EditAnimationKeys batch{id, {}};
+        for (int shown = 0; shown < channels->count(); ++shown) {
+            if (scope == 0 && shown != channels->currentIndex())
+                continue;
+            const auto index = static_cast<std::size_t>(channels->itemData(shown).toInt());
+            const auto& track = data->tracks[index];
+            if (scope == 1 && std::ranges::find(viewport.selected_objects(), track.target) == viewport.selected_objects().end())
+                continue;
+            const auto existing = std::ranges::find(track.keys, playback.time(), &AnimationKey::time);
+            if (existing != track.keys.end())
+                continue;
+            if (watermark == std::numeric_limits<std::uint64_t>::max())
+                return;
+            const auto channel = static_cast<unsigned>(track.channel);
+            const auto record = viewport.document().object(track.target);
+            if (!record)
+                continue;
+            AnimationKey key{++watermark, playback.time()};
+            if (track.channel == AnimationChannel::attachment) {
+                const auto next =
+                    std::ranges::upper_bound(track.keys, playback.time(), {}, &AnimationKey::time);
+                key.interpolation = Interpolation::stepped;
+                key.value =
+                    next != track.keys.begin()
+                        ? std::prev(next)->value
+                        : std::variant<double, std::string>{std::get<SlotDefinition>(record->rig).key};
+            } else {
+                double neutral = channel == 3 || channel == 4 ? 1.0 : 0.0;
+                if (const auto slot = std::get_if<SlotDefinition>(&record->rig)) {
+                    neutral = channel <= 10 ? slot->tint[channel - 7] : slot->order;
+                    if (track.channel == AnimationChannel::draw_order)
+                        key.interpolation = Interpolation::stepped;
+                }
+                if (const auto constraint = std::get_if<ConstraintDefinition>(&record->rig)) {
+                    if (track.channel == AnimationChannel::constraint_mix)
+                        neutral = constraint->mix;
+                    else if (track.channel == AnimationChannel::ik_bend) {
+                        neutral = constraint->bend;
+                        key.interpolation = Interpolation::stepped;
+                    } else if (track.channel == AnimationChannel::constraint_x)
+                        neutral = constraint->position.x;
+                    else if (track.channel == AnimationChannel::constraint_y)
+                        neutral = constraint->position.y;
+                    else
+                        neutral =
+                            constraint->influences[channel - static_cast<unsigned>(
+                                                                 AnimationChannel::constraint_translation)];
+                }
+                if (const auto ffd = std::get_if<FfdVertexDefinition>(&record->rig))
+                    neutral = track.channel == AnimationChannel::ffd_x ? ffd->offset.x : ffd->offset.y;
+                if (const auto warp = std::get_if<WarpDefinition>(&record->rig))
+                    neutral = warp->strength;
+                if (const auto point = std::get_if<WarpPointDefinition>(&record->rig))
+                    neutral = track.channel == AnimationChannel::warp_point_x ? point->offset.x : point->offset.y;
+                if (const auto binding = std::get_if<StackStrengthDefinition>(&record->rig)) {
+                    const auto parent = viewport.document().object(record->parent);
+                    if (const auto mesh = parent ? std::get_if<MeshDefinition>(&parent->rig) : nullptr) {
+                        const auto operation = std::ranges::find(mesh->stack, binding->operation, &DeformerOperation::id);
+                        if (operation != mesh->stack.end())
+                            neutral = operation->strength;
+                    }
+                }
+                if (const auto control = std::get_if<ControlDefinition>(&record->rig)) {
+                    neutral = control->value;
+                    if (control->kind != ControlValueKind::scalar)
+                        key.interpolation = Interpolation::stepped;
+                }
+                const auto changed = pending.find({track.target, track.channel});
+                key.value = changed == pending.end()
+                                ? sample_animation_number(track, playback.time()).value_or(neutral)
+                                : std::get<double>(changed->second);
+            }
+            batch.edits.push_back({track.target, track.channel, key.id, std::move(key)});
+        }
+        if (!batch.edits.empty())
+            edit(std::move(batch));
+    }
+    void create() {
+        auto selected = viewport.document().object(viewport.selected_object());
+        while (selected && !std::holds_alternative<SkeletonDefinition>(selected->rig))
+            selected = viewport.document().object(selected->parent);
+        if (!selected)
+            return;
+        bool ok = false;
+        const auto name =
+            QInputDialog::getText(&panel, "Animation", "Name", QLineEdit::Normal, "Animation", &ok);
+        if (!ok || name.isEmpty())
+            return;
+        const auto result = viewport.document().execute(
+            CreateObject{name.toStdString(), {}, {}, {}, AnimationDefinition{selected->id, 48000, 24}});
+        if (!result) {
+            status->setText(QString::fromStdString(result.error().detail));
+            return;
+        }
+        id = result->created_objects.front();
+        panel.refresh();
+        if (!animate)
+            mode();
+    }
+    void track() {
+        const auto node = viewport.document().object(viewport.selected_object());
+        if (!animate || !data || !node)
+            return;
+        auto changed = *data;
+        QStringList names;
+        std::vector<AnimationChannel> properties;
+        for (unsigned i = 0; i <= static_cast<unsigned>(AnimationChannel::stack_strength); ++i) {
+            const auto property = static_cast<AnimationChannel>(i);
+            if (animation_target_matches(property, node->rig)) {
+                names.push_back(QString::fromLatin1(animation_channel_info(property).label));
+                properties.push_back(property);
+            }
+        }
+        if (properties.empty())
+            return;
+        bool ok = false;
+        const auto label = QInputDialog::getItem(&panel, "Animation Track", "Property", names, 0, false, &ok);
+        if (!ok)
+            return;
+        changed.tracks.push_back({node->id, properties[static_cast<std::size_t>(names.indexOf(label))], {}});
+        edit(UpdateRig{id, std::move(changed)});
+    }
+    const AnimationTrack* active_track() const {
+        const int current = channel_index();
+        return data && current >= 0 ? &data->tracks[static_cast<std::size_t>(current)] : nullptr;
+    }
+    const std::set<std::uint64_t>& selection() const {
+        return selected_keys;
+    }
+    void drag(AnimationKey key, const std::set<std::uint64_t>& selected, bool graph) {
+        const auto* track = active_track();
+        if (!animate || !track)
+            return;
+        const auto original = std::ranges::find(track->keys, key.id, &AnimationKey::id);
+        if (original == track->keys.end())
+            return;
+        if (snap && key.time != original->time) {
+            const auto frame = static_cast<double>(key.time) * data->frames_per_second / 48000;
+            key.time = animation_time(std::round(frame), data->frames_per_second).value_or(key.time);
+        }
+        const auto delta = key.time - original->time;
+        EditAnimationKeys edits{id, {}};
+        const bool curve_only = graph && delta == 0;
+        for (const auto& row : data->tracks)
+            for (const auto& source : row.keys) {
+                if (!selected.contains(source.id) || (curve_only && source.id != key.id))
+                    continue;
+                auto updated = source;
+                updated.time += delta;
+                if (graph && source.id == key.id) {
+                    updated.value = key.value;
+                    updated.handles = key.handles;
+                }
+                edits.edits.push_back({row.target, row.channel, source.id, std::move(updated)});
+            }
+        if (!edits.edits.empty())
+            edit(std::move(edits));
+    }
+    void copy_keys() {
+        if (!animate || !data)
+            return;
+        clipboard.clear();
+        clipboard_rig = data->rig;
+        for (const auto& row : data->tracks)
+            for (const auto& key : row.keys)
+                if (selection().contains(key.id))
+                    clipboard.push_back({row.target, row.channel, key.id, key});
+        std::ranges::stable_sort(clipboard, {}, [](const auto& item) { return item.value->time; });
+    }
+    void paste_keys() {
+        if (!animate || !data || clipboard.empty() || clipboard_rig != data->rig)
+            return;
+        auto watermark = viewport.document().animation_key_watermark(id);
+        if (clipboard.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
+            return;
+        EditAnimationKeys edits{id, {}};
+        const auto offset = playback.time() - clipboard.front().value->time;
+        for (auto item : clipboard) {
+            item.id = ++watermark;
+            item.value->id = item.id;
+            item.value->time += offset;
+            edits.edits.push_back(std::move(item));
+        }
+        edit(std::move(edits));
+    }
+    void delete_keys() {
+        if (!animate || !data)
+            return;
+        EditAnimationKeys edits{id, {}};
+        for (const auto& row : data->tracks)
+            for (const auto& key : row.keys)
+                if (selection().contains(key.id))
+                    edits.edits.push_back({row.target, row.channel, key.id, {}});
+        if (!edits.edits.empty())
+            edit(std::move(edits));
+    }
+    void scale_key_times() {
+        const auto* track = active_track();
+        if (!animate || !track || selection().empty())
+            return;
+        const auto anchor = std::ranges::find_if(
+            track->keys, [&](const AnimationKey& key) { return selection().contains(key.id); });
+        if (anchor == track->keys.end())
+            return;
+        bool ok = false;
+        const auto factor = QInputDialog::getDouble(&panel, "Scale Key Times", "Factor", 1, 0.01, 10, 3, &ok);
+        if (!ok)
+            return;
+        EditAnimationKeys edits{id, {}};
+        for (auto key : track->keys) {
+            if (!selection().contains(key.id))
+                continue;
+            key.time = anchor->time + std::llround(static_cast<double>(key.time - anchor->time) * factor);
+            edits.edits.push_back({track->target, track->channel, key.id, std::move(key)});
+        }
+        edit(std::move(edits));
+    }
+    void duration() {
+        if (!animate || !data)
+            return;
+        bool ok = false;
+        const auto seconds =
+            QInputDialog::getDouble(&panel, "Clip Duration", "Seconds",
+                                    static_cast<double>(data->duration) / 48000, 0, 360000, 4, &ok);
+        if (!ok)
+            return;
+        auto changed = *data;
+        changed.duration = std::llround(seconds * 48000);
+        if (changed.loop && changed.loop->second > changed.duration)
+            changed.loop.reset();
+        edit(UpdateRig{id, std::move(changed)});
+    }
+    void remove_track() {
+        if (!animate || !active_track())
+            return;
+        auto changed = *data;
+        changed.tracks.erase(changed.tracks.begin() + channel_index());
+        edit(UpdateRig{id, std::move(changed)});
+    }
+    void change_curve() {
+        if (!animate || !data || channel_index() < 0)
+            return;
+        const auto& row = data->tracks[static_cast<std::size_t>(channel_index())];
+        const auto& selected = selected_keys;
+        if (selected.empty())
+            return;
+        const auto key_id = *selected.begin();
+        const auto original = std::ranges::find(row.keys, key_id, &AnimationKey::id);
+        if (original == row.keys.end())
+            return;
+        const QStringList modes{"Stepped", "Linear", "Bézier"};
+        bool ok = false;
+        const auto selection = QInputDialog::getItem(&panel, "Interpolation", "Curve", modes,
+                                                     static_cast<int>(original->interpolation), false, &ok);
+        if (!ok)
+            return;
+        auto key = *original;
+        key.interpolation = static_cast<Interpolation>(modes.indexOf(selection));
+        if (key.interpolation == Interpolation::bezier) {
+            constexpr std::array fields{"First time", "First value", "Second time", "Second value"};
+            for (std::size_t i = 0; i < key.handles.size(); ++i) {
+                const double bound = i % 2 ? 16.0 : 1.0;
+                key.handles[i] =
+                    QInputDialog::getDouble(&panel, "Bézier Handles", QString::fromLatin1(fields[i]),
+                                            key.handles[i], i % 2 ? -bound : 0, bound, 3, &ok);
+                if (!ok)
+                    return;
+            }
+        }
+        key_edit(std::move(key));
+    }
+};
+
+AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::ActionRegistry& registry)
+    : QDockWidget("Animation", &owner), state_(std::make_unique<State>(*this, viewport)) {
+    auto& s = *state_;
+    viewport.set_animation_edit([&s](std::span<const ViewportScene::BoneTransformEdit> edits) {
+        return s.bone_edit(edits);
+    });
+    auto* panel = new QWidget(this);
+    auto* layout = new QVBoxLayout(panel);
+    auto* row = new QHBoxLayout;
+    layout->addLayout(row);
+    s.clips = new QComboBox(panel);
+    s.channels = new QComboBox(panel);
+    s.filter = new QLineEdit(panel);
+    s.filter->setPlaceholderText(QStringLiteral("Filter tracks"));
+    s.selected_only = new QCheckBox("Selected", panel);
+    s.animated_only = new QCheckBox("Animated", panel);
+    s.hierarchy = new QTreeWidget(panel);
+    s.hierarchy->setHeaderLabel("Track hierarchy");
+    s.hierarchy->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    s.status = new QLabel(panel);
+    row->addWidget(s.clips);
+    row->addWidget(s.channels);
+    row->addWidget(s.filter);
+    row->addWidget(s.selected_only);
+    row->addWidget(s.animated_only);
+    row->addWidget(s.status);
+    auto* tabs = new QTabWidget(panel);
+    s.dope_scroll = new QScrollArea(tabs);
+    s.dope_scroll->setWidgetResizable(true);
+    s.timeline = new AnimationCanvas(false, s.dope_scroll, s.selected_keys);
+    s.timeline->choose_lane = [&s](int channel) {
+        if (!s.data || channel < 0) return;
+        const auto index = s.channels->itemData(channel).toInt();
+        s.selected_tracks = {State::track_id(s.data->tracks[static_cast<std::size_t>(index)])};
+        s.channels->setCurrentIndex(channel);
+        s.refresh_channels();
+        s.draw();
+    };
+    s.dope_scroll->setWidget(s.timeline);
+    s.curve = new AnimationCanvas(true, tabs, s.selected_keys);
+    tabs->addTab(s.dope_scroll, "Dopesheet");
+    tabs->addTab(s.curve, "Graph");
+    auto* body = new QHBoxLayout;
+    body->addWidget(s.hierarchy, 1);
+    body->addWidget(tabs, 4);
+    layout->addLayout(body);
+    setWidget(panel);
+    setObjectName("animation");
+    owner.addDockWidget(Qt::BottomDockWidgetArea, this);
+    hide();
+    auto* menu = owner.menuBar()->addMenu("Animation");
+    const auto add = [&](QString id, QString label, QString category, QString reference, auto fn) {
+        registry.menu(*menu, {std::move(id), std::move(label), std::move(category), std::move(reference),
+                              input::InputContext::global, false, false, [fn](input::Trigger) { fn(); }});
+    };
+    add("animation.mode", "Setup / Animate", "General", "Setup/Animate Mode", [&s] { s.mode(); });
+    add("animation.auto_key", "Auto Key", "Animate Mode", "Auto Key", [&s] {
+        if (s.animate) {
+            s.auto_key = !s.auto_key;
+            s.draw();
+        }
+    });
+    add("animation.key_edited", "Key Edited", "Keying", "Key Edited", [&s] { s.key_pending(); });
+    add("animation.key_active", "Key Active", "Keying", "Key Active", [&s] { s.key_scope(0); });
+    add("animation.key_selected", "Key Selected", "Keying", "Key Selected", [&s] { s.key_scope(1); });
+    add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
+    add("animation.create", "New Animation…", "New", "New Animation", [&s] { s.create(); });
+    add("animation.track", "New Bone Track…", {}, {}, [&s] { s.track(); });
+    add("animation.key", "Insert or Update Key…", {}, {}, [&s] { s.insert(); });
+    add("animation.curve", "Edit Interpolation…", {}, {}, [&s] { s.change_curve(); });
+    add("animation.duplicate_keys", "Duplicate Keys at Playhead", {}, {}, [&s] {
+        s.copy_keys();
+        s.paste_keys();
+    });
+    add("animation.copy_keys", "Copy Keys", {}, {}, [&s] { s.copy_keys(); });
+    add("animation.paste_keys", "Paste Keys at Playhead", {}, {}, [&s] { s.paste_keys(); });
+    add("animation.delete_keys", "Delete Selected Keys", {}, {}, [&s] { s.delete_keys(); });
+    add("animation.scale_time", "Scale Selected Key Times…", {}, {}, [&s] { s.scale_key_times(); });
+    add("animation.snap", "Toggle Frame Snapping", {}, {}, [&s] { s.snap = !s.snap; });
+    add("animation.duration", "Set Duration…", {}, {}, [&s] { s.duration(); });
+    add("animation.remove_track", "Remove Track", {}, {}, [&s] { s.remove_track(); });
+    add("animation.play_forward", "Play Forward", "Playback", "Play Forward", [&s] {
+        if (s.animate)
+            s.play(false);
+    });
+    add("animation.play_reverse", "Play Backward", "Playback", "Play Backward", [&s] {
+        if (s.animate)
+            s.play(true);
+    });
+    add("animation.ghosting", "Ghost Skeleton Poses", "Ghosting", "Ghosting", [&s] {
+        s.ghosting = !s.ghosting;
+        s.viewport.ghosting(s.ghosting);
+    });
+    add("animation.transition", "Crossfade to Clip…", {}, {}, [&s] { s.crossfade(); });
+    add("animation.loop_start", "Set Loop Start", "Dopesheet", "Set Loop Start",
+        [&s] { s.set_loop_marker(false); });
+    add("animation.loop_end", "Set Loop End", "Dopesheet", "Set Loop End", [&s] { s.set_loop_marker(true); });
+    add("animation.repeat", "Repeat", "Playback", "Repeat", [&s] {
+        if (s.animate) {
+            s.looping = !s.looping;
+            s.playback.repeat(s.looping);
+        }
+    });
+    add("animation.stop", "Stop", "Playback", "Stop", [&s] {
+        s.timer.stop();
+        s.playback.stop();
+        s.incoming.reset();
+        s.draw();
+    });
+    add("animation.next_clip", "Next Animation", "Animate Mode", "Next Animation", [&s] {
+        if (s.animate && s.clips->count())
+            s.clips->setCurrentIndex((s.clips->currentIndex() + 1) % s.clips->count());
+    });
+    add("animation.previous_clip", "Previous Animation", "Animate Mode", "Previous Animation", [&s] {
+        if (s.animate && s.clips->count())
+            s.clips->setCurrentIndex((s.clips->currentIndex() + s.clips->count() - 1) % s.clips->count());
+    });
+    add("animation.first_key", "First Key", "Playback", "First Key", [&s] {
+        if (s.animate && s.compiled && !s.compiled->key_times().empty()) {
+            s.playback.seek(s.compiled->key_times().front());
+            s.draw();
+        }
+    });
+    add("animation.last_key", "Last Key", "Playback", "Last Key", [&s] {
+        if (s.animate && s.compiled && !s.compiled->key_times().empty()) {
+            s.playback.seek(s.compiled->key_times().back());
+            s.draw();
+        }
+    });
+    add("animation.next_key", "Next Key", "Playback", "Next Key", [&s] {
+        if (s.animate) {
+            s.playback.step_key(true);
+            s.draw();
+        }
+    });
+    add("animation.previous_key", "Previous Key", "Playback", "Previous Key", [&s] {
+        if (s.animate) {
+            s.playback.step_key(false);
+            s.draw();
+        }
+    });
+    add("animation.next_frame", "Next Frame", "Playback", "Next Frame", [&s] {
+        if (s.animate) {
+            s.playback.step_frames(1);
+            s.draw();
+        }
+    });
+    add("animation.previous_frame", "Previous Frame", "Playback", "Previous Frame", [&s] {
+        if (s.animate) {
+            s.playback.step_frames(-1);
+            s.draw();
+        }
+    });
+    add("animation.forward_10", "Next Frame (10)", "Playback", "Next Frame (10)", [&s] {
+        if (s.animate) {
+            s.playback.step_frames(10);
+            s.draw();
+        }
+    });
+    add("animation.back_10", "Previous Frame (10)", "Playback", "Previous Frame (10)", [&s] {
+        if (s.animate) {
+            s.playback.step_frames(-10);
+            s.draw();
+        }
+    });
+    add("animation.show_dopesheet", "Dopesheet", "Views", "Dopesheet View", [this, tabs] {
+        show();
+        tabs->setCurrentIndex(0);
+    });
+    add("animation.show_graph", "Graph", "Views", "Graph View", [this, tabs] {
+        show();
+        tabs->setCurrentIndex(1);
+    });
+    add("animation.show_timeline", "Timeline", "Views", "Timeline View", [this, tabs] {
+        show();
+        tabs->setCurrentIndex(0);
+    });
+    for (const auto context : {input::InputContext::dopesheet, input::InputContext::graph}) {
+        const auto group =
+            context == input::InputContext::graph ? QStringLiteral("graph") : QStringLiteral("dopesheet");
+        registry.add({"animation.cancel." + group, "Cancel Animation Edit", "Selection", "Deselect", context,
+                      false, false, [&s](input::Trigger) {
+                          const auto interacting = [](const AnimationCanvas& canvas) {
+                              return canvas.preview || canvas.marquee || canvas.pan;
+                          };
+                          const bool active = interacting(*s.timeline) || interacting(*s.curve);
+                          s.timeline->cancel_gesture();
+                          s.curve->cancel_gesture();
+                          if (!active) {
+                              s.selected_tracks.clear();
+                              s.selected_keys.clear();
+                              const QSignalBlocker block(s.hierarchy);
+                              s.hierarchy->clearSelection();
+                              s.timeline->update();
+                              s.curve->update();
+                          }
+                      }});
+        registry.add({"animation.copy." + group, "Copy Animation Keys", "Selection", "Copy", context, false,
+                      false, [&s](input::Trigger) { s.copy_keys(); }});
+        registry.add({"animation.paste." + group, "Paste Animation Keys", "Selection", "Paste", context,
+                      false, false, [&s](input::Trigger) { s.paste_keys(); }});
+        registry.add({"animation.delete." + group, "Delete Animation Keys", "Selection", "Delete", context,
+                      false, false, [&s](input::Trigger) { s.delete_keys(); }});
+    }
+    s.timeline->setObjectName("dynamo.dopesheet");
+    s.curve->setObjectName("dynamo.graph");
+    add("animation.expand_all", "Expand All Tracks", {}, {}, [&s] {
+        s.collapsed.clear();
+        s.refresh_channels();
+        s.draw();
+    });
+    add("animation.collapse_all", "Collapse All Tracks", {}, {}, [&s] {
+        if (s.data)
+            s.collapsed.insert(s.data->rig);
+        s.refresh_channels();
+        s.draw();
+    });
+    const auto expansion = [&s](QTreeWidgetItem* item, bool expanded) {
+        const ObjectId group{item->data(0, Qt::UserRole).toULongLong(),
+                             item->data(0, Qt::UserRole + 1).toULongLong()};
+        if (!group)
+            return;
+        if (expanded)
+            s.collapsed.erase(group);
+        else
+            s.collapsed.insert(group);
+        QTimer::singleShot(0, &s.panel, [&s] {
+            s.refresh_channels();
+            s.draw();
+        });
+    };
+    connect(s.hierarchy, &QTreeWidget::itemExpanded, this,
+            [expansion](auto* item) { expansion(item, true); });
+    connect(s.hierarchy, &QTreeWidget::itemCollapsed, this,
+            [expansion](auto* item) { expansion(item, false); });
+    connect(s.hierarchy, &QTreeWidget::itemSelectionChanged, this, [&s] {
+        if (!s.data) return;
+        s.selected_tracks.clear();
+        for (const auto* item : s.hierarchy->selectedItems()) {
+            const auto index = item->data(0, Qt::UserRole + 2);
+            if (index.isValid()) s.selected_tracks.insert(State::track_id(s.data->tracks[static_cast<std::size_t>(index.toInt())]));
+        }
+        if (const auto* primary = s.hierarchy->currentItem()) {
+            const auto index = primary->data(0, Qt::UserRole + 2);
+            if (index.isValid() && s.channels->findData(index) >= 0)
+                s.channels->setCurrentIndex(s.channels->findData(index));
+        }
+    });
+    for (auto* filter : {s.selected_only, s.animated_only})
+        connect(filter, &QCheckBox::toggled, this, [&s] {
+            s.refresh_channels();
+            s.draw();
+        });
+    const auto button = [&](QString title, QString action) {
+        auto* item = new QPushButton(title, panel);
+        row->addWidget(item);
+        connect(item, &QPushButton::clicked, this,
+                [&registry, action] { static_cast<void>(registry.invoke(action)); });
+    };
+    button("Play", "animation.play_forward");
+    button("Reverse", "animation.play_reverse");
+    button("Stop", "animation.stop");
+    for (auto* canvas : {s.timeline, s.curve}) {
+        canvas->seek = [&s](AnimationTick at) {
+            s.playback.seek(at);
+            s.draw();
+        };
+        canvas->setFocusPolicy(Qt::ClickFocus);
+        canvas->selection_changed = [&s] {
+            s.timeline->update();
+            s.curve->update();
+        };
+        canvas->edit = [&s](AnimationKey key, const std::set<std::uint64_t>& selected, bool graph) {
+            s.drag(std::move(key), selected, graph);
+        };
+    }
+    connect(s.filter, &QLineEdit::textChanged, this, [&s] {
+        s.refresh_channels();
+        s.draw();
+    });
+    connect(s.channels, &QComboBox::currentIndexChanged, this, [&s] { s.draw(); });
+    connect(s.channels, &QComboBox::activated, this, [&s](int row) {
+        if (!s.data || row < 0) return;
+        const auto index = static_cast<std::size_t>(s.channels->itemData(row).toInt());
+        s.selected_tracks = {State::track_id(s.data->tracks[index])};
+        s.refresh_channels();
+        s.draw();
+    });
+    connect(s.clips, &QComboBox::currentIndexChanged, this, [&s](int index) {
+        if (index >= 0)
+            s.choose(s.ids[static_cast<std::size_t>(index)]);
+    });
+    connect(&s.timer, &QTimer::timeout, this, [&s] {
+        const auto ticks =
+            static_cast<AnimationTick>(static_cast<long double>(s.clock.nsecsElapsed()) * 48000 / 1e9L);
+        const auto delta = ticks - s.clock_ticks;
+        s.clock_ticks = ticks;
+        const auto before = s.playback.time();
+        static_cast<void>(s.playback.advance(delta, s.events));
+        if (s.incoming) {
+            std::vector<AnimationEvent> transition_events;
+            static_cast<void>(s.incoming_clock.advance(delta, transition_events));
+            s.transition_progress = std::min(s.transition_ticks, s.transition_progress + delta);
+            if (s.transition_progress == s.transition_ticks) {
+                const auto destination = s.incoming->id();
+                const auto target_time = s.incoming_clock.time();
+                const auto found = std::ranges::find(s.ids, destination);
+                if (found != s.ids.end())
+                    s.clips->setCurrentIndex(static_cast<int>(found - s.ids.begin()));
+                s.playback.seek(target_time);
+                s.playback.play();
+                s.clock.restart();
+                s.clock_ticks = 0;
+                s.timer.start(16);
+            }
+        } else if (!s.looping && delta > 0 && s.playback.time() == before) {
+            s.timer.stop();
+        }
+        s.draw();
+    });
+    refresh();
+}
+AnimationPanel::~AnimationPanel() = default;
+double AnimationPanel::deformation_value(ObjectId target, AnimationChannel channel, double setup) const {
+    const auto& s = *state_;
+    if (s.pending_time == s.playback.time())
+        if (const auto pending = s.pending.find({target, channel}); pending != s.pending.end())
+            if (const auto* value = std::get_if<double>(&pending->second)) return *value;
+    if (s.data)
+        if (const auto found = std::ranges::find_if(s.data->tracks, [&](const AnimationTrack& track) {
+            return track.target == target && track.channel == channel;
+        }); found != s.data->tracks.end())
+            return sample_animation_number(*found, s.playback.time()).value_or(setup);
+    return setup;
+}
+
+bool AnimationPanel::can_edit_inspector_channel(ObjectId target, AnimationChannel channel) const {
+    const auto& s = *state_;
+    if (!s.animate || !s.data || !s.compiled) return false;
+    const auto& project = s.viewport.document();
+    auto record = project.object(target);
+    if (!record || !animation_target_matches(channel, record->rig)) return false;
+    while (record && record->parent) record = project.object(record->parent);
+    return record && record->id == s.data->rig;
+}
+
+std::string AnimationPanel::inspector_attachment(ObjectId target, std::string setup) const {
+    const auto& s = *state_;
+    if (s.pending_time == s.playback.time()) {
+        const auto pending = s.pending.find({target, AnimationChannel::attachment});
+        if (pending != s.pending.end()) return std::get<std::string>(pending->second);
+    }
+    if (s.data) {
+        const auto track = std::ranges::find_if(s.data->tracks, [target](const auto& value) {
+            return value.target == target && value.channel == AnimationChannel::attachment;
+        });
+        if (track != s.data->tracks.end()) {
+            const auto next = std::ranges::upper_bound(track->keys, s.playback.time(), {}, &AnimationKey::time);
+            if (next != track->keys.begin()) return std::get<std::string>(std::prev(next)->value);
+        }
+    }
+    return setup;
+}
+
+bool AnimationPanel::keyed_here(ObjectId target, AnimationChannel channel) const {
+    const auto& s = *state_;
+    if (!s.animate || !s.data) return false;
+    const auto track = std::ranges::find_if(s.data->tracks, [&](const auto& value) {
+        return value.target == target && value.channel == channel;
+    });
+    return track != s.data->tracks.end() &&
+           std::ranges::binary_search(track->keys, s.playback.time(), {}, &AnimationKey::time);
+}
+
+void AnimationPanel::pause_deformation_playback() {
+    state_->playback.pause();
+    state_->timer.stop();
+}
+
+void AnimationPanel::stage_deformation(std::span<const AnimationPreviewValue> values) {
+    if (std::ranges::any_of(values, [](const auto& value) { return value.channel < AnimationChannel::ffd_x; }))
+        return;
+    stage_inspector_values(values);
+}
+
+void AnimationPanel::stage_inspector_values(std::span<const AnimationPreviewValue> values) {
+    auto& s = *state_;
+    if (!s.animate || !s.data)
+        return;
+    if (s.pending_time != s.playback.time())
+        s.pending.clear();
+    s.pending_time = s.playback.time();
+    for (const auto& value : values) {
+        if (!can_edit_inspector_channel(value.target, value.channel) || !std::isfinite(value.value) ||
+            (value.channel == AnimationChannel::attachment) != value.attachment.has_value())
+            return;
+    }
+    for (const auto& value : values) {
+        auto& pending = s.pending[{value.target, value.channel}];
+        if (value.attachment) pending = *value.attachment;
+        else pending = value.value;
+    }
+    if (s.auto_key)
+        s.key_pending();
+    else
+        s.draw();
+}
+
+bool AnimationPanel::is_animating() const noexcept {
+    return state_->animate;
+}
+
+void AnimationPanel::refresh() {
+    auto& s = *state_;
+    const auto& project = s.viewport.document();
+    const auto selected_nodes = s.viewport.selected_objects();
+    const bool selection_changed = !std::ranges::equal(selected_nodes, s.inspected_selection);
+    if (selection_changed)
+        s.inspected_selection.assign(selected_nodes.begin(), selected_nodes.end());
+    const auto session = s.viewport.project_session();
+    const bool source_changed = s.viewport_session != session || s.document != project.id();
+    if (source_changed) {
+        s.id = {};
+        s.viewport_session = session;
+        s.selected_tracks.clear();
+        s.selected_keys.clear();
+        s.pending.clear();
+    }
+    if (!source_changed && s.revision == project.revision()) {
+        if (selection_changed && s.selected_only->isChecked()) {
+            s.refresh_channels();
+            s.draw();
+        }
+        return;
+    }
+    s.document = project.id();
+    s.revision = project.revision();
+    const QSignalBlocker blocker(s.clips);
+    s.ids.clear();
+    s.clips->clear();
+    int selected = 0;
+    for (const auto id : project.children()) {
+        const auto record = project.object(id);
+        if (!record || !std::holds_alternative<AnimationDefinition>(record->rig))
+            continue;
+        if (id == s.id)
+            selected = static_cast<int>(s.ids.size());
+        s.ids.push_back(id);
+        s.clips->addItem(QString::fromStdString(record->name));
+    }
+    s.clips->setCurrentIndex(s.ids.empty() ? -1 : selected);
+    s.choose(s.ids.empty() ? ObjectId{} : s.ids[static_cast<std::size_t>(selected)]);
+}
+
+bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& direct_edit) {
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    for (const auto candidate : project.children()) {
+        const auto record = project.object(candidate);
+        if (record && record->name == "Torso Bend") {
+            s.choose(candidate);
+            break;
+        }
+    }
+    refresh();
+    if (!s.data || !s.compiled)
+        return false;
+    if (!s.animate)
+        s.mode();
+    s.playback.seek(2000);
+    std::vector<AnimationPreviewValue> values;
+    for (const auto& track : s.data->tracks) {
+        if (track.channel == AnimationChannel::ffd_x) {
+            values.push_back({track.target, AnimationChannel::ffd_x, 7});
+            values.push_back({track.target, AnimationChannel::ffd_y, 4});
+            break;
+        }
+    }
+    if (values.size() != 2)
+        return false;
+    const auto before = project.revision();
+    s.auto_key = false;
+    stage_deformation(values);
+    if (project.revision() != before || s.pending.size() != 2)
+        return false;
+    s.auto_key = true;
+    stage_deformation(values);
+    const auto edited = project.object(s.id);
+    if (project.revision() != before + 1 || !edited || !s.pending.empty())
+        return false;
+    const auto& edited_clip = std::get<AnimationDefinition>(edited->rig);
+    for (const auto& value : values) {
+        const auto track = std::ranges::find_if(edited_clip.tracks, [&](const auto& row) {
+            return row.target == value.target && row.channel == value.channel;
+        });
+        if (track == edited_clip.tracks.end() || sample_animation_number(*track, 2000) != value.value)
+            return false;
+    }
+    if (!project.undo() || !project.redo() || project.object(s.id) != edited)
+        return false;
+    return !direct_edit || direct_edit(s.id);
+}
+
+bool AnimationPanel::exercise() {
+    const auto failed = [](int line) { qWarning("Animation workflow failed at line %d", line); return false; };
+    auto& s = *state_;
+    if (!s.compiled || !s.active_track() || s.active_track()->keys.size() < 2)
+        return failed(__LINE__);
+    if (!s.animate)
+        s.mode();
+    const auto first = s.active_track()->keys.front();
+    const auto target = s.active_track()->target;
+    const auto property = s.active_track()->channel;
+    const auto revision = s.viewport.document().revision();
+    const auto pixel = [&](AnimationTick at) {
+        return QPointF(s.timeline->x(at), s.timeline->track_center());
+    };
+    const auto synthesize = [&](QEvent::Type type, QPointF at, Qt::MouseButton button,
+                                Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, at, button, buttons, {});
+        QCoreApplication::sendEvent(s.timeline, &event);
+    };
+    const auto destination = animation_time(2, s.data->frames_per_second).value();
+    synthesize(QEvent::MouseButtonPress, pixel(first.time), Qt::LeftButton, Qt::LeftButton);
+    synthesize(QEvent::MouseMove, pixel(destination), Qt::NoButton, Qt::LeftButton);
+    if (s.viewport.document().revision() != revision)
+        return failed(__LINE__);
+    synthesize(QEvent::MouseButtonRelease, pixel(destination), Qt::LeftButton, {});
+    if (s.viewport.document().revision() != revision + 1)
+        return failed(__LINE__);
+    auto current = s.viewport.document().object(s.id);
+    const auto& data = std::get<AnimationDefinition>(current->rig);
+    const auto track = std::ranges::find_if(
+        data.tracks, [&](const auto& row) { return row.target == target && row.channel == property; });
+    if (track == data.tracks.end() || track->keys.front().id != first.id ||
+        track->keys.front().time != destination)
+        return failed(__LINE__);
+    if (!s.viewport.document().undo())
+        return failed(__LINE__);
+    refresh();
+    if (s.active_track()->keys.front().time != first.time)
+        return failed(__LINE__);
+    auto* tabs = findChild<QTabWidget*>();
+    if (!tabs)
+        return failed(__LINE__);
+    tabs->setCurrentWidget(s.curve);
+    s.curve->selected = {first.id};
+    const auto controls = s.curve->bezier_handles();
+    if (!controls)
+        return failed(__LINE__);
+    const auto handle_position = controls->handles.front();
+    const auto curve_event = [&](QEvent::Type type, QPointF at, Qt::MouseButton button,
+                                 Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, at, button, buttons, {});
+        QCoreApplication::sendEvent(s.curve, &event);
+    };
+    const auto graph_revision = s.viewport.document().revision();
+    curve_event(QEvent::MouseButtonPress, handle_position, Qt::LeftButton, Qt::LeftButton);
+    curve_event(QEvent::MouseMove, handle_position + QPointF(8, -8), Qt::NoButton, Qt::LeftButton);
+    if (s.viewport.document().revision() != graph_revision)
+        return failed(__LINE__);
+    curve_event(QEvent::MouseButtonRelease, handle_position + QPointF(8, -8), Qt::LeftButton, {});
+    if (s.viewport.document().revision() != graph_revision + 1 ||
+        s.active_track()->keys.front().handles == first.handles)
+        return failed(__LINE__);
+    if (!s.viewport.document().undo())
+        return failed(__LINE__);
+    refresh();
+    s.playback.seek(0);
+    const auto send = [&](Qt::KeyboardModifiers modifiers, QString text) {
+        QKeyEvent event(QEvent::KeyPress, Qt::Key_R, modifiers, std::move(text));
+        QCoreApplication::sendEvent(&s.viewport, &event);
+    };
+    send({}, "r");
+    if (s.playback.time() != animation_time(1, s.data->frames_per_second))
+        return failed(__LINE__);
+    send(Qt::ShiftModifier, "R");
+    if (s.playback.time() != animation_time(11, s.data->frames_per_second))
+        return failed(__LINE__);
+    s.filter->setText("No matching animation channel");
+    if (s.channels->count() != 0)
+        return failed(__LINE__);
+    s.filter->clear();
+    if (s.channels->count() < 2)
+        return failed(__LINE__);
+    const auto before_key = s.viewport.document().revision();
+    const std::array fixture_edit{ViewportScene::BoneTransformEdit{target, {}, {}, {{}, {3, 5}}}};
+    if (!s.bone_edit(fixture_edit)) return failed(__LINE__);
+    if (s.viewport.document().revision() != before_key)
+        return failed(__LINE__);
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_K, {}, "k");
+    QCoreApplication::sendEvent(&s.viewport, &key);
+    if (s.viewport.document().revision() != before_key + 1 || !s.viewport.document().undo())
+        return failed(__LINE__);
+    refresh();
+    tabs->setCurrentWidget(s.dope_scroll);
+    if (s.timeline->lanes.size() < 2)
+        return failed(__LINE__);
+    const auto left = s.timeline->x(0);
+    synthesize(QEvent::MouseButtonPress, {left + 2, 23}, Qt::LeftButton, Qt::LeftButton);
+    synthesize(QEvent::MouseMove, {left + 6, 65}, Qt::NoButton, Qt::LeftButton);
+    synthesize(QEvent::MouseButtonRelease, {left + 6, 65}, Qt::LeftButton, {});
+    if (s.selection().size() != 2 || s.timeline->selected != s.curve->selected)
+        return failed(__LINE__);
+    const auto group = s.selection();
+    s.collapsed.insert(s.data->rig);
+    s.refresh_channels();
+    s.draw();
+    if (!s.timeline->lanes.empty() || s.selection() != group)
+        return failed(__LINE__);
+    s.collapsed.clear();
+    s.refresh_channels();
+    s.draw();
+    const auto phase = s.viewport.document().revision();
+    const auto start = s.active_track()->keys.front();
+    synthesize(QEvent::MouseButtonPress, pixel(start.time), Qt::LeftButton, Qt::LeftButton);
+    synthesize(QEvent::MouseMove, pixel(destination), Qt::NoButton, Qt::LeftButton);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+    QCoreApplication::sendEvent(s.timeline, &escape);
+    synthesize(QEvent::MouseButtonRelease, pixel(destination), Qt::LeftButton, {});
+    if (s.viewport.document().revision() != phase)
+        return failed(__LINE__);
+    synthesize(QEvent::MouseButtonPress, pixel(start.time), Qt::LeftButton, Qt::LeftButton);
+    synthesize(QEvent::MouseMove, pixel(destination), Qt::NoButton, Qt::LeftButton);
+    synthesize(QEvent::MouseButtonRelease, pixel(destination), Qt::LeftButton, {});
+    if (s.viewport.document().revision() != phase + 1 || s.data->tracks[0].keys.front().time != destination ||
+        s.data->tracks[1].keys.front().time != destination)
+        return failed(__LINE__);
+    s.copy_keys();
+    s.playback.seek(destination);
+    s.paste_keys(); // Occupied destination must reject the entire group.
+    if (s.viewport.document().revision() != phase + 1)
+        return failed(__LINE__);
+    s.playback.seek(destination * 3);
+    s.paste_keys();
+    if (s.viewport.document().revision() != phase + 2)
+        return failed(__LINE__);
+    s.delete_keys();
+    if (s.viewport.document().revision() != phase + 3 || !s.viewport.document().undo())
+        return failed(__LINE__);
+    refresh();
+    if (s.data->tracks[0].keys.front().id != start.id ||
+        s.data->tracks[1].keys.front().time != destination) return failed(__LINE__);
+    const auto track_rows = s.hierarchy->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive);
+    std::vector<QTreeWidgetItem*> leaves;
+    for (auto* row : track_rows)
+        if (row->data(0, Qt::UserRole + 2).isValid()) leaves.push_back(row);
+    if (leaves.size() < 2) return failed(__LINE__);
+    s.hierarchy->setCurrentItem(leaves[0], 0, QItemSelectionModel::ClearAndSelect);
+    leaves[1]->setSelected(true);
+    const auto kept_keys = s.selected_keys;
+    if (s.selected_tracks.size() != 2) return failed(__LINE__);
+    s.filter->setText("Nothing matches");
+    s.filter->clear();
+    if (s.selected_tracks.size() != 2 || s.hierarchy->selectedItems().size() != 2 ||
+        s.selected_keys != kept_keys || s.curve->track != s.timeline->track)
+        return failed(__LINE__);
+    auto& project = s.viewport.document();
+    std::vector<ObjectId> siblings;
+    std::vector<ObjectId> parents{s.data->rig};
+    for (std::size_t index = 0; index < parents.size(); ++index) {
+        siblings.clear();
+        for (const auto child : project.children(parents[index]))
+            if (std::holds_alternative<BoneDefinition>(project.object(child)->rig)) siblings.push_back(child);
+        if (siblings.size() >= 2) break;
+        parents.insert(parents.end(), siblings.begin(), siblings.end());
+    }
+    if (siblings.size() < 2) return failed(__LINE__);
+    siblings.resize(2);
+    s.auto_key = true;
+    s.viewport.requestActivate();
+    QCoreApplication::processEvents();
+    s.viewport.select_objects(siblings);
+    const auto tick = s.playback.time();
+    const auto before_group = project.object(s.id);
+    const auto original = project.object(siblings.front())->local;
+    const auto prior_revision = project.revision();
+    if (!s.viewport.exercise_group_drag()) return failed(__LINE__);
+    const auto result = project.object(s.id);
+    if (!result || project.revision() != prior_revision + 1 || result == before_group ||
+        project.object(siblings.front())->local != original) {
+        qWarning() << "Animate group key revision" << project.revision() << prior_revision
+                   << "pending" << s.pending.size() << "focused" << QApplication::focusWidget();
+        return failed(__LINE__);
+    }
+    const auto& clip = std::get<AnimationDefinition>(result->rig);
+    for (const auto bone : siblings)
+        if (std::ranges::none_of(clip.tracks, [&](const auto& track) {
+                return track.target == bone && track.channel == AnimationChannel::translation_x &&
+                       std::ranges::any_of(track.keys, [&](const auto& key) { return key.time == tick; });
+            })) return failed(__LINE__);
+    if (!project.undo() || project.object(s.id) != before_group || !project.redo() || project.object(s.id) != result)
+        return failed(__LINE__);
+    qInfo("Animate viewport drag keyed both bones atomically, preserved Setup and verified undo/redo");
+    return true;
+}
+
+void AnimationPanel::measure_timeline() {
+    for (const int keys : {120, 1200}) {
+        std::set<std::uint64_t> key_selection;
+        AnimationCanvas canvas(false, nullptr, key_selection);
+        canvas.resize(900, 300);
+        canvas.duration = static_cast<AnimationTick>(keys - 1) * 2000;
+        std::array<AnimationTrack, 32> rows;
+        std::uint64_t identity = 0;
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            auto& track = rows[index];
+            for (int i = 0; i < keys; ++i)
+                track.keys.push_back({++identity, static_cast<AnimationTick>(i) * 2000, 0.0});
+            canvas.lanes.push_back({&track, QStringLiteral("Rig / Bone %1 / Translate X").arg(index + 1),
+                                    static_cast<int>(index)});
+        }
+        canvas.track = &rows.front();
+        QImage image(canvas.size(), QImage::Format_ARGB32_Premultiplied);
+        canvas.render(&image);
+        std::array<qint64, 100> samples;
+        QElapsedTimer clock;
+        for (auto& sample : samples) {
+            clock.start();
+            canvas.render(&image);
+            sample = clock.nsecsElapsed();
+        }
+        std::ranges::sort(samples);
+        qInfo() << "timeline_paint_ns" << keys << (samples[49] + samples[50]) / 2 << samples[94]
+                << samples[98];
+    }
+}
+
+} // namespace foundation

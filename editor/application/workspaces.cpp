@@ -1,0 +1,312 @@
+#include "workspaces.hpp"
+#include "../input/input.hpp"
+#include "../viewport/viewport.hpp"
+#include "renderer/png.hpp"
+
+#include <QDockWidget>
+#include <QDebug>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QSaveFile>
+#include <QPainter>
+#include <QPointer>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QInputDialog>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QSettings>
+#include <QStatusBar>
+#include <QToolBar>
+#include <QVariantMap>
+#include <algorithm>
+
+namespace foundation {
+namespace {
+const QStringList presets{"Rigging", "Animation", "Mesh Editing", "Weight Painting", "Deformation", "Rig Controls"};
+}
+
+Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSettings& settings)
+    : window_(window), settings_(settings), docks_{window.findChild<QDockWidget*>("hierarchy"),
+      window.findChild<QDockWidget*>("inspector"), window.findChild<QDockWidget*>("animation"),
+      window.findChild<QDockWidget*>("rigControls")} {
+    window_.setDockNestingEnabled(true);
+    const auto saved = settings_.value("workspace/v1/layouts").toMap();
+    for (auto it = saved.cbegin(); it != saved.cend(); ++it)
+        if (const auto state = it.value().toByteArray(); !state.isEmpty())
+            layouts_.insert(it.key(), state);
+
+    auto* menu = window.menuBar()->addMenu(QStringLiteral("Workspace"));
+    using namespace input;
+    const auto add = [&](QString id, QString label, auto run) {
+        return actions.menu(*menu, {std::move(id), std::move(label), "Workspace", {}, InputContext::global,
+                                   false, false, [run](Trigger) { run(); }});
+    };
+    for (const auto& name : presets) {
+        auto id = name.toLower().replace(' ', '_');
+        add("workspace." + id, name, [this, name] { activate(name); });
+    }
+    menu->addSeparator();
+    add("workspace.open_custom", "Open Custom Workspace…", [this] {
+        QStringList names;
+        for (const auto& name : layouts_.keys())
+            if (!presets.contains(name)) names.append(name);
+        if (names.isEmpty()) {
+            window_.statusBar()->showMessage(QStringLiteral("Save a workspace to add a custom layout."), 4000);
+            return;
+        }
+        bool accepted = false;
+        const auto name = QInputDialog::getItem(&window_, "Open Workspace", "Workspace", names, 0, false, &accepted);
+        if (accepted) activate(name);
+    });
+    const auto ask_name = [this](QString title) {
+        bool accepted = false;
+        const auto name = QInputDialog::getText(&window_, title, "Name", QLineEdit::Normal, {}, &accepted);
+        return accepted ? name.trimmed() : QString{};
+    };
+    add("workspace.save_as", "Save Workspace As…", [this, ask_name] {
+        const auto name = ask_name("Save Workspace As");
+        if (!name.isEmpty() && !save_as(name))
+            window_.statusBar()->showMessage(QStringLiteral("That workspace name is already in use."), 4000);
+    });
+    add("workspace.rename_custom", "Rename Custom Workspace…", [this, ask_name] {
+        if (presets.contains(active_)) return;
+        const auto name = ask_name("Rename Workspace");
+        if (!name.isEmpty() && !rename_custom(name))
+            window_.statusBar()->showMessage(QStringLiteral("That workspace name is already in use."), 4000);
+    });
+    add("workspace.reset", "Restore Default Layout", [this] { reset(); });
+    add("workspace.maximize_viewport", "Toggle Viewport Focus", [this] { maximize_viewport(); });
+
+    auto* toolbar = new QToolBar(QStringLiteral("Authoring"), &window_);
+    toolbar->setObjectName("authoringToolbar");
+    toolbar->setMovable(false);
+    window_.addToolBar(toolbar);
+    const std::array tools{
+        std::pair{"animation.mode", "Setup"}, std::pair{"tool.translate", "Move"},
+        std::pair{"tool.rotate", "Rotate"}, std::pair{"tool.scale", "Scale"},
+        std::pair{"mesh.viewport_vertices", "Vertices"}, std::pair{"tool.weights", "Weights"},
+        std::pair{"mesh.viewport_warp", "Warp"}, std::pair{"animation.play_forward", "Play"},
+        std::pair{"workspace.maximize_viewport", "Focus View"}};
+    for (const auto& [id, label] : tools) {
+        const auto found = actions.actions().find(QString::fromLatin1(id));
+        if (found == actions.actions().end()) continue;
+        auto* action = toolbar->addAction(QString::fromLatin1(label));
+        action->setToolTip(found->second.label);
+        action->setData(found->first);
+        toolbar_actions_.insert(found->first, action);
+        QObject::connect(action, &QAction::triggered, action, [&actions, key = found->first] {
+            static_cast<void>(actions.invoke(key));
+        });
+    }
+    const auto start = settings_.value("workspace/v1/active", presets.front()).toString();
+    if (!activate(start)) activate(presets.front());
+}
+
+Workspaces::~Workspaces() { persist(); }
+
+bool Workspaces::restore(const QByteArray& layout) {
+    if (layout.isEmpty()) return false;
+    const auto previous = window_.saveState(layout_version);
+    if (window_.restoreState(layout, layout_version)) return true;
+    window_.restoreState(previous, layout_version);
+    return false;
+}
+
+QByteArray Workspaces::current_layout() const {
+    return maximized_layout_.isEmpty() ? window_.saveState(layout_version) : maximized_layout_;
+}
+
+void Workspaces::apply_default(const QString& name) {
+    for (auto* dock : docks_) {
+        dock->setFloating(false);
+        window_.removeDockWidget(dock);
+    }
+    const auto mesh_layout = name == "Mesh Editing";
+    window_.addDockWidget(mesh_layout ? Qt::RightDockWidgetArea : Qt::LeftDockWidgetArea, docks_[0]);
+    window_.addDockWidget(mesh_layout ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea, docks_[1]);
+    window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
+    window_.addDockWidget(Qt::RightDockWidgetArea, docks_[3]);
+    docks_[3]->setVisible(name == "Rig Controls");
+    docks_[0]->setVisible(name != "Weight Painting");
+    docks_[1]->setVisible(name != "Animation");
+    docks_[2]->setVisible(name == "Animation" || name == "Deformation");
+    if (auto* diagnostics = window_.findChild<QDockWidget*>("diagnostics"))
+        diagnostics->hide();
+
+}
+
+bool Workspaces::activate(const QString& name) {
+    if (!presets.contains(name) && !layouts_.contains(name)) return false;
+    if (!active_.isEmpty()) layouts_[active_] = current_layout();
+    maximized_layout_.clear();
+    if (!restore(layouts_.value(name))) apply_default(presets.contains(name) ? name : presets.front());
+    active_ = name;
+    update_toolbar();
+    window_.statusBar()->showMessage(QStringLiteral("Workspace — %1").arg(name), 2500);
+    return true;
+}
+
+bool Workspaces::save_as(const QString& name) {
+    if (name.isEmpty() || presets.contains(name) || layouts_.contains(name)) return false;
+    layouts_.insert(name, current_layout());
+    return activate(name);
+}
+
+bool Workspaces::rename_custom(const QString& name) {
+    if (presets.contains(active_) || name.isEmpty() || presets.contains(name) || layouts_.contains(name))
+        return false;
+    layouts_.remove(active_);
+    active_ = name;
+    layouts_.insert(active_, current_layout());
+    return true;
+}
+
+void Workspaces::reset() {
+    maximized_layout_.clear();
+    apply_default(presets.contains(active_) ? active_ : presets.front());
+    layouts_[active_] = current_layout();
+}
+
+void Workspaces::maximize_viewport() {
+    if (!maximized_layout_.isEmpty()) {
+        restore(maximized_layout_);
+        maximized_layout_.clear();
+        return;
+    }
+    maximized_layout_ = window_.saveState(layout_version);
+    for (auto* dock : window_.findChildren<QDockWidget*>()) dock->hide();
+}
+
+void Workspaces::indicate_animate(bool animate) {
+    if (auto* action = toolbar_actions_.value("animation.mode")) {
+        const auto mode = animate ? QStringLiteral("Animate") : QStringLiteral("Setup");
+        if (action->text() != mode)
+            action->setText(mode);
+    }
+}
+
+void Workspaces::update_toolbar() {
+    const bool custom = !presets.contains(active_);
+    const bool animation = active_ == "Animation";
+    const bool mesh = active_ == "Mesh Editing";
+    const bool weights = active_ == "Weight Painting";
+    const bool deformation = active_ == "Deformation";
+    const auto show = [&](const char* id, bool visible) {
+        if (auto* action = toolbar_actions_.value(QString::fromLatin1(id)))
+            action->setVisible(visible || custom);
+    };
+    show("tool.translate", !weights);
+    show("tool.rotate", !mesh && !weights);
+    show("tool.scale", !mesh && !weights);
+    show("mesh.viewport_vertices", mesh || deformation);
+    show("tool.weights", weights || mesh);
+    show("mesh.viewport_warp", deformation);
+    show("animation.play_forward", animation || deformation);
+}
+
+void Workspaces::persist() {
+    if (active_.isEmpty()) return;
+    layouts_[active_] = current_layout();
+    QVariantMap state;
+    for (auto it = layouts_.cbegin(); it != layouts_.cend(); ++it) state.insert(it.key(), it.value());
+    settings_.setValue("workspace/v1/layouts", state);
+    settings_.setValue("workspace/v1/active", active_);
+    settings_.sync();
+}
+
+bool Workspaces::capture_presets(Viewport& viewport, const QString& directory) {
+    const QDir output(directory);
+    QTemporaryDir temporary;
+    if (directory.isEmpty() || !temporary.isValid() || !output.mkpath("."))
+        return false;
+    for (const auto& name : presets) {
+        if (!activate(name)) return false;
+        const auto raw = temporary.filePath("viewport.png");
+        QEventLoop loop;
+        auto captured = std::make_shared<bool>(false);
+        viewport.capture(raw, [guard = QPointer(&loop), captured](bool ok) {
+            *captured = ok;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+        loop.exec();
+        if (!*captured) {
+            qWarning() << "No viewport capture for workspace" << name;
+            return false;
+        }
+        QFile capture(raw);
+        if (!capture.open(QIODevice::ReadOnly)) return false;
+        const auto bytes = capture.readAll();
+        const auto pixels = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                static_cast<std::size_t>(bytes.size())});
+        auto shell = window_.grab();
+        if (!pixels || shell.isNull()) {
+            qWarning() << "Could not read captured workspace layers" << name;
+            return false;
+        }
+        const QImage rendered(pixels->rgba.data(), static_cast<int>(pixels->width), static_cast<int>(pixels->height),
+                              QImage::Format_RGBA8888);
+        QPainter painter(&shell);
+        painter.drawImage(window_.centralWidget()->geometry(), rendered);
+        painter.end();
+        const auto composite = shell.toImage().convertToFormat(QImage::Format_RGBA8888);
+        render::Image image{static_cast<std::uint32_t>(composite.width()),
+                            static_cast<std::uint32_t>(composite.height()), {}};
+        const auto stride = static_cast<std::size_t>(image.width) * 4;
+        image.rgba.reserve(stride * image.height);
+        for (int y = 0; y < composite.height(); ++y) {
+            const auto* row = composite.constScanLine(y);
+            image.rgba.insert(image.rgba.end(), row, row + stride);
+        }
+        const auto png = render::encode_png(image);
+        const auto output_name = name.toLower().replace(' ', '-') + ".png";
+        QSaveFile file(output.filePath(output_name));
+        const auto size = static_cast<qint64>(png.size());
+        if (png.empty() || !file.open(QIODevice::WriteOnly) ||
+            file.write(reinterpret_cast<const char*>(png.data()), size) != size || !file.commit()) {
+            qWarning() << "Could not encode the workspace screenshot" << output_name;
+            return false;
+        }
+
+    }
+    return true;
+}
+
+bool Workspaces::exercise() {
+    for (const auto& name : presets)
+        if (!activate(name)) return false;
+    std::array<qint64, 30> switch_samples{};
+    QElapsedTimer timer;
+    for (std::size_t i = 0; i < switch_samples.size(); ++i) {
+        timer.start();
+        if (!activate(presets[static_cast<qsizetype>(i % static_cast<std::size_t>(presets.size()))]))
+            return false;
+        switch_samples[i] = timer.nsecsElapsed();
+    }
+    std::ranges::sort(switch_samples);
+    qInfo("Workspace switch through restored Qt layout (30 switches): median %.3f ms, P95 %.3f ms, P99 %.3f ms",
+          static_cast<double>(switch_samples[14]) / 1e6, static_cast<double>(switch_samples[28]) / 1e6,
+          static_cast<double>(switch_samples[29]) / 1e6);
+    if (!activate("Animation") || docks_[2]->isHidden()) return false;
+    docks_[2]->setFloating(true);
+    if (!docks_[2]->isFloating() || !activate("Rigging") || !activate("Animation") || !docks_[2]->isFloating())
+        return false;
+    reset();
+    if (docks_[2]->isFloating()) return false;
+    if (!activate("Weight Painting") || !docks_[0]->isHidden()) return false;
+    if (!save_as("Custom Test") || !rename_custom("Renamed Test")) return false;
+    maximize_viewport();
+    if (!std::ranges::all_of(docks_, [](const auto* dock) { return dock->isHidden(); })) return false;
+    maximize_viewport();
+    if (docks_[1]->isHidden()) return false;
+    persist();
+    QSettings reopened(settings_.fileName(), settings_.format());
+    return settings_.status() == QSettings::NoError &&
+           reopened.value("workspace/v1/active").toString() == "Renamed Test" &&
+           restore(reopened.value("workspace/v1/layouts").toMap().value("Renamed Test").toByteArray());
+}
+
+} // namespace foundation

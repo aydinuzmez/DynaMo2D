@@ -1,0 +1,872 @@
+#include "viewport.hpp"
+#include "../application/animation_panel.hpp"
+
+#include <QApplication>
+#include <QDebug>
+#include <QDialog>
+#include <QListWidget>
+#include <QDir>
+#include <QEventLoop>
+#include <QMouseEvent>
+#include <QPointer>
+#include <QScopedValueRollback>
+#include <QTimer>
+
+#include <algorithm>
+#include <utility>
+
+namespace foundation {
+
+const render::Item* Viewport::mesh_item() const {
+    const auto found = std::ranges::find(scene_.items, mesh_attachment_, &render::Item::id);
+    return found == scene_.items.end() || !found->visible || !found->mesh ? nullptr : &*found;
+}
+
+namespace {
+using MeshElement = std::array<std::uint32_t, 3>;
+Vector2 mesh_world(const render::Item& item, std::uint32_t index) {
+    const auto& vertex = item.mesh->vertices[index];
+    return item.transform.local_to_world({vertex.x, vertex.y});
+}
+std::set<MeshElement> mesh_elements(const render::Mesh& mesh, bool edges, bool faces) {
+    std::set<MeshElement> result;
+    if (faces) {
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+            result.insert({mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]});
+    } else if (edges) {
+        for (std::size_t i = 0; i < mesh.indices.size(); i += 3)
+            for (std::size_t j = 0; j < 3; ++j) {
+                const auto pair = std::minmax(mesh.indices[i + j], mesh.indices[i + (j + 1) % 3]);
+                result.insert({pair.first, pair.second, pair.second});
+            }
+    } else {
+        for (const auto index : mesh.indices)
+            result.insert({index, index, index});
+    }
+    return result;
+}
+}
+
+std::vector<Viewport::LatticePoint> Viewport::lattice_points() const {
+    std::vector<LatticePoint> points;
+    auto& project = *scene_.document();
+    const auto warp_record = project.object(mesh_warp_);
+    const auto* warp = warp_record ? std::get_if<WarpDefinition>(&warp_record->rig) : nullptr;
+    if (!warp)
+        return points;
+    const auto& grid = warp->grid;
+    const bool animate = deformation_animation_ && deformation_animation_->is_animating();
+    std::map<std::pair<std::uint32_t, std::uint32_t>, LatticePoint> existing;
+    for (const auto id : project.children(mesh_warp_)) {
+        const auto record = project.object(id);
+        const auto* point = record ? std::get_if<WarpPointDefinition>(&record->rig) : nullptr;
+        if (!point) continue;
+        auto definition = *point;
+        if (animate) {
+            definition.offset.x = deformation_animation_->deformation_value(id, AnimationChannel::warp_point_x, point->offset.x);
+            definition.offset.y = deformation_animation_->deformation_value(id, AnimationChannel::warp_point_y, point->offset.y);
+        }
+        existing.emplace(std::pair{point->column, point->row}, LatticePoint{id, definition, {}});
+    }
+    for (std::uint32_t row = 0; row < grid.rows; ++row)
+        for (std::uint32_t column = 0; column < grid.columns; ++column) {
+            const auto authored = existing.find({column, row});
+            if (animate && authored == existing.end()) continue;
+            auto point = authored == existing.end() ? LatticePoint{{}, {column, row, {}}, {}} : authored->second;
+            point.base = {
+                std::lerp(grid.minimum.x, grid.maximum.x, static_cast<double>(column) / (grid.columns - 1)),
+                std::lerp(grid.minimum.y, grid.maximum.y, static_cast<double>(row) / (grid.rows - 1))};
+            points.push_back(point);
+        }
+    return points;
+}
+
+void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
+    if (!mesh_gesture_ || mesh_gesture_->context.revision != document().revision())
+        return;
+    const auto* active = mesh_item();
+    const auto mesh = document().object(mesh_gesture_->mesh);
+    const auto attachment = document().object(mesh_gesture_->attachment);
+    if (!active || !mesh || !attachment)
+        return;
+    const auto affine = active->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+    const auto inverse = affine.linear.inverse();
+    if (!inverse)
+        return;
+    const auto local = *inverse * delta;
+    const auto points = lattice_points();
+    std::map<ObjectId, Vector2> preview;
+    RigPose::WarpCellPreview cells;
+    const auto warp = document().object(mesh_warp_);
+    const auto* grid = warp ? std::get_if<WarpDefinition>(&warp->rig) : nullptr;
+    if (!grid) return;
+    std::vector<ProjectCommand> commands;
+    std::vector<AnimationPreviewValue> values;
+    for (const auto& point : points) {
+        if (!warp_selection_.contains(point.selection_key())) continue;
+        auto definition = point.definition;
+        definition.offset = definition.offset + local;
+        if (!commit) {
+            if (point.id)
+                preview.emplace(point.id, definition.offset);
+            else
+                cells.emplace(std::pair{mesh_warp_, static_cast<std::size_t>(definition.row) * grid->grid.columns + definition.column},
+                              definition.offset);
+        } else if (mesh_gesture_->animate) {
+            if (local.x != 0) values.push_back({point.id, AnimationChannel::warp_point_x, definition.offset.x});
+            if (local.y != 0) values.push_back({point.id, AnimationChannel::warp_point_y, definition.offset.y});
+        } else if (local != Vector2{}) {
+            if (point.id) commands.emplace_back(UpdateRig{point.id, definition});
+            else commands.emplace_back(CreateObject{"Warp Control Point", mesh_warp_, {}, {}, definition});
+        }
+    }
+    scene_.preview_warp_points(std::move(preview), std::move(cells));
+    if (!commands.empty()) {
+        const auto applied = document().execute(commands, mesh_gesture_->context);
+        if (!applied) qWarning() << QString::fromStdString(applied.error().detail);
+        else if (!applied->created_objects.empty()) {
+            for (const auto id : applied->created_objects) {
+                const auto authored = document().object(id);
+                const auto* point = authored ? std::get_if<WarpPointDefinition>(&authored->rig) : nullptr;
+                if (!point) continue;
+                warp_selection_.erase({ObjectId{}, point->column, point->row});
+                warp_selection_.emplace(id, 0, 0);
+            }
+            synchronize_warp_objects();
+        }
+    }
+    if (!values.empty())
+        deformation_animation_->stage_deformation(values);
+}
+
+void Viewport::dab_mesh_weights(Vector2 screen) {
+    if (!paint_gesture_ || paint_gesture_->context.revision != document().revision())
+        return;
+    auto& stroke = *paint_gesture_;
+    const auto world = camera_.world(screen);
+    auto center = stroke.world_to_rest.local_to_world(world);
+    if (const auto* item = mesh_item()) {
+        const auto cross = [](Vector2 a, Vector2 b) { return a.x * b.y - a.y * b.x; };
+        const auto& triangles = item->mesh->indices;
+        for (auto end = triangles.size(); end >= 3; end -= 3) {
+            const auto a = triangles[end - 3], b = triangles[end - 2], c = triangles[end - 1];
+            const auto origin = mesh_world(*item, a);
+            const auto edge = mesh_world(*item, b) - origin;
+            const auto other = mesh_world(*item, c) - origin;
+            const auto determinant = cross(edge, other);
+            if (std::abs(determinant) <= 1e-12)
+                continue;
+            const auto x = cross(world - origin, other) / determinant;
+            const auto y = cross(edge, world - origin) / determinant;
+            if (x < 0 || y < 0 || x + y > 1)
+                continue;
+            center = stroke.geometry.vertices[a].position * (1 - x - y) +
+                     stroke.geometry.vertices[b].position * x + stroke.geometry.vertices[c].position * y;
+            break;
+        }
+    }
+    const auto dx = stroke.world_to_rest.linear * Vector2{28 / camera_.zoom, 0};
+    const auto radius = std::hypot(dx.x, dx.y);
+    if (stroke.last) {
+        const auto difference = center - *stroke.last;
+        if (std::hypot(difference.x, difference.y) < radius * 0.12)
+            return;
+    }
+    stroke.last = center;
+    const std::array dabs{WeightDab{center, radius, 0.25, 1}};
+    const auto result = paint_mesh_weights(stroke.mesh, stroke.geometry, paint_bone_, paint_mode_, dabs);
+    if (!result)
+        return;
+    for (const auto& edit : result->edits) {
+        const auto vertex = std::ranges::find(stroke.geometry.vertices, edit.vertex, &MeshVertex::id);
+        vertex->influences = *edit.influences;
+        stroke.changes.insert_or_assign(edit.vertex, *edit.influences);
+    }
+    preview_weights(stroke.mesh, stroke.geometry.topology_revision, paint_bone_, center, radius, stroke.changes);
+}
+
+void Viewport::finish_mesh_weights() {
+    auto stroke = std::exchange(paint_gesture_, {});
+    scene_.clear_weight_preview();
+    if (!stroke || stroke->changes.empty())
+        return;
+    EditMeshVertices command{stroke->mesh, stroke->geometry.topology_revision, {}};
+    for (auto& [vertex, influences] : stroke->changes)
+        command.edits.push_back({vertex, {}, {}, std::move(influences)});
+    const auto result = document().execute(command, stroke->context);
+    if (!result)
+        qWarning() << QString::fromStdString(result.error().detail);
+}
+
+void Viewport::synchronize_warp_objects() {
+    std::vector<ObjectId> ids;
+    for (const auto& key : warp_selection_)
+        if (const auto id = std::get<0>(key)) ids.push_back(id);
+    if (ids.empty() && mesh_warp_) ids.push_back(mesh_warp_);
+    const QScopedValueRollback sync(synchronizing_warp_objects_, true);
+    select_objects(std::move(ids));
+}
+void Viewport::synchronize_mesh_selection(std::span<const ObjectId> selection) {
+    if (!mesh_attachment_ || mesh_tool_ == MeshTool::weights) return;
+    const auto attachment = document().object(mesh_attachment_);
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    bool inside = false;
+    decltype(warp_selection_) points;
+    for (const auto id : selection) {
+        inside |= id == mesh_attachment_ || id == mesh_warp_ || (binding && id == binding->mesh);
+        if (mesh_tool_ == MeshTool::warp && mesh_warp_) {
+            const auto record = document().object(id);
+            if (record && record->parent == mesh_warp_ && std::holds_alternative<WarpPointDefinition>(record->rig)) {
+                points.emplace(id, 0, 0);
+                inside = true;
+            }
+        }
+    }
+    if (!inside) {
+        mesh_selection_.clear();
+        warp_selection_.clear();
+        mesh_attachment_ = {};
+    } else if (mesh_tool_ == MeshTool::warp && !synchronizing_warp_objects_) {
+        warp_selection_ = std::move(points);
+    }
+}
+bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive) {
+    const auto world = camera_.world(screen);
+    if (!mesh_item()) {
+        mesh_attachment_ = render::pick(scene_.items, world);
+        mesh_selection_.clear();
+    }
+    const auto* item = mesh_item();
+    if (!item)
+        return false;
+    const auto record = document().object(item->id);
+    const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
+    const auto mesh = attachment ? document().object(attachment->mesh) : std::nullopt;
+    const auto* authored = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+    if (!authored || authored->vertices.size() != item->mesh->vertices.size()) {
+        mesh_attachment_ = {};
+        return false;
+    }
+    if (mesh_selection_topology_ != authored->topology_revision) {
+        mesh_selection_.clear();
+        mesh_selection_topology_ = authored->topology_revision;
+    }
+    if (mesh_tool_ != MeshTool::weights && mesh_tool_ != MeshTool::warp &&
+        std::ranges::none_of(selected_objects(), [&](ObjectId id) {
+            return id == item->id || id == mesh->id;
+        }))
+        select_object(item->id);
+    if (mesh_tool_ == MeshTool::weights) {
+        if ((deformation_animation_ && deformation_animation_->is_animating()) || authored->bones.empty())
+            return true;
+        const auto affine = item->transform * authored->mesh_to_bind * record->local;
+        const auto inverse = affine.inverse();
+        if (!inverse) return true;
+        if (std::ranges::find(authored->bones, paint_bone_, &MeshBindBone::id) == authored->bones.end())
+            paint_bone_ = authored->bones.front().id;
+        paint_gesture_ = PaintGesture{mesh->id, {document().id(), document().revision()}, *inverse, *authored, {}, {}};
+        dab_mesh_weights(screen);
+        return true;
+    }
+    std::optional<MeshElement> hit;
+    std::optional<decltype(warp_selection_)::value_type> warp_hit;
+    double best = 9;
+    if (mesh_tool_ == MeshTool::warp) {
+        const auto affine = item->transform * authored->mesh_to_bind * record->local;
+        const auto points = lattice_points();
+        for (std::uint32_t i = 0; i < points.size(); ++i) {
+            const auto delta = camera_.screen(affine.local_to_world(points[i].base + points[i].definition.offset)) - screen;
+            const auto distance = std::hypot(delta.x, delta.y);
+            if (distance < best) {
+                best = distance;
+                warp_hit = points[i].selection_key();
+            }
+        }
+    } else for (const auto& element : mesh_elements(*item->mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face)) {
+        const auto a = camera_.screen(mesh_world(*item, element[0]));
+        const auto b = camera_.screen(mesh_world(*item, element[1]));
+        if (mesh_tool_ == MeshTool::face) {
+            const auto c = camera_.screen(mesh_world(*item, element[2]));
+            const auto turn = [](Vector2 first, Vector2 second) { return first.x * second.y - first.y * second.x; };
+            const auto side1 = turn(b - a, screen - a);
+            const auto side2 = turn(c - b, screen - b);
+            const auto side3 = turn(a - c, screen - c);
+            if (std::abs(turn(b - a, c - a)) > 1e-8 &&
+                ((side1 >= 0 && side2 >= 0 && side3 >= 0) || (side1 <= 0 && side2 <= 0 && side3 <= 0))) {
+                hit = element;
+                break;
+            }
+            continue;
+        }
+        const auto direction = b - a;
+        const auto length = direction.x * direction.x + direction.y * direction.y;
+        const auto offset = screen - a;
+        const auto t = length == 0 ? 0.0 : std::clamp((offset.x * direction.x + offset.y * direction.y) / length, 0.0, 1.0);
+        const auto difference = offset - direction * t;
+        const auto distance = std::hypot(difference.x, difference.y);
+        if (distance < best) {
+            best = distance;
+            hit = element;
+        }
+    }
+    if (mesh_tool_ == MeshTool::warp) {
+        if (warp_hit) {
+            if (additive && (warp_selection_.erase(*warp_hit) || subtractive)) {
+                synchronize_warp_objects();
+                schedule_draw();
+                return true;
+            }
+            if (!additive && !warp_selection_.contains(*warp_hit)) warp_selection_.clear();
+            warp_selection_.insert(*warp_hit);
+            synchronize_warp_objects();
+        } else if (!additive) warp_selection_.clear();
+    }
+    if (hit) {
+        if (additive && (mesh_selection_.erase(*hit) || subtractive)) {
+            schedule_draw();
+            return true;
+        }
+        if (!additive && !mesh_selection_.contains(*hit))
+            mesh_selection_.clear();
+        mesh_selection_.insert(*hit);
+    } else if (!additive) {
+        mesh_selection_.clear();
+    }
+    mesh_gesture_ = MeshGesture{item->id, mesh->id, authored->topology_revision,
+        {document().id(), document().revision()}, screen, {}, !hit && !warp_hit, additive,
+        deformation_animation_ && deformation_animation_->is_animating(), subtractive};
+    mesh_edit_message_.clear();
+    if ((hit || warp_hit) && mesh_gesture_->animate)
+        deformation_animation_->pause_deformation_playback();
+    if (hit && mesh_tool_ != MeshTool::warp) {
+        std::set<std::uint32_t> indices;
+        for (const auto& element : mesh_selection_)
+            indices.insert(element.begin(), element.end());
+        std::map<MeshVertexId, std::pair<ObjectId, Vector2>> channels;
+        if (mesh_gesture_->animate)
+            for (const auto id : document().children(mesh->id)) {
+                const auto child = document().object(id);
+                if (const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr)
+                    channels.emplace(binding->vertex, std::pair{id, Vector2{
+                        deformation_animation_->deformation_value(id, AnimationChannel::ffd_x, binding->offset.x),
+                        deformation_animation_->deformation_value(id, AnimationChannel::ffd_y, binding->offset.y)}});
+            }
+        for (const auto index : indices) {
+            if (index >= authored->vertices.size())
+                continue;
+            const auto& vertex = authored->vertices[index];
+            const auto channel = channels.find(vertex.id);
+            if (mesh_gesture_->animate && channel == channels.end())
+                continue;
+            const auto input = mesh_gesture_->animate ? channel->second.second : vertex.position;
+            const auto binding = mesh_gesture_->animate ? channel->second.first : ObjectId{};
+            mesh_gesture_->vertices.push_back({vertex.id, index, input, mesh_world(*item, index), binding});
+        }
+        if (mesh_gesture_->animate && mesh_gesture_->vertices.empty())
+            mesh_edit_message_ = QStringLiteral("The selection has no FFD bindings");
+    }
+    schedule_draw();
+    return true;
+}
+
+void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
+    if (gesture.vertices.empty() || gesture.context.revision != document().revision() ||
+        gesture.delta == gesture.solved_delta)
+        return;
+    const auto display = [&](const RigPose::RestPositions& input) {
+        if (gesture.animate) {
+            std::map<ObjectId, Vector2> ffd;
+            for (const auto& vertex : gesture.vertices)
+                if (const auto found = input.find(vertex.id); found != input.end())
+                    ffd.emplace(vertex.ffd, found->second);
+            scene_.preview_ffd_points(std::move(ffd));
+        } else {
+            scene_.preview_mesh_rest(input.empty() ? ObjectId{} : gesture.mesh, input);
+        }
+    };
+    if (gesture.delta == Vector2{}) {
+        gesture.staged_positions.clear();
+        gesture.solved_delta = {};
+        mesh_edit_message_.clear();
+        display({});
+        return;
+    }
+    RigPose::RestPositions candidate = gesture.staged_positions;
+    if (candidate.empty())
+        for (const auto& vertex : gesture.vertices)
+            candidate.emplace(vertex.id, vertex.input);
+    const auto sample = [&](const RigPose::RestPositions& input, std::vector<Vector2>& result) {
+        display(input);
+        const auto* item = mesh_item();
+        if (!item || item->id != gesture.attachment)
+            return false;
+        result.clear();
+        for (const auto& vertex : gesture.vertices)
+            result.push_back(mesh_world(*item, vertex.index));
+        return true;
+    };
+    const auto authored_record = document().object(gesture.mesh);
+    const auto* authored = authored_record ? std::get_if<MeshDefinition>(&authored_record->rig) : nullptr;
+    if (!authored || authored->topology_revision != gesture.topology)
+        return;
+    QString diagnostic = QStringLiteral("Mesh drag stopped at the last stable deformation solution");
+    const auto tolerance = 0.05 / camera_.zoom;
+    std::vector<Vector2> value, x_probe, y_probe;
+    std::vector<int> orientation(gesture.vertices.size());
+    for (int iteration = 0; iteration < 6; ++iteration) {
+        if (!sample(candidate, value))
+            break;
+        const auto within_tolerance = [&] {
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                const auto error = gesture.vertices[i].world + gesture.delta - value[i];
+                if (std::hypot(error.x, error.y) > tolerance)
+                    return false;
+            }
+            return true;
+        };
+        const bool converged = within_tolerance();
+        auto x = candidate, y = candidate;
+        std::vector<double> steps;
+        steps.reserve(gesture.vertices.size());
+        for (const auto& vertex : gesture.vertices) {
+            const auto rest = candidate.at(vertex.id);
+            const double step = std::max(1e-3, std::max(std::abs(rest.x), std::abs(rest.y)) * 1e-5);
+            x.at(vertex.id).x += step;
+            y.at(vertex.id).y += step;
+            steps.push_back(step);
+        }
+        if (!sample(x, x_probe) || !sample(y, y_probe))
+            break;
+        bool valid = true;
+        for (std::size_t i = 0; i < value.size(); ++i) {
+            const auto axis_x = (x_probe[i] - value[i]) * (1 / steps[i]);
+            const auto axis_y = (y_probe[i] - value[i]) * (1 / steps[i]);
+            const Matrix2 jacobian{axis_x.x, axis_y.x, axis_x.y, axis_y.y};
+            const auto inverse = jacobian.inverse();
+            const auto determinant = jacobian.determinant();
+            const auto scale = std::max(std::hypot(axis_x.x, axis_x.y), std::hypot(axis_y.x, axis_y.y));
+            const int sign = determinant > 0 ? 1 : -1;
+            if (!inverse || std::abs(determinant) <= 1e-6 * scale * scale ||
+                (orientation[i] && orientation[i] != sign)) {
+                valid = false;
+                break;
+            }
+            orientation[i] = sign;
+            if (!converged) {
+                const auto change = *inverse * (gesture.vertices[i].world + gesture.delta - value[i]);
+                if (!std::isfinite(change.x) || !std::isfinite(change.y)) {
+                    valid = false;
+                    break;
+                }
+                candidate.at(gesture.vertices[i].id) = candidate.at(gesture.vertices[i].id) + change;
+            }
+        }
+        if (!valid)
+            break;
+        if (converged) {
+            if (!gesture.animate) {
+                auto vertices = authored->vertices;
+                for (auto& vertex : vertices)
+                    if (const auto changed = candidate.find(vertex.id); changed != candidate.end())
+                        vertex.position = changed->second;
+                const auto validated = compile_mesh({gesture.mesh, gesture.topology, vertices, authored->triangles},
+                                                    authored->mesh_to_bind, authored->bones);
+                if (!validated) {
+                    diagnostic = QString::fromStdString(validated.error().detail);
+                    break;
+                }
+            }
+            gesture.staged_positions = std::move(candidate);
+            gesture.solved_delta = gesture.delta;
+            display(gesture.staged_positions);
+            mesh_edit_message_.clear();
+            return;
+        }
+    }
+    mesh_edit_message_ = diagnostic;
+    if (gesture.staged_positions.empty())
+        display({});
+    else
+        display(gesture.staged_positions);
+}
+
+void Viewport::finish_mesh_gesture(Vector2 screen) {
+    if (mesh_tool_ == MeshTool::warp && mesh_gesture_ && !mesh_gesture_->marquee) {
+        apply_lattice_gesture(mesh_gesture_->delta, true);
+        scene_.preview_warp_points({});
+        mesh_gesture_.reset();
+        return;
+    }
+    const auto gesture = std::exchange(mesh_gesture_, {});
+    scene_.preview_ffd_points({});
+    scene_.preview_mesh_rest();
+    if (!gesture || gesture->context.revision != document().revision())
+        return;
+    const auto* item = mesh_item();
+    if (!item || item->id != gesture->attachment)
+        return;
+    if (gesture->marquee) {
+        BoundingBox2D box;
+        box.expand(gesture->start);
+        box.expand(screen);
+        if (mesh_tool_ == MeshTool::warp) {
+            const auto mesh = document().object(gesture->mesh);
+            const auto attachment = document().object(gesture->attachment);
+            if (!mesh || !attachment) return;
+            const auto affine = item->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+            const auto points = lattice_points();
+            for (std::uint32_t i = 0; i < points.size(); ++i)
+                if (box.contains(camera_.screen(affine.local_to_world(points[i].base + points[i].definition.offset)))) {
+                    if (gesture->subtractive) warp_selection_.erase(points[i].selection_key());
+                    else warp_selection_.insert(points[i].selection_key());
+                }
+            synchronize_warp_objects();
+            return;
+        }
+        for (const auto& element : mesh_elements(*item->mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face)) {
+            const auto first = mesh_world(*item, element[0]);
+            const auto second = mesh_world(*item, element[1]);
+            const auto midpoint = mesh_tool_ == MeshTool::face
+                ? (first + second + mesh_world(*item, element[2])) * (1.0 / 3.0)
+                : (first + second) * 0.5;
+            if (box.contains(camera_.screen(midpoint))) {
+                if (gesture->subtractive) mesh_selection_.erase(element);
+                else mesh_selection_.insert(element);
+            }
+        }
+        return;
+    }
+    if (gesture->delta == Vector2{})
+        return;
+    const auto record = document().object(gesture->mesh);
+    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    const auto attachment = document().object(gesture->attachment);
+    if (!mesh || !attachment || mesh->topology_revision != gesture->topology)
+        return;
+    if (gesture->animate) {
+        std::vector<AnimationPreviewValue> values;
+        for (const auto& vertex : gesture->vertices)
+            if (const auto next = gesture->staged_positions.find(vertex.id); next != gesture->staged_positions.end()) {
+                if (next->second.x != vertex.input.x)
+                    values.push_back({vertex.ffd, AnimationChannel::ffd_x, next->second.x});
+                if (next->second.y != vertex.input.y)
+                    values.push_back({vertex.ffd, AnimationChannel::ffd_y, next->second.y});
+            }
+        if (!values.empty())
+            deformation_animation_->stage_deformation(values);
+        return;
+    }
+    EditMeshVertices edit{gesture->mesh, gesture->topology, {}};
+    for (const auto& [id, position] : gesture->staged_positions)
+        edit.edits.push_back({id, position, {}, {}});
+    if (!edit.edits.empty()) {
+        const auto result = document().execute(edit, gesture->context);
+        if (!result)
+            qWarning() << QString::fromStdString(result.error().detail);
+    }
+}
+
+void Viewport::draw_mesh_edit() {
+    const auto* active = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
+    if (!active) {
+        geometry_.append(scene_.items);
+        return;
+    }
+    const auto delta = mesh_gesture_ && !mesh_gesture_->marquee &&
+        mesh_gesture_->context.revision == document().revision() ? mesh_gesture_->delta : Vector2{};
+    auto edited = *active;
+    auto items = std::span(scene_.items);
+    const auto index = static_cast<std::size_t>(active - items.data());
+    geometry_.append(items.first(index));
+    geometry_.append(std::span(&edited, 1));
+    geometry_.append(items.subspan(index + 1));
+    const auto unit = 1 / camera_.zoom;
+    if (mesh_tool_ == MeshTool::warp) {
+        const auto attachment = document().object(active->id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        const auto record = binding ? document().object(binding->mesh) : std::nullopt;
+        const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        if (mesh) {
+            const auto affine = active->transform * mesh->mesh_to_bind * attachment->local;
+            const auto points = lattice_points();
+            for (std::uint32_t i = 0; i < points.size(); ++i) {
+                const bool selected = warp_selection_.contains(points[i].selection_key());
+                const auto at = affine.local_to_world(points[i].base + points[i].definition.offset);
+                geometry_.circle(at + (selected ? delta : Vector2{}), (selected ? 5 : 3) * unit, unit,
+                    selected ? render::Color{1, 0.75f, 0.25f, 1} : render::Color{0.4f, 0.84f, 0.98f, 1});
+            }
+        }
+    } else if (mesh_tool_ != MeshTool::weights) for (const auto& element : mesh_elements(*edited.mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face)) {
+        const auto selected = mesh_selection_.contains(element);
+        const render::Color color = selected ? render::Color{1, 0.75f, 0.25f, 1} : render::Color{0.4f, 0.84f, 0.98f, 0.85f};
+        const auto a = mesh_world(edited, element[0]), b = mesh_world(edited, element[1]);
+        if (mesh_tool_ == MeshTool::face) {
+            const auto c = mesh_world(edited, element[2]);
+            for (const auto& [from, to] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}})
+                geometry_.line(from, to, (selected ? 2 : 1) * unit, color);
+        } else if (element[0] == element[1])
+            geometry_.circle(a, (selected ? 4 : 2.5) * unit, unit, color);
+        else
+            geometry_.line(a, b, (selected ? 2 : 1) * unit, color);
+    }
+    if (mesh_gesture_ && mesh_gesture_->marquee) {
+        BoundingBox2D box;
+        box.expand(camera_.world(mesh_gesture_->start));
+        box.expand(camera_.world(last_));
+        geometry_.rectangle(box, unit, {0.5f, 0.8f, 1, 1});
+    }
+}
+
+bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& directory) {
+    scene_.prepare();
+    for (const auto& item : scene_.items) {
+        const auto attachment = document().object(item.id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        const auto mesh_record = binding ? document().object(binding->mesh) : std::nullopt;
+        const auto* mesh = mesh_record ? std::get_if<MeshDefinition>(&mesh_record->rig) : nullptr;
+        if (!mesh)
+            continue;
+        for (const auto child : document().children(mesh_record->id)) {
+            const auto target = document().object(child);
+            const auto* ffd = target ? std::get_if<FfdVertexDefinition>(&target->rig) : nullptr;
+            if (!ffd)
+                continue;
+            const auto vertex = std::ranges::find(mesh->vertices, ffd->vertex, &MeshVertex::id);
+            if (vertex == mesh->vertices.end())
+                continue;
+            const auto index = static_cast<std::uint32_t>(vertex - mesh->vertices.begin());
+            const auto where = camera_.screen(mesh_world(item, index));
+            const auto destination = where + Vector2{static_cast<double>(QApplication::startDragDistance() + 2), 4};
+            const auto before = document().object(clip);
+            const auto revision = document().revision();
+            select_object(item.id);
+            if (!input_actions_->invoke(QStringLiteral("mesh.viewport_vertices")))
+                return false;
+            const auto send = [&](QEvent::Type type, Vector2 at, Qt::MouseButton button, Qt::MouseButtons held) {
+                const QPointF position(at.x, at.y);
+                QMouseEvent event(type, position, position, button, held, {});
+                return route_pointer(event);
+            };
+            if (!send(QEvent::MouseButtonPress, where, Qt::LeftButton, Qt::LeftButton) ||
+                !mesh_gesture_ || !mesh_gesture_->animate || !mesh_selection_.contains({index, index, index}) ||
+                !send(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton) ||
+                document().revision() != revision ||
+                !send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, {}))
+                return false;
+            const auto after = document().object(clip);
+            if (!after || after == before || document().object(mesh_record->id) != mesh_record ||
+                document().revision() != revision + 1)
+                return false;
+            if (!directory.isEmpty()) {
+                QEventLoop loop;
+                auto ok = std::make_shared<bool>(false);
+                capture(QDir(directory).filePath("04-auto-key.png"), [guard = QPointer(&loop), ok](bool success) {
+                    *ok = success;
+                    if (guard) guard->quit();
+                });
+                QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+                loop.exec();
+                if (!*ok) return false;
+            }
+            return document().undo() && document().object(clip) == before && document().redo() &&
+                   document().object(clip) == after;
+        }
+    }
+    return false;
+}
+
+bool Viewport::exercise_mesh_viewport(const QString& directory) {
+    if (!input_actions_)
+        return false;
+    scene_.prepare();
+    const auto attachment = std::ranges::find_if(scene_.items, [this](const render::Item& item) {
+        const auto record = document().object(item.id);
+        return record && std::holds_alternative<MeshAttachmentDefinition>(record->rig);
+    });
+    if (attachment == scene_.items.end())
+        return false;
+    const auto id = attachment->id;
+    const auto mesh = std::get<MeshAttachmentDefinition>(document().object(id)->rig).mesh;
+    const auto mesh_record = document().object(mesh);
+    if (mesh_record && !std::get<MeshDefinition>(mesh_record->rig).stack.empty()) {
+        const auto operation = std::get<MeshDefinition>(mesh_record->rig).stack.back().id;
+        select_object(mesh);
+        QTimer::singleShot(0, this, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (auto* list = dialog->findChild<QListWidget*>()) {
+                list->setCurrentRow(list->count() - 1);
+                dialog->accept();
+            } else dialog->reject();
+        });
+        if (!input_actions_->invoke("mesh.edit_stack") || selected_stack_stage() != StackSelection{mesh, operation})
+            return false;
+    }
+    const auto send = [&](QEvent::Type type, Vector2 where, Qt::MouseButton button, Qt::MouseButtons held) {
+        const QPointF position(where.x, where.y);
+        QMouseEvent event(type, position, position, button, held, {});
+        return route_pointer(event);
+    };
+    const auto frame = [&](const QString& name) {
+        if (directory.isEmpty()) return true;
+        QEventLoop loop;
+        auto ok = std::make_shared<bool>(false);
+        capture(QDir(directory).filePath(name + ".png"), [guard = QPointer(&loop), ok](bool success) {
+            *ok = success;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+        return *ok;
+    };
+    const auto drag = [&](const QString& name, Vector2 from, ObjectId object) {
+        const auto old = document().object(object);
+        const auto revision = document().revision();
+        const auto to = from + Vector2{static_cast<double>(QApplication::startDragDistance() + 1), 1};
+        std::array<qint64, 100> route_samples{}, preview_samples{};
+        QElapsedTimer timer;
+        for (std::size_t i = 0; i < route_samples.size(); ++i) {
+            timer.start();
+            if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !mesh_gesture_)
+                return false;
+            route_samples[i] = timer.nsecsElapsed();
+            geometry_.rebuild({});
+            draw_mesh_edit();
+            preview_samples[i] = timer.nsecsElapsed();
+            cancel_input();
+        }
+        std::ranges::sort(route_samples);
+        std::ranges::sort(preview_samples);
+        const auto report = [&](const char* stage, const auto& samples) {
+            qInfo().noquote() << name << stage
+                << QStringLiteral("median/P95/P99 (ms) %1/%2/%3")
+                    .arg(static_cast<double>(samples[49]) / 1e6, 0, 'f', 3)
+                    .arg(static_cast<double>(samples[94]) / 1e6, 0, 'f', 3)
+                    .arg(static_cast<double>(samples[98]) / 1e6, 0, 'f', 3);
+        };
+        report("input handler", route_samples);
+        report("prepared preview", preview_samples);
+        if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+            !mesh_gesture_ || mesh_gesture_->marquee || !frame(name + "-1-selected"))
+            return false;
+        if (!send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !moved_ ||
+            document().revision() != revision || !frame(name + "-2-preview"))
+            return false;
+        cancel_input();
+        if (document().object(object) != old || (name == "01-vertex" && !frame(name + "-2b-cancel")))
+            return false;
+        if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton))
+            return false;
+        const auto* preview_item = mesh_item();
+        if (!preview_item)
+            return false;
+        const auto preview_vertices = preview_item->mesh->vertices;
+        if (!send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {}) ||
+            document().revision() != revision + 1 || document().object(object) == old)
+            return false;
+        scene_.prepare();
+        const auto* committed_item = mesh_item();
+        if (!committed_item || !std::ranges::equal(preview_vertices, committed_item->mesh->vertices,
+            [](const render::Vertex& first, const render::Vertex& second) {
+                return std::hypot(first.x - second.x, first.y - second.y) <= 1e-4;
+            }))
+            return false;
+        const auto changed = document().object(object);
+        if (!frame(name + "-3-commit") || !document().undo() ||
+            document().object(object) != old || !frame(name + "-4-undo") ||
+            !document().redo() || document().object(object) != changed || !frame(name + "-5-redo"))
+            return false;
+        return document().undo().has_value();
+    };
+    select_object(id);
+    if (!input_actions_->invoke(QStringLiteral("mesh.viewport_vertices")))
+        return false;
+    const auto* item = mesh_item();
+    if (!item || item->mesh->indices.empty() ||
+        !drag("01-vertex", camera_.screen(mesh_world(*item, item->mesh->indices.front())), mesh))
+        return false;
+    scene_.prepare();
+    if (!input_actions_->invoke(QStringLiteral("mesh.viewport_edges")))
+        return false;
+    item = mesh_item();
+    if (!item || item->mesh->indices.size() < 2 ||
+        !drag("02-edge", camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
+                                       mesh_world(*item, item->mesh->indices[1])) * 0.5), mesh))
+        return false;
+    scene_.prepare();
+    if (!input_actions_->invoke(QStringLiteral("mesh.viewport_faces"))) return false;
+    item = mesh_item();
+    if (!item || item->mesh->indices.size() < 3 ||
+        !drag("02b-face", camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
+                                         mesh_world(*item, item->mesh->indices[1]) +
+                                         mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0)), mesh))
+        return false;
+    scene_.prepare();
+    for (const auto warp : document().children(mesh)) {
+        const auto record = document().object(warp);
+        if (!record || !std::holds_alternative<WarpDefinition>(record->rig))
+            continue;
+        select_object(warp);
+        if (!input_actions_->invoke(QStringLiteral("mesh.viewport_warp")))
+            return false;
+        const auto points = lattice_points();
+        item = mesh_item();
+        const auto point = std::ranges::find_if(points, [](const auto& candidate) { return bool(candidate.id); });
+        if (!item || point == points.end())
+            continue;
+        const auto affine = item->transform * std::get<MeshDefinition>(document().object(mesh)->rig).mesh_to_bind *
+            document().object(id)->local;
+        if (!drag("03-warp", camera_.screen(affine.local_to_world(point->base + point->definition.offset)),
+                  point->id))
+            return false;
+        scene_.prepare();
+        const auto empty = std::ranges::find_if(points, [](const auto& candidate) { return !candidate.id; });
+        if (empty != points.end()) {
+            const auto before = document().children(warp).size();
+            const auto revision = document().revision();
+            const auto at = camera_.screen(affine.local_to_world(empty->base));
+            const auto to = at + Vector2{static_cast<double>(QApplication::startDragDistance() + 1), 1};
+            if (!send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) ||
+                document().children(warp).size() != before ||
+                !send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {}) ||
+                document().revision() != revision + 1 || document().children(warp).size() != before + 1 ||
+                !document().undo() || document().children(warp).size() != before)
+                return false;
+        }
+        scene_.prepare();
+        const auto original = document().object(mesh);
+        const auto& binds = std::get<MeshDefinition>(original->rig).bones;
+        if (binds.size() < 2)
+            return false;
+        select_object(binds.front().id);
+        if (!input_actions_->invoke(QStringLiteral("mesh.viewport_weight_bone")))
+            return false;
+        select_object(id);
+        if (!input_actions_->invoke(QStringLiteral("tool.weights")))
+            return false;
+        item = mesh_item();
+        if (!item || item->mesh->indices.size() < 3)
+            return false;
+        const auto at = camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
+            mesh_world(*item, item->mesh->indices[1]) + mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0));
+        const auto revision = document().revision();
+        if (!send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
+            !paint_gesture_ || document().revision() != revision || scene_.previewed_weight_vertices() == 0)
+            return false;
+        cancel_input();
+        if (scene_.previewed_weight_vertices() != 0 || document().object(mesh) != original ||
+            !send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {}) ||
+            document().revision() != revision + 1 || document().object(mesh) == original ||
+            !document().undo() || document().object(mesh) != original)
+            return false;
+        mesh_tool_ = MeshTool::none;
+        mesh_selection_.clear();
+        return true;
+    }
+    return false;
+}
+} // namespace foundation

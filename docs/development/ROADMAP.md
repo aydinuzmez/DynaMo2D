@@ -1,0 +1,91 @@
+# Roadmap
+
+## Phase 01
+
+Establish the native core, headless entry point, Qt shell, Dawn viewport, automated tests and build infrastructure. Verify the Windows targets and the Intel Mac desktop target on their respective hardware. Record GPU presentation results separately from headless CI.
+
+## Phase 02
+
+The minimal versioned project model, stable identifiers and transactional command API are implemented. Headless coverage exercises load, edit, undo, redo and save. Windows compilation and Direct3D 12 tests remain outstanding. Use the recorded workloads to guide future storage changes.
+
+## Phase 03
+
+The Qt viewport presents the Dawn 2D demo and reads referenced PNG assets from Phase 02 files. Desktop interaction uses the shared project command model. macOS Metal rendering and reference pixels are verified. Hosted Windows compilation and Direct3D 12 presentation remain pending.
+
+Long-term engineering targets include responsive native interaction, 120 Hz presentation on capable hardware, low idle CPU use, GPU resource efficiency, low allocation overhead, predictable frame times and large-scene scalability. Each claim will need an explicit workload and measurements.
+
+## Phase 04 and 04.1
+
+Phase 04 added skeletal setup, FK and IK, constraints, slots, region attachments, skins and native file workflows. Phase 04.1 adds DynaMo's linked-character model, reusable embedded rigs, pinned external sources and portable Save As. Phase 05 will bind tracks to stable rig and bone IDs. Windows x64 and Direct3D 12 remain pending.
+
+
+The Phase 04.1 input addendum establishes the versioned Spine Compatible baseline and documents current coverage in the [compatibility matrix](../design/SPINE_INPUT_COMPATIBILITY.md). Phase 05 activates animation contexts and actions. Phase 06 adds mesh and weight tool bindings. Phase 07 adds the profile editing interface and complete workflow verification.
+
+## Phase 09 — MCP and extensible skills
+
+- Expose MCP tools, resources and prompts through the existing DynaMo command and inspection APIs.
+- Define Technical Skills for rigging, animation workflows and project operations.
+- Define Artistic Animation Skills covering the 12 principles of animation and body mechanics.
+- Define Animation Evaluation and Refinement Skills for inspecting, assessing and improving animation.
+- Support extensible built-in, custom, community and project-specific skill packages.
+- Provide skill discovery, versioning, dependency management and controlled script permissions.
+- Allow new skills to be added without recompiling DynaMo.
+
+## Phase 05 — Animation foundations
+
+Phase 05 introduces clip authoring, headless playback and mixing, animation inspection and a native Animation dock. Stable rig and bone binding supports shared Beacon clips on linked characters. Remaining timeline and graph refinements and precise Spine interaction verification are tracked in the Phase 05 verification report and input compatibility matrix.
+
+## Phase 06 — Deformation and rig controls (closed on verified macOS)
+
+- Implement weighted mesh skinning, mesh vertex deformation and FFD, and weight painting.
+- Add configurable Warp Deformer grids, nesting and a non-destructive Deformer Stack.
+- Add Custom Rig Controls with Driven Parameters and response curves. A single animatable control such as HeadTurn, HeadTilt, MouthOpen, Squash or BodyTurn can drive multiple bone, constraint, mesh, warp or attachment properties.
+- Design and document evaluation order during Phase 06. Provide deterministic dependencies and cycle rejection, dirty tracking, selective invalidation, CPU/GPU deformation optimization and animated deformation/control channels.
+
+## Phase 08 — Python scripting (approved future scope)
+
+Embed CPython with pybind11 bindings. Add an interactive Python Console, Script Editor, Command History, supported UI Command Echo, API introspection and autocomplete, diagnostics, extensible user scripts and tools, and headless scripting. UI and Python use the same validated, transactional and undoable Command API. Heavy evaluation stays in C++ and supported GPU implementations.
+
+## Phase 09 — External AI architecture (approved future scope)
+
+**AI-Native, MCP-First, Provider-Agnostic.** External clients discover tools and capabilities through MCP. They can inspect projects and animation, author rigs and clips, edit keys, meshes, weights, warps and rig controls, inspect previews and diagnostics, evaluate results iteratively, run authorized Python and perform headless workflows. Persistent edits use the Command API. Preserve technical, artistic, evaluation, built-in, custom, community and project-specific skills, with packages installable without engine recompilation when supported by existing APIs. An embedded model, built-in chatbot or proprietary provider is optional.
+
+## Phase 09.1 — Integrated motion tracking and retargeting (approved future scope)
+
+Provide an integrated workspace for face detection and expression tracking, body and skeletal tracking, hands and fingers, eyes and blinks, head position and rotation, objects, markers and markerless input. Support 2D and 3D where feasible, camera and recorded video, automatic/manual/hybrid modes, custom channels, concurrent trackers and synchronized reference videos.
+
+Separate Tracking Clip, Mapping Profile and Animation Clip. Capture → Edit → Map → Preview → Approve → Apply. Provide automatic retargeting for compatible rigs and custom mappings for arbitrary rigs and controls, including non-humanoid rigs. Make tracked keys, curves, smoothing and timing editable. Tracking provides motion. The rig maps motion to bones, constraints, meshes, warps and other properties. Preview is non-destructive. Applying keys requires explicit approval, selected channels and time ranges, explicit merge or replacement and one undoable operation. Keep tracking dependencies modular and inactive when unused.
+
+## Phase 10 — Runtime and GPU animation baking (approved future scope)
+
+Retain native Unity and Unreal runtimes with standard skeletal animation, Bone Animation Textures (BAT), Vertex Animation Textures (VAT), GPU instancing and interpolation, independent instance playback, configurable baking frame rates and FP16/FP32 precision where supported. Measure memory, speed and fidelity. Expose baking and export through future Python and MCP tools. Share bone animation data where compatible and keep baked vertex deformation character-specific. Game runtimes remain independent of Qt, editor, Python, MCP and tracking.
+
+The [Phase 06 production checkpoint](PHASE_06_VERIFICATION.md) covers v5 persistence, editable mesh and lattice workspaces, Auto Key, and native Metal deformation in the viewport. Remaining acceptance evidence and features stay in Phase 06 scope.
+
+The [Phase 06 nonlinear closeout](PHASE_06_VERIFICATION.md) verifies direct main viewport manipulation through the evaluated deformation stack. Bone-level reverse scheduling is verified against sequential reference evaluation, including connected same-root constraints. Phase 06 is closed on macOS with 30 PASS. The default input profile remains Spine Compatible. Comprehensive historical interaction testing and professional UI refinement remain Phase 07 work, subject to approval.
+
+## Phase 07 — Professional editor (authorized, in progress)
+
+The [master specification](../phases/PHASE_07.md) authorizes Phase 07. The current checkpoint covers the editor audit, dock layout and workspace persistence, a shared authoring toolbar, searchable hierarchy, OS-mediated verification of world-preserving bone reparenting, inline slot draw order, typed Setup inspection, synchronized object multi-selection and atomic mixed numeric edits, verified named shortcut profiles and safe project recovery, and readback completion when the Metal viewport becomes unexposed. See the [Phase 07 verification](PHASE_07_VERIFICATION.md) for remaining milestone work.
+
+Typed selection connects the viewport, hierarchy, Inspector, Rig Controls, Deformer Stack and animation editors. Setup, Animate and linked-character group transforms share one gesture path. The version 6 authoring format adds deterministic sibling presentation order without changing canonical rig compilation or attachment draw order. Native drag-and-drop verifies position-aware reparenting and group insertion. Criterion 6 is closed in the macOS scope. The Inspector acceptance evidence is in the Criterion 10 checklist.
+
+Criterion 8 is closed in the verified macOS scope. Native tests cover Setup bone creation, bone-name overlays, local and world handles, constrained previews, continuous numeric manipulation in Animate and linked poses, and atomic history. Criterion 9 is closed in the verified macOS scope. Incremental hierarchy edits, atomic branch duplication and contextual search and navigation have native workflow evidence. Phase 07 stands at 13 PASS, 25 PARTIAL and 2 NOT VERIFIED. Criterion 10 is closed within the verified native macOS scope. Its Inspector resolves stack ownership, previews driven responses and linked length changes, uses the existing animation transaction path, and preserves typed edits and stable references through save and reopen.
+
+Criterion 11 is closed within the verified native macOS scope. The Setup workflow covers named one-bone IK/aim, two-bone IK and transform constraints, stable bone and target assignment, validated order and viewport diagnostics. Native verification includes evaluated output, Animate mix keying, independent linked overrides, history and project reopen.
+
+Criterion 12 is closed within the verified native macOS scope. Slot configuration, same-rig region and mesh attachments, skin mapping, semantic draw order, and linked appearance now have native authoring coverage. Metal pixel checks verify overlapping artwork, blend and skin changes. The v6 reopen test preserves persistent identities and shared geometry.
+
+Historical Spine interaction parity, Windows x64, Direct3D 12 and physical display scanout remain NOT VERIFIED. Phase 08 requires explicit approval.
+
+## Application icon and branding
+
+The approved icon is integrated into Qt and the macOS bundle. Windows executable resources and website-ready exports are prepared. The macOS Release launch, Finder icon and Qt resource loading are verified. Dock and application switcher screenshots are pending because the automation session lacks full-screen capture access. Windows shell behavior remains NOT VERIFIED. The Phase 07 acceptance totals are unchanged. [Branding integration and evidence](BRANDING_INTEGRATION.md)
+
+## Repository and open-source readiness
+
+Stage A prepares the source candidate, documentation and historical task inventory. Stage B publication requires owner approval and closure of ownership, asset rights and source notice gates. Stage C migrates approved history to GitHub Projects, and Stage D establishes the public website and roadmap. Each stage has its own authorization boundary.
+
+Stage A.1 adopts Apache-2.0 for project-owned source and rehearses an independent root history locally. DynaMo Default replaces the bundled external hotkey reference and preserves live shortcut assignments. Stage B applies the approved ownership and redistribution decisions, verifies a complete source candidate and publishes one clean initial commit. Compiled distribution is a separate release stage.
+
+The first editor task after publication and website completion is **Attachment Hover & Selection Outlines**, before Criterion 13. It preserves existing selection rules and gizmos while drawing alpha-aware or mesh-boundary outlines from evaluated geometry. [Structured development inventory](development-inventory.json)

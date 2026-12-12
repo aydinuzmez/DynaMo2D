@@ -1,0 +1,21 @@
+# Shared rig assets
+
+DynaMo treats a skeleton root as a reusable rig asset. Its document and root ID identify the source, and its content stamp identifies a committed subtree revision. A character is a separate project root. It links a rig by stable ID and may select a skin and replace individual bone, region and constraint properties. The rig keeps its own hierarchy and can be authored without a character. Existing Phase 04 rigs can retain their built-in appearance and be linked directly.
+
+## Resolution and ownership
+
+The default rig supplies all properties. A character can replace the full setup affine transform or individual translation, rotation and signed scale components. Component rotation and scale use the existing Y-up convention and retain inherited shear. A character can also change bone length, select a skin, substitute a registered image, compose a region-local offset or replace a constraint's mix and bend. Removing a property restores inherited behavior. Pose edits run after these inputs and remain transient.
+
+The cache keeps immutable definitions by rig and revision, plus variants for distinct effective setup or constraint values. Characters with different skins and region image assignments can share the same definition. Each runtime instance owns its own pose arrays. The editor switches the displayed character explicitly. Its runtime does not resolve files during pose evaluation.
+
+Rig commits publish a list of changed roots. Deleting a locally referenced bone, region, skin or constraint fails the staged transaction unless the group also repairs that reference. Rig subtree changes refresh only that root's compiled definitions when the host resolves again. Old poses retain the original snapshot by shared ownership.
+
+## External sources
+
+Register a project-relative path to a source file and pin its document ID and saved revision. A source exposes a direct skeleton root. A missing file, wrong identity, revision mismatch, invalid override or duplicate document identity at distinct registered paths produces a structured error. Cycles through linked source characters cannot occur because a link resolves directly to a skeleton root. A document cannot link to itself.
+
+Refresh checks the new source's identity and validates every override before committing the pin. External Make Unique materializes a fresh embedded rig and rebases existing texture paths into the dependent project. The source project file and textures stay on disk. Use an explicit Save As to relocate a project while preserving references. It starts a clean session for the relocated copy. Full self-contained packaging is outside this phase.
+
+## Animation binding
+
+A future clip will target a stable rig root ID and persistent bone IDs. Character appearance and setup replacements preserve these identities. A compatible rig update can rebind the same track IDs to the new runtime snapshot. Make Unique creates new rig and child IDs, so moving a clip to the copy requires an explicit binding map in the animation layer. Clip serialization and runtime animation evaluation belong to Phase 05.

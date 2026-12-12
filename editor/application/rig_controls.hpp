@@ -1,0 +1,4552 @@
+#pragma once
+#include "../viewport/viewport.hpp"
+#include "../transform_components.hpp"
+#include "inspector_properties.hpp"
+#include "animation_panel.hpp"
+#include <QColorDialog>
+#include <QStackedWidget>
+#include <numbers>
+#include <QDockWidget>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QDrag>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QPainter>
+#include <QTreeWidgetItemIterator>
+#include <QMouseEvent>
+#include <QKeyEvent>
+#include <QKeyEvent>
+#include <QCoreApplication>
+#include <QDebug>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QSaveFile>
+#include <QTimer>
+#include <QTemporaryDir>
+#include <QWindow>
+#include <ranges>
+#include <QFormLayout>
+#include <QScopedValueRollback>
+#include <QInputDialog>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include "renderer/png.hpp"
+#include <QPointer>
+#include <QListWidget>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QSpinBox>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QMainWindow>
+#include <QStatusBar>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QAbstractButton>
+#include <QApplication>
+#include <QSignalBlocker>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+namespace foundation {
+
+/// Thin native inspector for the authoritative project commands.
+class RigControls {
+  public:
+    RigControls(QMainWindow& window, Viewport& viewport, input::ActionRegistry& actions,
+                std::function<bool()> animating,
+                std::function<bool(ObjectId, AnimationChannel)> keyed_here)
+        : window_(window), viewport_(viewport), actions_(actions), animating_(std::move(animating)), keyed_here_(std::move(keyed_here)) {
+        auto* menu = window.menuBar()->addMenu(QStringLiteral("&Rig"));
+        auto* dock = new QDockWidget(QStringLiteral("Rig hierarchy"), &window);
+        dock->setObjectName("hierarchy");
+        auto* panel = new QWidget(dock);
+        auto* layout = new QVBoxLayout(panel);
+        search_ = new QLineEdit(panel);
+        search_->setPlaceholderText("Search hierarchy");
+        search_->setAccessibleName("Search hierarchy");
+        search_->setObjectName("dynamo.hierarchy.search");
+        layout->addWidget(search_);
+        kind_filter_ = new QComboBox(panel);
+        kind_filter_->setAccessibleName("Hierarchy object type");
+        kind_filter_->addItems({"All types", "Object", "Skeleton", "Bone", "Slot", "Region", "Skin",
+                               "Constraint", "Character", "Animation", "Mesh", "Mesh attachment",
+                               "FFD vertex", "Warp", "Warp point", "Rig control", "Driven parameter",
+                               "Stack strength", "Attachments"});
+        layout->addWidget(kind_filter_);
+        QObject::connect(kind_filter_, &QComboBox::currentIndexChanged, &connection_context_,
+                         [this](int) { filter(); });
+
+        auto* authoring_tree = new HierarchyTree(panel);
+        authoring_tree->begin = [this](ObjectId object) { return begin_tree_move(object); };
+        authoring_tree->accepts = [this](ObjectId target, DropPosition position) {
+            return hierarchy_drop(target, position).has_value();
+        };
+        authoring_tree->commit = [this](ObjectId target, DropPosition position) {
+            const auto destination = hierarchy_drop(target, position);
+            return destination && commit_tree_move(destination->first, destination->second);
+        };
+        authoring_tree->end = [this] { tree_move_.reset(); };
+        tree_ = authoring_tree;
+        tree_->setAccessibleName("Project hierarchy");
+        tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind")});
+        tree_->header()->setStretchLastSection(false);
+        tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        auto* controls_dock = new QDockWidget("Rig Controls", &window);
+        controls_dock->setObjectName("rigControls");
+        controls_list_ = new QListWidget(controls_dock);
+        controls_list_->setAccessibleName("Rig control selection");
+        controls_list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        controls_dock->setWidget(controls_list_);
+        window.addDockWidget(Qt::RightDockWidgetArea, controls_dock);
+        controls_dock->hide();
+        menu->addAction(controls_dock->toggleViewAction());
+        QObject::connect(controls_list_, &QListWidget::itemSelectionChanged, &connection_context_, [this] {
+            std::vector<ObjectId> ids;
+            const auto read = [](const QListWidgetItem& item) {
+                return ObjectId{item.data(Qt::UserRole).toULongLong(), item.data(Qt::UserRole + 1).toULongLong()};
+            };
+            const auto* current = controls_list_->currentItem();
+            if (current && current->isSelected()) ids.push_back(read(*current));
+            for (const auto* item : controls_list_->selectedItems())
+                if (item != current) ids.push_back(read(*item));
+            viewport_.select_objects(std::move(ids));
+        });
+        auto* inspector_dock = new QDockWidget(QStringLiteral("Inspector"), &window);
+        inspector_dock->setObjectName("inspector");
+        auto* properties = new QWidget(inspector_dock);
+        auto* property_layout = new QVBoxLayout(properties);
+        name_ = new QLineEdit(properties);
+        name_->setAccessibleName("Selected object name");
+        name_->setPlaceholderText("Object name");
+        property_layout->addWidget(name_);
+        auto* fields = new QFormLayout;
+        property_layout->addLayout(fields);
+        const std::array labels{"Local X", "Local Y", "Bone Length", "Constraint Mix", "Slot Draw Order",
+                                "Rotation (deg)", "Scale X", "Scale Y", "Shear X"};
+        for (std::size_t i = 0; i < numeric_.size(); ++i) {
+            auto* field = new PropertySpinBox(properties);
+            field->setAccessibleName(QString::fromLatin1(labels[i]));
+            field->setDecimals(i == 4 ? 0 : 6);
+            field->setKeyboardTracking(false);
+            if (i == 4) field->setRange(-1000000, 1000000);
+            else if (i == 5) field->setRange(-180, 180);
+            else if (i == 6) field->setRange(0.000001, 1e6);
+            else if (i >= 7) field->setRange(-1e6, 1e6);
+            else field->setRange(i < 2 ? -1e12 : 0, i == 3 ? 1 : 1e12);
+            if (transform_field(i)) {
+                auto* label = new TransformScrubLabel(QString::fromLatin1(labels[i]), properties);
+                scrub_labels_[i] = label;
+                label->setObjectName(QStringLiteral("dynamo.transform-scrub.%1").arg(i));
+                label->setToolTip("Drag to preview. Release to apply or press Escape to cancel.");
+                label->start = [this, i] { return begin_numeric_scrub(i); };
+                label->move = [this](double dx) { preview_numeric_scrub(dx); };
+                label->finish = [this](bool commit) { finish_numeric_scrub(commit); };
+                fields->addRow(label, field);
+            } else {
+                fields->addRow(QString::fromLatin1(labels[i]), field);
+            }
+            numeric_[i] = field;
+            QObject::connect(field, &QDoubleSpinBox::editingFinished, &connection_context_, [this, i] {
+                edit_number(i);
+            });
+        }
+        constraint_details_ = new QLabel(properties);
+        constraint_details_->setWordWrap(true);
+        fields->addRow(constraint_details_);
+        configure_constraint_ = new QPushButton("Configure Constraint…", properties);
+        fields->addRow(configure_constraint_);
+        QObject::connect(configure_constraint_, &QPushButton::clicked, &connection_context_, [this] {
+            static_cast<void>(actions_.invoke("rig.constraint_configure"));
+        });
+        configure_artwork_ = new QPushButton(properties);
+        fields->addRow(configure_artwork_);
+        QObject::connect(configure_artwork_, &QPushButton::clicked, &connection_context_, [this] {
+            static_cast<void>(actions_.invoke(configure_artwork_->property("action").toString()));
+        });
+        slot_attachment_ = new QPushButton("Choose Slot Attachment…", properties);
+        fields->addRow(slot_attachment_);
+        QObject::connect(slot_attachment_, &QPushButton::clicked, &connection_context_, [this] {
+            static_cast<void>(actions_.invoke("rig.slot_attachment"));
+        });
+        key_edited_ = new QPushButton("Key Edited", properties);
+        key_edited_->setVisible(false);
+        fields->addRow(key_edited_);
+        QObject::connect(key_edited_, &QPushButton::clicked, &connection_context_, [this] {
+            static_cast<void>(actions_.invoke("animation.key_edited"));
+        });
+        inheritance_ = new QComboBox(properties);
+        inheritance_->setAccessibleName("Bone inheritance");
+        inheritance_->addItems({"Full", "Translation Only", "No Rotation or Reflection", "No Scale",
+                                "No Scale or Reflection"});
+        inheritance_->setPlaceholderText("Select a bone");
+        fields->addRow("Inheritance", inheritance_);
+        enabled_ = new QCheckBox("Enabled", properties);
+        enabled_->setAccessibleName("Constraint enabled");
+        fields->addRow("Constraint", enabled_);
+        QObject::connect(inheritance_, &QComboBox::activated, &connection_context_, [this](int value) {
+            const auto record = property_record();
+            const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
+            if (!bone || value < 0 || value >= inheritance_->count()) return;
+            auto updated = *bone;
+            updated.inheritance = static_cast<Inheritance>(value);
+            if (updated != *bone) submit_property(UpdateRig{record->id, updated});
+        });
+        QObject::connect(enabled_, &QCheckBox::clicked, &connection_context_, [this](bool checked) {
+            const auto record = property_record();
+            const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+            if (!constraint) return;
+            auto updated = *constraint;
+            updated.enabled = checked;
+            if (updated != *constraint) submit_property(UpdateRig{record->id, updated});
+        });
+        property_selector_ = new QComboBox(properties);
+        property_selector_->setAccessibleName("Inspector property");
+        fields->addRow("Property", property_selector_);
+        property_input_ = new QStackedWidget(properties);
+        property_number_ = new PropertySpinBox(property_input_);
+        property_number_->setKeyboardTracking(false);
+        property_number_->setDecimals(6);
+        property_text_ = new QLineEdit(property_input_);
+        property_choice_ = new QComboBox(property_input_);
+        property_color_ = new QPushButton(property_input_);
+        for (auto* widget : std::array<QWidget*, 4>{property_number_, property_text_, property_choice_, property_color_})
+            property_input_->addWidget(widget);
+        auto* value_label = new TransformScrubLabel("Value", properties);
+        property_value_label_ = value_label;
+        value_label->setObjectName("dynamo.inspector.property-scrub");
+        value_label->start = [this] { return begin_property_scrub(); };
+        value_label->move = [this](double dx) { preview_property_scrub(dx); };
+        value_label->finish = [this](bool commit) { finish_property_scrub(commit); };
+        fields->addRow(value_label, property_input_);
+        property_reset_ = new QPushButton("Reset Property", properties);
+        fields->addRow(property_reset_);
+        QObject::connect(property_selector_, &QComboBox::currentIndexChanged, &connection_context_,
+                         [this](int) {
+                             if (property_scrub_) finish_property_scrub(false);
+                             else display_property();
+                         });
+        QObject::connect(property_number_, &QDoubleSpinBox::editingFinished, &connection_context_, [this] {
+            if (!property_number_->modified() && property_number_->value() == initial_property_number_) return;
+            if (std::holds_alternative<int>(current_value_)) edit_property(static_cast<int>(property_number_->value()));
+            else edit_property(property_number_->value());
+        });
+        QObject::connect(property_text_, &QLineEdit::editingFinished, &connection_context_, [this] {
+            if (property_text_->isModified()) edit_property(property_text_->text());
+        });
+        QObject::connect(property_choice_, &QComboBox::activated, &connection_context_, [this](int row) {
+            const auto item = property_choice_->itemData(row);
+            if (std::holds_alternative<AssetId>(current_value_)) {
+                if (row >= 0 && static_cast<std::size_t>(row) < property_assets_.size())
+                    edit_property(property_assets_[static_cast<std::size_t>(row)]);
+            } else if (std::holds_alternative<bool>(current_value_)) edit_property(item.toBool());
+            else edit_property(item.toInt());
+        });
+        QObject::connect(property_color_, &QPushButton::clicked, &connection_context_, [this] {
+            if (const auto* current = std::get_if<QColor>(&current_value_)) {
+                const auto session = property_session_;
+                const auto revision = property_revision_;
+                const auto selection = inspected_objects_;
+                const auto field = active_property();
+                const auto options = QColorDialog::ShowAlphaChannel;
+                const auto color = QColorDialog::getColor(*current, &window_, "Property Color",
+                    QApplication::testAttribute(Qt::AA_DontUseNativeDialogs)
+                        ? options | QColorDialog::DontUseNativeDialog : QColorDialog::ColorDialogOptions(options));
+                if (color.isValid() && session == property_session_ && revision == property_revision_ &&
+                    selection == inspected_objects_ && field == active_property()) edit_property(color);
+            }
+        });
+        QObject::connect(property_reset_, &QPushButton::clicked, &connection_context_, [this] {
+            if (const auto* field = active_property(); field && viewport_.authoring_pose())
+                edit_property(current_value_, true);
+            else if (field && field->default_value)
+                if (auto value = field->default_value()) edit_property(*value);
+        });
+        inspector_ = new QLabel(properties);
+        inspector_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+        inspector_->setMargin(10);
+        property_layout->addWidget(inspector_, 1);
+        inspector_dock->setWidget(properties);
+        QObject::connect(name_, &QLineEdit::editingFinished, &connection_context_, [this] {
+            auto& project = viewport_.document();
+            const auto record = project.object(inspected_);
+            const auto name = name_->text().trimmed().toStdString();
+            if (refreshing_ || !record || name == record->name || animating_() || viewport_.selected_objects().size() != 1 ||
+                viewport_.selected_object() != inspected_ ||
+                project.id() != document_ || project.revision() != inspected_revision_)
+                return;
+            const auto edited = project.execute(RenameObject{inspected_, name}, {document_, inspected_revision_});
+            if (!edited) {
+                window_.statusBar()->showMessage(QString::fromStdString(edited.error().detail), 4000);
+                name_->setText(QString::fromStdString(record->name));
+            }
+            viewport_.redraw();
+        });
+        QObject::connect(search_, &QLineEdit::textChanged, &connection_context_, [this] { filter(); });
+        window.addDockWidget(Qt::RightDockWidgetArea, inspector_dock);
+        inspector_dock->hide();
+        inspector_->setWordWrap(true);
+        layout->addWidget(tree_);
+
+        dock->setWidget(panel);
+        window.addDockWidget(Qt::LeftDockWidgetArea, dock);
+        dock->hide();
+        menu->addAction(dock->toggleViewAction());
+        menu->addAction(inspector_dock->toggleViewAction());
+        QObject::connect(tree_, &QTreeWidget::itemSelectionChanged, &connection_context_, [this] {
+            std::vector<ObjectId> ids;
+            const auto* primary = tree_->currentItem();
+            if (primary && primary->isSelected() && !primary->isHidden())
+                ids.push_back(item_id(*primary));
+            for (const auto* item : tree_->selectedItems())
+                if (item != primary && !item->isHidden())
+                    ids.push_back(item_id(*item));
+            viewport_.select_objects(std::move(ids));
+        });
+        QObject::connect(tree_, &QTreeWidget::itemDoubleClicked, &connection_context_, [this](QTreeWidgetItem* item, int) {
+            const auto id = item_id(*item);
+            const auto record = viewport_.document().object(id);
+            if (record && std::holds_alternative<SkinDefinition>(record->rig))
+                viewport_.choose_skin(id);
+            if (record && std::holds_alternative<CharacterDefinition>(record->rig))
+                viewport_.preview_character(id);
+        });
+        tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(tree_, &QTreeWidget::customContextMenuRequested, &connection_context_,
+            [this](const QPoint& point) {
+                auto* item = tree_->itemAt(point);
+                if (!item || animating_()) return;
+                if (!item->isSelected()) tree_->setCurrentItem(item);
+                else tree_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+                QMenu context(tree_);
+                for (const auto& id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"}) {
+                    const auto found = actions_.actions().find(QString::fromLatin1(id));
+                    if (found == actions_.actions().end()) continue;
+                    auto* item_action = context.addAction(found->second.label);
+                    QObject::connect(item_action, &QAction::triggered, &context, [this, key = found->first] {
+                        static_cast<void>(actions_.invoke(key));
+                    });
+                }
+                context.exec(tree_->viewport()->mapToGlobal(point));
+            });
+        add(menu, "rig.create", "Menu", "New Skeleton", QStringLiteral("New Skeleton…"), [this] {
+            name(QStringLiteral("Skeleton name"), QStringLiteral("Skeleton"), [&](std::string value) {
+                edit(CreateObject{std::move(value), {}, {}, {}, SkeletonDefinition{}}, true);
+            });
+        });
+        add(menu, "rig.bone_create", "New", "New Bone", QStringLiteral("New Bone…"), [this] {
+            const auto parent = selected();
+            if (animating_() || viewport_.authoring_pose() || !parent ||
+                (parent->rig.index() != 1 && parent->rig.index() != 2)) return;
+            const auto& project = viewport_.document();
+            const EditContext context{project.id(), project.revision()};
+            const auto session = viewport_.project_session();
+            const double x = parent->rig.index() == 2 ? std::get<BoneDefinition>(parent->rig).length : 0;
+            name(QStringLiteral("Bone name"), QStringLiteral("Bone"), [&](std::string value) {
+                if (animating_() || viewport_.authoring_pose() || viewport_.project_session() != session ||
+                    viewport_.selected_object() != parent->id) return;
+                const auto result = viewport_.document().execute(
+                    CreateObject{std::move(value), parent->id, {{}, {x, 0}}, {}, BoneDefinition{}}, context);
+                if (result) viewport_.select_object(result->created_objects.front());
+                else window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
+                refresh();
+                viewport_.redraw();
+            });
+        });
+        add(menu, "rig.bone_duplicate", "Selection", "Duplicate", QStringLiteral("Duplicate…"), [this] {
+            if (animating_() || viewport_.authoring_pose()) return;
+            auto& project = viewport_.document();
+            const auto roots = selection_roots(viewport_.selected_objects());
+            if (roots.empty()) return;
+            const EditContext context{project.id(), project.revision()};
+            const auto session = viewport_.project_session();
+            const auto duplicate = [&](std::optional<std::string> label) {
+                if (viewport_.project_session() != session || animating_() || viewport_.authoring_pose()) return;
+                const auto result = viewport_.document().execute(DuplicateHierarchy{roots, std::move(label)}, context);
+                if (result) {
+                    auto ids = result->created_objects;
+                    ids.resize(roots.size());
+                    viewport_.select_objects(std::move(ids));
+                } else window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 5000);
+                refresh();
+                viewport_.redraw();
+            };
+            if (roots.size() == 1) {
+                const auto record = project.object(roots.front());
+                if (record) name(QStringLiteral("Duplicate name"), QString::fromStdString(record->name) + " Copy",
+                                 [&](std::string value) { duplicate(std::move(value)); });
+            } else duplicate(std::nullopt);
+        });
+        add(menu, "selection.rename", "Selection", "Rename", QStringLiteral("Rename…"), [this] {
+            const auto record = selected();
+            if (!record)
+                return;
+            name(QStringLiteral("Node name"), QString::fromStdString(record->name),
+                 [&](std::string value) { edit(RenameObject{record->id, std::move(value)}); });
+        });
+        add(menu, "rig.bone_length", "", "", QStringLiteral("Bone Length…"), [this] {
+            const auto record = selected();
+            if (!record || record->rig.index() != 2)
+                return;
+            auto bone = std::get<BoneDefinition>(record->rig);
+            bool ok = false;
+            const auto length =
+                QInputDialog::getDouble(&window_, QStringLiteral("Bone Length"), QStringLiteral("Length"),
+                                        bone.length, 0, 1000000, 2, &ok);
+            if (ok) {
+                bone.length = length;
+                edit(UpdateRig{record->id, bone});
+            }
+        });
+        add(menu, "rig.bone_visibility", "Selection", "Visibility", QStringLiteral("Toggle Selected Visibility"), [this] {
+            if (animating_()) return;
+            auto& project = viewport_.document();
+            std::vector<UpdateRig> edits;
+            bool any_hidden = false;
+            for (const auto object : viewport_.selected_objects()) {
+                const auto record = project.object(object);
+                if (!record) return;
+                auto definition = record->rig;
+                const auto visible = visibility(definition);
+                if (!visible) return;
+                any_hidden |= !*visible;
+                edits.push_back({object, std::move(definition)});
+            }
+            std::vector<ProjectCommand> commands;
+            for (auto& changed : edits) {
+                auto* flag = visibility(changed.definition);
+                if (*flag != any_hidden) {
+                    *flag = any_hidden;
+                    commands.emplace_back(std::move(changed));
+                }
+            }
+            if (!commands.empty()) static_cast<void>(edit_batch(commands, {project.id(), project.revision()}));
+        });
+        add(menu, "rig.reparent", "Setup Mode", "Set Parent", QStringLiteral("Reparent Bone…"), [this] {
+            const auto record = selected();
+            if (!record || record->rig.index() != 2)
+                return;
+            if (const auto parent = choose(QStringLiteral("New parent"), {1, 2}))
+                edit(ReparentObject{record->id, parent, ReparentMode::preserve_world});
+        });
+        add(menu, "rig.draw_order", "", "", QStringLiteral("Slot Draw Order…"), [this] { edit_draw_order(); });
+        for (const auto& [id, name, delta] : std::array{
+                 std::tuple{"draw_order_down", "Draw Order Down", -1},
+                 std::tuple{"draw_order_down_5", "Draw Order Down (5)", -5},
+                 std::tuple{"draw_order_up", "Draw Order Up", 1},
+                 std::tuple{"draw_order_up_5", "Draw Order Up (5)", 5},
+                 std::tuple{"draw_order_bottom", "Draw Order Bottom", std::numeric_limits<int>::min()},
+                 std::tuple{"draw_order_top", "Draw Order Top", std::numeric_limits<int>::max()}}) {
+            actions_.add({QStringLiteral("spine.selection.") + QString::fromLatin1(id), QString::fromLatin1(name),
+                          "Selection", QString::fromLatin1(name), input::InputContext::viewport, false, false,
+                          [this, delta](input::Trigger) { move_draw_order(delta); },
+                          [this] { return !animating_(); }});
+        }
+        add(menu, "character.reset_transform", "", "", QStringLiteral("Reset Selected Transforms to Inherited"), [this] {
+            if (animating_() || !viewport_.authoring_pose()) return;
+            auto& project = viewport_.document();
+            const auto character = project.object(viewport_.previewed_character());
+            if (!character) return;
+            const auto* source = std::get_if<CharacterDefinition>(&character->rig);
+            if (!source) return;
+            auto value = *source;
+            for (const auto id : viewport_.selected_objects()) {
+                const auto found = value.bones.find(id);
+                if (found == value.bones.end()) continue;
+                if (found->second.length) found->second = CharacterBoneOverride{std::nullopt, found->second.length};
+                else value.bones.erase(found);
+            }
+            if (value != *source) edit(UpdateRig{character->id, std::move(value)});
+        });
+        add(menu, "rig.aim_create", "", "", QStringLiteral("Add One-Bone IK / Aim…"),
+            [this] { add_constraint(ConstraintKind::aim); });
+        add(menu, "rig.ik_create", "New", "New IK Constraint", QStringLiteral("Add IK Constraint…"),
+            [this] { add_constraint(ConstraintKind::two_bone); });
+        add(menu, "rig.constraint_create", "New", "New Transform Constraint",
+            QStringLiteral("Add Transform Constraint…"),
+            [this] { add_constraint(ConstraintKind::transform); });
+        add(menu, "rig.constraint_configure", "", "", QStringLiteral("Configure Constraint…"),
+            [this] { configure_constraint(); });
+        add(menu, "spine.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
+            [this] { edit_slot(false); });
+        add(menu, "rig.slot_configure", "", "", QStringLiteral("Configure Slot…"),
+            [this] { edit_slot(true); });
+        add(menu, "rig.attachment_region", "", "", QStringLiteral("New Region Attachment…"),
+            [this] { edit_attachment(false, false); });
+        add(menu, "rig.attachment_mesh", "", "", QStringLiteral("New Mesh Attachment…"),
+            [this] { edit_attachment(false, true); });
+        add(menu, "rig.attachment_configure", "", "", QStringLiteral("Configure Attachment…"),
+            [this] { edit_attachment(true, false); });
+        add(menu, "spine.new.new_skin", "New", "New Skin", QStringLiteral("New Skin…"),
+            [this] { edit_skin(false); });
+        add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
+            [this] { edit_skin(true); });
+        add(menu, "rig.slot_attachment", "", "", QStringLiteral("Choose Slot Attachment…"),
+            [this] { choose_slot_attachment(); });
+        add(menu, "rig.skin_select", "", "", QStringLiteral("Choose Skin…"), [this] {
+            if (const auto id = choose(QStringLiteral("Skin"), {5}))
+                viewport_.choose_skin(id);
+        });
+        add(menu, "rig.skin_default", "", "", QStringLiteral("Default Skin"),
+            [this] { viewport_.choose_skin({}); });
+        add(menu, "spine.general.next_skin", "General", "Next Skin", QStringLiteral("Next Skin"),
+            [this] { cycle_skin(1); });
+        add(menu, "spine.general.previous_skin", "General", "Previous Skin", QStringLiteral("Previous Skin"),
+            [this] { cycle_skin(-1); });
+        menu->addSeparator();
+        add(menu, "character.link", "", "", QStringLiteral("Link Character…"), [this] {
+            const auto source = choose(QStringLiteral("Source Rig"), {1});
+            if (source)
+                name(QStringLiteral("Character Name"), QStringLiteral("Character"), [&](std::string value) {
+                    edit(CreateObject{std::move(value), {}, {}, {}, CharacterDefinition{source, {}, {}}},
+                         true);
+                    viewport_.preview_character(viewport_.selected_object());
+                });
+        });
+        add(menu, "character.preview", "", "", QStringLiteral("Preview Character…"), [this] {
+            if (const auto id = choose(QStringLiteral("Character"), {7}))
+                viewport_.preview_character(id);
+        });
+        add(menu, "character.show_rigs", "", "", QStringLiteral("Show Rig Assets"),
+            [this] { viewport_.preview_character({}); });
+        add(menu, "character.skin", "", "", QStringLiteral("Character Skin…"),
+            [this] { edit_character_appearance(false); });
+        add(menu, "character.artwork", "", "", QStringLiteral("Character Artwork…"),
+            [this] { edit_character_appearance(true); });
+        add(menu, "character.refresh", "", "", QStringLiteral("Refresh External Rig"), [this] {
+            const auto record = selected();
+            const auto link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+            if (!link || !link->external)
+                return;
+            if (!viewport_.refresh_character_source(record->id))
+                QMessageBox::warning(&window_, QStringLiteral("External Rig"), viewport_.file_message());
+            viewport_.redraw();
+        });
+        add(menu, "character.translation", "", "", QStringLiteral("Character Bone Translation…"),
+            [this] { edit_character_translation(); });
+        add(menu, "character.length", "", "", QStringLiteral("Character Bone Length…"),
+            [this] { edit_character_length(false); });
+        add(menu, "character.reset_override", "", "", QStringLiteral("Reset Character Bone Override…"),
+            [this] { edit_character_length(true); });
+        add(menu, "rig.duplicate", "", "", QStringLiteral("Duplicate Rig…"), [this] {
+            const auto record = selected();
+            if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig))
+                return;
+            name(QStringLiteral("New Rig Name"),
+                 QString::fromStdString(record->name) + QStringLiteral(" Copy"),
+                 [&](std::string value) { edit(DuplicateRig{record->id, std::move(value)}); });
+        });
+        add(menu, "character.make_unique", "", "", QStringLiteral("Make Character Rig Unique…"), [this] {
+            const auto record = selected();
+            if (!record || !std::holds_alternative<CharacterDefinition>(record->rig))
+                return;
+            name(QStringLiteral("New Rig Name"),
+                 QString::fromStdString(record->name) + QStringLiteral(" Rig"), [&](std::string value) {
+                     if (std::get<CharacterDefinition>(record->rig).external) {
+                         if (!viewport_.make_external_unique(record->id, std::move(value)))
+                             QMessageBox::warning(&window_, QStringLiteral("External Rig"),
+                                                  viewport_.file_message());
+                         viewport_.redraw();
+                     } else {
+                         edit(MakeUnique{record->id, std::move(value)});
+                     }
+                 });
+        });
+        auto* mode = actions_.menu(*menu, {"character.pose_mode",
+                                           "Pose Mode",
+                                           {},
+                                           {},
+                                           input::InputContext::global,
+                                           false,
+                                           false,
+                                           [this](input::Trigger) {
+                                               pose_mode_ = !pose_mode_;
+                                               viewport_.set_pose_mode(pose_mode_);
+                                           }});
+        mode->setCheckable(true);
+        add(menu, "character.commit_pose", "", "", QStringLiteral("Commit Bone Overrides to Setup"),
+            [this] { viewport_.commit_pose(); });
+        add(menu, "selection.delete", "Selection", "Delete", QStringLiteral("Delete Selected Subtrees…"),
+            [this] {
+                if (animating_()) return;
+                const auto roots = selection_roots(viewport_.selected_objects());
+                if (roots.empty()) return;
+                const auto& project = viewport_.document();
+                const EditContext context{project.id(), project.revision()};
+                if (QMessageBox::question(&window_, QStringLiteral("Delete Rig Nodes"),
+                                          QStringLiteral("Delete %1 selected subtrees and their descendants?").arg(roots.size())) !=
+                    QMessageBox::Yes)
+                    return;
+                auto commands = delete_rig_nodes(roots);
+                if (edit_batch(commands, context)) viewport_.select_object({});
+            });
+        add(menu, "character.reset_pose", "", "", QStringLiteral("Reset Pose"),
+            [this] { viewport_.reset_pose(); });
+        register_tree_navigation();
+        refresh();
+    }
+
+    bool exercise_bone_creation() {
+        auto& project = viewport_.document();
+        ObjectId parent;
+        for (const auto id : project.traversal()) {
+            const auto candidate = project.object(id);
+            if (candidate && std::holds_alternative<BoneDefinition>(candidate->rig)) { parent = id; break; }
+        }
+        const auto record = project.object(parent);
+        if (!record) return false;
+        viewport_.select_object(parent);
+        refresh();
+        const auto revision = project.revision();
+        QTimer::singleShot(0, &window_, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) dialog->reject();
+        });
+        if (!actions_.invoke("rig.bone_create") || project.revision() != revision) return false;
+        QTimer::singleShot(0, &window_, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue("Native child bone");
+                dialog->accept();
+            }
+        });
+        if (!actions_.invoke("rig.bone_create") || project.revision() != revision + 1) return false;
+        const auto child = viewport_.selected_object();
+        const auto created = project.object(child);
+        if (!created || created->parent != parent || created->name != "Native child bone" ||
+            created->local.translation.x != std::get<BoneDefinition>(record->rig).length ||
+            !std::holds_alternative<BoneDefinition>(created->rig) ||
+            !project.undo() || project.object(child) || !project.redo() || project.object(child) != created)
+            return false;
+        qInfo("Bone creation dialog verified cancellation, parent tip placement and undo/redo");
+        return viewport_.exercise_bone_tool();
+    }
+
+    bool exercise_continuous_pose(bool linked, bool auto_key = false) {
+        viewport_.prepare_authoring_frame();
+        inspected_revision_ = 0;
+        refresh();
+        auto& project = viewport_.document();
+        const auto id = viewport_.selected_object();
+        const auto setup = project.object(id);
+        const auto character = viewport_.previewed_character();
+        const auto inherited = project.object(character);
+        const auto revision = project.revision();
+        const auto initial = viewport_.authoring_transform(id);
+        if (!initial || !numeric_[0]->isEnabled() || viewport_.selected_objects().size() != 2) return false;
+        auto* label = scrub_labels_[0];
+        const QPoint origin = label->rect().center();
+        const auto send = [&](QEvent::Type type, QPoint offset, Qt::MouseButton button, Qt::MouseButtons held) {
+            const auto point = origin + offset;
+            QMouseEvent event(type, point, label->mapToGlobal(point), button, held, Qt::NoModifier);
+            QCoreApplication::sendEvent(label, &event);
+        };
+        const auto drag = [&] {
+            send(QEvent::MouseButtonPress, {}, Qt::LeftButton, Qt::LeftButton);
+            send(QEvent::MouseMove, {7, 0}, Qt::NoButton, Qt::LeftButton);
+            const auto preview = viewport_.authoring_transform(id);
+            return numeric_scrub_.has_value() && project.revision() == revision && preview &&
+                   std::abs(preview->translation.x - initial->translation.x - 7) < 1e-5;
+        };
+        if (!drag()) {
+            qWarning() << "Pose scrub preview failed" << linked << numeric_scrub_.has_value()
+                       << numeric_[0]->value() << initial->translation.x
+                       << viewport_.authoring_transform(id).value_or(Transform2D{}).translation.x;
+            return false;
+        }
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(label, &escape);
+        if (numeric_scrub_ || viewport_.authoring_transform(id) != initial ||
+            project.revision() != revision || !drag()) {
+            qWarning() << "Pose scrub cancellation failed" << linked << numeric_scrub_.has_value()
+                       << numeric_[0]->value() << initial->translation.x
+                       << viewport_.authoring_transform(id).value_or(Transform2D{}).translation.x;
+            return false;
+        }
+        send(QEvent::MouseButtonRelease, {7, 0}, Qt::LeftButton, Qt::NoButton);
+        if (project.object(id) != setup) return false;
+        if (linked) {
+            const auto edited = project.object(character);
+            if (!edited || edited == inherited || project.revision() != revision + 1 ||
+                !project.undo() || project.object(character) != inherited ||
+                !project.redo() || project.object(character) != edited || !project.undo()) return false;
+        } else {
+            if ((!auto_key && (project.revision() != revision || !actions_.invoke("animation.key_edited"))) ||
+                project.revision() != revision + 1 || !project.undo() || !project.redo()) {
+                qWarning() << "Unkeyed scrub did not commit via Key Edited" << project.revision() << revision;
+                return false;
+            }
+        }
+        qInfo() << "Continuous numeric pose preview, Escape and history verified, linked:" << linked;
+        return true;
+    }
+
+    bool exercise_animate_numbers() {
+        if (!animating_() || viewport_.selected_objects().size() != 2) return false;
+        refresh();
+        auto& project = viewport_.document();
+        const auto id = viewport_.selected_object();
+        const auto setup = project.object(id)->local;
+        const auto revision = project.revision();
+        if (!numeric_[0]->isEnabled()) return false;
+        const auto set_x = [this](double value) {
+            numeric_[0]->setValue(value);
+            QMetaObject::invokeMethod(numeric_[0], "editingFinished", Qt::DirectConnection);
+        };
+        const auto x = numeric_[0]->value() + 2;
+        set_x(x);
+        if (project.revision() != revision + 1 || project.object(id)->local != setup) return false;
+        if (!actions_.invoke("animation.auto_key")) return false;
+        set_x(x + 2);
+        if (project.revision() != revision + 1 || !viewport_.authoring_transform(id) ||
+            std::abs(viewport_.authoring_transform(id)->translation.x - (x + 2)) > 1e-6 ||
+            !key_edited_->isEnabled())
+            return false;
+        key_edited_->click();
+        refresh();
+        if (project.revision() != revision + 2 || !scrub_labels_[0]->text().endsWith(QStringLiteral("◆")) ||
+            !project.undo() || !project.redo())
+            return false;
+        qInfo("Animate numeric group edit verified Auto Key, unkeyed pose, Inspector key button and indicator");
+        if (!exercise_continuous_pose(false) || !actions_.invoke("animation.auto_key") ||
+            !exercise_continuous_pose(false, true)) return false;
+        auto rig = id;
+        for (auto record = project.object(rig); record && record->parent; record = project.object(rig))
+            rig = record->parent;
+        for (const auto candidate : project.children(rig)) {
+            const auto record = project.object(candidate);
+            const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+            if (!constraint) continue;
+            viewport_.select_object(candidate);
+            refresh();
+            property_selector_->setCurrentText("Constraint mix");
+            if (property_selector_->currentText() != "Constraint mix") return false;
+            const auto previous = project.revision();
+            property_number_->setValue(0.625);
+            QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+            if (project.revision() != previous + 1 ||
+                !keyed_here_(candidate, AnimationChannel::constraint_mix) ||
+                project.object(candidate) != record || !project.undo() || !project.redo()) return false;
+            qInfo("Inspector Animate constraint channel verified Auto Key and unchanged Setup");
+            return true;
+        }
+        return false;
+    }
+
+    bool exercise_inherited_properties() {
+        auto& project = viewport_.document();
+        const auto target = viewport_.selected_object();
+        const auto master = viewport_.inspector_source(target);
+        const auto character = project.object(viewport_.previewed_character());
+        if (!master || !character) return false;
+        auto overrides = std::get<CharacterDefinition>(character->rig);
+        QFile source;
+        QByteArray source_bytes;
+        if (overrides.external) {
+            const auto asset = project.asset(character->asset);
+            if (!asset) return false;
+            source.setFileName(QDir(QFileInfo(viewport_.project_path()).absolutePath())
+                                   .filePath(QString::fromStdString(asset->path)));
+            if (!source.open(QIODevice::ReadOnly)) return false;
+            source_bytes = source.readAll();
+            source.close();
+        }
+        overrides.bones[target].setup = master->local;
+        if (!project.execute(UpdateRig{character->id, overrides})) return false;
+        viewport_.select_object(target);
+        refresh();
+        property_selector_->setCurrentText("Bone length");
+        if (property_selector_->currentText() != "Bone length") return false;
+        const auto revision = project.revision();
+        viewport_.prepare_authoring_frame();
+        const auto original_tip = viewport_.inspector_bone_tip(target);
+        auto* label = property_value_label_;
+        const auto pointer = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons held) {
+            const auto point = label->rect().center() + QPoint(dx, 0);
+            QMouseEvent event(type, point, label->mapToGlobal(point), button, held, {});
+            QCoreApplication::sendEvent(label, &event);
+        };
+        const auto drag = [&] {
+            pointer(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+            pointer(QEvent::MouseMove, 700, Qt::NoButton, Qt::LeftButton);
+            return property_scrub_ && project.revision() == revision &&
+                   viewport_.inspector_bone_tip(target) != original_tip;
+        };
+        if (!original_tip || !drag()) return false;
+        QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(label, &cancel);
+        if (viewport_.inspector_bone_tip(target) != original_tip || project.revision() != revision || !drag())
+            return false;
+        const auto preview_tip = viewport_.inspector_bone_tip(target);
+        pointer(QEvent::MouseButtonRelease, 700, Qt::LeftButton, {});
+        viewport_.prepare_authoring_frame();
+        if (viewport_.inspector_bone_tip(target) != preview_tip) return false;
+        const auto changed = project.object(character->id);
+        if (!changed || project.revision() != revision + 1 || viewport_.inspector_source(target) != master ||
+            !std::get<CharacterDefinition>(changed->rig).bones.at(target).length) return false;
+        property_reset_->click();
+        const auto reset = project.object(character->id);
+        if (!reset || std::get<CharacterDefinition>(reset->rig) != overrides ||
+            project.revision() != revision + 2 || !project.undo() ||
+            project.object(character->id) != changed || !project.redo() || project.object(character->id) != reset)
+            return false;
+        if (!source_bytes.isEmpty()) {
+            if (!source.open(QIODevice::ReadOnly) || source.readAll() != source_bytes) return false;
+            qInfo("External pinned source bytes survived Inspector override and history");
+        }
+        qInfo("Inspector inherited length reset retained the unrelated character transform override");
+        return true;
+    }
+
+    void use_animation_panel(AnimationPanel& panel) { property_animation_ = &panel; }
+
+    bool exercise_property_editors() {
+        const auto fail = [](int line) { qWarning() << "Inspector property workflow failed" << line; return false; };
+        auto& project = viewport_.document();
+        ObjectId slot, constraint;
+        for (const auto id : project.traversal()) {
+            const auto row = project.object(id);
+            if (!slot && row && std::holds_alternative<SlotDefinition>(row->rig)) slot = id;
+            if (!constraint && row && std::holds_alternative<ConstraintDefinition>(row->rig)) constraint = id;
+        }
+        if (!slot || !constraint) return fail(__LINE__);
+        const auto assets = project.execute(std::vector<ProjectCommand>{{RegisterAsset{"first.png", {}}}, {RegisterAsset{"second.png", {}}}});
+        if (!assets || assets->created_assets.size() != 2) return fail(__LINE__);
+        const auto first = assets->created_assets.front(), second = assets->created_assets.back();
+        const auto created = project.execute(CreateObject{"Inspector color fixture", slot, {}, first, RegionDefinition{}});
+        if (!created) return fail(__LINE__);
+        const auto region = created->created_objects.front();
+        const auto show_property = [&](ObjectId id, const char* label) {
+            viewport_.select_object(id);
+            refresh();
+            property_selector_->setCurrentText(QString::fromLatin1(label));
+            return property_selector_->currentText() == QString::fromLatin1(label);
+        };
+        if (!show_property(region, "Image asset")) return fail(__LINE__);
+        const auto asset_row = std::ranges::find(property_assets_, second);
+        if (asset_row == property_assets_.end()) return fail(__LINE__);
+        QMetaObject::invokeMethod(property_choice_, "activated", Qt::DirectConnection,
+                                  static_cast<int>(asset_row - property_assets_.begin()));
+        if (project.object(region)->asset != second || !project.undo() || project.object(region)->asset != first ||
+            !project.redo() || project.object(region)->asset != second) return fail(__LINE__);
+        if (!show_property(region, "Tint")) return fail(__LINE__);
+        const QColor test_color(32, 95, 207, 255);
+        QTimer::singleShot(0, &window_, [test_color] {
+            if (auto* dialog = qobject_cast<QColorDialog*>(QApplication::activeModalWidget())) {
+                dialog->setCurrentColor(test_color);
+                dialog->accept();
+            }
+        });
+        property_color_->click();
+        const auto tint = std::get<RegionDefinition>(project.object(region)->rig).tint;
+        if (std::abs(tint[0] - test_color.redF()) > 1e-5) return fail(__LINE__);
+        property_reset_->click();
+        if (std::get<RegionDefinition>(project.object(region)->rig).tint != RegionDefinition{}.tint) return fail(__LINE__);
+        if (!show_property(constraint, "Constraint mix")) return fail(__LINE__);
+        const auto before = project.object(constraint);
+        const auto revision = project.revision();
+        auto* label = window_.findChild<QLabel*>("dynamo.inspector.property-scrub");
+        if (!label) return fail(__LINE__);
+        const auto start = label->rect().center();
+        const auto pointer = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const QPoint p = start + QPoint(dx, 0);
+            QMouseEvent event(type, p, label->mapToGlobal(p), button, buttons, {});
+            QCoreApplication::sendEvent(label, &event);
+        };
+        const auto drag = [&] {
+            pointer(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+            pointer(QEvent::MouseMove, -25, Qt::NoButton, Qt::LeftButton);
+            return property_scrub_.has_value() && project.revision() == revision;
+        };
+        if (!drag()) return fail(__LINE__);
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(label, &escape);
+        if (property_scrub_ || project.object(constraint) != before || !drag()) return fail(__LINE__);
+        pointer(QEvent::MouseButtonRelease, -25, Qt::LeftButton, {});
+        if (project.revision() != revision + 1 ||
+            std::abs(std::get<ConstraintDefinition>(project.object(constraint)->rig).mix -
+                     (std::get<ConstraintDefinition>(before->rig).mix - 0.25)) > 1e-9 ||
+            !project.undo() || project.object(constraint) != before || !project.redo()) return fail(__LINE__);
+        if (!project.execute(std::array<ProjectCommand, 3>{DeleteObject{region}, RemoveAsset{first}, RemoveAsset{second}}))
+            return fail(__LINE__);
+        qInfo("Inspector property editors verified asset assignment, color/default reset and constraint scrub history");
+        return true;
+    }
+
+    bool exercise_constraint_authoring() {
+        const auto fail = [](int line) { qWarning() << "Constraint authoring smoke failed" << line; return false; };
+        auto& project = viewport_.document();
+        const auto images = project.asset_ids();
+        if (images.empty()) return fail(__LINE__);
+        const auto ref = rig_transaction_ref;
+        const std::vector<ProjectCommand> fixture{
+            CreateObject{"Constraint rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Upper arm", ref(0), {}, {}, BoneDefinition{24}},
+            CreateObject{"Forearm", ref(1), {{}, {24, 0}}, {}, BoneDefinition{24}},
+            CreateObject{"Target A", ref(0), {{}, {32, 18}}, {}, BoneDefinition{8}},
+            CreateObject{"Target B", ref(0), {{}, {18, 33}}, {}, BoneDefinition{8}},
+            CreateObject{"Follower", ref(0), {{}, {-18, 12}}, {}, BoneDefinition{12}},
+            CreateObject{"Look", ref(0), {{}, {-20, -10}}, {}, BoneDefinition{12}},
+            CreateObject{"Forearm slot", ref(2), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Forearm texture", ref(7), {}, images.front(), RegionDefinition{}},
+            CreateObject{"Default skin", ref(0), {}, {}, SkinDefinition{true, {{ref(7), "art", ref(8)}}}},
+            CreateObject{"Separate rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Other rig target", ref(10), {}, {}, BoneDefinition{}}
+        };
+        const auto result = project.execute(fixture);
+        if (!result) { qWarning().noquote() << QString::fromStdString(result.error().detail); return fail(__LINE__); }
+        const auto ids = result->created_objects;
+        const auto tip = [&](ObjectId bone) {
+            viewport_.prepare_authoring_frame();
+            return viewport_.inspector_bone_tip(bone);
+        };
+        const auto near = [](std::optional<Vector2> seen, Vector2 expected) {
+            return seen && std::abs(seen->x - expected.x) < 1e-8 && std::abs(seen->y - expected.y) < 1e-8;
+        };
+        const auto combo_item = [](QComboBox& combo, const QString& title) {
+            for (int i = 0; i < combo.count(); ++i)
+                if (combo.itemText(i).startsWith(title + " [")) return i;
+            return -1;
+        };
+        const auto dialog_edit = [&](const char* action, const QString& name_value, const QString& target_name,
+                                     int evaluation_order, bool reject_first = false, std::optional<double> offset_x = {}) {
+            bool configured = false;
+            const auto before = project.revision();
+            QTimer::singleShot(0, &window_, [&] {
+                auto* dialog = window_.findChild<QDialog*>("dynamo.constraint-dialog");
+                if (!dialog) return;
+                auto* name = dialog->findChild<QLineEdit*>("constraint.name");
+                auto* target = dialog->findChild<QComboBox*>("constraint.target");
+                auto* order = dialog->findChild<QSpinBox*>("constraint.order");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!name || !target || !order || !buttons || combo_item(*target, "Other rig target") >= 0) {
+                    dialog->reject();
+                    return;
+                }
+                const auto choice = combo_item(*target, target_name);
+                if (choice < 0) { dialog->reject(); return; }
+                name->setText(name_value);
+                target->setCurrentIndex(choice);
+                if (reject_first) {
+                    order->setValue(-10);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    const auto* error = dialog->findChild<QLabel*>("constraint.diagnostic");
+                    if (!dialog->isVisible() || !error || !error->text().contains("subtree") ||
+                        project.revision() != before) {
+                        dialog->reject();
+                        return;
+                    }
+                }
+                order->setValue(evaluation_order);
+                if (offset_x) {
+                    auto* offset_value = dialog->findChild<QDoubleSpinBox*>("constraint.offset-x");
+                    if (!offset_value) { dialog->reject(); return; }
+                    offset_value->setValue(*offset_x);
+                }
+                buttons->button(QDialogButtonBox::Ok)->click();
+                configured = !dialog->isVisible();
+                if (!configured) {
+                    qWarning() << dialog->findChild<QLabel*>("constraint.diagnostic")->text();
+                    dialog->reject();
+                }
+            });
+            return actions_.invoke(QString::fromLatin1(action)) && configured && project.revision() == before + 1;
+        };
+
+        viewport_.select_object(ids[1]);
+        if (!dialog_edit("rig.ik_create", "Arm IK", "Target A", 0)) return fail(__LINE__);
+        const auto ik = viewport_.selected_object();
+        if (!near(tip(ids[2]), {32, 18})) return fail(__LINE__);
+        const auto overlay = viewport_.inspect_constraint_overlay(ik);
+        if (!overlay || !overlay->elbow || !overlay->diagnostic.isEmpty()) return fail(__LINE__);
+        viewport_.select_object(ids[5]);
+        if (!dialog_edit("rig.constraint_create", "Follow Forearm", "Forearm", 20, true)) return fail(__LINE__);
+        const auto follow = viewport_.selected_object();
+        const auto follows = [&] {
+            viewport_.prepare_authoring_frame();
+            const auto info = viewport_.inspect_constraint_overlay(follow);
+            return info && near(info->origin, info->position);
+        };
+        if (!follows()) return fail(__LINE__);
+        viewport_.select_object(ids[6]);
+        if (!dialog_edit("rig.aim_create", "Look At", "Target B", 30)) return fail(__LINE__);
+        const auto aim = viewport_.selected_object();
+        const auto direction = Vector2{38, 43};
+        const auto look_tip = Vector2{-20, -10} + direction * (12 / std::hypot(direction.x, direction.y));
+        if (!near(tip(ids[6]), look_tip)) return fail(__LINE__);
+
+        viewport_.select_object(ik);
+        if (!dialog_edit("rig.constraint_configure", "Retargeted Arm IK", "Target B", 10) ||
+            !near(tip(ids[2]), {18, 33}) || !follows() || !project.undo() ||
+            !near(tip(ids[2]), {32, 18}) || !project.redo() || !near(tip(ids[2]), {18, 33}))
+            return fail(__LINE__);
+        viewport_.select_object(follow);
+        if (!dialog_edit("rig.constraint_configure", "Follow Forearm", "Forearm", 40, true, 3.0))
+            return fail(__LINE__);
+        viewport_.prepare_authoring_frame();
+        const auto offset_overlay = viewport_.inspect_constraint_overlay(follow);
+        const auto forearm_tip = tip(ids[2]);
+        if (!offset_overlay || !forearm_tip ||
+            !near(offset_overlay->origin, offset_overlay->position + (*forearm_tip - offset_overlay->position) * (3.0 / 24.0)) ||
+            !dialog_edit("rig.constraint_configure", "Follow Forearm", "Forearm", 40, false, 0.0) || !follows())
+            return fail(__LINE__);
+
+        // Duplicate and remove an aim through the same hierarchy actions used for bones.
+        viewport_.select_object(aim);
+        QTimer::singleShot(0, &window_, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))
+                dialog->accept();
+        });
+        if (!actions_.invoke("rig.bone_duplicate")) return fail(__LINE__);
+        const auto copy = viewport_.selected_object();
+        const auto duplicate = project.object(copy);
+        auto duplicate_definition = std::get<ConstraintDefinition>(project.object(aim)->rig);
+        duplicate_definition.enabled = false;
+        if (copy == aim || !duplicate || duplicate->rig != RigDefinition{duplicate_definition} || !project.undo() ||
+            project.object(copy) || !project.redo() || project.object(copy) != duplicate)
+            return fail(__LINE__);
+        viewport_.select_object(copy);
+        QTimer::singleShot(0, &window_, [] {
+            if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                dialog->button(QMessageBox::Yes)->click();
+        });
+        if (!actions_.invoke("selection.delete") || project.object(copy) ||
+            !project.undo() || project.object(copy) != duplicate || !project.redo() || project.object(copy))
+            return fail(__LINE__);
+
+        viewport_.select_object(ids[6]);
+        refresh();
+        if (!inheritance_->isEnabled()) return fail(__LINE__);
+        QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection,
+                                  static_cast<int>(Inheritance::translation_only));
+        if (std::get<BoneDefinition>(project.object(ids[6])->rig).inheritance != Inheritance::translation_only ||
+            !near(tip(ids[6]), look_tip)) return fail(__LINE__);
+
+        viewport_.select_object(ids[2]);
+        refresh();
+        QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection,
+                                  static_cast<int>(Inheritance::translation_only));
+        viewport_.prepare_authoring_frame();
+        const auto unsupported = viewport_.inspect_constraint_overlay(ik);
+        if (!unsupported || unsupported->diagnostic.isEmpty() || !project.undo() ||
+            !near(tip(ids[2]), {18, 33})) return fail(__LINE__);
+
+        const auto clip = project.execute(CreateObject{"IK motion", {}, {}, {},
+            AnimationDefinition{.rig = ids[0], .duration = 48000}});
+        if (!clip || !property_animation_) return fail(__LINE__);
+        const auto clip_id = clip->created_objects.front();
+        property_animation_->refresh();
+        viewport_.select_object(ik);
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        refresh();
+        property_selector_->setCurrentText("Constraint mix");
+        if (property_selector_->currentText() != "Constraint mix" || configure_constraint_->isEnabled())
+            return fail(__LINE__);
+        const auto revision = project.revision();
+        auto* scrub = property_value_label_;
+        const auto pointer = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons held) {
+            const auto at = scrub->rect().center() + QPoint(dx, 0);
+            QMouseEvent event(type, at, scrub->mapToGlobal(at), button, held, {});
+            QCoreApplication::sendEvent(scrub, &event);
+        };
+        const auto drag = [&] {
+            pointer(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+            pointer(QEvent::MouseMove, -50, Qt::NoButton, Qt::LeftButton);
+            return property_scrub_ && project.revision() == revision && !near(tip(ids[2]), {18, 33});
+        };
+        if (!drag()) return fail(__LINE__);
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(scrub, &escape);
+        if (!near(tip(ids[2]), {18, 33}) || !drag()) return fail(__LINE__);
+        const auto partial = tip(ids[2]);
+        pointer(QEvent::MouseButtonRelease, -50, Qt::LeftButton, {});
+        if (project.revision() != revision || tip(ids[2]) != partial ||
+            !actions_.invoke("animation.key_edited") || project.revision() != revision + 1 ||
+            !keyed_here_(ik, AnimationChannel::constraint_mix) ||
+            !actions_.invoke("animation.next_frame") || !actions_.invoke("animation.auto_key"))
+            return fail(__LINE__);
+        refresh();
+        property_number_->setValue(0.25);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        const auto keyed_clip = project.object(clip_id);
+        if (project.revision() != revision + 2 || !keyed_clip ||
+            !keyed_here_(ik, AnimationChannel::constraint_mix) ||
+            std::get<AnimationDefinition>(keyed_clip->rig).tracks.front().keys.size() != 2 ||
+            !project.undo() || !project.redo() || project.object(clip_id) != keyed_clip ||
+            !actions_.invoke("animation.mode") || !near(tip(ids[2]), {18, 33})) return fail(__LINE__);
+
+        CharacterDefinition variation{ids[0], {}, {}};
+        variation.constraints[ik].mix = 0.5;
+        const auto characters = project.execute(std::array<ProjectCommand, 2>{
+            CreateObject{"Unmodified arm", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
+            CreateObject{"Partial arm", {}, {}, {}, variation}});
+        if (!characters) return fail(__LINE__);
+        const auto full = characters->created_objects.front(), half = characters->created_objects.back();
+        viewport_.preview_character(full);
+        if (!near(tip(ids[2]), {18, 33})) return fail(__LINE__);
+        viewport_.preview_character(half);
+        if (tip(ids[2]) != partial) return fail(__LINE__);
+        viewport_.preview_character({});
+        viewport_.select_object(ik);
+        if (!dialog_edit("rig.constraint_configure", "Retargeted Arm IK", "Target A", 10))
+            return fail(__LINE__);
+        viewport_.preview_character(full);
+        if (!near(tip(ids[2]), {32, 18})) return fail(__LINE__);
+        viewport_.preview_character(half);
+        if (near(tip(ids[2]), {32, 18}) || tip(ids[2]) == partial ||
+            std::get<CharacterDefinition>(project.object(half)->rig) != variation) return fail(__LINE__);
+        viewport_.preview_character({});
+        if (!project.undo() || !near(tip(ids[2]), {18, 33})) return fail(__LINE__);
+        qInfo("Constraint Animate preview, Escape, Key Edited, Auto Key and isolated character overrides verified");
+
+        const auto saved_ik = project.object(ik), saved_follow = project.object(follow), saved_aim = project.object(aim);
+        const auto path = viewport_.project_path();
+        if (path.isEmpty() || !viewport_.save_project(path)) return fail(__LINE__);
+        viewport_.new_project();
+        if (!viewport_.open_project(path)) return fail(__LINE__);
+        auto& reopened = viewport_.document();
+        if (reopened.object(ik) != saved_ik || reopened.object(follow) != saved_follow ||
+            reopened.object(aim) != saved_aim || reopened.object(clip_id) != keyed_clip ||
+            !near(tip(ids[2]), {18, 33}) || !follows())
+            return fail(__LINE__);
+        qInfo("Constraint authoring verified all three types, target filtering, invalid dependency order, retargeting, evaluated poses, history and reopen");
+        return true;
+    }
+
+    bool exercise_attachment_authoring() {
+        const auto fail = [](int line) { qWarning() << "Attachment authoring failed" << line; return false; };
+        auto& project = viewport_.document();
+        const auto directory = QDir(QFileInfo(viewport_.project_path()).absolutePath());
+        const std::array image_names{"fixture-red.png", "fixture-green.png", "fixture-blue.png"};
+        for (std::size_t i = 0; i < image_names.size(); ++i) {
+            render::Image image{1, 1, {10, 10, 10, 255}};
+            image.rgba[i] = 245;
+            const auto png = render::encode_png(image);
+            const auto path = QString::fromLatin1(image_names[i]);
+            QFile output(directory.filePath(path));
+            const auto bytes = static_cast<qint64>(png.size());
+            if (png.empty() || !output.open(QIODevice::WriteOnly) ||
+                output.write(reinterpret_cast<const char*>(png.data()), bytes) != bytes ||
+                !output.flush() || !project.execute(RegisterAsset{path.toStdString(), {}}))
+                return fail(__LINE__);
+        }
+        MeshDefinition mesh;
+        const auto bone_ref = rig_transaction_ref(1);
+        mesh.vertices = {{{2, 1}, {-32, -32}, {0, 0}, {{bone_ref, 1}}},
+                         {{2, 2}, {32, -32}, {1, 0}, {{bone_ref, 1}}},
+                         {{2, 3}, {0, 32}, {0.5, 1}, {{bone_ref, 1}}}};
+        mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+        mesh.bones = {{bone_ref, {}}};
+        const std::array<ProjectCommand, 4> fixture{
+            CreateObject{"Artwork rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Artwork bone", rig_transaction_ref(0), {}, {}, BoneDefinition{24}},
+            CreateObject{"Alternate bone", rig_transaction_ref(0), {}, {}, BoneDefinition{24}},
+            CreateObject{"Reusable geometry", rig_transaction_ref(0), {}, {}, mesh}};
+        const auto base = project.execute(fixture);
+        if (!base) return fail(__LINE__);
+        const auto ids = base->created_objects;
+        const auto choose_item = [](QComboBox& combo, const QString& text) {
+            for (int i = 0; i < combo.count(); ++i)
+                if (combo.itemText(i) == text || combo.itemText(i).startsWith(text + " [")) {
+                    combo.setCurrentIndex(i);
+                    return true;
+                }
+            return false;
+        };
+        const auto form = [&](const QString& action, const QString& object_name, auto fill) {
+            bool accepted = false, visited = false;
+            const auto revision = viewport_.document().revision();
+            QTimer::singleShot(0, &window_, [&] {
+                auto* dialog = window_.findChild<QDialog*>(object_name);
+                if (!dialog) return;
+                visited = true;
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!buttons || !fill(*dialog)) { dialog->reject(); return; }
+                buttons->button(QDialogButtonBox::Ok)->click();
+                accepted = !dialog->isVisible();
+                if (!accepted) {
+                    qWarning() << dialog->findChild<QLabel*>("rig.problem")->text();
+                    dialog->reject();
+                }
+            });
+            const auto invoked = actions_.invoke(action);
+            if (!visited) QCoreApplication::processEvents();
+            return invoked && accepted && viewport_.document().revision() == revision + 1;
+        };
+        const auto set_label = [](QDialog& dialog, const QString& value) {
+            auto* label = dialog.findChild<QLineEdit*>("rig.name");
+            if (!label) return false;
+            label->setText(value);
+            return true;
+        };
+        const auto add_slot = [&](const QString& name) {
+            viewport_.select_object(ids[1]);
+            return form("spine.new.new_slot", "dynamo.slot-dialog", [&](QDialog& dialog) {
+                return set_label(dialog, name);
+            }) ? viewport_.selected_object() : ObjectId{};
+        };
+        const auto back = add_slot("Back slot"), front = add_slot("Front slot"), auxiliary = add_slot("Auxiliary slot");
+        if (!back || !front || !auxiliary) return fail(__LINE__);
+        viewport_.select_objects({back, front});
+        const auto order_revision = project.revision();
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!buttons) { dialog->reject(); return; }
+            for (auto* button : buttons->buttons())
+                if (button->text() == "Move Forward") button->click();
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        if (!actions_.invoke("rig.draw_order") || project.revision() != order_revision + 1 ||
+            std::get<SlotDefinition>(project.object(auxiliary)->rig).order != 0 ||
+            std::get<SlotDefinition>(project.object(back)->rig).order != 1 ||
+            std::get<SlotDefinition>(project.object(front)->rig).order != 2 ||
+            !project.undo() || std::get<SlotDefinition>(project.object(auxiliary)->rig).order != 2)
+            return fail(__LINE__);
+        viewport_.select_object(front);
+        if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {
+                auto* bone = dialog.findChild<QComboBox*>("slot.bone");
+                if (!bone || !choose_item(*bone, "Alternate bone") || !set_label(dialog, "")) return false;
+                const auto revision = project.revision();
+                dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                const auto* problem = dialog.findChild<QLabel*>("rig.problem");
+                return problem && !problem->text().isEmpty() && project.revision() == revision &&
+                    project.object(front)->parent == ids[1] && set_label(dialog, "Front artwork");
+            }) || project.object(front)->parent != ids[2]) return fail(__LINE__);
+
+        const auto add_attachment = [&](ObjectId slot, QString label, int image, bool is_mesh = false) {
+            viewport_.select_object(slot);
+            return form(is_mesh ? "rig.attachment_mesh" : "rig.attachment_region", "dynamo.attachment-dialog",
+                        [&](QDialog& dialog) {
+                            auto* asset = dialog.findChild<QComboBox*>("attachment.asset");
+                            auto* geometry = dialog.findChild<QComboBox*>("attachment.mesh");
+                            return set_label(dialog, label) && asset &&
+                                choose_item(*asset, QString::fromLatin1(image_names[static_cast<std::size_t>(image)])) &&
+                                (!is_mesh || (geometry && choose_item(*geometry, "Reusable geometry")));
+                        }) ? viewport_.selected_object() : ObjectId{};
+        };
+        const auto red = add_attachment(back, "Red image", 0);
+        const auto green = add_attachment(front, "Green image", 1);
+        const auto blue = add_attachment(front, "Blue mesh", 2, true);
+        if (!red || !green || !blue || std::get<MeshAttachmentDefinition>(project.object(blue)->rig).mesh != ids[3])
+            return fail(__LINE__);
+
+        const auto map = [&](QDialog& dialog, const QString& slot_label, const QString& key_value, const QString& art) {
+            auto* slot = dialog.findChild<QComboBox*>("skin.slot");
+            auto* attachment = dialog.findChild<QComboBox*>("skin.attachment");
+            auto* key = dialog.findChild<QLineEdit*>("skin.key");
+            auto* add = dialog.findChild<QPushButton*>("skin.assign");
+            auto* mappings = dialog.findChild<QListWidget*>("skin.mappings");
+            if (!slot || !attachment || !key || !add || !mappings ||
+                !choose_item(*slot, slot_label) || !choose_item(*attachment, art)) return false;
+            key->setText(key_value);
+            add->click();
+            return mappings->count() > 0;
+        };
+        viewport_.select_object(ids[0]);
+        if (!form("spine.new.new_skin", "dynamo.skin-dialog", [&](QDialog& dialog) {
+                return set_label(dialog, "Default artwork") && map(dialog, "Back slot", "art", "Red image") &&
+                    map(dialog, "Front artwork", "art", "Green image") &&
+                    map(dialog, "Front artwork", "mesh", "Blue mesh");
+            })) return fail(__LINE__);
+        const auto default_skin = viewport_.selected_object();
+        viewport_.select_object(ids[0]);
+        if (!form("spine.new.new_skin", "dynamo.skin-dialog", [&](QDialog& dialog) {
+                return set_label(dialog, "Alternate artwork") && map(dialog, "Front artwork", "art", "Blue mesh");
+            })) return fail(__LINE__);
+        const auto alternate_skin = viewport_.selected_object();
+        const auto choose_key = [&](ObjectId slot, const QString& key) {
+            viewport_.select_object(slot);
+            bool chosen = false;
+            QTimer::singleShot(0, &window_, [&] {
+                if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                    auto* combo = dialog->findChild<QComboBox*>();
+                    chosen = combo && choose_item(*combo, key);
+                    if (chosen) dialog->accept();
+                    else dialog->reject();
+                }
+            });
+            return actions_.invoke("rig.slot_attachment") && chosen;
+        };
+        if (!choose_key(back, "art") || !choose_key(front, "art")) return fail(__LINE__);
+        const auto order = [&](ObjectId first, ObjectId second) {
+            viewport_.prepare_authoring_frame();
+            const auto items = viewport_.rendered_attachments();
+            const auto a = std::ranges::find(items, first), b = std::ranges::find(items, second);
+            return a != items.end() && b != items.end() && a < b;
+        };
+        if (!order(red, green)) return fail(__LINE__);
+
+        const auto proof_path = qEnvironmentVariable("DYNAMO_ATTACHMENT_EVIDENCE", directory.absolutePath());
+        if (!QDir().mkpath(proof_path)) return fail(__LINE__);
+        const auto capture_contains = [&](const QString& file, int component) {
+            const auto path = QDir(proof_path).filePath(file);
+            struct Result { bool finished = false, saved = false; };
+            const auto result = std::make_shared<Result>();
+            QEventLoop wait;
+            QPointer<QEventLoop> tracked(&wait);
+            viewport_.capture(path, [result, tracked](bool okay) {
+                result->finished = true;
+                result->saved = okay;
+                if (tracked) tracked->quit();
+            });
+            QTimer::singleShot(5000, &wait, &QEventLoop::quit);
+            if (!result->finished) wait.exec();
+            if (!result->saved) return false;
+            QFile pixels(path);
+            if (!pixels.open(QIODevice::ReadOnly)) return false;
+            const auto bytes = pixels.readAll();
+            const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                   static_cast<std::size_t>(bytes.size())});
+            if (!image) return false;
+            std::size_t count = 0;
+            for (std::size_t at = 0; at + 3 < image->rgba.size(); at += 4) {
+                if (component == 3) {
+                    if (image->rgba[at] > 190 && image->rgba[at + 1] > 190 && image->rgba[at + 2] < 45) ++count;
+                } else {
+                    const auto primary = static_cast<std::size_t>(component);
+                    if (image->rgba[at + primary] > 190 && image->rgba[at + (primary + 1) % 3] < 45 &&
+                        image->rgba[at + (primary + 2) % 3] < 45) ++count;
+                }
+            }
+            return count > 100;
+        };
+        if (!actions_.invoke("viewport.frame_all") || !capture_contains("green-front.png", 1))
+            return fail(__LINE__);
+        viewport_.select_object(front);
+        if (!actions_.invoke("spine.selection.draw_order_down") || !order(green, red) ||
+            !capture_contains("red-front.png", 0) || !project.undo() || !order(red, green) ||
+            !project.redo() || !order(green, red) || !project.undo()) return fail(__LINE__);
+        viewport_.select_object(front);
+        if (!actions_.invoke("spine.general.previous_skin") || viewport_.active_skin(ids[0]) != alternate_skin ||
+            !order(red, blue) || !capture_contains("blue-skin.png", 2) ||
+            !actions_.invoke("spine.general.next_skin") || viewport_.active_skin(ids[0]) != default_skin ||
+            !order(red, green)) return fail(__LINE__);
+
+        viewport_.select_object(green);
+        if (!form("rig.attachment_configure", "dynamo.attachment-dialog", [&](QDialog& dialog) {
+                auto* asset = dialog.findChild<QComboBox*>("attachment.asset");
+                return asset && choose_item(*asset, image_names[2]) && set_label(dialog, "Replaced image");
+            }) || !order(red, green) || !capture_contains("replacement.png", 2) ||
+            !project.undo() || !capture_contains("replacement-undo.png", 1)) return fail(__LINE__);
+
+        viewport_.select_object(front);
+        if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {
+                auto* mode = dialog.findChild<QComboBox*>("slot.blend");
+                return mode && choose_item(*mode, "Additive");
+            }) || !capture_contains("overlap-additive.png", 3) ||
+            !project.undo() || !capture_contains("overlap-normal.png", 1)) return fail(__LINE__);
+
+        viewport_.select_object(alternate_skin);
+        if (!form("rig.skin_configure", "dynamo.skin-dialog", [&](QDialog& dialog) {
+                return map(dialog, "Front artwork", "art", "Green image");
+            })) return fail(__LINE__);
+        viewport_.choose_skin(alternate_skin, ids[0]);
+        if (!order(red, green) || !project.undo() || !order(red, blue)) return fail(__LINE__);
+        viewport_.choose_skin(default_skin, ids[0]);
+
+        const auto duplicate_selected = [&]() {
+            QTimer::singleShot(0, &window_, [] {
+                if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))
+                    dialog->accept();
+            });
+            return actions_.invoke("rig.bone_duplicate");
+        };
+        const auto delete_selected = [&]() {
+            QTimer::singleShot(0, &window_, [] {
+                if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                    dialog->button(QMessageBox::Yes)->click();
+            });
+            return actions_.invoke("selection.delete");
+        };
+        viewport_.select_object(blue);
+        if (!duplicate_selected()) return fail(__LINE__);
+        const auto blue_copy = viewport_.selected_object();
+        if (blue_copy == blue || !project.object(blue_copy) ||
+            std::get<MeshAttachmentDefinition>(project.object(blue_copy)->rig).mesh != ids[3] ||
+            !delete_selected() || project.object(blue_copy)) return fail(__LINE__);
+        viewport_.select_object(alternate_skin);
+        if (!duplicate_selected()) return fail(__LINE__);
+        const auto skin_copy = viewport_.selected_object();
+        if (skin_copy == alternate_skin || !project.object(skin_copy) ||
+            project.object(skin_copy)->rig != project.object(alternate_skin)->rig ||
+            !delete_selected() || project.object(skin_copy)) return fail(__LINE__);
+        const auto saved_mapping = project.object(default_skin);
+        viewport_.select_object(green);
+        if (!delete_selected() || project.object(green) || project.object(default_skin) == saved_mapping ||
+            !capture_contains("missing-mapping.png", 0) || !project.undo() || project.object(default_skin) != saved_mapping || !order(red, green))
+            return fail(__LINE__);
+
+        const auto character_defs = project.execute(std::array<ProjectCommand, 2>{
+            CreateObject{"Original character", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}},
+            CreateObject{"Recolored character", {}, {}, {}, CharacterDefinition{ids[0], {}, {}}}});
+        if (!character_defs) return fail(__LINE__);
+        const auto first = character_defs->created_objects.front(), second = character_defs->created_objects.back();
+        const auto master = project.object(green), peer = project.object(first);
+        viewport_.select_object(second);
+        if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
+                auto* attachment = dialog.findChild<QComboBox*>("character.target");
+                auto* asset = dialog.findChild<QComboBox*>("character.asset");
+                return attachment && asset && choose_item(*attachment, "Green image") &&
+                    choose_item(*asset, image_names[2]);
+            })) return fail(__LINE__);
+        viewport_.preview_character(second);
+        if (!capture_contains("linked-override.png", 2)) return fail(__LINE__);
+        viewport_.preview_character(first);
+        if (!capture_contains("linked-inherited.png", 1) || master != project.object(green) ||
+            peer != project.object(first)) return fail(__LINE__);
+        viewport_.preview_character({});
+
+        const auto clip = project.execute(CreateObject{"Slot animation", {}, {}, {},
+            AnimationDefinition{.rig = ids[0], .duration = 48000}});
+        if (!clip || !property_animation_) return fail(__LINE__);
+        const auto clip_id = clip->created_objects.front();
+        property_animation_->refresh();
+        viewport_.select_object(front);
+        if (!actions_.invoke("animation.mode") || !choose_key(front, "mesh") || !order(red, blue)) return fail(__LINE__);
+        const auto field = [&](const QString& name, double value) {
+            refresh();
+            property_selector_->setCurrentText(name);
+            if (property_selector_->currentText() != name) return false;
+            property_number_->setValue(value);
+            QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+            return true;
+        };
+        const auto revision = project.revision();
+        if (!field("Tint red", 0.75) || !field("Tint alpha", 0.5)) return fail(__LINE__);
+        auto* scrub = property_value_label_;
+        const auto pointer = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons held) {
+            const auto at = scrub->rect().center() + QPoint(dx, 0);
+            QMouseEvent event(type, at, scrub->mapToGlobal(at), button, held, {});
+            QCoreApplication::sendEvent(scrub, &event);
+        };
+        pointer(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+        pointer(QEvent::MouseMove, -20, Qt::NoButton, Qt::LeftButton);
+        if (!property_scrub_ || property_number_->value() != 0.3 || project.revision() != revision)
+            return fail(__LINE__);
+        QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(scrub, &cancel);
+        if (property_scrub_ || property_number_->value() != 0.5 || !field("Draw order", -1) ||
+            project.revision() != revision || !order(blue, red) || !capture_contains("animated-order.png", 0) ||
+            !actions_.invoke("animation.key_edited") || project.revision() != revision + 1 ||
+            !keyed_here_(front, AnimationChannel::attachment) || !keyed_here_(front, AnimationChannel::draw_order) ||
+            !project.undo() || !project.redo()) return fail(__LINE__);
+        if (!actions_.invoke("animation.next_frame") || !actions_.invoke("animation.auto_key") ||
+            !field("Tint alpha", 0.75) || !keyed_here_(front, AnimationChannel::tint_a) ||
+            project.revision() != revision + 4 || !actions_.invoke("animation.mode") || !order(red, green))
+            return fail(__LINE__);
+
+        const auto persisted = std::array{front, back, red, green, blue, default_skin, alternate_skin, ids[3],
+                                          clip_id, first, second};
+        std::vector<std::optional<ObjectRecord>> records;
+        for (auto id : persisted) records.push_back(project.object(id));
+        const auto path = viewport_.project_path();
+        if (path.isEmpty() || !viewport_.save_project(path)) return fail(__LINE__);
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) return fail(__LINE__);
+        const auto original = file.readAll();
+        file.close();
+        viewport_.new_project();
+        if (!viewport_.open_project(path) || !order(red, green) || !viewport_.save_project(path) ||
+            !file.open(QIODevice::ReadOnly) || file.readAll() != original) return fail(__LINE__);
+        for (std::size_t i = 0; i < persisted.size(); ++i)
+            if (viewport_.document().object(persisted[i]) != records[i]) return fail(__LINE__);
+        const auto master_pin = ExternalRigPin{viewport_.document().id(), viewport_.document().revision()};
+        const auto external_path = directory.filePath("PinnedArtwork.dynamo");
+        if (!QFile::copy(path, external_path)) return fail(__LINE__);
+        viewport_.new_project();
+        auto& owner = viewport_.document();
+        const auto refs = owner.execute(std::array<ProjectCommand, 2>{
+            RegisterAsset{"PinnedArtwork.dynamo", {}}, RegisterAsset{"fixture-blue.png", {}}});
+        if (!refs) return fail(__LINE__);
+        const auto external_link = owner.execute(CreateObject{"Pinned artwork character", {}, {}, refs->created_assets.front(),
+            CharacterDefinition{.skeleton = ids[0], .external = master_pin}});
+        if (!external_link || !viewport_.save_project(directory.filePath("ArtworkOwner.dynamo"))) return fail(__LINE__);
+        const auto external_id = external_link->created_objects.front();
+        viewport_.select_object(external_id);
+        if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
+                auto* attachment = dialog.findChild<QComboBox*>("character.target");
+                auto* asset = dialog.findChild<QComboBox*>("character.asset");
+                return attachment && asset && choose_item(*attachment, "Green image") &&
+                    choose_item(*asset, image_names[2]);
+            }) || !capture_contains("external-override.png", 2) || !owner.undo() ||
+            !capture_contains("external-inherited.png", 1) || !owner.redo())
+            return fail(__LINE__);
+        QFile pinned(external_path);
+        if (!pinned.open(QIODevice::ReadOnly) || pinned.readAll() != original) return fail(__LINE__);
+        qInfo("Verified native attachment and skin authoring, painter-order Metal pixels, linked artwork isolation, animation and deterministic reopen");
+        return true;
+    }
+
+    bool exercise_stack_and_drive_inspector() {
+        const auto fail = [](int line) { qWarning() << "Stack and drive Inspector smoke failed" << line; return false; };
+        auto& project = viewport_.document();
+        const auto assets = project.asset_ids();
+        if (assets.empty()) return fail(__LINE__);
+        const auto image = project.asset(assets.front());
+        const auto rig = rig_transaction_ref(0), bone = rig_transaction_ref(1);
+        const auto slot = rig_transaction_ref(2), mesh = rig_transaction_ref(3);
+        MeshDefinition geometry;
+        geometry.vertices = {{{2, 1}, {0, 0}, {0, 0}, {{bone, 1}}},
+                             {{2, 2}, {24, 0}, {1, 0}, {{bone, 1}}},
+                             {{2, 3}, {0, 24}, {0, 1}, {{bone, 1}}}};
+        geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+        geometry.bones = {{bone, {}}};
+        geometry.stack = {{8, DeformerKind::affine, true, 0.5, {{}, {0, 8}}},
+                          {9, DeformerKind::skinning, true, 1, {}}};
+        const std::vector<ProjectCommand> fixture{
+            CreateObject{"Inspector deformer rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Inspector deformer bone", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Inspector deformer slot", bone, {}, {}, SlotDefinition{0, "mesh"}},
+            CreateObject{"Inspector mesh", rig, {}, {}, geometry},
+            CreateObject{"Inspector textured mesh", slot, {}, assets.front(), MeshAttachmentDefinition{mesh}},
+            CreateObject{"Inspector skin", rig, {}, {}, SkinDefinition{true, {{slot, "mesh", rig_transaction_ref(4)}}}},
+            CreateObject{"Inspector drive input", rig, {}, {}, ControlDefinition{}},
+            CreateObject{"Inspector drive", rig, {}, {}, DriveDefinition{rig_transaction_ref(6), bone,
+                AnimationChannel::translation_x, {{-1, 0}, {1, 0}}}},
+            CreateObject{"Inspector stack strength", mesh, {}, {}, StackStrengthDefinition{8}},
+            CreateObject{"Inspector FFD", mesh, {}, {}, FfdVertexDefinition{{2, 1}, {}}},
+            CreateObject{"Inspector Warp", mesh, {}, {}, WarpDefinition{{{0, 0}, {24, 24}, 2, 2}}},
+            CreateObject{"Inspector Warp point", rig_transaction_ref(10), {}, {}, WarpPointDefinition{0, 0, {}}}
+        };
+        const auto created = project.execute(fixture);
+        if (!created) { qWarning().noquote() << QString::fromStdString(created.error().detail); return fail(__LINE__); }
+        const auto& ids = created->created_objects;
+        viewport_.prepare_authoring_frame();
+        const auto position = [&]() -> std::optional<Vector2> {
+            viewport_.prepare_authoring_frame();
+            const auto stages = viewport_.inspect_mesh_stages(ids[4]);
+            if (!stages || stages->empty() || stages->back().positions.empty()) return std::nullopt;
+            return stages->back().positions.front();
+        };
+        auto* label = window_.findChild<QLabel*>("dynamo.inspector.property-scrub");
+        if (!label) return fail(__LINE__);
+        const auto pointer = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons held) {
+            const auto at = label->rect().center() + QPoint(dx, 0);
+            QMouseEvent event(type, at, label->mapToGlobal(at), button, held, {});
+            QCoreApplication::sendEvent(label, &event);
+        };
+        const auto exercise = [&](std::vector<ObjectId> selected, const char* field, int dx, Vector2 delta) {
+            const bool mixed = selected.size() > 1;
+            viewport_.select_objects(std::move(selected));
+            refresh();
+            property_selector_->setCurrentText(QString::fromLatin1(field));
+            const auto before = position();
+            if (!before || property_selector_->currentText() != QString::fromLatin1(field) ||
+                (mixed && property_number_->prefix().isEmpty())) return false;
+            const auto rev = project.revision();
+            const auto drag = [&] {
+                pointer(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+                pointer(QEvent::MouseMove, dx, Qt::NoButton, Qt::LeftButton);
+                const auto now = position();
+                return property_scrub_ && now && *now == *before + delta && project.revision() == rev;
+            };
+            if (!drag()) return false;
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QCoreApplication::sendEvent(label, &escape);
+            if (position() != before || project.revision() != rev || !drag()) return false;
+            pointer(QEvent::MouseButtonRelease, dx, Qt::LeftButton, {});
+            const auto accepted = position();
+            return accepted && *accepted == *before + delta && project.revision() == rev + 1 &&
+                   project.undo() && position() == before && project.redo() && position() == accepted;
+        };
+        if (!exercise({ids[8]}, "Stack strength", 25, {0, 2})) return fail(__LINE__);
+        if (!exercise({ids[7]}, "Driven output offset", 200, {2, 0})) return fail(__LINE__);
+        auto additional = std::get<DriveDefinition>(project.object(ids[7])->rig);
+        additional.offset = 0.5;
+        const auto second_drive = project.execute(CreateObject{"Second Inspector drive", ids[0], {}, {}, additional});
+        if (!second_drive) return fail(__LINE__);
+        const auto second_drive_id = second_drive->created_objects.front();
+        if (!exercise({ids[7], second_drive_id}, "Driven output offset", -100, {-0.5, 0}))
+            return fail(__LINE__);
+        const auto select_field = [&](ObjectId id, const char* text) {
+            viewport_.select_object(id);
+            refresh();
+            property_selector_->setCurrentText(QString::fromLatin1(text));
+            return property_selector_->currentText() == QString::fromLatin1(text);
+        };
+        const auto set_number = [&](double value) {
+            property_number_->setValue(value);
+            QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        };
+        if (!select_field(ids[2], "Tint alpha")) return fail(__LINE__);
+        set_number(0.625);
+        const QDir root(QFileInfo(viewport_.project_path()).absolutePath());
+        const QString new_image = "inspector-reassigned.png";
+        if (!image || !QFile::copy(root.filePath(QString::fromStdString(image->path)), root.filePath(new_image)))
+            return fail(__LINE__);
+        const auto registration = project.execute(RegisterAsset{new_image.toStdString(), {}});
+        if (!registration || !select_field(ids[4], "Image asset")) return fail(__LINE__);
+        const auto new_asset = registration->created_assets.front();
+        const auto asset_row = std::ranges::find(property_assets_, new_asset);
+        if (asset_row == property_assets_.end()) return fail(__LINE__);
+        QMetaObject::invokeMethod(property_choice_, "activated", Qt::DirectConnection,
+                                  static_cast<int>(asset_row - property_assets_.begin()));
+        if (project.object(ids[4])->asset != new_asset) return fail(__LINE__);
+        if (!select_field(ids[6], "Control maximum")) return fail(__LINE__);
+        const auto invalid_revision = project.revision();
+        const auto valid_control = project.object(ids[6]);
+        set_number(-2);
+        if (project.revision() != invalid_revision || project.object(ids[6]) != valid_control) return fail(__LINE__);
+
+        const auto constraint = project.execute(CreateObject{"Inspector fixture aim", ids[0], {}, {},
+            ConstraintDefinition{ConstraintKind::aim, ids[1], {}, {}, {0, 30}}});
+        if (!constraint || !select_field(constraint->created_objects.front(), "Constraint mix")) return fail(__LINE__);
+        const auto constraint_id = constraint->created_objects.front();
+        set_number(0.4);
+        const auto linked = project.execute(CreateObject{"Inspector linked instance", {}, {}, {},
+            CharacterDefinition{ids[0], {}, {}}});
+        if (!linked) return fail(__LINE__);
+        const auto linked_id = linked->created_objects.front();
+        viewport_.preview_character(linked_id);
+        viewport_.set_pose_mode(true);
+        viewport_.select_object(ids[1]);
+        if (!exercise_inherited_properties()) return fail(__LINE__);
+        viewport_.set_pose_mode(false);
+        viewport_.preview_character({});
+        const auto clip = project.execute(CreateObject{"Inspector channel fixture", {}, {}, {},
+            AnimationDefinition{.rig = ids[0], .duration = 48000}});
+        if (!clip || !property_animation_) return fail(__LINE__);
+        const auto clip_id = clip->created_objects.front();
+        property_animation_->refresh();
+        if (!actions_.invoke("animation.mode") || !select_field(ids[8], "Stack strength")) return fail(__LINE__);
+        const auto before_keys = project.revision();
+        set_number(0.25);
+        if (project.revision() != before_keys || !select_field(ids[2], "Slot attachment key")) return fail(__LINE__);
+        property_text_->setText("mesh");
+        property_text_->setModified(true);
+        QMetaObject::invokeMethod(property_text_, "editingFinished", Qt::DirectConnection);
+        if (!select_field(ids[2], "Tint alpha")) return fail(__LINE__);
+        set_number(0.5);
+        struct ChannelEdit { ObjectId target; const char* property; AnimationChannel channel; double value; };
+        const std::array channel_edits{
+            ChannelEdit{ids[2], "Draw order", AnimationChannel::draw_order, 2},
+            ChannelEdit{ids[6], "Control value", AnimationChannel::control_value, 0.75},
+            ChannelEdit{ids[9], "FFD offset X", AnimationChannel::ffd_x, 2.0},
+            ChannelEdit{ids[10], "Warp strength", AnimationChannel::warp_strength, 0.8},
+            ChannelEdit{ids[11], "Warp offset Y", AnimationChannel::warp_point_y, 3.0},
+        };
+        for (const auto& edit : channel_edits) {
+            if (!select_field(edit.target, edit.property)) return fail(__LINE__);
+            set_number(edit.value);
+            if (keyed_here_(edit.target, edit.channel)) return fail(__LINE__);
+        }
+        if (project.revision() != before_keys || !actions_.invoke("animation.key_edited") ||
+            project.revision() != before_keys + 1) return fail(__LINE__);
+        const auto clip_after = project.object(clip_id);
+        if (!clip_after || std::get<AnimationDefinition>(clip_after->rig).tracks.size() != 3 + channel_edits.size() ||
+            !std::ranges::all_of(channel_edits, [&](const auto& edit) {
+                return keyed_here_(edit.target, edit.channel);
+            }) ||
+            !keyed_here_(ids[8], AnimationChannel::stack_strength) || !project.undo() || !project.redo() ||
+            project.object(clip_id) != clip_after || !select_field(ids[8], "Stack strength") ||
+            !property_value_label_->text().endsWith(QStringLiteral("◆"))) return fail(__LINE__);
+        if (!actions_.invoke("animation.next_frame")) return fail(__LINE__);
+        refresh();
+        if (property_value_label_->text().endsWith(QStringLiteral("◆")) ||
+            !actions_.invoke("animation.previous_frame")) return fail(__LINE__);
+        refresh();
+        if (!property_value_label_->text().endsWith(QStringLiteral("◆")) ||
+            !actions_.invoke("animation.mode")) return fail(__LINE__);
+        const auto slot_after = project.object(ids[2]);
+        const auto constraint_after = project.object(constraint_id);
+        const auto character_after = project.object(linked_id);
+        const auto expected = position();
+        const auto mesh_after = project.object(ids[3]);
+        const auto drive_after = project.object(ids[7]);
+        const auto second_drive_after = project.object(second_drive_id);
+        const auto attachment_after = project.object(ids[4]);
+        const auto path = viewport_.project_path();
+        if (path.isEmpty() || !viewport_.save_project(path)) return fail(__LINE__);
+        viewport_.new_project();
+        if (!viewport_.open_project(path)) return fail(__LINE__);
+        auto& reopened = viewport_.document();
+        if (reopened.object(ids[3]) != mesh_after || reopened.object(ids[7]) != drive_after ||
+            reopened.object(second_drive_id) != second_drive_after ||
+            reopened.object(ids[4]) != attachment_after || reopened.asset(assets.front()) != image ||
+            !reopened.asset(new_asset) || reopened.asset(new_asset)->path != new_image.toStdString() ||
+            reopened.object(ids[2]) != slot_after || reopened.object(constraint_id) != constraint_after ||
+            reopened.object(linked_id) != character_after || reopened.object(clip_id) != clip_after ||
+            position() != expected) return fail(__LINE__);
+        qInfo("Inspector stack and driven response verified evaluated mesh, cancel, history and native reopen");
+        return true;
+    }
+
+    bool exercise_inspector() {
+        auto& project = viewport_.document();
+        const auto created = project.execute(CreateObject{"Inspector fixture"});
+        if (!created) return false;
+        const auto id = created->created_objects.front();
+        viewport_.select_object(id);
+        refresh();
+        const auto row = items_.find(id);
+        if (row == items_.end() || tree_->currentItem() != row->second || !name_->isEnabled())
+            return false;
+        const auto* original_row = row->second;
+        name_->setText("Renamed fixture");
+        QMetaObject::invokeMethod(name_, "editingFinished", Qt::DirectConnection);
+        refresh();
+        if (project.object(id)->name != "Renamed fixture" || items_.at(id) != original_row)
+            return false;
+        search_->setText("Renamed");
+        if (original_row->isHidden()) return false;
+        search_->setText("No such object");
+        if (!original_row->isHidden()) return false;
+        search_->clear();
+        if (!project.undo() || project.object(id)->name != "Inspector fixture" ||
+            !project.redo() || project.object(id)->name != "Renamed fixture")
+            return false;
+        refresh();
+        const auto set_number = [&](std::size_t field, double value) {
+            if (!numeric_[field]->isEnabled()) return false;
+            const auto revision = project.revision();
+            numeric_[field]->setValue(value);
+            QMetaObject::invokeMethod(numeric_[field], "editingFinished", Qt::DirectConnection);
+            refresh();
+            return project.revision() == revision + 1;
+        };
+        if (!set_number(0, 12.75) || project.object(id)->local.translation.x != 12.75 ||
+            !project.undo() || project.object(id)->local.translation.x != 0)
+            return false;
+        const std::array<ProjectCommand, 3> rig{
+            CreateObject{"Inspector rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Inspector bone", rig_transaction_ref(0), {}, {}, BoneDefinition{10}},
+            CreateObject{"Inspector aim", rig_transaction_ref(0), {}, {},
+                ConstraintDefinition{ConstraintKind::aim, rig_transaction_ref(1), {}, {}, {15, 10}}}
+        };
+        const auto created_rig = project.execute(rig);
+        if (!created_rig) return false;
+        const auto bone = created_rig->created_objects[1], aim = created_rig->created_objects[2];
+        viewport_.select_object(bone);
+        refresh();
+        if (!set_number(2, 13.5) || std::get<BoneDefinition>(project.object(bone)->rig).length != 13.5)
+            return false;
+        inheritance_->setCurrentIndex(static_cast<int>(Inheritance::translation_only));
+        QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection,
+                                  Q_ARG(int, static_cast<int>(Inheritance::translation_only)));
+        if (std::get<BoneDefinition>(project.object(bone)->rig).inheritance != Inheritance::translation_only)
+            return false;
+        viewport_.select_object(aim);
+        refresh();
+        enabled_->click();
+        if (std::get<ConstraintDefinition>(project.object(aim)->rig).enabled || !project.undo())
+            return false;
+        refresh();
+        if (!set_number(3, 0.45) || std::get<ConstraintDefinition>(project.object(aim)->rig).mix != 0.45 ||
+            !project.undo() || std::get<ConstraintDefinition>(project.object(aim)->rig).mix != 1 ||
+            !project.redo() || std::get<ConstraintDefinition>(project.object(aim)->rig).mix != 0.45)
+            return false;
+        const auto other = project.execute(CreateObject{"Inspector parent", created_rig->created_objects[0],
+                                                          {{}, {10, 0}}, {}, BoneDefinition{}});
+        if (!other) return false;
+        const auto world_before = project.world_transform(bone);
+        if (!begin_tree_move(bone) || !commit_tree_move(other->created_objects.front()) ||
+            project.object(bone)->parent != other->created_objects.front() ||
+            !world_before || project.world_transform(bone).value() != *world_before)
+            return false;
+        const auto unchanged = project.revision();
+        if (!begin_tree_move(bone) || commit_tree_move(bone) || project.revision() != unchanged)
+            return false;
+        tree_move_.reset();
+        const auto sibling = other->created_objects.front();
+        if (!project.undo() || project.object(bone)->parent != created_rig->created_objects[0]) return false;
+        refresh();
+        tree_->parentWidget()->parentWidget()->show();
+        tree_->expandAll();
+        QCoreApplication::processEvents();
+        tree_->scrollToItem(items_.at(bone));
+        if (const auto handoff = qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_COORDINATES"); !handoff.isEmpty()) {
+            if (!exercise_native_order(handoff, id, created_rig->created_objects[0], bone, sibling))
+                return false;
+        }
+        const auto click = [this](ObjectId object, Qt::KeyboardModifiers modifiers) {
+            const auto point = tree_->visualItemRect(items_.at(object)).center();
+            auto* surface = tree_->viewport();
+            QMouseEvent press(QEvent::MouseButtonPress, point, surface->mapToGlobal(point),
+                              Qt::LeftButton, Qt::LeftButton, modifiers);
+            QMouseEvent release(QEvent::MouseButtonRelease, point, surface->mapToGlobal(point),
+                                Qt::LeftButton, Qt::NoButton, modifiers);
+            QCoreApplication::sendEvent(surface, &press);
+            QCoreApplication::sendEvent(surface, &release);
+        };
+        click(bone, Qt::NoModifier);
+        click(sibling, Qt::ControlModifier);
+        if (viewport_.selected_objects().size() != 2) {
+            qWarning() << "Hierarchy click selection size" << viewport_.selected_objects().size();
+            return false;
+        }
+        refresh();
+        auto* scrub_label = window_.findChild<QLabel*>("dynamo.transform-scrub.0");
+        if (!scrub_label) return false;
+        const auto scrub_revision = project.revision();
+        const auto initial_x = numeric_[0]->value();
+        const auto origin = scrub_label->rect().center();
+        const auto send_scrub = [&](QEvent::Type type, QPoint offset, Qt::MouseButton button,
+                                    Qt::MouseButtons held) {
+            const auto point = origin + offset;
+            QMouseEvent event(type, point, scrub_label->mapToGlobal(point), button, held, Qt::NoModifier);
+            QCoreApplication::sendEvent(scrub_label, &event);
+        };
+        const auto preview_scrub = [&] {
+            send_scrub(QEvent::MouseButtonPress, {}, Qt::LeftButton, Qt::LeftButton);
+            send_scrub(QEvent::MouseMove, {8, 0}, Qt::NoButton, Qt::LeftButton);
+            return project.revision() == scrub_revision && numeric_[0]->value() == initial_x + 8;
+        };
+        if (!preview_scrub()) {
+            qWarning() << "Numeric preview failed" << numeric_[0]->value() << initial_x
+                       << project.revision() << scrub_revision << numeric_scrub_.has_value();
+            return false;
+        }
+        QKeyEvent cancel_scrub(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(scrub_label, &cancel_scrub);
+        if (numeric_[0]->value() != initial_x || project.revision() != scrub_revision ||
+            viewport_.selected_objects().size() != 2 || !preview_scrub()) {
+            qWarning("Numeric cancellation failed"); return false;
+        }
+        send_scrub(QEvent::MouseButtonRelease, {8, 0}, Qt::LeftButton, Qt::NoButton);
+        if (project.revision() != scrub_revision + 1 ||
+            project.object(bone)->local.translation.x != initial_x + 8 ||
+            project.object(sibling)->local.translation.x != initial_x + 8 ||
+            !project.undo()) { qWarning("Numeric atomic commit failed"); return false; }
+        refresh();
+        qInfo("Numeric drag verified preview without mutation, Escape and one-step grouped commit");
+        if (numeric_[2]->prefix().isEmpty() || name_->isEnabled()) {
+            qWarning() << "Expected mixed bone length and disabled name";
+            return false;
+        }
+        if (const auto capture = qEnvironmentVariable("DYNAMO_SELECTION_CAPTURE"); !capture.isEmpty()) {
+            QCoreApplication::processEvents();
+            auto* inspector_dock = window_.findChild<QDockWidget*>("inspector");
+            inspector_dock->show();
+            QCoreApplication::processEvents();
+            if (!window_.grab().save(capture, "BMP")) return false;
+        }
+        std::array<double, 60> samples{};
+        QElapsedTimer selection_timer;
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            selection_timer.start();
+            if (i % 2 == 0) viewport_.select_object(bone);
+            else viewport_.select_objects({sibling, bone});
+            refresh();
+            samples[i] = static_cast<double>(selection_timer.nsecsElapsed()) / 1e6;
+        }
+        std::ranges::sort(samples);
+        qInfo().nospace() << "Selection and Inspector refresh (60 samples): median " << samples[29]
+                          << " ms, P95 " << samples[56] << " ms, P99 " << samples[59] << " ms";
+        const auto before_batch = project.revision();
+        numeric_[2]->selectAll();
+        auto* input = numeric_[2]->findChild<QLineEdit*>();
+        QKeyEvent digit2(QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, "2");
+        QKeyEvent digit3(QEvent::KeyPress, Qt::Key_3, Qt::NoModifier, "3");
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(input, &digit2);
+        QCoreApplication::sendEvent(input, &digit3);
+        QCoreApplication::sendEvent(input, &enter);
+        refresh();
+        if (project.revision() != before_batch + 1 || !numeric_[2]->prefix().isEmpty() ||
+            std::get<BoneDefinition>(project.object(bone)->rig).length != 23 ||
+            std::get<BoneDefinition>(project.object(sibling)->rig).length != 23 ||
+            !project.undo() || std::get<BoneDefinition>(project.object(bone)->rig).length != 13.5 ||
+            std::get<BoneDefinition>(project.object(sibling)->rig).length == 23 ||
+            !project.redo() || std::get<BoneDefinition>(project.object(sibling)->rig).length != 23)
+            return false;
+        viewport_.select_objects({sibling, bone});
+        refresh();
+        if (tree_->currentItem() != items_.at(sibling) || tree_->selectedItems().size() != 2)
+            return false;
+        if (!await_hierarchy_focus()) return false;
+        search_->setFocus(Qt::OtherFocusReason);
+        if (QApplication::focusWidget() != search_) return false;
+        QKeyEvent while_searching(QEvent::KeyPress, Qt::Key_Up, input::primary_modifier() | Qt::ShiftModifier);
+        QCoreApplication::sendEvent(search_, &while_searching);
+        if (viewport_.selected_object() != sibling) return false;
+        if (!await_hierarchy_focus()) {
+            auto* focus = QApplication::focusWidget();
+            qWarning() << "Hierarchy focus did not settle before Parent shortcut"
+                       << (focus ? focus->metaObject()->className() : "none")
+                       << tree_->hasFocus() << window_.isActiveWindow();
+            return false;
+        }
+        QKeyEvent parent_key(QEvent::KeyPress, Qt::Key_Up, input::primary_modifier() | Qt::ShiftModifier);
+        QCoreApplication::sendEvent(tree_, &parent_key);
+        if (viewport_.selected_object() != created_rig->created_objects[0]) {
+            auto* focus = QApplication::focusWidget();
+            qWarning() << "Hierarchy Parent shortcut failed; focus:"
+                       << (focus ? focus->metaObject()->className() : "none")
+                       << "tree has focus:" << tree_->hasFocus()
+                       << "window active:" << window_.isActiveWindow()
+                       << "modal:" << QApplication::activeModalWidget()
+                       << "selected:" << viewport_.selected_object().sequence;
+            return false;
+        }
+        QKeyEvent child_key(QEvent::KeyPress, Qt::Key_Down, input::primary_modifier() | Qt::ShiftModifier);
+        QCoreApplication::sendEvent(tree_, &child_key);
+        if (viewport_.selected_object() != bone) { qWarning("Hierarchy Child shortcut failed"); return false; }
+        const auto fail_navigation = [](int line) { qWarning() << "Hierarchy navigation workflow failed" << line; return false; };
+        const auto send_tree_key = [&](int key, Qt::KeyboardModifiers modifiers = {}) {
+            QKeyEvent event(QEvent::KeyPress, key, modifiers);
+            QCoreApplication::sendEvent(tree_, &event);
+        };
+        send_tree_key(Qt::Key_Right, input::primary_modifier() | Qt::ShiftModifier);
+        if (viewport_.selected_object() != aim && viewport_.selected_object() != sibling) return fail_navigation(__LINE__);
+        send_tree_key(Qt::Key_Left, input::primary_modifier() | Qt::ShiftModifier);
+        if (viewport_.selected_object() != bone) return fail_navigation(__LINE__);
+        const auto before_rename = project.object(bone)->name;
+        QTimer::singleShot(0, &window_, [] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue("Native hierarchy bone");
+                dialog->accept();
+            }
+        });
+        send_tree_key(Qt::Key_F2);
+        if (project.object(bone)->name != "Native hierarchy bone" ||
+            !project.undo() || project.object(bone)->name != before_rename ||
+            !project.redo() || project.object(bone)->name != "Native hierarchy bone" || !project.undo())
+            return fail_navigation(__LINE__);
+        if (!await_hierarchy_focus()) return fail_navigation(__LINE__);
+        send_tree_key(Qt::Key_Return);
+        if (!search_->hasFocus()) return fail_navigation(__LINE__);
+        search_->setText("Inspector");
+        QKeyEvent next_result(QEvent::KeyPress, Qt::Key_F3, Qt::NoModifier);
+        QCoreApplication::sendEvent(search_, &next_result);
+        if (viewport_.selected_object() == bone) return fail_navigation(__LINE__);
+        QKeyEvent previous_result(QEvent::KeyPress, Qt::Key_F3, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(search_, &previous_result);
+        if (viewport_.selected_object() != bone) return fail_navigation(__LINE__);
+        QKeyEvent select_results(QEvent::KeyPress, Qt::Key_Return, input::primary_modifier());
+        QCoreApplication::sendEvent(search_, &select_results);
+        if (viewport_.selected_objects().size() < 3) return fail_navigation(__LINE__);
+        const auto batch_rename = project.revision();
+        if (!await_hierarchy_focus()) return fail_navigation(__LINE__);
+        QTimer::singleShot(0, &window_, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            for (auto* editor : dialog->findChildren<QLineEdit*>()) {
+                if (editor->accessibleName() == "Find name text") editor->setText("Inspector");
+                if (editor->accessibleName() == "Replacement name text") editor->setText("Renamed");
+            }
+            if (auto* buttons = dialog->findChild<QDialogButtonBox*>()) buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        send_tree_key(Qt::Key_F4);
+        if (project.revision() != batch_rename + 1 || project.object(bone)->name != "Renamed bone" ||
+            project.object(aim)->name != "Renamed aim" || !project.undo() ||
+            project.object(bone)->name != before_rename) return fail_navigation(__LINE__);
+        search_->clear();
+        viewport_.select_object(bone);
+        const auto slot = project.execute(CreateObject{"Inspector slot", bone, {}, {}, SlotDefinition{}});
+        if (!slot) return false;
+        const auto slot_id = slot->created_objects.front();
+        viewport_.select_object(slot_id);
+        refresh();
+        if (!set_number(4, 20) || std::get<SlotDefinition>(project.object(slot_id)->rig).order != 20 ||
+            !project.undo() || std::get<SlotDefinition>(project.object(slot_id)->rig).order != 0)
+            return false;
+        const auto second_slot = project.execute(CreateObject{"Inspector slot behind", sibling, {}, {}, SlotDefinition{}});
+        if (!second_slot) return false;
+        const auto second_id = second_slot->created_objects.front();
+        const auto rank_before = project.ordered_children(bone);
+        const auto order_revision = project.revision();
+        QTimer::singleShot(0, &window_, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            const auto native_drag = qEnvironmentVariable("DYNAMO_DRAW_ORDER_DRAG_COORDINATES");
+            if (!native_drag.isEmpty()) {
+                auto* list = dialog->findChild<QListWidget*>();
+                if (!list || list->count() != 2) { dialog->reject(); return; }
+                const auto source = list->viewport()->mapToGlobal(list->visualItemRect(list->item(0)).center());
+                const auto target = list->viewport()->mapToGlobal(list->visualItemRect(list->item(1)).bottomLeft()
+                                                                 + QPoint(40, 4));
+                QSaveFile file(native_drag);
+                const auto coordinates = QString("%1 %2 %3 %4").arg(source.x()).arg(source.y())
+                    .arg(target.x()).arg(target.y()).toUtf8();
+                if (!file.open(QIODevice::WriteOnly) || file.write(coordinates) != coordinates.size() ||
+                    !file.commit()) { dialog->reject(); return; }
+                auto* timer = new QTimer(dialog);
+                QObject::connect(timer, &QTimer::timeout, dialog, [dialog, list] {
+                    if (list->item(0)->text() == "Inspector slot behind") dialog->accept();
+                });
+                timer->start(30);
+                QTimer::singleShot(6500, dialog, &QDialog::reject);
+                return;
+            }
+            for (auto* button : dialog->findChildren<QPushButton*>())
+                if (button->text() == "Move Forward") button->click();
+            const auto proof = qEnvironmentVariable("DYNAMO_DRAW_ORDER_CAPTURE");
+            if (!proof.isEmpty() && !dialog->grab().save(proof, "BMP")) {
+                dialog->reject();
+                return;
+            }
+            dialog->accept();
+        });
+        if (!actions_.invoke("rig.draw_order") || project.revision() != order_revision + 1 ||
+            std::get<SlotDefinition>(project.object(slot_id)->rig).order != 1 ||
+            std::get<SlotDefinition>(project.object(second_id)->rig).order != 0 ||
+            project.ordered_children(bone) != rank_before || !project.undo() || !project.redo() || !project.undo())
+            return false;
+        QKeyEvent order_key(QEvent::KeyPress, Qt::Key_Equal, {});
+        QCoreApplication::sendEvent(&viewport_, &order_key);
+        if (std::get<SlotDefinition>(project.object(slot_id)->rig).order != 1 || !project.undo())
+            return false;
+        qInfo("Slot draw order verified through dialog, reference key and atomic history");
+        const auto group_parent = project.execute(CreateObject{"Group parent", created_rig->created_objects[0],
+                                                                 {{}, {13, 6}}, {}, BoneDefinition{}});
+        if (!group_parent) return false;
+        const auto parent_id = group_parent->created_objects.front();
+        const auto before_group = project.revision();
+        const auto sibling_world = project.world_transform(sibling);
+        const auto bone_world = project.world_transform(bone);
+        viewport_.select_objects({sibling, bone});
+        if (!sibling_world || !bone_world || !begin_tree_move(bone) || !commit_tree_move(parent_id) ||
+            project.revision() != before_group + 1 || project.object(sibling)->parent != parent_id ||
+            project.object(bone)->parent != parent_id)
+            return false;
+        const auto new_sibling = project.world_transform(sibling);
+        const auto new_bone = project.world_transform(bone);
+        if (!new_sibling || !new_bone || *new_sibling != *sibling_world || *new_bone != *bone_world ||
+            !project.undo() || !project.redo() || project.object(bone)->parent != parent_id || !project.undo())
+            return false;
+        tree_move_.reset();
+        const auto duplicate_revision = project.revision();
+        auto* unaffected = items_.at(parent_id);
+        if (!await_hierarchy_focus()) return false;
+        QKeyEvent duplicate_key(QEvent::KeyPress, Qt::Key_D, input::primary_modifier(), "d");
+        QCoreApplication::sendEvent(tree_, &duplicate_key);
+        const auto copies = std::vector<ObjectId>(viewport_.selected_objects().begin(), viewport_.selected_objects().end());
+        if (copies.size() != 2 || project.revision() != duplicate_revision + 1 ||
+            copies[0] == bone || copies[1] == sibling || items_.at(parent_id) != unaffected ||
+            std::ranges::count_if(copies, [&](ObjectId copy) { return !project.children(copy).empty(); }) != 2 ||
+            !project.undo() || project.object(copies[0]) || !project.redo() || !project.object(copies[1]) ||
+            !project.undo()) return false;
+        viewport_.select_objects({sibling, bone});
+        const auto visibility_revision = project.revision();
+        if (!await_hierarchy_focus()) return false;
+        QKeyEvent visibility_key(QEvent::KeyPress, Qt::Key_H, Qt::NoModifier, "h");
+        QCoreApplication::sendEvent(tree_, &visibility_key);
+        if (project.revision() != visibility_revision + 1 ||
+            std::get<BoneDefinition>(project.object(bone)->rig).visible ||
+            std::get<BoneDefinition>(project.object(sibling)->rig).visible || !project.undo())
+            return false;
+        const std::array<ProjectCommand, 2> deletable{CreateObject{"Bulk delete first"},
+                                                      CreateObject{"Bulk delete second"}};
+        const auto new_rows = project.execute(deletable);
+        if (!new_rows) return false;
+        viewport_.select_objects(new_rows->created_objects);
+        const auto deletion_revision = project.revision();
+        QTimer::singleShot(0, &window_, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                box->button(QMessageBox::Yes)->click();
+        });
+        if (!actions_.invoke("selection.delete") || project.revision() != deletion_revision + 1 ||
+            project.object(new_rows->created_objects[0]) || project.object(new_rows->created_objects[1]) ||
+            !project.undo() || !project.object(new_rows->created_objects[0]) ||
+            !project.object(new_rows->created_objects[1]))
+            return false;
+        const auto new_control = project.execute(CreateObject{"Test Rig Control", created_rig->created_objects[0],
+                                                                {}, {}, ControlDefinition{}});
+        if (!new_control) return false;
+        const auto control_id = new_control->created_objects.front();
+        refresh();
+        if (controls_list_->count() != 1) return false;
+        controls_list_->setCurrentRow(0);
+        refresh();
+        if (viewport_.selected_object() != control_id || tree_->currentItem() != items_.at(control_id) ||
+            !inspector_->text().contains("Rig control")) return false;
+        viewport_.select_object(bone);
+        refresh();
+        if (!controls_list_->selectedItems().isEmpty()) return false;
+        qInfo("Hierarchy verified keyboard navigation, atomic group reparent, visibility, deletion and control selection");
+        viewport_.select_object(aim);
+        if (!actions_.invoke("animation.mode")) return false;
+        refresh();
+        const bool protected_setup = !name_->isEnabled() && !numeric_[3]->isEnabled();
+        return actions_.invoke("animation.mode") && protected_setup;
+    }
+
+    bool exercise_large_hierarchy() {
+        auto& project = viewport_.document();
+        constexpr int count = 2048;
+        const auto created_root = project.execute(CreateObject{"Scale fixture"});
+        if (!created_root) return false;
+        const auto root_id = created_root->created_objects.front();
+        std::vector<ProjectCommand> fixture;
+        fixture.reserve(count + 1);
+        fixture.emplace_back(CreateObject{.name = "Destination", .parent = root_id});
+        for (int i = 0; i < count; ++i)
+            fixture.emplace_back(CreateObject{.name = "Row " + std::to_string(i), .parent = root_id});
+        const auto created = project.execute(fixture);
+        if (!created) { qWarning().noquote() << QString::fromStdString(created.error().detail); return false; }
+        refresh();
+        auto ids = created->created_objects;
+        ids.insert(ids.begin(), root_id);
+        auto* root = items_.at(ids[0]);
+        auto* moved = items_.at(ids[2]);
+        auto* untouched = items_.at(ids.back());
+        const QPersistentModelIndex retained(tree_->model()->index(count, 0,
+            tree_->model()->index(tree_->indexOfTopLevelItem(root), 0)));
+        if (!retained.isValid()) { qWarning() << "Invalid initial hierarchy index" << root->childCount(); return false; }
+        const auto child_branch = project.execute(CreateObject{"Nested branch", ids[2]});
+        if (!child_branch) return false;
+        const auto branch_id = child_branch->created_objects.front();
+        if (!project.execute(CreateObject{"Nested leaf", branch_id})) return false;
+        root->setExpanded(true);
+        moved->setExpanded(true);
+        items_.at(branch_id)->setExpanded(true);
+        viewport_.select_object(ids[2]);
+        refresh();
+        QElapsedTimer timer;
+        timer.start();
+        const auto renamed = project.execute(RenameObject{ids[2], "Renamed scale row"});
+        refresh();
+        const auto rename_ms = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        if (!renamed || !retained.isValid() || items_.at(ids.back()) != untouched ||
+            items_.at(ids[2]) != moved || moved->text(0) != "Renamed scale row" ||
+            viewport_.selected_object() != ids[2]) {
+            qWarning() << "Hierarchy fixture mismatch" << retained.isValid()
+                       << (items_.at(ids.back()) == untouched) << (items_.at(ids[2]) == moved)
+                       << (moved->parent() == items_.at(ids[1])) << root->isExpanded()
+                       << viewport_.selected_object().sequence << ids[2].sequence;
+            return false;
+        }
+        timer.restart();
+        const auto reparented = project.execute(ReparentObject{ids[2], ids[1], ReparentMode::preserve_world});
+        if (!reparented) qWarning().noquote() << QString::fromStdString(reparented.error().detail);
+        refresh();
+        const auto reparent_ms = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        if (!reparented || !retained.isValid() || items_.at(ids.back()) != untouched ||
+            items_.at(ids[2]) != moved || moved->parent() != items_.at(ids[1]) || !root->isExpanded() ||
+            !moved->isExpanded() || !items_.at(branch_id)->isExpanded() ||
+            viewport_.selected_object() != ids[2]) {
+            qWarning() << "Hierarchy fixture mismatch" << retained.isValid()
+                       << (items_.at(ids.back()) == untouched) << (items_.at(ids[2]) == moved)
+                       << (moved->parent() == items_.at(ids[1])) << root->isExpanded()
+                       << viewport_.selected_object().sequence << ids[2].sequence;
+            return false;
+        }
+        timer.restart();
+        const auto extra = project.execute(CreateObject{"Inserted scale row", root_id});
+        if (!extra) return false;
+        refresh();
+        const auto insertion_ms = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        const auto extra_id = extra->created_objects.front();
+        if (!items_.contains(extra_id) || !retained.isValid()) return false;
+        search_->setText("Inserted scale");
+        if (items_.at(extra_id)->isHidden() || !untouched->isHidden() || root->isHidden()) return false;
+        kind_filter_->setCurrentText("Bone");
+        if (!items_.at(extra_id)->isHidden()) return false;
+        kind_filter_->setCurrentIndex(0);
+        search_->clear();
+        if (untouched->isHidden() || !root->isExpanded() || viewport_.selected_object() != ids[2]) return false;
+        timer.restart();
+        if (!project.execute(DeleteObject{extra_id})) return false;
+        refresh();
+        const auto removal_ms = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        if (items_.contains(extra_id) || !retained.isValid() || !project.undo() ||
+            !items_.contains(extra_id) || !project.redo() || items_.contains(extra_id) || !retained.isValid()) return false;
+        qInfo() << "Hierarchy incremental insert/remove milliseconds" << insertion_ms << removal_ms;
+        qInfo().noquote() << QString("Hierarchy %1 rows: rename %2 ms, reparent %3 ms; unaffected index retained")
+            .arg(count).arg(rename_ms).arg(reparent_ms);
+        const auto ordering = project.ordered_children(root_id);
+        QTemporaryDir reopened;
+        const auto path = reopened.filePath("hierarchy.dynamo");
+        if (!reopened.isValid() || !viewport_.save_project(path) || !viewport_.open_project(path)) return false;
+        refresh();
+        if (viewport_.document().ordered_children(root_id) != ordering || !items_.contains(ids[2]) ||
+            items_.at(ids[2])->parent() != items_.at(ids[1])) return false;
+        qInfo("Hierarchy scale fixture preserved sibling order and parent IDs after save/reopen");
+        return true;
+    }
+
+    void refresh() {
+        auto& project = viewport_.document();
+        const auto id = viewport_.selected_object();
+        const QSignalBlocker blocked(tree_);
+        if (project.id() != document_ || tree_session_ != viewport_.project_session()) {
+            tree_session_ = viewport_.project_session();
+            filter_expansion_.reset();
+            document_ = project.id();
+            subscription_ = project.subscribe([this](const ProjectChange& change) {
+                if (change.document != document_ || change.previous_revision != revision_)
+                    return;
+                auto& document = viewport_.document();
+                struct RowMove {
+                    QTreeWidgetItem* item;
+                    ObjectId destination;
+                    std::vector<ObjectId> expanded;
+                };
+                std::vector<RowMove> moves;
+                std::map<ObjectId, ObjectRecord> insertions;
+                std::set<ObjectId> removals;
+                std::set<ObjectId> resequence;
+                for (const auto& object : change.objects) {
+                    if (object.kind == ChangeKind::deleted) {
+                        if (!items_.contains(object.id)) return;
+                        removals.insert(object.id);
+                        continue;
+                    }
+                    const auto record = document.object(object.id);
+                    if (!record) return;
+                    if (object.kind == ChangeKind::created) {
+                        insertions.emplace(object.id, *record);
+                        continue;
+                    }
+                    if (!object.hierarchy_changed || object.presentation_only) continue;
+                    const auto row = items_.find(object.id);
+                    if (row == items_.end()) return;
+                    auto* before = row->second->parent();
+                    const auto previous_parent = before ? item_id(*before) : ObjectId{};
+                    if (previous_parent == record->parent) continue;
+                    resequence.insert(previous_parent);
+                    resequence.insert(record->parent);
+                    moves.push_back({row->second, record->parent, expanded_subtree(*row->second)});
+                }
+                for (const auto& move : moves)
+                    if (removals.contains(move.destination) || (move.destination &&
+                        !items_.contains(move.destination) && !insertions.contains(move.destination))) return;
+                std::map<ObjectId, std::vector<ObjectId>> pending;
+                std::vector<ObjectId> parents;
+                for (const auto& [inserted, record] : insertions) {
+                    if (removals.contains(record.parent) ||
+                        (record.parent && !items_.contains(record.parent) && !insertions.contains(record.parent))) return;
+                    if (!insertions.contains(record.parent)) parents.push_back(record.parent);
+                    pending[record.parent].push_back(inserted);
+                }
+                std::ranges::sort(parents);
+                parents.erase(std::unique(parents.begin(), parents.end()), parents.end());
+                const QSignalBlocker blocked_updates(tree_);
+                const int top = tree_->verticalScrollBar()->value();
+                const auto* top_item = tree_->itemAt(0, 0);
+                const auto anchor = top_item ? item_id(*top_item) : ObjectId{};
+                for (const auto& move : moves) {
+                    if (auto* parent = move.item->parent()) parent->removeChild(move.item);
+                    else tree_->takeTopLevelItem(tree_->indexOfTopLevelItem(move.item));
+                }
+                std::vector<QTreeWidgetItem*> deleted_roots;
+                for (const auto id : removals) {
+                    auto* item = items_.at(id);
+                    if (auto* parent = item->parent(); !parent || !removals.contains(item_id(*parent)))
+                        deleted_roots.push_back(item);
+                    items_.erase(id);
+                    if (const auto control = control_items_.find(id); control != control_items_.end()) {
+                        const QSignalBlocker controls_block(controls_list_);
+                        delete control->second;
+                        control_items_.erase(control);
+                    }
+                }
+                for (auto* item : deleted_roots) delete item;
+                for (std::size_t i = 0; i < parents.size(); ++i) {
+                    const auto parent = parents[i];
+                    const auto group = pending.find(parent);
+                    if (group == pending.end()) continue;
+                    for (const auto id : group->second) {
+                        insert_hierarchy_row(insertions.at(id));
+                        parents.push_back(id);
+                    }
+                    resequence.insert(parent);
+                }
+                for (const auto& move : moves) {
+                    if (move.destination) items_.at(move.destination)->addChild(move.item);
+                    else tree_->addTopLevelItem(move.item);
+                }
+                for (const auto& move : moves) restore_expansion(move.expanded);
+                for (const auto& object : change.objects) {
+                    const auto item = items_.find(object.id);
+                    const auto record = document.object(object.id);
+                    if (record && object.presentation_only) resequence.insert(record->parent);
+                    else if (item != items_.end() && record) {
+                        update_row(*item->second, *record);
+                        if (const auto control = control_items_.find(object.id); control != control_items_.end()) {
+                            const QSignalBlocker block_controls(controls_list_);
+                            control->second->setText(QString::fromStdString(record->name));
+                        }
+                    }
+                }
+                for (const auto id : resequence)
+                    if (!id || items_.contains(id)) reorder_rows(id);
+                if (!resequence.empty() || !insertions.empty() || !removals.empty()) {
+                    const auto row = items_.find(anchor);
+                    bool visible = row != items_.end() && !row->second->isHidden();
+                    if (visible)
+                        for (auto* parent = row->second->parent(); parent; parent = parent->parent())
+                            visible &= parent->isExpanded() && !parent->isHidden();
+                    if (visible) tree_->scrollToItem(row->second, QAbstractItemView::PositionAtTop);
+                    else tree_->verticalScrollBar()->setValue(top);
+                }
+                if (!resequence.empty()) inspected_revision_ = 0;
+                revision_ = change.revision;
+                if (kind_filter_->currentIndex() || !search_->text().isEmpty()) filter();
+            });
+            needs_rebuild_ = true;
+        }
+        const bool rebuilt = needs_rebuild_ || project.revision() != revision_;
+        if (rebuilt) {
+            std::set<ObjectId> expanded;
+            const bool preserve_view = !needs_rebuild_;
+            const auto top_position = tree_->verticalScrollBar()->value();
+            if (preserve_view)
+                for (const auto& [key, row] : items_)
+                    if (row->isExpanded()) expanded.insert(key);
+            tree_->clear();
+            items_.clear();
+            std::vector<ObjectId> pending;
+            const auto enqueue = [&](ObjectId parent) {
+                const auto siblings = project.ordered_children(parent);
+                pending.insert(pending.end(), siblings.rbegin(), siblings.rend());
+            };
+            enqueue({});
+            while (!pending.empty()) {
+                const auto key = pending.back();
+                pending.pop_back();
+                const auto record = project.object(key);
+                if (!record) continue;
+                const auto parent = items_.find(record->parent);
+                auto* item =
+                    parent == items_.end() ? new QTreeWidgetItem(tree_) : new QTreeWidgetItem(parent->second);
+                update_row(*item, *record);
+                item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(record->id.scope));
+                item->setData(0, Qt::UserRole + 1, QVariant::fromValue<qulonglong>(record->id.sequence));
+                items_.emplace(key, item);
+                enqueue(key);
+            }
+            if (preserve_view) {
+                for (const auto key : expanded)
+                    if (const auto row = items_.find(key); row != items_.end()) row->second->setExpanded(true);
+            } else tree_->expandToDepth(2);
+            revision_ = project.revision();
+            needs_rebuild_ = false;
+            filter();
+            if (preserve_view) tree_->verticalScrollBar()->setValue(top_position);
+        }
+        refresh_control_selection(project, rebuilt);
+        const auto animate = animating_();
+        const auto stack_selection = viewport_.selected_stack_stage();
+        const bool posed = viewport_.authoring_pose();
+        const auto tick = viewport_.authoring_tick();
+        if (!rebuilt && stack_selection == inspected_stage_ && std::ranges::equal(viewport_.selected_objects(), inspected_objects_) && inspected_revision_ == project.revision() && inspector_animate_ == animate && inspector_pose_ == posed &&
+            (!animate || inspected_tick_ == tick))
+            return;
+        if (property_scrub_) {
+            property_scrub_.reset();
+            viewport_.preview_inspector_values({});
+        }
+        if (numeric_scrub_) {
+            numeric_scrub_.reset();
+            viewport_.finish_numeric_transform(false);
+        }
+        const QScopedValueRollback updating(refreshing_, true);
+        inspected_stage_ = stack_selection;
+        inspector_pose_ = posed;
+        inspected_tick_ = tick;
+        tree_->clearSelection();
+        tree_->setCurrentItem(items_.contains(id) ? items_.at(id) : nullptr, 0, QItemSelectionModel::NoUpdate);
+        const auto selected_ids = viewport_.selected_objects();
+        inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
+        for (const auto selected_id : inspected_objects_)
+            if (const auto row = items_.find(selected_id); row != items_.end())
+                row->second->setSelected(true);
+        property_revision_ = project.revision();
+        property_session_ = viewport_.project_session();
+        refresh_properties(animate, posed);
+        refresh_key_state(animate);
+        configure_artwork_->hide();
+        slot_attachment_->hide();
+        if (inspected_objects_.size() > 1) {
+            refresh_multiple(project, animate);
+            inspected_ = id;
+            inspected_revision_ = project.revision();
+            inspector_animate_ = animate;
+            return;
+        }
+        inspected_ = id;
+        inspected_revision_ = project.revision();
+        inspector_animate_ = animate;
+        const auto record = project.object(id);
+        name_->setEnabled(record.has_value() && !animate && !posed);
+        name_->setText(record ? QString::fromStdString(record->name) : QString{});
+        const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
+        const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+        inheritance_->setEnabled(bone && !animate && !posed);
+        inheritance_->setCurrentIndex(bone ? static_cast<int>(bone->inheritance) : -1);
+        enabled_->setEnabled(constraint && !animate && !posed);
+        enabled_->setChecked(constraint && constraint->enabled);
+        configure_constraint_->setVisible(constraint != nullptr);
+        configure_constraint_->setEnabled(constraint && !animate && !posed && selected_ids.size() == 1 &&
+                                          !viewport_.previewed_character());
+        constraint_details_->setVisible(constraint != nullptr);
+        if (constraint) {
+            auto details = describe_constraint(*constraint);
+            if (const auto overlay = viewport_.inspect_constraint_overlay(record->id);
+                overlay && !overlay->diagnostic.isEmpty())
+                details += "\n" + overlay->diagnostic;
+            constraint_details_->setText(details);
+        }
+        if (record) {
+            const auto assign_action = [&](const QString& action, const QString& label) {
+                configure_artwork_->setProperty("action", action);
+                configure_artwork_->setText(label);
+                configure_artwork_->setVisible(master_setup());
+            };
+            if (std::holds_alternative<SlotDefinition>(record->rig)) {
+                assign_action("rig.slot_configure", "Configure Slot…");
+                slot_attachment_->setVisible(!posed && !viewport_.previewed_character() &&
+                    (!animate || (property_animation_ && property_animation_->can_edit_inspector_channel(
+                        record->id, AnimationChannel::attachment))));
+            } else if (std::holds_alternative<SkinDefinition>(record->rig)) {
+                assign_action("rig.skin_configure", "Configure Skin…");
+            } else if (std::holds_alternative<RegionDefinition>(record->rig) ||
+                       std::holds_alternative<MeshAttachmentDefinition>(record->rig)) {
+                assign_action("rig.attachment_configure", "Configure Attachment…");
+            }
+        }
+        for (std::size_t i = 0; i < numeric_.size(); ++i) {
+            const QSignalBlocker block(numeric_[i]);
+            const auto value = record ? displayed_property(*record, i, animate || posed) : std::nullopt;
+            numeric_[i]->setEnabled(value && *value >= numeric_[i]->minimum() &&
+                                    *value <= numeric_[i]->maximum());
+            numeric_[i]->setPrefix({});
+            numeric_[i]->setSpecialValueText(value ? QString{} : QStringLiteral("—"));
+            numeric_[i]->setValue(value.value_or(numeric_[i]->minimum()));
+            displayed_numbers_[i] = numeric_[i]->value();
+            numeric_[i]->clear_modified();
+        }
+        if (record) {
+            const auto& t = record->local;
+            auto description = QStringLiteral("Setup position  %1, %2\nLinear  %3  %4  %5  %6")
+                                   .arg(t.translation.x, 0, 'f', 1)
+                                   .arg(t.translation.y, 0, 'f', 1)
+                                   .arg(t.linear.m00, 0, 'f', 2)
+                                   .arg(t.linear.m01, 0, 'f', 2)
+                                   .arg(t.linear.m10, 0, 'f', 2)
+                                   .arg(t.linear.m11, 0, 'f', 2);
+            if (bone)
+                description += QStringLiteral("\nLength  %1").arg(bone->length, 0, 'f', 1);
+            if (stack_selection && stack_selection->mesh == record->id)
+                description += QStringLiteral("\nDeformer stage %1").arg(stack_selection->operation);
+            if (const auto* control = std::get_if<ControlDefinition>(&record->rig))
+                description += QStringLiteral("\nRig control %1 %2").arg(control->value).arg(QString::fromStdString(control->unit));
+            if (const auto link = std::get_if<CharacterDefinition>(&record->rig)) {
+                const auto source = project.object(link->skeleton);
+                description +=
+                    QStringLiteral("\nRig  %1\nOverridden bones  %2")
+                        .arg(source ? QString::fromStdString(source->name) : QStringLiteral("External"))
+                        .arg(link->bones.size());
+            }
+            auto owner = record;
+            while (owner && owner->parent && !std::holds_alternative<SkeletonDefinition>(owner->rig))
+                owner = project.object(owner->parent);
+            if (owner && std::holds_alternative<SkeletonDefinition>(owner->rig)) {
+                const auto dependents = project.rig_dependents(owner->id).size();
+                if (dependents)
+                    description.prepend(QStringLiteral("Shared master rig · %1 linked characters\n\n").arg(dependents));
+            }
+            inspector_->setText(description);
+        } else
+            inspector_->clear();
+    }
+
+  private:
+    const inspector::Property* active_property() const {
+        const auto index = property_selector_->currentIndex();
+        if (index < 0) return nullptr;
+        return &inspector::properties().at(static_cast<std::size_t>(property_selector_->currentData().toInt()));
+    }
+    struct StackProperty {
+        ObjectId mesh, binding;
+        std::uint64_t operation{};
+        double strength{};
+    };
+    std::optional<StackProperty> stack_property(const ObjectRecord& record, bool find_binding) const {
+        StackProperty result;
+        if (const auto* binding = std::get_if<StackStrengthDefinition>(&record.rig)) {
+            result.mesh = record.parent;
+            result.binding = record.id;
+            result.operation = binding->operation;
+        } else if (const auto stage = viewport_.selected_stack_stage(); stage && stage->mesh == record.id) {
+            result.mesh = stage->mesh;
+            result.operation = stage->operation;
+        } else return std::nullopt;
+        const auto owner = viewport_.document().object(result.mesh);
+        const auto* mesh = owner ? std::get_if<MeshDefinition>(&owner->rig) : nullptr;
+        if (!mesh) return std::nullopt;
+        const auto op = std::ranges::find(mesh->stack, result.operation, &DeformerOperation::id);
+        if (op == mesh->stack.end() || op->kind == DeformerKind::skinning) return std::nullopt;
+        result.strength = op->strength;
+        if (!result.binding && find_binding) {
+            for (const auto id : viewport_.document().children(result.mesh)) {
+                const auto child = viewport_.document().object(id);
+                const auto* binding = child ? std::get_if<StackStrengthDefinition>(&child->rig) : nullptr;
+                if (binding && binding->operation == result.operation) { result.binding = id; break; }
+            }
+        }
+        return result;
+    }
+    std::optional<inspector::Value> read_property(const inspector::Property& field, const ObjectRecord& record) const {
+        if (!field.stack_owner) {
+            if (field.channel && !animation_target_matches(*field.channel, record.rig)) return std::nullopt;
+            return field.read(record);
+        }
+        const auto stack = stack_property(record, animating_());
+        if (stack && (!animating_() || stack->binding)) return stack->strength;
+        return std::nullopt;
+    }
+    void refresh_properties(bool animate, bool posed) {
+        const auto previous = property_selector_->currentData();
+        const QSignalBlocker block(property_selector_);
+        property_selector_->clear();
+        std::vector<ObjectRecord> records;
+        records.reserve(inspected_objects_.size());
+        for (const auto id : inspected_objects_)
+            if (auto record = viewport_.inspector_source(id)) records.push_back(std::move(*record));
+        if (!records.empty() && records.size() == inspected_objects_.size()) {
+            const auto& fields = inspector::properties();
+            for (std::size_t i = 0; i < fields.size(); ++i) {
+                const auto& field = fields[i];
+                if (animate && (!field.channel || !property_animation_)) continue;
+                if (posed && (animate || (field.id != "bone.length" && field.id != "constraint.mix" &&
+                                         field.id != "control.value"))) continue;
+                if (std::ranges::all_of(records, [&](const auto& record) {
+                    if (!read_property(field, record)) return false;
+                    if (!animate) return true;
+                    const auto target = field.stack_owner ? stack_property(record, true)->binding : record.id;
+                    return property_animation_->can_edit_inspector_channel(target, *field.channel);
+                })) property_selector_->addItem(field.label, static_cast<int>(i));
+            }
+        }
+        if (const auto index = property_selector_->findData(previous); index >= 0)
+            property_selector_->setCurrentIndex(index);
+        display_property();
+    }
+    void display_property() {
+        const auto* field = active_property();
+        property_input_->setEnabled(field != nullptr);
+        const auto linked = viewport_.authoring_pose() ? viewport_.document().object(viewport_.previewed_character())
+                                                       : std::nullopt;
+        const auto* character = linked ? std::get_if<CharacterDefinition>(&linked->rig) : nullptr;
+        property_reset_->setText(character ? "Reset to Inherited" : "Reset Property");
+        property_reset_->setEnabled(field && (character || field->default_value) && !animating_());
+        property_input_->setEnabled(field && (field->write || field->stack_owner) &&
+                                    (!viewport_.authoring_pose() || character));
+        property_value_label_->setText("Value");
+        if (!field) return;
+        std::optional<inspector::Value> first;
+        bool mixed = false;
+        std::size_t keys = 0, overridden = 0;
+        for (const auto id : inspected_objects_) {
+            const auto record = viewport_.inspector_source(id);
+            if (!record) return;
+            auto value = read_property(*field, *record);
+            if (!value) return;
+            if (character) {
+                if (field->id == "bone.length") {
+                    const auto found = character->bones.find(id);
+                    if (found != character->bones.end() && found->second.length) { value = *found->second.length; ++overridden; }
+                } else if (field->id == "constraint.mix") {
+                    const auto found = character->constraints.find(id);
+                    if (found != character->constraints.end() && found->second.mix) { value = *found->second.mix; ++overridden; }
+                } else if (field->id == "control.value") {
+                    const auto found = character->controls.find(id);
+                    if (found != character->controls.end()) { value = found->second; ++overridden; }
+                }
+            }
+            if (animating_() && field->channel && property_animation_) {
+                const auto target = field->stack_owner ? stack_property(*record, true)->binding : id;
+                if (keyed_here_(target, *field->channel)) ++keys;
+                if (const auto* number = std::get_if<double>(&*value))
+                    value = property_animation_->deformation_value(target, *field->channel, *number);
+                else if (const auto* integer = std::get_if<int>(&*value))
+                    value = static_cast<int>(property_animation_->deformation_value(target, *field->channel, *integer));
+                else if (const auto* text = std::get_if<QString>(&*value); text && *field->channel == AnimationChannel::attachment)
+                    value = QString::fromStdString(property_animation_->inspector_attachment(target, text->toStdString()));
+            }
+            mixed |= first && *first != *value;
+            if (!first) first = std::move(value);
+        }
+        if (!first) return;
+        current_value_ = *first;
+        if (keys) property_value_label_->setText(keys == inspected_objects_.size() ? "Value ◆" : "Value ◇");
+        else if (character) property_value_label_->setText(overridden == 0 ? "Inherited"
+            : overridden == inspected_objects_.size() ? "Override" : "Mixed inheritance");
+        property_input_->setToolTip(keys ? QString("%1 selected objects keyed here").arg(keys) : QString{});
+        const QSignalBlocker numbers(property_number_), choices(property_choice_), text(property_text_);
+        const auto display_number = [&](double value, int precision) {
+            property_number_->setDecimals(precision);
+            property_number_->setRange(field->minimum, field->maximum);
+            property_number_->setSuffix(field->unit);
+            property_number_->setPrefix(mixed ? "Mixed · " : "");
+            property_number_->setValue(value);
+            initial_property_number_ = property_number_->value();
+            property_number_->clear_modified();
+            property_input_->setCurrentWidget(property_number_);
+        };
+        if (const auto* number = std::get_if<double>(&*first)) display_number(*number, 6);
+        else if (const auto* integer = std::get_if<int>(&*first); integer && field->choices.empty())
+            display_number(*integer, 0);
+        else if (const auto* str = std::get_if<QString>(&*first)) {
+            property_text_->setPlaceholderText(mixed ? "Mixed values" : "");
+            property_text_->setText(mixed ? QString{} : *str);
+            property_text_->setModified(false);
+            property_input_->setCurrentWidget(property_text_);
+        } else if (const auto* color = std::get_if<QColor>(&*first)) {
+            property_color_->setText(mixed ? QStringLiteral("Mixed colors…") : color->name(QColor::HexArgb));
+            property_input_->setCurrentWidget(property_color_);
+        } else {
+            property_choice_->clear();
+            property_choice_->setPlaceholderText("Mixed values");
+            int chosen = -1;
+            if (const auto* asset = std::get_if<AssetId>(&*first)) {
+                auto& project = viewport_.document();
+                property_assets_ = project.asset_ids();
+                for (const auto id : property_assets_) {
+                    if (id == *asset) chosen = property_choice_->count();
+                    property_choice_->addItem(QString::fromStdString(project.asset(id)->path));
+                }
+            } else if (const auto* checked = std::get_if<bool>(&*first)) {
+                property_choice_->addItem("Off", false);
+                property_choice_->addItem("On", true);
+                chosen = *checked ? 1 : 0;
+            } else {
+                for (qsizetype i = 0; i < field->choices.size(); ++i)
+                    property_choice_->addItem(field->choices[i], static_cast<int>(i));
+                chosen = std::get<int>(*first);
+            }
+            property_choice_->setCurrentIndex(mixed ? -1 : chosen);
+            property_input_->setCurrentWidget(property_choice_);
+        }
+    }
+    bool begin_property_scrub() {
+        const auto* field = active_property();
+        if (!field || !property_input_->isEnabled() ||
+            (!field->channel && field->id != "drive.scale" && field->id != "drive.offset" &&
+                       field->id != "bone.length" && !field->id.startsWith("region.")) ||
+            property_input_->currentWidget() != property_number_ || property_scrub_ || numeric_scrub_ || property_revision_ != viewport_.document().revision() ||
+            !std::ranges::equal(viewport_.selected_objects(), inspected_objects_)) return false;
+        if (animating_() && property_animation_) property_animation_->pause_deformation_playback();
+        const auto initial = property_number_->value();
+        property_scrub_ = PropertyScrub{field->channel, initial, initial};
+        return true;
+    }
+    void preview_property_scrub(double dx) {
+        if (!property_scrub_) return;
+        auto& gesture = *property_scrub_;
+        const auto delta = std::holds_alternative<int>(current_value_) ? std::round(dx / 10) : dx * 0.01;
+        gesture.value = std::clamp(gesture.start + delta, property_number_->minimum(), property_number_->maximum());
+        std::vector<AnimationPreviewValue> values;
+        ViewportScene::InspectorPreview setup;
+        if (dx != 0) {
+            const auto* field = active_property();
+            for (const auto id : inspected_objects_) {
+                if (field && field->stack_owner) {
+                    const auto record = viewport_.document().object(id);
+                    const auto stage = record ? stack_property(*record, true) : std::nullopt;
+                    if (!stage) continue;
+                    if (stage->binding) values.push_back({stage->binding, *gesture.channel, gesture.value});
+                    else setup.stack[{stage->mesh, stage->operation}] = gesture.value;
+                } else if (gesture.channel) values.push_back({id, *gesture.channel, gesture.value});
+                else if (field && field->id == "bone.length") setup.lengths.emplace(id, gesture.value);
+                else if (field) {
+                    auto record = viewport_.inspector_source(id);
+                    if (!record) continue;
+                    if (const auto* drive = std::get_if<DriveDefinition>(&record->rig)) {
+                        auto params = RigPose::DriveParameters{drive->scale, drive->offset};
+                        (field->id == "drive.scale" ? params.scale : params.offset) = gesture.value;
+                        setup.drives.emplace(id, params);
+                    } else if (std::holds_alternative<RegionDefinition>(record->rig)) {
+                        field->write(*record, gesture.value);
+                        setup.regions.emplace(id, std::get<RegionDefinition>(std::move(record->rig)));
+                    }
+                }
+            }
+        }
+        viewport_.preview_inspector_values(values, std::move(setup));
+        const QSignalBlocker block(property_number_);
+        property_number_->setValue(gesture.value);
+    }
+    void finish_property_scrub(bool commit) {
+        if (!property_scrub_) return;
+        const auto gesture = *std::exchange(property_scrub_, std::nullopt);
+        viewport_.preview_inspector_values({});
+        if (commit && gesture.start != gesture.value) {
+            if (std::holds_alternative<int>(current_value_)) edit_property(static_cast<int>(gesture.value));
+            else edit_property(gesture.value);
+        } else display_property();
+    }
+    void edit_property(const inspector::Value& value, bool inherited = false) {
+        auto& project = viewport_.document();
+        const auto* field = active_property();
+        if (refreshing_ || !field || (!field->write && !field->stack_owner) || property_revision_ != project.revision() ||
+            property_session_ != viewport_.project_session() || animating_() != inspector_animate_ ||
+            viewport_.authoring_pose() != inspector_pose_ || (animating_() && viewport_.authoring_tick() != inspected_tick_) ||
+            !std::ranges::equal(viewport_.selected_objects(), inspected_objects_) ||
+            value.index() != current_value_.index()) return;
+        if (viewport_.authoring_pose()) {
+            const auto character = project.object(viewport_.previewed_character());
+            const auto* existing = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+            if (!existing || !std::holds_alternative<double>(value)) return;
+            if (existing->external && !std::ranges::all_of(inspected_objects_, [this](ObjectId id) {
+                    return !viewport_.document().object(id) && viewport_.inspector_source(id).has_value();
+                })) return;
+            auto edited = *existing;
+            const auto number = std::get<double>(value);
+            for (const auto id : inspected_objects_) {
+                if (field->id == "bone.length") {
+                    auto& bone = edited.bones[id];
+                    bone.length = inherited ? std::nullopt : std::optional{number};
+                    if (bone == CharacterBoneOverride{}) edited.bones.erase(id);
+                } else if (field->id == "constraint.mix") {
+                    auto& constraint = edited.constraints[id];
+                    constraint.mix = inherited ? std::nullopt : std::optional{number};
+                    if (constraint == CharacterConstraintOverride{}) edited.constraints.erase(id);
+                } else if (field->id == "control.value") {
+                    if (inherited) edited.controls.erase(id);
+                    else edited.controls.insert_or_assign(id, number);
+                }
+            }
+            if (edited != *existing) {
+                const ProjectCommand command = UpdateRig{character->id, std::move(edited)};
+                static_cast<void>(edit_batch(std::span{&command, 1}, {project.id(), property_revision_}));
+            }
+            inspected_revision_ = 0;
+            refresh();
+            return;
+        }
+        std::vector<ProjectCommand> commands;
+        std::vector<AnimationPreviewValue> keys;
+        std::map<ObjectId, MeshDefinition> stack_edits;
+        for (const auto id : inspected_objects_) {
+            auto record = project.object(id);
+            if (!record) return;
+            const auto old = read_property(*field, *record);
+            if (!old) return;
+            if (field->stack_owner) {
+                const auto stage = stack_property(*record, animating_());
+                if (!stage) return;
+                const auto strength = std::get<double>(value);
+                if (animating_()) keys.push_back({stage->binding, AnimationChannel::stack_strength, strength});
+                else if (strength != stage->strength) {
+                    if (!stack_edits.contains(stage->mesh))
+                        stack_edits.emplace(stage->mesh, std::get<MeshDefinition>(project.object(stage->mesh)->rig));
+                    auto& operations = stack_edits.at(stage->mesh).stack;
+                    std::ranges::find(operations, stage->operation, &DeformerOperation::id)->strength = strength;
+                }
+            } else if (animating_()) {
+                if (!field->channel || !property_animation_) return;
+                const auto* number = std::get_if<double>(&value);
+                if (const auto* text = std::get_if<QString>(&value))
+                    keys.push_back({id, *field->channel, 0, text->toStdString()});
+                else keys.push_back({id, *field->channel, number ? *number : std::get<int>(value)});
+            } else if (*old != value) {
+                const auto asset = record->asset;
+                field->write(*record, value);
+                if (record->asset != asset) commands.emplace_back(AssignAsset{id, record->asset});
+                else commands.emplace_back(UpdateRig{id, std::move(record->rig)});
+            }
+        }
+        for (auto& [id, mesh] : stack_edits) commands.emplace_back(UpdateRig{id, std::move(mesh)});
+        if (!keys.empty() && property_animation_) property_animation_->stage_inspector_values(keys);
+        if (!commands.empty()) static_cast<void>(edit_batch(commands, {project.id(), property_revision_}));
+        inspected_revision_ = 0;
+        refresh();
+    }
+
+    class TransformScrubLabel final : public QLabel {
+      public:
+        using QLabel::QLabel;
+        std::function<bool()> start;
+        std::function<void(double)> move;
+        std::function<void(bool)> finish;
+      protected:
+        void mousePressEvent(QMouseEvent* event) override {
+            if (event->button() != Qt::LeftButton) return;
+            setFocusPolicy(Qt::ClickFocus);
+            setFocus(Qt::MouseFocusReason);
+            if (!start()) return;
+            origin_ = event->globalPosition().x();
+            active_ = true;
+            setProperty("dynamo.localInput", true);
+            event->accept();
+        }
+        void mouseMoveEvent(QMouseEvent* event) override {
+            if (active_) move(event->globalPosition().x() - origin_);
+        }
+        void mouseReleaseEvent(QMouseEvent* event) override {
+            if (event->button() == Qt::LeftButton) end(true);
+        }
+        void keyPressEvent(QKeyEvent* event) override {
+            if (active_ && event->key() == Qt::Key_Escape) {
+                end(false);
+                event->accept();
+            } else QLabel::keyPressEvent(event);
+        }
+        void focusOutEvent(QFocusEvent* event) override {
+            end(false);
+            QLabel::focusOutEvent(event);
+        }
+        bool event(QEvent* event) override {
+            if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide) end(false);
+            if (active_ && event->type() == QEvent::ShortcutOverride &&
+                static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+                event->accept();
+                return true;
+            }
+            return QLabel::event(event);
+        }
+      private:
+        void end(bool commit) {
+            if (!std::exchange(active_, false)) return;
+            setProperty("dynamo.localInput", false);
+            finish(commit);
+        }
+        double origin_ = 0;
+        bool active_ = false;
+    };
+
+    class PropertySpinBox final : public QDoubleSpinBox {
+      public:
+        using QDoubleSpinBox::QDoubleSpinBox;
+        bool modified() const { return lineEdit()->isModified(); }
+        void clear_modified() { lineEdit()->setModified(false); }
+    };
+
+    struct NumericScrub {
+        std::size_t field;
+        double start;
+        std::vector<UpdateTransform> original;
+    };
+    bool begin_numeric_scrub(std::size_t field) {
+        const auto& project = viewport_.document();
+        if (numeric_scrub_ || inspected_objects_.empty() || !numeric_[field]->isEnabled() || project.revision() != inspected_revision_ ||
+            project.id() != document_ || animating_() != inspector_animate_ ||
+            viewport_.authoring_pose() != inspector_pose_ ||
+            (inspector_animate_ && viewport_.authoring_tick() != inspected_tick_) ||
+            !std::ranges::equal(viewport_.selected_objects(), inspected_objects_))
+            return false;
+        viewport_.prepare_authoring_frame();
+        const auto primary = project.object(inspected_objects_.front());
+        const auto displayed = primary ? displayed_property(*primary, field, inspector_animate_ || inspector_pose_)
+                                       : std::nullopt;
+        if (!displayed) return false;
+        NumericScrub scrub{field, *displayed, {}};
+        for (const auto id : inspected_objects_) {
+            const auto object = project.object(id);
+            if (!object || !std::holds_alternative<BoneDefinition>(object->rig)) return false;
+            const auto local = inspector_animate_ || inspector_pose_
+                ? viewport_.authoring_transform(id) : std::optional{object->local};
+            if (!local) return false;
+            scrub.original.push_back({id, *local});
+        }
+        if (!viewport_.preview_numeric_transform(scrub.original, true)) return false;
+        numeric_scrub_ = std::move(scrub);
+        return true;
+    }
+    void preview_numeric_scrub(double dx) {
+        if (!numeric_scrub_) return;
+        const auto& scrub = *numeric_scrub_;
+        auto* editor = numeric_[scrub.field];
+        auto edits = scrub.original;
+        const auto delta = dx * (scrub.field >= 6 ? 0.01 : 1.0);
+        const auto value = std::clamp(scrub.start + delta, editor->minimum(), editor->maximum());
+        for (auto& edit : edits) {
+            if (dx == 0) continue;
+            if (scrub.field < 2) {
+                (scrub.field == 0 ? edit.local.translation.x : edit.local.translation.y) = value;
+                continue;
+            }
+            auto axes = editable_linear_transform(edit.local.linear);
+            if (!axes) return;
+            switch (scrub.field) {
+            case 5: axes->rotation = value * std::numbers::pi / 180; break;
+            case 6: axes->scale.x = value; break;
+            case 7: if (value == 0) return; axes->scale.y = value; break;
+            case 8: axes->shear = value; break;
+            default: return;
+            }
+            edit.local.linear = Transform2D::from_components({}, axes->rotation, axes->scale, {axes->shear, 0}).linear;
+        }
+        if (!viewport_.preview_numeric_transform(edits, false)) {
+            finish_numeric_scrub(false);
+            return;
+        }
+        const QSignalBlocker blocked(editor);
+        editor->setPrefix({});
+        editor->setValue(value);
+    }
+    void finish_numeric_scrub(bool commit) {
+        if (!numeric_scrub_) return;
+        numeric_scrub_.reset();
+        viewport_.finish_numeric_transform(commit);
+        inspected_revision_ = 0;
+        refresh();
+    }
+    std::optional<NumericScrub> numeric_scrub_;
+
+    void refresh_key_state(bool animate) {
+        key_edited_->setVisible(animate && !inspected_objects_.empty());
+        constexpr std::array channels{
+            AnimationChannel::translation_x, AnimationChannel::translation_y,
+            AnimationChannel::translation_x, AnimationChannel::translation_x, AnimationChannel::draw_order,
+            AnimationChannel::rotation, AnimationChannel::scale_x, AnimationChannel::scale_y,
+            AnimationChannel::shear_x};
+        for (std::size_t i = 0; i < scrub_labels_.size(); ++i) {
+            auto* label = scrub_labels_[i];
+            if (!label) continue;
+            const auto count = animate ? std::ranges::count_if(inspected_objects_, [&](ObjectId object) {
+                return keyed_here_(object, channels[i]);
+            }) : 0;
+            const auto name = numeric_[i]->accessibleName();
+            label->setText(count == 0 ? name : name + (std::cmp_equal(count, inspected_objects_.size())
+                                                        ? QStringLiteral(" ◆") : QStringLiteral(" ◇")));
+            label->setAccessibleDescription(count == 0 ? QString{} : tr_key_count(count));
+        }
+    }
+    QString tr_key_count(std::ptrdiff_t count) const {
+        return QString("%1 of %2 selected objects have a key at the playhead")
+            .arg(count).arg(inspected_objects_.size());
+    }
+
+    static bool transform_field(std::size_t field) { return field < 2 || field >= 5; }
+    std::optional<double> displayed_property(ObjectRecord record, std::size_t field, bool pose) const {
+        if (pose && transform_field(field)) {
+            const auto local = viewport_.authoring_transform(record.id);
+            if (!local) return std::nullopt;
+            record.local = *local;
+        } else if (pose) return std::nullopt;
+        return property_number(record, field);
+    }
+    static std::optional<double> property_number(const ObjectRecord& record, std::size_t field) {
+        const bool transformable = record.rig.index() <= 2 || std::holds_alternative<RegionDefinition>(record.rig) ||
+                                   std::holds_alternative<MeshAttachmentDefinition>(record.rig);
+        if (field >= 5 && transformable) {
+            const auto components = editable_linear_transform(record.local.linear);
+            if (!components) return std::nullopt;
+            switch (field) {
+            case 5: return components->rotation * 180 / std::numbers::pi;
+            case 6: return components->scale.x;
+            case 7: return components->scale.y;
+            case 8: return components->shear;
+            default: return std::nullopt;
+            }
+        }
+        if (field < 2 && transformable)
+            return field == 0 ? record.local.translation.x : record.local.translation.y;
+        if (field == 2)
+            if (const auto* bone = std::get_if<BoneDefinition>(&record.rig)) return bone->length;
+        if (field == 3)
+            if (const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig)) return constraint->mix;
+        if (field == 4)
+            if (const auto* slot = std::get_if<SlotDefinition>(&record.rig)) return slot->order;
+        return std::nullopt;
+    }
+    void refresh_multiple(const Project& project, bool animate) {
+        name_->clear();
+        name_->setEnabled(false);
+        inheritance_->setCurrentIndex(-1);
+        inheritance_->setEnabled(false);
+        enabled_->setChecked(false);
+        enabled_->setEnabled(false);
+        for (std::size_t field = 0; field < numeric_.size(); ++field) {
+            auto* editor = numeric_[field];
+            const QSignalBlocker block(editor);
+            std::optional<double> first;
+            bool mixed = false;
+            bool available = true;
+            for (const auto id : inspected_objects_) {
+                const auto item = project.object(id);
+                const auto value = item ? displayed_property(*item, field, animate || viewport_.authoring_pose()) : std::nullopt;
+                if (!value || *value < editor->minimum() || *value > editor->maximum()) {
+                    available = false;
+                    break;
+                }
+                if (!first) first = value;
+                mixed = mixed || *first != *value;
+            }
+            editor->setEnabled(available);
+            editor->setPrefix(available && mixed ? QStringLiteral("Mixed · ") : QString{});
+            editor->setSpecialValueText(available ? QString{} : QStringLiteral("—"));
+            editor->setValue(available ? *first : editor->minimum());
+            displayed_numbers_[field] = editor->value();
+            editor->clear_modified();
+        }
+        inspector_->setText(QStringLiteral("%1 objects selected").arg(inspected_objects_.size()));
+    }
+
+    enum class DropPosition { above, onto, below };
+    class HierarchyTree final : public QTreeWidget {
+      public:
+        explicit HierarchyTree(QWidget* parent) : QTreeWidget(parent) {
+            setDragEnabled(true);
+            setAcceptDrops(true);
+            setDragDropMode(QAbstractItemView::DragDrop);
+        }
+        std::function<bool(ObjectId)> begin;
+        std::function<bool(ObjectId, DropPosition)> accepts, commit;
+        std::function<void()> end;
+
+      protected:
+        void startDrag(Qt::DropActions) override {
+            const auto* current = currentItem();
+            if (!current || !begin(item_id(*current))) return;
+            auto* drag = new QDrag(this);
+            auto* data = new QMimeData;
+            data->setData("application/x-dynamo-hierarchy-item", {});
+            drag->setMimeData(data);
+            drag->exec(Qt::CopyAction);
+            drag->deleteLater();
+            clear_indicator();
+            end();
+        }
+        void dragEnterEvent(QDragEnterEvent* event) override {
+            if (event->source() == this && event->mimeData()->hasFormat("application/x-dynamo-hierarchy-item"))
+                event->acceptProposedAction();
+            else
+                event->ignore();
+        }
+        void dragMoveEvent(QDragMoveEvent* event) override {
+            const auto point = event->position().toPoint();
+            const auto* item = itemAt(point);
+            const auto position = drop_position(item, point);
+            if (event->source() == this && item && accepts(item_id(*item), position)) {
+                indicator_ = {visualItemRect(item), position};
+                viewport()->update();
+                event->acceptProposedAction();
+            } else {
+                clear_indicator();
+                event->ignore();
+            }
+        }
+        void dragLeaveEvent(QDragLeaveEvent* event) override {
+            clear_indicator();
+            event->accept();
+        }
+        void dropEvent(QDropEvent* event) override {
+            const auto point = event->position().toPoint();
+            const auto* item = itemAt(point);
+            clear_indicator();
+            if (event->source() == this && item && commit(item_id(*item), drop_position(item, point)))
+                event->acceptProposedAction();
+            else
+                event->ignore();
+        }
+        void paintEvent(QPaintEvent* event) override {
+            QTreeWidget::paintEvent(event);
+            if (!indicator_) return;
+            const auto& [rect, position] = *indicator_;
+            QPainter painter(viewport());
+            painter.setPen(QPen(palette().highlight().color().lighter(150), 2));
+            if (position == DropPosition::onto) painter.drawRect(rect.adjusted(1, 1, -2, -2));
+            else {
+                const auto y = position == DropPosition::above ? rect.top() + 1 : rect.bottom() - 1;
+                painter.drawLine(rect.left(), y, rect.right(), y);
+            }
+        }
+
+      private:
+        DropPosition drop_position(const QTreeWidgetItem* item, QPoint point) const {
+            if (!item) return DropPosition::onto;
+            const auto row = visualItemRect(item);
+            if (point.y() - row.top() < row.height() / 4) return DropPosition::above;
+            if (row.bottom() - point.y() < row.height() / 4) return DropPosition::below;
+            return DropPosition::onto;
+        }
+        void clear_indicator() {
+            if (!indicator_) return;
+            indicator_.reset();
+            viewport()->update();
+        }
+        std::optional<std::pair<QRect, DropPosition>> indicator_;
+
+    };
+
+    void refresh_control_selection(const Project& project, bool rebuilt) {
+        const auto selection = viewport_.selected_objects();
+        if (!rebuilt && std::ranges::equal(selection, controls_selection_)) return;
+        const QSignalBlocker blocker(controls_list_);
+        if (rebuilt) {
+            controls_list_->clear();
+            control_items_.clear();
+            for (const auto id : project.traversal()) {
+                const auto record = project.object(id);
+                if (!record || !std::holds_alternative<ControlDefinition>(record->rig)) continue;
+                auto* row = new QListWidgetItem(QString::fromStdString(record->name), controls_list_);
+                row->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id.scope));
+                row->setData(Qt::UserRole + 1, QVariant::fromValue<qulonglong>(id.sequence));
+                control_items_.emplace(id, row);
+            }
+        }
+        controls_selection_.assign(selection.begin(), selection.end());
+        for (int i = 0; i < controls_list_->count(); ++i) {
+            auto* row = controls_list_->item(i);
+            const ObjectId id{row->data(Qt::UserRole).toULongLong(), row->data(Qt::UserRole + 1).toULongLong()};
+            row->setSelected(std::ranges::find(selection, id) != selection.end());
+        }
+    }
+    static bool* visibility(RigDefinition& definition) {
+        return std::visit([](auto& value) -> bool* {
+            if constexpr (requires { value.visible; }) return &value.visible;
+            return nullptr;
+        }, definition);
+    }
+    std::vector<ObjectId> selection_roots(std::span<const ObjectId> ids) const {
+        const auto& document = viewport_.document();
+        std::set<ObjectId> selected(ids.begin(), ids.end());
+        std::vector<ObjectId> roots;
+        for (const auto id : selected) {
+            auto record = document.object(id);
+            if (!record) continue;
+            while (record->parent && !selected.contains(record->parent)) {
+                record = document.object(record->parent);
+                if (!record) break;
+            }
+            if (!record || !record->parent) roots.push_back(id);
+        }
+        return roots;
+    }
+    bool edit_batch(std::span<const ProjectCommand> commands, EditContext context) {
+        const auto result = viewport_.document().execute(commands, context);
+        if (!result) {
+            window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
+            return false;
+        }
+        viewport_.redraw();
+        return true;
+    }
+    bool exercise_native_order(const QString& handoff, ObjectId other_root, ObjectId rig,
+                               ObjectId bone, ObjectId sibling) {
+        auto& project = viewport_.document();
+        const auto scenario = qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_CASE", "onto");
+        const auto source_id = scenario == "above" ? sibling : bone;
+        const auto original_world = project.world_transform(source_id);
+        if (!original_world) return false;
+        ObjectId target_id = scenario == "above" ? bone : sibling;
+        ObjectId destination = scenario == "above" || scenario == "below" ? rig : sibling;
+        if (scenario == "cross" || scenario == "invalid") {
+            const auto marker = project.execute(CreateObject{"Insertion anchor", sibling, {}, {}, BoneDefinition{}});
+            if (!marker) return false;
+            target_id = marker->created_objects.front();
+        }
+        if (scenario == "group") {
+            const auto marker = project.execute(CreateObject{"Group destination", rig, {}, {}, BoneDefinition{}});
+            if (!marker) return false;
+            target_id = destination = marker->created_objects.front();
+            viewport_.select_objects({bone, sibling});
+        } else {
+            viewport_.select_object(source_id);
+        }
+        refresh();
+        window_.raise();
+        window_.activateWindow();
+        tree_->expandAll();
+        QCoreApplication::processEvents();
+        const auto point = [this](ObjectId object, int edge) {
+            const auto rect = tree_->visualItemRect(items_.at(object));
+            auto position = rect.center();
+            if (edge < 0) position.setY(rect.top() + std::max(1, rect.height() / 6));
+            if (edge > 0) position.setY(rect.bottom() - 1);
+            return tree_->viewport()->mapToGlobal(position);
+        };
+        const int edge = scenario == "above" || scenario == "cross" ? -1 : scenario == "below" ? 1 : 0;
+        if (scenario == "invalid") target_id = other_root;
+        const auto source = point(source_id, 0), target = point(target_id, edge);
+        const auto coordinates = QString("%1 %2 %3 %4\n").arg(source.x()).arg(source.y())
+                                     .arg(target.x()).arg(target.y()).toUtf8();
+        QSaveFile file(handoff);
+        if (!file.open(QIODevice::WriteOnly) || file.write(coordinates) != coordinates.size() || !file.commit())
+            return false;
+        QEventLoop wait_for_drop;
+        const auto previous = project.revision();
+        const auto before = project.ordered_children(destination);
+        const auto after_drop = project.subscribe([&](const ProjectChange& change) {
+            if (change.previous_revision == previous)
+                QTimer::singleShot(0, &wait_for_drop, &QEventLoop::quit);
+        });
+        QTimer::singleShot(scenario == "invalid" ? 3000 : 10000, &wait_for_drop, &QEventLoop::quit);
+        wait_for_drop.exec();
+        if (scenario == "invalid") {
+            const bool rejected = project.revision() == previous;
+            qInfo() << "OS-mediated invalid hierarchy drop rejected" << rejected;
+            return rejected;
+        }
+        const auto moved = project.object(source_id);
+        const auto after = project.ordered_children(destination);
+        const auto actual_world = project.world_transform(source_id);
+        if (!moved || moved->parent != destination || project.revision() != previous + 1 ||
+            !actual_world || *actual_world != *original_world ||
+            (scenario == "above" && after.front() != sibling) ||
+            (scenario == "below" && after.back() != bone) ||
+            (scenario == "cross" && after.front() != bone) ||
+            (scenario == "group" && after != std::vector{bone, sibling})) {
+            QStringList order_names;
+            for (const auto id : after) order_names.push_back(QString::fromStdString(project.object(id)->name));
+            qWarning() << "OS-mediated hierarchy drag failed" << scenario << project.revision() << previous
+                       << (moved ? moved->parent.sequence : 0) << destination.sequence << order_names;
+            return false;
+        }
+        refresh();
+        const auto proof = qEnvironmentVariable("DYNAMO_ORDER_CAPTURE");
+        if (!proof.isEmpty() && !window_.grab().save(proof, "BMP")) return false;
+        if (!project.undo() || project.ordered_children(destination) != before ||
+            !project.redo() || project.ordered_children(destination) != after || !project.undo())
+            return false;
+        qInfo() << "OS-mediated hierarchy drag preserved world transform and supported undo/redo" << scenario;
+        refresh();
+        return true;
+    }
+    struct DrawOrder {
+        EditContext context;
+        std::vector<ObjectRecord> slots;
+        std::set<ObjectId> selected;
+    };
+    std::optional<DrawOrder> draw_order() const {
+        if (!master_setup()) return std::nullopt;
+        auto& project = viewport_.document();
+        DrawOrder result{{project.id(), project.revision()}, {}, {}};
+        ObjectId rig{};
+        for (const auto id : viewport_.selected_objects()) {
+            auto record = project.object(id);
+            if (record && (std::holds_alternative<RegionDefinition>(record->rig) ||
+                           std::holds_alternative<MeshAttachmentDefinition>(record->rig)))
+                record = project.object(record->parent);
+            if (!record || !std::holds_alternative<SlotDefinition>(record->rig)) return std::nullopt;
+            result.selected.insert(record->id);
+            while (record && !std::holds_alternative<SkeletonDefinition>(record->rig))
+                record = project.object(record->parent);
+            if (!record || (rig && rig != record->id)) return std::nullopt;
+            rig = record->id;
+        }
+        if (!rig) return std::nullopt;
+        auto pending = project.children(rig);
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            const auto record = project.object(pending[i]);
+            if (!record) continue;
+            if (std::holds_alternative<SlotDefinition>(record->rig)) result.slots.push_back(*record);
+            else if (std::holds_alternative<BoneDefinition>(record->rig)) {
+                const auto children = project.children(record->id);
+                pending.insert(pending.end(), children.begin(), children.end());
+            }
+        }
+        std::ranges::sort(result.slots, {}, [](const auto& object) {
+            return std::pair{std::get<SlotDefinition>(object.rig).order, object.id};
+        });
+        return result;
+    }
+    void commit_draw_order(const DrawOrder& draft, const std::vector<ObjectId>& ids) {
+        if (ids.size() != draft.slots.size() || std::ranges::equal(draft.slots, ids, {}, &ObjectRecord::id))
+            return;
+        std::map<ObjectId, SlotDefinition> remaining;
+        for (const auto& record : draft.slots)
+            remaining.emplace(record.id, std::get<SlotDefinition>(record.rig));
+        std::vector<ProjectCommand> commands;
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            auto slot = remaining.extract(ids[i]);
+            if (slot.empty()) return;
+            if (slot.mapped().order == static_cast<int>(i)) continue;
+            slot.mapped().order = static_cast<int>(i);
+            commands.emplace_back(UpdateRig{ids[i], std::move(slot.mapped())});
+        }
+        if (!commands.empty()) static_cast<void>(edit_batch(commands, draft.context));
+    }
+    void move_draw_order(int delta) {
+        const auto draft = draw_order();
+        if (!draft) return;
+        std::vector<ObjectId> ids;
+        for (const auto& slot : draft->slots) ids.push_back(slot.id);
+        const auto member = [&](ObjectId id) { return draft->selected.contains(id); };
+        if (delta == std::numeric_limits<int>::min() || delta == std::numeric_limits<int>::max()) {
+            const bool back = delta > 0;
+            std::stable_partition(ids.begin(), ids.end(), [&](ObjectId id) { return member(id) != back; });
+        } else {
+            for (int i = 0; i < std::abs(delta); ++i) {
+                if (delta < 0) {
+                    for (std::size_t j = 1; j < ids.size(); ++j)
+                        if (member(ids[j]) && !member(ids[j - 1])) std::swap(ids[j], ids[j - 1]);
+                } else {
+                    for (auto j = ids.size(); j > 1; --j)
+                        if (member(ids[j - 2]) && !member(ids[j - 1])) std::swap(ids[j - 2], ids[j - 1]);
+                }
+            }
+        }
+        commit_draw_order(*draft, ids);
+    }
+    void edit_draw_order() {
+        const auto draft = draw_order();
+        if (!draft) return;
+        QDialog dialog(&window_);
+        dialog.setWindowTitle("Slot Draw Order");
+        QVBoxLayout layout(&dialog);
+        QLabel direction("Back to front", &dialog);
+        QListWidget list(&dialog);
+        list.setAccessibleName("Slot draw order, back to front");
+        list.setDragDropMode(QAbstractItemView::InternalMove);
+        list.setSelectionMode(QAbstractItemView::ExtendedSelection);
+        for (const auto& slot : draft->slots) {
+            auto* row = new QListWidgetItem(QString::fromStdString(slot.name), &list);
+            row->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(slot.id.scope));
+            row->setData(Qt::UserRole + 1, QVariant::fromValue<qulonglong>(slot.id.sequence));
+            if (draft->selected.contains(slot.id)) {
+                list.setCurrentItem(row, QItemSelectionModel::NoUpdate);
+                row->setSelected(true);
+            }
+        }
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        for (const auto& [label, step] : std::array{std::pair{"Move Back", -1}, std::pair{"Move Forward", 1}}) {
+            auto* button = buttons.addButton(QString::fromLatin1(label), QDialogButtonBox::ActionRole);
+            QObject::connect(button, &QPushButton::clicked, &dialog, [&, step] {
+                const auto move = [&](int from) {
+                    auto* row = list.item(from);
+                    if (!row->isSelected() || list.item(from + step)->isSelected()) return;
+                    list.insertItem(from + step, list.takeItem(from));
+                    row->setSelected(true);
+                    list.setCurrentItem(row, QItemSelectionModel::NoUpdate);
+                };
+                if (step > 0)
+                    for (int from = list.count() - 2; from >= 0; --from) move(from);
+                else
+                    for (int from = 1; from < list.count(); ++from) move(from);
+            });
+        }
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        layout.addWidget(&direction);
+        layout.addWidget(&list);
+        layout.addWidget(&buttons);
+        if (dialog.exec() != QDialog::Accepted) return;
+        std::vector<ObjectId> ids;
+        for (int row = 0; row < list.count(); ++row)
+            ids.push_back({list.item(row)->data(Qt::UserRole).toULongLong(),
+                           list.item(row)->data(Qt::UserRole + 1).toULongLong()});
+        commit_draw_order(*draft, ids);
+    }
+
+    void insert_hierarchy_row(const ObjectRecord& record) {
+        auto* item = record.parent ? new QTreeWidgetItem(items_.at(record.parent)) : new QTreeWidgetItem(tree_);
+        update_row(*item, record);
+        item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(record.id.scope));
+        item->setData(0, Qt::UserRole + 1, QVariant::fromValue<qulonglong>(record.id.sequence));
+        items_.emplace(record.id, item);
+        if (!std::holds_alternative<ControlDefinition>(record.rig)) return;
+        const QSignalBlocker blocked(controls_list_);
+        auto* control = new QListWidgetItem(QString::fromStdString(record.name), controls_list_);
+        control->setData(Qt::UserRole, item->data(0, Qt::UserRole));
+        control->setData(Qt::UserRole + 1, item->data(0, Qt::UserRole + 1));
+        control->setSelected(std::ranges::find(viewport_.selected_objects(), record.id) != viewport_.selected_objects().end());
+        control_items_.emplace(record.id, control);
+    }
+
+    static std::vector<ObjectId> expanded_subtree(QTreeWidgetItem& root) {
+        std::vector<ObjectId> expanded;
+        std::vector<QTreeWidgetItem*> pending{&root};
+        while (!pending.empty()) {
+            auto* item = pending.back();
+            pending.pop_back();
+            if (item->isExpanded()) expanded.push_back(item_id(*item));
+            for (int i = 0; i < item->childCount(); ++i) pending.push_back(item->child(i));
+        }
+        return expanded;
+    }
+
+    void restore_expansion(std::span<const ObjectId> ids) {
+        for (const auto id : ids)
+            if (const auto row = items_.find(id); row != items_.end()) row->second->setExpanded(true);
+    }
+
+    void reorder_rows(ObjectId parent) {
+        auto* parent_item = parent ? items_.at(parent) : nullptr;
+        const auto siblings = viewport_.document().ordered_children(parent);
+        for (std::size_t index = 0; index < siblings.size(); ++index) {
+            auto* item = items_.at(siblings[index]);
+            const int desired = static_cast<int>(index);
+            if ((parent_item ? parent_item->child(desired) : tree_->topLevelItem(desired)) == item) continue;
+            const int current = parent_item ? parent_item->indexOfChild(item) : tree_->indexOfTopLevelItem(item);
+            if (current < 0) continue;
+            const auto expanded = expanded_subtree(*item);
+            if (parent_item) parent_item->insertChild(desired, parent_item->takeChild(current));
+            else tree_->insertTopLevelItem(desired, tree_->takeTopLevelItem(current));
+            restore_expansion(expanded);
+        }
+    }
+    bool begin_tree_move(ObjectId object) {
+        tree_move_.reset();
+        if (animating_()) return false;
+        const auto& project = viewport_.document();
+        const auto selection = viewport_.selected_objects();
+        const bool member = std::ranges::find(selection, object) != selection.end();
+        const auto ids = member ? selection : std::span<const ObjectId>{&object, 1};
+        auto roots = selection_roots(ids);
+        if (roots.empty()) return false;
+        std::vector<ObjectId> ordered;
+        for (QTreeWidgetItemIterator row(tree_); *row; ++row) {
+            const auto id = item_id(**row);
+            if (std::ranges::binary_search(roots, id)) ordered.push_back(id);
+        }
+        if (ordered.size() != roots.size()) return false;
+        tree_move_ = TreeMove{std::move(ordered), {project.id(), project.revision()}};
+        return true;
+    }
+    std::optional<std::pair<ObjectId, ObjectId>> hierarchy_drop(ObjectId target, DropPosition position) const {
+        if (animating_() || !tree_move_) return std::nullopt;
+        const auto& project = viewport_.document();
+        if (tree_move_->context.document != project.id() || tree_move_->context.revision != project.revision())
+            return std::nullopt;
+        const auto record = project.object(target);
+        if (!record) return std::nullopt;
+        const auto moving = [&](ObjectId id) { return std::ranges::find(tree_move_->objects, id) != tree_move_->objects.end(); };
+        if (moving(target)) return std::nullopt;
+        const auto parent = position == DropPosition::onto ? target : record->parent;
+        const auto owner = project.object(parent);
+        for (const auto id : tree_move_->objects) {
+            const auto value = project.object(id);
+            if (!value) return std::nullopt;
+            if (parent != value->parent) {
+                const bool bone = std::holds_alternative<BoneDefinition>(value->rig);
+                const bool slot = std::holds_alternative<SlotDefinition>(value->rig);
+                const bool bone_parent = owner && std::holds_alternative<BoneDefinition>(owner->rig);
+                const bool rig_parent = owner && std::holds_alternative<SkeletonDefinition>(owner->rig);
+                if (!(value->rig.index() == 0 || (bone && (bone_parent || rig_parent)) || (slot && bone_parent)))
+                    return std::nullopt;
+            }
+        }
+        for (auto ancestor = owner; ancestor; ancestor = project.object(ancestor->parent))
+            if (moving(ancestor->id)) return std::nullopt;
+        if (position == DropPosition::onto) return std::pair{parent, ObjectId{}};
+        if (position == DropPosition::above) return std::pair{parent, target};
+        const auto siblings = project.ordered_children(parent);
+        auto next = std::ranges::find(siblings, target);
+        if (next != siblings.end())
+            next = std::find_if(std::next(next), siblings.end(), [&](ObjectId id) { return !moving(id); });
+        return std::pair{parent, next == siblings.end() ? ObjectId{} : *next};
+    }
+    bool commit_tree_move(ObjectId parent, ObjectId before = {}) {
+        if (animating_() || !tree_move_) return false;
+        const std::array<ProjectCommand, 1> commands{
+            OrderObjects{tree_move_->objects, parent, before, ReparentMode::preserve_world}};
+        return edit_batch(commands, tree_move_->context);
+    }
+
+    std::optional<ObjectRecord> property_record() const {
+        const auto& project = viewport_.document();
+        if (refreshing_ || animating_() || viewport_.authoring_pose() || inspected_objects_.size() != 1 || viewport_.selected_object() != inspected_ ||
+            project.id() != document_ || project.revision() != inspected_revision_)
+            return std::nullopt;
+        return project.object(inspected_);
+    }
+    void submit_property(const ProjectCommand& command) {
+        const auto result = viewport_.document().execute(command, {document_, inspected_revision_});
+        if (!result) {
+            window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
+            inspected_ = {};
+            refresh();
+        }
+        viewport_.redraw();
+    }
+    void edit_number(std::size_t field) {
+        const auto value = numeric_[field]->value();
+        auto& project = viewport_.document();
+        const bool animate = animating_();
+        const bool pose = animate || viewport_.authoring_pose();
+        if (!numeric_[field]->isEnabled() || refreshing_ || project.id() != document_ ||
+            animate != inspector_animate_ || viewport_.authoring_pose() != inspector_pose_ ||
+            (animate && viewport_.authoring_tick() != inspected_tick_) ||
+            project.revision() != inspected_revision_ ||
+            !std::ranges::equal(viewport_.selected_objects(), inspected_objects_) ||
+            (value == displayed_numbers_[field] && !numeric_[field]->modified()))
+            return;
+        std::vector<ProjectCommand> commands;
+        commands.reserve(inspected_objects_.size());
+        std::vector<UpdateTransform> poses;
+        for (const auto id : inspected_objects_) {
+            const auto record = project.object(id);
+            if (!record) return;
+            const auto previous = displayed_property(*record, field, pose);
+            if (!previous) return;
+            if (*previous == value) continue;
+            if (transform_field(field)) {
+                auto affine = pose ? *viewport_.authoring_transform(id) : record->local;
+                if (field < 2)
+                    (field == 0 ? affine.translation.x : affine.translation.y) = value;
+                else {
+                    auto components = editable_linear_transform(affine.linear);
+                    if (!components) return;
+                    switch (field) {
+                    case 5: components->rotation = value * std::numbers::pi / 180; break;
+                    case 6: components->scale.x = value; break;
+                    case 7: components->scale.y = value; break;
+                    case 8: components->shear = value; break;
+                    default: return;
+                    }
+                    if (components->scale.y == 0) {
+                        window_.statusBar()->showMessage("Scale Y must be nonzero.", 4000);
+                        inspected_revision_ = 0;
+                        refresh();
+                        return;
+                    }
+                    affine = Transform2D::from_components(affine.translation, components->rotation,
+                                                          components->scale, {components->shear, 0});
+                }
+                if (pose) poses.push_back({id, affine});
+                else commands.emplace_back(UpdateTransform{id, affine});
+            } else {
+                auto definition = record->rig;
+                if (field == 2) std::get<BoneDefinition>(definition).length = value;
+                else if (field == 3) std::get<ConstraintDefinition>(definition).mix = value;
+                else std::get<SlotDefinition>(definition).order = static_cast<int>(value);
+                commands.emplace_back(UpdateRig{id, std::move(definition)});
+            }
+        }
+        if (!poses.empty()) {
+            if (!viewport_.apply_authoring_transforms(poses))
+                window_.statusBar()->showMessage("The selected pose changed before the edit could be applied.", 4000);
+            inspected_revision_ = 0;
+            refresh();
+            return;
+        }
+        if (commands.empty()) return;
+        const auto result = project.execute(commands, {document_, inspected_revision_});
+        if (!result) {
+            window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
+            inspected_revision_ = 0;
+            refresh();
+        }
+        viewport_.redraw();
+    }
+    QString describe_constraint(const ConstraintDefinition& constraint) const {
+        const auto name = [this](ObjectId id) {
+            const auto object = viewport_.inspector_source(id);
+            return object ? QString::fromStdString(object->name) : QStringLiteral("Unavailable bone");
+        };
+        const auto target = constraint.target ? name(constraint.target)
+            : QStringLiteral("Point (%1, %2)").arg(constraint.position.x).arg(constraint.position.y);
+        const auto chain = constraint.child ? name(constraint.bone) + " → " + name(constraint.child)
+                                            : name(constraint.bone);
+        return QStringLiteral("%1 → %2 · Order %3").arg(chain, target).arg(constraint.order);
+    }
+    void update_row(QTreeWidgetItem& item, const ObjectRecord& record) {
+            constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
+                                       "Region", "Skin",     "Constraint", "Character", "Animation",
+                                       "Mesh", "Mesh attachment", "FFD vertex", "Warp", "Warp point",
+                                       "Rig control", "Driven parameter", "Stack strength"};
+            static_assert(kinds.size() == std::variant_size_v<RigDefinition>);
+        item.setText(0, QString::fromStdString(record.name));
+        item.setText(1, QString::fromLatin1(kinds[record.rig.index()]));
+        const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
+        item.setToolTip(1, constraint ? describe_constraint(*constraint) : QString{});
+    }
+    void filter() {
+        const QSignalBlocker blocked(tree_);
+        const auto query = search_->text().trimmed();
+        const auto kind = kind_filter_->currentIndex();
+        const bool active = !query.isEmpty() || kind != 0;
+        if (active && !filter_expansion_) {
+            filter_expansion_.emplace();
+            filter_scroll_ = tree_->verticalScrollBar()->value();
+            for (const auto& [id, row] : items_)
+                if (row->isExpanded()) filter_expansion_->insert(id);
+        }
+        search_matches_.clear();
+        if (!active) {
+            for (const auto& [id, row] : items_) {
+                row->setHidden(false);
+                if (filter_expansion_) row->setExpanded(filter_expansion_->contains(id));
+            }
+            if (filter_expansion_) tree_->verticalScrollBar()->setValue(filter_scroll_);
+            filter_expansion_.reset();
+            return;
+        }
+        std::vector<QTreeWidgetItem*> rows;
+        rows.reserve(items_.size());
+        for (QTreeWidgetItemIterator it(tree_); *it; ++it) rows.push_back(*it);
+        for (auto* item : std::views::reverse(rows)) {
+            const auto type = item->text(1);
+            const auto filter_type = kind_filter_->currentText();
+            const bool match_type = !kind || type == filter_type ||
+                (filter_type == "Attachments" && (type == "Region" || type == "Mesh attachment"));
+            const bool match_query = item->text(0).contains(query, Qt::CaseInsensitive) ||
+                                     item->text(1).contains(query, Qt::CaseInsensitive);
+            bool matching_child = false;
+            for (int i = 0; i < item->childCount(); ++i)
+                matching_child |= !item->child(i)->isHidden();
+            if (match_type && match_query) search_matches_.push_back(item_id(*item));
+            item->setHidden(!(matching_child || (match_type && match_query)));
+            if (matching_child) item->setExpanded(true);
+        }
+        std::ranges::reverse(search_matches_);
+    }
+    void select_search_match(int direction) {
+        if (search_matches_.empty()) return;
+        const auto found = std::ranges::find(search_matches_, viewport_.selected_object());
+        const auto count = static_cast<std::ptrdiff_t>(search_matches_.size());
+        const auto index = found == search_matches_.end() ? (direction > 0 ? 0 : count - 1)
+            : ((found - search_matches_.begin()) + direction + count) % count;
+        viewport_.select_object(search_matches_[static_cast<std::size_t>(index)]);
+        refresh();
+        tree_->scrollToItem(items_.at(viewport_.selected_object()));
+    }
+    bool await_hierarchy_focus() {
+        // This fixture sends Qt key events directly. Give the fixture's actual
+        // top-level widget Qt activation even when macOS has another app in front.
+        auto* host = tree_->window();
+        const auto ready = [this, host] {
+            return QApplication::activeWindow() == host && QApplication::focusWidget() == tree_;
+        };
+        QEventLoop loop;
+        QObject::connect(qApp, &QApplication::focusChanged, &loop, [&] {
+            if (ready()) loop.quit();
+        });
+        QT_WARNING_PUSH
+        QT_WARNING_DISABLE_DEPRECATED
+        QApplication::setActiveWindow(host);
+        QT_WARNING_POP
+        tree_->setFocus(Qt::OtherFocusReason);
+        if (ready()) return true;
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        loop.exec();
+        return ready();
+    }
+    void replace_hierarchy_names() {
+        if (animating_() || viewport_.authoring_pose()) return;
+        auto& project = viewport_.document();
+        const EditContext context{project.id(), project.revision()};
+        const auto session = viewport_.project_session();
+        const auto selected = viewport_.selected_objects();
+        const auto candidates = selected.empty() ? project.traversal()
+            : std::vector<ObjectId>(selected.begin(), selected.end());
+        QDialog dialog(&window_);
+        dialog.setWindowTitle("Replace Hierarchy Names");
+        QFormLayout form(&dialog);
+        QLineEdit find(&dialog), replacement(&dialog);
+        find.setAccessibleName("Find name text");
+        replacement.setAccessibleName("Replacement name text");
+        QCheckBox match_case("Match case", &dialog);
+        QListWidget preview(&dialog);
+        preview.setAccessibleName("Rename preview");
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        form.addRow("Find", &find);
+        form.addRow("Replace with", &replacement);
+        form.addRow(&match_case);
+        form.addRow(&preview);
+        form.addRow(&buttons);
+        std::vector<ProjectCommand> commands;
+        const auto update = [&] {
+            preview.clear();
+            commands.clear();
+            if (!find.text().isEmpty() && viewport_.project_session() == session &&
+                viewport_.document().revision() == context.revision) {
+                for (const auto id : candidates) {
+                    const auto record = viewport_.document().object(id);
+                    if (!record) continue;
+                    const auto before = QString::fromStdString(record->name);
+                    auto after = before;
+                    after.replace(find.text(), replacement.text(),
+                                  match_case.isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive);
+                    if (after == before) continue;
+                    preview.addItem(before + QStringLiteral(" → ") + after);
+                    commands.emplace_back(RenameObject{id, after.toStdString()});
+                }
+            }
+            buttons.button(QDialogButtonBox::Ok)->setEnabled(!commands.empty());
+        };
+        QObject::connect(&find, &QLineEdit::textChanged, &dialog, update);
+        QObject::connect(&replacement, &QLineEdit::textChanged, &dialog, update);
+        QObject::connect(&match_case, &QCheckBox::toggled, &dialog, update);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        update();
+        if (dialog.exec() == QDialog::Accepted && viewport_.project_session() == session &&
+            !animating_() && !viewport_.authoring_pose())
+            static_cast<void>(edit_batch(commands, context));
+    }
+    void register_tree_navigation() {
+        const auto add_action = [this](const char* id, const char* name, auto handler, bool search_navigation = false) {
+            actions_.add({QStringLiteral("spine.tree.") + QString::fromLatin1(id), QString::fromLatin1(name),
+                          "Tree", QString::fromLatin1(name), input::InputContext::tree, false, false,
+                          [handler](input::Trigger) { handler(); },
+                          [this, search_navigation] { return tree_->hasFocus() || (search_navigation && search_->hasFocus()); }});
+        };
+        using Item = QTreeWidgetItem;
+        const auto select_row = [this](Item* row) {
+            if (!row || row->isHidden()) return;
+            tree_->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect);
+            tree_->scrollToItem(row);
+        };
+        const auto related = [this](int direction, bool bones) -> Item* {
+            auto* row = tree_->currentItem();
+            if (!row) return nullptr;
+            const auto valid = [bones](const Item* item) {
+                return item && !item->isHidden() && (!bones || item->text(1) == "Bone");
+            };
+            if (direction == 0) {
+                for (auto* parent = row->parent(); parent; parent = parent->parent())
+                    if (valid(parent)) return parent;
+                return nullptr;
+            }
+            if (direction == 1) {
+                for (int i = 0; i < row->childCount(); ++i)
+                    if (valid(row->child(i))) return row->child(i);
+                return nullptr;
+            }
+            auto* parent = row->parent();
+            const auto index = parent ? parent->indexOfChild(row) : tree_->indexOfTopLevelItem(row);
+            const auto count = parent ? parent->childCount() : tree_->topLevelItemCount();
+            const int step = direction == 2 ? -1 : 1;
+            for (int i = index + step; i >= 0 && i < count; i += step) {
+                auto* result = parent ? parent->child(i) : tree_->topLevelItem(i);
+                if (valid(result)) return result;
+            }
+            return nullptr;
+        };
+        constexpr std::array ids{"parent", "child", "previous_sibling", "next_sibling"};
+        constexpr std::array names{"Parent", "Child", "Previous Sibling", "Next Sibling"};
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            add_action(ids[i], names[i], [related, select_row, i] { select_row(related(static_cast<int>(i), false)); });
+            const auto id = QByteArray(ids[i]) + "_bone";
+            const auto name = QByteArray(names[i]) + " Bone";
+            add_action(id.constData(), name.constData(),
+                       [related, select_row, i] { select_row(related(static_cast<int>(i), true)); });
+        }
+        add_action("tree_up", "Tree Up", [this, select_row] {
+            if (auto* current = tree_->currentItem()) select_row(tree_->itemAbove(current));
+        });
+        add_action("tree_down", "Tree Down", [this, select_row] {
+            if (auto* current = tree_->currentItem()) select_row(tree_->itemBelow(current));
+        });
+        add_action("expand", "Expand", [this] {
+            if (auto* row = tree_->currentItem()) row->setExpanded(true);
+        });
+        add_action("collapse", "Collapse", [this] {
+            if (auto* row = tree_->currentItem()) row->setExpanded(false);
+        });
+        add_action("expand_collapse", "Expand/Collapse", [this] {
+            if (auto* row = tree_->currentItem()) row->setExpanded(!row->isExpanded());
+        });
+        add_action("scroll_to_selection", "Scroll To Selection", [this] {
+            if (auto* row = tree_->currentItem()) tree_->scrollToItem(row);
+        });
+        add_action("replace", "Replace", [this] { replace_hierarchy_names(); });
+        add_action("search", "Search", [this] { search_->setFocus(); search_->selectAll(); });
+        add_action("search_next", "Search - Next", [this] { select_search_match(1); }, true);
+        add_action("search_previous", "Search - Previous", [this] { select_search_match(-1); }, true);
+        add_action("search_select_all", "Search - Select All", [this] {
+            if (search_matches_.empty()) return;
+            viewport_.select_objects(search_matches_);
+            refresh();
+        }, true);
+        add_action("search_clear", "Search - Clear", [this] { search_->clear(); });
+        add_action("tree_filter", "Tree Filter", [this] { kind_filter_->showPopup(); });
+        add_action("tree_filter_bones", "Tree Filter - Bones", [this] { kind_filter_->setCurrentText("Bone"); });
+        add_action("tree_filter_slots", "Tree Filter - Slots", [this] { kind_filter_->setCurrentText("Slot"); });
+        add_action("tree_filter_attachments", "Tree Filter - Attachments",
+                   [this] { kind_filter_->setCurrentText("Attachments"); });
+
+    }
+    static ObjectId item_id(const QTreeWidgetItem& item) {
+        return {item.data(0, Qt::UserRole).toULongLong(), item.data(0, Qt::UserRole + 1).toULongLong()};
+    }
+    std::optional<ObjectRecord> selected() const {
+        return viewport_.document().object(viewport_.selected_object());
+    }
+    template <typename Callback>
+    void add(QMenu* menu, QString id, QString category, QString reference, QString title, Callback callback) {
+        actions_.menu(*menu, {std::move(id), std::move(title), std::move(category), std::move(reference),
+                              input::InputContext::global, false, false,
+                              [callback = std::move(callback)](input::Trigger) { callback(); }});
+    }
+    template <typename Callback> void name(const QString& label, const QString& initial, Callback callback) {
+        bool ok = false;
+        const auto value =
+            QInputDialog::getText(&window_, QStringLiteral("Rig"), label, QLineEdit::Normal, initial, &ok);
+        if (ok && !value.isEmpty())
+            callback(value.toStdString());
+    }
+    ObjectId choose(const QString& title, std::initializer_list<std::size_t> types) {
+        QStringList names;
+        std::vector<ObjectId> ids;
+        for (const auto id : viewport_.document().traversal()) {
+            const auto record = viewport_.document().object(id);
+            if (record && std::ranges::find(types, record->rig.index()) != types.end()) {
+                ids.push_back(id);
+                names.push_back(
+                    QStringLiteral("%1. %2").arg(ids.size()).arg(QString::fromStdString(record->name)));
+            }
+        }
+        if (names.empty())
+            return {};
+        bool ok = false;
+        const auto result = QInputDialog::getItem(&window_, title, title, names, 0, false, &ok);
+        const auto index = names.indexOf(result);
+        return ok && index >= 0 ? ids[static_cast<std::size_t>(index)] : ObjectId{};
+    }
+    void edit(ProjectCommand command, bool select_new = false) {
+        auto& project = viewport_.document();
+        const auto result = project.execute(command, {project.id(), project.revision()});
+        if (!result) {
+            QMessageBox::warning(&window_, QStringLiteral("Rig Command"),
+                                 QString::fromStdString(result.error().detail));
+            return;
+        }
+        if (select_new && !result->created_objects.empty())
+            viewport_.select_object(result->created_objects.front());
+        viewport_.redraw();
+    }
+    void edit_character_translation() {
+        const auto record = selected();
+        if (!record || !std::holds_alternative<CharacterDefinition>(record->rig))
+            return;
+        auto link = std::get<CharacterDefinition>(record->rig);
+        const auto id = choose(QStringLiteral("Bone"), {2});
+        if (!id)
+            return;
+        const auto bone = viewport_.document().object(id);
+        auto& change = link.bones[id];
+        const auto inherited = change.setup.value_or(bone->local).translation;
+        const auto initial = change.translation.value_or(inherited);
+        bool ok = false;
+        const auto x = QInputDialog::getDouble(&window_, QStringLiteral("Character Bone Translation"),
+                                               QStringLiteral("X"), initial.x, -1000000, 1000000, 3, &ok);
+        if (!ok)
+            return;
+        const auto y = QInputDialog::getDouble(&window_, QStringLiteral("Character Bone Translation"),
+                                               QStringLiteral("Y"), initial.y, -1000000, 1000000, 3, &ok);
+        if (!ok)
+            return;
+        change.translation = Vector2{x, y};
+        edit(UpdateRig{record->id, link});
+    }
+    void edit_character_length(bool reset) {
+        const auto record = selected();
+        if (!record || !std::holds_alternative<CharacterDefinition>(record->rig))
+            return;
+        auto link = std::get<CharacterDefinition>(record->rig);
+        const auto id = choose(QStringLiteral("Bone"), {2});
+        if (!id)
+            return;
+        if (reset) {
+            link.bones.erase(id);
+        } else {
+            const auto bone = viewport_.document().object(id);
+            const auto current = link.bones.contains(id) && link.bones.at(id).length
+                                     ? *link.bones.at(id).length
+                                     : std::get<BoneDefinition>(bone->rig).length;
+            bool ok = false;
+            const auto value = QInputDialog::getDouble(&window_, QStringLiteral("Character Bone Override"),
+                                                       QStringLiteral("Length"), current, 0, 1000000, 2, &ok);
+            if (!ok)
+                return;
+            link.bones[id].length = value;
+        }
+        edit(UpdateRig{record->id, link});
+    }
+    bool master_setup() const {
+        return !animating_() && !viewport_.authoring_pose() && !viewport_.previewed_character();
+    }
+    ObjectId skeleton_owner(ObjectId id) const {
+        auto record = viewport_.inspector_source(id);
+        while (record && record->parent) record = viewport_.inspector_source(record->parent);
+        return record && std::holds_alternative<SkeletonDefinition>(record->rig) ? record->id : ObjectId{};
+    }
+    template <class Definition>
+    std::vector<ObjectRecord> rig_records(ObjectId owner) const {
+        std::vector<ObjectRecord> result;
+        auto& project = viewport_.document();
+        auto pending = project.ordered_children(owner);
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            auto record = project.object(pending[i]);
+            if (!record) continue;
+            if (std::holds_alternative<Definition>(record->rig)) result.push_back(*record);
+            if (std::holds_alternative<BoneDefinition>(record->rig)) {
+                const auto children = project.ordered_children(record->id);
+                pending.insert(pending.end(), children.begin(), children.end());
+            }
+        }
+        return result;
+    }
+    static QString rig_item_name(const ObjectRecord& record) {
+        return QStringLiteral("%1 [%2]").arg(QString::fromStdString(record.name)).arg(record.id.sequence);
+    }
+    template <class Id>
+    static void fill_rig_choices(QComboBox& combo, const std::vector<std::pair<Id, QString>>& items, Id selected) {
+        combo.clear();
+        int current = -1;
+        for (const auto& [id, text] : items) {
+            if (id == selected) current = combo.count();
+            combo.addItem(text);
+        }
+        if (current >= 0) combo.setCurrentIndex(current);
+    }
+    template <class Id>
+    static Id rig_choice(const QComboBox& combo, const std::vector<std::pair<Id, QString>>& options) {
+        return combo.currentIndex() < 0 ? Id{} : options.at(static_cast<std::size_t>(combo.currentIndex())).first;
+    }
+    template <class Build>
+    void run_rig_form(QDialog& dialog, QFormLayout& form, Build build) {
+        const auto& project = viewport_.document();
+        const EditContext context{project.id(), project.revision()};
+        const auto session = viewport_.project_session();
+        QLabel problem;
+        problem.setWordWrap(true);
+        problem.setObjectName("rig.problem");
+        form.addRow(&problem);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        form.addRow(&buttons);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            if (viewport_.project_session() != session || viewport_.document().revision() != context.revision) {
+                problem.setText("The rig changed. Reopen this editor to edit the current revision.");
+                return;
+            }
+            const auto commands = build();
+            if (!commands.empty()) {
+                auto result = viewport_.document().execute(commands, context);
+                if (!result) {
+                    problem.setText(QString::fromStdString(result.error().detail));
+                    return;
+                }
+                if (!result->created_objects.empty()) viewport_.select_object(result->created_objects.front());
+                viewport_.redraw();
+            }
+            dialog.accept();
+        });
+        dialog.exec();
+    }
+    void cycle_skin(int step) {
+        const auto character = viewport_.previewed_character();
+        auto owner = character ? character : skeleton_owner(viewport_.selected_object());
+        std::vector<ObjectRecord> skins;
+        if (character) {
+            skins = viewport_.preview_rig_records(character);
+            std::erase_if(skins, [](const auto& record) { return !std::holds_alternative<SkinDefinition>(record.rig); });
+        } else {
+            if (!owner) {
+                const auto roots = viewport_.document().children();
+                for (const auto id : roots)
+                    if (std::holds_alternative<SkeletonDefinition>(viewport_.document().object(id)->rig)) {
+                        if (owner) return;
+                        owner = id;
+                    }
+            }
+            if (owner) skins = rig_records<SkinDefinition>(owner);
+        }
+        if (skins.empty()) return;
+        const auto found = std::ranges::find(skins, viewport_.active_skin(owner), &ObjectRecord::id);
+        const auto size = static_cast<int>(skins.size());
+        const auto current = found == skins.end() ? (step > 0 ? -1 : 0)
+                                                  : static_cast<int>(found - skins.begin());
+        viewport_.choose_skin(skins[static_cast<std::size_t>((current + step + size) % size)].id, owner);
+    }
+    void edit_character_appearance(bool artwork) {
+        if (animating_()) return;
+        const auto character = selected();
+        const auto* current = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+        if (!current) return;
+        std::vector<ObjectRecord> records;
+        if (current->external) {
+            viewport_.preview_character(character->id);
+            records = viewport_.preview_rig_records(character->id);
+        } else if (artwork) {
+            for (const auto& slot : rig_records<SlotDefinition>(current->skeleton))
+                for (const auto id : viewport_.document().children(slot.id))
+                    if (const auto attachment = viewport_.document().object(id)) records.push_back(*attachment);
+        } else records = rig_records<SkinDefinition>(current->skeleton);
+        std::vector<std::pair<ObjectId, QString>> choices;
+        if (!artwork) choices.emplace_back(ObjectId{}, QStringLiteral("Inherited fallback"));
+        for (const auto& record : records)
+            if (artwork ? std::holds_alternative<RegionDefinition>(record.rig) ||
+                          std::holds_alternative<MeshAttachmentDefinition>(record.rig)
+                        : std::holds_alternative<SkinDefinition>(record.rig))
+                choices.emplace_back(record.id, rig_item_name(record));
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.character-appearance-dialog");
+        dialog.setWindowTitle(artwork ? "Character Artwork" : "Character Skin");
+        QFormLayout form(&dialog);
+        QComboBox target, asset;
+        target.setObjectName("character.target");
+        asset.setObjectName("character.asset");
+        fill_rig_choices(target, choices, current->skin);
+        form.addRow(artwork ? "Attachment" : "Skin", &target);
+        std::vector<std::pair<AssetId, QString>> images{{{}, QStringLiteral("Inherited image")}};
+        const auto show_image = [&] {
+            const auto found = current->regions.find(rig_choice(target, choices));
+            fill_rig_choices(asset, images, found == current->regions.end() ? AssetId{} : found->second.image);
+        };
+        if (artwork) {
+            for (auto id : viewport_.document().asset_ids()) {
+                const auto reference = viewport_.document().asset(id);
+                images.emplace_back(id, QString::fromStdString(reference->path));
+            }
+            show_image();
+            QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, [&](int) { show_image(); });
+            form.addRow("Registered image", &asset);
+        }
+        run_rig_form(dialog, form, [&] {
+            auto next = *current;
+            const auto id = rig_choice(target, choices);
+            if (!artwork) next.skin = id;
+            else if (id) {
+                auto& override = next.regions[id];
+                override.image = rig_choice(asset, images);
+                if (!override.image && !override.offset) next.regions.erase(id);
+            }
+            std::vector<ProjectCommand> commands;
+            if (next != *current) commands.emplace_back(UpdateRig{character->id, std::move(next)});
+            return commands;
+        });
+    }
+    void edit_slot(bool configure) {
+        if (!master_setup()) return;
+        const auto record = selected();
+        if (!record || (configure ? !std::holds_alternative<SlotDefinition>(record->rig)
+                                  : !std::holds_alternative<BoneDefinition>(record->rig))) return;
+        const auto owner = skeleton_owner(record->id);
+        if (!owner) return;
+        auto slots = rig_records<SlotDefinition>(owner);
+        auto value = configure ? std::get<SlotDefinition>(record->rig) : SlotDefinition{};
+        if (!configure) {
+            for (const auto& slot : slots)
+                if (const auto order = std::get<SlotDefinition>(slot.rig).order; order < std::numeric_limits<int>::max())
+                    value.order = std::max(value.order, order + 1);
+        }
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.slot-dialog");
+        dialog.setWindowTitle(configure ? "Configure Slot" : "New Slot");
+        QFormLayout form(&dialog);
+        QLineEdit label(configure ? QString::fromStdString(record->name) : QStringLiteral("Slot"));
+        label.setObjectName("rig.name");
+        QComboBox parent;
+        parent.setObjectName("slot.bone");
+        std::vector<std::pair<ObjectId, QString>> bones;
+        for (const auto& bone : rig_records<BoneDefinition>(owner))
+            bones.emplace_back(bone.id, rig_item_name(bone));
+        fill_rig_choices(parent, bones, configure ? record->parent : record->id);
+        QComboBox blend;
+        blend.setObjectName("slot.blend");
+        blend.addItems({"Normal", "Additive", "Multiply", "Screen"});
+        blend.setCurrentIndex(static_cast<int>(value.blend));
+        QCheckBox visible("Visible");
+        visible.setChecked(value.visible);
+        form.addRow("Name", &label);
+        form.addRow("Bone", &parent);
+        form.addRow("Blend", &blend);
+        form.addRow(&visible);
+        run_rig_form(dialog, form, [&] {
+            auto edited = value;
+            edited.blend = static_cast<RigBlend>(blend.currentIndex());
+            edited.visible = visible.isChecked();
+            const auto bone = rig_choice(parent, bones);
+            const auto name = label.text().toStdString();
+            std::vector<ProjectCommand> commands;
+            if (!configure) commands.emplace_back(CreateObject{name, bone, {}, {}, edited});
+            else {
+                if (name != record->name) commands.emplace_back(RenameObject{record->id, name});
+                if (bone != record->parent) commands.emplace_back(ReparentObject{record->id, bone});
+                if (edited != value) commands.emplace_back(UpdateRig{record->id, edited});
+            }
+            return commands;
+        });
+    }
+    void edit_attachment(bool configure, bool mesh) {
+        if (!master_setup()) return;
+        const auto record = selected();
+        if (!record) return;
+        const auto region = std::get_if<RegionDefinition>(&record->rig);
+        const auto mesh_attachment = std::get_if<MeshAttachmentDefinition>(&record->rig);
+        if (configure ? !region && !mesh_attachment : !std::holds_alternative<SlotDefinition>(record->rig)) return;
+        if (configure) mesh = mesh_attachment != nullptr;
+        const auto slot = configure ? record->parent : record->id;
+        const auto owner = skeleton_owner(slot);
+        auto& project = viewport_.document();
+        std::vector<std::pair<AssetId, QString>> assets;
+        for (const auto id : project.asset_ids())
+            assets.emplace_back(id, QString::fromStdString(project.asset(id)->path));
+        std::vector<std::pair<ObjectId, QString>> meshes;
+        if (mesh)
+            for (const auto& source : rig_records<MeshDefinition>(owner))
+                meshes.emplace_back(source.id, rig_item_name(source));
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.attachment-dialog");
+        dialog.setWindowTitle(configure ? "Configure Attachment" : mesh ? "New Mesh Attachment" : "New Region Attachment");
+        QFormLayout form(&dialog);
+        QLineEdit label(configure ? QString::fromStdString(record->name) : mesh ? "Mesh Attachment" : "Region");
+        label.setObjectName("rig.name");
+        QComboBox asset, geometry;
+        asset.setObjectName("attachment.asset");
+        geometry.setObjectName("attachment.mesh");
+        fill_rig_choices(asset, assets, configure ? record->asset : AssetId{});
+        fill_rig_choices(geometry, meshes, mesh_attachment ? mesh_attachment->mesh : ObjectId{});
+        auto affine = configure ? record->local : Transform2D{};
+        const std::array initial{affine.translation.x, affine.translation.y, affine.linear.m00, affine.linear.m01,
+                                 affine.linear.m10, affine.linear.m11};
+        constexpr std::array names{"Offset X", "Offset Y", "Basis XX", "Basis XY", "Basis YX", "Basis YY"};
+        std::array<QDoubleSpinBox, names.size()> offset;
+        form.addRow("Name", &label);
+        form.addRow("Registered image", &asset);
+        if (mesh) form.addRow("Existing mesh", &geometry);
+        auto shown = initial;
+        for (std::size_t i = 0; i < offset.size(); ++i) {
+            offset[i].setDecimals(10);
+            offset[i].setRange(std::min(-1e12, initial[i]), std::max(1e12, initial[i]));
+            offset[i].setValue(initial[i]);
+            shown[i] = offset[i].value();
+            form.addRow(QString::fromLatin1(names[i]), &offset[i]);
+        }
+        run_rig_form(dialog, form, [&] {
+            auto staged = initial;
+            for (std::size_t i = 0; i < offset.size(); ++i)
+                if (offset[i].value() != shown[i]) staged[i] = offset[i].value();
+            const Transform2D transform{{staged[2], staged[3], staged[4], staged[5]}, {staged[0], staged[1]}};
+            const auto image = rig_choice(asset, assets);
+            const auto name = label.text().toStdString();
+            RigDefinition definition = region ? *region : RegionDefinition{};
+            if (mesh) {
+                auto value = mesh_attachment ? *mesh_attachment : MeshAttachmentDefinition{};
+                value.mesh = rig_choice(geometry, meshes);
+                definition = value;
+            }
+            std::vector<ProjectCommand> commands;
+            if (!configure) commands.emplace_back(CreateObject{name, slot, transform, image, definition});
+            else {
+                if (name != record->name) commands.emplace_back(RenameObject{record->id, name});
+                if (image != record->asset) commands.emplace_back(AssignAsset{record->id, image});
+                if (definition != record->rig) commands.emplace_back(UpdateRig{record->id, definition});
+                if (transform != affine) commands.emplace_back(UpdateTransform{record->id, transform});
+            }
+            return commands;
+        });
+    }
+    void edit_skin(bool configure) {
+        if (!master_setup()) return;
+        const auto record = selected();
+        if (!record || (configure && !std::holds_alternative<SkinDefinition>(record->rig))) return;
+        const auto owner = skeleton_owner(record->id);
+        if (!owner) return;
+        auto& project = viewport_.document();
+        auto draft = configure ? std::get<SkinDefinition>(record->rig) : SkinDefinition{};
+        const auto original = draft;
+        const auto skins = rig_records<SkinDefinition>(owner);
+        const auto slots = rig_records<SlotDefinition>(owner);
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.skin-dialog");
+        dialog.setWindowTitle(configure ? "Configure Skin" : "New Skin");
+        QFormLayout form(&dialog);
+        QLineEdit label(configure ? QString::fromStdString(record->name) : QStringLiteral("Skin"));
+        label.setObjectName("rig.name");
+        QCheckBox fallback("Use as fallback skin");
+        fallback.setChecked(configure ? draft.fallback : skins.empty());
+        QComboBox slot, attachment;
+        slot.setObjectName("skin.slot");
+        attachment.setObjectName("skin.attachment");
+        QLineEdit key;
+        key.setObjectName("skin.key");
+        QListWidget mappings;
+        mappings.setObjectName("skin.mappings");
+        QPushButton assign("Add or Replace Mapping"), remove("Remove Mapping");
+        QLabel mapping_feedback;
+        mapping_feedback.setWordWrap(true);
+        assign.setObjectName("skin.assign");
+        form.addRow("Name", &label);
+        form.addRow(&fallback);
+        form.addRow("Mappings", &mappings);
+        form.addRow("Slot", &slot);
+        form.addRow("Logical key", &key);
+        form.addRow("Attachment", &attachment);
+        form.addRow(&assign, &remove);
+        form.addRow(&mapping_feedback);
+        std::vector<std::pair<ObjectId, QString>> slot_choices, attachments;
+        for (const auto& entry : slots) slot_choices.emplace_back(entry.id, rig_item_name(entry));
+        fill_rig_choices(slot, slot_choices, ObjectId{});
+        const auto update_attachments = [&] {
+            attachments.clear();
+            if (const auto parent = rig_choice(slot, slot_choices)) {
+                for (auto id : project.ordered_children(parent)) {
+                    const auto item = project.object(id);
+                    if (item && (std::holds_alternative<RegionDefinition>(item->rig) ||
+                                 std::holds_alternative<MeshAttachmentDefinition>(item->rig)))
+                        attachments.emplace_back(id, rig_item_name(*item));
+                }
+            }
+            fill_rig_choices(attachment, attachments, ObjectId{});
+        };
+        const auto refresh_mappings = [&] {
+            mappings.clear();
+            for (const auto& entry : draft.entries) {
+                const auto parent = project.object(entry.slot), art = project.object(entry.region);
+                mappings.addItem(QStringLiteral("%1 / %2 → %3")
+                    .arg(parent ? QString::fromStdString(parent->name) : QStringLiteral("Missing slot"),
+                         QString::fromStdString(entry.key),
+                         art ? rig_item_name(*art) : QStringLiteral("Missing attachment")));
+            }
+        };
+        update_attachments();
+        refresh_mappings();
+        QObject::connect(&slot, &QComboBox::currentIndexChanged, &dialog, [&](int) { update_attachments(); });
+        QObject::connect(&mappings, &QListWidget::currentRowChanged, &dialog, [&](int row) {
+            if (row < 0) return;
+            const auto& entry = draft.entries.at(static_cast<std::size_t>(row));
+            const auto selected_slot = std::ranges::find(slot_choices, entry.slot, &std::pair<ObjectId, QString>::first);
+            slot.setCurrentIndex(static_cast<int>(selected_slot - slot_choices.begin()));
+            key.setText(QString::fromStdString(entry.key));
+            fill_rig_choices(attachment, attachments, entry.region);
+        });
+        QObject::connect(&assign, &QPushButton::clicked, &dialog, [&] {
+            const SkinEntry selected_mapping{rig_choice(slot, slot_choices), key.text().toStdString(),
+                                             rig_choice(attachment, attachments)};
+            if (!selected_mapping.slot || selected_mapping.key.empty() || !selected_mapping.region) {
+                mapping_feedback.setText("Choose a slot and attachment and enter a logical key.");
+                return;
+            }
+            const auto existing = std::ranges::find_if(draft.entries, [&](const auto& entry) {
+                return entry.slot == selected_mapping.slot && entry.key == selected_mapping.key;
+            });
+            if (existing == draft.entries.end()) draft.entries.push_back(selected_mapping);
+            else *existing = selected_mapping;
+            mapping_feedback.clear();
+            refresh_mappings();
+        });
+        QObject::connect(&remove, &QPushButton::clicked, &dialog, [&] {
+            if (mappings.currentRow() < 0) return;
+            draft.entries.erase(draft.entries.begin() + mappings.currentRow());
+            refresh_mappings();
+        });
+        run_rig_form(dialog, form, [&] {
+            draft.fallback = fallback.isChecked();
+            const auto name = label.text().toStdString();
+            std::vector<ProjectCommand> commands;
+            if (draft.fallback) {
+                for (const auto& skin : skins) {
+                    auto value = std::get<SkinDefinition>(skin.rig);
+                    if ((!configure || skin.id != record->id) && value.fallback) {
+                        value.fallback = false;
+                        commands.emplace_back(UpdateRig{skin.id, std::move(value)});
+                    }
+                }
+            }
+            if (!configure) commands.emplace_back(CreateObject{name, owner, {}, {}, draft});
+            else {
+                if (name != record->name) commands.emplace_back(RenameObject{record->id, name});
+                if (original != draft) commands.emplace_back(UpdateRig{record->id, draft});
+            }
+            return commands;
+        });
+    }
+    void choose_slot_attachment() {
+        if (viewport_.authoring_pose() || viewport_.previewed_character()) return;
+        const auto record = selected();
+        const auto* original = record ? std::get_if<SlotDefinition>(&record->rig) : nullptr;
+        if (!original) return;
+        auto& project = viewport_.document();
+        const auto animate = animating_();
+        if (animate && (!property_animation_ ||
+                        !property_animation_->can_edit_inspector_channel(record->id, AnimationChannel::attachment))) return;
+        const auto revision = project.revision();
+        const auto session = viewport_.project_session();
+        std::set<std::string> keys;
+        for (const auto& skin : rig_records<SkinDefinition>(skeleton_owner(record->id)))
+            for (const auto& entry : std::get<SkinDefinition>(skin.rig).entries)
+                if (entry.slot == record->id) keys.insert(entry.key);
+        QStringList names{QStringLiteral("Hidden")};
+        for (const auto& key : keys) names.push_back(QString::fromStdString(key));
+        const auto current = animate ? property_animation_->inspector_attachment(record->id, original->key) : original->key;
+        const auto start = current.empty() ? 0 : std::max<qsizetype>(0, names.indexOf(QString::fromStdString(current), 1));
+        QInputDialog dialog(&window_);
+        dialog.setWindowTitle("Choose Slot Attachment");
+        dialog.setLabelText("Choose a logical key. A key missing from the active and fallback skins draws nothing.");
+        dialog.setComboBoxItems(names);
+        dialog.setTextValue(names[start]);
+        if (auto* options = dialog.findChild<QComboBox*>()) options->setCurrentIndex(static_cast<int>(start));
+        if (dialog.exec() != QDialog::Accepted || session != viewport_.project_session() ||
+            revision != project.revision() || animate != animating_()) return;
+        auto value = *original;
+        const auto* combo = dialog.findChild<QComboBox*>();
+        if (!combo) return;
+        value.key = combo->currentIndex() == 0 ? std::string{} : dialog.textValue().toStdString();
+        if (animate) {
+            const std::array preview{AnimationPreviewValue{record->id, AnimationChannel::attachment, 0, value.key}};
+            property_animation_->stage_inspector_values(preview);
+            inspected_revision_ = 0;
+            refresh();
+        } else if (value != *original) edit(UpdateRig{record->id, value});
+    }
+    std::vector<ProjectCommand> delete_rig_nodes(const std::vector<ObjectId>& roots) const {
+        auto& project = viewport_.document();
+        std::set<ObjectId> removed;
+        std::set<ObjectId> rigs;
+        auto pending = roots;
+        while (!pending.empty()) {
+            const auto id = pending.back();
+            pending.pop_back();
+            removed.insert(id);
+            const auto record = project.object(id);
+            if (record && (std::holds_alternative<SlotDefinition>(record->rig) ||
+                           std::holds_alternative<RegionDefinition>(record->rig) ||
+                           std::holds_alternative<MeshAttachmentDefinition>(record->rig)))
+                rigs.insert(skeleton_owner(id));
+            const auto children = project.children(id);
+            pending.insert(pending.end(), children.begin(), children.end());
+        }
+        std::vector<ProjectCommand> commands;
+        for (const auto rig : rigs)
+            if (rig && !removed.contains(rig))
+                for (const auto& skin : rig_records<SkinDefinition>(rig)) {
+                    if (removed.contains(skin.id)) continue;
+                    auto updated = std::get<SkinDefinition>(skin.rig);
+                    if (std::erase_if(updated.entries, [&](const auto& entry) {
+                            return removed.contains(entry.slot) || removed.contains(entry.region);
+                        }))
+                        commands.emplace_back(UpdateRig{skin.id, std::move(updated)});
+                }
+        for (const auto id : roots) commands.emplace_back(DeleteObject{id});
+        return commands;
+    }
+    void add_constraint(ConstraintKind kind) {
+        const auto bone = selected();
+        if (!bone || !std::holds_alternative<BoneDefinition>(bone->rig)) return;
+        auto rig = viewport_.document().object(bone->parent);
+        while (rig && std::holds_alternative<BoneDefinition>(rig->rig))
+            rig = viewport_.document().object(rig->parent);
+        if (!rig || !std::holds_alternative<SkeletonDefinition>(rig->rig)) return;
+        ConstraintDefinition definition;
+        definition.bone = bone->id;
+        definition.kind = kind;
+        for (const auto sibling : viewport_.document().children(rig->id)) {
+            const auto record = viewport_.document().object(sibling);
+            const auto* previous = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+            if (previous && previous->order < std::numeric_limits<int>::max())
+                definition.order = std::max(definition.order, previous->order + 1);
+        }
+        if (const auto origin = viewport_.document().world_transform(bone->id))
+            definition.position = origin->translation + Vector2{60, 20};
+        configure_constraint_dialog(rig->id, {}, "Constraint", definition);
+    }
+    void configure_constraint() {
+        const auto record = selected();
+        if (!record || viewport_.selected_objects().size() != 1) return;
+        const auto* value = std::get_if<ConstraintDefinition>(&record->rig);
+        if (value) configure_constraint_dialog(record->parent, record->id, record->name, *value);
+    }
+    void configure_constraint_dialog(ObjectId rig, ObjectId id, const std::string& original_name,
+                                     const ConstraintDefinition& original) {
+        if (animating_() || viewport_.authoring_pose() || viewport_.previewed_character()) return;
+        auto& project = viewport_.document();
+        const auto document = project.id();
+        const auto session = viewport_.project_session();
+        const auto revision = project.revision();
+
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.constraint-dialog");
+        dialog.setWindowTitle(id ? "Configure Constraint" : "New Constraint");
+        QFormLayout layout(&dialog);
+        QLineEdit label(QString::fromStdString(original_name));
+        label.setObjectName("constraint.name");
+        layout.addRow("Name", &label);
+        QComboBox kind;
+        kind.setObjectName("constraint.kind");
+        kind.addItems({"One-Bone IK / Aim", "Two-Bone IK", "Transform"});
+        kind.setCurrentIndex(static_cast<int>(original.kind));
+        kind.setEnabled(!id);
+        layout.addRow("Type", &kind);
+
+        QComboBox bone, child, target;
+        bone.setObjectName("constraint.bone");
+        child.setObjectName("constraint.child");
+        target.setObjectName("constraint.target");
+        std::vector<ObjectId> bones, children;
+        const auto caption = [](const ObjectRecord& record) {
+            return QStringLiteral("%1 [%2]").arg(QString::fromStdString(record.name)).arg(record.id.sequence);
+        };
+        std::vector<ObjectId> pending{rig};
+        while (!pending.empty()) {
+            const auto parent = pending.back();
+            pending.pop_back();
+            const auto records = project.ordered_children(parent);
+            for (const auto candidate : records) {
+                const auto record = project.object(candidate);
+                if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
+                bones.push_back(candidate);
+                bone.addItem(caption(*record));
+                pending.push_back(candidate);
+            }
+        }
+        const auto index = [](const std::vector<ObjectId>& ids, ObjectId value) {
+            const auto found = std::ranges::find(ids, value);
+            return found == ids.end() ? -1 : static_cast<int>(found - ids.begin());
+        };
+        const auto selected_bone = [&] {
+            return bone.currentIndex() < 0 ? ObjectId{} : bones[static_cast<std::size_t>(bone.currentIndex())];
+        };
+        bone.setCurrentIndex(index(bones, original.bone));
+        target.addItem("World point");
+        for (const auto candidate : bones) target.addItem(caption(*project.object(candidate)));
+        target.setCurrentIndex(original.target ? 1 + index(bones, original.target) : 0);
+        layout.addRow("Affected bone", &bone);
+        layout.addRow("Chain child", &child);
+        layout.addRow("Target", &target);
+
+        QSpinBox order;
+        order.setObjectName("constraint.order");
+        order.setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+        order.setValue(original.order);
+        layout.addRow("Evaluation order", &order);
+        QCheckBox enabled("Enabled"), local("Local coordinates");
+        enabled.setChecked(original.enabled);
+        local.setChecked(original.local);
+        layout.addRow(&enabled);
+        layout.addRow(&local);
+        QComboBox bend;
+        bend.addItems({"Negative", "Positive"});
+        bend.setCurrentIndex(original.bend > 0 ? 1 : 0);
+        layout.addRow("Elbow bend", &bend);
+
+        const std::array names{"Mix", "Point X", "Point Y", "Translation influence", "Rotation influence",
+                               "Scale influence", "Shear influence", "Offset translation X", "Offset translation Y",
+                               "Offset basis XX", "Offset basis XY", "Offset basis YX", "Offset basis YY"};
+        const auto& offset = original.offset;
+        const std::array values{original.mix, original.position.x, original.position.y, original.influences[0],
+                                original.influences[1], original.influences[2], original.influences[3],
+                                offset.translation.x, offset.translation.y, offset.linear.m00, offset.linear.m01,
+                                offset.linear.m10, offset.linear.m11};
+        std::array<QDoubleSpinBox, names.size()> fields;
+        auto initial = values;
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            const auto unit = i == 0 || (i >= 3 && i <= 6);
+            fields[i].setDecimals(10);
+            fields[i].setRange(unit ? 0 : std::min(-1e12, values[i]), unit ? 1 : std::max(1e12, values[i]));
+            fields[i].setValue(values[i]);
+            initial[i] = fields[i].value();
+            layout.addRow(QString::fromLatin1(names[i]), &fields[i]);
+        }
+        fields[7].setObjectName("constraint.offset-x");
+        const auto update_context = [&] {
+            const auto two_bone = kind.currentIndex() == static_cast<int>(ConstraintKind::two_bone);
+            const auto transform = kind.currentIndex() == static_cast<int>(ConstraintKind::transform);
+            target.setItemText(0, transform ? "Choose a target bone" : "World point");
+            layout.setRowVisible(&child, two_bone);
+            layout.setRowVisible(&bend, two_bone);
+            layout.setRowVisible(&local, transform);
+            for (std::size_t i = 1; i < fields.size(); ++i)
+                layout.setRowVisible(&fields[i], i < 3 ? !transform && target.currentIndex() == 0 : transform);
+        };
+        const auto populate_children = [&](ObjectId preferred) {
+            child.clear();
+            children.clear();
+            if (const auto parent = selected_bone())
+                for (const auto candidate : project.ordered_children(parent)) {
+                    const auto record = project.object(candidate);
+                    if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
+                    children.push_back(candidate);
+                    child.addItem(caption(*record));
+                }
+            child.setCurrentIndex(preferred ? index(children, preferred) : children.empty() ? -1 : 0);
+        };
+        populate_children(original.child);
+        update_context();
+        QObject::connect(&bone, &QComboBox::currentIndexChanged, &dialog, [&](int) { populate_children({}); });
+        QObject::connect(&kind, &QComboBox::currentIndexChanged, &dialog, [&](int) { update_context(); });
+        QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, [&](int) { update_context(); });
+
+        QLabel diagnostic;
+        diagnostic.setObjectName("constraint.diagnostic");
+        diagnostic.setWordWrap(true);
+        layout.addRow(&diagnostic);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        layout.addRow(&buttons);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            if (viewport_.project_session() != session || viewport_.document().revision() != revision) {
+                diagnostic.setText("The rig changed. Reopen the constraint to edit the current revision.");
+                return;
+            }
+            auto value = original;
+            value.kind = static_cast<ConstraintKind>(kind.currentIndex());
+            value.bone = selected_bone();
+            value.child = value.kind == ConstraintKind::two_bone && child.currentIndex() >= 0
+                ? children[static_cast<std::size_t>(child.currentIndex())] : ObjectId{};
+            value.target = target.currentIndex() > 0 ? bones[static_cast<std::size_t>(target.currentIndex() - 1)] : ObjectId{};
+            value.order = order.value();
+            value.enabled = enabled.isChecked();
+            value.local = local.isChecked();
+            value.bend = bend.currentIndex() == 0 ? -1 : 1;
+            auto edited = values;
+            for (std::size_t i = 0; i < fields.size(); ++i)
+                if (fields[i].value() != initial[i]) edited[i] = fields[i].value();
+            value.mix = edited[0];
+            value.position = {edited[1], edited[2]};
+            value.influences = {edited[3], edited[4], edited[5], edited[6]};
+            value.offset = {{edited[9], edited[10], edited[11], edited[12]}, {edited[7], edited[8]}};
+            if (label.text().trimmed().isEmpty()) {
+                diagnostic.setText("Enter a constraint name.");
+                return;
+            }
+            auto name = label.text().toStdString();
+            std::vector<ProjectCommand> commands;
+            if (!id) commands.emplace_back(CreateObject{std::move(name), rig, {}, {}, value});
+            else {
+                if (name != original_name) commands.emplace_back(RenameObject{id, std::move(name)});
+                if (value != original) commands.emplace_back(UpdateRig{id, value});
+            }
+            if (!commands.empty()) {
+                const auto result = project.execute(commands, {document, revision});
+                if (!result) {
+                    diagnostic.setText(QString::fromStdString(result.error().detail));
+                    return;
+                }
+                if (!id) viewport_.select_object(result->created_objects.front());
+                viewport_.redraw();
+            }
+            dialog.accept();
+        });
+        dialog.exec();
+    }
+    QMainWindow& window_;
+    Viewport& viewport_;
+    input::ActionRegistry& actions_;
+    std::function<bool()> animating_;
+    std::function<bool(ObjectId, AnimationChannel)> keyed_here_;
+    Project::Subscription subscription_;
+    bool pose_mode_ = false, needs_rebuild_ = true, inspector_animate_ = false, refreshing_ = false;
+    std::array<PropertySpinBox*, 9> numeric_{};
+    std::array<QLabel*, 9> scrub_labels_{};
+    QPushButton *key_edited_{}, *configure_constraint_{}, *configure_artwork_{}, *slot_attachment_{};
+    QLabel* constraint_details_{};
+    std::vector<ObjectId> inspected_objects_;
+    std::optional<Viewport::StackSelection> inspected_stage_;
+    AnimationTick inspected_tick_{};
+    bool inspector_pose_ = false;
+    std::array<double, 9> displayed_numbers_{};
+    ObjectId inspected_;
+    Revision inspected_revision_ = 0;
+    struct TreeMove { std::vector<ObjectId> objects; EditContext context; };
+    std::optional<TreeMove> tree_move_;
+    QComboBox* inheritance_{};
+    QCheckBox* enabled_{};
+    QComboBox* kind_filter_{};
+    std::optional<std::set<ObjectId>> filter_expansion_;
+    int filter_scroll_{};
+    std::vector<ObjectId> search_matches_;
+    QLineEdit* search_ = nullptr;
+    QLineEdit* name_ = nullptr;
+    QTreeWidget* tree_ = nullptr;
+    QListWidget* controls_list_ = nullptr;
+    std::map<ObjectId, QListWidgetItem*> control_items_;
+    std::vector<ObjectId> controls_selection_;
+    QLabel* property_value_label_{};
+    QComboBox* property_selector_{};
+    QStackedWidget* property_input_{};
+    struct PropertyScrub { std::optional<AnimationChannel> channel; double start, value; };
+    std::optional<PropertyScrub> property_scrub_;
+    double initial_property_number_{};
+    PropertySpinBox* property_number_{};
+    QLineEdit* property_text_{};
+    QComboBox* property_choice_{};
+    QPushButton *property_color_{}, *property_reset_{};
+    inspector::Value current_value_{0.0};
+    std::vector<AssetId> property_assets_;
+    Revision property_revision_{};
+    std::uint64_t property_session_{};
+    AnimationPanel* property_animation_{};
+    QLabel* inspector_ = nullptr;
+    DocumentId document_;
+    std::uint64_t tree_session_{};
+    Revision revision_ = 0;
+    std::map<ObjectId, QTreeWidgetItem*> items_;
+    QObject connection_context_;
+};
+} // namespace foundation

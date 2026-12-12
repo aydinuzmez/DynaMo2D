@@ -1,0 +1,167 @@
+#include <algorithm>
+#include <foundation/deformation.hpp>
+
+#include <gtest/gtest.h>
+
+#include <limits>
+
+namespace foundation {
+namespace {
+
+MeshGeometry triangle() {
+    return {{1, 1}, 7,
+            {{{2, 1}, {0, 0}, {0, 0}, {{{3, 1}, 1}, {{3, 2}, 3}}},
+             {{2, 2}, {2, 0}, {1, 0}, {{{3, 2}, 1}}},
+             {{2, 3}, {0, 2}, {0, 1}, {}}},
+            {{{4, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}}};
+}
+
+TEST(Deformation, BindAndWeightedAffineSkinning) {
+    const Transform2D first{{}, {1, 2}};
+    const Transform2D second{{-2, 0.5, 0, 3}, {4, 5}};
+    const std::array<MeshBindBone, 2> bind{{{{3, 1}, first}, {{3, 2}, second}}};
+    const Transform2D mesh_bind{{}, {7, 9}};
+    const auto data = triangle();
+    const auto mesh = compile_mesh(data, mesh_bind, bind);
+    ASSERT_TRUE(mesh) << mesh.error().detail;
+    EXPECT_EQ((*mesh)->topology_revision(), 7);
+    EXPECT_EQ((*mesh)->vertices()[1].uv, (Vector2{1, 0}));
+    EXPECT_EQ((*mesh)->indices()[2], 2);
+    std::array<Vector2, 3> result;
+    ASSERT_TRUE((*mesh)->skin(std::array{first, second}, result));
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        const auto expected = mesh_bind.local_to_world(data.vertices[i].position);
+        EXPECT_NEAR(result[i].x, expected.x, 1e-12);
+        EXPECT_NEAR(result[i].y, expected.y, 1e-12);
+    }
+
+    const Transform2D moved = Transform2D{{-1, 0.5, 0, 2}, {12, 0}} * second;
+    const std::array<Vector2, 3> offsets{{{1, 2}, {}, {}}};
+    ASSERT_TRUE((*mesh)->skin(std::array{first, moved}, result, offsets));
+    EXPECT_NEAR(result[0].x, 9.125, 1e-12);
+    EXPECT_NEAR(result[0].y, 19.25, 1e-12);
+    EXPECT_EQ(result[2], (Vector2{7, 11}));
+}
+
+TEST(Deformation, RejectsMalformedTopologyAndInfluences) {
+    const std::array<MeshBindBone, 2> bind{{{{3, 1}, {}}, {{3, 2}, {}}}};
+    auto data = triangle();
+    data.triangles[0].vertices[1] = {2, 7};
+    EXPECT_EQ(compile_mesh(data, {}, bind).error().code, ProjectErrorCode::invalid_reference);
+    data = triangle();
+    data.triangles[0].vertices[1] = data.triangles[0].vertices[0];
+    EXPECT_EQ(compile_mesh(data, {}, bind).error().code, ProjectErrorCode::malformed);
+    data = triangle();
+    auto repeated = data.triangles[0];
+    repeated.id = {4, 2};
+    std::swap(repeated.vertices[0], repeated.vertices[1]);
+    data.triangles.push_back(repeated);
+    EXPECT_EQ(compile_mesh(data, {}, bind).error().code, ProjectErrorCode::duplicate);
+    data = triangle();
+    data.vertices[0].uv.x = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(compile_mesh(data, {}, bind).error().code, ProjectErrorCode::malformed);
+    data = triangle();
+    data.vertices[0].influences = {{{3, 1}, 0}};
+    EXPECT_EQ(compile_mesh(data, {}, bind).error().code, ProjectErrorCode::malformed);
+    data.vertices[0].influences = {{{3, 4}, 1}};
+    EXPECT_EQ(compile_mesh(data, {}, bind).error().code, ProjectErrorCode::invalid_reference);
+}
+TEST(Deformation, RejectsRestIntersectionsAndAllowsAnimatedOverlap) {
+    auto data = triangle();
+    for (auto& vertex : data.vertices)
+        vertex.influences.clear();
+    data.vertices.push_back({{2, 4}, {2, 2}, {}, {}});
+    data.triangles.push_back({{4, 2}, {{{2, 2}, {2, 4}, {2, 3}}}});
+    const auto joined = compile_mesh(data, {}, {});
+    ASSERT_TRUE(joined);
+    std::array<Vector2, 4> output, offsets{};
+    offsets[3] = {-2, -2};
+    EXPECT_TRUE((*joined)->skin({}, output, offsets));
+    EXPECT_EQ(output[3], output[0]);
+
+    data.vertices[3].position = {0.5, 0.5};
+    EXPECT_FALSE(compile_mesh(data, {}, {}));
+    data = triangle();
+    for (auto& vertex : data.vertices) vertex.influences.clear();
+    data.vertices.insert(data.vertices.end(), {
+        {{2, 4}, {0.25, 0.25}, {}, {}},
+        {{2, 5}, {0.75, 0.25}, {}, {}},
+        {{2, 6}, {0.25, 0.75}, {}, {}}});
+    data.triangles.push_back({{4, 2}, {{{2, 4}, {2, 5}, {2, 6}}}});
+    EXPECT_FALSE(compile_mesh(data, {}, {}));
+    data.vertices[3].position = {2, 0};
+    data.vertices[4].position = {3, 0};
+    data.vertices[5].position = {3, 1};
+    EXPECT_TRUE(compile_mesh(data, {}, {}));
+}
+
+TEST(Deformation, WeightPreviewPreservesLockedValuesAndSupportsCancellation) {
+    MeshDefinition geometry;
+    geometry.vertices = triangle().vertices;
+    geometry.triangles = triangle().triangles;
+    geometry.bones = {{{3, 1}, {}}, {{3, 2}, {}}, {{3, 3}, {}}};
+    geometry.vertices[0].influences = {{{3, 1}, 0.2}, {{3, 2}, 0.5}, {{3, 3}, 0.3}};
+    const std::array dabs{WeightDab{{}, 1, 0.25}, WeightDab{{}, 1, 0.25}};
+    const std::array locks{ObjectId{3, 3}};
+    const auto edit = paint_mesh_weights({1, 1}, geometry, {3, 1}, WeightPaintMode::add, dabs, locks);
+    ASSERT_TRUE(edit) << edit.error().detail;
+    ASSERT_EQ(edit->edits.size(), 1U);
+    const auto& weights = *edit->edits.front().influences;
+    ASSERT_EQ(weights.size(), 2U);
+    EXPECT_NEAR(weights[0].weight, 0.7, 1e-12);
+    EXPECT_EQ(weights[1].weight, 0.3);
+    EXPECT_EQ(geometry.vertices[0].influences[0].weight, 0.2);
+    EXPECT_FALSE(paint_mesh_weights({1, 1}, geometry, {3, 3}, WeightPaintMode::add, dabs, locks));
+    geometry.vertices[0].influences.back().weight = 1.1;
+    EXPECT_FALSE(paint_mesh_weights({1, 1}, geometry, {3, 1}, WeightPaintMode::add, dabs, locks));
+}
+
+TEST(Deformation, TriangulatesConcaveOutlineAndInsertsInteriorVertex) {
+    const std::array<MeshVertex, 6> points{{
+        {{2, 1}, {0, 0}, {}, {}}, {{2, 2}, {4, 0}, {}, {}}, {{2, 3}, {4, 4}, {}, {}},
+        {{2, 4}, {2, 2}, {}, {}}, {{2, 5}, {0, 4}, {}, {}}, {{2, 6}, {1.8, 0.4}, {}, {}}}};
+    const std::array<MeshVertexId, 5> outline{{{2, 1}, {2, 2}, {2, 3}, {2, 4}, {2, 5}}};
+    const auto triangles = triangulate_mesh_boundary(points, outline);
+    ASSERT_TRUE(triangles) << triangles.error().detail;
+    EXPECT_EQ(triangles->size(), 5U);
+    EXPECT_EQ(std::ranges::count_if(*triangles, [](const auto& face) {
+        return std::ranges::find(face, MeshVertexId{2, 6}) != face.end();
+    }), 3);
+    auto invalid_outline = outline;
+    std::swap(invalid_outline[1], invalid_outline[2]);
+    EXPECT_FALSE(triangulate_mesh_boundary(points, invalid_outline));
+}
+
+TEST(Deformation, BilinearWarpAndClampedBoundary) {
+    const std::array<Vector2, 3> points{{{0.5, 0.5}, {3, 0}, {-1, -1}}};
+    const auto warp = compile_warp({{0, 0}, {1, 1}, 2, 2, WarpInterpolation::bilinear}, points);
+    ASSERT_TRUE(warp);
+    const std::array<Vector2, 4> controls{{{}, {4, 0}, {}, {}}};
+    std::array<Vector2, 3> output;
+    ASSERT_TRUE(warp->evaluate(controls, 0.5, output));
+    EXPECT_EQ(output[0], (Vector2{1, 0.5}));
+    EXPECT_EQ(output[1], (Vector2{5, 0}));
+    EXPECT_EQ(output[2], points[2]);
+    ASSERT_TRUE(warp->evaluate(controls, 0, output));
+    EXPECT_EQ(output, points);
+}
+
+TEST(Deformation, CubicWarpRestAndInteriorContinuity) {
+    const std::array<Vector2, 3> points{{{1 - 1e-7, 1}, {1, 1}, {1 + 1e-7, 1}}};
+    const auto warp = compile_warp({{0, 0}, {2, 2}, 3, 3, WarpInterpolation::cubic_bspline}, points);
+    ASSERT_TRUE(warp);
+    std::array<Vector2, 9> controls{};
+    std::array<Vector2, 3> output;
+    ASSERT_TRUE(warp->evaluate(controls, 1, output));
+    EXPECT_EQ(output, points);
+    controls[4] = {0, 9};
+    ASSERT_TRUE(warp->evaluate(controls, 1, output));
+    EXPECT_NEAR(output[1].y, 5, 1e-12);
+    EXPECT_NEAR(output[0].y, output[2].y, 1e-12);
+    EXPECT_NEAR(output[0].y, output[1].y, 1e-12);
+    EXPECT_FALSE(warp->evaluate(controls, -1, output));
+    EXPECT_FALSE(compile_warp({{0, 0}, {0, 2}, 3, 3, WarpInterpolation::cubic_bspline}, points));
+}
+
+} // namespace
+} // namespace foundation

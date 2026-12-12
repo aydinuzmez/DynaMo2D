@@ -1,0 +1,375 @@
+#include <foundation/deformation.hpp>
+#include "../scene/project_json.hpp"
+#include "foundation/animation.hpp"
+#include <charconv>
+
+#include <array>
+#include <iostream>
+
+namespace foundation {
+namespace {
+
+using namespace project_json;
+
+int report(const ProjectError& error) {
+    Json output{{"ok", false}, {"code", error_name(error.code)}, {"detail", error.detail}};
+    if (error.command_index) output["command_index"] = *error.command_index;
+    std::cout << output.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
+    return 1;
+}
+
+ProjectMetadata metadata(const Json& value) {
+    fields(value, {"name", "fields"});
+    return {value.at("name").get<std::string>(), properties(value.at("fields"))};
+}
+
+ProjectCommand command_from(const Json& data) {
+    const auto type = data.at("type").get<std::string>();
+    const auto object = [&] { return identifier<ObjectId>(data.at("id"), parse_object_id); };
+    const auto parent = [&] { return identifier<ObjectId>(data.at("parent"), parse_object_id, true); };
+    const auto asset = [&](bool optional) { return identifier<AssetId>(data.at("asset"), parse_asset_id, optional); };
+    if (type == "create") {
+        fields(data, {"type", "name"}, {"parent", "transform", "asset", "rig"});
+        return CreateObject{data.at("name").get<std::string>(), data.contains("parent") ? rig_id(data.at("parent"),data.contains("rig"),true) : ObjectId{},
+                            data.contains("transform") ? transform(data.at("transform")) : Transform2D{},
+                            data.contains("asset") ? asset(true) : AssetId{},
+                            data.contains("rig")?rig_definition(data.at("rig"),true):RigDefinition{}};
+    }
+    if (type=="rig_update") {
+        fields(data,{"type","id","rig"});
+        return UpdateRig{rig_id(data.at("id"),true,false),rig_definition(data.at("rig"),true)};
+    }
+    const auto vertex_id = [](const Json& value) {
+            const auto decoded = identifier<ObjectId>(value, parse_object_id);
+            return MeshVertexId{decoded.scope, decoded.sequence};
+        };
+    const auto point = [](const Json& value) {
+            if (!value.is_array() || value.size() != 2 ||
+                !value[0].is_number() || !value[1].is_number())
+                throw BadInput{"Expected a mesh coordinate pair"};
+            return Vector2{value[0].get<double>(), value[1].get<double>()};
+        };
+    if (type == "mesh_add_vertex") {
+        fields(data, {"type", "id", "topology_revision", "position", "uv"});
+        return AddMeshVertex{object(), unsigned_number(data.at("topology_revision")),
+                             point(data.at("position")), point(data.at("uv"))};
+    }
+    if (type == "mesh_add_face") {
+        fields(data, {"type", "id", "topology_revision", "vertices"});
+        const auto& vertices = data.at("vertices");
+        if (!vertices.is_array() || vertices.size() != 3) throw BadInput{"Expected three face vertices"};
+        return AddMeshFace{object(), unsigned_number(data.at("topology_revision")),
+                           {vertex_id(vertices[0]), vertex_id(vertices[1]), vertex_id(vertices[2])}};
+    }
+    if (type == "mesh_remove_elements" || type == "mesh_triangulate") {
+        const auto vertices = [&](const Json& value) {
+            if (!value.is_array()) throw BadInput{"Expected mesh vertex identity array"};
+            std::vector<MeshVertexId> result;
+            for (const auto& id : value) result.push_back(vertex_id(id));
+            return result;
+        };
+        if (type == "mesh_triangulate") {
+            fields(data, {"type", "id", "topology_revision", "boundary"});
+            return TriangulateMesh{object(), unsigned_number(data.at("topology_revision")), vertices(data.at("boundary"))};
+        }
+        fields(data, {"type", "id", "topology_revision", "vertices", "faces"});
+        if (!data.at("faces").is_array()) throw BadInput{"Expected mesh face identity array"};
+        std::vector<MeshFaceId> faces;
+        for (const auto& value : data.at("faces")) {
+            const auto id = vertex_id(value);
+            faces.push_back({id.scope, id.sequence});
+        }
+        return RemoveMeshElements{object(), unsigned_number(data.at("topology_revision")),
+                                  vertices(data.at("vertices")), std::move(faces)};
+    }
+    if (type == "mesh_edit_vertices" || type == "mesh_split_edge" || type == "mesh_flip_edge") {
+        if (type != "mesh_edit_vertices") {
+            fields(data, {"type", "id", "topology_revision", "first", "second"});
+            const auto revision = unsigned_number(data.at("topology_revision"));
+            const auto first = vertex_id(data.at("first"));
+            const auto second = vertex_id(data.at("second"));
+            if (type == "mesh_split_edge") return SplitMeshEdge{object(), revision, first, second};
+            return FlipMeshEdge{object(), revision, first, second};
+        }
+        fields(data, {"type", "id", "topology_revision", "edits"});
+        if (!data.at("edits").is_array()) throw BadInput{"Expected mesh vertex edit array"};
+        EditMeshVertices batch{object(), unsigned_number(data.at("topology_revision")), {}};
+        for (const auto& value : data.at("edits")) {
+            fields(value, {"vertex"}, {"position", "uv", "influences"});
+            MeshVertexEdit edit{vertex_id(value.at("vertex"))};
+            if (value.contains("position")) edit.position = point(value.at("position"));
+            if (value.contains("uv")) edit.uv = point(value.at("uv"));
+            if (value.contains("influences")) {
+                if (!value.at("influences").is_array()) throw BadInput{"Expected mesh influence array"};
+                edit.influences.emplace();
+                for (const auto& influence : value.at("influences")) {
+                    fields(influence, {"bone", "weight"});
+                    edit.influences->push_back({rig_id(influence.at("bone"), false, false),
+                                                influence.at("weight").get<double>()});
+                }
+            }
+            batch.edits.push_back(std::move(edit));
+        }
+        return batch;
+    }
+    if (type=="duplicate_rig" || type=="make_unique") {
+        fields(data,{"type","id","name"});
+        auto name=data.at("name").get<std::string>();
+        if (type=="duplicate_rig") return DuplicateRig{object(),std::move(name)};
+        return MakeUnique{object(),std::move(name)};
+    }
+    if (type == "duplicate_animation") {
+        fields(data, {"type","id","name"});
+        return DuplicateAnimation{object(), data.at("name").get<std::string>()};
+    }
+    if (type=="duplicate_bone") {
+        fields(data,{"type","id","name"});
+        return DuplicateBone{object(),data.at("name").get<std::string>()};
+    }
+    if (type == "delete") {
+        fields(data, {"type", "id"});
+        return DeleteObject{object()};
+    }
+    if (type == "rename") {
+        fields(data, {"type", "id", "name"});
+        return RenameObject{object(), data.at("name").get<std::string>()};
+    }
+    if (type == "transform") {
+        fields(data, {"type", "id", "transform"});
+        return UpdateTransform{object(), transform(data.at("transform"))};
+    }
+    if (type == "reparent") {
+        fields(data, {"type", "id", "parent", "preserve"});
+        const auto mode = data.at("preserve").get<std::string>();
+        if (mode != "local" && mode != "world") throw BadInput{"Expected local or world reparent mode"};
+        return ReparentObject{object(), parent(), mode == "local" ? ReparentMode::preserve_local
+                                                               : ReparentMode::preserve_world};
+    }
+    if (type == "duplicate_hierarchy") {
+        fields(data, {"type", "ids"}, {"name"});
+        if (!data.at("ids").is_array()) throw BadInput{"Expected hierarchy root IDs"};
+        DuplicateHierarchy command;
+        for (const auto& id : data.at("ids"))
+            command.roots.push_back(identifier<ObjectId>(id, parse_object_id));
+        if (data.contains("name")) command.name = data.at("name").get<std::string>();
+        return command;
+    }
+    if (type == "order_objects") {
+        fields(data, {"type", "ids", "parent", "before", "preserve"});
+        const auto mode = data.at("preserve").get<std::string>();
+        if (mode != "local" && mode != "world") throw BadInput{"Expected local or world reparent mode"};
+        if (!data.at("ids").is_array()) throw BadInput{"Expected ordered object IDs"};
+        OrderObjects command{{}, parent(), identifier<ObjectId>(data.at("before"), parse_object_id, true),
+                             mode == "local" ? ReparentMode::preserve_local : ReparentMode::preserve_world};
+        for (const auto& id : data.at("ids"))
+            command.ids.push_back(identifier<ObjectId>(id, parse_object_id));
+        return command;
+    }
+    if (type == "metadata") {
+        fields(data, {"type", "value"});
+        return UpdateMetadata{metadata(data.at("value"))};
+    }
+    if (type == "settings") {
+        fields(data, {"type", "value"});
+        return UpdateSettings{properties(data.at("value"))};
+    }
+    if (type == "register_asset") {
+        fields(data, {"type", "path"}, {"metadata"});
+        return RegisterAsset{data.at("path").get<std::string>(),
+                             data.contains("metadata") ? properties(data.at("metadata")) : Properties{}};
+    }
+    if (type == "remove_asset") {
+        fields(data, {"type", "asset"});
+        return RemoveAsset{asset(false)};
+    }
+    if (type == "assign_asset") {
+        fields(data, {"type", "id", "asset"});
+        return AssignAsset{object(), asset(true)};
+    }
+    throw BadInput{"Unknown command type"};
+}
+
+template <typename Id>
+Json encode_ids(const std::vector<Id>& values) {
+    auto result = Json::array();
+    for (const auto id : values) result.push_back(id_string(id));
+    return result;
+}
+
+ProjectResult<EditReceipt> operation(Project& project, const Json& data, EditContext context) {
+    if (data.contains("commands")) {
+        fields(data, {"commands"});
+        const auto& commands = data.at("commands");
+        if (!commands.is_array()) throw BadInput{"Expected a command array"};
+        std::vector<ProjectCommand> group;
+        group.reserve(commands.size());
+        for (const auto& item : commands) group.push_back(command_from(item));
+        return project.execute(group, context);
+    }
+    fields(data, {"history"});
+    const auto action = data.at("history").get<std::string>();
+    if (action == "undo") return project.undo(context);
+    if (action == "redo") return project.redo(context);
+    throw BadInput{"Expected undo or redo"};
+}
+
+int edit(Project& project, const std::filesystem::path& path) {
+    std::array<char, 16384> buffer{};
+    std::string input;
+    while (std::cin.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || std::cin.gcount() != 0) {
+        const auto count = static_cast<std::size_t>(std::cin.gcount());
+        if (count > ProjectFormat::max_bytes - input.size()) throw BadInput{"Edit request exceeds the size limit"};
+        input.append(buffer.data(), count);
+    }
+    if (std::cin.bad() || !std::cin.eof()) return report({ProjectErrorCode::io, "Could not read the edit request"});
+    const auto request = parse(input);
+    fields(request, {"document", "revision", "operations"});
+    const auto& operations = request.at("operations");
+    if (!operations.is_array() || operations.empty()) throw BadInput{"Expected a nonempty operations array"};
+    EditContext context{identifier<DocumentId>(request.at("document"), parse_document_id),
+                        unsigned_number(request.at("revision"))};
+    Json receipts = Json::array();
+    for (const auto& item : operations) {
+        const auto result = operation(project, item, context);
+        if (!result) return report(result.error());
+        context.revision = result->revision;
+        receipts.push_back({{"revision", result->revision}, {"objects", encode_ids(result->created_objects)},
+                            {"assets", encode_ids(result->created_assets)}});
+    }
+    if (const auto saved = ProjectFormat::save(project, path); !saved) return report(saved.error());
+    const Json output{{"ok", true}, {"document", id_string(project.id())}, {"revision", project.revision()},
+                      {"operations", std::move(receipts)}};
+    std::cout << output.dump() << '\n';
+    return 0;
+}
+
+} // namespace
+
+int project_cli(int argc, char** argv) {
+    const std::string_view action = argv[1];
+    const bool extra = action == "save-as" || action == "refresh-rig";
+    const bool sample = action == "sample-animation";
+    if (argc < (sample ? 5 : extra ? 4 : 3) || argc > (sample ? 6 : extra || action == "new" ? 4 : 3)) {
+        return report({ProjectErrorCode::malformed, "Expected an action and project file"});
+    }
+    const std::filesystem::path path(argv[2]);
+    try {
+        if (action == "new") {
+            std::error_code error;
+            if (std::filesystem::exists(path, error)) return report({ProjectErrorCode::duplicate, "Project file exists"});
+            if (error) return report({ProjectErrorCode::io, "Could not inspect the project path"});
+            Project project;
+            if (argc == 4) {
+                const auto renamed = project.execute(UpdateMetadata{{argv[3], {}}});
+                if (!renamed) return report(renamed.error());
+            }
+            if (const auto saved = ProjectFormat::save(project, path); !saved) return report(saved.error());
+            std::cout << Json{{"ok", true}, {"document", id_string(project.id())}, {"revision", project.revision()}}.dump()
+                      << '\n';
+            return 0;
+        }
+        const auto loaded = ProjectFormat::load(path);
+        if (!loaded) return report(loaded.error());
+        auto& project = **loaded;
+        if (action == "edit") return edit(project, path);
+        const auto directory = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+        if (sample) {
+            const auto clip = compile_animation(project, parse_object_id(argv[3]));
+            if (!clip) return report(clip.error());
+            const std::string_view text = argv[4];
+            AnimationTick tick{};
+            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), tick);
+            if (error != std::errc{} || end != text.data() + text.size())
+                return report({ProjectErrorCode::malformed,"Expected an integer tick"});
+            std::unique_ptr<RigPose> pose;
+            std::shared_ptr<const CompiledRig> rig;
+            if (argc == 6) {
+                CharacterRigCache cache;
+                const auto character = cache.resolve(project, parse_object_id(argv[5]));
+                if (!character) return report(character.error());
+                rig = character->definition;
+                pose = std::make_unique<RigPose>(rig, character->skin, character->regions, character->controls, character->mesh_weights);
+            } else {
+                const auto master = compile_rig(project, (*clip)->clip().rig);
+                if (!master) return report(master.error());
+                rig = *master;
+                pose = std::make_unique<RigPose>(rig);
+            }
+            AnimationMixer mixer;
+            const AnimationLayer layer{clip->get(), tick};
+            if (const auto result = mixer.sample(*pose, std::span{&layer, std::size_t{1}}); !result)
+                return report(result.error());
+            auto bones = Json::array();
+            for (std::size_t i = 0; i < pose->world().size(); ++i)
+                bones.push_back({{"id",id_string(rig->bones()[i].id)},{"world",transform(pose->world()[i])}});
+            Json response{{"ok", true}, {"tick", std::clamp(tick, AnimationTick{}, (*clip)->clip().duration)},
+                          {"bones", std::move(bones)}};
+            if (!pose->meshes().empty()) {
+                auto meshes = Json::array();
+                for (const auto& attachment : pose->meshes()) {
+                    auto positions = Json::array();
+                    const auto points = pose->mesh_positions(attachment.id);
+                    for (std::size_t i = 0; i < points.size(); ++i) {
+                        const auto vertex = attachment.definition->vertices()[i].id;
+                        positions.push_back({{"id", id_string(ObjectId{vertex.scope, vertex.sequence})},
+                                             {"position", {points[i].x, points[i].y}}});
+                    }
+                    meshes.push_back({{"attachment", id_string(attachment.id)},
+                                      {"mesh", id_string(attachment.definition->id())},
+                                      {"topology_revision", attachment.definition->topology_revision()},
+                                      {"vertices", std::move(positions)}});
+                }
+                response["meshes"] = std::move(meshes);
+            }
+            std::cout << response.dump() << '\n';
+            return 0;
+        }
+        if (action == "save-as") {
+            const auto destination = std::filesystem::path(argv[3]);
+            std::error_code error;
+            if (std::filesystem::exists(destination, error))
+                return report({ProjectErrorCode::duplicate, "Destination project exists"});
+            if (error) return report({ProjectErrorCode::io, error.message()});
+            if (const auto copied = ProjectFormat::save_as(project, directory, destination); !copied)
+                return report(copied.error());
+            std::cout << Json{{"ok", true}, {"document", id_string(project.id())}, {"revision", project.revision()}}.dump() << '\n';
+            return 0;
+        }
+        if (action == "refresh-rig") {
+            const auto id = parse_object_id(argv[3]);
+            if (const auto updated = ProjectFormat::refresh_rig_dependency(project, id, directory, {project.id(), project.revision()}); !updated)
+                return report(updated.error());
+            if (const auto saved = ProjectFormat::save(project, path); !saved) return report(saved.error());
+            std::cout << Json{{"ok", true}, {"document", id_string(project.id())}, {"revision", project.revision()}}.dump() << '\n';
+            return 0;
+        }
+        if (action == "inspect") {
+            const auto encoded = ProjectFormat::encode(project);
+            if (!encoded) return report(encoded.error());
+            std::cout << *encoded;
+            return 0;
+        }
+        std::map<DocumentId, AssetId> pins;
+        for (const auto id : project.children()) {
+            const auto record = project.object(id);
+            const auto* link = std::get_if<CharacterDefinition>(&record->rig);
+            if (!link || !link->external) continue;
+            const auto [known, inserted] = pins.emplace(link->external->document, record->asset);
+            if (!inserted && known->second != record->asset)
+                return report({ProjectErrorCode::duplicate, "External rig document identity occurs at distinct asset paths"});
+            if (const auto resolved = ProjectFormat::load_rig_dependency(project, id, directory); !resolved)
+                return report(resolved.error());
+        }
+        const auto missing = project.missing_assets(directory);
+        if (!missing) return report(missing.error());
+        std::cout << Json{{"ok", true}, {"document", id_string(project.id())}, {"revision", project.revision()},
+                          {"missing_assets", encode_ids(*missing)}}.dump() << '\n';
+        return 0;
+    } catch (const BadInput& error) {
+        return report({ProjectErrorCode::malformed, error.detail});
+    } catch (const Json::exception& error) {
+        return report({ProjectErrorCode::malformed, error.what()});
+    }
+}
+
+} // namespace foundation

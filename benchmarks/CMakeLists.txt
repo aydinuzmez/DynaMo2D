@@ -1,0 +1,13 @@
+find_package(benchmark CONFIG REQUIRED)
+add_executable(foundation_benchmarks core_benchmarks.cpp project_benchmarks.cpp rig_benchmarks.cpp shared_rig_benchmarks.cpp animation_benchmarks.cpp)
+target_link_libraries(foundation_benchmarks PRIVATE benchmark::benchmark_main)
+if(TARGET foundation_format)
+    target_link_libraries(foundation_benchmarks PRIVATE foundation_format)
+    target_compile_definitions(foundation_benchmarks PRIVATE FOUNDATION_FORMAT_BENCHMARKS)
+else()
+    target_link_libraries(foundation_benchmarks PRIVATE foundation_core)
+endif()
+foundation_target(foundation_benchmarks)
+
+target_sources(foundation_benchmarks PRIVATE viewport_benchmarks.cpp deformation_benchmarks.cpp)
+target_link_libraries(foundation_benchmarks PRIVATE foundation_render_scene)

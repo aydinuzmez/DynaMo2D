@@ -1,0 +1,170 @@
+#pragma once
+
+#include "foundation/project.hpp"
+#include <QColor>
+#include <QStringList>
+#include <functional>
+
+namespace foundation::inspector {
+
+using Value = std::variant<double, int, bool, QString, QColor, AssetId>;
+
+/// Stable field IDs, applicability, presentation and authoring mapping.
+struct Property {
+    QString id, label, unit;
+    double minimum = -1e9, maximum = 1e9;
+    QStringList choices;
+    std::optional<AnimationChannel> channel;
+    std::function<std::optional<Value>(const ObjectRecord&)> read;
+    std::function<void(ObjectRecord&, const Value&)> write;
+    std::function<std::optional<Value>()> default_value;
+    bool stack_owner = false;
+};
+
+template <typename Definition, typename Member>
+Property member(QString id, QString label, Member Definition::*field, double minimum = -1e9,
+                double maximum = 1e9, QString unit = {}, QStringList choices = {},
+                std::optional<AnimationChannel> channel = {}) {
+    const auto to_value = [](Member value) -> Value {
+        if constexpr (std::is_enum_v<Member> || std::is_same_v<Member, unsigned>) return static_cast<int>(value);
+        else if constexpr (std::is_same_v<Member, std::string>) return QString::fromStdString(value);
+        else return value;
+    };
+    return {std::move(id), std::move(label), std::move(unit), minimum, maximum, std::move(choices), channel,
+            [field, to_value](const ObjectRecord& record) -> std::optional<Value> {
+                const auto* definition = std::get_if<Definition>(&record.rig);
+                return definition ? std::optional{to_value(definition->*field)} : std::nullopt;
+            },
+            [field](ObjectRecord& record, const Value& value) {
+                auto& definition = std::get<Definition>(record.rig);
+                if constexpr (std::is_enum_v<Member> || std::is_same_v<Member, unsigned>)
+                    definition.*field = static_cast<Member>(std::get<int>(value));
+                else if constexpr (std::is_same_v<Member, std::string>)
+                    definition.*field = std::get<QString>(value).toStdString();
+                else definition.*field = std::get<Member>(value);
+            },
+            [field, to_value] { return std::optional{to_value(Definition{}.*field)}; }};
+}
+
+template <typename Definition>
+Property tint(QString id) {
+    return {std::move(id), "Tint", {}, 0, 1, {}, {},
+        [](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* d = std::get_if<Definition>(&record.rig);
+            if (!d) return std::nullopt;
+            return QColor::fromRgbF(static_cast<float>(d->tint[0]), static_cast<float>(d->tint[1]),
+                                    static_cast<float>(d->tint[2]), static_cast<float>(d->tint[3]));
+        },
+        [](ObjectRecord& record, const Value& value) {
+            const auto c = std::get<QColor>(value);
+            std::get<Definition>(record.rig).tint = {c.redF(), c.greenF(), c.blueF(), c.alphaF()};
+        },
+        [] { return std::optional<Value>{QColor(Qt::white)}; }};
+}
+
+template <typename Definition, typename Group>
+Property component(QString id, QString label, Group Definition::*group, double Group::*axis,
+                   double minimum, double maximum, QString unit = {}, std::optional<AnimationChannel> channel = {}) {
+    return {std::move(id), std::move(label), std::move(unit), minimum, maximum, {}, channel,
+        [group, axis](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* source = std::get_if<Definition>(&record.rig);
+            if (!source) return std::nullopt;
+            return (source->*group).*axis;
+        },
+        [group, axis](ObjectRecord& record, const Value& value) {
+            (std::get<Definition>(record.rig).*group).*axis = std::get<double>(value);
+        }, [group, axis] { return std::optional<Value>{(Definition{}.*group).*axis}; }};
+}
+
+template <typename Definition, std::size_t Count>
+Property array_field(QString id, QString label, std::array<double, Count> Definition::*field,
+                     std::size_t index, AnimationChannel channel) {
+    return {std::move(id), std::move(label), {}, 0, 1, {}, channel,
+        [field, index](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* definition = std::get_if<Definition>(&record.rig);
+            if (!definition) return std::nullopt;
+            return (definition->*field)[index];
+        },
+        [field, index](ObjectRecord& record, const Value& value) {
+            (std::get<Definition>(record.rig).*field)[index] = std::get<double>(value);
+        },
+        [field, index] { return std::optional<Value>{(Definition{}.*field)[index]}; }};
+}
+
+inline const std::vector<Property>& properties() {
+    using enum AnimationChannel;
+    static const std::vector<Property> rows{
+        member("bone.length", "Bone length", &BoneDefinition::length, 0, 1e6, " units"),
+        member("bone.inheritance", "Bone inheritance", &BoneDefinition::inheritance, 0, 4, {},
+               {"Full", "Translation only", "No rotation or reflection", "No scale", "No scale or reflection"}),
+        member("bone.visible", "Bone visibility", &BoneDefinition::visible),
+        member("slot.visible", "Slot visibility", &SlotDefinition::visible),
+        member("slot.blend", "Slot blend", &SlotDefinition::blend, 0, 3, {}, {"Normal", "Additive", "Multiply", "Screen"}),
+        member("slot.key", "Slot attachment key", &SlotDefinition::key, 0, 0, {}, {}, attachment),
+        member("slot.order", "Draw order", &SlotDefinition::order, -2147483648.0, 2147483647.0, {}, {}, draw_order),
+        array_field("slot.red", "Tint red", &SlotDefinition::tint, 0, tint_r),
+        array_field("slot.green", "Tint green", &SlotDefinition::tint, 1, tint_g),
+        array_field("slot.blue", "Tint blue", &SlotDefinition::tint, 2, tint_b),
+        array_field("slot.alpha", "Tint alpha", &SlotDefinition::tint, 3, tint_a),
+        tint<SlotDefinition>("slot.tint"),
+        tint<RegionDefinition>("region.tint"),
+        tint<MeshAttachmentDefinition>("mesh_attachment.tint"),
+        member("region.visible", "Region visibility", &RegionDefinition::visible),
+        member("mesh_attachment.visible", "Mesh attachment visibility", &MeshAttachmentDefinition::visible),
+        member("skin.fallback", "Fallback skin", &SkinDefinition::fallback),
+        member("constraint.mix", "Constraint mix", &ConstraintDefinition::mix, 0, 1, {}, {}, constraint_mix),
+        member("constraint.enabled", "Constraint enabled", &ConstraintDefinition::enabled),
+        member("constraint.local", "Constraint local", &ConstraintDefinition::local),
+        member("constraint.bend", "IK bend", &ConstraintDefinition::bend, -1, 1, {}, {}, ik_bend),
+        component("constraint.x", "Target X", &ConstraintDefinition::position, &Vector2::x, -1e6, 1e6, " units", constraint_x),
+        component("constraint.y", "Target Y", &ConstraintDefinition::position, &Vector2::y, -1e6, 1e6, " units", constraint_y),
+        array_field("constraint.translation", "Translation influence", &ConstraintDefinition::influences, 0, constraint_translation),
+        array_field("constraint.rotation", "Rotation influence", &ConstraintDefinition::influences, 1, constraint_rotation),
+        array_field("constraint.scale", "Scale influence", &ConstraintDefinition::influences, 2, constraint_scale),
+        array_field("constraint.shear", "Shear influence", &ConstraintDefinition::influences, 3, constraint_shear),
+        component("region.width", "Region width", &RegionDefinition::dimensions, &Vector2::x, 0.000001, 1e6, " units"),
+        component("region.height", "Region height", &RegionDefinition::dimensions, &Vector2::y, 0.000001, 1e6, " units"),
+        component("region.pivot_x", "Pivot X", &RegionDefinition::pivot, &Vector2::x, 0, 1),
+        component("region.pivot_y", "Pivot Y", &RegionDefinition::pivot, &Vector2::y, 0, 1),
+        {"mesh.vertices", "Mesh vertex count", {}, 0, 100000000, {}, {},
+         [](const ObjectRecord& r) -> std::optional<Value> {
+             if (const auto* mesh = std::get_if<MeshDefinition>(&r.rig))
+                 return static_cast<int>(mesh->vertices.size());
+             return std::nullopt;
+         }, {}, {}},
+        {"mesh.faces", "Mesh triangle count", {}, 0, 100000000, {}, {},
+         [](const ObjectRecord& r) -> std::optional<Value> {
+             if (const auto* mesh = std::get_if<MeshDefinition>(&r.rig))
+                 return static_cast<int>(mesh->triangles.size());
+             return std::nullopt;
+         }, {}, {}},
+        {"stack.strength", "Stack strength", {}, 0, 1, {}, stack_strength, {}, {},
+         [] { return std::optional<Value>{1.0}; }, true},
+        member("warp.strength", "Warp strength", &WarpDefinition::strength, 0, 1, {}, {}, warp_strength),
+        member("warp.enabled", "Warp enabled", &WarpDefinition::enabled),
+        component("ffd.x", "FFD offset X", &FfdVertexDefinition::offset, &Vector2::x, -1e6, 1e6, " units", ffd_x),
+        component("ffd.y", "FFD offset Y", &FfdVertexDefinition::offset, &Vector2::y, -1e6, 1e6, " units", ffd_y),
+        component("warp_point.x", "Warp offset X", &WarpPointDefinition::offset, &Vector2::x, -1e6, 1e6, " units", warp_point_x),
+        component("warp_point.y", "Warp offset Y", &WarpPointDefinition::offset, &Vector2::y, -1e6, 1e6, " units", warp_point_y),
+        member("animation.fps", "Frames per second", &AnimationDefinition::frames_per_second, 1, 1000, " fps"),
+        member("control.value", "Control value", &ControlDefinition::value, -1e9, 1e9, {}, {}, control_value),
+        member("control.minimum", "Control minimum", &ControlDefinition::minimum),
+        member("control.maximum", "Control maximum", &ControlDefinition::maximum),
+        member("control.clamp", "Clamp control", &ControlDefinition::clamp),
+        member("control.unit", "Control unit", &ControlDefinition::unit),
+        member("drive.enabled", "Driven parameter enabled", &DriveDefinition::enabled),
+        member("drive.scale", "Driven output scale", &DriveDefinition::scale),
+        member("drive.offset", "Driven output offset", &DriveDefinition::offset),
+        member("drive.combination", "Drive combination", &DriveDefinition::combination, 0, 2, {}, {"Override", "Add", "Multiply"}),
+        member("drive.interpolation", "Response interpolation", &DriveDefinition::interpolation, 0, 2, {}, {"Stepped", "Linear", "Smooth"}),
+        {"attachment.image", "Image asset", {}, 0, 0, {}, {},
+         [](const ObjectRecord& r) -> std::optional<Value> {
+             if (std::holds_alternative<RegionDefinition>(r.rig) || std::holds_alternative<MeshAttachmentDefinition>(r.rig))
+                 return r.asset;
+             return std::nullopt;
+         }, [](ObjectRecord& r, const Value& v) { r.asset = std::get<AssetId>(v); }, {}},
+    };
+    return rows;
+}
+
+} // namespace foundation::inspector

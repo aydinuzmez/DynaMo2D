@@ -1,0 +1,1398 @@
+#include <foundation/deformation.hpp>
+#include "viewport_scene.hpp"
+#include <QElapsedTimer>
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include "foundation/project_format.hpp"
+#endif
+#include "renderer/png.hpp"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <algorithm>
+#include <cstring>
+#include <set>
+#include <utility>
+
+namespace foundation {
+namespace {
+using namespace render;
+std::shared_ptr<const Image> procedural(unsigned style) {
+    constexpr std::uint32_t side = 96;
+    auto result = std::make_shared<Image>(Image{side, side, std::vector<std::uint8_t>(side * side * 4)});
+    constexpr std::array<std::array<unsigned, 3>, 4> colors{
+        {{50, 220, 210}, {255, 138, 72}, {186, 102, 255}, {255, 65, 170}}};
+    for (std::uint32_t y = 0; y < side; ++y)
+        for (std::uint32_t x = 0; x < side; ++x) {
+            const double dx = (x + 0.5) / 48.0 - 1, dy = (y + 0.5) / 48.0 - 1;
+            const auto radius = style == 1 ? std::max(std::abs(dx), std::abs(dy)) : std::hypot(dx, dy);
+            const auto edge = std::clamp((0.98 - radius) * 24, 0.0, 1.0);
+            const auto stripes = 0.70 + 0.30 * std::sin(16 * (dx + dy)) * std::sin(12 * dy);
+            const auto i = (std::size_t{y} * side + x) * 4;
+            for (std::size_t c = 0; c < 3; ++c)
+                result->rgba[i + c] = static_cast<std::uint8_t>(colors[style][c] * stripes);
+            result->rgba[i + 3] = static_cast<std::uint8_t>(edge * (style == 1 ? 205 : 237));
+        }
+    return result;
+}
+std::shared_ptr<const Image> png(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 64 * 1024 * 1024)
+        return {};
+    const auto bytes = file.read(64 * 1024 * 1024 + 1);
+    return decode_png(
+        {reinterpret_cast<const std::uint8_t*>(bytes.constData()), static_cast<std::size_t>(bytes.size())});
+}
+} // namespace
+ViewportScene::ViewportScene(const QString& file) : project_(std::make_unique<Project>()) {
+    images.emplace(4, procedural(3));
+    if (file.isEmpty()) {
+        initialize_demo();
+        demo_revision_ = project_->revision();
+        observe();
+    } else if (!open(file)) {
+        observe();
+    }
+}
+
+bool ViewportScene::dirty() const {
+    return recovered_copy_ || (path_.isEmpty() ? project_->revision() != demo_revision_ : project_->dirty());
+}
+
+void ViewportScene::new_project() {
+    replace_project(std::make_unique<Project>(), {});
+}
+
+void ViewportScene::replace_project(std::unique_ptr<Project> project, const QString& file) {
+    finish(false);
+    finish_target(false);
+    preview_skins_.clear();
+    styled_assets_.clear();
+    character_ = {};
+    character_cache_ = {};
+    animation_.reset();
+    incoming_.reset();
+    character_previews_.clear();
+    active_configuration_.reset();
+    inspector_source_.reset();
+    inspector_source_character_ = {};
+    inspector_preview_.clear();
+    inspector_setup_preview_ = {};
+    target_positions_.clear();
+    items.clear();
+    rigs_.clear();
+    bones.clear();
+    targets.clear();
+    rest_preview_mesh_ = {};
+    rest_preview_positions_.clear();
+    weight_preview_.reset();
+    warp_preview_.clear();
+    warp_cell_preview_.clear();
+    ffd_preview_.clear();
+    subscription_.reset();
+    project_ = std::move(project);
+    demo_revision_ = project_->revision();
+    recovered_copy_ = false;
+    path_ = file.isEmpty() ? QString{} : QFileInfo(file).absoluteFilePath();
+    root_ = path_.isEmpty() ? QString{} : QFileInfo(path_).absolutePath();
+    styles_.clear();
+    changes_.clear();
+    dirty_ = assets_dirty_ = true;
+    message_.clear();
+    observe();
+}
+
+bool ViewportScene::open(const QString& file) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto utf8 = file.toUtf8();
+    auto result = ProjectFormat::load(std::filesystem::path(std::u8string(utf8.cbegin(), utf8.cend())));
+    if (!result) {
+        message_ = QString::fromUtf8(error_name(result.error().code)) + QStringLiteral(": ") +
+                   QString::fromStdString(result.error().detail);
+        return false;
+    }
+    replace_project(std::move(*result), file);
+    return true;
+#else
+    static_cast<void>(file);
+    message_ = QStringLiteral("Project format support is disabled");
+    return false;
+#endif
+}
+
+bool ViewportScene::write_recovery(const QString& path) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto content = ProjectFormat::encode(*project_);
+    if (!content || content->size() > ProjectFormat::max_bytes) {
+        message_ = QStringLiteral("Could not encode the project recovery copy.");
+        return false;
+    }
+    // Keep the source asset root separate from the project payload.
+    const auto header = QByteArray("DYNAMO_RECOVERY_V1 ") + root_.toUtf8().toBase64() + '\n';
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(header) != header.size() ||
+        file.write(content->data(), static_cast<qint64>(content->size())) != static_cast<qint64>(content->size()) ||
+        !file.commit()) {
+        message_ = QStringLiteral("Could not write the project recovery copy.");
+        return false;
+    }
+    return true;
+#else
+    static_cast<void>(path);
+    return false;
+#endif
+}
+
+bool ViewportScene::open_recovery(const QString& path) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    QFile file(path);
+    constexpr auto prefix = QByteArrayView("DYNAMO_RECOVERY_V1 ");
+    if (file.open(QIODevice::ReadOnly)) {
+        const auto header = file.readLine(32768);
+        if (header.startsWith(prefix) && header.endsWith('\n') && file.bytesAvailable() <= static_cast<qint64>(ProjectFormat::max_bytes)) {
+            const auto root = QByteArray::fromBase64Encoding(
+                header.mid(prefix.size()).trimmed(), QByteArray::AbortOnBase64DecodingErrors);
+            if (root && (root.decoded.isEmpty() || QDir::isAbsolutePath(QString::fromUtf8(root.decoded)))) {
+                const auto payload = file.readAll();
+                auto loaded = ProjectFormat::decode({payload.constData(), static_cast<std::size_t>(payload.size())});
+                if (loaded) {
+                    replace_project(std::move(*loaded), {});
+                    root_ = QString::fromUtf8(root.decoded);
+                    recovered_copy_ = true;
+                    return true;
+                }
+            }
+        }
+    }
+    message_ = QStringLiteral("Could not read a valid project recovery copy.");
+#else
+    static_cast<void>(path);
+#endif
+    return false;
+}
+
+bool ViewportScene::save(const QString& file) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto destination = QFileInfo(file).absoluteFilePath();
+    const auto directory = QFileInfo(destination).absolutePath();
+    const auto utf8 = destination.toUtf8();
+    const auto target = std::filesystem::path(std::u8string(utf8.cbegin(), utf8.cend()));
+    const auto result = [&]() -> ProjectResult<void> {
+        if (root_.isEmpty() || directory == root_)
+            return ProjectFormat::save(*project_, target);
+        const auto source = root_.toUtf8();
+        auto relocated = ProjectFormat::save_as(
+            *project_, std::filesystem::path(std::u8string(source.cbegin(), source.cend())), target);
+        if (!relocated)
+            return std::unexpected(relocated.error());
+        finish(false);
+        finish_target(false);
+        subscription_.reset();
+        project_ = std::move(*relocated);
+        styles_.clear();
+        changes_.clear();
+        dirty_ = assets_dirty_ = true;
+        observe();
+        return {};
+    }();
+    if (!result) {
+        message_ = QString::fromUtf8(error_name(result.error().code)) + QStringLiteral(": ") +
+                   QString::fromStdString(result.error().detail);
+        return false;
+    }
+    path_ = destination;
+    if (root_.isEmpty()) {
+        assets_dirty_ = true;
+        dirty_ = true;
+    }
+    root_ = directory;
+    recovered_copy_ = false;
+    message_.clear();
+    return true;
+#else
+    static_cast<void>(file);
+    message_ = QStringLiteral("Project format support is disabled");
+    return false;
+#endif
+}
+
+void ViewportScene::observe() {
+    subscription_ = project_->subscribe([this](const ProjectChange& change) {
+        assets_dirty_ |= !change.assets.empty() || std::ranges::any_of(change.objects, [&](const auto& object) {
+            if (object.presentation_only) return false;
+            const auto record = project_->object(object.id);
+            const auto asset = record && !std::holds_alternative<CharacterDefinition>(record->rig)
+                ? record->asset : AssetId{};
+            const auto styled = styled_assets_.find(object.id);
+            return asset != (styled == styled_assets_.end() ? AssetId{} : styled->second);
+        });
+        dirty_ |= assets_dirty_ || (!rigs_.empty() && std::ranges::any_of(change.objects, [](const auto& object) {
+            return !object.presentation_only;
+        }));
+        for (const auto& object : change.objects) {
+            if (object.presentation_only) continue;
+            if (const auto record = project_->object(object.id); record && record->rig.index() != 0)
+                dirty_ = true;
+            if (object.hierarchy_changed || object.kind != ChangeKind::modified)
+                dirty_ = true;
+            else
+                changes_.push_back(object.id);
+        }
+    });
+}
+void ViewportScene::initialize_demo() {
+    using namespace render;
+    images.emplace(1, procedural(0));
+    images.emplace(2, procedural(1));
+    images.emplace(3, procedural(2));
+    mesh = {{{-100, -52, 0, 1, white},
+             {12, -79, 0.53f, 1, white},
+             {103, -35, 1, 0.8f, white},
+             {85, 65, 1, 0, white},
+             {-16, 89, 0.48f, 0, white},
+             {-92, 46, 0, 0.15f, white},
+             {0, 0, 0.5f, 0.5f, white}},
+            {0, 1, 6, 1, 2, 6, 2, 3, 6, 3, 4, 6, 4, 5, 6, 5, 0, 6}};
+    auto add = [&](const char* name, Vector2 offset, double rotation, Vector2 scale, Vector2 shear,
+                   ObjectId parent, TextureKey texture, Blend blend, bool indexed) {
+        const auto result = project_->execute(
+            CreateObject{name, parent, Transform2D::from_components(offset, rotation, scale, shear)});
+        if (!result)
+            return ObjectId{};
+        const auto id = result->created_objects.front();
+        styles_.emplace(
+            id, Item{id, {}, indexed ? &mesh : &sprite, texture, blend, Filter::linear, {1, 1, 1, 0.86f}});
+        return id;
+    };
+    const auto root = add("Turquoise", {-110, 32}, 0.26, {1.7, 1.35}, {0.12, 0}, {}, 1, Blend::normal, false);
+    add("Amber", {61, -35}, -0.36, {-1.05, 0.85}, {-0.22, 0.1}, root, 2, Blend::normal, false);
+    add("Violet", {96, 27}, 0.18, {1.45, 1.45}, {}, {}, 3, Blend::screen, false);
+    add("Amber overlay", {125, -70}, -0.3, {0.9, 0.8}, {}, {}, 2, Blend::multiply, false);
+    add("Iridescent mesh", {-12, -115}, 0.1, {1.2, 0.84}, {0.2, 0}, {}, 1, Blend::additive, true);
+}
+void ViewportScene::read_assets() {
+    if (root_.isEmpty())
+        return;
+    std::erase_if(images, [](const auto& entry) { return entry.first >= 5; });
+    external_images_.clear();
+    QStringList paths;
+    std::set<QString> linked_paths;
+    for (const auto id : project_->traversal()) {
+        const auto object = project_->object(id);
+        if (!object || !object->asset || std::holds_alternative<CharacterDefinition>(object->rig))
+            continue;
+        const auto asset = project_->asset(object->asset);
+        if (!asset)
+            continue;
+        const auto path = QString::fromStdString(asset->path);
+        if (asset->linked)
+            linked_paths.insert(path);
+        if (!paths.contains(path))
+            paths.push_back(path);
+    }
+    paths.sort(Qt::CaseSensitive);
+    std::map<QString, render::TextureKey> keys;
+    for (const auto& path : paths) {
+        const auto full = QDir(root_).filePath(path);
+        const auto canonical = QFileInfo(full).canonicalFilePath();
+        const auto base = QFileInfo(root_).canonicalFilePath();
+        auto bytes = (linked_paths.contains(path) ||
+                      (!base.isEmpty() && canonical.startsWith(base + QStringLiteral("/"))))
+                         ? png(canonical)
+                         : nullptr;
+        const auto key = static_cast<render::TextureKey>(keys.size()) + 5;
+        keys.emplace(path, bytes ? key : 4);
+        if (bytes)
+            images.emplace(key, std::move(bytes));
+    }
+    styles_.clear();
+    styled_assets_.clear();
+    for (const auto id : project_->traversal()) {
+        const auto record = project_->object(id);
+        if (!record || !record->asset || std::holds_alternative<CharacterDefinition>(record->rig))
+            continue;
+        const auto asset = project_->asset(record->asset);
+        if (asset) {
+            styled_assets_.emplace(id, record->asset);
+            styles_.emplace(id, render::Item{id, {}, &sprite, keys.at(QString::fromStdString(asset->path))});
+        }
+    }
+}
+void ViewportScene::extract() {
+    const auto snapshot = project_->runtime_snapshot();
+    items.clear();
+    if (!snapshot) {
+        message_ = QString::fromStdString(snapshot.error().detail);
+        return;
+    }
+    for (const auto& node : snapshot->nodes()) {
+        const auto record = project_->object(node.id);
+        if (!record || record->rig.index() != 0)
+            continue;
+        if (!root_.isEmpty() && !styles_.contains(node.id))
+            continue;
+        auto item = styles_.contains(node.id) ? styles_.at(node.id) : render::Item{node.id, {}, &sprite};
+        item.transform = node.world;
+        items.push_back(item);
+    }
+    generic_items_ = items.size();
+    refresh_rigs();
+}
+void ViewportScene::preview_character(ObjectId id) {
+    finish(false);
+    finish_target(false);
+    park_character_preview();
+    target_positions_.clear();
+    character_ = id;
+    message_.clear();
+    dirty_ = assets_dirty_ = true;
+}
+bool ViewportScene::refresh_character_source(ObjectId id) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto root = root_.toUtf8();
+    const auto result = ProjectFormat::refresh_rig_dependency(
+        *project_, id, std::filesystem::path(std::u8string(root.cbegin(), root.cend())),
+        {project_->id(), project_->revision()});
+    if (result) {
+        preview_character(id);
+        return true;
+    }
+    message_ = QString::fromStdString(result.error().detail);
+#else
+    static_cast<void>(id);
+    message_ = QStringLiteral("Project format support is disabled");
+#endif
+    return false;
+}
+bool ViewportScene::make_external_unique(ObjectId id, std::string name) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto root = root_.toUtf8();
+    const auto result = ProjectFormat::make_external_unique(
+        *project_, id, std::move(name), std::filesystem::path(std::u8string(root.cbegin(), root.cend())),
+        {project_->id(), project_->revision()});
+    if (result) {
+        preview_character(id);
+        return true;
+    }
+    message_ = QString::fromStdString(result.error().detail);
+#else
+    static_cast<void>(id);
+    static_cast<void>(name);
+    message_ = QStringLiteral("Project format support is disabled");
+#endif
+    return false;
+}
+void ViewportScene::park_character_preview() {
+    if (!active_configuration_)
+        return;
+    const auto current = rigs_.find(character_);
+    if (current == rigs_.end())
+        return;
+    character_previews_.insert_or_assign(character_, CharacterPreview{std::move(current->second),
+                                                                      std::move(*active_configuration_),
+                                                                      std::move(target_positions_)});
+    rigs_.erase(current);
+    active_configuration_.reset();
+}
+void ViewportScene::refresh_rigs() {
+    park_character_preview();
+    inspector_source_.reset();
+    inspector_source_character_ = {};
+    rigs_.clear();
+    std::erase_if(character_previews_, [&](const auto& entry) { return !project_->object(entry.first); });
+    std::erase_if(preview_skins_, [&](const auto& entry) { return !project_->object(entry.first); });
+    owners_.clear();
+    region_meshes_.clear();
+    for (const auto& [asset, key] : external_images_) {
+        static_cast<void>(asset);
+        images.erase(key);
+    }
+    external_images_.clear();
+    const auto linked = project_->object(character_);
+    if (linked && std::holds_alternative<CharacterDefinition>(linked->rig)) {
+        const auto& appearance = std::get<CharacterDefinition>(linked->rig);
+        std::unique_ptr<Project> external;
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        if (appearance.external) {
+            const auto root = root_.toUtf8();
+            auto loaded = ProjectFormat::load_rig_dependency(
+                *project_, character_, std::filesystem::path(std::u8string(root.cbegin(), root.cend())));
+            if (!loaded) {
+                message_ = QString::fromStdString(loaded.error().detail);
+                evaluate_rigs();
+                return;
+            }
+            external = std::move(*loaded);
+        }
+#endif
+        auto resolved = character_cache_.resolve(*project_, character_, external.get());
+        if (!resolved) {
+            message_ = QString::fromStdString(resolved.error().detail);
+            evaluate_rigs();
+            return;
+        }
+        std::unique_ptr<RigPose> pose;
+        if (const auto parked = character_previews_.find(character_); parked != character_previews_.end()) {
+            if (parked->second.configuration.skin != appearance.skin) preview_skins_.erase(character_);
+            if (parked->second.entry.definition == resolved->definition &&
+                parked->second.configuration == appearance) {
+                pose = std::move(parked->second.entry.pose);
+                target_positions_ = std::move(parked->second.targets);
+            }
+            character_previews_.erase(parked);
+        }
+        if (!pose) {
+            target_positions_.clear();
+            pose = std::make_unique<RigPose>(resolved->definition, resolved->skin, resolved->regions, resolved->controls, resolved->mesh_weights);
+        }
+        active_configuration_ = appearance;
+        if (!pose->select_skin(active_skin(character_))) {
+            preview_skins_.erase(character_);
+            static_cast<void>(pose->select_skin(resolved->skin));
+        }
+        for (const auto& [region, change] : resolved->regions) {
+            static_cast<void>(region);
+            if (const auto image = project_->asset(change.image)) {
+                if (auto bitmap = png(QDir(root_).filePath(QString::fromStdString(image->path)))) {
+                    const auto key = images.empty() ? 5 : images.rbegin()->first + 1;
+                    images.emplace(key, std::move(bitmap));
+                    external_images_.emplace(change.image, key);
+                }
+            }
+        }
+        if (external) {
+            const auto path = project_->asset(linked->asset)->path;
+            const auto source = QFileInfo(QDir(root_).filePath(QString::fromStdString(path))).absolutePath();
+            for (const auto id : external->traversal()) {
+                const auto record = external->object(id);
+                if (!record || (!std::holds_alternative<RegionDefinition>(record->rig) &&
+                                !std::holds_alternative<MeshAttachmentDefinition>(record->rig)) ||
+                    external_images_.contains(record->asset))
+                    continue;
+                const auto asset = external->asset(record->asset);
+                if (!asset)
+                    continue;
+                const auto file = QDir(source).filePath(QString::fromStdString(asset->path));
+                if (auto bitmap = png(file)) {
+                    const auto key = images.empty() ? 5 : images.rbegin()->first + 1;
+                    images.emplace(key, std::move(bitmap));
+                    external_images_.emplace(record->asset, key);
+                }
+            }
+        }
+        for (const auto& bone : resolved->definition->bones())
+            owners_.emplace(bone.id, character_);
+        for (const auto& constraint : resolved->definition->constraints())
+            owners_.emplace(constraint.id, character_);
+        rigs_.emplace(character_, RigEntry{resolved->definition, std::move(pose)});
+        inspector_source_ = std::move(external);
+        inspector_source_character_ = inspector_source_ ? character_ : ObjectId{};
+        evaluate_rigs();
+        return;
+    }
+    for (const auto id : project_->children()) {
+        const auto record = project_->object(id);
+        if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig))
+            continue;
+        const auto compiled = compile_rig(*project_, id);
+        if (!compiled) {
+            message_ = QString::fromStdString(compiled.error().detail);
+            continue;
+        }
+        auto pose = std::make_unique<RigPose>(*compiled);
+        if (const auto skin = active_skin(id); !pose->select_skin(skin))
+            preview_skins_.erase(id);
+        for (const auto& bone : (*compiled)->bones())
+            owners_.emplace(bone.id, id);
+        for (const auto& entry : (*compiled)->constraints()) {
+            owners_.emplace(entry.id, id);
+            if (const auto found = target_positions_.find(entry.id); found != target_positions_.end())
+                static_cast<void>(pose->override_target(entry.id, found->second));
+        }
+        rigs_.emplace(id, RigEntry{*compiled, std::move(pose)});
+    }
+    evaluate_rigs();
+}
+void ViewportScene::clear_animation_edits() {
+    for (const auto& [bone, owner] : animation_edits_)
+        if (const auto found = rigs_.find(owner); found != rigs_.end())
+            found->second.pose->clear_override(bone);
+    animation_edits_.clear();
+    animation_preview_.clear();
+    if (!dirty_)
+        evaluate_rigs();
+}
+void ViewportScene::animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
+                                 std::span<const AnimationPreviewValue> preview) {
+    if ((animation_ != clip || animation_time_ != time) && !animation_edits_.empty())
+        clear_animation_edits();
+    animation_ = std::move(clip);
+    animation_time_ = time;
+    animation_preview_.assign(preview.begin(), preview.end());
+    incoming_.reset();
+    if (!dirty_)
+        evaluate_rigs();
+}
+void ViewportScene::blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
+                               double weight) {
+    incoming_ = std::move(clip);
+    incoming_time_ = time;
+    animation_weight_ = weight;
+    if (!dirty_)
+        evaluate_rigs();
+}
+void ViewportScene::ghosting(bool enabled) {
+    ghosting_ = enabled;
+    if (!dirty_)
+        evaluate_rigs();
+}
+void ViewportScene::profile_animation_frame(std::size_t instances) {
+    if (!animation_ || rigs_.empty())
+        return;
+    if (animation_instances == 0) {
+        const auto match = std::ranges::find_if(rigs_, [&](const auto& entry) {
+            return entry.second.definition->skeleton() == animation_->clip().rig;
+        });
+        if (match == rigs_.end())
+            return;
+        auto definition = match->second.definition;
+        auto prototype = *match->second.pose;
+        rigs_.clear();
+        for (std::size_t i = 0; i < instances; ++i)
+            rigs_.emplace(ObjectId{1, i + 1}, RigEntry{definition, std::make_unique<RigPose>(prototype)});
+        animation_instances = rigs_.size();
+    }
+    profile_tick_ += 800;
+    evaluate_rigs();
+}
+void ViewportScene::evaluate_rigs() {
+    previewed_weight_vertices_ = 0;
+    bones.clear();
+    targets.clear();
+    ghosts.clear();
+    items.resize(generic_items_);
+    QElapsedTimer frame;
+    if (animation_instances)
+        frame.start();
+    qint64 evaluation_ns = 0;
+    animation_channels_ms = animation_pose_ms = 0;
+    std::size_t instance = 0;
+    for (auto& [id, rig] : rigs_) {
+        static_cast<void>(id);
+        rig.pose->preview_warp_points(warp_preview_, warp_cell_preview_);
+        rig.pose->preview_ffd_points(ffd_preview_);
+        rig.pose->preview_mesh_rest(rest_preview_mesh_, rest_preview_positions_);
+        rig.pose->preview_stack(inspector_setup_preview_.stack);
+        rig.pose->preview_drives(inspector_setup_preview_.drives);
+        rig.pose->preview_lengths(inspector_setup_preview_.lengths);
+        auto overrides = std::span<const AnimationPreviewValue>{animation_preview_};
+        std::vector<AnimationPreviewValue> combined;
+        if (!inspector_preview_.empty()) {
+            combined = animation_ ? animation_preview_ : std::vector<AnimationPreviewValue>{};
+            combined.insert(combined.end(), inspector_preview_.begin(), inspector_preview_.end());
+            overrides = combined;
+        }
+        if (animation_ && animation_->clip().rig == rig.definition->skeleton()) {
+            QElapsedTimer evaluate;
+            if (animation_instances)
+                evaluate.start();
+            const auto stamp = [&](const CompiledAnimation* clip, AnimationTick normal) {
+                if (!animation_instances || !clip || clip->clip().duration == 0)
+                    return normal;
+                return (profile_tick_ + static_cast<AnimationTick>(instance) * 1037) % clip->clip().duration;
+            };
+            const std::array layers{
+                AnimationLayer{animation_.get(), stamp(animation_.get(), animation_time_)},
+                AnimationLayer{incoming_.get(), stamp(incoming_.get(), incoming_time_), animation_weight_}};
+            const auto active = std::span{layers}.first(incoming_ ? 2 : 1);
+            AnimationSampleTiming timing;
+            if (auto result =
+                    animation_mixer_.sample(*rig.pose, active, animation_instances ? &timing : nullptr, overrides);
+                !result) {
+                message_ = QString::fromStdString(result.error().detail);
+                rig.pose->clear_animation();
+                rig.pose->evaluate();
+            }
+            if (animation_instances) {
+                evaluation_ns += evaluate.nsecsElapsed();
+                animation_channels_ms += timing.channels_ms;
+                animation_pose_ms += timing.pose_ms;
+            }
+        } else if (!inspector_preview_.empty() && !animation_) {
+            static_cast<void>(animation_mixer_.sample(*rig.pose, {}, nullptr, overrides));
+        } else {
+            rig.pose->clear_animation();
+            rig.pose->evaluate();
+        }
+        if (ghosting_ && animation_ && animation_->clip().rig == rig.definition->skeleton()) {
+            if (!rig.ghost)
+                rig.ghost = std::make_unique<RigPose>(rig.definition);
+            const auto fps = animation_->clip().frames_per_second;
+            const auto offset = animation_time(2, fps).value_or(4000);
+            for (const bool future : {false, true}) {
+                const auto time = animation_time_ + (future ? offset : -offset);
+                if (time < 0 || time > animation_->clip().duration)
+                    continue;
+                const AnimationLayer layer{animation_.get(), time};
+                if (!animation_mixer_.sample(*rig.ghost, std::span{&layer, std::size_t{1}}))
+                    continue;
+                const auto world = rig.ghost->world();
+                const auto bone_view = rig.definition->bones();
+                for (std::size_t index = 0; index < world.size(); ++index)
+                    if (bone_view[index].definition.visible)
+                        ghosts.push_back(
+                            {world[index].translation,
+                             world[index].local_to_world({bone_view[index].definition.length, 0}), future});
+            }
+        }
+        if (!animation_instances) {
+            const auto world = rig.pose->world();
+            const auto definitions = rig.definition->bones();
+            for (std::size_t i = 0; i < world.size(); ++i) {
+                const auto& bone = definitions[i];
+                if (!bone.definition.visible)
+                    continue;
+                bones.push_back({bone.id, world[i].translation,
+                                 world[i].local_to_world({rig.pose->bone_length(i), 0}),
+                                 bone.parent ? std::optional{world[*bone.parent].translation} : std::nullopt,
+                                 bone.definition.display_rgb});
+            }
+            for (const auto& c : rig.definition->constraints()) {
+                const auto& constraint = std::get<ConstraintDefinition>(c.rig);
+                if (!constraint.enabled)
+                    continue;
+                const auto bone = std::ranges::find(definitions, constraint.bone, &CompiledRig::Bone::id);
+                if (bone == definitions.end())
+                    continue;
+                auto target = rig.pose->animated_position(c.id).value_or(constraint.position);
+                if (const auto at = target_positions_.find(c.id); at != target_positions_.end())
+                    target = at->second;
+                else if (constraint.target) {
+                    const auto found =
+                        std::ranges::find(definitions, constraint.target, &CompiledRig::Bone::id);
+                    if (found != definitions.end())
+                        target = world[static_cast<std::size_t>(found - definitions.begin())].translation;
+                }
+                std::optional<Vector2> elbow;
+                if (constraint.child) {
+                    const auto child = std::ranges::find(definitions, constraint.child, &CompiledRig::Bone::id);
+                    if (child != definitions.end())
+                        elbow = world[static_cast<std::size_t>(child - definitions.begin())].translation;
+                }
+                const auto diagnostics = rig.pose->diagnostics();
+                const auto diagnostic = std::ranges::find(diagnostics, c.id, &RigDiagnostic::constraint);
+                targets.push_back({c.id, target, world[static_cast<std::size_t>(bone - definitions.begin())].translation,
+                                   elbow, diagnostic == diagnostics.end() ? QString{} : QString::fromUtf8(diagnostic->code)});
+            }
+        }
+        const auto columns =
+            animation_instances
+                ? static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<double>(animation_instances))))
+                : 1;
+        const auto placement = animation_instances ? Vector2{static_cast<double>(instance % columns) * 390,
+                                                             static_cast<double>(instance / columns) * 420}
+                                                   : Vector2{};
+        ++instance;
+        if (!rig.pose->diagnostics().empty())
+            message_ = QString::fromUtf8(rig.pose->diagnostics().front().code);
+        const auto item_base = items.size();
+        const bool has_meshes = !rig.pose->meshes().empty();
+        std::map<ObjectId, std::pair<int, ObjectId>> attachment_order;
+        const auto image_texture = [&](AssetId asset, ObjectId attachment) -> render::TextureKey {
+            if (const auto image = external_images_.find(asset); image != external_images_.end())
+                return image->second;
+            if (const auto style = styles_.find(attachment); style != styles_.end())
+                return style->second.texture;
+            return 4;
+        };
+        for (const auto& region : rig.pose->regions()) {
+            auto found = region_meshes_.find(region.id);
+            if (found == region_meshes_.end()) {
+                auto geometry = render::quad(static_cast<float>(region.image.dimensions.x),
+                                             static_cast<float>(region.image.dimensions.y));
+                for (auto& v : geometry.vertices) {
+                    v.x += static_cast<float>(region.image.dimensions.x * (0.5 - region.image.pivot.x));
+                    v.y += static_cast<float>(region.image.dimensions.y * (0.5 - region.image.pivot.y));
+                    v.u = static_cast<float>(std::lerp(region.image.uv[0], region.image.uv[2], v.u));
+                    v.v = static_cast<float>(std::lerp(region.image.uv[1], region.image.uv[3], v.v));
+                }
+                found = region_meshes_.emplace(region.id, std::move(geometry)).first;
+            }
+            render::Color tint{};
+            for (std::size_t i = 0; i < tint.size(); ++i)
+                tint[i] = static_cast<float>(region.image.tint[i] * region.material.tint[i]);
+            const auto texture = image_texture(region.asset, region.id);
+            if (has_meshes)
+                attachment_order.emplace(region.id, std::pair{region.order, region.slot});
+            auto world_transform = region.world;
+            if (!inspector_setup_preview_.regions.empty()) {
+                const auto edited = inspector_setup_preview_.regions.find(region.id);
+                if (edited != inspector_setup_preview_.regions.end()) {
+                    const auto& next = edited->second;
+                    const auto& prior = region.image;
+                    world_transform = world_transform * Transform2D{
+                        {next.dimensions.x / prior.dimensions.x, 0, 0, next.dimensions.y / prior.dimensions.y},
+                        {next.dimensions.x * (prior.pivot.x - next.pivot.x),
+                         next.dimensions.y * (prior.pivot.y - next.pivot.y)}};
+                }
+            }
+            world_transform.translation = world_transform.translation + placement;
+            items.push_back({region.id, world_transform, &found->second, texture,
+                             static_cast<render::Blend>(region.material.blend), render::Filter::linear, tint,
+                             true});
+        }
+        for (const auto& attachment : rig.pose->meshes()) {
+            auto [entry, inserted] = rig.mesh_geometry.try_emplace(attachment.id);
+            auto& geometry = entry->second;
+            if (inserted) {
+                const auto indices = attachment.definition->indices();
+                geometry.indices.assign(indices.begin(), indices.end());
+                geometry.vertices.resize(attachment.definition->vertices().size());
+            }
+            const auto positions = rig.pose->mesh_positions(attachment.id);
+            const auto* brush = weight_preview_ && weight_preview_->mesh == attachment.definition->id() &&
+                weight_preview_->topology == attachment.definition->topology_revision() ? &*weight_preview_ : nullptr;
+            const auto active_bone = brush ? std::ranges::find(rig.definition->bones(), brush->bone, &CompiledRig::Bone::id)
+                                           : rig.definition->bones().end();
+            for (std::size_t i = 0; i < positions.size(); ++i) {
+                const auto uv = attachment.definition->vertices()[i].uv;
+                auto point = positions[i];
+                auto color = render::white;
+                if (brush && active_bone != rig.definition->bones().end()) {
+                    const auto& rest = attachment.definition->vertices()[i];
+                    const auto at = brush->weights.find(rest.id);
+                    const auto index = static_cast<std::size_t>(active_bone - rig.definition->bones().begin());
+                    double weight = 0;
+                    if (at != brush->weights.end()) {
+                        if (const auto preview = rig.pose->sample_mesh_weight_preview(attachment, i, at->second)) {
+                            point = *preview;
+                            ++previewed_weight_vertices_;
+                        }
+                        double total = 0;
+                        for (const auto& value : at->second) {
+                            total += value.weight;
+                            if (value.bone == brush->bone) weight = value.weight;
+                        }
+                        if (total > 0) weight /= total;
+                    } else {
+                        const auto entries = attachment.definition->influences(i);
+                        const auto found = std::ranges::find(entries, index, &CompiledMesh::Influence::bone);
+                        if (found != entries.end()) weight = found->weight;
+                    }
+                    const auto d = rest.rest - brush->center;
+                    const auto footprint = std::clamp(1 - std::hypot(d.x, d.y) / brush->radius, 0.0, 1.0);
+                    color = {static_cast<float>(0.18 + 0.82 * weight),
+                             static_cast<float>(0.25 + 0.7 * footprint),
+                             static_cast<float>(0.18 + 0.75 * (1 - weight)), 1};
+                }
+                geometry.vertices[i] = {static_cast<float>(point.x), static_cast<float>(point.y),
+                                        static_cast<float>(uv.x), static_cast<float>(uv.y), color};
+            }
+            render::Color tint{};
+            for (std::size_t i = 0; i < tint.size(); ++i)
+                tint[i] = static_cast<float>(attachment.tint[i]);
+            attachment_order.emplace(attachment.id, std::pair{attachment.order, attachment.slot});
+            const auto deformation = rig.pose->mesh_deformation(attachment.id);
+            items.push_back({attachment.id, {{}, placement}, &geometry, image_texture(attachment.asset, attachment.id),
+                             static_cast<render::Blend>(attachment.blend), render::Filter::linear, tint, true,
+                             (brush || attachment.sparse_weights || rest_preview_mesh_ == attachment.definition->id()) ? render::SkinInput{} :
+                                render::SkinInput{attachment.definition, rig.pose->world(), deformation.offsets,
+                                    attachment.attachment_local, deformation.warps, deformation.controls,
+                                    deformation.warp_linear}});
+        }
+        if (has_meshes)
+            std::ranges::sort(std::span(items).subspan(item_base), {}, [&](const render::Item& item) {
+                return attachment_order.at(item.id);
+            });
+    }
+    if (animation_instances) {
+        animation_evaluation_ms = static_cast<double>(evaluation_ns) / 1e6;
+        animation_extraction_ms = static_cast<double>(frame.nsecsElapsed() - evaluation_ns) / 1e6;
+    }
+}
+void ViewportScene::preview_weights(ObjectId requested, Revision topology, ObjectId bone, Vector2 center,
+                                    double radius, BrushWeights weights) {
+    weight_preview_ = WeightPreview{requested, topology, bone, center, radius, std::move(weights)};
+    if (dirty_)
+        prepare();
+    else
+        evaluate_rigs();
+}
+void ViewportScene::preview_warp_points(std::map<ObjectId, Vector2> points, RigPose::WarpCellPreview cells) {
+    if (points == warp_preview_ && cells == warp_cell_preview_)
+        return;
+    warp_preview_ = std::move(points);
+    warp_cell_preview_ = std::move(cells);
+    if (dirty_)
+        prepare();
+    else
+        evaluate_rigs();
+}
+void ViewportScene::preview_mesh_rest(ObjectId mesh_id, RigPose::RestPositions positions) {
+    if (mesh_id == rest_preview_mesh_ && positions == rest_preview_positions_)
+        return;
+    rest_preview_mesh_ = mesh_id;
+    rest_preview_positions_ = std::move(positions);
+    if (dirty_)
+        prepare();
+    else
+        evaluate_rigs();
+}
+void ViewportScene::preview_inspector_values(std::span<const AnimationPreviewValue> values, InspectorPreview setup) {
+    inspector_setup_preview_ = std::move(setup);
+    inspector_preview_.assign(values.begin(), values.end());
+    prepare();
+    evaluate_rigs();
+}
+void ViewportScene::preview_ffd_points(std::map<ObjectId, Vector2> points) {
+    if (points == ffd_preview_)
+        return;
+    ffd_preview_ = std::move(points);
+    if (dirty_)
+        prepare();
+    else
+        evaluate_rigs();
+}
+void ViewportScene::clear_weight_preview() {
+    if (!weight_preview_)
+        return;
+    weight_preview_.reset();
+    previewed_weight_vertices_ = 0;
+    if (!dirty_)
+        evaluate_rigs();
+}
+ProjectResult<std::vector<MeshStageResult>> ViewportScene::inspect_mesh_stages(ObjectId requested) const {
+    for (const auto& [id, rig] : rigs_) {
+        static_cast<void>(id);
+        for (const auto& attachment : rig.pose->meshes())
+            if (attachment.id == requested || attachment.definition->id() == requested)
+                return rig.pose->inspect_mesh_stages(attachment.id);
+    }
+    return std::unexpected(ProjectError{ProjectErrorCode::invalid_reference, "Select a visible mesh or attachment"});
+}
+void ViewportScene::pose_mode(bool value) {
+    finish(false);
+    finish_target(false);
+    pose_mode_ = value;
+    if (!value)
+        reset_pose();
+}
+void ViewportScene::reset_pose() {
+    target_positions_.clear();
+    for (auto& [id, rig] : rigs_) {
+        static_cast<void>(id);
+        rig.pose->reset();
+        static_cast<void>(rig.pose->select_skin(active_skin(id)));
+    }
+    evaluate_rigs();
+}
+void ViewportScene::commit_pose() {
+    if (animation_) {
+        message_ = QStringLiteral("Switch to Setup before editing setup transforms.");
+        return;
+    }
+    if (character_) {
+        message_ = QStringLiteral("Use Character Bone Override to edit linked setup.");
+        return;
+    }
+    std::vector<ProjectCommand> edits;
+    const auto revision = project_->revision();
+    for (const auto& [id, rig] : rigs_) {
+        static_cast<void>(id);
+        if (rig.definition->revision() != revision) {
+            message_ = QStringLiteral("stale_revision: Pose needs refreshing");
+            return;
+        }
+        for (const auto& bone : rig.definition->bones()) {
+            if (const auto value = rig.pose->bone_override(bone.id))
+                edits.push_back(UpdateTransform{bone.id, *value});
+        }
+    }
+    if (edits.empty())
+        return;
+    const auto result = project_->execute(edits, {project_->id(), revision});
+    if (!result)
+        message_ = QString::fromStdString(result.error().detail);
+    else
+        reset_pose();
+}
+void ViewportScene::benchmark_pose() {
+    for (auto& [id, rig] : rigs_) {
+        static_cast<void>(id);
+        for (const auto& entry : rig.definition->constraints()) {
+            const auto& c = std::get<ConstraintDefinition>(entry.rig);
+            if (c.kind == ConstraintKind::transform || c.target)
+                continue;
+            phase_ += 0.18;
+            const auto p = c.position + Vector2{8 * std::sin(phase_), 12 * std::cos(phase_)};
+            target_positions_.insert_or_assign(entry.id, p);
+            static_cast<void>(rig.pose->override_target(entry.id, p));
+            evaluate_rigs();
+            return;
+        }
+    }
+}
+ObjectId ViewportScene::active_skin(ObjectId owner) const {
+    if (const auto found = preview_skins_.find(owner); found != preview_skins_.end()) return found->second;
+    return owner == character_ && active_configuration_ ? active_configuration_->skin : ObjectId{};
+}
+void ViewportScene::skin(ObjectId id, ObjectId owner) {
+    prepare();
+    for (auto& [key, rig] : rigs_) {
+        if (owner && key != owner) continue;
+        if (!rig.pose->select_skin(id)) continue;
+        if (key == character_ || id) preview_skins_[key] = id;
+        else preview_skins_.erase(key);
+    }
+    evaluate_rigs();
+}
+std::vector<ObjectRecord> ViewportScene::preview_rig_records(ObjectId character) const {
+    if (!character || character != character_ || !active_configuration_) return {};
+    const auto* source = inspector_source_ ? inspector_source_.get() : project_.get();
+    std::vector<ObjectRecord> result;
+    auto pending = source->ordered_children(active_configuration_->skeleton);
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const auto record = source->object(pending[i]);
+        if (!record) continue;
+        result.push_back(*record);
+        const auto children = source->ordered_children(record->id);
+        pending.insert(pending.end(), children.begin(), children.end());
+    }
+    return result;
+}
+ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance) const {
+    ObjectId selected{};
+    for (const auto& bone : bones) {
+        const auto direction = bone.tip - bone.origin, p = position - bone.origin;
+        const auto square = direction.x * direction.x + direction.y * direction.y;
+        const auto t =
+            square > 0 ? std::clamp((direction.x * p.x + direction.y * p.y) / square, 0.0, 1.0) : 0.0;
+        const auto delta = p - direction * t;
+        if (const auto distance = std::hypot(delta.x, delta.y); distance < tolerance) {
+            selected = bone.id;
+            tolerance = distance;
+        }
+    }
+    return selected;
+}
+ObjectId ViewportScene::pick_target(Vector2 position, double tolerance) const {
+    if (animation_ || (character_ && !pose_mode_))
+        return {};
+    for (const auto& target : targets) {
+        const auto p = target.position - position;
+        const auto record = project_->object(target.id);
+        if (record) {
+            const auto& c = std::get<ConstraintDefinition>(record->rig);
+            if (c.kind != ConstraintKind::transform && (!c.target || pose_mode_) &&
+                std::hypot(p.x, p.y) <= tolerance)
+                return target.id;
+        }
+    }
+    return {};
+}
+void ViewportScene::begin_target(ObjectId id) {
+    const auto target = std::ranges::find(targets, id, &TargetOverlay::id);
+    if (target == targets.end())
+        return;
+    const auto at = target_positions_.find(id);
+    target_drag_ = TargetDrag{id, target->position, target->position, project_->revision(),
+                              at == target_positions_.end() ? std::nullopt : std::optional{at->second}};
+}
+
+void ViewportScene::preview_target(Vector2 position) {
+    if (!target_drag_)
+        return;
+    target_drag_->current = position;
+    target_positions_.insert_or_assign(target_drag_->id, position);
+    static_cast<void>(
+        rigs_.at(owners_.at(target_drag_->id)).pose->override_target(target_drag_->id, position));
+    evaluate_rigs();
+}
+void ViewportScene::finish_target(bool commit) {
+    if (!target_drag_)
+        return;
+    const auto drag = *target_drag_;
+    if (commit && !pose_mode_) {
+        if (const auto record = project_->object(drag.id)) {
+            auto definition = std::get<ConstraintDefinition>(record->rig);
+            definition.position = drag.current;
+            const auto result =
+                project_->execute(UpdateRig{drag.id, definition}, {project_->id(), drag.revision});
+            if (!result)
+                message_ = QString::fromStdString(result.error().detail);
+        }
+    }
+    if (!commit && pose_mode_) {
+        if (drag.previous)
+            preview_target(*drag.previous);
+        else {
+            target_positions_.erase(drag.id);
+            rigs_.at(owners_.at(drag.id)).pose->clear_target(drag.id);
+            evaluate_rigs();
+        }
+    }
+    if (!pose_mode_) {
+        target_positions_.erase(drag.id);
+        dirty_ = true;
+    }
+    target_drag_.reset();
+}
+void ViewportScene::prepare() {
+    if (assets_dirty_) {
+        read_assets();
+        assets_dirty_ = false;
+    }
+    if (dirty_) {
+        extract();
+        dirty_ = false;
+    } else if (!changes_.empty()) {
+        std::set<ObjectId> affected;
+        while (!changes_.empty()) {
+            const auto id = changes_.back();
+            changes_.pop_back();
+            if (!affected.insert(id).second)
+                continue;
+            const auto children = project_->children(id);
+            changes_.insert(changes_.end(), children.begin(), children.end());
+        }
+        for (auto& item : items)
+            if (affected.contains(item.id)) {
+                if (const auto world = project_->world_transform(item.id))
+                    item.transform = *world;
+            }
+    }
+    changes_.clear();
+}
+void ViewportScene::animate() {
+    if (mesh.vertices.empty())
+        return;
+    phase_ += 0.19;
+    mesh.vertices.back().x = static_cast<float>(19 * std::sin(phase_));
+    mesh.vertices.back().y = static_cast<float>(28 * std::cos(phase_));
+    mesh.vertices.back().u = static_cast<float>(0.5 + 0.29 * std::sin(phase_));
+    mesh.vertices[4].y = static_cast<float>(89 + 11 * std::sin(phase_));
+}
+std::optional<ViewportScene::Drag> ViewportScene::prepare_drag(ObjectId id, Vector2 world, char mode, bool world_axes) const {
+    if ((!animation_ && character_ && !pose_mode_) || (animation_ && !animation_edit))
+        return std::nullopt;
+    const auto record = project_->object(id);
+    const auto owner = owners_.find(id);
+    const auto* rig = owner == owners_.end() ? nullptr : &rigs_.at(owner->second);
+    auto parent = Transform2D{};
+    auto before = Transform2D{};
+    std::optional<Transform2D> previous;
+    if (rig) {
+        const auto compiled_bones = rig->definition->bones();
+        const auto bone = std::ranges::find(compiled_bones, id, &CompiledRig::Bone::id);
+        if (bone == compiled_bones.end() || (animation_ && rig->definition->skeleton() != animation_->clip().rig))
+            return std::nullopt;
+        const auto index = static_cast<std::size_t>(bone - compiled_bones.begin());
+        parent = inherited_transform(bone->parent ? rig->pose->world()[*bone->parent] : rig->definition->origin(),
+                                     bone->definition.inheritance);
+        previous = rig->pose->bone_override(id);
+        before = pose_mode_ || animation_ ? rig->pose->authored_local(index) : bone->setup;
+    } else {
+        if (!record || animation_ || pose_mode_ ||
+            (record->rig.index() != 0 && !std::holds_alternative<RegionDefinition>(record->rig) &&
+             !std::holds_alternative<MeshAttachmentDefinition>(record->rig)))
+            return std::nullopt;
+        if (record->parent) {
+            const auto transform = project_->world_transform(record->parent);
+            if (!transform) return std::nullopt;
+            parent = *transform;
+        }
+        before = record->local;
+    }
+    if (!parent.inverse()) return std::nullopt;
+    return Drag{id, project_->revision(), before, before, parent, world, mode, world_axes, previous};
+}
+void ViewportScene::begin(ObjectId id, Vector2 world, char mode, bool world_axes) {
+    begin_transform(std::span{&id, 1}, id, world, mode, world_axes);
+}
+bool ViewportScene::transform_root(ObjectId id, std::span<const ObjectId> selection) const {
+    const auto parent_id = [&](ObjectId id) {
+        if (const auto found = owners_.find(id); found != owners_.end()) {
+            const auto compiled_bones = rigs_.at(found->second).definition->bones();
+            const auto node = std::ranges::find(compiled_bones, id, &CompiledRig::Bone::id);
+            if (node != compiled_bones.end()) return node->parent ? compiled_bones[*node->parent].id : ObjectId{};
+        }
+        const auto record = project_->object(id);
+        return record ? record->parent : ObjectId{};
+    };
+    for (auto ancestor = parent_id(id); ancestor; ancestor = parent_id(ancestor))
+        if (std::ranges::find(selection, ancestor) != selection.end()) return false;
+    return true;
+}
+std::optional<Vector2> ViewportScene::transform_pivot(std::span<const ObjectId> selection) const {
+    Vector2 pivot{};
+    std::size_t count = 0;
+    for (const auto id : selection) {
+        const auto frame = transform_gizmo(id);
+        if (!frame) return std::nullopt;
+        if (transform_root(id, selection)) {
+            pivot = pivot + frame->translation;
+            ++count;
+        }
+    }
+    if (!count) return std::nullopt;
+    return pivot * (1.0 / static_cast<double>(count));
+}
+void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
+                                    char mode, bool world_axes, TransformAxis axis) {
+    if (!drags_.empty()) finish(false);
+    const auto first = prepare_drag(primary, world, mode, world_axes);
+    if (!first) return;
+    for (const auto id : selection) {
+        const auto entry = prepare_drag(id, world, mode, world_axes);
+        if (!entry) {
+            drags_.clear();
+            return;
+        }
+        if (transform_root(id, selection)) drags_.push_back(*entry);
+    }
+    if (drags_.empty()) return;
+    drag_axis_ = axis;
+    drag_basis_ = world_axes ? Matrix2{} : (first->parent * first->before).linear;
+    drag_pivot_ = {};
+    for (const auto& entry : drags_)
+        drag_pivot_ = drag_pivot_ + entry.parent.local_to_world(entry.before.translation);
+    drag_pivot_ = drag_pivot_ * (1.0 / static_cast<double>(drags_.size()));
+}
+std::optional<Transform2D> ViewportScene::transform_gizmo(ObjectId id) const {
+    if (const auto entry = prepare_drag(id, {}, 'g', true))
+        return entry->parent * entry->before;
+    return std::nullopt;
+}
+std::optional<Vector2> ViewportScene::active_transform_pivot() const {
+    return drags_.empty() ? std::nullopt : std::optional{drag_pivot_};
+}
+std::optional<ObjectRecord> ViewportScene::external_inspector_record(ObjectId id) const {
+    if (!pose_mode_ || !inspector_source_ || inspector_source_character_ != character_ ||
+        !active_configuration_ || !active_configuration_->external) return std::nullopt;
+    const auto owner = project_->object(character_);
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    if (!link || link->external != active_configuration_->external ||
+        link->skeleton != active_configuration_->skeleton) return std::nullopt;
+    const auto record = inspector_source_->object(id);
+    auto ancestor = record;
+    while (ancestor && ancestor->parent)
+        ancestor = inspector_source_->object(ancestor->parent);
+    return ancestor && ancestor->id == link->skeleton ? record : std::nullopt;
+}
+std::optional<Transform2D> ViewportScene::authoring_transform(ObjectId id) const {
+    if ((!animation_ && !pose_mode_) || !owners_.contains(id)) return std::nullopt;
+    const auto edit = prepare_drag(id, {}, 'g', false);
+    return edit ? std::optional{edit->before} : std::nullopt;
+}
+bool ViewportScene::begin_numeric_transform(std::span<const UpdateTransform> values) {
+    if (values.empty() || !drags_.empty()) return false;
+    for (const auto& value : values) {
+        const auto edit = prepare_drag(value.id, {}, 'g', false);
+        if (!edit) {
+            drags_.clear();
+            return false;
+        }
+        drags_.push_back(*edit);
+    }
+    numeric_transform_ = true;
+    return preview_numeric_transform(values);
+}
+bool ViewportScene::preview_numeric_transform(std::span<const UpdateTransform> values) {
+    if (!numeric_transform_ || values.size() != drags_.size() ||
+        project_->revision() != drags_.front().revision)
+        return false;
+    for (std::size_t i = 0; i < values.size(); ++i)
+        if (values[i].id != drags_[i].id) return false;
+    for (std::size_t i = 0; i < values.size(); ++i)
+        drags_[i].staged = values[i].local;
+    evaluate_drag_preview();
+    return true;
+}
+void ViewportScene::finish_numeric_transform(bool commit) {
+    if (numeric_transform_) finish(commit);
+}
+bool ViewportScene::apply_authoring_transforms(std::span<const UpdateTransform> values) {
+    if (!begin_numeric_transform(values)) return false;
+    finish_numeric_transform(true);
+    return true;
+}
+std::optional<Transform2D> ViewportScene::bone_creation_parent(ObjectId parent) const {
+    if (animation_ || pose_mode_ || character_) return std::nullopt;
+    if (const auto skeleton = rigs_.find(parent); skeleton != rigs_.end())
+        return skeleton->second.definition->origin();
+    const auto owner = owners_.find(parent);
+    if (owner == owners_.end()) return std::nullopt;
+    const auto& rig = rigs_.at(owner->second);
+    const auto definitions = rig.definition->bones();
+    const auto found = std::ranges::find(definitions, parent, &CompiledRig::Bone::id);
+    if (found == definitions.end()) return std::nullopt;
+    return rig.pose->world()[static_cast<std::size_t>(found - definitions.begin())];
+}
+
+void ViewportScene::nudge(std::span<const ObjectId> selection, Vector2 offset) {
+    if (selection.empty() || !drags_.empty()) return;
+    begin_transform(selection, selection.front(), {}, 'g', true);
+    preview(offset);
+    finish(true);
+}
+void ViewportScene::preview(Vector2 world) {
+    if (drags_.empty() || project_->revision() != drags_.front().revision) return;
+    const auto& gesture = drags_.front();
+    auto offset = world - gesture.start;
+    if (gesture.mode == 'g' && drag_axis_ != TransformAxis::free) {
+        const auto direction = drag_basis_ * (drag_axis_ == TransformAxis::x ? Vector2{1, 0} : Vector2{0, 1});
+        const auto length_squared = direction.x * direction.x + direction.y * direction.y;
+        if (length_squared <= 1e-12) return;
+        offset = direction * ((offset.x * direction.x + offset.y * direction.y) / length_squared);
+    }
+    Matrix2 world_linear;
+    if (gesture.mode != 'g') {
+        const auto inverse = drag_basis_.inverse();
+        if (!inverse) return;
+        const auto a = *inverse * (gesture.start - drag_pivot_);
+        const auto b = *inverse * (world - drag_pivot_);
+        const auto length = std::hypot(a.x, a.y);
+        if (length < 1e-6) return;
+        const auto angle = gesture.mode == 'r' ? std::atan2(b.y, b.x) - std::atan2(a.y, a.x) : 0;
+        const auto scale = gesture.mode == 's' ? std::clamp(std::hypot(b.x, b.y) / length, 0.025, 40.0) : 1.0;
+        Matrix2 linear;
+        if (gesture.mode == 'h') {
+            if (drag_axis_ == TransformAxis::y)
+                linear.m10 = std::clamp((b.y - a.y) / length, -8., 8.);
+            else
+                linear.m01 = std::clamp((b.x - a.x) / length, -8., 8.);
+        } else {
+            Vector2 factors{scale, scale};
+            if (gesture.mode == 's' && drag_axis_ != TransformAxis::free) {
+                auto& selected_factor = drag_axis_ == TransformAxis::x ? factors.x : factors.y;
+                auto& other_factor = drag_axis_ == TransformAxis::x ? factors.y : factors.x;
+                const auto start_axis = drag_axis_ == TransformAxis::x ? a.x : a.y;
+                const auto end_axis = drag_axis_ == TransformAxis::x ? b.x : b.y;
+                if (std::abs(start_axis) < 1e-6) return;
+                const auto factor = end_axis / start_axis;
+                selected_factor = std::copysign(std::clamp(std::abs(factor), 0.025, 40.0), factor);
+                other_factor = 1;
+            }
+            linear = Transform2D::from_components({}, angle, factors).linear;
+        }
+        world_linear = drag_basis_ * linear * *inverse;
+    }
+    for (auto& entry : drags_) {
+        const auto inverse = entry.parent.inverse();
+        if (!inverse) return;
+        entry.staged = entry.before;
+        if (gesture.mode == 'g')
+            entry.staged.translation = entry.before.translation + inverse->linear * offset;
+        else {
+            const auto origin = entry.parent.local_to_world(entry.before.translation);
+            entry.staged.translation = inverse->local_to_world(drag_pivot_ + world_linear * (origin - drag_pivot_));
+            entry.staged.linear = inverse->linear * world_linear * entry.parent.linear * entry.before.linear;
+        }
+    }
+    evaluate_drag_preview();
+}
+void ViewportScene::evaluate_drag_preview() {
+    bool rig_changed = false;
+    for (const auto& entry : drags_) {
+        if (const auto owner = owners_.find(entry.id); owner != owners_.end()) {
+            static_cast<void>(rigs_.at(owner->second).pose->override_bone(entry.id, entry.staged));
+            rig_changed = true;
+        }
+    }
+    if (rig_changed) evaluate_rigs();
+    std::map<ObjectId, Transform2D> worlds;
+    std::vector<ObjectId> queue;
+    for (const auto& entry : drags_)
+        if (!owners_.contains(entry.id)) {
+            worlds.emplace(entry.id, entry.parent * entry.staged);
+            queue.push_back(entry.id);
+        }
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+        for (const auto child : project_->children(queue[i])) {
+            worlds.emplace(child, worlds.at(queue[i]) * project_->object(child)->local);
+            queue.push_back(child);
+        }
+    }
+    for (auto& item : items)
+        if (const auto found = worlds.find(item.id); found != worlds.end())
+            item.transform = found->second;
+}
+void ViewportScene::finish(bool commit) {
+    numeric_transform_ = false;
+    if (drags_.empty()) return;
+    const auto revision = drags_.front().revision;
+    commit &= project_->revision() == revision;
+    if (animation_ && commit && animation_edit) {
+        std::vector<BoneTransformEdit> edits;
+        for (const auto& entry : drags_) {
+            if (entry.staged == entry.before) continue;
+            const auto owner = owners_.find(entry.id);
+            if (owner == owners_.end()) continue;
+            const auto compiled_bones = rigs_.at(owner->second).definition->bones();
+            const auto bone = std::ranges::find(compiled_bones, entry.id, &CompiledRig::Bone::id);
+            if (bone != compiled_bones.end()) {
+                animation_edits_.insert_or_assign(entry.id, owner->second);
+                edits.push_back({entry.id, bone->setup, entry.before, entry.staged});
+            }
+        }
+        // The receiver may commit keys and refresh playback synchronously.
+        auto completed = std::exchange(drags_, {});
+        if (edits.empty() || animation_edit(edits)) return;
+        drags_ = std::move(completed);
+        commit = false;
+    }
+    if (!animation_ && commit && character_ && pose_mode_) {
+        const auto record = project_->object(character_);
+        if (record && std::holds_alternative<CharacterDefinition>(record->rig)) {
+            auto link = std::get<CharacterDefinition>(record->rig);
+            bool changed = false;
+            for (const auto& entry : drags_) {
+                if (entry.staged == entry.before) continue;
+                auto& setup = link.bones[entry.id];
+                setup.setup = entry.staged;
+                setup.translation.reset();
+                setup.rotation.reset();
+                setup.scale.reset();
+                changed = true;
+            }
+            if (changed) {
+                const auto result = project_->execute(UpdateRig{character_, std::move(link)}, {project_->id(), revision});
+                if (!result) message_ = QString::fromStdString(result.error().detail);
+            }
+        }
+        // Restore the preview overrides. A successful command will re-extract the instance.
+        commit = false;
+    }
+    bool rig_changed = false;
+    std::vector<ProjectCommand> commands;
+    for (const auto& entry : drags_) {
+        if (const auto owner = owners_.find(entry.id); owner != owners_.end()) {
+            auto& rig = rigs_.at(owner->second);
+            auto& pose = *rig.pose;
+            if (!commit || !pose_mode_) {
+                if (entry.earlier_override)
+                    static_cast<void>(pose.override_bone(entry.id, *entry.earlier_override));
+                else
+                    pose.clear_override(entry.id);
+                rig_changed = true;
+            }
+            if (pose_mode_ || animation_) continue;
+        }
+        if (commit && entry.staged != entry.before)
+            commands.emplace_back(UpdateTransform{entry.id, entry.staged});
+        changes_.push_back(entry.id);
+    }
+    drags_.clear();
+    if (rig_changed) evaluate_rigs();
+    if (!commands.empty()) {
+        const auto result = project_->execute(commands, {project_->id(), revision});
+        if (!result) message_ = QString::fromStdString(result.error().detail);
+    }
+}
+void ViewportScene::history(bool redo) {
+    finish(false);
+    const auto result = redo ? project_->redo() : project_->undo();
+    if (!result)
+        message_ = QString::fromStdString(result.error().detail);
+}
+} // namespace foundation

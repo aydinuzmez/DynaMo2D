@@ -1,0 +1,785 @@
+#include <algorithm>
+#include <random>
+#include <fstream>
+#include "foundation/project_format.hpp"
+#include "foundation/animation.hpp"
+#include "foundation/deformation.hpp"
+#include "foundation/skeleton.hpp"
+#include <gtest/gtest.h>
+
+namespace foundation {
+namespace {
+TEST(RigFormat, CharacterWeightsKeepSharedGeometryAndBakeWhenMadeUnique) {
+    Project project;
+    const auto image = project.execute(RegisterAsset{"parts/weights.png", {}})->created_assets.front();
+    const auto rig = rig_transaction_ref(0);
+    const auto bone = rig_transaction_ref(1);
+    const auto other = rig_transaction_ref(2);
+    MeshDefinition mesh;
+    mesh.vertices = {{{2, 1}, {0, 0}, {0, 0}, {{bone, 1}}},
+                     {{2, 2}, {2, 0}, {1, 0}, {{bone, 1}}},
+                     {{2, 3}, {0, 2}, {0, 1}, {{bone, 1}}}};
+    mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+    mesh.bones = {{bone, {}}, {other, {}}};
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig, {}, {}, BoneDefinition{}},
+        CreateObject{"Other", rig, {{}, {4, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Slot", bone, {}, {}, SlotDefinition{0, "mesh"}},
+        CreateObject{"Mesh", rig, {}, {}, mesh},
+        CreateObject{"Attachment", rig_transaction_ref(3), {}, image, MeshAttachmentDefinition{rig_transaction_ref(4)}},
+        CreateObject{"Skin", rig, {}, {}, SkinDefinition{true, {{rig_transaction_ref(3), "mesh", rig_transaction_ref(5)}}}},
+        CreateObject{"First", {}, {}, {}, CharacterDefinition{rig, {}, {}}},
+        CreateObject{"Second", {}, {}, {}, CharacterDefinition{rig, {}, {}}}});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto& ids = created->created_objects;
+    const auto master = project.object(ids[4]);
+    auto linked = std::get<CharacterDefinition>(project.object(ids[7])->rig);
+    linked.mesh_weights[ids[4]] = {0, {{{2, 1}, {{ids[2], 1}}}}};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[7], linked}));
+    ASSERT_TRUE(project.undo());
+    EXPECT_TRUE(std::get<CharacterDefinition>(project.object(ids[7])->rig).mesh_weights.empty());
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.object(ids[4]), master);
+    auto stale = linked;
+    stale.mesh_weights[ids[4]].topology_revision = 1;
+    const auto revision = project.revision();
+    EXPECT_FALSE(project.execute(UpdateRig{ids[7], stale}));
+    EXPECT_EQ(project.revision(), revision);
+    const auto encoded = ProjectFormat::encode(project).value();
+    auto reopened = ProjectFormat::decode(encoded);
+    ASSERT_TRUE(reopened) << reopened.error().detail;
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), encoded);
+    CharacterRigCache cache;
+    const auto first = cache.resolve(**reopened, ids[7]);
+    const auto second = cache.resolve(**reopened, ids[8]);
+    ASSERT_TRUE(first && second);
+    EXPECT_EQ(first->definition, second->definition);
+    RigPose painted(first->definition, first->skin, first->regions, first->controls, first->mesh_weights);
+    RigPose inherited(second->definition);
+    EXPECT_EQ(painted.mesh_positions(ids[5])[0], (Vector2{4, 0}));
+    EXPECT_EQ(inherited.mesh_positions(ids[5])[0], (Vector2{0, 0}));
+    ASSERT_TRUE(painted.override_bone(ids[2], {{}, {7, 0}}));
+    painted.evaluate();
+    EXPECT_EQ(painted.mesh_positions(ids[5])[0], (Vector2{7, 0}));
+    EXPECT_EQ(painted.recomputed_meshes(), 1U);
+    painted.evaluate();
+    EXPECT_EQ(painted.recomputed_meshes(), 0U);
+    auto full = painted;
+    std::mt19937 random(61);
+    for (int frame = 0; frame < 128; ++frame) {
+        const auto edited = frame % 2 == 0 ? ids[1] : ids[2];
+        const Vector2 offset{static_cast<double>(random() % 400) / 8,
+                             -static_cast<double>(random() % 400) / 8};
+        ASSERT_TRUE(painted.override_bone(edited, {{}, offset}));
+        ASSERT_TRUE(full.override_bone(edited, {{}, offset}));
+        painted.evaluate();
+        full.reevaluate_full();
+        EXPECT_TRUE(std::ranges::equal(painted.world(), full.world()));
+        EXPECT_TRUE(std::ranges::equal(painted.mesh_positions(ids[5]), full.mesh_positions(ids[5])));
+    }
+    ASSERT_TRUE(project.execute(EditMeshVertices{ids[4], 0, {{{2, 1}, {}, Vector2{0.125, 0.25}, {}}}}));
+    const auto updated_master = project.object(ids[4]);
+    const auto after_update = cache.resolve(project, ids[7]);
+    ASSERT_TRUE(after_update);
+    EXPECT_EQ(after_update->mesh_weights, linked.mesh_weights);
+    const auto duplicate = project.execute(DuplicateRig{ids[0], "Copy of master"});
+    ASSERT_TRUE(duplicate) << duplicate.error().detail;
+    const auto copied = compile_rig(project, duplicate->created_objects.front());
+    ASSERT_TRUE(copied);
+    RigPose copied_master(*copied);
+    ASSERT_EQ(copied_master.meshes().size(), 1U);
+    EXPECT_NE(copied_master.meshes().front().definition->id(), ids[4]);
+    EXPECT_EQ(copied_master.mesh_positions(copied_master.meshes().front().id)[0], (Vector2{0, 0}));
+    const auto unique = project.execute(MakeUnique{ids[7], "Unique"});
+    ASSERT_TRUE(unique) << unique.error().detail;
+    const auto detached = cache.resolve(project, ids[7]);
+    ASSERT_TRUE(detached);
+    EXPECT_TRUE(detached->mesh_weights.empty());
+    RigPose baked(detached->definition);
+    ASSERT_EQ(baked.meshes().size(), 1U);
+    EXPECT_EQ(baked.mesh_positions(baked.meshes().front().id)[0], (Vector2{4, 0}));
+    EXPECT_EQ(project.object(ids[4]), updated_master);
+    const auto directory = std::filesystem::temp_directory_path() / ("dynamo-weights-" + id_string(project.id()));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(path, ignored); }
+    } cleanup{directory};
+    ASSERT_TRUE(std::filesystem::create_directories(directory / "parts"));
+    ASSERT_TRUE(std::filesystem::create_directories(directory / "relocated"));
+    std::ofstream(directory / "parts" / "weights.png") << "asset fixture";
+    const auto source_file = directory / "source.dynamo";
+    ASSERT_TRUE(ProjectFormat::save(project, source_file));
+
+    Project dependent;
+    const auto registered = dependent.execute(RegisterAsset{"source.dynamo", {}});
+    ASSERT_TRUE(registered);
+    auto external = linked;
+    external.external = ExternalRigPin{project.id(), project.revision()};
+    const auto created_external = dependent.execute(
+        CreateObject{"External", {}, {}, registered->created_assets.front(), external});
+    ASSERT_TRUE(created_external);
+    const auto external_id = created_external->created_objects.front();
+    ASSERT_TRUE(ProjectFormat::load_rig_dependency(dependent, external_id, directory));
+    const auto before_refresh = ProjectFormat::encode(dependent).value();
+    ASSERT_TRUE(project.execute(RenameObject{ids[4], "Compatible source rename"}));
+    ASSERT_TRUE(ProjectFormat::save(project, source_file));
+    ASSERT_TRUE(ProjectFormat::refresh_rig_dependency(dependent, external_id, directory));
+    ASSERT_TRUE(dependent.undo());
+    EXPECT_EQ(std::get<CharacterDefinition>(dependent.object(external_id)->rig).external, external.external);
+    ASSERT_TRUE(dependent.redo());
+    EXPECT_NE(ProjectFormat::encode(dependent).value(), before_refresh);
+
+    const auto relocated_file = directory / "relocated" / "dependent.dynamo";
+    ASSERT_TRUE(ProjectFormat::save_as(dependent, directory, relocated_file));
+    const auto reopened_dependent = ProjectFormat::load(relocated_file);
+    ASSERT_TRUE(reopened_dependent);
+    auto source = ProjectFormat::load_rig_dependency(**reopened_dependent, external_id, relocated_file.parent_path());
+    ASSERT_TRUE(source) << source.error().detail;
+    const auto source_content = ProjectFormat::encode(**source).value();
+    const auto external_pose = cache.resolve(**reopened_dependent, external_id, source->get());
+    ASSERT_TRUE(external_pose);
+    RigPose weighted_external(external_pose->definition, external_pose->skin, external_pose->regions,
+                              external_pose->controls, external_pose->mesh_weights);
+    const auto materialized = ProjectFormat::make_external_unique(
+        **reopened_dependent, external_id, "External copy", relocated_file.parent_path());
+    ASSERT_TRUE(materialized) << materialized.error().detail;
+    const auto external_copy = cache.resolve(**reopened_dependent, external_id);
+    ASSERT_TRUE(external_copy);
+    RigPose baked_external(external_copy->definition);
+    ASSERT_EQ(baked_external.meshes().size(), 1U);
+    EXPECT_TRUE(std::ranges::equal(weighted_external.mesh_positions(ids[5]),
+                                  baked_external.mesh_positions(baked_external.meshes().front().id)));
+    EXPECT_EQ(ProjectFormat::encode(*ProjectFormat::load(source_file).value()).value(), source_content);
+    ASSERT_TRUE((*reopened_dependent)->undo());
+    EXPECT_TRUE(std::get<CharacterDefinition>((*reopened_dependent)->object(external_id)->rig).external.has_value());
+    ASSERT_TRUE((*reopened_dependent)->redo());
+    EXPECT_FALSE(std::get<CharacterDefinition>((*reopened_dependent)->object(external_id)->rig).external.has_value());
+    ASSERT_TRUE((*reopened_dependent)->undo());
+    ASSERT_TRUE(project.execute(SplitMeshEdge{ids[4], 0, {2, 1}, {2, 2}}));
+    ASSERT_TRUE(ProjectFormat::save(project, source_file));
+    const auto stale_owner = ProjectFormat::encode(**reopened_dependent).value();
+    const auto rejected = ProjectFormat::refresh_rig_dependency(
+        **reopened_dependent, external_id, relocated_file.parent_path());
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, ProjectErrorCode::invalid_reference);
+    EXPECT_EQ(ProjectFormat::encode(**reopened_dependent).value(), stale_owner);
+
+
+}
+
+TEST(RigFormat, MeshRoundTripRollbackAndActivePose) {
+    Project project;
+    const auto image = project.execute(RegisterAsset{"parts/mesh.png", {}})->created_assets.front();
+    const auto bone = rig_transaction_ref(1);
+    MeshDefinition mesh;
+    mesh.metadata.emplace("author", "DynaMo");
+    mesh.vertices = {{{2, 1}, {0, 0}, {0, 0}, {{bone, 1}}},
+                     {{2, 2}, {2, 0}, {1, 0}, {{bone, 1}}},
+                     {{2, 3}, {0, 2}, {0, 1}, {{bone, 1}}}};
+    mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+    mesh.bones = {{bone, {}}};
+    const std::vector<ProjectCommand> commands{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Slot", bone, {}, {}, SlotDefinition{0, "mesh"}},
+        CreateObject{"Mesh", rig_transaction_ref(0), {}, {}, mesh},
+        CreateObject{"Attachment", rig_transaction_ref(2), {{}, {1, 0}}, image,
+                     MeshAttachmentDefinition{rig_transaction_ref(3)}},
+        CreateObject{"Skin", rig_transaction_ref(0), {}, {},
+                     SkinDefinition{true, {{rig_transaction_ref(2), "mesh", rig_transaction_ref(4)}}}},
+        CreateObject{"FFD", rig_transaction_ref(3), {}, {}, FfdVertexDefinition{{2, 1}, {}}},
+        CreateObject{"Clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 48, 24, {},
+            {{rig_transaction_ref(6), AnimationChannel::ffd_x,
+              {{1, 0, 0.0}, {2, 48, 4.0}}}}}}};
+    const auto created = project.execute(commands);
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto& ids = created->created_objects;
+    const auto initial = ProjectFormat::encode(project).value();
+    EXPECT_NE(initial.find("\"version\": 5"), std::string::npos);
+    const auto reopened = ProjectFormat::decode(initial);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), initial);
+
+    const auto rig = compile_rig(**reopened, ids[0]);
+    ASSERT_TRUE(rig);
+    RigPose first(*rig);
+    RigPose second = first;
+    ASSERT_EQ(first.meshes().size(), 1U);
+    EXPECT_EQ(first.meshes().front().definition, second.meshes().front().definition);
+    EXPECT_EQ(first.mesh_positions(ids[4])[0], (Vector2{1, 0}));
+    first.evaluate();
+    EXPECT_EQ(first.recomputed_meshes(), 0U);
+    ASSERT_TRUE(second.override_bone(ids[1], {{}, {4, 0}}));
+    second.evaluate();
+    EXPECT_EQ(second.recomputed_meshes(), 1U);
+    EXPECT_EQ(second.mesh_positions(ids[4])[0], (Vector2{5, 0}));
+    EXPECT_EQ(first.mesh_positions(ids[4])[0], (Vector2{1, 0}));
+    const auto clip = compile_animation(**reopened, ids[7]);
+    ASSERT_TRUE(clip);
+    AnimationMixer mixer;
+    const std::array layers{AnimationLayer{clip->get(), 24, 0.5}};
+    ASSERT_TRUE(mixer.sample(first, layers));
+    EXPECT_EQ(first.mesh_positions(ids[4])[0], (Vector2{2, 0}));
+    EXPECT_EQ(second.mesh_positions(ids[4])[0], (Vector2{5, 0}));
+    const auto& visible = second.meshes().front();
+    EXPECT_EQ(second.sample_mesh_weight_preview(visible, 0, {}), (Vector2{1, 0}));
+    const std::array active{MeshInfluence{ids[1], 0.35}};
+    EXPECT_EQ(second.sample_mesh_weight_preview(visible, 0, active), (Vector2{5, 0}));
+    const std::array invalid_influences{MeshInfluence{ids[3], 1}};
+    EXPECT_FALSE(second.sample_mesh_weight_preview(visible, 0, invalid_influences));
+    EXPECT_EQ(second.mesh_positions(ids[4])[0], (Vector2{5, 0}));
+    ASSERT_TRUE(mixer.sample(first, {}));
+    EXPECT_EQ(first.mesh_positions(ids[4])[0], (Vector2{1, 0}));
+    EXPECT_FALSE(project.execute(DeleteObject{ids[6]}));
+
+
+    const auto object = project.object(ids[3]);
+    auto update = std::get<MeshDefinition>(object->rig);
+    update.vertices[0].uv = {0.1, 0.2};
+    ASSERT_TRUE(project.execute(EditMeshVertices{ids[3], 0, {{{2, 1}, {}, Vector2{0.1, 0.2}, {}}}}));
+    EXPECT_EQ(std::get<MeshDefinition>(project.object(ids[3])->rig).topology_revision, 0U);
+    EXPECT_GT(project.rig_revision(ids[0]).value(), created->revision);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.object(ids[3]), object);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(std::get<MeshDefinition>(project.object(ids[3])->rig).vertices[0].uv, (Vector2{0.1, 0.2}));
+
+    const auto before_failure = project.revision();
+    update.triangles[0].vertices[0] = {2, 99};
+    const std::array<ProjectCommand, 2> invalid{RenameObject{ids[3], "Rejected"}, UpdateRig{ids[3], update}};
+    EXPECT_FALSE(project.execute(invalid));
+    EXPECT_FALSE(project.execute(DeleteObject{ids[3]}));
+    EXPECT_EQ(project.revision(), before_failure);
+    EXPECT_EQ(project.object(ids[3])->name, "Mesh");
+
+    const auto split = project.execute(SplitMeshEdge{ids[3], 0, {2, 1}, {2, 2}});
+    ASSERT_TRUE(split) << split.error().detail;
+    const auto split_geometry = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    EXPECT_EQ(split_geometry.triangles.size(), 2U);
+    EXPECT_EQ(split_geometry.triangles[0].id, (MeshFaceId{3, 1}));
+    EXPECT_EQ(split_geometry.vertices.back().position, (Vector2{1, 0}));
+    EXPECT_EQ(split_geometry.vertices.back().uv, (Vector2{0.55, 0.1}));
+    EXPECT_EQ(split_geometry.vertices.back().influences, (std::vector<MeshInfluence>{{ids[1], 1}}));
+    EXPECT_FALSE(project.execute(EditMeshVertices{ids[3], 0, {{{2, 1}, {}, Vector2{}, {}}}}));
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(std::get<MeshDefinition>(project.object(ids[3])->rig), split_geometry);
+
+    const WarpGrid grid{{0, 0}, {2, 2}, 2, 2};
+    const std::vector<ProjectCommand> warps{
+        CreateObject{"Outer Warp", ids[3], {}, {}, WarpDefinition{grid}},
+        CreateObject{"Child Warp", rig_transaction_ref(0), {}, {}, WarpDefinition{grid}},
+        CreateObject{"Outer bottom", rig_transaction_ref(0), {}, {}, WarpPointDefinition{1, 0, {2, 0}}},
+        CreateObject{"Outer top", rig_transaction_ref(0), {}, {}, WarpPointDefinition{1, 1, {2, 0}}},
+        CreateObject{"Child bottom left", rig_transaction_ref(1), {}, {}, WarpPointDefinition{0, 0, {1, 0}}},
+        CreateObject{"Child bottom right", rig_transaction_ref(1), {}, {}, WarpPointDefinition{1, 0, {1, 0}}},
+        CreateObject{"Child top left", rig_transaction_ref(1), {}, {}, WarpPointDefinition{0, 1, {1, 0}}},
+        CreateObject{"Child top right", rig_transaction_ref(1), {}, {}, WarpPointDefinition{1, 1, {1, 0}}}};
+    const auto warp_ids = project.execute(warps);
+    ASSERT_TRUE(warp_ids) << warp_ids.error().detail;
+    const auto& outer = warp_ids->created_objects[0];
+    const auto& child = warp_ids->created_objects[1];
+    EXPECT_FALSE(project.execute(ReparentObject{outer, child}));
+    auto resized = WarpDefinition{grid};
+    resized.grid.columns = 3;
+    EXPECT_FALSE(project.execute(UpdateRig{outer, resized}));
+    const auto warped = compile_rig(project, ids[0]);
+    ASSERT_TRUE(warped);
+    const RigPose warped_pose(*warped);
+    ASSERT_EQ(warped_pose.meshes().size(), 1U);
+    EXPECT_EQ(warped_pose.mesh_positions(ids[4])[0], (Vector2{3, 0}));
+    auto incremental = warped_pose;
+    auto exhaustive = warped_pose;
+    std::mt19937 warp_random(191);
+    std::map<ObjectId, Vector2> preview;
+    for (int frame = 0; frame < 128; ++frame) {
+        const bool child_changed = frame % 2 != 0;
+        const auto point = warp_ids->created_objects[child_changed ? 4 : 2];
+        preview[point] = {static_cast<double>(frame + 1) / 256, static_cast<double>(warp_random() % 64) / 256};
+        incremental.preview_warp_points(preview);
+        exhaustive.preview_warp_points(preview);
+        incremental.evaluate();
+        exhaustive.reevaluate_full();
+        EXPECT_TRUE(std::ranges::equal(incremental.mesh_positions(ids[4]), exhaustive.mesh_positions(ids[4])));
+        const auto stages = incremental.recomputed_warp_stages();
+        ASSERT_EQ(stages.size(), child_changed ? 2U : 1U);
+        EXPECT_EQ(stages.back(), (std::pair{ids[4], outer}));
+        if (child_changed)
+            EXPECT_EQ(stages.front(), (std::pair{ids[4], child}));
+    }
+    const RigPose::WarpCellPreview temporary_cell{{{outer, 0}, {2, 3}}};
+    incremental.preview_warp_points(preview, temporary_cell);
+    exhaustive.preview_warp_points(preview, temporary_cell);
+    incremental.evaluate();
+    exhaustive.reevaluate_full();
+    EXPECT_TRUE(std::ranges::equal(incremental.mesh_positions(ids[4]), exhaustive.mesh_positions(ids[4])));
+    ASSERT_EQ(incremental.recomputed_warp_stages().size(), 1U);
+    EXPECT_EQ(incremental.recomputed_warp_stages().front(), (std::pair{ids[4], outer}));
+    incremental.preview_warp_points(preview);
+    incremental.evaluate();
+    ASSERT_TRUE(incremental.override_bone(ids[1], {{}, {2, 0}}));
+    incremental.evaluate();
+    EXPECT_EQ(incremental.recomputed_meshes(), 1U);
+    EXPECT_TRUE(incremental.recomputed_warp_stages().empty());
+    ASSERT_EQ(incremental.recomputed_stack_stages().size(), 1U);
+    EXPECT_EQ(incremental.recomputed_stack_stages().front().kind, DeformerKind::skinning);
+
+
+    auto shared_skin = std::get<SkinDefinition>(project.object(ids[5])->rig);
+    shared_skin.entries.push_back({rig_transaction_ref(1), "secondary", rig_transaction_ref(2)});
+    const auto target_mesh = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    const std::vector<ProjectCommand> shared_warp{
+        CreateObject{"Shared warp geometry", ids[0], {}, {}, target_mesh},
+        CreateObject{"Second slot", ids[1], {}, {}, SlotDefinition{1, "secondary"}},
+        CreateObject{"Second attachment", rig_transaction_ref(1), {}, image,
+                     MeshAttachmentDefinition{rig_transaction_ref(0)}},
+        UpdateRig{ids[5], shared_skin},
+        UpdateRig{outer, WarpDefinition{grid, 1, true, {rig_transaction_ref(0)}}}};
+    const auto shared_ids = project.execute(shared_warp);
+    ASSERT_TRUE(shared_ids) << shared_ids.error().detail;
+    const auto linked = compile_rig(project, ids[0]);
+    ASSERT_TRUE(linked);
+    const RigPose linked_pose(*linked);
+    ASSERT_EQ(linked_pose.meshes().size(), 2U);
+    EXPECT_EQ(linked_pose.mesh_positions(shared_ids->created_objects[2])[0], (Vector2{2, 0}));
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.execute(UpdateRig{outer, WarpDefinition{grid, 1, false}}));
+    const auto disabled = compile_rig(project, ids[0]);
+    ASSERT_TRUE(disabled);
+    const RigPose child_only(*disabled);
+    EXPECT_EQ(child_only.mesh_positions(ids[4])[0], (Vector2{2, 0}));
+
+    auto stack_geometry = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    stack_geometry.stack = {{1, DeformerKind::skinning, true, 1, {}},
+                            {2, DeformerKind::affine, true, 0.5, {{}, {0, 8}}}};
+    EXPECT_FALSE(project.execute(UpdateRig{ids[3], stack_geometry}));
+    std::ranges::reverse(stack_geometry.stack);
+    ASSERT_TRUE(project.execute(UpdateRig{ids[3], stack_geometry}));
+    const auto stacked = compile_rig(project, ids[0]);
+    ASSERT_TRUE(stacked);
+    const RigPose stack_pose(*stacked);
+    EXPECT_EQ(stack_pose.mesh_positions(ids[4])[0], (Vector2{1, 4}));
+    const auto stages = stack_pose.inspect_mesh_stages(ids[4]);
+    ASSERT_TRUE(stages);
+    ASSERT_EQ(stages->size(), 2U);
+    EXPECT_EQ(stages->front().positions[0], (Vector2{0, 4}));
+    EXPECT_FALSE(stages->front().posed_space);
+    EXPECT_EQ(stages->back().positions[0], (Vector2{1, 4}));
+    EXPECT_TRUE(stages->back().posed_space);
+
+    EXPECT_EQ(std::get<MeshDefinition>(project.object(ids[3])->rig).vertices[0].position, Vector2{});
+    const std::array<ProjectCommand, 2> animated_stack{
+        CreateObject{"Affine influence", ids[3], {}, {}, StackStrengthDefinition{2}},
+        CreateObject{"Stack Strength", {}, {}, {}, AnimationDefinition{ids[0], 48, 24, {},
+            {{rig_transaction_ref(0), AnimationChannel::stack_strength, {{1, 0, 0.0}, {2, 48, 1.0}}}}}}};
+    const auto stack_ids = project.execute(animated_stack);
+    ASSERT_TRUE(stack_ids) << stack_ids.error().detail;
+    const auto dynamic_rig = compile_rig(project, ids[0]);
+    const auto dynamic_clip = compile_animation(project, stack_ids->created_objects[1]);
+    ASSERT_TRUE(dynamic_rig && dynamic_clip);
+    RigPose dynamic_pose(*dynamic_rig);
+    ASSERT_TRUE(mixer.sample(dynamic_pose, std::array{AnimationLayer{dynamic_clip->get(), 0}}));
+    EXPECT_EQ(dynamic_pose.mesh_positions(ids[4])[0], (Vector2{1, 0}));
+    ASSERT_TRUE(mixer.sample(dynamic_pose, std::array{AnimationLayer{dynamic_clip->get(), 48}}));
+    EXPECT_EQ(dynamic_pose.mesh_positions(ids[4])[0], (Vector2{1, 8}));
+    stack_geometry.stack.erase(stack_geometry.stack.begin());
+    EXPECT_FALSE(project.execute(UpdateRig{ids[3], stack_geometry}));
+
+    const auto nonlinear_stack = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    auto preview_stack = nonlinear_stack;
+    preview_stack.stack.insert(preview_stack.stack.begin(), {7, DeformerKind::ffd, true, 1, {}});
+    preview_stack.stack.insert(preview_stack.stack.begin() + 1, {8, DeformerKind::warp, true, 0.7, {}});
+    const auto reflected = Transform2D::from_components({3, 8}, 0.2, {-1.25, 2}, {0.3, 0});
+    const std::vector<ProjectCommand> nonlinear_setup{
+        UpdateRig{ids[3], preview_stack}, UpdateRig{outer, WarpDefinition{grid, 0.65, true}},
+        UpdateRig{ids[6], FfdVertexDefinition{{2, 1}, {0.31, 0.19}}},
+        UpdateTransform{ids[1], reflected}};
+    ASSERT_TRUE(project.execute(nonlinear_setup));
+    auto preview_definition = compile_rig(project, ids[0]);
+    ASSERT_TRUE(preview_definition);
+    RigPose gesture_pose(*preview_definition);
+    const auto original_positions = std::vector<Vector2>(gesture_pose.mesh_positions(ids[4]).begin(),
+                                                          gesture_pose.mesh_positions(ids[4]).end());
+    const RigPose::RestPositions rest_changes{{{2, 1}, {-0.125, 0.1}}, {{2, 3}, {0.05, 2.125}}};
+    const auto revision_before_preview = project.revision();
+    gesture_pose.preview_mesh_rest(ids[3], rest_changes);
+    gesture_pose.evaluate();
+    EXPECT_EQ(project.revision(), revision_before_preview);
+    EXPECT_FALSE(std::ranges::equal(gesture_pose.mesh_positions(ids[4]), original_positions));
+    const auto positions_before_commit = std::vector<Vector2>(gesture_pose.mesh_positions(ids[4]).begin(),
+                                                              gesture_pose.mesh_positions(ids[4]).end());
+    gesture_pose.preview_mesh_rest({}, {});
+    gesture_pose.evaluate();
+    EXPECT_TRUE(std::ranges::equal(gesture_pose.mesh_positions(ids[4]), original_positions));
+    EditMeshVertices rest_edit{ids[3], preview_stack.topology_revision, {}};
+    for (const auto& [vertex, position] : rest_changes)
+        rest_edit.edits.push_back({vertex, position, {}, {}});
+    ASSERT_TRUE(project.execute(rest_edit));
+    ASSERT_EQ(project.revision(), revision_before_preview + 1);
+    auto committed_definition = compile_rig(project, ids[0]);
+    ASSERT_TRUE(committed_definition);
+    const RigPose committed_pose(*committed_definition);
+    ASSERT_EQ(committed_pose.mesh_positions(ids[4]).size(), positions_before_commit.size());
+    for (std::size_t vertex = 0; vertex < positions_before_commit.size(); ++vertex) {
+        EXPECT_NEAR(committed_pose.mesh_positions(ids[4])[vertex].x, positions_before_commit[vertex].x, 1e-10);
+        EXPECT_NEAR(committed_pose.mesh_positions(ids[4])[vertex].y, positions_before_commit[vertex].y, 1e-10);
+    }
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.redo());
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.undo());
+
+    const auto with_stack = ProjectFormat::encode(project).value();
+    const auto restored = ProjectFormat::decode(with_stack);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(ProjectFormat::encode(**restored).value(), with_stack);
+
+    const auto before_rejected_removal = project.revision();
+    const auto editable = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    const auto incompatible = project.execute(RemoveMeshElements{ids[3], editable.topology_revision, {{2, 1}}, {}});
+    ASSERT_FALSE(incompatible);
+    EXPECT_EQ(incompatible.error().code, ProjectErrorCode::invalid_reference);
+    EXPECT_EQ(project.revision(), before_rejected_removal);
+    ASSERT_TRUE(project.execute(AddMeshVertex{ids[3], editable.topology_revision, {0.25, 0.5}, {0.1, 0.2}}));
+    const auto added_geometry = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    const auto created_vertex = added_geometry.vertices.back().id;
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.execute(AddMeshVertex{ids[3], editable.topology_revision, {0.25, 0.5}, {0.1, 0.2}}));
+    const auto branch = std::get<MeshDefinition>(project.object(ids[3])->rig);
+    EXPECT_NE(branch.vertices.back().id, created_vertex);
+    EXPECT_NE(branch.topology_revision, added_geometry.topology_revision);
+    ASSERT_TRUE(project.execute(RemoveMeshElements{ids[3], branch.topology_revision, {branch.vertices.back().id}, {}}));
+
+    const auto duplicate = project.execute(DuplicateRig{ids[0], "Duplicate"});
+    ASSERT_TRUE(duplicate) << duplicate.error().detail;
+    const auto copied = compile_rig(project, duplicate->created_objects.front());
+    ASSERT_TRUE(copied);
+    const RigPose duplicate_pose(*copied);
+    ASSERT_EQ(duplicate_pose.meshes().size(), 1U);
+    EXPECT_NE(duplicate_pose.meshes().front().definition, first.meshes().front().definition);
+}
+
+TEST(RigFormat, ControlsDriveIndependentPosesAndRejectCycles) {
+    Project project;
+    const auto image = project.execute(RegisterAsset{"parts/control.png", {}})->created_assets.front();
+    const auto first = rig_transaction_ref(2);
+    const auto second = rig_transaction_ref(3);
+    const std::vector<ProjectCommand> commands{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"HeadTurn", rig_transaction_ref(0), {}, {},
+                     ControlDefinition{ControlValueKind::scalar, 0.5, -1, 1, true, "Head turn", "", "Face", 1}},
+        CreateObject{"Secondary", rig_transaction_ref(0), {}, {}, ControlDefinition{}},
+        CreateObject{"Response", rig_transaction_ref(0), {}, {},
+                     DriveDefinition{first, second, AnimationChannel::control_value,
+                                     {{-1, -1}, {1, 1}}, DriveCombination::override_value, ResponseInterpolation::smooth}},
+        CreateObject{"Move X", rig_transaction_ref(0), {}, {},
+                     DriveDefinition{second, rig_transaction_ref(1), AnimationChannel::translation_x,
+                                     {{-1, -10}, {1, 10}}}},
+        CreateObject{"Move Y", rig_transaction_ref(0), {}, {},
+                     DriveDefinition{first, rig_transaction_ref(1), AnimationChannel::translation_y,
+                                     {{-1, -4}, {1, 4}}}},
+        CreateObject{"Clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 48, 24, {},
+            {{first, AnimationChannel::control_value, {{1, 0, 0.0}, {2, 48, 1.0}}},
+             {rig_transaction_ref(1), AnimationChannel::translation_x, {{3, 0, 0.0}, {4, 48, 2.0}}}}}},
+        CreateObject{"Slot", rig_transaction_ref(1), {}, {}, SlotDefinition{0, "a"}},
+        CreateObject{"Rest", rig_transaction_ref(8), {}, image, RegionDefinition{}},
+        CreateObject{"Turn", rig_transaction_ref(8), {}, image, RegionDefinition{}},
+        CreateObject{"Skin", rig_transaction_ref(0), {}, {},
+                     SkinDefinition{true, {{rig_transaction_ref(8), "a", rig_transaction_ref(9)},
+                                           {rig_transaction_ref(8), "b", rig_transaction_ref(10)}}}},
+        CreateObject{"Constraint", rig_transaction_ref(0), {}, {},
+                     ConstraintDefinition{.kind = ConstraintKind::aim, .bone = rig_transaction_ref(1), .mix = 0}},
+        CreateObject{"Reinforce Y", rig_transaction_ref(0), {}, {},
+                     DriveDefinition{second, rig_transaction_ref(1), AnimationChannel::translation_y,
+                                     {{-1, -2}, {1, 2}}}},
+        CreateObject{"Select attachment", rig_transaction_ref(0), {}, {},
+                     DriveDefinition{first, rig_transaction_ref(8), AnimationChannel::attachment,
+                       {{-1, 0}, {0, 1}}, DriveCombination::override_value, ResponseInterpolation::stepped,
+                       1, 0, true, {"a", "b"}}},
+        CreateObject{"Tint alpha", rig_transaction_ref(0), {}, {},
+                     DriveDefinition{first, rig_transaction_ref(8), AnimationChannel::tint_a,
+                                     {{-1, 0.25}, {1, 0.75}}, DriveCombination::override_value}},
+        CreateObject{"Target X", rig_transaction_ref(0), {}, {},
+                     DriveDefinition{first, rig_transaction_ref(12), AnimationChannel::constraint_x,
+                                     {{-1, -5}, {1, 5}}, DriveCombination::override_value}}};
+    const auto created = project.execute(commands);
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto& ids = created->created_objects;
+    const auto serialized = ProjectFormat::encode(project).value();
+    const auto reopened = ProjectFormat::decode(serialized);
+    ASSERT_TRUE(reopened);
+    const auto rig = compile_rig(**reopened, ids[0]);
+    ASSERT_TRUE(rig);
+    RigPose pose(*rig), independent(*rig);
+    EXPECT_EQ(pose.recomputed_drive_curves(), 7U);
+    pose.evaluate();
+    EXPECT_EQ(pose.recomputed_drive_curves(), 0U);
+    EXPECT_EQ(pose.control_value(ids[2]), 0.5);
+    EXPECT_EQ(pose.control_value(ids[3]), 0.6875);
+    EXPECT_EQ(pose.world()[0].translation, (Vector2{6.875, 3.375}));
+    ASSERT_TRUE(independent.override_control(ids[2], -1.0));
+    independent.evaluate();
+    EXPECT_EQ(independent.world()[0].translation, (Vector2{-10, -6}));
+    EXPECT_EQ(pose.world()[0].translation, (Vector2{6.875, 3.375}));
+    const auto clip = compile_animation(**reopened, ids[7]);
+    ASSERT_TRUE(clip);
+    AnimationMixer mixer;
+    ASSERT_TRUE(mixer.sample(pose, std::array{AnimationLayer{clip->get(), 48}}));
+    EXPECT_EQ(pose.world()[0].translation, (Vector2{12, 6}));
+
+    ASSERT_EQ(pose.regions().size(), 1U);
+    ASSERT_EQ(independent.regions().size(), 1U);
+    EXPECT_EQ(pose.regions()[0].id, ids[10]);
+    EXPECT_EQ(independent.regions()[0].id, ids[9]);
+    EXPECT_EQ(pose.regions()[0].material.tint[3], 0.75);
+    EXPECT_EQ(independent.regions()[0].material.tint[3], 0.25);
+    EXPECT_EQ(pose.animated_position(ids[12]), (Vector2{5, 0}));
+
+    RigPose randomized(*rig), reference(*rig);
+    std::mt19937 control_random(261);
+    for (unsigned frame = 0; frame < 128; ++frame) {
+        const auto tick = static_cast<AnimationTick>(control_random() % 49);
+        const auto value = static_cast<double>(control_random() % 256) / 128 - 1;
+        const auto first_override = frame % 3 ? std::optional{value} : std::nullopt;
+        const auto second_override = frame % 4 ? std::nullopt : std::optional{-value};
+        ASSERT_TRUE(randomized.override_control(ids[2], first_override));
+        ASSERT_TRUE(reference.override_control(ids[2], first_override));
+        ASSERT_TRUE(randomized.override_control(ids[3], second_override));
+        ASSERT_TRUE(reference.override_control(ids[3], second_override));
+        const std::array layers{AnimationLayer{clip->get(), tick}};
+        ASSERT_TRUE(mixer.sample(randomized, layers));
+        ASSERT_TRUE(mixer.sample(reference, layers));
+        reference.reevaluate_full();
+        EXPECT_TRUE(std::ranges::equal(randomized.world(), reference.world()));
+        EXPECT_EQ(randomized.control_value(ids[3]), reference.control_value(ids[3]));
+        ASSERT_EQ(randomized.regions().size(), reference.regions().size());
+        EXPECT_EQ(randomized.regions()[0].id, reference.regions()[0].id);
+        EXPECT_EQ(randomized.regions()[0].material.tint, reference.regions()[0].material.tint);
+    }
+    randomized.evaluate();
+    EXPECT_TRUE(randomized.recomputed_driven_properties().empty());
+    const auto revision = project.revision();
+    const auto rejected = project.execute(CreateObject{"Reverse", ids[0], {}, {},
+        DriveDefinition{ids[3], ids[2], AnimationChannel::control_value, {{0, 0}}}});
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, ProjectErrorCode::cycle);
+    EXPECT_EQ(project.revision(), revision);
+    ASSERT_TRUE(project.execute(RenameObject{ids[2], "Renamed"}));
+    EXPECT_TRUE(compile_animation(project, ids[7]));
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), serialized);
+}
+
+TEST(RigFormat, VersionOneRemainsCompatibleAndVersionTwoRoundTrips) {
+    Project p;
+    const auto initial = ProjectFormat::encode(p).value();
+    EXPECT_NE(initial.find("\"version\": 1"), std::string::npos);
+    EXPECT_TRUE(ProjectFormat::decode(initial));
+    const auto asset = p.execute(RegisterAsset{"parts/arm.png", {}})->created_assets.front();
+    const std::vector<ProjectCommand> group{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone",
+                     rig_transaction_ref(0),
+                     {{}, {3, 9}},
+                     {},
+                     BoneDefinition{20, Inheritance::translation_only}},
+        CreateObject{"Slot", rig_transaction_ref(1), {}, {}, SlotDefinition{7, "key"}},
+        CreateObject{"Region", rig_transaction_ref(2), {}, {asset}, RegionDefinition{}},
+        CreateObject{"Skin",
+                     rig_transaction_ref(0),
+                     {},
+                     {},
+                     SkinDefinition{true, {{rig_transaction_ref(2), "key", rig_transaction_ref(3)}}}}};
+    const auto receipt = p.execute(group);
+    ASSERT_TRUE(receipt);
+    const auto ids = receipt->created_objects;
+    const auto serialized = ProjectFormat::encode(p).value();
+    EXPECT_NE(serialized.find("\"version\": 2"), std::string::npos);
+    auto decoded = ProjectFormat::decode(serialized);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ((*decoded)->traversal(), p.traversal());
+    EXPECT_EQ(ProjectFormat::encode(**decoded).value(), serialized);
+    RigPose pose(compile_rig(**decoded, ids[0]).value());
+    ASSERT_EQ(pose.regions().size(), 1U);
+    EXPECT_EQ(pose.regions()[0].id, ids[3]);
+    const auto conversion = mesh_from_region(p, ids[3]);
+    ASSERT_TRUE(conversion);
+    const auto replacement = p.execute(*conversion);
+    ASSERT_TRUE(replacement) << replacement.error().detail;
+    const auto mesh_id = replacement->created_objects.front();
+    const auto attachment_id = replacement->created_objects.back();
+    const auto converted = compile_rig(p, ids[0]);
+    ASSERT_TRUE(converted);
+    const RigPose mesh_pose(*converted);
+    ASSERT_EQ(mesh_pose.meshes().size(), 1U);
+    const auto original_point = pose.regions()[0].world.local_to_world({-32, -32});
+    EXPECT_EQ(mesh_pose.mesh_positions(attachment_id)[0], original_point);
+    const auto rest_revision = p.revision();
+    const auto rest_mesh = p.object(mesh_id);
+    const auto crossing = p.execute(EditMeshVertices{mesh_id, 0, {{{1, 4}, Vector2{16, -16}, {}, {}}}});
+    EXPECT_FALSE(crossing);
+    EXPECT_EQ(p.revision(), rest_revision);
+    EXPECT_EQ(p.object(mesh_id), rest_mesh);
+    const auto old_faces = std::get<MeshDefinition>(p.object(mesh_id)->rig).triangles;
+    ASSERT_TRUE(p.execute(FlipMeshEdge{mesh_id, 0, {1, 1}, {1, 3}}));
+    const auto new_geometry = std::get<MeshDefinition>(p.object(mesh_id)->rig);
+    EXPECT_NE(new_geometry.triangles, old_faces);
+    EXPECT_EQ(new_geometry.triangles[0].id, old_faces[0].id);
+    EXPECT_FALSE(p.execute(FlipMeshEdge{mesh_id, 0, {1, 2}, {1, 4}}));
+    ASSERT_TRUE(p.undo());
+    EXPECT_EQ(std::get<MeshDefinition>(p.object(mesh_id)->rig).triangles, old_faces);
+    auto malformed = serialized;
+    const auto marker = malformed.find("\"length\": 20.0");
+    ASSERT_NE(marker, std::string::npos);
+    malformed.replace(marker, 14, "\"length\": -1.0");
+    EXPECT_FALSE(ProjectFormat::decode(malformed));
+}
+} // namespace
+} // namespace foundation
+
+namespace foundation {
+namespace {
+TEST(SharedRig, HierarchyCopiesRemapSelectedRigLinksAndRetainExternalReferences) {
+    Project project;
+    const auto setup = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Root", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Linked", {}, {}, {}, CharacterDefinition{rig_transaction_ref(0), {}, {}}},
+        CreateObject{"Clip", {}, {}, {}, AnimationDefinition{
+            .rig = rig_transaction_ref(0), .duration = 48000,
+            .tracks = {{rig_transaction_ref(1), AnimationChannel::translation_x, {{1, 0, 0.0}}}}}},
+    });
+    ASSERT_TRUE(setup);
+    const auto& ids = setup->created_objects;
+    auto character = std::get<CharacterDefinition>(project.object(ids[2])->rig);
+    character.bones[ids[1]].setup = Transform2D{{}, {3, 5}};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[2], character}));
+    const auto linked = project.execute(DuplicateHierarchy{{ids[2]}});
+    ASSERT_TRUE(linked);
+    EXPECT_EQ(std::get<CharacterDefinition>(project.object(linked->created_objects[0])->rig), character);
+    const auto revision = project.revision();
+    EXPECT_FALSE(project.execute(DuplicateHierarchy{{ids[0], ids[1]}}));
+    EXPECT_EQ(project.revision(), revision);
+    const auto copied = project.execute(DuplicateHierarchy{{ids[0], ids[2], ids[3]}});
+    ASSERT_TRUE(copied);
+    ASSERT_EQ(copied->created_objects.size(), 4);
+    const auto& created = copied->created_objects;
+    const auto clone = std::get<CharacterDefinition>(project.object(created[1])->rig);
+    EXPECT_EQ(clone.skeleton, created[0]);
+    EXPECT_EQ(clone.bones.at(created[3]).setup, character.bones.at(ids[1]).setup);
+    const auto animation = std::get<AnimationDefinition>(project.object(created[2])->rig);
+    EXPECT_EQ(animation.rig, created[0]);
+    EXPECT_EQ(animation.tracks[0].target, created[3]);
+    EXPECT_EQ(project.object(created[3])->parent, created[0]);
+    EXPECT_EQ(std::get<CharacterDefinition>(project.object(ids[2])->rig), character);
+    EXPECT_FALSE(project.execute(DeleteObject{created[3]}));
+    ASSERT_TRUE(project.undo());
+    for (const auto id : created) EXPECT_FALSE(project.object(id));
+    ASSERT_TRUE(project.redo());
+    for (const auto id : created) EXPECT_TRUE(project.object(id));
+    const auto encoded = ProjectFormat::encode(project);
+    ASSERT_TRUE(encoded);
+    const auto reopened = ProjectFormat::decode(*encoded);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), *encoded);
+}
+
+TEST(SharedRig, LinksShareDefinitionsAndMakeUniqueBakesOverrides) {
+    Project project;
+    const std::vector<ProjectCommand> edits{
+        CreateObject{"Master", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Custom pivot", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"A", {}, {}, {}, CharacterDefinition{rig_transaction_ref(0), {}, {}}},
+        CreateObject{"B", {}, {}, {}, CharacterDefinition{rig_transaction_ref(0), {}, {}}},
+    };
+    const auto created = project.execute(edits);
+    ASSERT_TRUE(created);
+    const auto& ids = created->created_objects;
+    CharacterRigCache cache;
+    const auto a = cache.resolve(project, ids[2]).value();
+    const auto b = cache.resolve(project, ids[3]).value();
+    EXPECT_EQ(a.definition, b.definition);
+    RigPose first(a.definition), second(b.definition);
+    ASSERT_TRUE(first.override_bone(ids[1], {{}, {3, 2}}));
+    first.evaluate();
+    EXPECT_NE(first.world().front(), second.world().front());
+
+    EXPECT_FALSE(first.commit_overrides(project));
+    EXPECT_EQ(project.rig_dependents(ids[0]), (std::vector{ids[2], ids[3]}));
+    const auto source_stamp = project.rig_revision(ids[0]);
+    ASSERT_TRUE(project.execute(RenameObject{ids[2], "Renamed character"}));
+    EXPECT_EQ(project.rig_revision(ids[0]), source_stamp);
+    EXPECT_EQ(cache.resolve(project, ids[2])->definition, a.definition);
+    std::vector<ObjectId> changed_rigs;
+    const auto subscription =
+        project.subscribe([&](const ProjectChange& event) { changed_rigs = event.changed_rigs; });
+    ASSERT_TRUE(project.execute(RenameObject{ids[1], "Renamed base pivot"}));
+    EXPECT_EQ(changed_rigs, std::vector{ids[0]});
+    EXPECT_NE(project.rig_revision(ids[0]), source_stamp);
+    EXPECT_NE(cache.resolve(project, ids[2])->definition, a.definition);
+    EXPECT_EQ(a.definition->bones().front().name, "Custom pivot");
+    auto authoring = std::get<CharacterDefinition>(project.object(ids[2])->rig);
+    authoring.bones[ids[1]] = {Transform2D{{}, {7, 8}}, 12};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[2], authoring}));
+    const auto original_revision = project.revision();
+    EXPECT_FALSE(project.execute(DeleteObject{ids[1]}));
+    EXPECT_EQ(project.revision(), original_revision);
+    const auto resolved = cache.resolve(project, ids[2]).value();
+    EXPECT_EQ(resolved.definition->bones().front().definition.length, 12);
+    EXPECT_EQ(resolved.definition->bones().front().setup.translation, (Vector2{7, 8}));
+    EXPECT_EQ(a.definition->bones().front().definition.length, 40);
+    ASSERT_TRUE(project.execute(MakeUnique{ids[2], "Unique"}));
+    const auto unique = cache.resolve(project, ids[2]).value();
+    EXPECT_NE(unique.definition->bones().front().id, ids[1]);
+    EXPECT_EQ(unique.definition->bones().front().setup, resolved.definition->bones().front().setup);
+    EXPECT_TRUE(project.undo());
+    EXPECT_EQ(std::get<CharacterDefinition>(project.object(ids[2])->rig), authoring);
+    EXPECT_TRUE(project.redo());
+    EXPECT_EQ(cache.resolve(project, ids[2])->definition->bones().front().id,
+              unique.definition->bones().front().id);
+    const auto other = project.execute(DuplicateRig{ids[0], "Copied rig"});
+    ASSERT_TRUE(other);
+    const auto copy_root = other->created_objects.front();
+    EXPECT_NE(copy_root, ids[0]);
+    EXPECT_NE(compile_rig(project, copy_root).value()->bones().front().id, ids[1]);
+    ASSERT_TRUE(project.execute(UpdateTransform{ids[1], {{}, {80, 90}}}));
+    EXPECT_EQ(cache.resolve(project, ids[2])->definition->bones().front().setup,
+              unique.definition->bones().front().setup);
+    auto reset = std::get<CharacterDefinition>(project.object(ids[3])->rig);
+    reset.bones[ids[1]] = {std::nullopt, 11};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[3], reset}));
+    EXPECT_EQ(cache.resolve(project, ids[3])->definition->bones().front().definition.length, 11);
+    reset.bones.clear();
+    ASSERT_TRUE(project.execute(UpdateRig{ids[3], reset}));
+    EXPECT_EQ(cache.resolve(project, ids[3])->definition->bones().front().definition.length, 40);
+    const auto json = ProjectFormat::encode(project).value();
+    EXPECT_NE(json.find("\"version\": 3"), std::string::npos);
+    auto loaded = ProjectFormat::decode(json);
+    ASSERT_TRUE(loaded);
+    EXPECT_EQ(ProjectFormat::encode(**loaded).value(), json);
+    EXPECT_TRUE((*loaded)->validate());
+}
+} // namespace
+} // namespace foundation
+
+namespace foundation {
+namespace {
+TEST(AnimationFormat, VersionFourRoundTrips) {
+    Project project;
+    AnimationDefinition clip{rig_transaction_ref(0), 12000, 24};
+    clip.tracks = {{rig_transaction_ref(1), AnimationChannel::rotation, {{1, 0, 1.0}, {2, 12000, 2.0}}}};
+    clip.events = {{3, 12000, "Contact", true}};
+    ASSERT_TRUE(project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Repeat", {}, {}, {}, clip},
+    }));
+    const auto json = ProjectFormat::encode(project).value();
+    EXPECT_NE(json.find("\"version\": 4"), std::string::npos);
+    const auto decoded = ProjectFormat::decode(json);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(ProjectFormat::encode(**decoded).value(), json);
+}
+} // namespace
+} // namespace foundation

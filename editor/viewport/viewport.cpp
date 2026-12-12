@@ -1,0 +1,1656 @@
+#include "viewport.hpp"
+#include "../application/animation_panel.hpp"
+#include "renderer/scene_renderer.hpp"
+#include "surface.hpp"
+#include <QApplication>
+#include <QMenu>
+#include <QPainter>
+#include <limits>
+#include <ranges>
+
+#include "renderer/png.hpp"
+#include <QDebug>
+#include <QEvent>
+#include <QFileInfo>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPlatformSurfaceEvent>
+#include <QSaveFile>
+#include <QTemporaryFile>
+#include <QTimer>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <cstdint>
+#include <utility>
+
+namespace foundation {
+
+namespace {
+constexpr auto bone_name_texture = std::numeric_limits<render::TextureKey>::max();
+constexpr int label_width = 184;
+constexpr int label_height = 22;
+constexpr int label_columns = 4;
+constexpr int label_limit = 256;
+}
+
+void Viewport::append_bone_names(double unit) {
+    QStringList names;
+    std::vector<std::pair<ObjectId, Vector2>> origins;
+    const auto collect = [&](bool selected) {
+        for (const auto& bone : scene_.bones) {
+            if (names.size() == label_limit) return;
+            if ((std::ranges::find(selected_, bone.id) != selected_.end()) != selected) continue;
+            const auto screen = camera_.screen(bone.origin);
+            if (screen.x < -label_width || screen.x > width() ||
+                screen.y < -label_height || screen.y > height()) continue;
+            if (const auto record = document().object(bone.id)) {
+                names.append(QString::fromStdString(record->name));
+                origins.emplace_back(bone.id, bone.origin);
+            }
+        }
+    };
+    collect(true);
+    collect(false);
+    if (names.empty()) return;
+    const int columns = std::min(label_columns, static_cast<int>(names.size()));
+    const int rows = (static_cast<int>(names.size()) + columns - 1) / columns;
+    const double dpr = devicePixelRatio();
+    const int cell_width = qRound(label_width * dpr);
+    const int cell_height = qRound(label_height * dpr);
+    if (names != bone_name_lines_ || dpr != bone_name_dpr_) {
+        QImage raster(cell_width * columns, cell_height * rows, QImage::Format_RGBA8888);
+        if (raster.isNull()) return;
+        raster.fill(Qt::transparent);
+        QPainter painter(&raster);
+        auto font = QApplication::font();
+        font.setPixelSize(qRound(12 * dpr));
+        painter.setFont(font);
+        const int padding = qRound(5 * dpr);
+        bone_name_widths_.clear();
+        for (int i = 0; i < names.size(); ++i) {
+            const QRect cell(i % columns * cell_width, i / columns * cell_height, cell_width, cell_height);
+            const auto label = painter.fontMetrics().elidedText(names[i], Qt::ElideRight, cell_width - 2 * padding);
+            const int text_width = painter.fontMetrics().horizontalAdvance(label);
+            bone_name_widths_.push_back((text_width + padding * 2) / dpr);
+            painter.fillRect(QRect(cell.topLeft(), QSize(text_width + padding * 2, cell.height())),
+                             QColor(18, 23, 31, 218));
+            painter.setPen(QColor(246, 238, 225));
+            painter.drawText(cell.adjusted(padding, 0, -padding, 0), Qt::AlignVCenter, label);
+        }
+        painter.end();
+        const auto size = static_cast<std::size_t>(raster.sizeInBytes());
+        bone_name_atlas_ = std::make_shared<render::Image>(render::Image{
+            static_cast<std::uint32_t>(raster.width()), static_cast<std::uint32_t>(raster.height()),
+            {raster.constBits(), raster.constBits() + size}});
+        bone_name_lines_ = names;
+        bone_name_dpr_ = dpr;
+    }
+    for (std::size_t i = 0; i < origins.size(); ++i) {
+        auto mesh = render::quad(static_cast<float>(label_width * unit), static_cast<float>(label_height * unit));
+        const auto column = static_cast<float>(i % static_cast<std::size_t>(columns));
+        const auto row = static_cast<float>(i / static_cast<std::size_t>(columns));
+        for (auto& vertex : mesh.vertices) {
+            vertex.u = (vertex.u + column) / static_cast<float>(columns);
+            vertex.v = (vertex.v + row) / static_cast<float>(rows);
+        }
+        const auto [bone, origin] = origins[i];
+        const auto screen = camera_.screen(origin);
+        const auto label_size = QSizeF(bone_name_widths_[i], label_height);
+        const QPointF top_right(screen.x + 8, screen.y - label_height - 2);
+        const QPointF top_left(screen.x - label_size.width() - 8, top_right.y());
+        const std::array corners{top_right, top_left, QPointF(top_right.x(), screen.y + 3),
+                                 QPointF(top_left.x(), screen.y + 3)};
+        QRectF bounds(corners.front(), label_size);
+        for (const auto& corner : corners) {
+            const QRectF candidate(corner, label_size);
+            if (QRectF(0, 0, width(), height()).contains(candidate) &&
+                std::ranges::none_of(bone_label_hits_, [&](const auto& placed) {
+                    return candidate.intersects(placed.bounds);
+                })) {
+                bounds = candidate;
+                break;
+            }
+        }
+        bone_label_hits_.push_back({bounds, bone});
+        const auto center = camera_.world({bounds.left() + label_width / 2., bounds.center().y()});
+        const render::Item item{{}, {{}, center}, &mesh, bone_name_texture};
+        geometry_.append(std::span{&item, 1});
+    }
+    scene_.images.emplace(bone_name_texture, bone_name_atlas_);
+}
+
+Viewport::Viewport(std::function<void(QSize)> presented, std::function<void()> failed,
+                   bool test_device_failure, const QString& project_file)
+    : presented_(std::move(presented)), failed_(std::move(failed)), test_device_failure_(test_device_failure),
+      scene_(project_file) {
+    setSurfaceType(viewport_surface_type());
+}
+
+Viewport::~Viewport() = default;
+
+bool Viewport::event(QEvent* event) {
+    switch (event->type()) {
+    case QEvent::PlatformSurface:
+        if (static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() ==
+            QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
+            renderer_.reset();
+            retry_window_.invalidate();
+        }
+        break;
+    case QEvent::Resize:
+        schedule_draw();
+        break;
+    case QEvent::DevicePixelRatioChange:
+        if (renderer_) {
+            update_surface_scale(*this);
+        }
+        schedule_draw();
+        break;
+    default:
+        break;
+    }
+    return QWindow::event(event);
+}
+
+void Viewport::exposeEvent(QExposeEvent*) {
+    if (isExposed()) {
+        schedule_draw();
+    } else {
+        retry_window_.invalidate();
+    }
+}
+
+void Viewport::schedule_draw(int delay_ms) {
+    if (draw_pending_) {
+        return;
+    }
+    draw_pending_ = true;
+    QTimer::singleShot(delay_ms, this, [this] {
+        draw_pending_ = false;
+        draw();
+    });
+}
+
+void Viewport::draw() {
+    if (pixel_test_) ++pixel_draw_attempts_;
+    if (failed_permanently_) return;
+    if (!isExposed() || size().isEmpty()) {
+        if (renderer_) {
+            if (pixel_test_ && renderer_->capture_pending()) ++pixel_hidden_polls_;
+            if (renderer_->poll_capture()) schedule_draw(16);
+        }
+        return;
+    }
+    if (!renderer_) {
+        renderer_ = make_renderer(*this, test_device_failure_);
+        renderer_->gpu_deformation(gpu_deformation_);
+        renderer_->profile(benchmark_count_ != 0 || rig_benchmark_ || animation_bench_count_ != 0);
+    }
+    QElapsedTimer elapsed;
+    elapsed.start();
+    scene_.prepare();
+    prune_object_selection();
+    if (animation_bench_count_)
+        scene_.profile_animation_frame(animation_bench_count_);
+    if (rig_benchmark_) {
+        QElapsedTimer update;
+        update.start();
+        scene_.benchmark_pose();
+        rig_update_ms_ = static_cast<double>(update.nsecsElapsed()) / 1e6;
+    }
+    camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+    auto& items = scene_.items;
+    for (auto& item : items)
+        item.filter = nearest_ ? render::Filter::nearest : render::Filter::linear;
+    if (!framed_ && !items.empty()) {
+        BoundingBox2D all;
+        for (const auto& item : items) {
+            const auto item_bounds = render::bounds(item);
+            if (!item_bounds.empty()) {
+                all.expand(item_bounds.minimum);
+                all.expand(item_bounds.maximum);
+            }
+        }
+        camera_.frame(all);
+        framed_ = true;
+    }
+    if (animated_)
+        scene_.animate();
+    geometry_.rebuild({});
+    const auto top_left = camera_.world({0, 0}), bottom_right = camera_.world(camera_.viewport);
+    const auto unit = 1 / camera_.zoom;
+    if (grid_) {
+        const auto step = std::pow(2.0, std::ceil(std::log2(34 * unit)));
+        const render::Color grid{0.12f, 0.16f, 0.22f, 0.45f};
+        for (double x = std::ceil(top_left.x / step) * step; x <= bottom_right.x; x += step)
+            geometry_.line({x, top_left.y}, {x, bottom_right.y}, unit, grid);
+        for (double y = std::ceil(bottom_right.y / step) * step; y <= top_left.y; y += step)
+            geometry_.line({top_left.x, y}, {bottom_right.x, y}, unit, grid);
+        geometry_.line({top_left.x, 0}, {bottom_right.x, 0}, unit, {0.43f, 0.14f, 0.12f, 0.8f});
+        geometry_.line({0, top_left.y}, {0, bottom_right.y}, unit, {0.13f, 0.39f, 0.24f, 0.8f});
+        geometry_.circle({}, 5 * unit, unit, {0.8f, 0.83f, 0.9f, 0.8f});
+    }
+    if (pixel_test_) {
+        geometry_.rebuild({});
+        camera_.center = {};
+        camera_.zoom = 1;
+        const auto tile =
+            render::quad(static_cast<float>(camera_.viewport.x / 4), static_cast<float>(camera_.viewport.y));
+        std::array<render::Item, 8> sample{};
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto pos = (static_cast<double>(i) - 1.5) * camera_.viewport.x / 4;
+            sample[i * 2] = {{},
+                             {{}, {pos, 0}},
+                             &tile,
+                             0,
+                             render::Blend::normal,
+                             render::Filter::nearest,
+                             {0.28f, 0.52f, 0.72f, 1}};
+            sample[i * 2 + 1] = {{},
+                                 {{}, {pos, 0}},
+                                 &tile,
+                                 0,
+                                 static_cast<render::Blend>(i),
+                                 render::Filter::nearest,
+                                 {0.62f, 0.30f, 0.16f, 0.47f}};
+        }
+        geometry_.append(sample);
+        if (pixels_done_ && !renderer_->capture_pending())
+            renderer_->capture([this](render::Image image) {
+                bool ok = image.width >= 4 && image.height > 0;
+                for (unsigned i = 0; i < 4 && ok; ++i) {
+                    const auto expected =
+                        render::composite({0.62f, 0.30f, 0.16f, 0.47f}, {0.28f, 0.52f, 0.72f, 1},
+                                          static_cast<render::Blend>(i));
+                    const auto offset =
+                        (std::size_t{image.height / 2} * image.width + image.width * (2 * i + 1) / 8) * 4;
+                    for (std::size_t c = 0; c < 3; ++c) {
+                        const auto linear = expected[c];
+                        const auto encoded = linear <= 0.0031308f
+                                                 ? 12.92f * linear
+                                                 : 1.055f * std::pow(linear, 1 / 2.4f) - 0.055f;
+                        ok &= std::abs(static_cast<float>(image.rgba[offset + c]) - 255 * encoded) <= 3;
+                    }
+                }
+                auto callback = std::exchange(pixels_done_, {});
+                if (callback)
+                    QTimer::singleShot(0, this, [callback = std::move(callback), ok] { callback(ok); });
+            });
+    } else if (benchmark_count_) {
+        const auto n = static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<double>(benchmark_count_))));
+        std::vector<render::Item> workload;
+        workload.reserve(benchmark_count_);
+        const auto across = camera_.viewport.x / camera_.zoom / static_cast<double>(n);
+        const auto down = camera_.viewport.y / camera_.zoom / static_cast<double>(n);
+        const auto scale = std::min(across, down) / 200;
+        for (std::size_t i = 0; i < benchmark_count_; ++i) {
+            const Vector2 center{top_left.x + (static_cast<double>(i % n) + 0.5) * across,
+                                 top_left.y - (static_cast<double>(i / n) + 0.5) * down};
+            workload.push_back(
+                {{}, {{scale, 0, 0, scale}, center}, &scene_.sprite, multiple_textures_ ? i % 3 + 1 : 1});
+        }
+        geometry_.append(workload);
+    } else {
+        draw_mesh_edit();
+    }
+    if (wire_)
+        for (const auto& item : items) {
+            if (!item.mesh || !item.visible)
+                continue;
+            const auto& m = *item.mesh;
+            const auto vertex = [&](std::uint32_t i) {
+                const auto v = m.vertices[i];
+                return item.transform.local_to_world({v.x, v.y});
+            };
+            for (std::size_t i = 0; i < m.indices.size(); i += 3)
+                for (std::size_t j = 0; j < 3; ++j)
+                    geometry_.line(vertex(m.indices[i + j]), vertex(m.indices[i + (j + 1) % 3]), unit,
+                                   {0.8f, 0.85f, 0.95f, 0.62f});
+            for (const auto& v : m.vertices) {
+                const auto p = item.transform.local_to_world({v.x, v.y});
+                geometry_.line(p - Vector2{2 * unit, 0}, p + Vector2{2 * unit, 0}, 3 * unit,
+                               {0.9f, 0.95f, 1, 1});
+            }
+        }
+    if (overlays_) {
+        for (const auto& ghost : scene_.ghosts)
+            geometry_.line(ghost.origin, ghost.tip, 2 * unit,
+                           ghost.future ? render::Color{0.3f, 0.7f, 1.0f, 0.38f}
+                                        : render::Color{1.0f, 0.4f, 0.3f, 0.38f});
+        if (show_bones_) for (const auto& bone : scene_.bones) {
+            const bool selected = std::ranges::find(selected_, bone.id) != selected_.end();
+            const auto rgb = bone.rgb;
+            const render::Color color = selected ? render::Color{1, 0.6f, 0.16f, 1}
+                                                 : render::Color{static_cast<float>((rgb >> 16) & 255U) / 255,
+                                                                 static_cast<float>((rgb >> 8) & 255U) / 255,
+                                                                 static_cast<float>(rgb & 255U) / 255, 0.85f};
+            if (bone.parent)
+                geometry_.line(*bone.parent, bone.origin, unit, {0.48f, 0.54f, 0.65f, 0.55f});
+            geometry_.line(bone.origin, bone.tip, (selected ? 3 : 2) * unit, color);
+            geometry_.circle(bone.origin, (selected ? 5 : 4) * unit, unit, color);
+            geometry_.circle(bone.tip, 2.5 * unit, unit, color);
+        }
+        for (const auto& target : scene_.targets) {
+            const auto selected = std::ranges::find(selected_, target.id) != selected_.end();
+            const render::Color pink = !target.diagnostic.isEmpty() ? render::Color{1, 0.25f, 0.20f, 1}
+                : selected ? render::Color{1, 0.75f, 0.36f, 1} : render::Color{1, 0.30f, 0.60f, 0.92f};
+            geometry_.line(target.origin, target.position, selected ? 2 * unit : unit,
+                           selected ? pink : render::Color{0.64f, 0.25f, 0.40f, 0.55f});
+            if (selected && target.elbow) {
+                geometry_.line(target.origin, *target.elbow, 2 * unit, pink);
+                geometry_.circle(*target.elbow, 5 * unit, unit, pink);
+            }
+            if (!target.diagnostic.isEmpty())
+                geometry_.circle(target.position, 11 * unit, unit, pink);
+            geometry_.circle(target.position, 8 * unit, 2 * unit, pink);
+            geometry_.line(target.position - Vector2{4 * unit, 0}, target.position + Vector2{4 * unit, 0},
+                           unit, pink);
+            geometry_.line(target.position - Vector2{0, 4 * unit}, target.position + Vector2{0, 4 * unit},
+                           unit, pink);
+        }
+    }
+    if (overlays_) {
+        constexpr render::Color outline{1, 0.61f, 0.22f, 1};
+        for (const auto& item : items)
+            if (std::ranges::find(selected_, item.id) != selected_.end())
+                geometry_.rectangle(render::bounds(item), unit, outline);
+        if (const auto gizmo = transform_gizmo()) {
+            const auto center = gizmo->center;
+            if (mode_ == 'r') geometry_.circle(center, 34 * unit, 2 * unit, outline);
+            else {
+                constexpr render::Color red{1, 0.25f, 0.24f, 1}, green{0.26f, 0.9f, 0.52f, 1};
+                geometry_.line(center, gizmo->x, 2 * unit, red);
+                geometry_.line(center, gizmo->y, 2 * unit, green);
+                geometry_.circle(gizmo->x, 4 * unit, 2 * unit, red);
+                geometry_.circle(gizmo->y, 4 * unit, 2 * unit, green);
+                if (mode_ == 's') {
+                    geometry_.line(gizmo->x, gizmo->uniform, unit, outline);
+                    geometry_.line(gizmo->y, gizmo->uniform, unit, outline);
+                    geometry_.circle(gizmo->uniform, 5 * unit, 2 * unit, outline);
+                }
+            }
+            geometry_.circle(center, 4 * unit, unit, outline);
+        }
+    }
+    if (box_) {
+        BoundingBox2D box;
+        box.expand(camera_.world(box_start_));
+        box.expand(camera_.world(last_));
+        geometry_.rectangle(box, unit, {0.5f, 0.8f, 1, 1});
+    }
+    if (bone_creation_) {
+        const auto& shape = *bone_creation_;
+        constexpr render::Color color{1, 0.63f, 0.2f, 1};
+        geometry_.line(shape.start, shape.end, 2 * unit, color);
+        geometry_.circle(shape.start, 4 * unit, unit, color);
+        geometry_.circle(shape.end, 3 * unit, unit, color);
+    }
+    bone_label_hits_.clear();
+    if (overlays_ && bone_names_) append_bone_names(unit);
+    const auto background =
+        alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
+    if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {
+        renderer_->capture([this, path = std::exchange(capture_path_, {})](render::Image image) {
+            const auto png = render::encode_png(image);
+            QSaveFile file(path);
+            const auto size = static_cast<qint64>(png.size());
+            const bool saved = !png.empty() && file.open(QIODevice::WriteOnly) &&
+                               file.write(reinterpret_cast<const char*>(png.data()), size) == size &&
+                               file.commit();
+            auto finished = std::exchange(capture_done_, {});
+            if (finished)
+                QTimer::singleShot(0, this, [finished = std::move(finished), saved] { finished(saved); });
+        });
+    }
+    const QSize pixels = size() * devicePixelRatio();
+    const auto frame = renderer_->draw(static_cast<std::uint32_t>(pixels.width()),
+                                       static_cast<std::uint32_t>(pixels.height()), geometry_, camera_, scene_.images,
+                                       background);
+    scene_.images.erase(bone_name_texture);
+    switch (frame) {
+    case FrameResult::waiting:
+        if (pixel_test_) ++pixel_waits_;
+        if (!retry_window_.isValid()) {
+            retry_window_.start();
+        }
+        if (retry_window_.hasExpired(5000)) {
+            qCritical("GPU viewport timed out waiting for a frame");
+            fail();
+            break;
+        }
+        schedule_draw(16);
+        break;
+    case FrameResult::presented:
+        if (pixel_test_) ++pixel_presentations_;
+        retry_window_.invalidate();
+        frame_ms_ = static_cast<double>(elapsed.nsecsElapsed()) / 1e6;
+        if (animated_ || renderer_->capture_pending())
+            schedule_draw(16);
+        presented_(pixels);
+        break;
+    case FrameResult::lost:
+        if (pixel_test_) ++pixel_losses_;
+        renderer_.reset();
+        if (recovered_)
+            fail();
+        else {
+            recovered_ = true;
+            schedule_draw(16);
+        }
+        break;
+    case FrameResult::failed:
+        fail();
+        break;
+    }
+}
+
+void Viewport::fail() {
+    renderer_.reset();
+    failed_permanently_ = true;
+    failed_();
+}
+
+namespace {
+Vector2 point(QPointF position) { return {position.x(), position.y()}; }
+} // namespace
+
+void Viewport::capture(const QString& path, std::function<void(bool)> done) {
+    capture_path_ = path;
+    capture_done_ = std::move(done);
+    schedule_draw();
+}
+void Viewport::benchmark(std::size_t count, bool multiple) {
+    benchmark_count_ = count;
+    multiple_textures_ = multiple;
+}
+void Viewport::pixel_test(std::function<void(bool)> done) {
+    pixel_test_ = true;
+    pixels_done_ = std::move(done);
+    grid_ = false;
+}
+QString Viewport::pixel_test_status() const {
+    return QStringLiteral("Pixel smoke exposed=%1 drawPending=%2 attempts=%3 presented=%4 waiting=%5 "
+                          "losses=%6 renderer=%7 capturePending=%8 awaitingResult=%9 hiddenPolls=%10")
+        .arg(isExposed()).arg(draw_pending_).arg(pixel_draw_attempts_).arg(pixel_presentations_)
+        .arg(pixel_waits_).arg(pixel_losses_).arg(renderer_ != nullptr)
+        .arg(renderer_ && renderer_->capture_pending()).arg(static_cast<bool>(pixels_done_)).arg(pixel_hidden_polls_);
+}
+bool Viewport::exercise_rig() {
+    if (scene_.bones.empty() || scene_.items.empty() || scene_.targets.empty())
+        return false;
+    const auto selected = scene_.bones.front();
+    const auto original = document().object(selected.id);
+    const auto old = scene_.items.front().transform;
+    const auto original_region = scene_.items.front().id;
+    for (const auto id : document().traversal()) {
+        const auto record = document().object(id);
+        const auto* skin = std::get_if<SkinDefinition>(&record->rig);
+        if (skin && !skin->fallback) {
+            scene_.skin(id);
+            break;
+        }
+    }
+    if (scene_.items.empty() || scene_.items.front().id == original_region)
+        return false;
+    scene_.skin({});
+    if (scene_.items.empty() || scene_.items.front().id != original_region)
+        return false;
+    const auto pointer = [this](QEvent::Type type, Vector2 at, Qt::MouseButton button,
+                                Qt::MouseButtons buttons) {
+        const QPointF pos(at.x, at.y);
+        QMouseEvent event(type, pos, pos, button, buttons, {});
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const auto free_target = std::ranges::find_if(scene_.targets, [this](const auto& target) {
+        const auto definition = std::get<ConstraintDefinition>(document().object(target.id)->rig);
+        return definition.kind == ConstraintKind::two_bone && !definition.target;
+    });
+    if (free_target == scene_.targets.end()) return false;
+    const auto target_id = free_target->id;
+    const auto exercise_target = [&] {
+        const auto before_target = document().object(target_id);
+        if (!before_target) return false;
+        const auto definition = std::get<ConstraintDefinition>(before_target->rig);
+        const auto joint = definition.child ? definition.child : definition.bone;
+        const auto tip = [&]() -> std::optional<Vector2> {
+            const auto row = std::ranges::find(scene_.bones, joint, &ViewportScene::BoneOverlay::id);
+            if (row == scene_.bones.end()) return std::nullopt;
+            return row->tip;
+        };
+        const auto before_tip = tip();
+        const auto target = std::ranges::find(scene_.targets, target_id, &ViewportScene::TargetOverlay::id);
+        if (!before_tip || target == scene_.targets.end()) return false;
+        const auto revision = document().revision();
+        const auto from = camera_.screen(target->position);
+        const auto to = from + Vector2{28, -22};
+        pointer(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        pointer(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+        if (!scene_.dragging_target() || document().revision() != revision || tip() == before_tip) return false;
+        cancel_input();
+        scene_.prepare();
+        if (document().object(target_id) != before_target || scene_.dragging_target() || tip() != before_tip)
+            return false;
+        pointer(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        pointer(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+        pointer(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+        const auto changed_target = document().object(target_id);
+        if (!changed_target || changed_target == before_target || document().revision() != revision + 1 ||
+            std::get<ConstraintDefinition>(changed_target->rig).position != camera_.world(to) ||
+            !document().undo() || document().object(target_id) != before_target ||
+            !document().redo() || document().object(target_id) != changed_target || !document().undo()) return false;
+        scene_.prepare();
+        return tip() == before_tip;
+    };
+    if (!exercise_target()) return false;
+    auto aim = std::get<ConstraintDefinition>(document().object(target_id)->rig);
+    aim.kind = ConstraintKind::aim;
+    aim.child = {};
+    if (!document().execute(UpdateRig{target_id, aim})) return false;
+    scene_.prepare();
+    if (!exercise_target() || !document().undo()) return false;
+    scene_.prepare();
+    qInfo("Native IK and aim target drags verified evaluated preview, cancellation and atomic history");
+    const auto copy = std::ranges::find_if(scene_.targets, [this](const auto& target) {
+        const auto definition = std::get<ConstraintDefinition>(document().object(target.id)->rig);
+        return definition.kind == ConstraintKind::transform && definition.target;
+    });
+    if (copy == scene_.targets.end()) return false;
+    const auto constraint = std::get<ConstraintDefinition>(document().object(copy->id)->rig);
+    const auto driver = document().object(constraint.target);
+    const auto follower_tip = [this, &constraint]() -> std::optional<Vector2> {
+        const auto bone = std::ranges::find(scene_.bones, constraint.bone, &ViewportScene::BoneOverlay::id);
+        if (bone == scene_.bones.end()) return std::nullopt;
+        return bone->tip;
+    };
+    const auto tip = follower_tip();
+    if (!driver || !tip) return false;
+    select_object(driver->id);
+    select_tool('r');
+    const auto ring = transform_gizmo();
+    if (!ring) return false;
+    const auto center = camera_.screen(ring->center);
+    pointer(QEvent::MouseButtonPress, center + Vector2{34, 0}, Qt::LeftButton, Qt::LeftButton);
+    pointer(QEvent::MouseMove, center + Vector2{0, -34}, Qt::NoButton, Qt::LeftButton);
+    if (!scene_.dragging() || follower_tip() == tip || document().object(driver->id) != driver) return false;
+    pointer(QEvent::MouseButtonRelease, center + Vector2{0, -34}, Qt::LeftButton, {});
+    scene_.prepare();
+    const auto changed_driver = document().object(driver->id);
+    const auto edited_tip = follower_tip();
+    if (!changed_driver || changed_driver == driver || edited_tip == tip || !document().undo()) return false;
+    scene_.prepare();
+    if (document().object(driver->id) != driver || follower_tip() != tip ||
+        !document().redo() || document().object(driver->id) != changed_driver) return false;
+    scene_.prepare();
+    if (follower_tip() != edited_tip || !document().undo()) return false;
+    scene_.prepare();
+    select_tool('g');
+    qInfo("Native rotation of a transform-constraint driver verified dependent preview and history");
+    const auto pose_revision = document().revision();
+    scene_.pose_mode(true);
+    const auto target = scene_.targets.front();
+    scene_.begin_target(target.id);
+    const auto moved_target = target.position + Vector2{7, -11};
+    scene_.preview_target(moved_target);
+    if (scene_.targets.empty() || scene_.targets.front().position != moved_target)
+        return false;
+    scene_.finish_target(false);
+    if (scene_.targets.empty() || scene_.targets.front().position != target.position ||
+        document().revision() != pose_revision)
+        return false;
+    scene_.begin(selected.id, selected.origin, 'g', true);
+    scene_.preview(selected.origin + Vector2{24, 13});
+    scene_.finish(true);
+    if (document().revision() != pose_revision || document().object(selected.id) != original ||
+        scene_.items.front().transform == old)
+        return false;
+    scene_.reset_pose();
+    if (scene_.items.front().transform != old)
+        return false;
+    scene_.pose_mode(false);
+    scene_.begin(selected.id, selected.origin, 'g', true);
+    scene_.preview(selected.origin + Vector2{12, 14});
+    scene_.finish(true);
+    scene_.prepare();
+    if (document().revision() != pose_revision + 1 || document().object(selected.id) == original)
+        return false;
+    scene_.history(false);
+    scene_.prepare();
+    if (document().object(selected.id) != original || scene_.items.front().transform != old)
+        return false;
+    const auto slot_id = document().object(original_region)->parent;
+    auto slot = std::get<SlotDefinition>(document().object(slot_id)->rig);
+    slot.order = 1000000;
+    if (!document().execute(UpdateRig{slot_id, slot}))
+        return false;
+    scene_.prepare();
+    if (scene_.items.back().id != original_region)
+        return false;
+    scene_.history(false);
+    scene_.prepare();
+    if (scene_.items.front().id != original_region)
+        return false;
+    scene_.history(true);
+    scene_.prepare();
+    if (scene_.items.back().id != original_region)
+        return false;
+    scene_.history(false);
+    scene_.prepare();
+    const auto path = scene_.path();
+    const auto before = document().revision();
+    if (scene_.open(path + QStringLiteral(".absent")) || document().revision() != before)
+        return false;
+    QTemporaryFile output(QFileInfo(path).absolutePath() + QStringLiteral("/rig-save-XXXXXX"));
+    if (!output.open())
+        return false;
+    const auto destination = output.fileName();
+    output.close();
+    if (!scene_.save(destination) || scene_.dirty() || !scene_.open(destination))
+        return false;
+    scene_.prepare();
+    return !scene_.bones.empty() && !scene_.items.empty() && document().object(selected.id) == original;
+}
+bool Viewport::exercise_group_drag() {
+    scene_.prepare();
+    select_tool('g');
+    const auto gizmo = transform_gizmo();
+    if (!gizmo) {
+        qWarning() << "Group gesture has no gizmo, selected" << selected_.size() << "bones" << scene_.bones.size();
+        return false;
+    }
+    const auto from = camera_.screen(gizmo->x);
+    const auto to = from + Vector2{24, 0};
+    const auto send = [&](QEvent::Type type, Vector2 position, Qt::MouseButton button, Qt::MouseButtons held) {
+        const QPointF at(position.x, position.y);
+        QMouseEvent event(type, at, at, button, held, {});
+        return route_pointer(event);
+    };
+    if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+        !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !scene_.dragging()) {
+        qWarning() << "Group gesture did not start" << pressed_object_.sequence << "selection" << selected_.size()
+                   << "button" << pressed_button_ << "moved" << moved_ << "start" << from.x << from.y;
+        cancel_input();
+        return false;
+    }
+    return send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+}
+bool Viewport::exercise_character_group_pose(const std::function<bool()>& numeric) {
+    auto& project = document();
+    const auto character = scene_.previewed_character();
+    const auto active = project.object(character);
+    if (!active || !std::holds_alternative<CharacterDefinition>(active->rig)) return false;
+    const auto skeleton = std::get<CharacterDefinition>(active->rig).skeleton;
+    std::vector<ObjectId> group;
+    std::map<ObjectId, ObjectRecord> others;
+    for (const auto id : project.traversal())
+        if (const auto record = project.object(id); record && id != character &&
+            std::holds_alternative<CharacterDefinition>(record->rig))
+            others.emplace(id, *record);
+    for (const auto& bone : scene_.bones) {
+        const auto record = project.object(bone.id);
+        if (!record) continue;
+        group.clear();
+        for (const auto id : project.children(record->parent))
+            if (std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id) != scene_.bones.end())
+                group.push_back(id);
+        if (group.size() >= 2) break;
+    }
+    if (group.size() < 2 || others.empty()) return false;
+    group.resize(2);
+    const auto first = project.object(group.front());
+    const auto stamp = project.rig_revision(skeleton);
+    const auto revision = project.revision();
+    select_objects(group);
+    scene_.pose_mode(true);
+    if (!exercise_group_drag()) return false;
+    const auto changed = project.object(character);
+    if (!changed || changed == active || project.revision() != revision + 1 ||
+        project.object(group.front()) != first || project.rig_revision(skeleton) != stamp)
+        return false;
+    const auto& overrides = std::get<CharacterDefinition>(changed->rig).bones;
+    for (const auto id : group)
+        if (!overrides.contains(id) || !overrides.at(id).setup) return false;
+    for (const auto& [id, before] : others)
+        if (project.object(id) != before) return false;
+    if (!project.undo() || project.object(character) != active ||
+        !project.redo() || project.object(character) != changed ||
+        !input_actions_ || !input_actions_->invoke("character.reset_transform"))
+        return false;
+    const auto reset = project.object(character);
+    if (!reset || reset == changed) return false;
+    const auto& inherited = std::get<CharacterDefinition>(reset->rig).bones;
+    for (const auto id : group) {
+        const auto length = overrides.at(id).length;
+        const auto found = inherited.find(id);
+        if (length ? found == inherited.end() || found->second != CharacterBoneOverride{std::nullopt, length}
+                   : found != inherited.end())
+            return false;
+    }
+    if (!project.undo() || project.object(character) != changed ||
+        !project.redo() || project.object(character) != reset || !project.undo() || !project.undo())
+        return false;
+    qInfo("Character transform reset preserved independent length overrides and history");
+    scene_.prepare();
+    const bool ok = !numeric || numeric();
+    scene_.pose_mode(false);
+    return ok;
+}
+bool Viewport::exercise_bone_names() {
+    scene_.prepare();
+    if (scene_.bones.empty() || bone_names_ || !show_bones_) return false;
+    QKeyEvent visibility(QEvent::KeyPress, Qt::Key_B, input::primary_modifier(), "b");
+    QCoreApplication::sendEvent(this, &visibility);
+    if (show_bones_) return false;
+    QCoreApplication::sendEvent(this, &visibility);
+    if (!show_bones_) return false;
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_B,
+                  input::primary_modifier() | Qt::ShiftModifier | Qt::AltModifier, "B");
+    QCoreApplication::sendEvent(this, &key);
+    return bone_names_;
+}
+bool Viewport::exercise_bone_tool() {
+    scene_.prepare();
+    const auto parent = selected_object();
+    const auto frame = scene_.bone_creation_parent(parent);
+    if (!frame) return false;
+    QKeyEvent tool(QEvent::KeyPress, Qt::Key_N, Qt::NoModifier, "n");
+    QCoreApplication::sendEvent(this, &tool);
+    if (mode_ != 'n') return false;
+    const auto screen = camera_.screen(frame->local_to_world({12, 9}));
+    const auto tip = camera_.screen(frame->local_to_world({40, 26}));
+    const QPointF start(screen.x, screen.y), end(tip.x, tip.y);
+    const auto send = [this](QEvent::Type type, QPointF pos, Qt::MouseButton button,
+                             Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = {}) {
+        QMouseEvent event(type, pos, pos, button, buttons, mods);
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const auto revision = document().revision();
+    send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    if (!bone_creation_ || document().revision() != revision) return false;
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(this, &escape);
+    send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+    if (bone_creation_ || document().revision() != revision || selected_object() != parent) return false;
+    send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+    const auto child = selected_object();
+    const auto object = document().object(child);
+    if (!object || object->parent != parent || document().revision() != revision + 1) return false;
+    const auto* bone = std::get_if<BoneDefinition>(&object->rig);
+    if (!bone || std::abs(bone->length - std::hypot(28., 17.)) > 1e-6 ||
+        std::hypot(object->local.translation.x - 12, object->local.translation.y - 9) > 1e-6 ||
+        !document().undo() || document().object(child) ||
+        !document().redo() || document().object(child) != object) return false;
+    select_object(parent);
+    send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier);
+    send(QEvent::MouseButtonRelease, start, Qt::LeftButton, {}, Qt::ShiftModifier);
+    const auto siblings = document().children(parent);
+    if (document().revision() != revision + 4 || selected_object() != parent ||
+        std::ranges::none_of(siblings, [this](ObjectId id) {
+            const auto row = document().object(id);
+            const auto* value = row ? std::get_if<BoneDefinition>(&row->rig) : nullptr;
+            return value && value->length == 0;
+        })) return false;
+    select_tool('g');
+    qInfo("Viewport Create Tool verified transient drag, Escape, click, Shift and atomic history");
+    return true;
+}
+bool Viewport::exercise_input() {
+    if (scene_.items.empty())
+        return false;
+    auto send = [&](QEvent::Type type, int key, Qt::KeyboardModifiers mods, const QString& characters) {
+        QKeyEvent event(type, key, mods, characters);
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const auto command = input::primary_modifier();
+    send(QEvent::KeyPress, Qt::Key_C, {}, "c");
+    if (mode_ != 'r')
+        return false;
+    send(QEvent::KeyPress, Qt::Key_X, {}, "x");
+    if (mode_ != 's')
+        return false;
+    send(QEvent::KeyPress, Qt::Key_V, {}, "v");
+    if (mode_ != 'g')
+        return false;
+    const auto pointer = [&](QEvent::Type type, QPointF at, Qt::MouseButton button,
+                             Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, at, button, buttons, {});
+        QCoreApplication::sendEvent(this, &event);
+    };
+    pointer(QEvent::MouseButtonPress, {30, 30}, Qt::RightButton, Qt::RightButton);
+    pointer(QEvent::MouseButtonRelease, {30, 30}, Qt::RightButton, {});
+    if (mode_ != 's')
+        return false;
+    const auto center = camera_.center;
+    pointer(QEvent::MouseButtonPress, {30, 30}, Qt::RightButton, Qt::RightButton);
+    pointer(QEvent::MouseMove, {90, 60}, Qt::NoButton, Qt::RightButton);
+    pointer(QEvent::MouseButtonRelease, {90, 60}, Qt::RightButton, {});
+    if (mode_ != 's' || camera_.center == center)
+        return false;
+    send(QEvent::KeyPress, Qt::Key_J, {}, "j");
+    if (!pan_key_)
+        return false;
+    QFocusEvent focus(QEvent::FocusOut);
+    QCoreApplication::sendEvent(this, &focus);
+    if (pan_key_)
+        return false;
+    const auto id = scene_.items.front().id;
+    change_selection({id});
+    send(QEvent::KeyPress, Qt::Key_1, command, "1");
+    send(QEvent::KeyPress, Qt::Key_Space, {}, " ");
+    if (!selected_.empty())
+        return false;
+    send(QEvent::KeyPress, Qt::Key_1, {}, "1");
+    if (selected_object() != id)
+        return false;
+    send(QEvent::KeyPress, Qt::Key_Escape, {}, {});
+    if (!selected_.empty())
+        return false;
+    const auto old = document().object(id)->name;
+    if (!document().execute(RenameObject{id, "Shortcut Check"}))
+        return false;
+    send(QEvent::KeyPress, Qt::Key_Z, command, "z");
+    if (document().object(id)->name != old)
+        return false;
+    send(QEvent::KeyPress, Qt::Key_Y, command, "y");
+    if (document().object(id)->name != "Shortcut Check")
+        return false;
+    send(QEvent::KeyPress, Qt::Key_Z, command, "z");
+    send(QEvent::KeyPress, Qt::Key_Z, command | Qt::ShiftModifier, "Z");
+    if (document().object(id)->name != "Shortcut Check" || scene_.items.size() < 2)
+        return false;
+    const auto independent = std::ranges::find_if(scene_.items, [&](const auto& item) {
+        const auto record = document().object(item.id);
+        return item.id != id && record && !record->parent;
+    });
+    if (independent == scene_.items.end()) return false;
+    const auto other = independent->id;
+    const auto initial = document().object(id)->local;
+    const auto other_initial = document().object(other)->local;
+    const auto children = document().children(id);
+    if (children.empty()) return false;
+    const auto child = children.front();
+    const auto child_local = document().object(child)->local;
+    const auto original_child = *document().world_transform(child);
+    if (child_local.linear.determinant() >= 0) return false;
+    const auto screen = camera_.screen(scene_.items.front().transform.translation);
+    const QPointF start(screen.x, screen.y);
+    const QPointF end = start + QPointF(24, -12);
+    send(QEvent::KeyPress, Qt::Key_V, {}, "v");
+    select_objects({id, child, other});
+    const auto revision = document().revision();
+    pointer(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    pointer(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    if (!scene_.dragging() || document().revision() != revision) return false;
+    send(QEvent::KeyPress, Qt::Key_Escape, {}, {});
+    pointer(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+    if (document().revision() != revision || document().object(id)->local != initial) return false;
+    select_objects({id, child, other});
+    pointer(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    pointer(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    pointer(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+    const auto moved = document().object(id)->local.translation - initial.translation;
+    const auto child_error = document().world_transform(child)->translation - original_child.translation - moved;
+    if (document().revision() != revision + 1 || std::hypot(moved.x, moved.y) < 1 ||
+        document().object(other)->local == other_initial ||
+        document().object(child)->local != child_local ||
+        std::hypot(child_error.x, child_error.y) > 1e-6)
+        return false;
+    send(QEvent::KeyPress, Qt::Key_Z, command, "z");
+    if (document().object(id)->local != initial || document().object(other)->local != other_initial) return false;
+    send(QEvent::KeyPress, Qt::Key_Y, command, "y");
+    if (document().object(id)->local == initial || document().object(other)->local == other_initial) return false;
+    const auto before_nudge = document().object(id)->local.translation;
+    send(QEvent::KeyPress, Qt::Key_Right, Qt::ShiftModifier, {});
+    if (document().object(id)->local.translation != before_nudge + Vector2{1, 0}) return false;
+    const auto drag_handle = [&](Vector2 handle, QPointF delta) {
+        const auto position = camera_.screen(handle);
+        const QPointF a(position.x, position.y);
+        pointer(QEvent::MouseButtonPress, a, Qt::LeftButton, Qt::LeftButton);
+        pointer(QEvent::MouseMove, a + delta, Qt::NoButton, Qt::LeftButton);
+        if (!scene_.dragging()) return false;
+        pointer(QEvent::MouseButtonRelease, a + delta, Qt::LeftButton, {});
+        return true;
+    };
+    const auto axes = transform_gizmo();
+    const auto axis_before = document().object(id)->local;
+    if (!axes || !drag_handle(axes->x, {28, 19})) return false;
+    const auto axis_after = document().object(id)->local;
+    if (axis_after.translation.x == axis_before.translation.x ||
+        axis_after.translation.y != axis_before.translation.y)
+        return false;
+    if (!input_actions_) return false;
+    for (const auto* axes_action : {"spine.tools.local_axes", "spine.tools.world_axes"}) {
+        if (!input_actions_->invoke(QString::fromLatin1(axes_action))) return false;
+        for (const auto& [key, text, required] : std::array{
+                std::tuple{Qt::Key_C, "c", 'r'}, std::tuple{Qt::Key_X, "x", 's'}, std::tuple{Qt::Key_Z, "z", 'h'}}) {
+            send(QEvent::KeyPress, key, {}, QString::fromLatin1(text));
+            const auto gizmo = transform_gizmo();
+            const auto before_group = document().revision();
+            const auto first = document().object(id)->local;
+            const auto second = document().object(other)->local;
+            if (mode_ != required || !gizmo || !drag_handle(required == 'h' ? gizmo->y : gizmo->x, {-20, 18}) ||
+                document().revision() != before_group + 1 ||
+                document().object(id)->local.linear == first.linear ||
+                document().object(other)->local.linear == second.linear ||
+                document().object(child)->local != child_local)
+                return false;
+            send(QEvent::KeyPress, Qt::Key_Z, command, "z");
+            if (document().object(id)->local != first || document().object(other)->local != second)
+                return false;
+        }
+    }
+    send(QEvent::KeyPress, Qt::Key_X, {}, QStringLiteral("x"));
+    const auto uniform = transform_gizmo();
+    const auto before_uniform = document().object(id)->local.linear;
+    const auto before_uniform_revision = document().revision();
+    if (!uniform || !drag_handle(uniform->uniform, {22, -13}) ||
+        document().revision() != before_uniform_revision + 1)
+        return false;
+    const auto after_uniform = document().object(id)->local.linear;
+    const auto inverse_uniform = before_uniform.inverse();
+    if (!inverse_uniform) return false;
+    const auto ratio = after_uniform * *inverse_uniform;
+    if (std::abs(ratio.m00 - ratio.m11) > 1e-8 || std::abs(ratio.m01) > 1e-8 ||
+        std::abs(ratio.m10) > 1e-8 || std::abs(ratio.m00 - 1) < 1e-8 ||
+        !document().undo() || document().object(id)->local.linear != before_uniform)
+        return false;
+    const auto base = document().object(id)->local;
+    const auto reflected = Transform2D::from_components(base.translation, 0.6, {-1.3, 0.9}, {0.25, 0});
+    if (!document().execute(UpdateTransform{id, reflected}) || !input_actions_ ||
+        !input_actions_->invoke("spine.tools.local_axes")) return false;
+    scene_.prepare();
+    send(QEvent::KeyPress, Qt::Key_V, {}, QStringLiteral("v"));
+    const auto local_axes = transform_gizmo();
+    if (!local_axes || !drag_handle(local_axes->x, {-32, 0})) return false;
+    const auto local_delta = document().object(id)->local.translation - reflected.translation;
+    const auto local_x = reflected.linear * Vector2{1, 0};
+    if (std::hypot(local_delta.x, local_delta.y) < 1 ||
+        std::abs(local_delta.x * local_x.y - local_delta.y * local_x.x) > 1e-6 ||
+        document().object(id)->local.linear != reflected.linear ||
+        document().object(child)->local != child_local || !document().undo() ||
+        document().object(id)->local != reflected || !document().undo() ||
+        !input_actions_->invoke("spine.tools.world_axes")) return false;
+    qInfo("Reflected and sheared local-axis translation verified against authored basis");
+    qInfo("Multi-object transform preserved descendants and verified pointer translate, rotate, scale, shear and nudge");
+    return true;
+}
+bool Viewport::exercise_editing() {
+    if (scene_.items.empty())
+        return false;
+    const auto item = scene_.items.front();
+    auto& project = *scene_.document();
+    const auto revision = project.revision();
+    const auto before = project.object(item.id)->local;
+    const auto start = item.transform.translation;
+    const auto end = start + Vector2{22, 37};
+    scene_.begin(item.id, start, 'g', true);
+    scene_.preview(end);
+    if (project.revision() != revision || project.object(item.id)->local != before ||
+        scene_.items.front().transform.translation != end)
+        return false;
+    scene_.finish(false);
+    scene_.prepare();
+    if (scene_.items.front().transform != item.transform || project.revision() != revision)
+        return false;
+    scene_.begin(item.id, start, 'g', true);
+    scene_.preview(end);
+    scene_.finish(true);
+    scene_.prepare();
+    if (project.revision() != revision + 1 || scene_.items.front().transform.translation != end)
+        return false;
+    scene_.history(false);
+    scene_.prepare();
+    if (project.object(item.id)->local != before || scene_.items.front().transform != item.transform)
+        return false;
+    scene_.history(true);
+    scene_.prepare();
+    if (scene_.items.front().transform.translation != end)
+        return false;
+    const render::Image pixel{1, 1, {195, 57, 116, 110}};
+    const auto encoded = render::encode_png(pixel);
+    const auto decoded = render::decode_png(encoded);
+    const std::array<std::uint8_t, 4> invalid{1, 2, 3, 4};
+    return decoded && decoded->rgba == pixel.rgba && !render::decode_png(invalid);
+}
+void Viewport::force_device_loss() {
+    if (renderer_) {
+        renderer_->simulate_loss();
+        schedule_draw();
+    }
+}
+std::size_t Viewport::gpu_deformed_vertices() const noexcept {
+    return renderer_ ? renderer_->stats().skinned_vertices : 0;
+}
+QString Viewport::sample() const {
+    if (!renderer_)
+        return {};
+    const auto& s = renderer_->stats();
+    const auto gpu = renderer_->gpu_ms();
+    const auto sample = QStringLiteral("%1 %2 %3 %4 %5 %6 %7 %8")
+                            .arg(frame_ms_, 0, 'f', 3)
+                            .arg(s.cpu_ms, 0, 'f', 3)
+                            .arg(gpu ? QString::number(*gpu, 'f', 4) : QStringLiteral("unavailable"))
+                            .arg(s.draws)
+                            .arg(s.vertices)
+                            .arg(s.triangles)
+                            .arg(s.uploaded)
+                            .arg(s.bytes);
+    if (animation_bench_count_) {
+        const auto deformation = renderer_->deformation_gpu_ms();
+        return sample + QStringLiteral(" %1 %2 %3 %4 %5 %6 %7 %8 %9")
+                            .arg(scene_.animation_evaluation_ms, 0, 'f', 4)
+                            .arg(scene_.animation_extraction_ms, 0, 'f', 4)
+                            .arg(scene_.animation_instances)
+                            .arg(scene_.animation_channels_ms, 0, 'f', 4)
+                            .arg(scene_.animation_pose_ms, 0, 'f', 4)
+                            .arg(renderer_->submit_ms(), 0, 'f', 4)
+                            .arg(deformation ? QString::number(*deformation, 'f', 4) : QStringLiteral("unavailable"))
+                            .arg(s.deformation_cpu_ms, 0, 'f', 4)
+                            .arg(s.skinned_vertices);
+    }
+    return rig_benchmark_ ? sample + QStringLiteral(" %1").arg(rig_update_ms_, 0, 'f', 4) : sample;
+}
+void Viewport::animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
+                            std::span<const AnimationPreviewValue> preview) {
+    scene_.animate_clip(std::move(clip), time, preview);
+    schedule_draw();
+}
+void Viewport::blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight) {
+    scene_.blend_clip(std::move(clip), time, weight);
+    schedule_draw();
+}
+void Viewport::preview_character(ObjectId id) {
+    scene_.preview_character(id);
+    framed_ = false;
+    select_object(id);
+}
+void Viewport::select_stack_stage(StackSelection value) {
+    const auto record = document().object(value.mesh);
+    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    if (!mesh || std::ranges::find(mesh->stack, value.operation, &DeformerOperation::id) == mesh->stack.end())
+        return;
+    if (std::ranges::find(selected_, value.mesh) == selected_.end())
+        select_object(value.mesh);
+    stack_selection_ = value;
+    schedule_draw();
+}
+void Viewport::select_object(ObjectId id) {
+    change_selection(id ? std::vector{id} : std::vector<ObjectId>{});
+    schedule_draw();
+}
+void Viewport::select_objects(std::vector<ObjectId> ids) {
+    change_selection(std::move(ids));
+}
+void Viewport::new_project() {
+    cancel_input();
+    scene_.new_project();
+    reset_project_tools();
+}
+
+bool Viewport::open_project(const QString& file) {
+    cancel_input();
+    if (!scene_.open(file))
+        return false;
+    reset_project_tools();
+    return true;
+}
+
+bool Viewport::open_recovery(const QString& path) {
+    cancel_input();
+    if (!scene_.open_recovery(path))
+        return false;
+    reset_project_tools();
+    return true;
+}
+
+void Viewport::reset_project_tools() {
+    ++project_session_;
+    selection_revision_ = document().revision();
+    mesh_tool_ = MeshTool::none;
+    mesh_attachment_ = mesh_warp_ = {};
+    mesh_selection_.clear();
+    warp_selection_.clear();
+    stack_selection_.reset();
+    selected_.clear();
+    selections_ = {{}};
+    selection_index_ = 0;
+    groups_ = {};
+    framed_ = false;
+    schedule_draw();
+}
+QString Viewport::status() const {
+    if (!mesh_edit_message_.isEmpty())
+        return mesh_edit_message_;
+    if (!scene_.message().isEmpty())
+        return scene_.message();
+    if (!renderer_)
+        return {};
+    const auto& s = renderer_->stats();
+    QString name;
+    if (selected_.size() == 1)
+        if (const auto record = scene_.document()->object(selected_.front()))
+            name = QString::fromStdString(record->name) + QStringLiteral("  •  ");
+    return (scene_.posed() ? QStringLiteral("Pose  •  ") : QStringLiteral("Setup  •  ")) + name +
+           QStringLiteral("%1%   %2 selected   %3 draws   %4 triangles")
+               .arg(camera_.zoom * 100, 0, 'f', 0)
+               .arg(selected_.size())
+               .arg(s.draws)
+               .arg(s.triangles);
+}
+bool Viewport::route_pointer(QEvent& event) {
+    switch (event.type()) {
+    case QEvent::MouseButtonPress:
+        mousePressEvent(static_cast<QMouseEvent*>(&event));
+        break;
+    case QEvent::MouseButtonRelease:
+        mouseReleaseEvent(static_cast<QMouseEvent*>(&event));
+        break;
+    case QEvent::MouseButtonDblClick:
+        mouseDoubleClickEvent(static_cast<QMouseEvent*>(&event));
+        break;
+    case QEvent::MouseMove:
+        mouseMoveEvent(static_cast<QMouseEvent*>(&event));
+        break;
+    case QEvent::Wheel:
+        wheelEvent(static_cast<QWheelEvent*>(&event));
+        break;
+    default:
+        return false;
+    }
+    event.accept();
+    return true;
+}
+void Viewport::wheelEvent(QWheelEvent* event) {
+    const double delta = event->pixelDelta().isNull() ? event->angleDelta().y() : event->pixelDelta().y() * 3;
+    camera_.zoom_at(point(event->position()), std::exp(delta / 600));
+    schedule_draw();
+}
+void Viewport::change_selection(std::vector<ObjectId> selection) {
+    if (selection == selected_)
+        return;
+    synchronize_mesh_selection(selection);
+    if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
+        stack_selection_.reset();
+    selected_ = std::move(selection);
+    selections_.resize(selection_index_ + 1);
+    if (selections_.size() == 128)
+        selections_.erase(selections_.begin());
+    selections_.push_back(selected_);
+    selection_index_ = selections_.size() - 1;
+    schedule_draw();
+}
+void Viewport::prune_object_selection() {
+    if (selection_revision_ == document().revision()) return;
+    selection_revision_ = document().revision();
+    if (mesh_attachment_ && !mesh_selection_.empty()) {
+        const auto attachment = document().object(mesh_attachment_);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        const auto mesh = binding ? document().object(binding->mesh) : std::nullopt;
+        const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+        if (!geometry || geometry->topology_revision != mesh_selection_topology_) mesh_selection_.clear();
+    }
+    if (stack_selection_) {
+        const auto record = document().object(stack_selection_->mesh);
+        const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        if (!mesh || std::ranges::find(mesh->stack, stack_selection_->operation, &DeformerOperation::id) == mesh->stack.end())
+            stack_selection_.reset();
+    }
+    if (std::erase_if(selected_, [this](ObjectId id) {
+            return !document().object(id) &&
+                std::ranges::find(scene_.items, id, &render::Item::id) == scene_.items.end() &&
+                std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id) == scene_.bones.end();
+        })) synchronize_mesh_selection(selected_);
+}
+void Viewport::selection_history(bool next) {
+    if (next && selection_index_ + 1 < selections_.size())
+        ++selection_index_;
+    else if (!next && selection_index_ > 0)
+        --selection_index_;
+    synchronize_mesh_selection(selections_[selection_index_]);
+    if (stack_selection_ && std::ranges::find(selections_[selection_index_], stack_selection_->mesh) == selections_[selection_index_].end())
+        stack_selection_.reset();
+    selected_ = selections_[selection_index_];
+    std::erase_if(selected_, [&](ObjectId id) {
+        return !scene_.document()->object(id) &&
+               std::ranges::find(scene_.items, id, &render::Item::id) == scene_.items.end() &&
+               std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id) == scene_.bones.end();
+    });
+    schedule_draw();
+}
+void Viewport::select_tool(char tool) {
+    if (mode_ != tool)
+        std::swap(last_tool_, mode_);
+    mode_ = tool;
+    schedule_draw();
+}
+void Viewport::cancel_input() {
+    bone_creation_.reset();
+    mesh_gesture_.reset();
+    mesh_edit_message_.clear();
+    mesh_pointer_ = false;
+    if (paint_gesture_) {
+        paint_gesture_.reset();
+        scene_.clear_weight_preview();
+    }
+    scene_.preview_warp_points({});
+    scene_.preview_ffd_points({});
+    scene_.preview_mesh_rest();
+    scene_.finish(false);
+    scene_.finish_target(false);
+    pressed_button_ = Qt::NoButton;
+    pointer_mode_ = input::GestureBinding::none;
+    moved_ = box_ = false;
+    schedule_draw();
+}
+std::optional<Viewport::TransformGizmo> Viewport::transform_gizmo() const {
+    if (!selected_object() || mesh_tool_ != MeshTool::none) return std::nullopt;
+    const auto frame = scene_.transform_gizmo(selected_object());
+    if (!frame) return std::nullopt;
+    auto pivot = scene_.active_transform_pivot();
+    if (!pivot) pivot = scene_.transform_pivot(selected_);
+    if (!pivot) return std::nullopt;
+    const auto center = *pivot;
+    const auto basis = world_axes_ ? Matrix2{} : frame->linear;
+    const auto handle = [&](Vector2 axis) {
+        const auto direction = basis * axis;
+        return center + direction * (34 / (camera_.zoom * std::max(0.001, std::hypot(direction.x, direction.y))));
+    };
+    const auto x = handle({1, 0}), y = handle({0, 1});
+    return TransformGizmo{center, x, y, x + y - center};
+}
+void Viewport::mousePressEvent(QMouseEvent* event) {
+    if (pressed_button_ != Qt::NoButton)
+        return;
+    requestActivate();
+    press_at_ = last_ = point(event->position());
+    pressed_button_ = event->button();
+    command_drag_ = event->modifiers().testFlag(input::primary_modifier());
+    subtract_drag_ = command_drag_ && event->modifiers().testFlag(Qt::ShiftModifier);
+    moved_ = false;
+    pressed_object_ = pressed_target_ = {};
+    pressed_axis_ = ViewportScene::TransformAxis::free;
+    if (pressed_button_ != Qt::LeftButton || pan_key_ || zoom_key_)
+        return;
+    if (mode_ == 'n' && mesh_tool_ == MeshTool::none && !command_drag_ &&
+        (!deformation_animation_ || !deformation_animation_->is_animating())) {
+        scene_.prepare();
+        if (selected_.size() == 1) {
+            const auto frame = scene_.bone_creation_parent(selected_object());
+            const auto inverse = frame ? frame->inverse() : std::nullopt;
+            if (inverse) {
+                const auto world = camera_.world(press_at_);
+                bone_creation_ = BoneCreation{selected_object(), {document().id(), document().revision()},
+                                              *inverse, world, world,
+                                              event->modifiers().testFlag(Qt::ShiftModifier)};
+                schedule_draw();
+                return;
+            }
+        }
+    }
+    if (mesh_tool_ != MeshTool::none && begin_mesh_gesture(press_at_, command_drag_, subtract_drag_)) {
+        mesh_pointer_ = true;
+        return;
+    }
+    const auto world = camera_.world(press_at_);
+    if (overlays_ && bone_names_) {
+        for (const auto& label : std::views::reverse(bone_label_hits_)) {
+            if (label.bounds.contains(event->position())) {
+                pressed_object_ = label.bone;
+                return;
+            }
+        }
+    }
+    if (!command_drag_ && overlays_) {
+        if (const auto gizmo = transform_gizmo()) {
+            const auto distance = [&](Vector2 p) {
+                const auto delta = camera_.screen(p) - press_at_;
+                return std::hypot(delta.x, delta.y);
+            };
+            if ((mode_ == 's' && distance(gizmo->uniform) <= 8) ||
+                (mode_ == 'r' && std::abs(distance(gizmo->center) - 34) <= 8)) {
+                pressed_object_ = selected_object();
+                return;
+            }
+            if (const auto x = distance(gizmo->x), y = distance(gizmo->y); mode_ != 'r' && std::min(x, y) <= 9) {
+                pressed_object_ = selected_object();
+                pressed_axis_ = x < y ? ViewportScene::TransformAxis::x : ViewportScene::TransformAxis::y;
+                return;
+            }
+        }
+    }
+    if (!command_drag_)
+        pressed_target_ = scene_.pick_target(world, 11 / camera_.zoom);
+    if (pressed_target_)
+        return;
+    pressed_object_ = scene_.pick_bone(world, 8 / camera_.zoom);
+    if (!pressed_object_)
+        pressed_object_ = render::pick(scene_.items, world);
+    if (!selected_.empty() && !command_drag_ && mode_ != 'n') {
+        const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
+        if (selected != scene_.items.end() &&
+            std::hypot(world.x - selected->transform.translation.x,
+                       world.y - selected->transform.translation.y) <= 42 / camera_.zoom)
+            pressed_object_ = selected->id;
+    }
+}
+void Viewport::mouseMoveEvent(QMouseEvent* event) {
+    if (pressed_button_ == Qt::NoButton)
+        return;
+    const auto now = point(event->position());
+    if (bone_creation_) {
+        const auto delta = now - press_at_;
+        moved_ |= std::abs(delta.x) + std::abs(delta.y) >= QApplication::startDragDistance();
+        if (moved_) bone_creation_->end = camera_.world(now);
+        schedule_draw();
+        return;
+    }
+    if (paint_gesture_) {
+        dab_mesh_weights(now);
+        return;
+    }
+    if (mesh_pointer_ && !mesh_gesture_)
+        return;
+    if (mesh_gesture_) {
+        const auto displacement = now - mesh_gesture_->start;
+        if (moved_ || std::abs(displacement.x) + std::abs(displacement.y) >= QApplication::startDragDistance()) {
+            moved_ = true;
+            mesh_gesture_->delta = camera_.world(now) - camera_.world(mesh_gesture_->start);
+            if (mesh_tool_ == MeshTool::warp && !mesh_gesture_->marquee)
+                apply_lattice_gesture(mesh_gesture_->delta, false);
+            else if (!mesh_gesture_->marquee)
+                preview_mesh_gesture(*mesh_gesture_);
+        }
+        last_ = now;
+        schedule_draw();
+        return;
+    }
+    if (!moved_) {
+        const auto delta = now - press_at_;
+        if (std::abs(delta.x) + std::abs(delta.y) < QApplication::startDragDistance())
+            return;
+        moved_ = true;
+        pointer_mode_ = input::gesture(pressed_button_, command_drag_, pan_key_, zoom_key_, true,
+                                       !pressed_object_ && !pressed_target_ && selected_.empty());
+        if (pointer_mode_ == input::GestureBinding::box) {
+            box_ = true;
+            box_start_ = press_at_;
+        } else if (pointer_mode_ == input::GestureBinding::select) {
+            if (pressed_target_) {
+                change_selection({pressed_target_});
+                scene_.begin_target(pressed_target_);
+            } else if (pressed_object_ && mode_ != 'n') {
+                if (std::ranges::find(selected_, pressed_object_) == selected_.end())
+                    change_selection({pressed_object_});
+                scene_.begin_transform(selected_, pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_);
+            }
+        }
+    }
+    if (pointer_mode_ == input::GestureBinding::pan)
+        camera_.pan(now - last_);
+    else if (pointer_mode_ == input::GestureBinding::zoom)
+        camera_.zoom_at(press_at_, std::exp((last_.y - now.y) / 140));
+    else if (scene_.dragging_target())
+        scene_.preview_target(camera_.world(now));
+    else if (scene_.dragging())
+        scene_.preview(camera_.world(now));
+    last_ = now;
+    schedule_draw();
+}
+void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() != pressed_button_)
+        return;
+    mouseMoveEvent(event);
+    if (bone_creation_) {
+        const auto gesture = *std::exchange(bone_creation_, std::nullopt);
+        pressed_button_ = Qt::NoButton;
+        if (selected_object() == gesture.parent && scene_.bone_creation_parent(gesture.parent) &&
+            (!deformation_animation_ || !deformation_animation_->is_animating())) {
+            const auto start = gesture.inverse.local_to_world(gesture.start);
+            const auto direction = gesture.inverse.local_to_world(gesture.end) - start;
+            BoneDefinition bone;
+            bone.length = std::hypot(direction.x, direction.y);
+            const auto local = Transform2D::from_components(start, std::atan2(direction.y, direction.x));
+            const auto result = document().execute(CreateObject{"Bone", gesture.parent, local, {}, bone}, gesture.context);
+            if (result && !gesture.keep_parent) select_object(result->created_objects.front());
+            if (!result) qWarning().noquote() << QString::fromStdString(result.error().detail);
+        }
+        schedule_draw();
+        return;
+    }
+    if (mesh_pointer_) {
+        if (paint_gesture_)
+            finish_mesh_weights();
+        else
+            finish_mesh_gesture(point(event->position()));
+        mesh_pointer_ = false;
+        pressed_button_ = Qt::NoButton;
+        schedule_draw();
+        return;
+    }
+    if (!moved_) {
+        const auto mode = input::gesture(pressed_button_, command_drag_, pan_key_, zoom_key_, false, false);
+        if (mode == input::GestureBinding::last_tool) {
+            if (input_actions_)
+                static_cast<void>(input_actions_->invoke(QStringLiteral("tool.last")));
+        } else if (mode == input::GestureBinding::select) {
+            const auto id = pressed_target_ ? pressed_target_ : pressed_object_;
+            if (id && command_drag_) {
+                auto selection = selected_;
+                if (!std::erase(selection, id) && !subtract_drag_)
+                    selection.push_back(id);
+                change_selection(std::move(selection));
+            } else if (id)
+                change_selection({id});
+            else if (!command_drag_)
+                change_selection({});
+        }
+    }
+    if (box_) {
+        BoundingBox2D region;
+        region.expand(camera_.world(box_start_));
+        region.expand(camera_.world(point(event->position())));
+        auto selection = command_drag_ ? selected_ : std::vector<ObjectId>{};
+        auto hits = render::select_bounds(scene_.items, region);
+        for (const auto& bone : scene_.bones)
+            if (region.contains(bone.origin) || region.contains(bone.tip))
+                hits.push_back(bone.id);
+        for (const auto id : hits) {
+            if (subtract_drag_) std::erase(selection, id);
+            else if (std::ranges::find(selection, id) == selection.end()) selection.push_back(id);
+        }
+        change_selection(std::move(selection));
+    }
+    box_ = false;
+    scene_.finish(true);
+    scene_.finish_target(true);
+    pressed_button_ = Qt::NoButton;
+    pointer_mode_ = input::GestureBinding::none;
+    schedule_draw();
+}
+void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton || event->modifiers())
+        return;
+    cancel_input();
+    change_selection({});
+}
+void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu) {
+    input_actions_ = &registry;
+    using namespace input;
+    const auto add = [&](QString id, QString label, QString group, QString name, auto fn,
+                         InputContext context = InputContext::viewport) {
+        registry.menu(view_menu, {std::move(id), std::move(label), std::move(group), std::move(name), context,
+                                  false, false, [this, fn](Trigger) {
+                                      fn();
+                                      schedule_draw();
+                                  }});
+    };
+    add(
+        "history.undo", "Undo", "General", "Undo",
+        [this] {
+            cancel_input();
+            scene_.history(false);
+        },
+        InputContext::global);
+    add(
+        "history.redo", "Redo", "General", "Redo",
+        [this] {
+            cancel_input();
+            scene_.history(true);
+        },
+        InputContext::global);
+    const auto mesh_tool = [this](MeshTool tool) {
+        cancel_input();
+        mesh_selection_.clear();
+        warp_selection_.clear();
+        mesh_attachment_ = {};
+        for (const auto& item : scene_.items) {
+            const auto record = document().object(item.id);
+            const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
+            if (attachment && (item.id == selected_object() || attachment->mesh == selected_object())) {
+                mesh_attachment_ = item.id;
+                break;
+            }
+        }
+        mesh_tool_ = mesh_tool_ == tool ? MeshTool::none : tool;
+    };
+    add("mesh.viewport_vertices", "Edit Mesh Vertices in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::vertex); });
+    add("mesh.viewport_edges", "Edit Mesh Edges in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::edge); });
+    add("mesh.viewport_faces", "Edit Mesh Faces in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::face); });
+    add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool", [this, mesh_tool] {
+        const auto record = document().object(selected_object());
+        if (record && std::holds_alternative<BoneDefinition>(record->rig))
+            paint_bone_ = record->id;
+        mesh_tool(MeshTool::weights);
+    });
+    add("mesh.viewport_weight_bone", "Use Selected Bone for Weight Painting", {}, {}, [this] {
+        const auto record = document().object(selected_object());
+        if (record && std::holds_alternative<BoneDefinition>(record->rig))
+            paint_bone_ = record->id;
+    });
+    add("mesh.viewport_weight_add", "Weight Paint Add", {}, {}, [this] { paint_mode_ = WeightPaintMode::add; });
+    add("mesh.viewport_weight_subtract", "Weight Paint Subtract", {}, {}, [this] { paint_mode_ = WeightPaintMode::subtract; });
+    add("mesh.viewport_weight_replace", "Weight Paint Replace", {}, {}, [this] { paint_mode_ = WeightPaintMode::replace; });
+    add("mesh.viewport_weight_smooth", "Weight Paint Smooth", {}, {}, [this] { paint_mode_ = WeightPaintMode::smooth; });
+    add("mesh.viewport_warp", "Edit Selected Warp in Viewport", {}, {}, [this, mesh_tool] {
+        const auto id = selected_object();
+        auto record = document().object(id);
+        if (!record || !std::holds_alternative<WarpDefinition>(record->rig))
+            return;
+        while (record && std::holds_alternative<WarpDefinition>(record->rig))
+            record = document().object(record->parent);
+        if (!record || !std::holds_alternative<MeshDefinition>(record->rig))
+            return;
+        for (const auto& item : scene_.items) {
+            const auto attachment = document().object(item.id);
+            const auto* mesh = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+            if (mesh && mesh->mesh == record->id) {
+                mesh_tool(MeshTool::warp);
+                mesh_warp_ = id;
+                mesh_attachment_ = item.id;
+                break;
+            }
+        }
+    });
+    add("tool.rotate", "Rotate", "Tools", "Rotate Tool", [this] { select_tool('r'); });
+    add("tool.translate", "Translate", "Tools", "Translate Tool", [this] { select_tool('g'); });
+    add("tool.scale", "Scale", "Tools", "Scale Tool", [this] { select_tool('s'); });
+    add("tool.shear", "Shear", "Tools", "Shear Tool", [this] { select_tool('h'); });
+    for (const auto& [id, label, offset] : std::array{
+             std::tuple{"up", "Nudge Up", Vector2{0, 1}},
+             std::tuple{"down", "Nudge Down", Vector2{0, -1}},
+             std::tuple{"left", "Nudge Left", Vector2{-1, 0}},
+             std::tuple{"right", "Nudge Right", Vector2{1, 0}}}) {
+        for (const int distance : {1, 10}) {
+            const auto suffix = distance == 10 ? QStringLiteral(" (10)") : QString{};
+            auto action_id = QStringLiteral("spine.tools.nudge_") + QString::fromLatin1(id);
+            if (distance == 10) action_id += "_10";
+            const auto action_label = QString::fromLatin1(label) + suffix;
+            registry.menu(view_menu, {action_id, action_label, "Tools", action_label, InputContext::viewport,
+                                      true, false, [this, offset, distance](Trigger) {
+                                          if (pressed_button_ != Qt::NoButton || mesh_tool_ != MeshTool::none) return;
+                                          scene_.nudge(selected_, offset * distance);
+                                          schedule_draw();
+                                      }});
+        }
+    }
+    add("tool.create", "Create Tool", "Tools", "Create Tool", [this] {
+        if (!deformation_animation_ || !deformation_animation_->is_animating()) select_tool('n');
+    });
+    add("tool.last", "Last Tool", "Tools", "Last Tool", [this] { select_tool(last_tool_); });
+    add("selection.clear", "Deselect", "Selection", "Deselect", [this] {
+        const bool active_drag = bone_creation_.has_value() || (pressed_button_ != Qt::NoButton && moved_);
+        cancel_input();
+        if (active_drag) return;
+        mesh_selection_.clear();
+        warp_selection_.clear();
+        stack_selection_.reset();
+        change_selection({});
+    });
+    add("selection.previous", "Previous Selection", "Selection", "Previous Selection",
+        [this] { selection_history(false); });
+    add("selection.next", "Next Selection", "Selection", "Next Selection",
+        [this] { selection_history(true); });
+    add("selection.all", "Select All", "Selection", "Select All", [this] {
+        std::vector<ObjectId> selected;
+        for (const auto& item : scene_.items)
+            selected.push_back(item.id);
+        for (const auto& bone : scene_.bones)
+            selected.push_back(bone.id);
+        change_selection(std::move(selected));
+    });
+    add("viewport.frame_all", "Zoom To Fit", "General", "Zoom To Fit", [this] {
+        BoundingBox2D all;
+        for (const auto& item : scene_.items) {
+            const auto b = render::bounds(item);
+            if (!b.empty()) {
+                all.expand(b.minimum);
+                all.expand(b.maximum);
+            }
+        }
+        for (const auto& bone : scene_.bones) {
+            all.expand(bone.origin);
+            all.expand(bone.tip);
+        }
+        camera_.frame(all);
+    });
+    add("viewport.zoom_100", "Zoom To 100%", "General", "Zoom To 100%", [this] { camera_.zoom = 1; });
+    add("viewport.grid", "Toggle Grid", {}, {}, [this] { grid_ = !grid_; });
+    add("spine.options.show_bones", "Show Bones", "Options", "Show Bones", [this] { show_bones_ = !show_bones_; });
+    add("spine.options.bone_names", "Bone Names", "Options", "Bone Names", [this] { bone_names_ = !bone_names_; });
+    add("viewport.overlays", "Toggle Selection Overlays", {}, {}, [this] { overlays_ = !overlays_; });
+    add("viewport.wireframe", "Toggle Wireframe", {}, {}, [this] { wire_ = !wire_; });
+    add("viewport.filter", "Toggle Texture Filtering", {}, {}, [this] { nearest_ = !nearest_; });
+    add("viewport.background", "Toggle Background", {}, {},
+        [this] { alternate_background_ = !alternate_background_; });
+    add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; });
+    add("spine.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; });
+    add("spine.tools.world_axes", "World Axes", "Tools", "World Axes", [this] { world_axes_ = true; });
+    add("viewport.reload_images", "Reload Images", {}, {}, [this] { scene_.reload_images(); });
+    add("viewport.demo", "Toggle Demo Motion", {}, {}, [this] { animated_ = !animated_; });
+    registry.add({"viewport.pan_drag", "Pan Drag", "General", "Pan Drag", InputContext::viewport, false, true,
+                  [this](Trigger t) { pan_key_ = t == Trigger::press; }});
+    registry.add({"viewport.zoom_drag", "Zoom Drag", "General", "Zoom Drag Vertical", InputContext::viewport,
+                  false, true, [this](Trigger t) { zoom_key_ = t == Trigger::press; }});
+    for (std::size_t index = 0; index < groups_.size(); ++index) {
+        const auto number = QString::number(index);
+        const auto name = "Store Selection " + number;
+        registry.add({"selection.store." + number, name, "Selection", name, InputContext::viewport, false,
+                      false, [this, index](Trigger) { groups_[index] = selected_; }});
+        for (const auto append : {false, true}) {
+            const auto recall = (append ? "Add Selection " : "Set Selection ") + number;
+            registry.add({(append ? "selection.add." : "selection.set.") + number, recall, "Selection",
+                          recall, InputContext::viewport, false, false, [this, index, append](Trigger) {
+                              auto result = append ? selected_ : std::vector<ObjectId>{};
+                              for (const auto id : groups_[index])
+                                  if (scene_.document()->object(id) &&
+                                      std::ranges::find(result, id) == result.end())
+                                      result.push_back(id);
+                              change_selection(std::move(result));
+                          }});
+        }
+    }
+}
+} // namespace foundation

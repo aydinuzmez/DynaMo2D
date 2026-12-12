@@ -1,0 +1,104 @@
+#pragma once
+
+#include "foundation/skeleton.hpp"
+
+namespace foundation {
+
+enum class AnimationTarget { invalid, bone, slot, constraint, ffd, warp, warp_point, control, stack };
+struct AnimationChannelInfo {
+    AnimationTarget target;
+    std::string_view label;
+};
+
+/// Stable channel metadata shared by validation, compilation and editor presentation.
+[[nodiscard]] AnimationChannelInfo animation_channel_info(AnimationChannel channel) noexcept;
+[[nodiscard]] bool animation_target_matches(AnimationChannel channel, const RigDefinition& target) noexcept;
+
+/// Validate timing, value domains, ordering and identities. Project validation checks target ownership.
+[[nodiscard]] ProjectResult<void> validate_animation(const AnimationDefinition& clip);
+/// Convert frames to ticks with nearest rounding, ties away from zero.
+[[nodiscard]] std::optional<AnimationTick> animation_time(double frame, unsigned frames_per_second);
+/// Evaluate a validated numeric track. Returns no value before the first key.
+[[nodiscard]] std::optional<double> sample_animation_number(const AnimationTrack& track, AnimationTick time);
+
+/// Immutable clip and target layout, reusable across compatible resolved characters.
+class CompiledAnimation {
+  public:
+    [[nodiscard]] ObjectId id() const noexcept { return id_; }
+    [[nodiscard]] const AnimationDefinition& clip() const noexcept { return clip_; }
+    [[nodiscard]] std::span<const AnimationTick> key_times() const noexcept { return key_times_; }
+
+  private:
+    friend class AnimationMixer;
+    friend ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const Project&,
+                                                                                     ObjectId);
+    ObjectId id_;
+    DocumentId document_;
+    Revision rig_revision_{};
+    AnimationDefinition clip_;
+    std::vector<std::size_t> targets_;
+    std::vector<AnimationTick> key_times_;
+};
+[[nodiscard]] ProjectResult<std::shared_ptr<const CompiledAnimation>>
+compile_animation(const Project& project, ObjectId clip);
+
+enum class AnimationBlend { override_value, additive };
+struct AnimationLayer {
+    const CompiledAnimation* clip{};
+    AnimationTick time{};
+    double weight = 1.0;
+    AnimationBlend blend = AnimationBlend::override_value;
+};
+
+/// Owner-thread mixer with reusable buffers. The pose keeps its own evaluated inputs.
+struct AnimationSampleTiming {
+    double channels_ms{}, pose_ms{};
+};
+struct AnimationPreviewValue {
+    ObjectId target;
+    AnimationChannel channel;
+    double value;
+    std::optional<std::string> attachment{};
+};
+
+class AnimationMixer {
+  public:
+    [[nodiscard]] ProjectResult<void> sample(RigPose& pose, std::span<const AnimationLayer> layers,
+                                             AnimationSampleTiming* timing = nullptr,
+                                             std::span<const AnimationPreviewValue> preview = {});
+
+  private:
+    std::vector<std::array<double, 7>> bones_;
+};
+
+/// Per-instance integer tick clock. Seek is silent. Advancing reports ordered markers.
+class AnimationPlayback {
+  public:
+    void bind(std::shared_ptr<const CompiledAnimation> clip);
+    void seek(AnimationTick time) noexcept;
+    void play(bool reverse = false) noexcept { direction_ = reverse ? -1 : 1; }
+    void pause() noexcept { direction_ = 0; }
+    void stop() noexcept {
+        pause();
+        seek(0);
+    }
+    void repeat(bool value) noexcept { repeat_ = value; }
+    [[nodiscard]] bool speed(double value) noexcept;
+    void step_frames(int frames) noexcept;
+    void step_key(bool forward) noexcept;
+    [[nodiscard]] AnimationTick time() const noexcept { return time_; }
+    [[nodiscard]] const CompiledAnimation* clip() const noexcept { return clip_.get(); }
+    /// At most limit markers are retained. False indicates overflow or an invalid interval.
+    [[nodiscard]] bool advance(AnimationTick elapsed, std::vector<AnimationEvent>& events,
+                               std::size_t limit = 1024);
+
+  private:
+    std::shared_ptr<const CompiledAnimation> clip_;
+    AnimationTick time_{};
+    int direction_{};
+    std::int64_t speed_milli_ = 1000;
+    std::int64_t remainder_{};
+    bool repeat_{};
+};
+
+} // namespace foundation

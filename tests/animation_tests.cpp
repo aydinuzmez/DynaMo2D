@@ -1,0 +1,226 @@
+#include "foundation/animation.hpp"
+
+#include <gtest/gtest.h>
+#include <numbers>
+
+namespace foundation {
+namespace {
+
+struct Fixture {
+    Project project;
+    ObjectId rig, bone, clip, left, right;
+    Fixture() {
+        AnimationDefinition motion{rig_transaction_ref(0), 48000, 24,
+                                   std::pair<AnimationTick, AnimationTick>{0, 48000}};
+        motion.tracks = {
+            {rig_transaction_ref(1), AnimationChannel::translation_x, {{1, 0, 0.0}, {2, 48000, 20.0}}},
+            {rig_transaction_ref(1),
+             AnimationChannel::rotation,
+             {{3, 0, 0.0}, {4, 48000, 4 * std::numbers::pi}}},
+            {rig_transaction_ref(1), AnimationChannel::scale_x, {{5, 0, 1.0}, {6, 48000, -2.0}}},
+        };
+        motion.events = {{7, 0, "Start", {}}, {8, 24000, "Middle", true}, {9, 48000, "End", 42.0}};
+        CharacterDefinition first{rig_transaction_ref(0), {}, {}};
+        CharacterDefinition second = first;
+        second.bones[rig_transaction_ref(1)] = {Transform2D{{}, {0, 50}}, 60};
+        const std::vector<ProjectCommand> group{
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Pivot", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Clip", {}, {}, {}, motion}, CreateObject{"First", {}, {}, {}, first},
+            CreateObject{"Second", {}, {}, {}, second}};
+        const auto receipt = project.execute(group).value();
+        rig = receipt.created_objects[0];
+        bone = receipt.created_objects[1];
+        clip = receipt.created_objects[2];
+        left = receipt.created_objects[3];
+        right = receipt.created_objects[4];
+    }
+};
+TEST(Animation, InspectorConstraintPreviewUsesPoseWithoutChangingSetup) {
+    Fixture fixture;
+    ConstraintDefinition aim{ConstraintKind::aim, fixture.bone, {}, {}, {0, 100}};
+    const auto result = fixture.project.execute(CreateObject{"Aim", fixture.rig, {}, {}, aim});
+    ASSERT_TRUE(result);
+    RigPose pose(compile_rig(fixture.project, fixture.rig).value());
+    AnimationMixer mixer;
+    ASSERT_TRUE(mixer.sample(pose, {}));
+    const auto solved = pose.world().front();
+    const auto revision = fixture.project.revision();
+    const auto target = result->created_objects.front();
+    const AnimationPreviewValue pending{target, AnimationChannel::constraint_mix, 0};
+    ASSERT_TRUE(mixer.sample(pose, {}, nullptr, std::span{&pending, 1}));
+    EXPECT_NE(pose.world().front(), solved);
+    EXPECT_EQ(pose.world().front(), fixture.project.object(fixture.bone)->local);
+    EXPECT_EQ(fixture.project.revision(), revision);
+    EXPECT_EQ(std::get<ConstraintDefinition>(fixture.project.object(target)->rig), aim);
+    ASSERT_TRUE(mixer.sample(pose, {}));
+    EXPECT_EQ(pose.world().front(), solved);
+}
+TEST(Animation, CurvesAndFrameConversion) {
+    EXPECT_EQ(animation_time(0.5, 24), 1000);
+    EXPECT_EQ(animation_time(1.0 / 4000, 24), 1);
+    EXPECT_FALSE(animation_time(1, 0));
+    AnimationTrack track{{1, 1}, AnimationChannel::rotation, {{1, 0, 0.0}, {2, 100, 100.0}}};
+    EXPECT_FALSE(sample_animation_number(track, -1));
+    EXPECT_EQ(sample_animation_number(track, 50), 50);
+    track.keys.front().interpolation = Interpolation::stepped;
+    EXPECT_EQ(sample_animation_number(track, 99), 0);
+    EXPECT_EQ(sample_animation_number(track, 100), 100);
+    track.keys.front().interpolation = Interpolation::bezier;
+    track.keys.front().handles = {0, 3, 1, 3};
+    EXPECT_GT(*sample_animation_number(track, 50), 100);
+    EXPECT_EQ(sample_animation_number(track, 1000), 100);
+}
+TEST(Animation, SharedClipPreservesCharacterSetupAndSupportsLayering) {
+    Fixture fixture;
+    CharacterRigCache cache;
+    const auto first = cache.resolve(fixture.project, fixture.left).value();
+    const auto second = cache.resolve(fixture.project, fixture.right).value();
+    const auto clip = compile_animation(fixture.project, fixture.clip).value();
+    const auto source_revision = fixture.project.revision();
+    RigPose one(first.definition), other(second.definition);
+    AnimationMixer mixer;
+    const AnimationLayer a{clip.get(), 6000};
+    const AnimationLayer b{clip.get(), 24000};
+    ASSERT_TRUE(mixer.sample(one, std::span{&a, 1U}));
+    ASSERT_TRUE(mixer.sample(other, std::span{&b, 1U}));
+    EXPECT_DOUBLE_EQ(one.world()[0].translation.x, 2.5);
+    EXPECT_DOUBLE_EQ(other.world()[0].translation.x, 10);
+    EXPECT_DOUBLE_EQ(other.world()[0].translation.y, 50);
+    EXPECT_NEAR(one.world()[0].linear.m01, -1, 1e-12);
+    EXPECT_NEAR(other.world()[0].linear.m00, -0.5, 1e-12);
+    const std::array layers{b, AnimationLayer{clip.get(), 48000, 0.5, AnimationBlend::additive}};
+    EXPECT_TRUE(mixer.sample(other, layers));
+    EXPECT_DOUBLE_EQ(other.world()[0].translation.x, 20);
+    EXPECT_TRUE(mixer.sample(other, layers));
+    EXPECT_DOUBLE_EQ(other.world()[0].translation.x, 20);
+    EXPECT_EQ(fixture.project.revision(), source_revision);
+    EXPECT_TRUE(mixer.sample(other, {}));
+    EXPECT_DOUBLE_EQ(other.world()[0].translation.y, 50);
+    EXPECT_DOUBLE_EQ(other.world()[0].translation.x, 0);
+}
+TEST(Animation, KeyTransactionAndIncompatibleRigEdits) {
+    Fixture fixture;
+    const auto baseline = fixture.project.revision();
+    const EditAnimationKeys colliding{
+        fixture.clip, {{fixture.bone, AnimationChannel::translation_x, 10, AnimationKey{10, 48000, 4.0}}}};
+    EXPECT_FALSE(fixture.project.execute(colliding));
+    EXPECT_EQ(fixture.project.revision(), baseline);
+    EXPECT_FALSE(fixture.project.execute(DeleteObject{fixture.bone}));
+    ASSERT_TRUE(fixture.project.execute(EditAnimationKeys{
+        fixture.clip, {{fixture.bone, AnimationChannel::translation_x, 2, AnimationKey{2, 12000, 4.0}}}}));
+    EXPECT_EQ(compile_animation(fixture.project, fixture.clip).value()->key_times()[1], 12000);
+    ASSERT_TRUE(fixture.project.undo());
+    EXPECT_EQ(compile_animation(fixture.project, fixture.clip).value()->key_times().size(), 2U);
+    ASSERT_TRUE(fixture.project.redo());
+    EXPECT_EQ(compile_animation(fixture.project, fixture.clip).value()->key_times()[1], 12000);
+    const auto copy = fixture.project.execute(DuplicateAnimation{fixture.clip, "Independent clip"}).value();
+    const auto duplicate = copy.created_objects.front();
+    ASSERT_TRUE(fixture.project.execute(EditAnimationKeys{
+        duplicate, {{fixture.bone, AnimationChannel::translation_x, 2, AnimationKey{2, 14000, 77.0}}}}));
+    const auto original_clip = compile_animation(fixture.project, fixture.clip).value();
+    const auto duplicate_clip = compile_animation(fixture.project, duplicate).value();
+    EXPECT_EQ(original_clip->clip().tracks.front().keys.back().time, 12000);
+    EXPECT_EQ(duplicate_clip->clip().tracks.front().keys.back().time, 14000);
+    EXPECT_NE(copy.created_objects.front(), fixture.clip);
+    ASSERT_TRUE(fixture.project.execute(MakeUnique{fixture.right, "Independent rig"}));
+    CharacterRigCache cache;
+    const auto resolved = cache.resolve(fixture.project, fixture.right).value();
+    RigPose pose(resolved.definition);
+    const auto clip = compile_animation(fixture.project, fixture.clip).value();
+    const AnimationLayer layer{clip.get(), 0};
+    AnimationMixer mixer;
+    EXPECT_FALSE(mixer.sample(pose, std::span{&layer, 1U}));
+}
+TEST(Animation, DiscreteAttachmentsAndContinuousTint) {
+    Project project;
+    const auto first = project.execute(RegisterAsset{"first.png", {}}).value().created_assets.front();
+    const auto second = project.execute(RegisterAsset{"second.png", {}}).value().created_assets.front();
+    AnimationDefinition animation{rig_transaction_ref(0), 48000, 24};
+    animation.tracks = {
+        {rig_transaction_ref(2),
+         AnimationChannel::attachment,
+         {{1, 0, std::string{"first"}, Interpolation::stepped},
+          {2, 24000, std::string{"second"}, Interpolation::stepped}}},
+        {rig_transaction_ref(2), AnimationChannel::tint_a, {{3, 0, 1.0}, {4, 48000, 0.0}}},
+    };
+    const std::vector<ProjectCommand> edits{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Slot", rig_transaction_ref(1), {}, {}, SlotDefinition{0, "first"}},
+        CreateObject{"First", rig_transaction_ref(2), {}, first, RegionDefinition{}},
+        CreateObject{"Second", rig_transaction_ref(2), {}, second, RegionDefinition{}},
+        CreateObject{"Skin",
+                     rig_transaction_ref(0),
+                     {},
+                     {},
+                     SkinDefinition{true,
+                                    {{rig_transaction_ref(2), "first", rig_transaction_ref(3)},
+                                     {rig_transaction_ref(2), "second", rig_transaction_ref(4)}}}},
+        CreateObject{"Clip", {}, {}, {}, animation},
+    };
+    const auto result = project.execute(edits);
+    ASSERT_TRUE(result);
+    const auto clip = compile_animation(project, result->created_objects.back()).value();
+    RigPose pose(compile_rig(project, result->created_objects.front()).value());
+    AnimationMixer mixer;
+    const AnimationLayer layer{clip.get(), 24000};
+    ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1U}));
+    ASSERT_EQ(pose.regions().size(), 1U);
+    EXPECT_EQ(pose.regions().front().asset, second);
+    EXPECT_DOUBLE_EQ(pose.regions().front().material.tint[3], 0.5);
+    ASSERT_TRUE(mixer.sample(pose, {}));
+    EXPECT_EQ(pose.regions().front().asset, first);
+    EXPECT_DOUBLE_EQ(pose.regions().front().material.tint[3], 1);
+}
+TEST(Animation, KeyIdentityIsRetiredAcrossUndo) {
+    Fixture fixture;
+    const auto first = fixture.project.animation_key_watermark(fixture.clip);
+    const EditAnimationKeys add{
+        fixture.clip,
+        {{fixture.bone, AnimationChannel::translation_x, first + 1, AnimationKey{first + 1, 12000, 0.0}}}};
+    ASSERT_TRUE(fixture.project.execute(add));
+    ASSERT_TRUE(fixture.project.undo());
+    EXPECT_EQ(fixture.project.animation_key_watermark(fixture.clip), first + 1);
+    EXPECT_FALSE(fixture.project.execute(add));
+    ASSERT_TRUE(fixture.project.redo());
+    ASSERT_TRUE(fixture.project.execute(
+        EditAnimationKeys{fixture.clip, {{fixture.bone, AnimationChannel::translation_x, first + 1, {}}}}));
+    EXPECT_FALSE(fixture.project.execute(add));
+}
+
+TEST(Animation, PlaybackMarkersLoopReverseAndIndependentClocks) {
+    Fixture fixture;
+    const auto clip = compile_animation(fixture.project, fixture.clip).value();
+    AnimationPlayback first, second;
+    first.bind(clip);
+    second.bind(clip);
+    first.repeat(true);
+    first.play();
+    std::vector<AnimationEvent> events;
+    ASSERT_TRUE(first.advance(48000, events));
+    ASSERT_EQ(events.size(), 2U);
+    EXPECT_EQ(events.back().name, "End");
+    ASSERT_TRUE(first.advance(1, events));
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].name, "Start");
+    EXPECT_EQ(first.time(), 1);
+    EXPECT_EQ(second.time(), 0);
+    second.seek(48000);
+    second.play(true);
+    ASSERT_TRUE(second.advance(24000, events));
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].name, "Middle");
+    ASSERT_TRUE(second.advance(24000, events));
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].name, "Start");
+    ASSERT_TRUE(second.advance(24000, events));
+    EXPECT_TRUE(events.empty());
+    first.seek(0);
+    EXPECT_FALSE(first.advance(200000, events, 2));
+    EXPECT_EQ(events.size(), 2U);
+    EXPECT_EQ(first.time(), 8000);
+}
+
+} // namespace
+} // namespace foundation

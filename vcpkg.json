@@ -1,0 +1,21 @@
+{
+  "name": "spine-project",
+  "version-string": "0.1.0",
+  "builtin-baseline": "c3867e714dd3a51c272826eea77267876517ed99",
+  "features": {
+    "project-format": {"description": "Native authoring JSON format", "dependencies": ["nlohmann-json"]},
+    "tests": {"description": "Core and headless tests", "dependencies": ["gtest"]},
+    "editor": {
+      "description": "Qt Widgets editor with Dawn",
+      "dependencies": [
+        "libpng",
+        {"name": "qtbase", "default-features": false, "features": ["widgets"]},
+        {"name": "dawn", "default-features": false, "features": ["metal"], "platform": "osx"},
+        {"name": "dawn", "default-features": false, "features": ["d3d12"], "platform": "windows"}
+      ]
+    },
+    "benchmarks": {"description": "Google Benchmark harness", "dependencies": ["benchmark"]},
+    "python": {"description": "Dependencies for future scripting", "dependencies": ["python3", "pybind11"]},
+    "profiling": {"description": "Tracy package for future instrumentation", "dependencies": ["tracy"]}
+  }
+}

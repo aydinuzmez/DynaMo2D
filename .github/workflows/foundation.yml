@@ -1,0 +1,109 @@
+name: Foundation
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }} / ${{ matrix.suite }}
+    timeout-minutes: 90
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [headless, editor]
+        platform: [mac-arm64, windows-x64]
+        include:
+          - platform: mac-arm64
+            runner: macos-15
+            jobs: 2
+          - platform: windows-x64
+            runner: windows-2025
+            jobs: 4
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/.tools/vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.tools/vcpkg-cache
+      FOUNDATION_VCPKG_INSTALL: ${{ github.workspace }}/.tools/vcpkg-installed
+      VCPKG_MAX_CONCURRENCY: ${{ matrix.jobs }}
+      UBSAN_OPTIONS: halt_on_error=1
+      PRESET_PREFIX: ${{ matrix.platform }}-${{ matrix.suite == 'editor' && 'editor-' || '' }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check out pinned vcpkg registry
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: microsoft/vcpkg
+          ref: c3867e714dd3a51c272826eea77267876517ed99
+          path: .tools/vcpkg
+          persist-credentials: false
+      - name: Identify the runner image
+        id: runner-image
+        shell: bash
+        run: printf 'version=%s\n' "${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: .tools/vcpkg-cache
+          key: vcpkg-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.version }}-${{ hashFiles('vcpkg.json', 'cmake/QtArm64Port.cmake', 'cmake/qt-arm-yield.patch') }}
+      - name: Prepare pkg-config on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: command -v pkg-config || brew install pkgconf
+      - name: Prepare macOS desktop build tools
+        if: runner.os == 'macOS' && matrix.suite == 'editor'
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          for formula in m4 autoconf automake autoconf-archive libtool; do
+            brew list --versions "$formula" || brew install "$formula"
+          done
+          mkdir -p "$RUNNER_TEMP/foundation-tools"
+          ln -s "$(brew --prefix libtool)/bin/glibtoolize" "$RUNNER_TEMP/foundation-tools/libtoolize"
+          printf '%s\n' "$RUNNER_TEMP/foundation-tools" "$(brew --prefix m4)/bin" >> "$GITHUB_PATH"
+          printf 'ACLOCAL_PATH=%s/share/aclocal:%s/share/aclocal\n' "$(brew --prefix pkgconf)" "$(brew --prefix libtool)" >> "$GITHUB_ENV"
+      - name: Bootstrap vcpkg on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+      - name: Select MSVC x64 and bootstrap vcpkg
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%I\VC\Auxiliary\Build\vcvars64.bat"
+          if not defined VCToolsInstallDir exit /b 1
+          if not exist "%VCPKG_DEFAULT_BINARY_CACHE%" mkdir "%VCPKG_DEFAULT_BINARY_CACHE%"
+          call "%VCPKG_ROOT%\bootstrap-vcpkg.bat" -disableMetrics
+          if errorlevel 1 exit /b 1
+          for %%C in (debug release) do (
+            cmake --preset "%PRESET_PREFIX%%%C" "-DVCPKG_INSTALLED_DIR=%FOUNDATION_VCPKG_INSTALL%"
+            if errorlevel 1 exit /b 1
+            cmake --build --preset "%PRESET_PREFIX%%%C"
+            if errorlevel 1 exit /b 1
+            ctest --preset "%PRESET_PREFIX%%%C" --output-on-failure -LE gpu -E "^editor[.](workspaces|constraint-authoring|attachment-authoring)$"
+            if errorlevel 1 exit /b 1
+          )
+      - name: Configure and build on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          configs=(debug release)
+          if [[ "${{ matrix.suite }}" == headless ]]; then
+            configs+=(sanitizers)
+          fi
+          for config in "${configs[@]}"; do
+            preset="${PRESET_PREFIX}${config}"
+            cmake --preset "$preset" -DVCPKG_INSTALLED_DIR="$FOUNDATION_VCPKG_INSTALL"
+            cmake --build --preset "$preset"
+            ctest --preset "$preset" --output-on-failure -LE gpu -E "^editor[.](workspaces|constraint-authoring|attachment-authoring)$"
+          done

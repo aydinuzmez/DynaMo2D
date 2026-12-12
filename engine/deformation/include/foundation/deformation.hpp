@@ -1,0 +1,129 @@
+#pragma once
+
+#include <foundation/project.hpp>
+
+#include <memory>
+
+namespace foundation {
+
+class CompiledMesh {
+  public:
+    struct Vertex {
+        MeshVertexId id;
+        Vector2 rest;
+        Vector2 uv;
+    };
+
+    struct Influence {
+        std::size_t bone;
+        double weight;
+    };
+    /// The dense, normalized influence span for a valid vertex index.
+    [[nodiscard]] std::span<const Influence> influences(std::size_t vertex) const noexcept {
+        if (vertex >= vertices_.size())
+            return {};
+        const auto first = influence_offsets_[vertex];
+        return std::span(influences_).subspan(first, influence_offsets_[vertex + 1] - first);
+    }
+    [[nodiscard]] std::span<const Transform2D> mesh_to_bone() const noexcept { return mesh_to_bone_; }
+    [[nodiscard]] std::span<const std::size_t> used_bones() const noexcept { return used_bones_; }
+    [[nodiscard]] Transform2D mesh_to_bind() const noexcept { return mesh_to_bind_; }
+    [[nodiscard]] std::span<const Vertex> vertices() const noexcept { return vertices_; }
+    [[nodiscard]] std::span<const std::uint32_t> indices() const noexcept { return indices_; }
+    [[nodiscard]] ObjectId id() const noexcept { return id_; }
+    [[nodiscard]] Revision topology_revision() const noexcept { return topology_revision_; }
+
+    /// Evaluate into caller-owned output. Bone transforms must follow compile-time bind order.
+    /// Optional offsets use mesh-local coordinates and dense vertex order.
+    /// The attachment transform maps offset vertices into asset-local space before binding.
+    /// Discard output on failure, since arithmetic overflow can interrupt evaluation.
+    [[nodiscard]] ProjectResult<void> skin(std::span<const Transform2D> bone_world,
+                                          std::span<Vector2> output,
+                                          std::span<const Vector2> offsets = {},
+                                          Transform2D attachment_local = {}) const;
+
+  private:
+    friend ProjectResult<std::shared_ptr<const CompiledMesh>> compile_mesh(
+        const MeshGeometry&, Transform2D, std::span<const MeshBindBone>);
+
+
+    ObjectId id_;
+    Revision topology_revision_{};
+    std::vector<Vertex> vertices_;
+    std::vector<std::uint32_t> indices_;
+    std::vector<std::size_t> influence_offsets_;
+    std::vector<Influence> influences_;
+    std::vector<Transform2D> mesh_to_bone_;
+    std::vector<std::size_t> used_bones_;
+    Transform2D mesh_to_bind_;
+};
+
+/// Validates geometry and compiles stable references to dense indices. Empty influence lists
+/// produce rigid vertices in bind space. Explicit lists must have a positive finite sum.
+[[nodiscard]] ProjectResult<std::shared_ptr<const CompiledMesh>> compile_mesh(
+    const MeshGeometry& geometry, Transform2D mesh_to_bind, std::span<const MeshBindBone> bones);
+
+/// Triangulate a simple, ordered polygon and optionally insert interior points.
+[[nodiscard]] ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_boundary(
+    std::span<const MeshVertex> vertices, std::span<const MeshVertexId> boundary);
+
+/// Prepare region-derived geometry, attachment and compatible skin mappings for one guarded edit.
+[[nodiscard]] ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& project, ObjectId region);
+
+enum class WeightPaintMode { add, subtract, replace, smooth };
+struct WeightDab {
+    Vector2 center;
+    double radius;
+    double strength;
+    double falloff = 1;
+};
+
+/// Preview a stroke in mesh-local coordinates. The returned batch can be submitted once with a
+/// document revision guard. Locked influences retain their original authoring weights.
+[[nodiscard]] ProjectResult<EditMeshVertices> paint_mesh_weights(
+    ObjectId mesh, const MeshDefinition& geometry, ObjectId bone, WeightPaintMode mode,
+    std::span<const WeightDab> dabs, std::span<const ObjectId> locked = {});
+
+class CompiledWarp {
+  public:
+    /// Apply row-major control offsets to the mapped rest points. Strength must be in [0, 1].
+    /// Discard output on failure, since arithmetic overflow can interrupt evaluation.
+    [[nodiscard]] ProjectResult<void> evaluate(std::span<const Vector2> control_offsets,
+                                              double strength, std::span<Vector2> output) const;
+    /// Compose the warp after per-vertex mesh-local input offsets. Output remains mesh-local.
+    [[nodiscard]] ProjectResult<void> evaluate_shifted(std::span<const Vector2> control_offsets,
+                                                      double strength, std::span<const Vector2> input_offsets,
+                                                      std::span<Vector2> output) const;
+    [[nodiscard]] std::size_t control_count() const noexcept { return control_count_; }
+
+    struct Axis {
+        std::array<std::uint32_t, 4> indices;
+        std::array<double, 4> weights;
+    };
+    struct Point {
+        Vector2 rest;
+        Axis x, y;
+    };
+    /// Static interpolation map for a device backend. Zero-weight taps are retained.
+    [[nodiscard]] std::span<const Point> points() const noexcept { return points_; }
+    [[nodiscard]] std::size_t columns() const noexcept { return columns_; }
+    [[nodiscard]] WarpGrid grid() const noexcept { return grid_; }
+
+  private:
+    friend ProjectResult<CompiledWarp> compile_warp(WarpGrid, std::span<const Vector2>);
+    [[nodiscard]] Axis axis(double coordinate, std::uint32_t count) const noexcept;
+    [[nodiscard]] Point map_point(Vector2 point) const noexcept;
+    [[nodiscard]] ProjectResult<void> evaluate_mapped(std::span<const Vector2> control_offsets, double strength,
+                                                     std::span<const Vector2> input_offsets,
+                                                     std::span<Vector2> output) const;
+    WarpGrid grid_{};
+    std::vector<Point> points_;
+    std::size_t control_count_{};
+    std::size_t columns_{};
+    std::size_t taps_{};
+};
+
+/// Bakes mesh-local grid weights. Points outside the rectangle receive its nearest edge displacement.
+[[nodiscard]] ProjectResult<CompiledWarp> compile_warp(WarpGrid grid, std::span<const Vector2> rest);
+
+} // namespace foundation

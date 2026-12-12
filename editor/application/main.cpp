@@ -1,0 +1,825 @@
+#include "../input/input.hpp"
+#include "../viewport/viewport.hpp"
+#include "animation_panel.hpp"
+#include "mesh_editor.hpp"
+#include "foundation/core.hpp"
+#include "rig_controls.hpp"
+#include "workspaces.hpp"
+#include "editor_style.hpp"
+#include "shortcut_settings.hpp"
+#include "renderer/png.hpp"
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QFile>
+#include <QDir>
+#include <QStandardPaths>
+#include <QUuid>
+#include <QSaveFile>
+
+#include <QApplication>
+#include <QAbstractButton>
+#include <QDateTime>
+#include <QCloseEvent>
+#include <QDebug>
+#include <QDockWidget>
+#include <QLineEdit>
+#include <QInputDialog>
+#include <QImage>
+#include <QPixmap>
+#include <QListWidget>
+#include <QVBoxLayout>
+#include <QElapsedTimer>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QStatusBar>
+#include <QTimer>
+#include <algorithm>
+#include <utility>
+
+namespace {
+
+class EditorWindow final : public QMainWindow {
+  public:
+    foundation::Viewport* viewport = nullptr;
+    QSettings* editor_settings = nullptr;
+
+    void setup_files(foundation::input::ActionRegistry& registry) {
+        using namespace foundation::input;
+        auto* files = menuBar()->addMenu(QStringLiteral("File"));
+        const auto add = [&](QString id, QString label, QString reference, auto fn) {
+            registry.menu(*files, {std::move(id), std::move(label), "Menu", std::move(reference),
+                                   InputContext::global, false, false, [fn](Trigger) { fn(); }});
+        };
+        const auto open = [this] {
+            if (!confirm_changes())
+                return;
+            const auto file =
+                QFileDialog::getOpenFileName(this, QStringLiteral("Open Project"), viewport->project_path());
+            if (file.isEmpty())
+                return;
+            open_file(file);
+        };
+        add("project.new", "New Project", "New Project", [this] {
+            if (!confirm_changes()) return;
+            viewport->new_project();
+            remove_recovery();
+            refresh_title();
+        });
+        add("project.open_recent", "Open Recent…", {}, [this] {
+            if (!editor_settings) return;
+            const auto recent = editor_settings->value("project/v1/recent").toStringList();
+            if (recent.isEmpty()) {
+                statusBar()->showMessage(QStringLiteral("No recent projects."), 4000);
+                return;
+            }
+            bool accepted = false;
+            const auto path = QInputDialog::getItem(this, "Open Recent Project", "Project",
+                                                    recent, 0, false, &accepted);
+            if (accepted && confirm_changes()) open_file(path);
+        });
+        add("project.open", "Open…", "Open Project", open);
+        add("project.open_browse", "Browse for Project…", "Open Project (Browse)", open);
+        add("project.save", "Save", "Save Project", [this] { save_file(false); });
+        add("project.save_as", "Save As…", "Save Project As", [this] { save_file(true); });
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        add("project.recover", "Recover Project…", {}, [this] {
+            const QDir directory(recovery_root_);
+            auto names = directory.entryList({"*.dynamo-recovery"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
+            names.removeAll(QFileInfo(recovery_path_).fileName());
+            if (names.isEmpty()) {
+                statusBar()->showMessage("No recovery copies are available.", 4000);
+                return;
+            }
+            bool confirmed = false;
+            const auto entry = QInputDialog::getItem(this, "Recover Project", "Recovery copy", names,
+                                                     0, false, &confirmed);
+            if (!confirmed || !confirm_changes()) return;
+            const auto path = directory.filePath(entry);
+            if (!viewport->open_recovery(path)) {
+                show_file_error();
+                return;
+            }
+            remove_recovery();
+            restored_recovery_ = path;
+            refresh_title();
+            statusBar()->showMessage("Opened an unsaved recovery copy. Use Save As to choose its destination.", 6000);
+        });
+#endif
+        setWindowModified(false);
+        auto* dock = new QDockWidget("Diagnostics", this);
+        dock->setObjectName("diagnostics");
+        auto* content = new QWidget(dock);
+        auto* layout = new QVBoxLayout(content);
+        auto* filter = new QLineEdit(content);
+        diagnostics_filter_ = filter;
+        filter->setAccessibleName("Filter diagnostics");
+        filter->setPlaceholderText("Filter diagnostics");
+        layout->addWidget(filter);
+        diagnostics_ = new QListWidget(content);
+        diagnostics_->setAccessibleName("Editor diagnostics");
+        layout->addWidget(diagnostics_, 1);
+        dock->setWidget(content);
+        addDockWidget(Qt::BottomDockWidgetArea, dock);
+        dock->hide();
+        QObject::connect(filter, &QLineEdit::textChanged, dock, [this](const QString& query) {
+            for (int i = 0; i < diagnostics_->count(); ++i) {
+                auto* item = diagnostics_->item(i);
+                item->setHidden(!item->text().contains(query, Qt::CaseInsensitive));
+            }
+        });
+        registry.menu(*menuBar()->addMenu("Diagnostics"), {"diagnostics.panel", "Toggle Diagnostics", "Diagnostics",
+            {}, InputContext::global, false, false, [dock](Trigger) { dock->setVisible(dock->isHidden()); }});
+    }
+    void enable_recovery(const QString& root) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        if (root.isEmpty()) return;
+        recovery_root_ = root;
+        recovery_timer_.setInterval(30000);
+        QObject::connect(&recovery_timer_, &QTimer::timeout, this, [this] { snapshot_recovery(); });
+        recovery_timer_.start();
+#else
+        static_cast<void>(root);
+#endif
+    }
+    bool exercise_recovery(const foundation::input::ActionRegistry& actions) {
+#ifndef FOUNDATION_VIEWPORT_FORMAT
+        static_cast<void>(actions);
+        return true;
+#else
+        const QDir directory(recovery_root_);
+        if (!directory.mkpath("source") || !directory.mkpath("destination")) return false;
+        const auto original = directory.filePath("source/Original.dynamo");
+        QFile image(directory.filePath("source/source.png"));
+        const auto pixels = foundation::render::encode_png({1, 1, {255, 255, 255, 255}});
+        if (pixels.empty() || !image.open(QIODevice::WriteOnly) ||
+            image.write(reinterpret_cast<const char*>(pixels.data()), static_cast<qint64>(pixels.size())) !=
+                static_cast<qint64>(pixels.size())) return false;
+        image.close();
+        const auto asset = viewport->document().execute(foundation::RegisterAsset{"source.png", {}});
+        if (!asset || !viewport->save_project(original)) return false;
+        const auto asset_id = asset->created_assets.front();
+        const auto read_original = [&] {
+            QFile file(original);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        const auto unchanged = read_original();
+        const auto changed = viewport->document().execute(foundation::CreateObject{"Recovered unsaved edit"});
+        if (unchanged.isEmpty() || !changed || !viewport->project_dirty() ||
+            !snapshot_recovery() || !QFile::exists(recovery_path_) || read_original() != unchanged)
+            return false;
+        const auto invalid = directory.filePath("invalid.dynamo-recovery");
+        QFile corrupt(invalid);
+        if (!corrupt.open(QIODevice::WriteOnly) || corrupt.write("bad snapshot") < 0) return false;
+        corrupt.close();
+        if (viewport->open_recovery(invalid) || !QFile::remove(invalid) ||
+            viewport->project_path() != original || !viewport->project_dirty())
+            return false;
+        const auto fixture = QDir(recovery_root_).filePath("recovery-test.dynamo-recovery");
+        if (!QFile::copy(recovery_path_, fixture)) return false;
+        const auto objects = viewport->document().traversal();
+        const auto document_id = viewport->document().id();
+        QTimer::singleShot(0, this, [this] {
+            auto* chooser = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if (!chooser) return;
+            chooser->accept();
+            QTimer::singleShot(0, this, [] {
+                auto* confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (confirm) confirm->button(QMessageBox::Discard)->click();
+            });
+        });
+        if (!actions.invoke("project.recover") || !viewport->project_dirty() ||
+            !viewport->project_path().isEmpty() || viewport->document().id() != document_id ||
+            viewport->document().traversal() != objects || restored_recovery_ != fixture)
+            return false;
+        const auto proof = qEnvironmentVariable("DYNAMO_PHASE07_PROOF");
+        if (!proof.isEmpty() && !grab().save(QDir(proof).filePath("recovered-copy.bmp"), "BMP")) return false;
+        const auto destination = directory.filePath("destination/Recovered.dynamo");
+        QTimer::singleShot(0, this, [destination] {
+            auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if (!picker) return;
+            const QFileInfo target(destination);
+            picker->setDirectory(target.absolutePath());
+            if (auto* field = picker->findChild<QLineEdit*>("fileNameEdit")) field->setText(target.fileName());
+            QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection);
+            if (picker->isVisible()) picker->reject();
+        });
+        const auto saved = actions.invoke("project.save") && viewport->project_path() == destination &&
+                           !viewport->project_dirty() && QFile::exists(destination) && !QFile::exists(fixture);
+        if (!saved || read_original() != unchanged || !viewport->open_project(destination) ||
+            viewport->document().traversal() != objects)
+            return false;
+        const auto rebased = viewport->document().asset(asset_id);
+        if (!rebased || rebased->path != "../source/source.png") return false;
+        qInfo("Project recovery reopened unsaved edits, preserved the source file and rebased the asset");
+        return true;
+#endif
+    }
+    void report_problem(const QString& detail) {
+        if (!diagnostics_ || detail.isEmpty() || detail == last_problem_)
+            return;
+        last_problem_ = detail;
+        constexpr int limit = 200;
+        if (diagnostics_->count() == limit)
+            delete diagnostics_->takeItem(0);
+        auto* row = new QListWidgetItem(detail, diagnostics_);
+        row->setHidden(!detail.contains(diagnostics_filter_->text(), Qt::CaseInsensitive));
+    }
+    void refresh_title() {
+        if (!viewport)
+            return;
+        const auto path = viewport->project_path();
+        setWindowTitle((path.isEmpty() ? QStringLiteral("DynaMo") : QFileInfo(path).fileName()) +
+                       QStringLiteral("[*]"));
+        setWindowModified(viewport->project_dirty());
+    }
+
+  protected:
+    void closeEvent(QCloseEvent* event) override {
+        if (viewport && !confirm_changes())
+            event->ignore();
+        else {
+            QMainWindow::closeEvent(event);
+            if (event->isAccepted()) remove_recovery();
+        }
+    }
+
+  private:
+    bool snapshot_recovery() {
+        if (!viewport || recovery_root_.isEmpty()) return false;
+        if (!viewport->project_dirty()) {
+            remove_recovery();
+            return true;
+        }
+        if (recovery_path_.isEmpty()) {
+            const auto name = viewport->project_path().isEmpty() ? QStringLiteral("Untitled")
+                : QFileInfo(viewport->project_path()).completeBaseName().left(80);
+            const auto stamp = QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss");
+            const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            recovery_path_ = QDir(recovery_root_).filePath(name + " - " + stamp + " - " + token + ".dynamo-recovery");
+        }
+        const auto next = foundation::EditContext{viewport->document().id(), viewport->document().revision()};
+        if (recovery_checkpoint_.document == next.document &&
+            recovery_checkpoint_.revision == next.revision)
+            return true;
+        if (!QDir().mkpath(recovery_root_) || !viewport->write_recovery(recovery_path_)) {
+            report_problem("Could not save the automatic project recovery copy.");
+            return false;
+        }
+        recovery_checkpoint_ = next;
+        return true;
+    }
+    void remove_recovery() {
+        if (!recovery_path_.isEmpty()) QFile::remove(recovery_path_);
+        recovery_path_.clear();
+        if (!restored_recovery_.isEmpty()) QFile::remove(restored_recovery_);
+        restored_recovery_.clear();
+        recovery_checkpoint_ = {};
+    }
+    QTimer recovery_timer_;
+    QString recovery_root_, recovery_path_, restored_recovery_;
+    foundation::EditContext recovery_checkpoint_;
+    void remember_project() {
+        if (!editor_settings || viewport->project_path().isEmpty()) return;
+        auto recent = editor_settings->value("project/v1/recent").toStringList();
+        recent.removeAll(viewport->project_path());
+        recent.prepend(viewport->project_path());
+        while (recent.size() > 12) recent.removeLast();
+        editor_settings->setValue("project/v1/recent", recent);
+    }
+    void open_file(const QString& path) {
+        if (!viewport->open_project(path)) {
+            show_file_error();
+            return;
+        }
+        remove_recovery();
+        remember_project();
+        refresh_title();
+    }
+    bool save_file(bool as) {
+        auto path = viewport->project_path();
+        if (as || path.isEmpty())
+            path = QFileDialog::getSaveFileName(this, QStringLiteral("Save Project"), path);
+        if (path.isEmpty())
+            return false;
+        if (!viewport->save_project(path)) {
+            show_file_error();
+            return false;
+        }
+        remove_recovery();
+        remember_project();
+        refresh_title();
+        return true;
+    }
+    bool confirm_changes() {
+        if (!viewport->project_dirty())
+            return true;
+        const auto choice = QMessageBox::warning(
+            this, QStringLiteral("Unsaved Project"), QStringLiteral("Save your changes before continuing?"),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+        return choice == QMessageBox::Discard || (choice == QMessageBox::Save && save_file(false));
+    }
+    void show_file_error() {
+        report_problem(viewport->file_message());
+        QMessageBox::critical(this, QStringLiteral("Project File"), viewport->file_message());
+    }
+    QListWidget* diagnostics_{};
+    QLineEdit* diagnostics_filter_{};
+    QString last_problem_;
+};
+
+QIcon load_application_icon() {
+    QFile resource(QStringLiteral(":/branding/dynamo-256.png"));
+    if (!resource.open(QIODevice::ReadOnly))
+        return {};
+    const auto bytes = resource.readAll();
+    const auto image = foundation::render::decode_png({
+        reinterpret_cast<const std::uint8_t*>(bytes.constData()), static_cast<std::size_t>(bytes.size())});
+    if (!image)
+        return {};
+    const QImage pixels(image->rgba.data(), static_cast<int>(image->width), static_cast<int>(image->height),
+                        QImage::Format_RGBA8888);
+    return QIcon(QPixmap::fromImage(pixels.copy()));
+}
+
+int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTimer& shutdown) {
+    QApplication app(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("DynaMo"));
+    QApplication::setApplicationDisplayName(QStringLiteral("DynaMo"));
+    const auto branding_icon = load_application_icon();
+    if (branding_icon.isNull())
+        qWarning("Could not load the DynaMo icon resource.");
+    else
+        QApplication::setWindowIcon(branding_icon);
+    const auto arguments = app.arguments();
+    const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
+    const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
+    const bool workspace_smoke = attachment_smoke || constraint_smoke || arguments.contains(QStringLiteral("--workspace-smoke"));
+    if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto workspace_capture_at = arguments.indexOf(QStringLiteral("--capture-workspaces"));
+    const bool workspace_capture = workspace_capture_at >= 0 && workspace_capture_at + 1 < arguments.size();
+    const bool development_run = std::ranges::any_of(arguments, [](const QString& value) {
+        return value.startsWith("--gpu-") || value.startsWith("--benchmark") || value.startsWith("--capture") ||
+               value == "--measure-timeline";
+    });
+    const bool measure_timeline = arguments.contains(QStringLiteral("--measure-timeline"));
+    const bool animation_smoke = arguments.contains(QStringLiteral("--gpu-animation-smoke"));
+    const bool cpu_deformation = arguments.contains(QStringLiteral("--cpu-deformation"));
+    const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
+    const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
+    const bool direct_mesh_smoke = arguments.contains(QStringLiteral("--gpu-direct-mesh-smoke"));
+    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke ||
+                           arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
+    const bool input_smoke = arguments.contains(QStringLiteral("--gpu-input-smoke"));
+    const bool character_pose_smoke = arguments.contains(QStringLiteral("--gpu-character-pose-smoke"));
+    QFile profile_resource(QStringLiteral(":/shortcuts/dynamo-default.json"));
+    if (!profile_resource.open(QIODevice::ReadOnly)) {
+        qCritical("Could not open the bundled shortcut baseline");
+        return 1;
+    }
+    auto defaults = foundation::input::ShortcutProfile::deserialize(profile_resource.readAll());
+    if (!defaults || !defaults->diagnostics.empty() || defaults->actions.empty()) {
+        qCritical("Invalid bundled shortcut profile");
+        return 1;
+    }
+    std::optional<foundation::input::ShortcutProfile> custom;
+    const auto profile_at = arguments.indexOf(QStringLiteral("--shortcut-profile"));
+    if (profile_at >= 0) {
+        QFile profile(arguments.value(profile_at + 1));
+        if (!profile.open(QIODevice::ReadOnly) || profile.size() > 1024 * 1024) {
+            qCritical("Could not read the requested shortcut profile");
+            return 1;
+        }
+        const auto bytes = profile.readAll();
+        if (bytes.trimmed().startsWith('{'))
+            custom = foundation::input::ShortcutProfile::deserialize(bytes);
+        else
+            custom = foundation::input::ShortcutProfile::import_spine(QString::fromUtf8(bytes));
+        if (!custom || !custom->diagnostics.empty() || custom->actions.empty()) {
+            if (custom)
+                for (const auto& diagnostic : custom->diagnostics)
+                    qCritical().noquote() << diagnostic.line << diagnostic.detail;
+            qCritical("Invalid shortcut profile");
+            return 1;
+        }
+    }
+    const auto export_at = arguments.indexOf(QStringLiteral("--export-shortcuts"));
+    if (export_at >= 0) {
+        QSaveFile output(arguments.value(export_at + 1));
+        const auto bytes = (custom ? *custom : *defaults).serialize();
+        if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit()) {
+            qCritical("Could not export the shortcut profile");
+            return 1;
+        }
+        return 0;
+    }
+    const bool smoke = arguments.contains(QStringLiteral("--gpu-smoke"));
+    const bool rig_smoke = arguments.contains(QStringLiteral("--gpu-rig-smoke"));
+    const auto animation_bench_at = arguments.indexOf(QStringLiteral("--benchmark-animation"));
+    const auto animation_bench =
+        animation_bench_at < 0 ? 0U : std::min(arguments.value(animation_bench_at + 1).toUInt(), 1000U);
+    const bool benchmark_rig = arguments.contains(QStringLiteral("--benchmark-rig"));
+    const auto character_at = arguments.indexOf(QStringLiteral("--character"));
+    const auto skin_at = arguments.indexOf(QStringLiteral("--skin"));
+    const bool edit_smoke = arguments.contains(QStringLiteral("--gpu-edit-smoke"));
+    const bool hidden_pixel_smoke = arguments.contains(QStringLiteral("--gpu-pixel-hidden-smoke"));
+    const bool pixel_smoke = hidden_pixel_smoke || arguments.contains(QStringLiteral("--gpu-pixel-smoke"));
+    const bool lost_smoke = arguments.contains(QStringLiteral("--gpu-loss-smoke"));
+    const auto capture_at = arguments.indexOf(QStringLiteral("--capture"));
+    const auto benchmark_at = arguments.indexOf(QStringLiteral("--benchmark-viewport"));
+    const bool capture = capture_at >= 0 && capture_at + 1 < arguments.size();
+    const auto count = benchmark_at >= 0 && benchmark_at + 1 < arguments.size()
+                           ? arguments.at(benchmark_at + 1).toUInt()
+                           : 0U;
+    unsigned frames = 0;
+    const bool failure_smoke = arguments.contains(QStringLiteral("--gpu-failure-smoke"));
+    foundation::apply_editor_style(app);
+
+    foundation::Engine engine([](foundation::LogRecord record) {
+        qInfo().noquote() << "event=" << QString::fromUtf8(record.event) << QString::fromUtf8(record.message);
+    });
+    if (engine.start() != foundation::StartResult::started) {
+        return 1;
+    }
+
+    enum class Stage { initial, resize, minimize, restore, finished };
+    Stage stage = Stage::initial;
+    QElapsedTimer operation;
+    QSize first_frame;
+    foundation::input::ActionRegistry actions;
+    EditorWindow window;
+    std::unique_ptr<foundation::input::ShortcutManager> shortcuts;
+    std::unique_ptr<foundation::input::InputRouter> router;
+    window.setWindowTitle(QStringLiteral("DynaMo"));
+    window.resize(850, 560);
+    window.statusBar()->showMessage(QStringLiteral("Initializing GPU viewport…"));
+    foundation::Viewport* viewport = nullptr;
+    std::unique_ptr<foundation::RigControls> rig_controls;
+    bool input_smoke_started = false;
+    foundation::AnimationPanel* animation_panel = nullptr;
+    std::optional<QTemporaryDir> workspace_fixture;
+    std::unique_ptr<QSettings> workspace_settings;
+    std::unique_ptr<foundation::Workspaces> workspaces;
+    viewport = new foundation::Viewport(
+        [&](QSize pixels) {
+            window.statusBar()->showMessage(viewport->status());
+            window.report_problem(viewport->file_message());
+            if (rig_controls)
+                rig_controls->refresh();
+            if (animation_panel) {
+                animation_panel->refresh();
+                if (workspaces) workspaces->indicate_animate(animation_panel->is_animating());
+            }
+            if (window.viewport)
+                window.refresh_title();
+            if (measure_timeline && animation_panel) {
+                animation_panel->measure_timeline();
+                QTimer::singleShot(0, &app, &QCoreApplication::quit);
+                return;
+            }
+            if (character_pose_smoke) {
+                if (stage != Stage::initial) return;
+                stage = Stage::finished;
+                const auto character = viewport->document().object(viewport->previewed_character());
+                const auto* link = character ? std::get_if<foundation::CharacterDefinition>(&character->rig) : nullptr;
+                if (link && link->external && rig_controls) {
+                    viewport->set_pose_mode(true);
+                    const auto bone = viewport->external_inspector_bone();
+                    viewport->select_object(bone);
+                    const bool verified = bone && rig_controls->exercise_inherited_properties();
+                    qInfo() << "External Inspector override isolation and history" << verified;
+                    QTimer::singleShot(0, &app, [&app, verified] { app.exit(verified ? 0 : 1); });
+                    return;
+                }
+                const bool ok = rig_controls && viewport->exercise_character_group_pose([&] {
+                    return rig_controls->exercise_continuous_pose(true) && rig_controls->exercise_inherited_properties();
+                }) && viewport->exercise_bone_names();
+                qInfo() << "Character group pose override isolation and history" << ok;
+                if (const auto proof = qEnvironmentVariable("DYNAMO_BONE_NAMES_CAPTURE"); ok && !proof.isEmpty()) {
+                    viewport->capture(proof, [&app](bool saved) { app.exit(saved ? 0 : 1); });
+                    return;
+                }
+                QTimer::singleShot(0, &app, [&app, ok] { app.exit(ok ? 0 : 1); });
+                return;
+            }
+            if (animation_smoke) {
+                if (stage != Stage::initial) return;
+                stage = Stage::finished;
+                const bool ok = animation_panel && animation_panel->exercise() && rig_controls && rig_controls->exercise_animate_numbers();
+                qInfo() << "Animation timeline drag undo and frame shortcuts" << ok;
+                QTimer::singleShot(0, &app, [&app, ok] { app.exit(ok ? 0 : 1); });
+                return;
+            }
+            if (mesh_smoke) {
+                if (stage == Stage::initial) {
+                    stage = Stage::finished;
+                    QTimer::singleShot(0, &app, [&] {
+                        if (external_weight_smoke) {
+                            const bool ok = foundation::exercise_mesh_editor(window, *viewport, {});
+                            qInfo() << "External character weights numeric paint reset undo redo" << ok;
+                            app.exit(ok ? 0 : 1);
+                            return;
+                        }
+                        const bool production_path = (viewport->gpu_deformed_vertices() == 0) == cpu_deformation;
+                        const auto capture_path = mesh_capture < 0 ? QString{} : arguments.value(mesh_capture + 1);
+                        const bool direct = viewport->exercise_mesh_viewport(
+                            capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());
+                        qInfo() << "Main viewport vertex edge warp weight cancellation undo redo" << direct;
+                        if (direct_mesh_smoke) {
+                            app.exit(production_path && direct ? 0 : 1);
+                            return;
+                        }
+                        const bool ok = production_path && direct && foundation::exercise_mesh_editor(window, *viewport, capture_path) &&
+                            animation_panel && animation_panel->exercise_deformation([&](foundation::ObjectId clip) {
+                                return viewport->exercise_viewport_auto_key(
+                                    clip, capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());
+                            });
+                        qInfo() << "Mesh weight stroke cancellation undo redo" << ok;
+                        app.exit(ok ? 0 : 1);
+                    });
+                }
+                return;
+            }
+            if (hidden_pixel_smoke) {
+                window.hide();
+                return;
+            }
+            if (input_smoke) {
+                if (std::exchange(input_smoke_started, true)) return;
+                const bool ok = viewport->exercise_input();
+                qInfo() << "Shortcut dispatch and gesture cancellation" << ok;
+                const auto evidence = qEnvironmentVariable("DYNAMO_GROUP_TRANSFORM_CAPTURE");
+                if (ok && !evidence.isEmpty())
+                    viewport->capture(evidence, [&app](bool captured) { app.exit(captured ? 0 : 1); });
+                else
+                    QTimer::singleShot(0, &app, [&app, ok] { app.exit(ok ? 0 : 1); });
+                return;
+            }
+            if (rig_smoke) {
+                const bool ok = viewport->exercise_rig();
+                qInfo() << "Rig pose reset setup undo safe save reload" << ok;
+                QTimer::singleShot(0, &app, [&app, ok] { app.exit(ok ? 0 : 1); });
+                return;
+            }
+            if (edit_smoke) {
+                const bool ok = viewport->exercise_editing();
+                qInfo() << "Preview cancel commit undo redo and PNG" << ok;
+                QTimer::singleShot(0, &app, [&app, ok] { app.exit(ok ? 0 : 1); });
+                return;
+            }
+            if (count || benchmark_rig || animation_bench) {
+                ++frames;
+                if (frames > 12)
+                    qInfo().noquote() << "sample" << viewport->sample();
+                if (frames >= 72)
+                    QTimer::singleShot(0, &app, &QCoreApplication::quit);
+                else
+                    viewport->redraw();
+                return;
+            }
+            if (lost_smoke) {
+                if (++frames == 1)
+                    viewport->force_device_loss();
+                else if (frames == 2) {
+                    qInfo("Recovered surface after device loss");
+                    app.quit();
+                }
+                return;
+            }
+            if (failure_smoke) {
+                qCritical("GPU failure smoke unexpectedly presented a frame");
+                app.exit(1);
+                return;
+            }
+            if (!smoke) {
+                return;
+            }
+            if (stage == Stage::initial) {
+                first_frame = pixels;
+                stage = Stage::resize;
+                qInfo() << "Presented first frame" << pixels << "startup_ns" << startup.nsecsElapsed();
+                QTimer::singleShot(300, &window, [&] {
+                    operation.start();
+                    window.resize(1020, 640);
+                });
+            } else if (stage == Stage::resize && operation.isValid() && pixels != first_frame) {
+                stage = Stage::minimize;
+                qInfo() << "Presented resized frame" << pixels << "resize_ns" << operation.nsecsElapsed();
+                QTimer::singleShot(300, &window, [&] {
+                    window.showMinimized();
+                    QTimer::singleShot(500, &window, [&] {
+                        if (!window.isMinimized()) {
+                            qCritical("GPU smoke window did not minimize");
+                            app.exit(1);
+                            return;
+                        }
+                        stage = Stage::restore;
+                        operation.start();
+                        window.showNormal();
+                    });
+                });
+            } else if (stage == Stage::restore && !window.isMinimized()) {
+                stage = Stage::finished;
+                qInfo() << "Presented restored frame" << pixels << "restore_ns" << operation.nsecsElapsed();
+                QTimer::singleShot(300, &window, &QWidget::close);
+            }
+        },
+        [&] {
+            const auto message = QStringLiteral("GPU viewport unavailable. See application log.");
+            window.statusBar()->showMessage(message);
+            window.report_problem(message);
+            if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke ||
+                rig_smoke || benchmark_rig || animation_bench || input_smoke || mesh_smoke || animation_smoke || character_pose_smoke ||
+                measure_timeline) {
+                if (failure_smoke) {
+                    qInfo("GPU failure reached the viewport error state");
+                }
+                app.exit(failure_smoke ? 0 : 1);
+            }
+        },
+        failure_smoke,
+        arguments.size() > 2 && arguments.at(1) == QStringLiteral("--project") ? arguments.at(2) : QString{});
+    if (cpu_deformation)
+        viewport->use_cpu_deformation();
+    if (animation_bench)
+        viewport->benchmark_animation(animation_bench);
+    if (benchmark_rig)
+        viewport->benchmark_rig();
+    if (character_at >= 0 && character_at + 1 < arguments.size()) {
+        for (const auto id : viewport->document().children()) {
+            const auto r = viewport->document().object(id);
+            if (r && std::holds_alternative<foundation::CharacterDefinition>(r->rig) &&
+                QString::fromStdString(r->name) == arguments.at(character_at + 1)) {
+                viewport->preview_character(id);
+                break;
+            }
+        }
+    }
+    const auto clip_at = arguments.indexOf(QStringLiteral("--clip"));
+    if (clip_at >= 0) {
+        auto find_clip = [&](const QString& name) -> std::shared_ptr<const foundation::CompiledAnimation> {
+            for (const auto id : viewport->document().children()) {
+                const auto record = viewport->document().object(id);
+                if (!record || !std::holds_alternative<foundation::AnimationDefinition>(record->rig) ||
+                    QString::fromStdString(record->name) != name)
+                    continue;
+                if (auto result = foundation::compile_animation(viewport->document(), id))
+                    return *result;
+            }
+            return {};
+        };
+        auto clip = find_clip(arguments.value(clip_at + 1));
+        const auto tick_at = arguments.indexOf(QStringLiteral("--tick"));
+        bool ok = tick_at < 0;
+        const auto ticks = tick_at < 0 ? 0 : arguments.value(tick_at + 1).toLongLong(&ok);
+        if (!clip || !ok) {
+            qCritical("Could not resolve animation clip or tick");
+            return 1;
+        }
+        viewport->animate_clip(std::move(clip), ticks);
+        const auto mix_at = arguments.indexOf(QStringLiteral("--mix-clip"));
+        if (mix_at >= 0) {
+            auto mix = find_clip(arguments.value(mix_at + 1));
+            const auto weight = arguments.value(mix_at + 2).toDouble(&ok);
+            if (!mix || !ok || !(weight >= 0 && weight <= 1)) {
+                qCritical("Could not resolve transition clip or weight");
+                return 1;
+            }
+            viewport->blend_clip(std::move(mix), ticks, weight);
+        }
+    }
+    if (arguments.contains(QStringLiteral("--ghost")))
+        viewport->ghosting(true);
+    if (skin_at >= 0 && skin_at + 1 < arguments.size()) {
+        for (const auto id : viewport->document().traversal()) {
+            const auto r = viewport->document().object(id);
+            if (r && std::holds_alternative<foundation::SkinDefinition>(r->rig) &&
+                QString::fromStdString(r->name) == arguments.at(skin_at + 1)) {
+                viewport->choose_skin(id);
+                break;
+            }
+        }
+    }
+    if (arguments.contains(QStringLiteral("--wireframe")))
+        viewport->show_wireframe();
+    if (count)
+        viewport->benchmark(std::min(count, 100000U),
+                            arguments.contains(QStringLiteral("--multiple-textures")));
+    if (pixel_smoke)
+        viewport->pixel_test([&](bool ok) {
+            if (hidden_pixel_smoke) {
+                const bool hidden_readback = !viewport->isExposed() && viewport->pixel_test_polled_while_hidden();
+                qInfo() << "Pixel readback completed while hidden" << hidden_readback;
+                ok = ok && hidden_readback;
+            }
+            qInfo() << "Pixel blend reference" << ok;
+            app.exit(ok ? 0 : 1);
+        });
+    if (capture)
+        viewport->capture(arguments.at(capture_at + 1), [&](bool ok) { app.exit(ok ? 0 : 1); });
+    if (!(smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke ||
+          rig_smoke || benchmark_rig || animation_bench)) {
+        window.viewport = viewport;
+        window.setup_files(actions);
+        viewport->register_input(actions, *window.menuBar()->addMenu(QStringLiteral("View")));
+        rig_controls = std::make_unique<foundation::RigControls>(window, *viewport, actions,
+            [&] { return animation_panel && animation_panel->is_animating(); },
+            [&](foundation::ObjectId target, foundation::AnimationChannel channel) {
+                return animation_panel && animation_panel->keyed_here(target, channel);
+            });
+        animation_panel = new foundation::AnimationPanel(window, *viewport, actions);
+        viewport->use_animation_panel(*animation_panel);
+        rig_controls->use_animation_panel(*animation_panel);
+        foundation::register_mesh_editor(window, *viewport, *animation_panel, actions);
+        shortcuts = std::make_unique<foundation::input::ShortcutManager>(actions, std::move(*defaults));
+        if (custom)
+            shortcuts->use_profile(std::move(*custom));
+        for (const auto& conflict : shortcuts->conflicts())
+            qWarning().noquote() << "Shortcut conflict" << conflict;
+        router = std::make_unique<foundation::input::InputRouter>(
+            actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
+            [viewport](QEvent& event) { return viewport->route_pointer(event); });
+    }
+    window.setCentralWidget(QWidget::createWindowContainer(viewport, &window));
+    if ((!development_run || workspace_smoke || workspace_capture) && rig_controls) {
+        if (workspace_smoke || workspace_capture) {
+            workspace_fixture.emplace();
+            if (!workspace_fixture->isValid()) return 1;
+            workspace_settings = std::make_unique<QSettings>(workspace_fixture->filePath("workspaces.ini"), QSettings::IniFormat);
+        } else
+            workspace_settings = std::make_unique<QSettings>("DynaMo", "DynaMo");
+        window.editor_settings = workspace_settings.get();
+        if (!workspace_capture) {
+            const auto data = workspace_smoke ? workspace_fixture->path()
+                : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+            if (!data.isEmpty()) window.enable_recovery(QDir(data).filePath("Recovery"));
+        }
+        workspaces = std::make_unique<foundation::Workspaces>(window, actions, *workspace_settings);
+        if (profile_at < 0)
+            if (auto profile = foundation::input::ShortcutProfile::deserialize(
+                    workspace_settings->value("input/v1/profile").toByteArray());
+                profile && profile->diagnostics.empty())
+                shortcuts->use_profile(std::move(*profile));
+        foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings);
+    }
+    window.show();
+    if (workspace_capture)
+        QTimer::singleShot(0, &app, [&] {
+            const bool ok = workspaces && workspaces->capture_presets(*viewport, arguments.at(workspace_capture_at + 1));
+            app.exit(ok ? 0 : 1);
+        });
+    if (workspace_smoke)
+        QTimer::singleShot(0, &app, [&] {
+            if (app.windowIcon().isNull() || app.applicationDisplayName() != QStringLiteral("DynaMo")) {
+                app.exit(1);
+                return;
+            }
+            const auto previous_document = viewport->document().id();
+            const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
+                               viewport->document().traversal().empty() && !viewport->project_dirty();
+            if (attachment_smoke) {
+                const bool ok = fresh && rig_controls && window.exercise_recovery(actions) &&
+                                rig_controls->exercise_attachment_authoring();
+                app.exit(ok ? 0 : 1);
+                return;
+            }
+            if (constraint_smoke) {
+                const bool ok = fresh && rig_controls && window.exercise_recovery(actions) &&
+                                rig_controls->exercise_constraint_authoring();
+                app.exit(ok ? 0 : 1);
+                return;
+            }
+            const bool ok = fresh && workspaces && workspaces->exercise() && rig_controls->exercise_inspector() &&
+                rig_controls->exercise_bone_creation() && rig_controls->exercise_property_editors() &&
+                foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&
+                window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
+                (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy());
+            app.exit(ok ? 0 : 1);
+        });
+    if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||
+        benchmark_rig || animation_bench || input_smoke || mesh_smoke || animation_smoke || character_pose_smoke || measure_timeline) {
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&] { shutdown.start(); });
+        QTimer::singleShot(15000, &app, [&app, viewport, pixel_smoke, capture] {
+            if (pixel_smoke || capture) qCritical().noquote() << viewport->pixel_test_status();
+            qCritical("GPU smoke test timed out");
+            app.exit(1);
+        });
+    }
+    const int result = app.exec();
+    return smoke && stage != Stage::finished && result == 0 ? 1 : result;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    QElapsedTimer startup;
+    QElapsedTimer shutdown;
+    startup.start();
+    const int result = run_editor(argc, argv, startup, shutdown);
+    if (shutdown.isValid()) {
+        qInfo() << "shutdown_ns" << shutdown.nsecsElapsed();
+    }
+    return result;
+}

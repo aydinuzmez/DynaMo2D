@@ -1,0 +1,118 @@
+find_package(Qt6 6.10 CONFIG REQUIRED COMPONENTS Widgets)
+find_package(Dawn CONFIG REQUIRED)
+find_package(PNG REQUIRED)
+
+add_library(foundation_renderer STATIC ../engine/renderer/scene_renderer.cpp ../engine/renderer/gpu_scene.cpp ../engine/renderer/gpu_deformation.cpp ../engine/renderer/png.cpp)
+target_include_directories(foundation_renderer PUBLIC ../engine)
+target_link_libraries(foundation_renderer PUBLIC dawn::webgpu_dawn foundation_render_scene PRIVATE PNG::PNG)
+foundation_target(foundation_renderer)
+
+qt6_add_executable(foundation_editor WIN32 MACOSX_BUNDLE application/main.cpp application/animation_panel.cpp application/mesh_editor.cpp application/workspaces.cpp application/editor_style.cpp application/shortcut_settings.cpp input/input.cpp viewport/viewport.cpp viewport/viewport_deformation.cpp viewport/viewport_scene.cpp)
+if(FOUNDATION_TESTS)
+    add_test(NAME editor.workspaces COMMAND foundation_editor --workspace-smoke)
+    set_tests_properties(editor.workspaces PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE)
+endif()
+if(FOUNDATION_TESTS AND TARGET foundation_format)
+    add_test(NAME editor.constraint-authoring COMMAND foundation_editor --constraint-authoring-smoke)
+    set_tests_properties(editor.constraint-authoring PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+    add_test(NAME editor.attachment-authoring COMMAND foundation_editor --attachment-authoring-smoke)
+    set_tests_properties(editor.attachment-authoring PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+endif()
+target_link_libraries(foundation_editor PRIVATE foundation_core foundation_renderer Qt6::Widgets)
+foundation_target(foundation_editor)
+target_compile_definitions(foundation_editor PRIVATE QT_NO_KEYWORDS)
+if(TARGET foundation_format)
+    target_link_libraries(foundation_editor PRIVATE foundation_format)
+    target_compile_definitions(foundation_editor PRIVATE FOUNDATION_VIEWPORT_FORMAT)
+endif()
+set(DYNAMO_BRANDING_DIR "${PROJECT_SOURCE_DIR}/assets/branding")
+qt_add_resources(foundation_editor dynamo_branding
+    PREFIX "/branding"
+    BASE "${DYNAMO_BRANDING_DIR}/web"
+    FILES "${DYNAMO_BRANDING_DIR}/web/dynamo-256.png")
+
+set_target_properties(foundation_editor PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME "DynaMo"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "org.spineproject.foundation"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
+if(APPLE)
+    enable_language(OBJCXX)
+    set_target_properties(foundation_editor PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
+    set(DYNAMO_MAC_ICON "${DYNAMO_BRANDING_DIR}/desktop/DynaMo.icns")
+    set_source_files_properties("${DYNAMO_MAC_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(foundation_editor PROPERTIES
+        MACOSX_BUNDLE_ICON_FILE "DynaMo.icns"
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/platform/DynaMoInfo.plist.in")
+    target_sources(foundation_editor PRIVATE viewport/surface_macos.mm "${DYNAMO_MAC_ICON}")
+    target_link_libraries(foundation_editor PRIVATE "-framework QuartzCore" "-framework AppKit")
+elseif(WIN32)
+    enable_language(RC)
+    set(DYNAMO_WINDOWS_ICON "${DYNAMO_BRANDING_DIR}/desktop/dynamo.ico")
+    configure_file(platform/dynamo-icon.rc.in "${CMAKE_CURRENT_BINARY_DIR}/dynamo-icon.rc" @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/dynamo-icon.rc"
+        PROPERTIES OBJECT_DEPENDS "${DYNAMO_WINDOWS_ICON}")
+    add_library(dynamo_windows_icon OBJECT "${CMAKE_CURRENT_BINARY_DIR}/dynamo-icon.rc")
+    set_target_properties(dynamo_windows_icon PROPERTIES LINKER_LANGUAGE CXX)
+    target_sources(foundation_editor PRIVATE viewport/surface_windows.cpp $<TARGET_OBJECTS:dynamo_windows_icon>)
+    target_link_libraries(foundation_editor PRIVATE user32)
+else()
+    message(FATAL_ERROR "The editor requires a macOS or Windows surface adapter.")
+endif()
+
+if(FOUNDATION_GPU_TESTS)
+    add_executable(foundation_gpu_deformation_test ../tests/gpu_deformation_smoke.cpp)
+    target_link_libraries(foundation_gpu_deformation_test PRIVATE foundation_renderer)
+    foundation_target(foundation_gpu_deformation_test)
+    add_test(NAME editor.gpu-deformation COMMAND foundation_gpu_deformation_test)
+    set_tests_properties(editor.gpu-deformation PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 20)
+    foreach(mode gpu-smoke gpu-failure-smoke gpu-loss-smoke gpu-pixel-smoke gpu-pixel-hidden-smoke gpu-edit-smoke gpu-input-smoke)
+        add_test(NAME editor.${mode}
+            COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:foundation_editor>
+                -DMODE=${mode} -P "${PROJECT_SOURCE_DIR}/tests/editor_smoke.cmake")
+        set_tests_properties(editor.${mode} PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 20)
+    endforeach()
+endif()
+
+if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headless)
+    find_program(FOUNDATION_DEMO_PYTHON python3)
+    if(FOUNDATION_DEMO_PYTHON)
+        add_test(NAME editor.gpu-rig-smoke
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_rig_demo.py"
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_rig_smoke.cmake")
+        add_test(NAME editor.gpu-mesh-smoke
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_deformation_demo.py"
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_mesh_smoke.cmake")
+        set_tests_properties(editor.gpu-mesh-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 50)
+        add_test(NAME editor.gpu-animation-smoke
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py"
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_animation_smoke.cmake")
+        set_tests_properties(editor.gpu-animation-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 45)
+        add_test(NAME editor.gpu-shared-rig-smoke
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_shared_rig_demo.py"
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_shared_rig_smoke.cmake")
+        set_tests_properties(editor.gpu-shared-rig-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 60)
+        set_tests_properties(editor.gpu-rig-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 40)
+    endif()
+endif()
+
+set(dynamo_shortcuts "${PROJECT_SOURCE_DIR}/editor/input/dynamo-default.json")
+set_source_files_properties("${dynamo_shortcuts}" PROPERTIES QT_RESOURCE_ALIAS "dynamo-default.json")
+qt_add_resources(foundation_editor dynamo_shortcuts PREFIX "/shortcuts" FILES "${dynamo_shortcuts}")
+if(FOUNDATION_TESTS)
+    find_package(GTest CONFIG REQUIRED)
+    add_executable(foundation_input_tests ../tests/input_tests.cpp input/input.cpp)
+    target_link_libraries(foundation_input_tests PRIVATE Qt6::Widgets GTest::gtest)
+    foundation_target(foundation_input_tests)
+    qt_add_resources(foundation_input_tests dynamo_shortcuts PREFIX "/shortcuts" FILES "${dynamo_shortcuts}")
+    add_test(NAME editor.input COMMAND foundation_input_tests)
+    set_tests_properties(editor.input PROPERTIES RUN_SERIAL TRUE)
+endif()

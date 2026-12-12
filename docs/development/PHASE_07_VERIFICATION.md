@@ -1,0 +1,363 @@
+# Phase 07 verification
+
+Criterion 12 is **PASS** in the verified macOS scope of the [Phase 07 master specification](../phases/PHASE_07.md). The tally moves from **12 PASS, 26 PARTIAL, 2 NOT VERIFIED** to **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Phase 07 remains open.
+
+## Criterion 8 — Professional Transform Tools
+
+This round is scoped to the canonical specification §12. Criteria 9 and 10 retain their prior acceptance status. DynaMo tests deliver Qt events to the native editor and render through Metal. Historical Spine Editor 4.3.00 equivalence and physical input remain separate verification tracks.
+
+| Requirement | Starting classification | Evidence in this round |
+|---|---|---|
+| Translate | Implemented and verified | Input smoke checks projected world X and reflected, sheared local X. The edited matrix and selected descendant local transform remain intact. |
+| Rotate | Implemented and verified | The input smoke drags the rotation ring in both coordinate modes. Rig smoke rotates a transform-constraint driver and checks the evaluated follower and history. |
+| Scale | Implemented and verified | Input smoke tests axis-constrained scale in both modes and compares the uniform handle's result to a scalar change of basis. |
+| Shear | Implemented and verified | Input smoke drags the shear handle in local and world frames and verifies grouped history. |
+| Pose manipulation | Partially implemented | Animate and linked-pose smoke deliver mouse and Escape events to the numeric control. Animate covers Auto Key enabled and disabled. Linked poses exercise sparse per-instance history and Setup isolation. |
+| Bone creation | Partially implemented | Workspace smoke exercises the existing New Bone dialog and the new viewport Create Tool through `N`, click, drag, Shift, Escape and undo/redo. |
+| Axis-specific handles | Implemented and verified | Input smoke drives axes on translate, scale and shear and checks resulting authored transforms. |
+| Uniform scale handle | Implemented and verified | The corner handle changes both basis lengths by the same ratio and undoes in one step. |
+| Local and world axes | Partially implemented | Explicit menu actions use the supplied, unassigned reference actions. Local/world handle tests drive the same viewport action path. |
+| Numeric property editing | Partially implemented | Setup, Animate and linked pose support continuous local-field preview. The editor snapshots the evaluated input before starting the drag. |
+| Multi-selection transforms | Implemented and verified | Setup, Animate and linked-pose fixtures use groups. Parent-plus-descendant selection changes inherited descendants only once. |
+| Contextual transform options | Implemented and verified | Existing tool switching remains. Create is available for a valid Setup parent and is gated in Animate and instance pose editing. |
+| Visual pivot indicators | Implemented and verified | The gizmo shows the same mean pivot before and throughout manipulation. Selected descendants do not contribute a duplicate pivot. |
+| Bone name overlays | Not implemented | Native Metal framebuffer capture shows Unicode-capable Qt-rasterized labels on the linked Surveyor character. |
+| Configurable overlay visibility | Implemented and verified | Native shortcuts independently toggle bones and names. The global overlay switch remains available. |
+| Negative scale | Implemented and verified | A reflected child retains its authored transform during grouped parent motion. |
+| Reflections | Implemented and verified | Axis projection is checked with a negative determinant on the edited object. |
+| Sheared input | Implemented and verified | Local translation preserves the original, sheared linear map. |
+| Parent-child transforms | Implemented and verified | The descendant local value and expected world movement are checked in the native group transform. |
+| Transform inheritance | Implemented and verified | The viewport uses the existing inherited frame calculation. `Rig.AffineInheritanceAndSeparatePoses` covers the inheritance variants. Native input checks parent and descendant behavior. |
+| Constraints | Partially implemented | The native rig fixture checks IK and aim target pointing and transform-constraint driver rotation. It checks transient evaluated output, cancellation and command history. |
+| Character-specific setup overrides | Implemented and verified | Shared-rig pose smoke checks independent overrides, unchanged master and sibling instances, reset, undo and redo. |
+| Atomic commit | Implemented and verified | Native manipulation assertions check one document revision per persistent gesture and one-step undo/redo. Auto Key off leaves transient edits until Key Edited. |
+| Escape restores prior state | Implemented and verified | The viewport group, Create Tool and Setup, Animate and linked-pose numeric tests check that Escape leaves the command revision untouched and restores the original pose. |
+
+Evidence files: [Metal bone name capture](../../build/phase07/criterion8/bone-names-final.png), [targeted native tests](../../build/phase07/criterion8/final-targeted.log) and [linked pose smoke](../../build/phase07/criterion8/bone-names-final.log).
+
+Reproduce with the existing macOS regression commands below. For the targeted transform tests, use `ctest --preset mac-arm64-editor-debug -R 'editor.workspaces|editor.gpu-(input|rig|animation|shared-rig)-smoke' --output-on-failure`. For the capture, run the debug editor with `DYNAMO_BONE_NAMES_CAPTURE` set to the destination PNG and arguments `--project PROJECT --character Surveyor --gpu-character-pose-smoke` on a fixture generated by `scripts/create_shared_rig_demo.py`.
+
+The viewport Create Tool supports Setup click and drag with a selected bone or skeleton parent and Shift to keep the parent selected. Spine-specific recreating and attachment compensation workflows remain separate from this transform acceptance. Bone name layout uses a bounded on-screen atlas and can overlap when there is no free nearby placement. Exact Spine comparison includes those differences and remains unverified.
+
+## Criterion 9 — Functional Hierarchy Authoring
+
+This checklist follows canonical §14. Existing acceptance for Transform Tools and the eight earlier passing criteria is maintained independently.
+
+| Requirement | Starting classification | Current implementation and evidence |
+|---|---|---|
+| Project and rig categories | Implemented and verified | The hierarchy shows stable records for master rigs, linked characters, bones, slots, attachments, skins, constraints, meshes, deformers, rig controls and animations. The project is the active document context. |
+| Expand and collapse | Implemented and verified | Qt tree controls and registered context actions retain existing behavior. Filtering restores the prior expansion set. |
+| Search and filtering | Partially implemented | A type filter combines with text search, preserving matching ancestors. Search navigation uses the profile's F3, Shift+F3 and Command+Enter actions. |
+| Single and multi-selection | Implemented and verified | Native modifier selection and shared viewport selection retain stable IDs. |
+| Rename | Implemented and verified | F2 edits the selected name. F4 previews batch name replacements in the selection or active project. Submission is one guarded command batch. |
+| Duplicate | Partially implemented | A single named or multi-root copy uses `DuplicateHierarchy`. The workspace fixture sends the reference Command+D chord. |
+| Delete | Implemented and verified | Existing selection-root deletion uses atomic validation and history. Model rows are removed incrementally and can be restored by Undo. |
+| Visibility | Implemented and verified | The existing batch visibility action uses the reference H chord in the workspace fixture. |
+| Context menus | Implemented and verified | Native context menus reuse the registered rename, duplicate, visibility and delete actions for selected rows. |
+| Sibling drag order | Implemented and verified | The existing Qt drop path uses deterministic `OrderObjects` ranks. Presentation ranks remain independent of native slot draw order. |
+| Reparenting | Implemented and verified | The existing drop validates parents and preserves world transforms. The fixture checks rejected drops and history. |
+| Visual draw order | Implemented and verified | The semantic slot-order dialog retains its prior Quartz drag and authoritative `UpdateRig` evidence. |
+| Selection synchronization | Implemented and verified | Hierarchy filters and committed changes preserve stable object selection through the existing viewport selection path. |
+| Keyboard navigation | Partially implemented | The editor verifies Parent, Child, sibling navigation, search and its text-field isolation. The synthetic fixture checks Qt focus ownership before dispatch. |
+| Scalable model/view updates | Partially implemented | Creation, deletion, reparent, rename and order changes update existing Qt model rows. The 2,048-sibling fixture checks an unaffected persistent index and records timings. |
+| Data integrity and serialization | Implemented and verified | New group-copy coverage verifies internal ID remapping, retained external references, rejection of overlapping roots and dangling references, undo/redo and deterministic v6 round trips. Existing backwards-compatibility tests remain in the regression matrix. |
+
+A selected rig and its selected linked character or clip share a newly remapped rig in the copy. A linked character copied on its own continues to reference the original rig and preserves its own overrides. Registered assets are shared. Single-instance FFD, warp-point and stack-strength records must be copied through their owning mesh or warp. Copied stand-alone fallback skins become regular skins, and copied stand-alone constraints start disabled. These rules preserve the original rig's semantic state.
+
+Native Quartz evidence covers [same-parent reorder](../../build/phase07/criterion9/quartz-above.log), [cross-parent insertion](../../build/phase07/criterion9/quartz-cross.log), [invalid drop rejection](../../build/phase07/criterion9/quartz-invalid.log) and [semantic slot order](../../build/phase07/criterion9/quartz-slot.log). The workspace tests use Qt-delivered key and widget events for search, rename, duplicate and visibility. Physical devices were not used.
+
+Reproduce the scale fixture with `DYNAMO_LARGE_HIERARCHY=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`. It checks creation, removal, protected indexes, nested expansion, filtering and save/reopen. The new `SharedRig.HierarchyCopiesRemapSelectedRigLinksAndRetainExternalReferences` test covers a copied skeleton, character and clip. The [headless copy check](../../build/phase07/criterion9/cli-copy.log) also executes `duplicate_hierarchy`, undo and redo before reopening.
+
+## Criterion 10 — Context-Sensitive Inspector
+
+This round covers the canonical §15 checklist. Native evidence uses Qt events in the macOS editor and the actual textured Metal viewport.
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Reusable metadata and selection context | Implemented and verified | Stable field IDs, editor types, units, range, defaults and animation channel metadata. The property list intersects compatible fields across the selection. Animate offers channels validated against the current clip and target. |
+| Numeric, Boolean, enum, color and asset controls | Implemented and verified | Workspace tests exercise typed edits, alpha color, a registered project image, and invalid range feedback. The selected image persists under its relative path. |
+| Transform, bone and skeleton | Implemented and verified | Existing transform entry, numeric scrub, mixed transforms and Setup/Animate tests are retained. Bone length, visibility and inheritance use typed fields. |
+| Slot, attachment and skin properties | Implemented and verified | Slot tint, visibility, blend, draw order and attachment key, attachment tint, image and region geometry, and skin fallback. Texture reassignment and animated slot keys have native evidence. Skin mapping authoring remains in the separate rigging workflow. |
+| Constraint properties | Implemented and verified | Constraint mix, enabled state, coordinate mode, IK bend, applicable free targets and per-component transform influences. Native Setup scrub and Animate Auto Key verify the authoritative path. |
+| Mesh, Warp, FFD and Stack | Implemented and verified | Mesh topology counts provide context. FFD and Warp numeric fields use existing channels. Stack strength resolves a binding or selected stage to the owning mesh operation. The viewport fixture checks evaluated geometry, Escape and exact undo/redo. |
+| Animation, Rig Control and Driven Response | Implemented and verified | Clip frame rate, control value and metadata, and drive interpolation and response scale/offset use typed fields. The fixture edits response offsets through the existing dependency evaluator and verifies one atomic commit for two different starting values. |
+| Multi-selection and mixed values | Implemented and verified | Native transform and mixed Drive Offset tests exercise compatible intersections and grouped history. Incompatible target fields are filtered out. |
+| Default and inherited reset | Implemented and verified | Typed defaults use definition values. Native linked length reset preserves an unrelated sparse transform override. The pinned source test compares the original file bytes after override and history. |
+| Key indicators and creation | Implemented and verified for the exercised native paths | Bone channels retain existing handling. The shared property path covers the existing slot, constraint, FFD, Warp, Stack and Rig Control channels. Native evidence includes Auto Key for constraint mix, one Key Edited transaction spanning stack, tint, attachment, draw order, control value, FFD, Warp strength and Warp point, and playhead and history refresh. |
+| Continuous evaluation, Escape and atomic commit | Implemented and verified for the exercised native paths | Preview values feed the existing evaluator. Native assertions check unchanged revision during preview, restoration on Escape, evaluated geometry and one-step undo/redo. Discrete enums and metadata use ordinary field edits. |
+| Validation, persistence and future discoverability | Implemented and verified | Authoritative batch validation rejects a control range edit without changing the revision. A native save, fresh project and reopen compares stable records, image reference, animation tracks, and evaluated mesh. The format remains v6. Metadata is editor-facing and designed for later Python/MCP discovery. |
+
+Stack strength belongs to the owning mesh operation. Any animation track uses the existing binding ID. Setup previews for a stage without a binding use its mesh and operation IDs. Driven Response previews retain the compiled graph, invalidate the affected cached response and use the normal combination order. They clear on cancellation or commit.
+
+The channel audit covers all 28 existing channels. The dedicated transform controls handle translation X/Y, rotation, scale X/Y and shear X/Y. The property table handles slot tint RGBA, attachment and draw order, constraint mix, IK bend, free target X/Y and transform influence for translation, rotation, scale and shear, FFD X/Y, Warp strength and point X/Y, control value, and stack strength. Current-time indicators distinguish all versus some selected targets. Key Edited and Auto Key share the animation transaction path. Existing animation channels and format semantics are unchanged.
+
+## Criterion 11 — Bone and Constraint Authoring
+
+The checklist covers the bone and constraint responsibilities in §16 of the [master specification](../phases/PHASE_07.md). Slot, attachment, skin and draw order authoring belong to Criterion 12. A textured region serves only as the native constraint test fixture.
+
+| Requirement | Starting classification | Evidence |
+|---|---|---|
+| Root and child bone creation | Implemented and verified | The existing workspace smoke drives the native New Bone dialog and the Setup Create Tool through click, drag, Shift and Escape. Child placement and undo/redo are asserted. |
+| Bone selection, naming, visibility and overlays | Implemented and verified | Existing native workspace, hierarchy and shared-rig tests cover selection, rename, visibility, bone overlays and names. |
+| Length, orientation and Setup transforms | Implemented and verified | Existing Inspector and viewport tests check numeric length, rotation, axis modes, reflected and sheared transforms, grouped operations and cancellation. |
+| Transform inheritance | Implemented but not verified as part of constraint authoring | The native test changes inheritance in the Inspector and checks evaluated output. It also changes the IK child to an unsupported inheritance mode, checks the resulting visual-diagnostic data and undoes the edit. All five modes retain core coverage under affine parents. |
+| Parent assignment and multi-bone operations | Implemented and verified | Prior native hierarchy tests retain Quartz drop verification, world preservation, grouped reparent and duplicate, delete and history. |
+| Constraint creation and naming | Partially implemented | Registered New IK and New Transform actions open the same Setup authoring dialog. Native tests create named one-bone IK/aim, two-bone IK and transform constraints and rename a constraint without replacing its ID. |
+| Affected bone, chain and target assignment | Partially implemented | The dialog lists bones from the owning rig and lists only direct children for the chain. IK and aim accept a point or bone target. Transform requires a bone. Native retargeting changes the evaluated forearm tip and preserves it across history. |
+| Parameters, mix and enablement | Partially implemented | Existing typed Inspector fields still expose animation parameters. The Setup dialog exposes enabled state, elbow side, local/world transforms, per-component influence and affine offset. The native test verifies a numeric offset against the existing solver and constraint mix against the actual result. |
+| Ordering, validation and diagnostics | Not implemented as a cohesive editor workflow | Evaluation order is editable and distinct from tree position. Native authoring rejects an invalid upstream dependency atomically, then accepts valid order and confirms the downstream follower. The Inspector and hierarchy identify the references. Viewport markers highlight the selected chain and expose runtime failures. Core tests cover cycle rejection, invalid references and affine cases. |
+| Constraint duplication and deletion | Implemented but not verified in the editor | The native test uses the shared Duplicate and Delete actions and checks undo/redo with exact record identity. A standalone duplicate starts disabled per the existing hierarchy command policy. |
+| Setup/Animate isolation and key editing | Partially implemented | The native test verifies disabled structural editing in Animate, transient evaluated mix, Escape, Key Edited, Auto Key, the current-time indicator and atomic history. |
+| Master rig and linked poses | Implemented and verified for existing core workflows | Two linked characters follow the edited master target. One retains an independent sparse mix override. Shared-rig, external source-byte and incompatible edit regressions stay in the matrix. |
+| Native save and reopen | Not implemented for the combined authoring workflow | The native test uses the regular editor save, new project and open paths. It compares all three stable constraint records, the clip and evaluated output after reopening. |
+| Spine-compatible input | Partially implemented | Both reference constraint creation actions remain unassigned. The native test dispatches the registered actions. Historical Spine Editor 4.3.00 interaction equivalence remains NOT VERIFIED. |
+
+The targeted test is `ctest --preset mac-arm64-editor-debug -R '^editor.constraint-authoring$' -V`. It sends Qt events in the macOS editor and checks prepared viewport results against known IK endpoints and transform offsets. The [native log](../../build/phase07/criterion11/authoring-final.log) records the fixture. The established regressions separately cover affine inheritance, reflected-parent IK, incrementally ordered solves, incompatible structural edits, Metal lifecycle and external rig persistence. Physical input and historical Spine behavior remain outside the verified results.
+
+## Criterion 12 — Slots, Attachments, Skins and Draw Order
+
+This checklist covers the slot, attachment, skin and semantic draw-order responsibilities of [§16](../phases/PHASE_07.md).
+
+| Requirement | Starting classification | Current evidence |
+|---|---|---|
+| Slot creation, naming, bone assignment and selection | Partially implemented | Native New Slot creates stable objects. Configure Slot renames and moves a slot to another bone in the same rig. An invalid name rejects the entire rename/reparent transaction. Existing hierarchy and viewport selection remain shared. |
+| Slot tint, opacity, blend and visibility | Partially implemented | Existing Inspector color, opacity and visibility fields are retained. Configure Slot exposes all four supported blend modes. The native fixture checks normal and additive pixels on overlapping art. The CPU reference tests cover all four blend equations. |
+| Attachment creation, replacement and registered assets | Partially implemented | Native dialogs create region and mesh attachments, reassign a registered image while retaining the attachment ID, and expose the authored affine offset. The pixel regression checks a texture replacement and its undo. |
+| Geometry, tint, visibility and lifecycle | Partially implemented | Mesh attachment creation and duplication retain the source geometry ID. Existing Inspector handles region dimensions, pivot, tint and attachment visibility. Removing an attachment removes affected skin mappings atomically and undo restores the original IDs and output. Slot duplication and group deletion use the accepted hierarchy actions. |
+| Active attachment assignment and missing mappings | Partially implemented | Setup chooses a logical key from the owning rig or hides the slot. Animate stages the same logical key in the clip. Native output verifies fallback, an absent mapping and recovery by undo. Required asset and reference validation remains authoritative. |
+| Skin creation, naming, duplicate/delete and replacement | Partially implemented | Native New Skin and Configure Skin maintain named slot/key mappings. The fixture switches a mapping between a mesh and a region, checks evaluated results, and duplicates and deletes a skin without duplicating the referenced attachment. Assigning a new fallback updates the previous fallback in the same transaction. |
+| Skin selection and context | Partially implemented | Native actions switch the active skin per rig in Setup and Animate. The live viewport renders the alternate artwork. Structural edits are Setup-only. The linked character's authored skin is independent of other instances and can return to inherited fallback. |
+| Visual, multi-slot and semantic draw order | Partially implemented | Native visual order moves a selected group as one edit. The viewport test captures the front attachment changing when the semantic order reverses. Tree sibling order and constraint ordering are separate. The macOS Quartz row-drag fixture also passed against the updated dialog. |
+| Animated attachment, color, opacity and draw order | Partially implemented | The native fixture stages an attachment key, color and draw order, uses an opacity scrub and Escape, captures the transient painter order, then verifies Key Edited, Auto Key, current-frame keys and atomic history. |
+| Master and character appearance | Partially implemented | Embedded characters render different artwork while the master and peer records remain equal to their original values. The pinned external case captures edited and inherited frames, checks undo/redo and compares the source file byte for byte. |
+| Save, reopen and deterministic v6 persistence | Implemented but not verified | Native save/reopen compares stable slot, attachment, skin, clip, character and mesh records and re-evaluates painter order. Repeated save produces byte-identical v6 output. Core legacy and deformation regressions stay in the matrix. |
+| Spine compatibility | Partially implemented | The supplied unassigned New Slot and New Skin bindings remain unassigned. Next/Previous Skin use the supplied Period/Comma bindings and the existing central action dispatch. Native outputs confirm the DynaMo behavior. Historical Spine Editor 4.3.00 equivalence remains NOT VERIFIED. |
+
+Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V`. Set `DYNAMO_ATTACHMENT_EVIDENCE` to a directory to retain the Metal framebuffer PNGs. The fixture checks pixel colors and prepared painter order separately. [Native fixture log](../../build/phase07/criterion12/authoring-final.log) · [Frame captures](../../build/phase07/criterion12/frames/) · [Quartz row drag](../../build/phase07/criterion12/quartz-slot.log)
+
+## Milestones
+
+- **A, editor foundation.** The shell uses named hierarchy, inspector, animation and diagnostics docks, six persistent workspace presets, custom layouts, viewport focus, a shared dark palette and a contextual authoring toolbar. Viewport, hierarchy and Inspector now share persistent-object multi-selection. Viewport mesh selection follows its attachment or mesh scope. The Dopesheet and Graph share one clip-scoped key selection. Tracks use clip, target and channel identity. Rig Controls and Deformer Stack selections are connected to the Inspector and authoring hierarchy. Authored warp selections use persistent point IDs.
+- **B, rigging and project authoring.** Hierarchy name/type search and in-place updates for nonstructural transactions are implemented. The Inspector supports typed Setup properties and atomic numeric edits across selected objects, including slot draw order. Hierarchy drag-and-drop supports position-aware group insertion above, below or onto a target in one command. The hierarchy also supports batch visibility, subtree deletion and keyboard navigation. Crash recovery is available through the File menu. Deeper property editing and asset workflows remain open.
+- **C, deformation authoring.** The existing verified Phase 06 viewport editing paths are retained and reachable through workspace tools. Professional authoring panels and remaining in-viewport topology and weighting workflows are open.
+- **D, animation authoring.** The existing animation dock, Auto Key and playback paths are integrated into the workspace shell. Deeper Dopesheet, Graph and playback refinement remains open.
+- **E, compatibility and polish.** The shortcut dialog supports named profiles, contextual conflict explanations, import, export and default restoration. Initial diagnostics are available. The supplied 394 action identities cross-check against the compatibility table. Full historical behavior comparison, professional preference coverage and performance evidence remain open.
+
+## Acceptance matrix
+
+| # | Criterion | Status | Evidence and remaining work |
+|---:|---|---|---|
+| 1 | Integrated main window | PARTIAL | The workspace smoke launches the native shell, switches layouts and exercises Inspector and Settings. Additional authoring options, hierarchy and dedicated tool panels remain open. |
+| 2 | Presentation architecture | PARTIAL | Workspace and shortcut preferences have editor-owned modules. The hierarchy remains item-based and presentation state still spans several local selection models. |
+| 3 | Visual design system | PARTIAL | A shared native palette, focus and toolbar rules exist. Icon, custom canvas and component style consolidation remains open. |
+| 4 | Dockable and floating panels | PASS | The native workspace smoke floats Animation, switches away and back, restores it and resets the layout to a docked state. |
+| 5 | Persistent configurable workspaces | PASS | The native smoke switches all six presets, saves and renames a custom layout, tests viewport focus, reopens settings and restores the saved layout. |
+| 6 | Unified selection | PASS | Viewport, hierarchy, Inspector and Rig Controls share persistent object selection. Mesh vertex, edge and face selection is attachment- and topology-scoped. Authored warp points synchronize by persistent ID and empty lattice cells retain a local cell identity. The stack dialog retains a mesh-scoped stage ID, and both animation canvases share clip-scoped track and key selection with filtering and independent cancellation. The workspace, mesh and animation tests exercise those surfaces. |
+| 7 | Viewport navigation | PARTIAL | Existing navigation and native input smoke remain available. Filtering, context-sensitive commands and full hardware workflow verification remain open. |
+| 8 | Transform tools | PASS | Native macOS Setup and Animate tests cover local and world transform handles, shared pivots, grouped and constrained edits, Setup bone creation, name overlays, and continuous numeric manipulation of Animate and linked poses. Tested commits are atomic and Escape restores the prior state. See the requirement checklist above. |
+| 9 | Hierarchy authoring | PASS | Native workflow tests cover single and grouped selection, duplication, rename, filtering, visibility, navigation and deletion. Quartz tests cover sibling ordering, world-preserving cross-parent insertion, invalid drops and slot draw order. The scale fixture verifies incremental insert/remove, nested expansion, persistent indexes and save/reopen. See the checklist above. |
+| 10 | Context-sensitive Inspector | PASS | Native macOS Setup, Animate and linked Inspector workflows cover typed properties, evaluated Stack and Driven Response previews, cancellation, atomic history, field-level resets and v6 save/reopen. See the Criterion 10 checklist. |
+| 11 | Bone and constraint authoring | PASS | Native macOS Setup creates, retargets, configures, orders, duplicates and deletes supported constraints. Tests verify IK, aim and transform outputs, diagnostics, existing bone workflows, Animate and linked poses, history and reopened v6 output. See the Criterion 11 checklist. |
+| 12 | Slot, attachment, skin and draw order | PASS | Native macOS authoring verifies same-rig slot reparenting, region and mesh attachments, active/fallback skins, grouped and Quartz-dragged draw order, animation and linked artwork. Metal framebuffer checks and byte-identical v6 resave verify the integrated output. See the Criterion 12 checklist. |
+| 13 | Shared rig and linked characters | PARTIAL | Existing linked characters and native shared rig regression remain available. Expanded artwork, mesh and master-scope UI remains open. |
+| 14 | External rigs and overrides | PARTIAL | Prior external weight and rig workflows remain tested. Scope, revisions and conflict diagnostics require more UI integration. |
+| 15 | Main viewport mesh editing | PARTIAL | Native Metal and CPU fallback smoke verifies direct nonlinear vertex, edge and face editing, including prepared-preview and committed render-geometry agreement. Complete topology and UV authoring in the main workspace remain open. |
+| 16 | Professional weight painting | PARTIAL | Direct viewport strokes and undo remain verified. Brush options, locking, assignment and override controls need integrated panels. |
+| 17 | Integrated FFD | PARTIAL | Native main viewport FFD and Auto Key remain tested. Soft selection and the full copy, paste, rotate and scale workflow remain open. |
+| 18 | Warp and Nested Warp | PARTIAL | Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement. |
+| 19 | Deformer Stack interface | PARTIAL | Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified. |
+| 20 | Custom Rig Controls | PARTIAL | Existing dialogs and runtime evaluation remain available. The Rig Controls workspace has a selection dock synchronized with the hierarchy and Inspector. Dedicated authoring controls are open. |
+| 21 | Driven Parameters | PARTIAL | Existing validated authoring and response behavior are retained. Interactive graph and detailed diagnostics remain open. |
+| 22 | Setup and Animate separation | PARTIAL | The toolbar displays current mode. The Inspector disables Setup authoring fields in Animate. Expanded context availability and feedback remain open. |
+| 23 | Professional Dopesheet | PARTIAL | Existing Dopesheet operations and native smoke are retained. Filter targets follow the full object selection and key selection is shared with the Graph. Remaining professional filtering, context and synchronization workflows are open. |
+| 24 | Professional Graph Editor | PARTIAL | The Graph shares the Dopesheet’s clip-scoped key selection, supports marquee on the active curve and uses both coordinates for numeric key picking. Rich multi-channel visibility and interaction verification remain open. |
+| 25 | Playback and ghosting controls | PARTIAL | Existing playback actions and animation dock remain available. Full playback settings and textured ghost controls remain open. |
+| 26 | Auto Key and keyframe authoring | PASS | Existing native animation and deformation smoke exercises key creation, Auto Key, preview and history with the authoritative clip. |
+| 27 | Centralized input dispatch | PASS | Input unit tests and native smoke cover the shared registry, dispatch, focus isolation and router. New toolbar actions reuse the same IDs. |
+| 28 | Default Spine Compatible profile | PASS | The bundled profile remains immutable and active by default. Native settings smoke verifies custom rebinding without altering the packaged reference. |
+| 29 | Audit of 394 supplied actions | PARTIAL | All 394 category/action pairs match the existing matrix. Coverage is 39 DynaMo-verified, 95 implemented with verification pending and 260 planned. Planned entries distinguish workflow gaps, feature dependencies and applicability pending. Per-workflow reference checks remain open. |
+| 30 | Verified compatible interactions | NOT VERIFIED | DynaMo behavior has automated coverage. Exact historical Spine Editor 4.3.00 equivalence is still unavailable and the launcher and inspected beta provide distinct evidence. |
+| 31 | Shortcut configuration | PASS | The macOS workspace smoke exercises search, alternative and unassigned bindings, contextual conflict explanations, per-binding reset, file export, Spine text import, future-action preservation, profile switching, persistence and immutable default restoration in the editor. Unit tests cover case, punctuation, keypad and literal/physical key overlaps. Windows and physical keypad input remain unverified. |
+| 32 | Project and asset management | PARTIAL | Existing open, save and portable Save As are retained. New and Open Recent actions are available. Native smoke covers creating a fresh document. Asset browsing and broader recent-file verification remain open. |
+| 33 | Safe save and recovery | PASS | Dirty revisions receive atomic recovery copies in the per-user data directory. The native editor smoke rejects a malformed recovery copy, opens a valid copy as an unsaved document, saves to a different directory, reopens it, checks the rebased asset and compares the original file byte for byte. Existing Save and Save As safeguards remain covered. |
+| 34 | Atomic history and cancellation | PARTIAL | Existing native history and Escape regressions pass. Setup group transform, Animate group Auto Key, linked-character pose, sibling ordering, numeric editing, visibility and deletion use guarded authoritative transactions. The viewport cancels an active transform with Escape before clearing the selection. Workflows for the rest of the phase remain open. |
+| 35 | Settings and diagnostics | PARTIAL | The shortcut settings dialog and filtered viewport/file diagnostics dock exist. Broad preferences and structured tool diagnostics are open. |
+| 36 | Accessibility and high DPI | PARTIAL | New search, Inspector and settings controls have accessible names. Native HID and accessibility workflow verification remain open. |
+| 37 | Performance and scalability | PARTIAL | Workspace switching is measured through restored Qt layout. A small native selection fixture measures synchronous hierarchy and Inspector updates. Large hierarchy, inspector, playback and memory measurements remain open. |
+| 38 | Future extension readiness | PARTIAL | Workspaces and registered actions stay separate from the project. Full editor integration contracts for future panels remain open. |
+| 39 | Professional demo workflows | NOT VERIFIED | The prior four-character demo remains available. Six workspace stills use Beacon in the inherited demo. The full Phase 07 authoring and recording sequence remains pending. |
+| 40 | Regression verification and documentation | PARTIAL | The existing macOS matrix and the expanded workspace/Inspector/shortcut smoke cover this increment. Final Phase 07 workflow evidence and documentation remain open. |
+
+## Workspace captures
+
+The [native Inspector capture](../../build/phase07/selection-inspector.png) shows two selected bones with different lengths and local X values. It is a Qt widget capture from the automated fixture. The viewport framebuffer is documented separately in the six workspace stills.
+
+These images combine the native Qt shell with the actual Metal viewport framebuffer from the existing Beacon deformation project. They document these layouts at the checkpoint.
+
+- [Rigging](../../build/phase07/targeted/workspaces/rigging.png)
+- [Animation](../../build/phase07/targeted/workspaces/animation.png)
+- [Mesh Editing](../../build/phase07/targeted/workspaces/mesh-editing.png)
+- [Weight Painting](../../build/phase07/targeted/workspaces/weight-painting.png)
+- [Deformation](../../build/phase07/targeted/workspaces/deformation.png)
+- [Rig Controls](../../build/phase07/targeted/workspaces/rig-controls.png)
+
+Run the editor with `--project PROJECT --character Beacon --capture-workspaces OUTPUT_DIRECTORY` to reproduce the stills. The capture harness uses isolated settings.
+
+## Previous rigging and Inspector checkpoint
+
+At that checkpoint the acceptance totals were **8 PASS, 30 PARTIAL, 2 NOT VERIFIED** across all 40 rows. Animate numeric editing shares the viewport pose transaction. The slot-order dialog and reference shortcuts update the skeleton’s semantic draw order through the Command API. Character transform reset removes selected pose overrides and preserves separate length overrides.
+
+At that checkpoint Criterion 8 still required bone names, axis-handle and constraint coverage, and continuous numeric preview with cancellation. Criterion 9 still requires broader category duplication and bulk workflows, richer filters, and scalable structural model updates. Criterion 10 still requires reusable property metadata across remaining categories, channel key indicators and controls, broader validation and reset support, and color and asset editors. These gaps carry forward into the remaining Milestone B authoring workflows and Milestone C panels.
+
+## Previous focused acceptance checklist
+
+This table records the preceding multi-criterion round covering canonical §§12, 14 and 15.
+
+| Criterion | Existing native evidence | Newly verified workflow | Remaining implementation or evidence |
+|---|---|---|---|
+| 8 | Translate, rotate, scale, shear and nudge through the viewport. Setup, linked poses, Animate, Auto Key, Key Edited and history. | The editor input smoke hits the rotation ring and uniform-scale handle. The workspace smoke checks numeric bone drag, Escape, unchanged preview revision and one guarded release. | Viewport bone name overlays and complete bone creation workflow. Full handle, inherited axes, reflections and constraint interaction combinations across Setup, Animate and linked poses. Native continuous drag in Animate and linked pose needs a dedicated fixture. |
+| 9 | Synchronized selection, name/type search, atomic group visibility/delete, validated sibling ordering and world-preserving reparent. | Reparent moves existing rows. A 2,048-sibling fixture checks row identity, persistent index, expansion and selection through rename and reparent. Quartz-driven drag-and-drop verifies slot order and world-preserving hierarchy reparenting. | Duplication and bulk operations across more supported categories, richer filters, remaining hierarchy categories, and scalable insert/remove. Large-project coverage for filtering, undo and reopen. |
+| 10 | Typed Setup fields, mixed bone values, Animate numeric editing, Auto Key, unkeyed edits and inherited transform reset. | Bone transform key indicators for all or part of the selection. Key Edited control using the existing action. Continuous bone transform drag shares the viewport editor. | General property metadata, color and asset editors, remaining mesh, deformation, animation, control and override properties, continuous preview for other applicable numeric fields, broader resets, and validation across the remaining categories. |
+
+## Verification matrix
+
+The new desktop smoke exercises settings in a temporary INI file. It verifies a fresh project, six presets, floating Animation restoration, viewport focus, in-place Inspector rename, typed Setup properties, Animate isolation, hierarchy filtering, Qt-delivered hierarchy modifier-click and mixed bone length editing, the guarded bone move handler, undo/redo and saving and dispatching an edited shortcut. Qt-delivered widget events verify editor behavior. A separate Quartz run verifies a drag-and-drop through the macOS window system, including world transform preservation and undo. Physical trackpad and keyboard input remain unverified. It does not affect authoring settings.
+
+| Configuration | Test count |
+|---|---:|
+| Headless ARM64 Debug, Release, RelWithDebInfo, ASan/UBSan | 54/54 each |
+| Headless Rosetta x64 Debug | 54/54 |
+| Desktop ARM64 Debug, Release, ASan/UBSan with native Metal | 68/68 each |
+
+The focused macOS matrix is recorded in `build/phase07/focused-closeout/`. The final desktop runs use the `*.final.log` suffix. The preceding rigging round is in `build/phase07/rigging-closeout/`, with its final desktop reruns using `*.latest.log`. An earlier sanitizer run failed at the synthetic hierarchy Parent shortcut assertion. The final sanitizer workspace rerun passed. The earlier failure remains unexplained. The new format regression covers grouped sibling insertion, reparenting, validation and deterministic save/reopen. The CLI smoke also applies `order_objects`, undoes and redoes it, then reopens the version 6 result. The workspace smoke deadline is 25 seconds to accommodate its larger integrated workflow under sanitizers. GPU smoke deadlines are unchanged. The workspace smoke also runs the named shortcut profile and project recovery workflows. ASan/UBSan instrument the project targets. Pinned prebuilt Qt and Dawn dependencies are outside project instrumentation. Windows x64, Direct3D 12, historical Spine parity and physical display scanout remain **NOT VERIFIED**.
+
+```sh
+export VCPKG_ROOT="$PWD/.tools/vcpkg"
+export PATH="$PWD/.tools/venv/bin:$PWD/.tools/pkgconf/local/bin:$PATH"
+export UBSAN_OPTIONS=halt_on_error=1
+for preset in mac-arm64-debug mac-arm64-release mac-arm64-relwithdebinfo \
+  mac-arm64-sanitizers mac-x64-debug mac-arm64-editor-debug mac-arm64-editor-release; do
+  cmake --build --preset "$preset"
+  ctest --preset "$preset" --output-on-failure
+done
+cmake --build build/phase03/editor-asan
+ctest --test-dir build/phase03/editor-asan --output-on-failure
+ctest --preset mac-arm64-editor-release -R editor.workspaces -V
+```
+
+The scale fixture uses an isolated recovered test document. Run it with `DYNAMO_LARGE_HIERARCHY=1 ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`. It verifies stable moved-row identity, an unaffected persistent Qt index, selection and root expansion after rename and reparent.
+
+## Criterion 8 regression evidence
+
+The five established headless configurations passed 54/54 each. Final ARM64 desktop Debug and Release both passed 68/68. The first run of the final sanitizer build passed all transform workflows. The separate `editor.gpu-smoke` timed out after the resized frame and before the restored frame, yielding 67/68. This failure did not emit an ASan or UBSan diagnostic. See `build/phase07/criterion8/desktop-asan.final.log`. The resize, minimize and restore assertions and deadlines remain unchanged. The same window lifecycle test then passed five consecutive runs on the unchanged sanitizer build. The original timeout remains unexplained. See `desktop-asan-restore-repeat.log` in the same directory. The complete confirmation suite on that unchanged build passed 68/68 in `desktop-asan.confirmation.log`.
+
+## Criterion 9 regression evidence
+
+Headless Debug, Release, RelWithDebInfo, ASan/UBSan and Rosetta x64 Debug passed 55/55 each. Desktop ARM64 Debug, Release and ASan/UBSan with Metal passed 69/69 each on the final code. An intermediate Debug mesh run timed out after the external-character Metal adapter started. The complete Debug rerun passed. This timeout remains unexplained and is recorded separately from the earlier window-restoration symptom. Raw [Criterion 9 logs](../../build/phase07/criterion9/) include the final runs, Quartz cases and the large hierarchy test.
+
+## Criterion 10 evidence
+
+Targeted native editor checks cover attachment tint through the color dialog, default reset, registered image assignment and history, constraint mix preview and Escape, Animate constraint Auto Key, and embedded and pinned external bone-length reset. See [workspace and animation evidence](../../build/phase07/criterion10/confirmed-targets.log) and [external rig evidence](../../build/phase07/criterion10/external.log). The animation core test also compares the evaluated pose before, during and after a Setup preview and verifies an unchanged document revision.
+
+The five headless configurations passed 56/56 each. Final ARM64 desktop Debug, Release and ASan/UBSan with Metal passed 70/70 each. The workspace now removes temporary image-reference fixtures before the existing portable recovery test. An intermediate sanitizer invocation paired the earlier editor binary with the new external smoke script. The final matched build and suite passed. See [Criterion 10 verification logs](../../build/phase07/criterion10/).
+
+The closeout fixture uses the textured main viewport to verify Stack Strength and Driven Output Offset, including mixed offsets, Escape, and history. It reopens a format v6 project and compares slot color, registered texture path, the aim constraint, stack and drive records, animation keys, linked overrides and the same evaluated mesh vertices. Existing external-rig checks compare the pinned source bytes before and after the linked edit.
+
+### Criterion 10 closeout regression
+
+| Configuration | Result |
+|---|---:|
+| ARM64 headless Debug, Release, RelWithDebInfo, ASan/UBSan | 56/56 each |
+| Rosetta x64 headless Debug | 56/56 |
+| ARM64 desktop Debug, Release and ASan/UBSan with native Metal | 70/70 each |
+
+The [full matrix logs](../../build/phase07/criterion10-final/) include the [native channel and reopen trace](../../build/phase07/criterion10-final/channel-families.log). Use the preset commands in the verification matrix above and `ctest --preset mac-arm64-editor-debug -R '^editor.workspaces$' -V` for the focused trace. The native interactions use Qt-delivered events. The previous Parent shortcut, Metal window restoration, and external mesh timeout evidence remains open. Windows, historical Spine interactions and physical hardware behavior remain unverified.
+
+
+## Criterion 11 regression evidence
+
+| Configuration | Result |
+|---|---:|
+| ARM64 headless Debug, Release, RelWithDebInfo and ASan/UBSan | 56/56 each |
+| Rosetta x64 headless Debug | 56/56 |
+| ARM64 desktop Debug, Release and ASan/UBSan with native Metal | 71/71 each |
+
+The established matrix includes the new native authoring test in each desktop configuration. Existing constrained viewport pointer gestures, linked-rig persistence, deterministic core tests and the Metal readback tests passed. The Parent shortcut, window restoration and external-character mesh timeout evidence remains open. Windows x64, Direct3D 12, historical Spine Editor 4.3.00 equivalence and physical input remain **NOT VERIFIED**. [Matrix logs](../../build/phase07/criterion11/)
+
+## Criterion 12 regression evidence
+
+| Configuration | Result |
+|---|---:|
+| ARM64 headless Debug, Release, RelWithDebInfo and ASan/UBSan | 56/56 each |
+| Rosetta x64 headless Debug | 56/56 |
+| ARM64 desktop Debug, Release and ASan/UBSan with native Metal | 72/72 each |
+
+All desktop runs include the new attachment-authoring fixture. The Quartz slot ordering rerun passed separately. The original fixture exposed a stale texture lookup after an already registered asset was assigned to a new attachment. Asset synchronization now tracks the object-to-asset association, and the final fixture checks actual replacement pixels before and after undo. The historical Parent shortcut failure, Metal window restoration timeout and external mesh timeout remain open reliability records. Historical Spine Editor 4.3.00 equivalence, Windows x64, Direct3D 12 and physical input and scanout remain **NOT VERIFIED**. [Full logs](../../build/phase07/criterion12/)
+
+## Parent shortcut reliability
+
+The baseline ASan/UBSan workspace test reproduced the original Parent assertion on run 3 of a planned 12. The trace reached the keyboard dispatch after mixed numeric editing and multi-selection. The added failure diagnostic records the application focus class, hierarchy focus, window activation, modal widget and selected object ID at the assertion. An instrumented build with the numeric drag fixture then passed 12 consecutive runs. Input routing still preserves text and modal isolation, and the original Parent/Child assertions remain. The observed failure has no established root cause. The repeated passes measure the instrumented build and do not establish a fix. Logs are `build/phase07/focused-closeout/parent-before.log` and `parent-diagnostic-2.log`.
+
+### Criterion 9 investigation
+
+The unchanged sanitizer workspace fixture passed 10 consecutive baseline runs in `build/phase07/criterion9/parent-baseline.log`. During the new instrumented test, a real pre-dispatch failure showed that the main window was inactive and both Qt focus and hierarchy focus were absent even after requesting OS activation. The synthetic fixture now explicitly activates the hierarchy's Qt top-level widget, waits for actual Qt focus ownership and only then delivers Parent and Child through the normal InputRouter. A preceding search-field chord verifies that focus isolation still holds. No production focus checks or command assertions were removed. The synchronized final ASan/UBSan fixture passed 12 consecutive runs in `build/phase07/criterion9/parent-synchronized.log`. The observed inactive-window precondition is addressed in the synthetic fixture. Historical physical focus behavior and the exact background state at the earlier failure remain unverified.
+
+The Metal restoration timeout recorded in Criterion 8 remains an unresolved issue. The hidden-viewport Dawn readback correction remains in place. These are separately tracked symptoms.
+
+## Metal pixel test reliability
+
+The original watchdog fired after Metal adapter discovery. Sixty repetitions of the pre-change Debug executable passed. The next instrumented series reproduced the timeout on run 52. Its watchdog logged `exposed=0 drawPending=0 attempts=4 presented=1 waiting=1 losses=0 renderer=1 capturePending=1 awaitingResult=1`. One frame had presented and its pixel readback was pending. The unexposed viewport returned before polling Dawn and stopped scheduling redraws, so the readback callback had no event pump. The trace does not show why the OS marked the viewport unexposed.
+
+The viewport now continues to poll events for a submitted readback while unexposed, without acquiring a drawable or drawing another frame. Polling ends when the submitted readback completes. The new `editor.gpu-pixel-hidden-smoke` hides the window immediately after the first presentation and requires the original pixel comparison to succeed while hidden. The existing test comparison and deadlines are unchanged. The two diagnostic series are in `build/phase07/pixel-before.log` and `build/phase07/pixel-instrumented.log`. After the correction, the regular test and the hidden test each passed 60 Debug repetitions in `build/phase07/pixel-fixed-stress.log`. Both also passed the complete Debug, Release and ASan/UBSan desktop suites.
+
+## Native workflow evidence
+
+- [Slot draw order dialog](../../build/phase07/rigging-closeout/draw-order.png)
+- [Closeout verification logs](../../build/phase07/rigging-closeout/)
+- [Quartz hierarchy drag](../../build/phase07/focused-closeout/quartz-tree.log)
+- [Quartz slot order drag](../../build/phase07/focused-closeout/quartz-slot.log)
+- [2,048-sibling fixture](../../build/phase07/focused-closeout/large-hierarchy.log)
+
+The visual list commits the semantic order through one guarded command batch when accepted. Set `DYNAMO_DRAW_ORDER_CAPTURE=/tmp/draw-order.bmp` when running the Release editor with `--workspace-smoke` to capture the dialog in the fixture. Native smoke drives its Move Forward control and the Equals binding. A separate Quartz-posted mouse drag also reordered the dialog list and passed the project and history assertions. Physical hardware input remains unverified. The earlier capture-only shared rig run timed out during framebuffer capture after adapter discovery. The current matrix includes the shared rig test and the hidden readback regression.
+
+- [Multi-selected bones after an OS-mediated grouped drop](../../build/phase07/targeted/hierarchy-group.png)
+- [Cross-parent insertion in the hierarchy](../../build/phase07/targeted/hierarchy-cross.png)
+- [Same-parent insertion above a sibling](../../build/phase07/targeted/hierarchy-above.png)
+
+All six hierarchy scenarios use the Qt drag-and-drop path through the macOS window system. Each positive case checks the resulting parent and order, then undo and redo. Hardware gestures remain unverified.
+
+
+- [Textured viewport group transform and gizmo](../../build/phase07/selection-transform/group-transform.png)
+- [Mesh face drag preview on Beacon](../../build/phase07/selection-transform/02b-face-2-preview.png)
+
+These captures come from the native event-driven smoke fixtures. The selection-transform directory also contains the face commit, undo and redo captures.
+
+
+- [Shortcut conflict in the native settings dialog](../../build/phase07/acceptance-proof/shortcut-conflict.png)
+- [Recovered document open as an unsaved copy](../../build/phase07/acceptance-proof/recovered-copy.png)
+- [Editor workflow and capture log](../../build/phase07/acceptance-proof/workflows.log)
+
+Set `DYNAMO_PHASE07_PROOF` to an existing output directory and run the Release editor with `--workspace-smoke` to reproduce the widget captures as BMPs. The recovery smoke uses a temporary source project and temporary editor settings.
+
+## Next acceptance priorities
+
+Complete the open numeric, overlay and constraint cases for transform tools, then finish visual slot draw order and the scalable hierarchy authoring model. Slot draw order is independent of presentation sibling order. Complete asset browsing and replacement, then close complete rigging and deformation workflows through the textured viewport. Per-action compatibility gaps and outstanding platform verification remain recorded separately.
+
+## Reproducing the OS-mediated hierarchy drag
+
+Use an interactive macOS desktop with Quartz event posting available and keep the DynaMo window in front during the test. This route uses synthetic mouse events delivered through the operating system. It verifies the selected hierarchy drop from the native editor window. Physical input verification remains separate. The project is an isolated test fixture.
+
+```sh
+mkdir -p build/phase07
+xcrun swiftc tests/editor_hierarchy_drag_macos.swift -o build/phase07/post-hierarchy-drag
+drag_dir="$(mktemp -d "$PWD/build/phase07/drag.XXXXXX")"
+build/phase07/post-hierarchy-drag "$drag_dir/coordinates.txt" &
+driver=$!
+DYNAMO_HIERARCHY_DRAG_CASE=group DYNAMO_HIERARCHY_DRAG_COORDINATES="$drag_dir/coordinates.txt" \
+  build/mac-arm64-editor-debug/editor/foundation_editor.app/Contents/MacOS/foundation_editor --workspace-smoke
+wait "$driver"
+```
+
+Set `DYNAMO_HIERARCHY_DRAG_CASE` to `above`, `below`, `onto`, `cross`, `group` or `invalid`. The runs are recorded in `build/phase07/targeted/final-order-*.log`.
+
+Phase 08 remains outside this checkpoint.

@@ -1,0 +1,1998 @@
+#include "mesh_editor.hpp"
+
+#include "animation_panel.hpp"
+#include "renderer/png.hpp"
+#include <foundation/deformation.hpp>
+#include <foundation/project_format.hpp>
+#include <QCheckBox>
+#include <QApplication>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QInputDialog>
+#include <QSpinBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QFile>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFileInfo>
+#include <QPointer>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QHBoxLayout>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+#include <QTableWidget>
+#include <QTimer>
+#include <algorithm>
+
+namespace foundation {
+namespace {
+
+enum class MeshCanvasTool { weights, vertex, edge, face, uv, ffd_move, ffd_rotate, ffd_scale };
+
+class WeightCanvas final : public QWidget {
+  public:
+    WeightCanvas(QWidget& parent, Viewport& viewport, ObjectId mesh, QLabel& status)
+        : QWidget(&parent), viewport_(viewport), mesh_(mesh), status_(status) {
+        setMinimumSize(360, 280);
+        setMouseTracking(true);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+    ObjectId bone;
+    WeightPaintMode mode{};
+    MeshCanvasTool tool{};
+    std::optional<MeshFaceId> selected_face;
+    std::map<MeshVertexId, std::pair<ObjectId, Vector2>> ffd;
+    std::function<void(std::vector<AnimationPreviewValue>)> deform;
+    bool soft_selection = false;
+    bool weights_only = false;
+    [[nodiscard]] bool ffd_tool() const { return tool >= MeshCanvasTool::ffd_move; }
+    double brush_size = 18;
+    double strength = 0.25;
+    double falloff = 1;
+    std::set<ObjectId> locked;
+    std::function<void()> committed;
+    std::function<void(EditMeshVertices, EditContext)> commit_weights;
+    std::set<MeshVertexId> selected;
+
+    QPointF location(MeshVertexId id) const {
+        const auto vertex = std::ranges::find(geometry_.vertices, id, &MeshVertex::id);
+        return vertex == geometry_.vertices.end() ? QPointF{} : display(position(*vertex), view());
+    }
+    void geometry(MeshDefinition value) {
+        geometry_ = std::move(value);
+        selected_face.reset();
+        cancel();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(31, 35, 43));
+        painter.setRenderHint(QPainter::Antialiasing);
+        std::map<MeshVertexId, const MeshVertex*> vertices;
+        for (const auto& vertex : geometry_.vertices)
+            vertices.emplace(vertex.id, &vertex);
+        const auto mapping = view();
+        const auto location = [&](const MeshVertex& vertex) {
+            return display(position(vertex) + preview_delta(vertex), mapping);
+        };
+        painter.setPen(QColor(119, 130, 143));
+        for (const auto& face : geometry_.triangles) {
+            QPolygonF triangle;
+            for (const auto corner : face.vertices)
+                triangle << location(*vertices.at(corner));
+            painter.setBrush(selected_face && face.id == *selected_face ? QColor(75, 145, 193, 100) : QColor(Qt::transparent));
+            painter.drawPolygon(triangle);
+            if (tool == MeshCanvasTool::edge) {
+                painter.setPen(QPen(QColor(222, 181, 90), 2));
+                for (std::size_t edge = 0; edge < face.vertices.size(); ++edge)
+                    if (selected.contains(face.vertices[edge]) && selected.contains(face.vertices[(edge + 1) % 3]))
+                        painter.drawLine(triangle[static_cast<qsizetype>(edge)],
+                                         triangle[static_cast<qsizetype>((edge + 1) % 3)]);
+                painter.setPen(QColor(119, 130, 143));
+            }
+        }
+        for (const auto& vertex : geometry_.vertices) {
+            const auto* values = &vertex.influences;
+            if (const auto edit = stroke_edits_.find(vertex.id); edit != stroke_edits_.end())
+                values = &edit->second;
+            double sum = 0, value = 0;
+            for (const auto& influence : *values) {
+                sum += influence.weight;
+                if (influence.bone == bone)
+                    value = influence.weight;
+            }
+            const auto intensity = sum > 0 ? std::clamp(value / sum, 0.0, 1.0) : 0;
+            painter.setBrush(QColor::fromHsvF(static_cast<float>(0.66 * (1 - intensity)), 0.8F, 0.95F));
+            painter.setPen(selected.contains(vertex.id) ? Qt::white : Qt::black);
+            const auto radius = selected.contains(vertex.id) ? 5 : 3;
+            painter.drawEllipse(location(vertex), radius, radius);
+        }
+        if (hover_ && tool == MeshCanvasTool::weights) {
+            painter.setPen(QColor(224, 231, 235, 180));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(*hover_, brush_size * mapping.scale, brush_size * mapping.scale);
+        }
+    }
+
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton)
+            return;
+        setFocus();
+        context_ = {viewport_.document().id(), viewport_.document().revision()};
+        if (tool != MeshCanvasTool::weights) {
+            select_at(event->position(), event->modifiers().testFlag(Qt::ShiftModifier));
+            if (!selected.empty() && !weights_only) {
+                drag_begin_ = event->position();
+                drag_scale_ = view().scale;
+                for (const auto& vertex : geometry_.vertices)
+                    if (selected.contains(vertex.id))
+                        drag_selected_.push_back(position(vertex));
+            }
+            update();
+        } else if (bone) {
+            stroke_ = geometry_;
+            dab(event->position());
+        }
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        hover_ = event->position();
+        if (event->buttons().testFlag(Qt::LeftButton)) {
+            if (stroke_)
+                dab(event->position());
+            if (drag_begin_) {
+                const auto delta = event->position() - *drag_begin_;
+                const auto scale = drag_scale_;
+                if (drag_delta_ != Vector2{} || std::hypot(delta.x(), delta.y()) >= 3)
+                    drag_delta_ = {delta.x() / scale, y_sign() * delta.y() / scale};
+            }
+        }
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton || (!stroke_ && !drag_begin_))
+            return;
+        if (ffd_tool()) {
+            std::vector<AnimationPreviewValue> changed;
+            for (const auto& vertex : geometry_.vertices) {
+                const auto binding = ffd.find(vertex.id);
+                if (binding == ffd.end())
+                    continue;
+                const auto offset = binding->second.second + preview_delta(vertex);
+                if (offset.x != binding->second.second.x)
+                    changed.push_back({binding->second.first, AnimationChannel::ffd_x, offset.x});
+                if (offset.y != binding->second.second.y)
+                    changed.push_back({binding->second.first, AnimationChannel::ffd_y, offset.y});
+            }
+            cancel();
+            if (!changed.empty() && deform)
+                deform(std::move(changed));
+            return;
+        }
+        EditMeshVertices command{mesh_, geometry_.topology_revision, {}};
+        if (stroke_) {
+            for (const auto& [vertex, weights] : stroke_edits_)
+                command.edits.push_back({vertex, {}, {}, weights});
+        } else if (drag_delta_ != Vector2{}) {
+            for (const auto& vertex : geometry_.vertices) {
+                if (!selected.contains(vertex.id))
+                    continue;
+                if (tool == MeshCanvasTool::uv)
+                    command.edits.push_back({vertex.id, {}, vertex.uv + drag_delta_, {}});
+                else
+                    command.edits.push_back({vertex.id, vertex.position + drag_delta_, {}, {}});
+            }
+        }
+        cancel();
+        if (command.edits.empty())
+            return;
+        if (commit_weights) {
+            commit_weights(std::move(command), context_);
+            return;
+        }
+        const auto result = viewport_.document().execute(command, context_);
+        if (!result)
+            status_.setText(QString::fromStdString(result.error().detail));
+        else {
+            status_.clear();
+            viewport_.redraw();
+            committed();
+        }
+    }
+    void leaveEvent(QEvent*) override {
+        hover_.reset();
+        update();
+    }
+    void focusOutEvent(QFocusEvent* event) override {
+        cancel();
+        QWidget::focusOutEvent(event);
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape && (stroke_ || drag_begin_)) {
+            cancel();
+            event->accept();
+        } else {
+            QWidget::keyPressEvent(event);
+        }
+    }
+
+  private:
+    struct Mapping { Vector2 center; double scale; };
+    Vector2 position(const MeshVertex& vertex) const {
+        if (tool == MeshCanvasTool::uv)
+            return vertex.uv;
+        if (ffd_tool())
+            if (const auto found = ffd.find(vertex.id); found != ffd.end())
+                return vertex.position + found->second.second;
+        return vertex.position;
+    }
+    Vector2 preview_delta(const MeshVertex& vertex) const {
+        if (!ffd_tool())
+            return selected.contains(vertex.id) ? drag_delta_ : Vector2{};
+        if (drag_delta_ == Vector2{} || !ffd.contains(vertex.id))
+            return {};
+        double factor = selected.contains(vertex.id) ? 1 : 0;
+        if (soft_selection && factor == 0)
+            for (const auto nearby : drag_selected_) {
+                const auto d = position(vertex) - nearby;
+                factor = std::max(factor, std::pow(std::max(0.0, 1 - std::hypot(d.x, d.y) / brush_size), falloff));
+            }
+        if (factor == 0 || tool == MeshCanvasTool::ffd_move)
+            return drag_delta_ * factor;
+        if (drag_selected_.empty())
+            return {};
+        Vector2 pivot{};
+        for (const auto& selected_position : drag_selected_)
+            pivot = pivot + selected_position;
+        pivot = pivot * (1.0 / static_cast<double>(drag_selected_.size()));
+        const auto relative = position(vertex) - pivot;
+        const auto mouse = drag_delta_.x * drag_scale_;
+        Matrix2 matrix;
+        if (tool == MeshCanvasTool::ffd_rotate)
+            matrix = Transform2D::from_components({}, mouse / 70).linear;
+        else {
+            const auto scale = std::exp(std::clamp(mouse / 100, -3.0, 3.0));
+            matrix = {scale, 0, 0, scale};
+        }
+        return (matrix * relative - relative) * factor;
+    }
+    double y_sign() const { return tool == MeshCanvasTool::uv ? 1 : -1; }
+    Mapping view() const {
+        if (tool == MeshCanvasTool::uv)
+            return {{0.5, 0.5}, static_cast<double>(std::min(width(), height()) - 24)};
+        BoundingBox2D bounds;
+        for (const auto& vertex : geometry_.vertices)
+            bounds.expand(position(vertex));
+        const auto size = bounds.maximum - bounds.minimum;
+        return {(bounds.minimum + bounds.maximum) * 0.5,
+                std::min((width() - 24) / std::max(1.0, size.x), (height() - 24) / std::max(1.0, size.y))};
+    }
+    QPointF display(Vector2 point, Mapping mapping) const {
+        const auto local = (point - mapping.center) * mapping.scale;
+        return {width() * 0.5 + local.x, height() * 0.5 + y_sign() * local.y};
+    }
+    void select_at(QPointF at, bool additive) {
+        if (!additive)
+            selected.clear();
+        selected_face.reset();
+        const auto mapping = view();
+        std::map<MeshVertexId, QPointF> points;
+        for (const auto& vertex : geometry_.vertices)
+            points.emplace(vertex.id, display(position(vertex), mapping));
+        const auto squared = [](QPointF p) { return QPointF::dotProduct(p, p); };
+        double best = 8 * 8;
+        if (tool == MeshCanvasTool::vertex || tool == MeshCanvasTool::uv || ffd_tool()) {
+            MeshVertexId pick;
+            for (const auto& [id, point] : points) {
+                if (ffd_tool() && !ffd.contains(id)) continue;
+                const auto distance = squared(point - at);
+                if (distance < best) {
+                    best = distance;
+                    pick = id;
+                }
+            }
+            if (pick) {
+                if (additive && selected.contains(pick)) selected.erase(pick);
+                else selected.insert(pick);
+            }
+        } else if (tool == MeshCanvasTool::edge) {
+            std::array<MeshVertexId, 2> pick{};
+            for (const auto& face : geometry_.triangles)
+                for (std::size_t i = 0; i < face.vertices.size(); ++i) {
+                    const auto a = face.vertices[i], b = face.vertices[(i + 1) % 3];
+                    const auto line = points.at(b) - points.at(a);
+                    if (squared(line) == 0) continue;
+                    const auto relative = at - points.at(a);
+                    const auto t = std::clamp(QPointF::dotProduct(relative, line) / squared(line), 0.0, 1.0);
+                    const auto distance = squared(relative - line * t);
+                    if (distance < best) {
+                        best = distance;
+                        pick = {a, b};
+                    }
+                }
+            if (pick[0]) {
+                selected.insert(pick[0]);
+                selected.insert(pick[1]);
+            }
+        } else {
+            for (auto face = geometry_.triangles.rbegin(); face != geometry_.triangles.rend(); ++face) {
+                QPolygonF polygon;
+                for (const auto vertex : face->vertices)
+                    polygon << points.at(vertex);
+                if (polygon.containsPoint(at, Qt::OddEvenFill)) {
+                    selected_face = face->id;
+                    selected.insert(face->vertices.begin(), face->vertices.end());
+                    break;
+                }
+            }
+        }
+    }
+    void dab(QPointF at) {
+        const auto mapping = view();
+        const auto center = mapping.center + Vector2{(at.x() - width() * 0.5) / mapping.scale,
+                                                     (height() * 0.5 - at.y()) / mapping.scale};
+        if (last_center_) {
+            const auto delta = center - *last_center_;
+            if (std::hypot(delta.x, delta.y) < std::max(brush_size * 0.12, 0.01))
+                return;
+        }
+        last_center_ = center;
+        const std::array dabs{WeightDab{center, brush_size, strength, falloff}};
+        const std::vector<ObjectId> locks(locked.begin(), locked.end());
+        auto edit = paint_mesh_weights(mesh_, *stroke_, bone, mode, dabs, locks);
+        if (edit) {
+            for (auto& vertex : edit->edits) {
+                const auto at_vertex = std::ranges::find(stroke_->vertices, vertex.vertex, &MeshVertex::id);
+                at_vertex->influences = *vertex.influences;
+                stroke_edits_.insert_or_assign(vertex.vertex, std::move(*vertex.influences));
+            }
+            viewport_.preview_weights(mesh_, geometry_.topology_revision, bone, center, brush_size, stroke_edits_);
+            status_.clear();
+        } else {
+            cancel();
+            status_.setText(QString::fromStdString(edit.error().detail));
+        }
+        update();
+    }
+    void cancel() {
+        if (stroke_) viewport_.clear_weight_preview();
+        stroke_.reset();
+        stroke_edits_.clear();
+        last_center_.reset();
+        drag_begin_.reset();
+        drag_delta_ = {};
+        drag_selected_.clear();
+        update();
+    }
+    Viewport& viewport_;
+    ObjectId mesh_;
+    QLabel& status_;
+    MeshDefinition geometry_;
+    EditContext context_;
+    std::optional<QPointF> hover_, drag_begin_;
+    Vector2 drag_delta_;
+    double drag_scale_ = 1;
+    std::vector<Vector2> drag_selected_;
+    std::optional<Vector2> last_center_;
+    std::optional<MeshDefinition> stroke_;
+    std::map<MeshVertexId, std::vector<MeshInfluence>> stroke_edits_;
+};
+
+class PropertyDialog {
+  public:
+    PropertyDialog(QMainWindow& owner, QString title) : dialog_(&owner), form_(&dialog_) {
+        dialog_.setWindowTitle(std::move(title));
+    }
+    QDoubleSpinBox* number(QString label, double value, double minimum = -1000000, double maximum = 1000000) {
+        auto* field = new QDoubleSpinBox(&dialog_);
+        field->setDecimals(5);
+        field->setRange(minimum, maximum);
+        field->setValue(value);
+        form_.addRow(std::move(label), field);
+        return field;
+    }
+    QSpinBox* integer(QString label, int value, int minimum, int maximum) {
+        auto* field = new QSpinBox(&dialog_);
+        field->setRange(minimum, maximum);
+        field->setValue(value);
+        form_.addRow(std::move(label), field);
+        return field;
+    }
+    QCheckBox* check(QString label, bool value) {
+        auto* field = new QCheckBox(&dialog_);
+        field->setChecked(value);
+        form_.addRow(std::move(label), field);
+        return field;
+    }
+    QComboBox* options(QString label, QStringList values, int index) {
+        auto* field = new QComboBox(&dialog_);
+        field->addItems(values);
+        field->setCurrentIndex(index);
+        form_.addRow(std::move(label), field);
+        return field;
+    }
+    QLineEdit* text(QString label, QString value) {
+        auto* field = new QLineEdit(std::move(value), &dialog_);
+        form_.addRow(std::move(label), field);
+        return field;
+    }
+    void add(QWidget* widget) { form_.addRow(widget); }
+    [[nodiscard]] bool accept() {
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog_);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog_, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog_, &QDialog::reject);
+        form_.addRow(buttons);
+        return dialog_.exec() == QDialog::Accepted;
+    }
+
+  private:
+    QDialog dialog_;
+    QFormLayout form_;
+};
+
+class WarpCanvas final : public QWidget {
+  public:
+    WarpCanvas(WarpGrid grid, WarpPointDefinition point, QDoubleSpinBox& x, QDoubleSpinBox& y)
+        : grid_(grid), point_(point), x_(x), y_(y) {
+        setMinimumSize(340, 260);
+        QObject::connect(&x_, &QDoubleSpinBox::valueChanged, this, [this] { update(); });
+        QObject::connect(&y_, &QDoubleSpinBox::valueChanged, this, [this] { update(); });
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(31, 35, 43));
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QColor(92, 106, 122));
+        for (std::uint32_t y = 0; y < grid_.rows; ++y)
+            painter.drawLine(screen(rest(0, y)), screen(rest(grid_.columns - 1, y)));
+        for (std::uint32_t x = 0; x < grid_.columns; ++x)
+            painter.drawLine(screen(rest(x, 0)), screen(rest(x, grid_.rows - 1)));
+        painter.setPen(QPen(QColor(135, 223, 218), 2));
+        const auto target = rest(point_.column, point_.row);
+        const auto moved = screen(target + Vector2{x_.value(), y_.value()});
+        painter.drawLine(screen(target), moved);
+        painter.setBrush(QColor(135, 223, 218));
+        painter.drawEllipse(moved, 6, 6);
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        const auto target = screen(rest(point_.column, point_.row) + Vector2{x_.value(), y_.value()});
+        if (event->button() == Qt::LeftButton && QLineF(target, event->position()).length() <= 12) {
+            start_ = event->position();
+            original_ = {x_.value(), y_.value()};
+        }
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (!start_ || !event->buttons().testFlag(Qt::LeftButton))
+            return;
+        const auto delta = event->position() - *start_;
+        x_.setValue(original_.x + delta.x() / scale());
+        y_.setValue(original_.y - delta.y() / scale());
+    }
+    void mouseReleaseEvent(QMouseEvent*) override { start_.reset(); }
+
+  private:
+    Vector2 rest(std::uint32_t column, std::uint32_t row) const {
+        return {std::lerp(grid_.minimum.x, grid_.maximum.x, static_cast<double>(column) / (grid_.columns - 1)),
+                std::lerp(grid_.minimum.y, grid_.maximum.y, static_cast<double>(row) / (grid_.rows - 1))};
+    }
+    double scale() const {
+        const auto size = grid_.maximum - grid_.minimum;
+        return std::min((width() - 56) / size.x, (height() - 56) / size.y);
+    }
+    QPointF screen(Vector2 value) const {
+        const auto center = (grid_.minimum + grid_.maximum) * 0.5;
+        const auto delta = (value - center) * scale();
+        return {width() * 0.5 + delta.x, height() * 0.5 - delta.y};
+    }
+    WarpGrid grid_;
+    WarpPointDefinition point_;
+    QDoubleSpinBox& x_;
+    QDoubleSpinBox& y_;
+    std::optional<QPointF> start_;
+    Vector2 original_;
+};
+
+class LatticeEditor final : public QWidget {
+  public:
+    struct Point { ObjectId object; Vector2 initial, value; };
+    LatticeEditor(WarpGrid grid, std::vector<Point> points, bool animate)
+        : grid_(grid), points_(std::move(points)), animate_(animate) {
+        setMinimumSize(420, 340);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+    const std::vector<Point>& points() const { return points_; }
+    int mode{};
+    double radius{};
+    double falloff = 1;
+    void reset_selected() {
+        for (const auto index : selection_)
+            points_[index].value = {};
+        update();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(31, 35, 43));
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto stride = grid_.columns;
+        painter.setPen(QColor(65, 75, 88));
+        for (std::uint32_t y = 0; y < grid_.rows; ++y)
+            painter.drawLine(screen(rest(y * stride)), screen(rest(y * stride + stride - 1)));
+        for (std::uint32_t x = 0; x < stride; ++x)
+            painter.drawLine(screen(rest(x)), screen(rest((grid_.rows - 1) * stride + x)));
+        painter.setPen(QColor(125, 146, 161));
+        for (std::size_t i = 0; i < points_.size(); ++i) {
+            const auto point = screen(position(i));
+            if (i % stride + 1 < stride)
+                painter.drawLine(point, screen(position(i + 1)));
+            if (i + stride < points_.size())
+                painter.drawLine(point, screen(position(i + stride)));
+        }
+        painter.setPen(Qt::NoPen);
+        for (std::size_t i = 0; i < points_.size(); ++i) {
+            const bool picked = selection_.contains(i);
+            painter.setBrush(picked ? QColor(236, 192, 93) :
+                         (points_[i].object || !animate_) ? QColor(123, 211, 217) : QColor(100, 106, 118));
+            painter.drawEllipse(screen(position(i)), picked ? 6 : 4, picked ? 6 : 4);
+        }
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton)
+            return;
+        setFocus();
+        const auto at = event->position();
+        const bool additive = event->modifiers().testFlag(Qt::ShiftModifier);
+        std::optional<std::size_t> nearest;
+        double distance = 100;
+        for (std::size_t i = 0; i < points_.size(); ++i) {
+            if (animate_ && !points_[i].object)
+                continue;
+            const auto delta = screen(position(i)) - at;
+            const auto squared = QPointF::dotProduct(delta, delta);
+            if (squared < distance) { nearest = i; distance = squared; }
+        }
+        if (!additive && (!nearest || !selection_.contains(*nearest)))
+            selection_.clear();
+        if (nearest) {
+            if (additive && selection_.contains(*nearest)) selection_.erase(*nearest);
+            else selection_.insert(*nearest);
+        }
+        if (!selection_.empty() && nearest) {
+            start_ = at;
+            pivot_ = {};
+            for (const auto index : selection_)
+                pivot_ = pivot_ + position(index);
+            pivot_ = pivot_ * (1.0 / static_cast<double>(selection_.size()));
+            drag_weights_.assign(points_.size(), 0);
+            for (std::size_t i = 0; i < points_.size(); ++i) {
+                if (selection_.contains(i))
+                    drag_weights_[i] = 1;
+                else if (radius > 0 && (!animate_ || points_[i].object))
+                    for (const auto index : selection_) {
+                        const auto d = position(i) - position(index);
+                        drag_weights_[i] = std::max(drag_weights_[i],
+                            std::pow(std::max(0.0, 1 - std::hypot(d.x, d.y) / radius), falloff));
+                    }
+            }
+        }
+        update();
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (!start_ || !event->buttons().testFlag(Qt::LeftButton))
+            return;
+        const auto d = event->position() - *start_;
+        drag_ = {d.x(), d.y()};
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (!start_ || event->button() != Qt::LeftButton)
+            return;
+        for (std::size_t i = 0; i < points_.size(); ++i)
+            points_[i].value = points_[i].value + delta(i);
+        cancel_drag();
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape && start_) {
+            cancel_drag();
+            event->accept();
+        } else {
+            QWidget::keyPressEvent(event);
+        }
+    }
+    void focusOutEvent(QFocusEvent* event) override {
+        cancel_drag();
+        QWidget::focusOutEvent(event);
+    }
+
+  private:
+    void cancel_drag() {
+        start_.reset();
+        drag_weights_.clear();
+        drag_ = {};
+        update();
+    }
+    Vector2 rest(std::size_t index) const {
+        const auto column = index % grid_.columns;
+        const auto row = index / grid_.columns;
+        return {std::lerp(grid_.minimum.x, grid_.maximum.x, static_cast<double>(column) / (grid_.columns - 1)),
+                std::lerp(grid_.minimum.y, grid_.maximum.y, static_cast<double>(row) / (grid_.rows - 1))};
+    }
+    double scale() const {
+        const auto size = grid_.maximum - grid_.minimum;
+        return std::min((width() - 64) / size.x, (height() - 64) / size.y);
+    }
+    QPointF screen(Vector2 value) const {
+        const auto relative = (value - (grid_.minimum + grid_.maximum) * 0.5) * scale();
+        return {width() * 0.5 + relative.x, height() * 0.5 - relative.y};
+    }
+    Vector2 position(std::size_t index) const { return rest(index) + points_[index].value + delta(index); }
+    Vector2 delta(std::size_t index) const {
+        if (drag_weights_.empty() || drag_weights_[index] == 0)
+            return {};
+        if (mode == 0)
+            return Vector2{drag_.x / scale(), -drag_.y / scale()} * drag_weights_[index];
+        const auto local = rest(index) + points_[index].value - pivot_;
+        const auto value = std::exp(std::clamp(drag_.x / 100, -3.0, 3.0));
+        const auto moved = mode == 1 ? Transform2D::from_components({}, drag_.x / 70).linear * local : local * value;
+        return (moved - local) * drag_weights_[index];
+    }
+    WarpGrid grid_;
+    std::vector<Point> points_;
+    bool animate_;
+    std::set<std::size_t> selection_;
+    std::optional<QPointF> start_;
+    Vector2 pivot_, drag_;
+    std::vector<double> drag_weights_;
+};
+
+void edit_lattice(QMainWindow& window, Viewport& viewport, AnimationPanel& animation, const ObjectRecord& selected) {
+    const auto warp = std::get_if<WarpDefinition>(&selected.rig);
+    if (!warp)
+        return;
+    auto& project = viewport.document();
+    const EditContext context{project.id(), project.revision()};
+    const bool animate = animation.is_animating();
+    const auto& grid = warp->grid;
+    std::vector<LatticeEditor::Point> points(static_cast<std::size_t>(grid.columns) * grid.rows);
+    for (const auto id : project.children(selected.id)) {
+        const auto child = project.object(id);
+        if (const auto point = child ? std::get_if<WarpPointDefinition>(&child->rig) : nullptr) {
+            auto offset = point->offset;
+            if (animate) {
+                offset.x = animation.deformation_value(id, AnimationChannel::warp_point_x, offset.x);
+                offset.y = animation.deformation_value(id, AnimationChannel::warp_point_y, offset.y);
+            }
+            points[static_cast<std::size_t>(point->row) * grid.columns + point->column] = {id, offset, offset};
+        }
+    }
+
+    PropertyDialog dialog(window, QStringLiteral("Edit Warp Lattice"));
+    auto* canvas = new LatticeEditor(grid, std::move(points), animate);
+    auto* mode = dialog.options("Manipulation", {"Move", "Rotate", "Scale"}, 0);
+    auto* radius = dialog.number("Soft radius", 0, 0, 100000);
+    auto* falloff = dialog.number("Falloff", 1, 0.01, 100);
+    auto* reset = new QPushButton(QStringLiteral("Reset Selected Points"), canvas);
+    dialog.add(canvas);
+    dialog.add(reset);
+    QObject::connect(mode, &QComboBox::currentIndexChanged, canvas, [canvas](int value) { canvas->mode = value; });
+    QObject::connect(radius, &QDoubleSpinBox::valueChanged, canvas, [canvas](double value) { canvas->radius = value; });
+    QObject::connect(falloff, &QDoubleSpinBox::valueChanged, canvas, [canvas](double value) { canvas->falloff = value; });
+    QObject::connect(reset, &QPushButton::clicked, canvas, [canvas] { canvas->reset_selected(); });
+    if (!dialog.accept())
+        return;
+
+    std::vector<ProjectCommand> commands;
+    std::vector<AnimationPreviewValue> keys;
+    for (std::size_t index = 0; index < canvas->points().size(); ++index) {
+        const auto& point = canvas->points()[index];
+        if (point.value == point.initial)
+            continue;
+        if (animate) {
+            if (point.value.x != point.initial.x) keys.push_back({point.object, AnimationChannel::warp_point_x, point.value.x});
+            if (point.value.y != point.initial.y) keys.push_back({point.object, AnimationChannel::warp_point_y, point.value.y});
+            continue;
+        }
+        const WarpPointDefinition edited{static_cast<std::uint32_t>(index % grid.columns),
+                                         static_cast<std::uint32_t>(index / grid.columns), point.value};
+        if (point.object) commands.emplace_back(UpdateRig{point.object, edited});
+        else commands.emplace_back(CreateObject{"Warp Control Point", selected.id, {}, {}, edited});
+    }
+    if (!keys.empty())
+        animation.stage_deformation(keys);
+    if (!commands.empty()) {
+        const auto result = project.execute(commands, context);
+        if (!result)
+            QMessageBox::warning(&window, QStringLiteral("Warp Lattice"), QString::fromStdString(result.error().detail));
+        else
+            viewport.redraw();
+    }
+}
+
+std::optional<WarpGrid> grid_for(const Project& project, const ObjectRecord& point) {
+    const auto parent = project.object(point.parent);
+    if (const auto* warp = parent ? std::get_if<WarpDefinition>(&parent->rig) : nullptr)
+        return warp->grid;
+    return {};
+}
+
+void edit_animation_property(QMainWindow& window, Viewport& viewport, AnimationPanel& animation,
+                             const ObjectRecord& selected) {
+    PropertyDialog dialog(window, QStringLiteral("Animate Deformation"));
+    struct Field { AnimationChannel channel; QDoubleSpinBox* input; double original; };
+    std::vector<Field> fields;
+    const auto add = [&](AnimationChannel channel, double setup, double min = -1000000, double max = 1000000) {
+        const auto input = dialog.number(QString::fromLatin1(animation_channel_info(channel).label),
+                                         animation.deformation_value(selected.id, channel, setup), min, max);
+        fields.push_back({channel, input, input->value()});
+        return input;
+    };
+    const auto& definition = selected.rig;
+    using enum AnimationChannel;
+    const auto* control = std::get_if<ControlDefinition>(&definition);
+    if (const auto* ffd = std::get_if<FfdVertexDefinition>(&definition)) {
+        add(ffd_x, ffd->offset.x);
+        add(ffd_y, ffd->offset.y);
+    } else if (const auto* warp = std::get_if<WarpDefinition>(&definition)) {
+        add(warp_strength, warp->strength, 0, 1);
+    } else if (const auto* point = std::get_if<WarpPointDefinition>(&definition)) {
+        auto* x = add(warp_point_x, point->offset.x);
+        auto* y = add(warp_point_y, point->offset.y);
+        if (const auto grid = grid_for(viewport.document(), selected))
+            dialog.add(new WarpCanvas(*grid, *point, *x, *y));
+    } else if (const auto* stack = std::get_if<StackStrengthDefinition>(&definition)) {
+        const auto parent = viewport.document().object(selected.parent);
+        if (const auto mesh = parent ? std::get_if<MeshDefinition>(&parent->rig) : nullptr) {
+            const auto operation = std::ranges::find(mesh->stack, stack->operation, &DeformerOperation::id);
+            if (operation != mesh->stack.end())
+                add(stack_strength, operation->strength, 0, 1);
+        }
+    } else if (control) {
+        auto* input = add(control_value, control->value, control->clamp ? control->minimum : -1000000,
+                          control->clamp ? control->maximum : 1000000);
+        if (control->kind != ControlValueKind::scalar)
+            input->setDecimals(0);
+    }
+    if (fields.empty() || !dialog.accept())
+        return;
+    std::vector<AnimationPreviewValue> changes;
+    for (const auto& field : fields)
+        if (field.input->value() != field.original)
+            changes.push_back({selected.id, field.channel, field.input->value()});
+    if (!changes.empty())
+        animation.stage_deformation(changes);
+}
+
+bool apply_property(QMainWindow& window, Viewport& viewport, ProjectCommand command, EditContext context) {
+    const auto result = viewport.document().execute(command, context);
+    if (!result)
+        QMessageBox::warning(&window, QStringLiteral("Deformation"), QString::fromStdString(result.error().detail));
+    else {
+        if (!result->created_objects.empty())
+            viewport.select_object(result->created_objects.front());
+        viewport.redraw();
+    }
+    return result.has_value();
+}
+
+bool edit_property(QMainWindow& window, RigDefinition& definition, std::optional<WarpGrid> grid = {}) {
+    PropertyDialog fields(window, QStringLiteral("Deformation Properties"));
+    if (auto* warp = std::get_if<WarpDefinition>(&definition)) {
+        auto* x0 = fields.number("Minimum X", warp->grid.minimum.x);
+        auto* y0 = fields.number("Minimum Y", warp->grid.minimum.y);
+        auto* x1 = fields.number("Maximum X", warp->grid.maximum.x);
+        auto* y1 = fields.number("Maximum Y", warp->grid.maximum.y);
+        auto* columns = fields.integer("Columns", static_cast<int>(warp->grid.columns), 2, 256);
+        auto* rows = fields.integer("Rows", static_cast<int>(warp->grid.rows), 2, 256);
+        auto* mode = fields.options("Interpolation", {"Bilinear", "Cubic B-spline"},
+                                    static_cast<int>(warp->grid.interpolation));
+        auto* strength = fields.number("Strength", warp->strength, 0, 1);
+        auto* enabled = fields.check("Enabled", warp->enabled);
+        if (!fields.accept()) return false;
+        auto additional = std::move(warp->additional_meshes);
+        *warp = {{{x0->value(), y0->value()}, {x1->value(), y1->value()},
+                  static_cast<std::uint32_t>(columns->value()), static_cast<std::uint32_t>(rows->value()),
+                  static_cast<WarpInterpolation>(mode->currentIndex())}, strength->value(), enabled->isChecked(), std::move(additional)};
+        return true;
+    }
+    if (auto* control = std::get_if<ControlDefinition>(&definition)) {
+        auto* value = fields.number("Setup value", control->value);
+        auto* minimum = fields.number("Minimum", control->minimum);
+        auto* maximum = fields.number("Maximum", control->maximum);
+        auto* type = fields.options("Type", {"Scalar", "Boolean", "Discrete"}, static_cast<int>(control->kind));
+        auto* clamp = fields.check("Clamp", control->clamp);
+        if (!fields.accept()) return false;
+        control->value = value->value();
+        control->minimum = minimum->value();
+        control->maximum = maximum->value();
+        control->kind = static_cast<ControlValueKind>(type->currentIndex());
+        control->clamp = clamp->isChecked();
+        return true;
+    }
+    if (auto* drive = std::get_if<DriveDefinition>(&definition)) {
+        auto* mode = fields.options("Response", {"Stepped", "Linear", "Smooth"}, static_cast<int>(drive->interpolation));
+        auto* combination = fields.options("Contribution", {"Override", "Add", "Multiply"}, static_cast<int>(drive->combination));
+        auto* scale = fields.number("Scale", drive->scale);
+        auto* offset = fields.number("Output offset", drive->offset);
+        auto* enabled = fields.check("Enabled", drive->enabled);
+        QStringList serialized;
+        for (const auto& key : drive->response)
+            serialized.push_back(QStringLiteral("%1 : %2").arg(key.input, 0, 'g', 17).arg(key.output, 0, 'g', 17));
+        const auto* response = fields.text("Response keys (input:output)", serialized.join(QStringLiteral(", ")));
+        if (!fields.accept()) return false;
+        std::vector<ResponseKey> keys;
+        for (const auto& entry : response->text().split(',')) {
+            const auto pair = entry.split(':');
+            bool input_ok = false, output_ok = false;
+            if (pair.size() != 2) {
+                QMessageBox::warning(&window, QStringLiteral("Response Curve"), QStringLiteral("Use input:output pairs."));
+                return false;
+            }
+            const auto input = pair[0].trimmed().toDouble(&input_ok);
+            const auto output = pair[1].trimmed().toDouble(&output_ok);
+            if (!input_ok || !output_ok || !std::isfinite(input) || !std::isfinite(output)) {
+                QMessageBox::warning(&window, QStringLiteral("Response Curve"), QStringLiteral("A response key is not a finite number."));
+                return false;
+            }
+            keys.push_back({input, output});
+        }
+        drive->interpolation = static_cast<ResponseInterpolation>(mode->currentIndex());
+        drive->combination = static_cast<DriveCombination>(combination->currentIndex());
+        drive->scale = scale->value();
+        drive->offset = offset->value();
+        drive->enabled = enabled->isChecked();
+        drive->response = std::move(keys);
+        return true;
+    }
+    auto* ffd = std::get_if<FfdVertexDefinition>(&definition);
+    auto* point = std::get_if<WarpPointDefinition>(&definition);
+    auto* offset = ffd ? &ffd->offset : point ? &point->offset : nullptr;
+    if (!offset)
+        return false;
+    auto* x = fields.number("Offset X", offset->x);
+    auto* y = fields.number("Offset Y", offset->y);
+    if (point && grid)
+        fields.add(new WarpCanvas(*grid, *point, *x, *y));
+    if (!fields.accept()) return false;
+    *offset = {x->value(), y->value()};
+    return true;
+}
+
+bool edit_stack(QMainWindow& window, MeshDefinition& mesh, std::uint64_t& selected_operation) {
+    if (mesh.stack.empty())
+        mesh.stack = {{1, DeformerKind::ffd, true, 1, {}}, {2, DeformerKind::warp, true, 1, {}},
+                      {3, DeformerKind::skinning, true, 1, {}}};
+    std::uint64_t next = 1;
+    for (const auto& operation : mesh.stack)
+        next = std::max(next, operation.id);
+    QDialog dialog(&window);
+    dialog.setWindowTitle(QStringLiteral("Deformer Stack"));
+    QVBoxLayout layout(&dialog);
+    QListWidget list(&dialog);
+    layout.addWidget(&list);
+    const auto refresh = [&](int selected) {
+        list.clear();
+        const std::array names{"FFD", "Warp", "Affine", "Skinning"};
+        for (const auto& operation : mesh.stack)
+            list.addItem(QStringLiteral("%1 · %2 · %3").arg(QString::fromLatin1(names[static_cast<unsigned>(operation.kind)]))
+                .arg(operation.strength).arg(operation.enabled ? QStringLiteral("Enabled") : QStringLiteral("Disabled")));
+        list.setCurrentRow(selected);
+    };
+    auto* buttons = new QHBoxLayout;
+    layout.addLayout(buttons);
+    const auto button = [&](QString text, auto callback) {
+        auto* item = new QPushButton(std::move(text), &dialog);
+        QObject::connect(item, &QPushButton::clicked, &dialog, std::move(callback));
+        buttons->addWidget(item);
+    };
+    const auto move = [&](int delta) {
+        const auto from = list.currentRow();
+        const auto to = from + delta;
+        if (from < 0 || to < 0 || from >= list.count() - 1 || to >= list.count() - 1)
+            return;
+        std::swap(mesh.stack[static_cast<std::size_t>(from)], mesh.stack[static_cast<std::size_t>(to)]);
+        refresh(to);
+    };
+    button("Up", [&] { move(-1); });
+    button("Down", [&] { move(1); });
+    button("Add Affine", [&] {
+        if (next == std::numeric_limits<std::uint64_t>::max()) return;
+        mesh.stack.insert(std::prev(mesh.stack.end()), {++next, DeformerKind::affine, true, 1, {}});
+        refresh(static_cast<int>(mesh.stack.size()) - 2);
+    });
+    button("Remove Affine", [&] {
+        const auto index = list.currentRow();
+        if (index < 0 || mesh.stack[static_cast<std::size_t>(index)].kind != DeformerKind::affine)
+            return;
+        mesh.stack.erase(mesh.stack.begin() + index);
+        refresh(index);
+    });
+    button("Edit", [&] {
+        const auto index = list.currentRow();
+        if (index < 0) return;
+        auto& operation = mesh.stack[static_cast<std::size_t>(index)];
+        if (operation.kind == DeformerKind::skinning) return;
+        PropertyDialog fields(window, QStringLiteral("Deformer Operation"));
+        auto* enabled = fields.check("Enabled", operation.enabled);
+        auto* strength = fields.number("Strength", operation.strength, 0, 1);
+        std::array<QDoubleSpinBox*, 6> affine{};
+        if (operation.kind == DeformerKind::affine) {
+            const auto& matrix = operation.affine.linear;
+            affine = {fields.number("XX", matrix.m00), fields.number("XY", matrix.m01),
+                      fields.number("YX", matrix.m10), fields.number("YY", matrix.m11),
+                      fields.number("Translation X", operation.affine.translation.x),
+                      fields.number("Translation Y", operation.affine.translation.y)};
+        }
+        if (!fields.accept()) return;
+        operation.enabled = enabled->isChecked();
+        operation.strength = strength->value();
+        if (affine[0])
+            operation.affine = {{affine[0]->value(), affine[1]->value(), affine[2]->value(), affine[3]->value()},
+                                {affine[4]->value(), affine[5]->value()}};
+        refresh(index);
+    });
+    QDialogButtonBox choices(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QObject::connect(&choices, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(&choices, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout.addWidget(&choices);
+    const auto previous = std::ranges::find(mesh.stack, selected_operation, &DeformerOperation::id);
+    refresh(previous == mesh.stack.end() ? 0 : static_cast<int>(previous - mesh.stack.begin()));
+    QObject::connect(&list, &QListWidget::currentRowChanged, &dialog, [&](int row) {
+        if (row >= 0) selected_operation = mesh.stack[static_cast<std::size_t>(row)].id;
+    });
+    if (list.currentRow() >= 0) selected_operation = mesh.stack[static_cast<std::size_t>(list.currentRow())].id;
+    return dialog.exec() == QDialog::Accepted;
+}
+
+bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exercise = false,
+               AnimationPanel* animation = nullptr, MeshCanvasTool preferred = MeshCanvasTool::weights,
+               const QString& capture = {}, ObjectId character = {}, const Project* external = nullptr) {
+    auto& project = viewport.document();
+    const auto& mesh_source = external ? *external : project;
+    auto record = mesh_source.object(mesh);
+    if (!record || !std::holds_alternative<MeshDefinition>(record->rig))
+        return false;
+    QDialog dialog(&window);
+    dialog.setWindowTitle(QString::fromStdString(record->name) + (character ? QStringLiteral(" — Character Weights") : QString{}));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* status = new QLabel(&dialog);
+    status->setWordWrap(true);
+    auto* canvas = new WeightCanvas(dialog, viewport, mesh, *status);
+    canvas->weights_only = bool(character);
+    layout->addWidget(canvas);
+    auto* form = new QFormLayout;
+    const bool animate = animation && animation->is_animating();
+    auto* tools = new QComboBox(&dialog);
+    if (character)
+        tools->addItems({"Paint Weights", "Select Vertices"});
+    else if (!animate)
+        tools->addItems({"Paint Weights", "Vertices", "Edges", "Faces", "UV Vertices"});
+    if (!character) tools->addItems({"Move FFD Vertices", "Rotate FFD Vertices", "Scale FFD Vertices"});
+    canvas->tool = animate ? MeshCanvasTool::ffd_move : preferred;
+    tools->setCurrentIndex(animate ? 0 : static_cast<int>(preferred));
+    form->addRow(QStringLiteral("Tool"), tools);
+    QObject::connect(tools, &QComboBox::currentIndexChanged, &dialog, [canvas, animate](int value) {
+        canvas->tool = static_cast<MeshCanvasTool>(value + (animate ? 5 : 0));
+        canvas->selected.clear();
+        canvas->selected_face.reset();
+        canvas->update();
+    });
+    auto* bones = new QComboBox(&dialog);
+    auto* soft = new QCheckBox(QStringLiteral("Soft FFD selection"), &dialog);
+    form->addRow(soft);
+    soft->setVisible(!character);
+    QObject::connect(soft, &QCheckBox::toggled, &dialog, [canvas](bool selected) { canvas->soft_selection = selected; });
+    auto* mode = new QComboBox(&dialog);
+    mode->addItems({"Add", "Subtract", "Replace", "Smooth"});
+    auto* lock = new QCheckBox(QStringLiteral("Lock selected bone"), &dialog);
+    form->addRow(QStringLiteral("Brush bone"), bones);
+    form->addRow(QStringLiteral("Mode"), mode);
+    const auto spin = [&](QString label, double min, double max, double& value) {
+        auto* field = new QDoubleSpinBox(&dialog);
+        field->setRange(min, max);
+        field->setValue(value);
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, &dialog, [&value](double updated) { value = updated; });
+        form->addRow(label, field);
+    };
+    spin("Radius", 0.1, 10000, canvas->brush_size);
+    spin("Strength", 0, 1, canvas->strength);
+    spin("Falloff", 0.1, 10, canvas->falloff);
+    form->addRow(lock);
+    layout->addLayout(form);
+    auto* table = new QTableWidget(&dialog);
+    table->setColumnCount(5);
+    table->setHorizontalHeaderLabels({"X", "Y", "U", "V", "Brush bone weight"});
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    if (animate) table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    layout->addWidget(table);
+    layout->addWidget(status);
+    auto* apply = new QPushButton(QStringLiteral("Apply Vertex Values"), &dialog);
+    auto* ffd = new QPushButton(QStringLiteral("Bind Selected Vertex to FFD"), &dialog);
+    auto* flip = new QPushButton(QStringLiteral("Flip Selected Edge"), &dialog);
+    auto* split = new QPushButton(QStringLiteral("Split Selected Edge"), &dialog);
+    layout->addWidget(apply);
+    layout->addWidget(split);
+    layout->addWidget(flip);
+    layout->addWidget(ffd);
+    auto* actions = new QHBoxLayout;
+    layout->addLayout(actions);
+    const auto button = [&](QString label) {
+        auto* item = new QPushButton(std::move(label), &dialog);
+        actions->addWidget(item);
+        return item;
+    };
+    auto* insert = button("Add Vertex…");
+    auto* add_face = button("Add Face");
+    auto* remove = button("Delete Selection…");
+    auto* triangulate = button("Triangulate…");
+    if (animate || character) {
+        for (auto* item : {apply, ffd, flip, split, insert, add_face, remove, triangulate})
+            item->hide();
+        apply->setVisible(!animate);
+        bones->setEnabled(!animate);
+        mode->setEnabled(!animate);
+    }
+    auto* weight_actions = new QHBoxLayout;
+    layout->addLayout(weight_actions);
+    const auto weight_button = [&](QString label) {
+        auto* item = new QPushButton(std::move(label), &dialog);
+        weight_actions->addWidget(item);
+        item->setVisible(!animate);
+        return item;
+    };
+    auto* assign = weight_button("Assign Selected");
+    auto* initialize = weight_button("Auto Weights / Reset");
+    auto* copy = weight_button("Copy Weights");
+    auto* paste = weight_button("Paste Weights");
+    auto* prune = weight_button("Prune Zero Weights");
+    auto* ffd_actions = new QHBoxLayout;
+    layout->addLayout(ffd_actions);
+    const auto ffd_button = [&](QString label) {
+        auto* item = new QPushButton(std::move(label), &dialog);
+        ffd_actions->addWidget(item);
+        return item;
+    };
+    auto* copy_ffd = ffd_button("Copy FFD");
+    auto* paste_ffd = ffd_button("Paste FFD");
+    auto* reset_ffd = ffd_button("Reset Selected FFD");
+    for (auto* item : {copy_ffd, paste_ffd, reset_ffd}) item->setVisible(!character);
+    auto* inherit_selected = weight_button("Reset Selected to Inherited");
+    auto* inherit_all = weight_button("Reset All Character Weights");
+    inherit_selected->setVisible(bool(character));
+    inherit_all->setVisible(bool(character));
+    std::map<MeshVertexId, Vector2> ffd_clipboard;
+    Revision ffd_clipboard_topology{};
+    std::map<MeshVertexId, std::vector<MeshInfluence>> weight_clipboard;
+    Revision weight_clipboard_topology{};
+    auto geometry = std::get<MeshDefinition>(record->rig);
+    Revision revision = project.revision();
+    bones->addItem(QStringLiteral("None"));
+    for (const auto& bind : geometry.bones) {
+        const auto bone = mesh_source.object(bind.id);
+        bones->addItem(bone ? QString::fromStdString(bone->name) : QStringLiteral("Missing bone"));
+    }
+    const auto refresh = [&] {
+        const QSignalBlocker blocked(table);
+        geometry = std::get<MeshDefinition>(mesh_source.object(mesh)->rig);
+        if (character) {
+            const auto link = std::get<CharacterDefinition>(project.object(character)->rig);
+            if (const auto weights = link.mesh_weights.find(mesh); weights != link.mesh_weights.end())
+                for (auto& vertex : geometry.vertices)
+                    if (const auto row = weights->second.vertices.find(vertex.id); row != weights->second.vertices.end())
+                        vertex.influences = row->second;
+        }
+        revision = project.revision();
+        canvas->ffd.clear();
+        for (const auto candidate : mesh_source.children(mesh)) {
+            const auto binding = mesh_source.object(candidate);
+            if (const auto* value = binding ? std::get_if<FfdVertexDefinition>(&binding->rig) : nullptr) {
+                auto offset = value->offset;
+                if (animate) {
+                    offset.x = animation->deformation_value(candidate, AnimationChannel::ffd_x, offset.x);
+                    offset.y = animation->deformation_value(candidate, AnimationChannel::ffd_y, offset.y);
+                }
+                canvas->ffd.emplace(value->vertex, std::pair{candidate, offset});
+            }
+        }
+        canvas->geometry(geometry);
+        table->clearSelection();
+        canvas->selected.clear();
+        table->setRowCount(static_cast<int>(geometry.vertices.size()));
+        for (int row = 0; row < table->rowCount(); ++row) {
+            const auto& vertex = geometry.vertices[static_cast<std::size_t>(row)];
+            const auto weight = std::ranges::find(vertex.influences, canvas->bone, &MeshInfluence::bone);
+            const std::array values{vertex.position.x, vertex.position.y, vertex.uv.x, vertex.uv.y,
+                                    weight == vertex.influences.end() ? 0 : weight->weight};
+            for (int column = 0; column < table->columnCount(); ++column)
+            {
+                auto* item = new QTableWidgetItem(QString::number(values[static_cast<std::size_t>(column)], 'g', 17));
+                if (character && column < 4) item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+                table->setItem(row, column, item);
+            }
+        }
+    };
+    canvas->committed = refresh;
+    const auto character_command = [&](const EditMeshVertices& edit) {
+        auto link = std::get<CharacterDefinition>(project.object(character)->rig);
+        const auto inherited = std::get<MeshDefinition>(mesh_source.object(mesh)->rig);
+        auto& weights = link.mesh_weights[mesh];
+        weights.topology_revision = edit.topology_revision;
+        for (const auto& row : edit.edits) {
+            if (!row.influences) continue;
+            const auto vertex = std::ranges::find(inherited.vertices, row.vertex, &MeshVertex::id);
+            if (vertex != inherited.vertices.end() && vertex->influences == *row.influences)
+                weights.vertices.erase(row.vertex);
+            else
+                weights.vertices.insert_or_assign(row.vertex, *row.influences);
+        }
+        if (weights.vertices.empty()) link.mesh_weights.erase(mesh);
+        return UpdateRig{character, std::move(link)};
+    };
+    const auto submit = [&](const ProjectCommand& command, EditContext context) {
+        const auto result = project.execute(command, context);
+        status->setText(result ? QString{} : QString::fromStdString(result.error().detail));
+        if (result) {
+            refresh();
+            viewport.redraw();
+        }
+    };
+    if (character) {
+        canvas->commit_weights = [&](EditMeshVertices edit, EditContext context) {
+            submit(character_command(edit), context);
+        };
+        QObject::connect(inherit_selected, &QPushButton::clicked, &dialog, [&] {
+            auto link = std::get<CharacterDefinition>(project.object(character)->rig);
+            const auto at = link.mesh_weights.find(mesh);
+            if (at == link.mesh_weights.end()) return;
+            for (const auto vertex : canvas->selected) at->second.vertices.erase(vertex);
+            if (at->second.vertices.empty()) link.mesh_weights.erase(at);
+            submit(UpdateRig{character, std::move(link)}, {project.id(), revision});
+        });
+        QObject::connect(inherit_all, &QPushButton::clicked, &dialog, [&] {
+            auto link = std::get<CharacterDefinition>(project.object(character)->rig);
+            link.mesh_weights.clear();
+            submit(UpdateRig{character, std::move(link)}, {project.id(), revision});
+        });
+    }
+    const auto commit = [&](ProjectCommand command) {
+        if (character) {
+            if (const auto* edit = std::get_if<EditMeshVertices>(&command))
+                submit(character_command(*edit), {project.id(), revision});
+            return;
+        }
+        const auto result = project.execute(command, {project.id(), revision});
+        status->setText(result ? QString{} : QString::fromStdString(result.error().detail));
+        if (result) {
+            refresh();
+            viewport.redraw();
+        }
+    };
+    const auto weight_batch = [&](const auto& operation, bool selected_only) {
+        EditMeshVertices edit{mesh, geometry.topology_revision, {}};
+        for (const auto& vertex : geometry.vertices) {
+            if ((selected_only || !canvas->selected.empty()) && !canvas->selected.contains(vertex.id))
+                continue;
+            const auto weights = operation(vertex);
+            if (weights && *weights != vertex.influences)
+                edit.edits.push_back({vertex.id, {}, {}, std::move(*weights)});
+        }
+        if (!edit.edits.empty())
+            commit(std::move(edit));
+    };
+    const auto assign_weight = [&](const MeshVertex& vertex, ObjectId target) {
+        std::vector<MeshInfluence> result;
+        double locked_total = 0;
+        for (const auto& influence : vertex.influences)
+            if (canvas->locked.contains(influence.bone)) {
+                locked_total += influence.weight;
+                result.push_back(influence);
+            }
+        if (!target || locked_total > 1 || canvas->locked.contains(target))
+            return std::optional<std::vector<MeshInfluence>>{};
+        if (locked_total < 1)
+            result.push_back({target, 1 - locked_total});
+        return std::optional{std::move(result)};
+    };
+    QObject::connect(assign, &QPushButton::clicked, &dialog, [&] {
+        if (!canvas->bone || canvas->locked.contains(canvas->bone)) {
+            status->setText(QStringLiteral("Choose an unlocked bone."));
+            return;
+        }
+        weight_batch([&](const MeshVertex& vertex) { return assign_weight(vertex, canvas->bone); }, true);
+    });
+    QObject::connect(initialize, &QPushButton::clicked, &dialog, [&] {
+        if (QMessageBox::question(&dialog, QStringLiteral("Initialize Weights"),
+                                  QStringLiteral("Assign unlocked weight to the nearest bind bone?")) != QMessageBox::Yes)
+            return;
+        weight_batch([&](const MeshVertex& vertex) {
+            const auto bind = geometry.mesh_to_bind.local_to_world(vertex.position);
+            ObjectId nearest;
+            auto distance = std::numeric_limits<double>::infinity();
+            for (const auto& bone : geometry.bones) {
+                if (canvas->locked.contains(bone.id)) continue;
+                const auto difference = bone.world.translation - bind;
+                const auto candidate = std::hypot(difference.x, difference.y);
+                if (candidate < distance || (candidate == distance && bone.id < nearest)) {
+                    nearest = bone.id;
+                    distance = candidate;
+                }
+            }
+            return assign_weight(vertex, nearest);
+        }, false);
+    });
+    QObject::connect(copy, &QPushButton::clicked, &dialog, [&] {
+        weight_clipboard.clear();
+        weight_clipboard_topology = geometry.topology_revision;
+        for (const auto& vertex : geometry.vertices)
+            if (canvas->selected.empty() || canvas->selected.contains(vertex.id))
+                weight_clipboard.emplace(vertex.id, vertex.influences);
+    });
+    QObject::connect(paste, &QPushButton::clicked, &dialog, [&] {
+        if (weight_clipboard_topology != geometry.topology_revision || !canvas->locked.empty()) {
+            status->setText(QStringLiteral("Paste requires compatible topology and unlocked influences."));
+            return;
+        }
+        weight_batch([&](const MeshVertex& vertex) -> std::optional<std::vector<MeshInfluence>> {
+            const auto at = weight_clipboard.find(vertex.id);
+            if (at == weight_clipboard.end()) return {};
+            return at->second;
+        }, false);
+    });
+    QObject::connect(prune, &QPushButton::clicked, &dialog, [&] {
+        weight_batch([&](const MeshVertex& vertex) {
+            auto values = vertex.influences;
+            std::erase_if(values, [&](const MeshInfluence& influence) {
+                return influence.weight == 0 && !canvas->locked.contains(influence.bone);
+            });
+            return std::optional{std::move(values)};
+        }, false);
+    });
+    canvas->deform = [&](const std::vector<AnimationPreviewValue>& values) {
+        if (animate) {
+            animation->stage_deformation(values);
+            refresh();
+            return;
+        }
+        std::map<ObjectId, FfdVertexDefinition> pending;
+        for (const auto& value : values) {
+            const auto record_value = project.object(value.target);
+            if (!record_value)
+                return;
+            auto [definition, inserted] = pending.try_emplace(value.target, std::get<FfdVertexDefinition>(record_value->rig));
+            static_cast<void>(inserted);
+            auto& offset = definition->second.offset;
+            (value.channel == AnimationChannel::ffd_x ? offset.x : offset.y) = value.value;
+        }
+        std::vector<ProjectCommand> edits;
+        for (const auto& [target, definition] : pending)
+            edits.emplace_back(UpdateRig{target, definition});
+        const auto result = project.execute(edits, {project.id(), revision});
+        status->setText(result ? QString{} : QString::fromStdString(result.error().detail));
+        if (result) {
+            refresh();
+            viewport.redraw();
+        }
+    };
+    const auto apply_offsets = [&](const std::map<MeshVertexId, Vector2>& offsets) {
+        std::vector<AnimationPreviewValue> values;
+        for (const auto& [vertex, offset] : offsets) {
+            const auto binding = canvas->ffd.find(vertex);
+            if (binding == canvas->ffd.end())
+                continue;
+            const auto& [target, current] = binding->second;
+            if (current.x != offset.x) values.push_back({target, AnimationChannel::ffd_x, offset.x});
+            if (current.y != offset.y) values.push_back({target, AnimationChannel::ffd_y, offset.y});
+        }
+        if (!values.empty())
+            canvas->deform(std::move(values));
+    };
+    QObject::connect(copy_ffd, &QPushButton::clicked, &dialog, [&] {
+        ffd_clipboard.clear();
+        ffd_clipboard_topology = geometry.topology_revision;
+        for (const auto& [vertex, binding] : canvas->ffd)
+            if (canvas->selected.empty() || canvas->selected.contains(vertex))
+                ffd_clipboard.emplace(vertex, binding.second);
+    });
+    QObject::connect(paste_ffd, &QPushButton::clicked, &dialog, [&] {
+        if (ffd_clipboard_topology != geometry.topology_revision) {
+            status->setText(QStringLiteral("Pasting FFD requires matching topology."));
+            return;
+        }
+        apply_offsets(ffd_clipboard);
+    });
+    QObject::connect(reset_ffd, &QPushButton::clicked, &dialog, [&] {
+        std::map<MeshVertexId, Vector2> reset;
+        for (const auto id : canvas->selected)
+            reset.emplace(id, Vector2{});
+        apply_offsets(reset);
+    });
+    QObject::connect(insert, &QPushButton::clicked, &dialog, [&] {
+        PropertyDialog fields(window, QStringLiteral("Add Mesh Vertex"));
+        auto* x = fields.number("X", 0);
+        auto* y = fields.number("Y", 0);
+        auto* u = fields.number("U", 0.5);
+        auto* v = fields.number("V", 0.5);
+        if (fields.accept())
+            commit(AddMeshVertex{mesh, geometry.topology_revision, {x->value(), y->value()}, {u->value(), v->value()}});
+    });
+    QObject::connect(add_face, &QPushButton::clicked, &dialog, [&] {
+        if (canvas->selected.size() != 3) {
+            status->setText(QStringLiteral("Select exactly three vertices."));
+            return;
+        }
+        AddMeshFace edit{mesh, geometry.topology_revision, {}};
+        std::ranges::copy(canvas->selected, edit.vertices.begin());
+        const auto position = [&](MeshVertexId id) {
+            return std::ranges::find(geometry.vertices, id, &MeshVertex::id)->position;
+        };
+        const auto a = position(edit.vertices[1]) - position(edit.vertices[0]);
+        const auto b = position(edit.vertices[2]) - position(edit.vertices[0]);
+        if (a.x * b.y - a.y * b.x < 0)
+            std::swap(edit.vertices[1], edit.vertices[2]);
+        commit(edit);
+    });
+    QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
+        RemoveMeshElements edit{mesh, geometry.topology_revision, {}, {}};
+        if (canvas->selected_face)
+            edit.faces.push_back(*canvas->selected_face);
+        else if (canvas->tool == MeshCanvasTool::edge && canvas->selected.size() == 2) {
+            for (const auto& face : geometry.triangles)
+                if (std::ranges::count_if(face.vertices, [&](auto id) { return canvas->selected.contains(id); }) == 2)
+                    edit.faces.push_back(face.id);
+        } else {
+            edit.vertices.assign(canvas->selected.begin(), canvas->selected.end());
+        }
+        if ((edit.vertices.empty() && edit.faces.empty()) ||
+            QMessageBox::question(&dialog, QStringLiteral("Delete Mesh Elements"),
+                                  QStringLiteral("Remove the selected elements and any faces that use deleted vertices?")) !=
+                QMessageBox::Yes)
+            return;
+        commit(std::move(edit));
+    });
+    QObject::connect(triangulate, &QPushButton::clicked, &dialog, [&] {
+        bool ok = false;
+        const auto text = QInputDialog::getText(&dialog, QStringLiteral("Triangulate Boundary"),
+            QStringLiteral("Enter ordered vertex row numbers, separated by commas. Existing faces will be replaced."),
+            QLineEdit::Normal, {}, &ok);
+        if (!ok) return;
+        TriangulateMesh edit{mesh, geometry.topology_revision, {}};
+        for (const auto& part : text.split(',')) {
+            const auto row = part.trimmed().toInt(&ok);
+            if (!ok || row < 1 || row > table->rowCount()) {
+                status->setText(QStringLiteral("The boundary contains an invalid vertex row."));
+                return;
+            }
+            edit.boundary.push_back(geometry.vertices[static_cast<std::size_t>(row - 1)].id);
+        }
+        commit(std::move(edit));
+    });
+    QObject::connect(mode, &QComboBox::currentIndexChanged, &dialog, [canvas](int value) { canvas->mode = static_cast<WeightPaintMode>(value); });
+    QObject::connect(bones, &QComboBox::currentIndexChanged, &dialog, [&](int value) {
+        canvas->bone = value > 0 ? geometry.bones[static_cast<std::size_t>(value - 1)].id : ObjectId{};
+        const QSignalBlocker blocked(lock);
+        lock->setChecked(canvas->locked.contains(canvas->bone));
+        lock->setEnabled(static_cast<bool>(canvas->bone));
+        refresh();
+    });
+    lock->setEnabled(false);
+    QObject::connect(lock, &QCheckBox::toggled, &dialog, [canvas](bool value) {
+        if (value) canvas->locked.insert(canvas->bone);
+        else canvas->locked.erase(canvas->bone);
+    });
+    QObject::connect(table, &QTableWidget::itemSelectionChanged, &dialog, [&] {
+        canvas->selected.clear();
+        for (const auto& row : table->selectionModel()->selectedRows())
+            canvas->selected.insert(geometry.vertices[static_cast<std::size_t>(row.row())].id);
+        canvas->update();
+    });
+    QObject::connect(split, &QPushButton::clicked, &dialog, [&] {
+        if (canvas->selected.size() != 2) {
+            status->setText(QStringLiteral("Select both endpoints of an edge."));
+            return;
+        }
+        commit(SplitMeshEdge{mesh, geometry.topology_revision, *canvas->selected.begin(), *canvas->selected.rbegin()});
+    });
+    QObject::connect(flip, &QPushButton::clicked, &dialog, [&] {
+        if (canvas->selected.size() != 2) {
+            status->setText(QStringLiteral("Select both endpoints of the shared edge."));
+            return;
+        }
+        commit(FlipMeshEdge{mesh, geometry.topology_revision, *canvas->selected.begin(), *canvas->selected.rbegin()});
+    });
+    QObject::connect(ffd, &QPushButton::clicked, &dialog, [&] {
+        if (canvas->selected.size() != 1) {
+            status->setText(QStringLiteral("Select one vertex to bind."));
+            return;
+        }
+        commit(CreateObject{"FFD Vertex", mesh, {}, {}, FfdVertexDefinition{*canvas->selected.begin(), {}}});
+    });
+    QObject::connect(apply, &QPushButton::clicked, &dialog, [&] {
+        EditMeshVertices edit{mesh, geometry.topology_revision, {}};
+        for (int row = 0; row < table->rowCount(); ++row) {
+            std::array<double, 5> values{};
+            for (int column = 0; column < table->columnCount(); ++column) {
+                bool ok = false;
+                const auto value = table->item(row, column)->text().toDouble(&ok);
+                if (!ok || !std::isfinite(value)) {
+                    status->setText(QStringLiteral("Enter finite vertex and weight values."));
+                    return;
+                }
+                values[static_cast<std::size_t>(column)] = value;
+            }
+            const auto& source = geometry.vertices[static_cast<std::size_t>(row)];
+            const Vector2 position{values[0], values[1]}, uv{values[2], values[3]};
+            MeshVertexEdit vertex{source.id};
+            if (position != source.position) vertex.position = position;
+            if (uv != source.uv) vertex.uv = uv;
+            if (canvas->bone && !canvas->locked.contains(canvas->bone)) {
+                auto weights = source.influences;
+                const auto weight = std::ranges::find(weights, canvas->bone, &MeshInfluence::bone);
+                const auto original = weight == weights.end() ? 0 : weight->weight;
+                if (original != values[4]) {
+                    double fixed = 0, others = 0;
+                    for (const auto& influence : weights) {
+                        if (canvas->locked.contains(influence.bone))
+                            fixed += influence.weight;
+                        else if (influence.bone != canvas->bone)
+                            others += influence.weight;
+                    }
+                    const auto remaining = 1 - fixed - values[4];
+                    if (values[4] < 0 || remaining < -1e-12 || (remaining > 1e-12 && others == 0)) {
+                        status->setText(QStringLiteral("The new weight cannot be normalized with the locked influences."));
+                        return;
+                    }
+                    if (others > 0)
+                        for (auto& influence : weights)
+                            if (influence.bone != canvas->bone && !canvas->locked.contains(influence.bone))
+                                influence.weight *= std::max(0.0, remaining) / others;
+                    if (weight != weights.end()) weight->weight = values[4];
+                    else weights.push_back({canvas->bone, values[4]});
+                    vertex.influences = std::move(weights);
+                }
+            }
+            if (vertex.position || vertex.uv || vertex.influences)
+                edit.edits.push_back(std::move(vertex));
+        }
+        if (!edit.edits.empty())
+            commit(std::move(edit));
+    });
+    refresh();
+    bool success = true;
+    if (exercise) {
+        QTimer::singleShot(0, &dialog, [&] {
+            const auto initial_revision = project.revision();
+            const auto initial = project.object(mesh);
+            bones->setCurrentIndex(1);
+            canvas->brush_size = 1000;
+            canvas->strength = 0.25;
+            const QPointF center(canvas->width() * 0.5, canvas->height() * 0.5);
+            const auto mouse = [&](QEvent::Type type, Qt::MouseButtons buttons) {
+                QMouseEvent event(type, center, center, Qt::LeftButton, buttons, {});
+                QApplication::sendEvent(canvas, &event);
+            };
+            if (character) {
+                const auto before = project.object(character);
+                mouse(QEvent::MouseButtonPress, Qt::LeftButton);
+                success = viewport.previewed_weight_vertices() > 0 && project.revision() == initial_revision;
+                mouse(QEvent::MouseButtonRelease, {});
+                const auto painted = project.object(character);
+                success = success && project.revision() == initial_revision + 1 && painted != before &&
+                          project.object(mesh) == initial;
+                inherit_all->click();
+                success = success && project.object(character) == before && project.object(mesh) == initial;
+                success = success && project.undo().has_value() && project.object(character) == painted &&
+                          project.redo().has_value() && project.object(character) == before;
+                refresh();
+                for (int row = 0; row < table->rowCount(); ++row) {
+                    const auto value = table->item(row, 4)->text().toDouble();
+                    if (value <= 0 || value >= 1)
+                        continue;
+                    const auto before_numeric = project.revision();
+                    table->item(row, 4)->setText(QString::number(value * 0.5, 'g', 17));
+                    apply->click();
+                    success = success && project.revision() == before_numeric + 1 &&
+                              project.object(character) != before && project.object(mesh) == initial;
+                    table->selectRow(row);
+                    if (!success)
+                        qWarning() << "Character Weight numeric edit failed" << status->text();
+                    inherit_selected->click();
+                    success = success && project.object(character) == before;
+                    if (!success)
+                        qWarning() << "Character Weight selected reset failed" << status->text();
+                    dialog.accept();
+                    return;
+                }
+                success = false;
+                dialog.accept();
+                return;
+            }
+            std::array<qint64, 100> preview_samples{};
+            for (auto& sample : preview_samples) {
+                QElapsedTimer timer;
+                timer.start();
+                mouse(QEvent::MouseButtonPress, Qt::LeftButton);
+                sample = timer.nsecsElapsed();
+                success = success && viewport.previewed_weight_vertices() > 0 &&
+                          project.revision() == initial_revision;
+                QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
+                QApplication::sendEvent(canvas, &cancel);
+                success = success && viewport.previewed_weight_vertices() == 0;
+            }
+            std::ranges::sort(preview_samples);
+            qInfo("Weight input to viewport geometry (100 strokes): median %.3f ms, P95 %.3f ms, P99 %.3f ms",
+                  static_cast<double>(preview_samples[49]) / 1e6, static_cast<double>(preview_samples[94]) / 1e6,
+                  static_cast<double>(preview_samples[98]) / 1e6);
+            mouse(QEvent::MouseButtonPress, Qt::LeftButton);
+            success = success && project.revision() == initial_revision;
+            if (success && !capture.isEmpty()) {
+                const auto image = dialog.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
+                render::Image pixels{static_cast<std::uint32_t>(image.width()),
+                                     static_cast<std::uint32_t>(image.height()), {}};
+                const auto pitch = static_cast<std::size_t>(pixels.width) * 4;
+                for (int row = 0; row < image.height(); ++row) {
+                    const auto* scan = image.constScanLine(row);
+                    pixels.rgba.insert(pixels.rgba.end(), scan, scan + pitch);
+                }
+                const auto png = render::encode_png(pixels);
+                QFile file(capture);
+                success = !png.empty() && file.open(QIODevice::WriteOnly) &&
+                    file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) ==
+                        static_cast<qint64>(png.size());
+                if (success && viewport.previewed_weight_vertices() > 0) {
+                    const QFileInfo capture_file(capture);
+                    const auto viewport_path = capture_file.absolutePath() + "/" +
+                        capture_file.completeBaseName() + "-viewport.png";
+                    QEventLoop wait_for_capture;
+                    auto captured = std::make_shared<bool>(false);
+                    viewport.capture(viewport_path, [loop = QPointer(&wait_for_capture), captured](bool ok) {
+                        *captured = ok;
+                        if (loop)
+                            loop->quit();
+                    });
+                    QTimer::singleShot(3000, &wait_for_capture, &QEventLoop::quit);
+                    wait_for_capture.exec();
+                    success = *captured;
+                } else {
+                    success = false;
+                }
+            }
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QApplication::sendEvent(canvas, &escape);
+            mouse(QEvent::MouseButtonRelease, {});
+            success = success && project.revision() == initial_revision && project.object(mesh) == initial;
+            mouse(QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, {});
+            success = success && project.revision() == initial_revision + 1 && project.object(mesh) != initial;
+            if (success) {
+                const auto painted = project.object(mesh);
+                success = project.undo().has_value() && project.object(mesh) == initial &&
+                          project.redo().has_value() && project.object(mesh) == painted;
+            }
+            if (success) {
+                refresh();
+                tools->setCurrentIndex(static_cast<int>(MeshCanvasTool::vertex));
+                const auto vertex = geometry.vertices.front().id;
+                const auto at = canvas->location(vertex);
+                const auto moved = at + QPointF(5, -5);
+                const auto send = [&](QEvent::Type type, QPointF where, Qt::MouseButton button,
+                                      Qt::MouseButtons buttons) {
+                    QMouseEvent event(type, where, where, button, buttons, {});
+                    QApplication::sendEvent(canvas, &event);
+                };
+                const auto guard = project.revision();
+                const auto before_drag = project.object(mesh);
+                send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+                send(QEvent::MouseMove, moved, Qt::NoButton, Qt::LeftButton);
+                success = project.revision() == guard;
+                QKeyEvent cancel_drag(QEvent::KeyPress, Qt::Key_Escape, {});
+                QApplication::sendEvent(canvas, &cancel_drag);
+                send(QEvent::MouseButtonRelease, moved, Qt::LeftButton, {});
+                success = success && project.object(mesh) == before_drag;
+                send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+                send(QEvent::MouseMove, moved, Qt::NoButton, Qt::LeftButton);
+                send(QEvent::MouseButtonRelease, moved, Qt::LeftButton, {});
+                success = success && project.revision() == guard + 1 && project.object(mesh) != before_drag;
+                if (success && !canvas->ffd.empty()) {
+                    tools->setCurrentIndex(static_cast<int>(MeshCanvasTool::ffd_move));
+                    const auto target = *canvas->ffd.begin();
+                    const auto initial_binding = project.object(target.second.first);
+                    copy_ffd->click();
+                    const auto from = canvas->location(target.first);
+                    const auto to = from + QPointF(6, -6);
+                    const auto before_ffd = project.revision();
+                    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+                    send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+                    success = project.revision() == before_ffd;
+                    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+                    success = success && project.revision() == before_ffd + 1 &&
+                              project.object(target.second.first) != initial_binding;
+                    paste_ffd->click();
+                    success = success && project.revision() == before_ffd + 2 &&
+                              project.object(target.second.first) == initial_binding;
+                }
+
+            }
+            dialog.accept();
+        });
+    }
+    dialog.exec();
+    viewport.clear_weight_preview();
+    return success;
+}
+
+} // namespace
+
+bool exercise_mesh_editor(QMainWindow& window, Viewport& viewport, const QString& capture) {
+    auto& project = viewport.document();
+    const auto active_character = viewport.previewed_character();
+    const auto active = project.object(active_character);
+    const auto* link = active ? std::get_if<CharacterDefinition>(&active->rig) : nullptr;
+    if (link && link->external) {
+        const auto folder = QFileInfo(viewport.project_path()).absolutePath().toUtf8();
+        const auto directory = std::filesystem::path(std::u8string(folder.cbegin(), folder.cend()));
+        auto external = ProjectFormat::load_rig_dependency(project, active_character, directory);
+        if (!external) return false;
+        const auto source_before = ProjectFormat::encode(**external);
+        for (const auto mesh : (*external)->children(link->skeleton)) {
+            const auto record = (*external)->object(mesh);
+            const auto* geometry = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+            if (!geometry || geometry->bones.size() < 2) continue;
+            if (!edit_mesh(window, viewport, mesh, true, nullptr, MeshCanvasTool::weights, capture,
+                           active_character, external->get()))
+                return false;
+            const auto reopened = ProjectFormat::load_rig_dependency(project, active_character, directory);
+            if (!reopened || !source_before) return false;
+            const auto source_after = ProjectFormat::encode(**reopened);
+            return source_after && *source_after == *source_before;
+        }
+        return false;
+    }
+    for (const auto id : viewport.document().traversal()) {
+        const auto record = viewport.document().object(id);
+        if (record)
+            if (const auto* mesh = std::get_if<MeshDefinition>(&record->rig); mesh && mesh->bones.size() >= 2) {
+                const auto character = viewport.previewed_character();
+                if (character && !edit_mesh(window, viewport, id, true, nullptr, MeshCanvasTool::weights, {}, character))
+                    return false;
+                return edit_mesh(window, viewport, id, true, nullptr, MeshCanvasTool::weights, capture);
+            }
+    }
+    return false;
+}
+
+void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPanel& animation, input::ActionRegistry& registry) {
+    auto* menu = window.menuBar()->addMenu(QStringLiteral("Mesh"));
+    const auto action = [&](QString id, QString label, auto handler) {
+        registry.menu(*menu, {std::move(id), std::move(label), "Mesh", {}, input::InputContext::global,
+                              false, false, [&viewport, &animation, handler](input::Trigger) {
+            if (animation.is_animating())
+                return;
+            auto& project = viewport.document();
+            if (const auto selected = project.object(viewport.selected_object()))
+                handler(*selected, EditContext{project.id(), project.revision()});
+        }});
+    };
+    registry.menu(*menu, {"mesh.edit_deformation", "Edit Deformation Properties…", "Mesh", {},
+        input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
+            auto& project = viewport.document();
+            const auto selected = project.object(viewport.selected_object());
+            if (!selected)
+                return;
+            if (animation.is_animating()) {
+                edit_animation_property(window, viewport, animation, *selected);
+                return;
+            }
+            auto definition = selected->rig;
+            const EditContext context{project.id(), project.revision()};
+            if (edit_property(window, definition, grid_for(project, *selected)))
+                apply_property(window, viewport, UpdateRig{selected->id, std::move(definition)}, context);
+        }});
+    registry.menu(*menu, {"mesh.edit_warp_lattice", "Edit Warp Lattice in Viewport", "Mesh", {},
+        input::InputContext::global, false, false, [&registry](input::Trigger) {
+            static_cast<void>(registry.invoke(QStringLiteral("mesh.viewport_warp")));
+        }});
+    registry.menu(*menu, {"mesh.inspect_warp_lattice", "Warp Lattice Values…", "Mesh", {},
+        input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
+            if (const auto selected = viewport.document().object(viewport.selected_object()))
+                edit_lattice(window, viewport, animation, *selected);
+        }});
+    action("mesh.create_warp", "Add Warp…", [&window, &viewport](const auto& selected, EditContext context) {
+        WarpGrid grid{{-64, -64}, {64, 64}, 3, 3};
+        if (const auto mesh = std::get_if<MeshDefinition>(&selected.rig)) {
+            BoundingBox2D bounds;
+            for (const auto& vertex : mesh->vertices)
+                bounds.expand(vertex.position);
+            grid.minimum = bounds.minimum;
+            grid.maximum = bounds.maximum;
+        } else if (const auto parent = std::get_if<WarpDefinition>(&selected.rig)) {
+            grid = parent->grid;
+        } else {
+            return;
+        }
+        RigDefinition definition = WarpDefinition{grid};
+        if (edit_property(window, definition))
+            apply_property(window, viewport, CreateObject{"Warp", selected.id, {}, {}, std::move(definition)}, context);
+    });
+    action("mesh.warp_targets", "Edit Warp Targets…", [&window, &viewport](const auto& selected, EditContext context) {
+        const auto* source = std::get_if<WarpDefinition>(&selected.rig);
+        auto& project = viewport.document();
+        const auto mesh = project.object(selected.parent);
+        if (!source || !mesh || !std::holds_alternative<MeshDefinition>(mesh->rig))
+            return;
+        PropertyDialog dialog(window, QStringLiteral("Additional Mesh Targets"));
+        auto* list = new QListWidget;
+        std::vector<ObjectId> ids;
+        for (const auto id : project.children(mesh->parent)) {
+            const auto candidate = project.object(id);
+            if (id == mesh->id || !candidate || !std::holds_alternative<MeshDefinition>(candidate->rig))
+                continue;
+            ids.push_back(id);
+            auto* item = new QListWidgetItem(QString::fromStdString(candidate->name), list);
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            item->setCheckState(std::ranges::find(source->additional_meshes, id) ==
+                source->additional_meshes.end() ? Qt::Unchecked : Qt::Checked);
+        }
+        dialog.add(list);
+        if (!dialog.accept())
+            return;
+        auto warp = *source;
+        warp.additional_meshes.clear();
+        for (int i = 0; i < list->count(); ++i)
+            if (list->item(i)->checkState() == Qt::Checked)
+                warp.additional_meshes.push_back(ids[static_cast<std::size_t>(i)]);
+        apply_property(window, viewport, UpdateRig{selected.id, std::move(warp)}, context);
+    });
+    action("mesh.create_warp_point", "Add Warp Control Point…", [&window, &viewport](const auto& selected, EditContext context) {
+        const auto warp = std::get_if<WarpDefinition>(&selected.rig);
+        if (!warp) return;
+        PropertyDialog fields(window, QStringLiteral("Warp Control Point"));
+        auto* column = fields.integer("Column", 0, 0, static_cast<int>(warp->grid.columns - 1));
+        auto* row = fields.integer("Row", 0, 0, static_cast<int>(warp->grid.rows - 1));
+        auto* x = fields.number("Offset X", 0);
+        auto* y = fields.number("Offset Y", 0);
+        if (fields.accept())
+            apply_property(window, viewport, CreateObject{"Warp Control Point", selected.id, {}, {},
+                WarpPointDefinition{static_cast<std::uint32_t>(column->value()), static_cast<std::uint32_t>(row->value()),
+                                    {x->value(), y->value()}}}, context);
+    });
+    action("mesh.edit_stack", "Edit Deformer Stack…", [&window, &viewport](const auto& selected, EditContext context) {
+        const auto geometry = std::get_if<MeshDefinition>(&selected.rig);
+        if (!geometry) return;
+        auto stack = *geometry;
+        const auto current = viewport.selected_stack_stage();
+        std::uint64_t operation = current && current->mesh == selected.id ? current->operation : 0;
+        if (edit_stack(window, stack, operation) &&
+            apply_property(window, viewport, UpdateRig{selected.id, std::move(stack)}, context))
+            viewport.select_stack_stage({selected.id, operation});
+    });
+    registry.menu(*menu, {"mesh.inspect_stages", "Inspect Deformation Stages…", "Mesh", {},
+        input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
+            const auto result = viewport.inspect_mesh_stages(viewport.selected_object());
+            if (!result) {
+                QMessageBox::warning(&window, QStringLiteral("Deformation Stages"), QString::fromStdString(result.error().detail));
+                return;
+            }
+            PropertyDialog dialog(window, QStringLiteral("Deformation Stages"));
+            auto* table = new QTableWidget;
+            table->setColumnCount(3);
+            table->setHorizontalHeaderLabels({"Vertex", "X", "Y"});
+            table->setMinimumSize(400, 300);
+            table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+            table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+            QStringList names;
+            const std::array labels{"FFD", "Warp", "Affine", "Skinning"};
+            for (const auto& stage : *result)
+                names.push_back(QStringLiteral("%1 · %2").arg(QString::fromLatin1(labels[static_cast<unsigned>(stage.kind)]),
+                    stage.posed_space ? QStringLiteral("Posed") : stage.enabled ? QStringLiteral("Mesh-local") :
+                                                                                QStringLiteral("Disabled")));
+            auto* choices = dialog.options("Stage", names, 0);
+            const auto fill = [&](int selection) {
+                const auto& positions = (*result)[static_cast<std::size_t>(selection)].positions;
+                table->setRowCount(static_cast<int>(positions.size()));
+                for (int i = 0; i < table->rowCount(); ++i) {
+                    const auto& value = positions[static_cast<std::size_t>(i)];
+                    table->setItem(i, 0, new QTableWidgetItem(QString::number(i + 1)));
+                    table->setItem(i, 1, new QTableWidgetItem(QString::number(value.x, 'g', 12)));
+                    table->setItem(i, 2, new QTableWidgetItem(QString::number(value.y, 'g', 12)));
+                }
+            };
+            QObject::connect(choices, &QComboBox::currentIndexChanged, table, fill);
+            dialog.add(table);
+            fill(0);
+            static_cast<void>(dialog.accept());
+        }});
+    action("mesh.bind_stack_strength", "Bind Stack Strength…", [&window, &viewport](const auto& selected, EditContext context) {
+        const auto mesh = std::get_if<MeshDefinition>(&selected.rig);
+        if (!mesh) return;
+        PropertyDialog fields(window, QStringLiteral("Stack Strength Binding"));
+        QStringList names;
+        std::vector<std::uint64_t> operations;
+        std::set<std::uint64_t> bound;
+        for (const auto id : viewport.document().children(selected.id)) {
+            const auto object = viewport.document().object(id);
+            if (const auto* value = object ? std::get_if<StackStrengthDefinition>(&object->rig) : nullptr)
+                bound.insert(value->operation);
+        }
+        const std::array labels{"FFD", "Warp", "Affine", "Skinning"};
+        for (const auto& operation : mesh->stack) {
+            if (operation.kind == DeformerKind::skinning || bound.contains(operation.id)) continue;
+            operations.push_back(operation.id);
+            names.push_back(QStringLiteral("%1 (%2)").arg(QString::fromLatin1(labels[static_cast<unsigned>(operation.kind)]))
+                                                        .arg(operation.id));
+        }
+        if (names.empty()) return;
+        auto* selector = fields.options("Operation", names, 0);
+        if (fields.accept()) {
+            const auto index = static_cast<std::size_t>(selector->currentIndex());
+            apply_property(window, viewport, CreateObject{names[selector->currentIndex()].toStdString(), selected.id, {}, {},
+                StackStrengthDefinition{operations[index]}}, context);
+        }
+    });
+    action("mesh.create_drive", "Add Driven Parameter…", [&window, &viewport](const auto& selected, EditContext context) {
+        const auto control = std::get_if<ControlDefinition>(&selected.rig);
+        if (!control || control->minimum == control->maximum) return;
+        PropertyDialog fields(window, QStringLiteral("New Driven Parameter"));
+        std::vector<std::pair<ObjectId, AnimationChannel>> properties;
+        QStringList names;
+        const auto add = [&](const ObjectRecord& target, AnimationChannel property, QString label) {
+            properties.emplace_back(target.id, property);
+            names.push_back(QStringLiteral("%1 · %2").arg(QString::fromStdString(target.name), label));
+        };
+        auto& project = viewport.document();
+        for (const auto id : project.traversal()) {
+            const auto target = project.object(id);
+            if (!target || target->id == selected.id) continue;
+            auto owner = target;
+            while (owner && !std::holds_alternative<SkeletonDefinition>(owner->rig))
+                owner = project.object(owner->parent);
+            if (!owner || owner->id != selected.parent) continue;
+            for (unsigned index = 0; index <= static_cast<unsigned>(AnimationChannel::stack_strength); ++index) {
+                const auto channel = static_cast<AnimationChannel>(index);
+                if (animation_target_matches(channel, target->rig))
+                    add(*target, channel, QString::fromLatin1(animation_channel_info(channel).label));
+            }
+        }
+        if (properties.empty()) return;
+        auto* target_choice = fields.options("Target", names, 0);
+        auto* first = fields.number("Output at minimum", 0);
+        auto* last = fields.number("Output at maximum", 1);
+        if (fields.accept()) {
+            const auto [target, property] = properties[static_cast<std::size_t>(target_choice->currentIndex())];
+            DriveDefinition drive{selected.id, target, property,
+                                  {{control->minimum, first->value()}, {control->maximum, last->value()}}};
+            using enum AnimationChannel;
+            if (property == attachment || property == ik_bend || property == draw_order) {
+                drive.combination = DriveCombination::override_value;
+                drive.interpolation = ResponseInterpolation::stepped;
+            }
+            if (property == attachment) {
+                std::set<std::string> keys{""};
+                for (const auto neighbor : project.children(selected.parent)) {
+                    const auto candidate = project.object(neighbor);
+                    if (const auto* skin = candidate ? std::get_if<SkinDefinition>(&candidate->rig) : nullptr)
+                        for (const auto& entry : skin->entries)
+                            if (entry.slot == target)
+                                keys.insert(entry.key);
+                }
+                drive.attachment_choices.assign(keys.begin(), keys.end());
+            }
+            apply_property(window, viewport, CreateObject{"Driven Parameter", selected.parent, {}, {}, std::move(drive)}, context);
+        }
+    });
+    action("mesh.create_rig_control", "Add Rig Control…", [&window, &viewport](const auto& selected, EditContext context) {
+        if (!std::holds_alternative<SkeletonDefinition>(selected.rig)) return;
+        bool ok = false;
+        const auto name = QInputDialog::getText(&window, QStringLiteral("Rig Control"), QStringLiteral("Name"),
+                                                QLineEdit::Normal, {}, &ok);
+        RigDefinition control = ControlDefinition{};
+        if (ok && !name.isEmpty() && edit_property(window, control))
+            apply_property(window, viewport, CreateObject{name.toStdString(), selected.id, {}, {}, std::move(control)}, context);
+    });
+    registry.menu(*menu, {"mesh.from_region", "Create Mesh from Region…", "Mesh", {},
+        input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
+            if (animation.is_animating())
+                return;
+            auto& project = viewport.document();
+            const auto commands = mesh_from_region(project, viewport.selected_object());
+            if (!commands) {
+                QMessageBox::warning(&window, QStringLiteral("Create Mesh"), QString::fromStdString(commands.error().detail));
+                return;
+            }
+            const auto created = project.execute(*commands, {project.id(), project.revision()});
+            if (!created)
+                QMessageBox::warning(&window, QStringLiteral("Create Mesh"), QString::fromStdString(created.error().detail));
+            else {
+                viewport.select_object(created->created_objects.front());
+                viewport.redraw();
+            }
+        }});
+    const auto open = [&window, &viewport, &animation](MeshCanvasTool preferred) {
+        const auto selected = viewport.document().object(viewport.selected_object());
+        if (!selected)
+            return;
+        if (std::holds_alternative<MeshDefinition>(selected->rig))
+            edit_mesh(window, viewport, selected->id, false, &animation, preferred);
+        else if (const auto attachment = std::get_if<MeshAttachmentDefinition>(&selected->rig))
+            edit_mesh(window, viewport, attachment->mesh, false, &animation, preferred);
+    };
+    registry.menu(*menu, {"mesh.edit_character_weights", "Edit Character Weights…", "Mesh", {},
+        input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
+            if (animation.is_animating()) return;
+            auto& project = viewport.document();
+            const auto character = viewport.previewed_character();
+            const auto record = project.object(character);
+            const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+            if (!link) return;
+            std::unique_ptr<Project> external;
+            if (link->external) {
+                const auto path = QFileInfo(viewport.project_path()).absolutePath().toUtf8();
+                auto opened = ProjectFormat::load_rig_dependency(project, character,
+                    std::filesystem::path(std::u8string(path.cbegin(), path.cend())));
+                if (!opened) {
+                    QMessageBox::warning(&window, QStringLiteral("Character Weights"),
+                        QString::fromStdString(opened.error().detail));
+                    return;
+                }
+                external = std::move(*opened);
+            }
+            const auto& source = external ? *external : project;
+            const auto selected = source.object(viewport.selected_object());
+            ObjectId mesh;
+            if (selected) {
+                if (const auto* attachment = std::get_if<MeshAttachmentDefinition>(&selected->rig))
+                    mesh = attachment->mesh;
+                else if (std::holds_alternative<MeshDefinition>(selected->rig))
+                    mesh = selected->id;
+            }
+            if (!mesh && external) {
+                QStringList names;
+                std::vector<ObjectId> meshes;
+                for (const auto id : source.children(link->skeleton)) {
+                    const auto candidate = source.object(id);
+                    if (candidate && std::holds_alternative<MeshDefinition>(candidate->rig)) {
+                        names.push_back(QString("%1 (%2)").arg(QString::fromStdString(candidate->name),
+                                                               QString::fromStdString(id_string(id))));
+                        meshes.push_back(id);
+                    }
+                }
+                if (meshes.empty()) return;
+                bool accepted = false;
+                const auto name = QInputDialog::getItem(&window, QStringLiteral("Character Weights"), QStringLiteral("Mesh"),
+                                                        names, 0, false, &accepted);
+                if (accepted)
+                    mesh = meshes[static_cast<std::size_t>(names.indexOf(name))];
+            }
+            const auto geometry = source.object(mesh);
+            if (geometry && geometry->parent == link->skeleton && std::holds_alternative<MeshDefinition>(geometry->rig))
+                edit_mesh(window, viewport, mesh, false, nullptr, MeshCanvasTool::weights, {}, character, external.get());
+        }});
+    registry.menu(*menu, {"mesh.edit", "Edit Mesh in Viewport", "Attachments", "Mesh - Edit Mesh",
+        input::InputContext::global, false, false, [&registry](input::Trigger) {
+            static_cast<void>(registry.invoke(QStringLiteral("mesh.viewport_vertices")));
+        }});
+    registry.menu(*menu, {"mesh.inspect_geometry", "Mesh Geometry Values…", "Mesh", {},
+        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }});
+    registry.menu(*menu, {"mesh.show_tools", "Mesh Tools", "Views", "Mesh Tools View",
+        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }});
+    registry.menu(*menu, {"mesh.show_weights", "Weights", "Views", "Weights View",
+        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::weights); }});
+
+}
+
+} // namespace foundation

@@ -1,0 +1,589 @@
+#pragma once
+
+#include "foundation/math.hpp"
+
+#include <array>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace foundation {
+
+/// A stable token. Zero in both fields is invalid. Tags prevent mixing identity domains.
+template <typename Tag>
+struct StableId {
+    std::uint64_t scope = 0;
+    std::uint64_t sequence = 0;
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return scope != 0 && sequence != 0; }
+    auto operator<=>(const StableId&) const = default;
+};
+
+using ObjectId = StableId<struct ObjectTag>;
+using AssetId = StableId<struct AssetTag>;
+using DocumentId = StableId<struct DocumentTag>;
+using Properties = std::map<std::string, std::string, std::less<>>;
+using Revision = std::uint64_t;
+
+enum class ProjectErrorCode {
+    invalid_id, invalid_name, invalid_transform, invalid_reference, cycle, singular_parent,
+    invalid_path, duplicate, stale_revision, wrong_document, empty_transaction, no_history,
+    reentrant_edit, exhausted, malformed, unsupported_version, io
+};
+
+/// Stable machine name for an error code.
+[[nodiscard]] std::string_view error_name(ProjectErrorCode code) noexcept;
+
+struct ProjectError {
+    ProjectErrorCode code;
+    std::string detail;
+    std::optional<std::size_t> command_index = {};
+};
+
+template <typename T>
+using ProjectResult = std::expected<T, ProjectError>;
+
+/// Affine parent inheritance for bone nodes.
+enum class Inheritance { full, translation_only, no_rotation_or_reflection, no_scale, no_scale_or_reflection };
+enum class RigBlend { normal, additive, multiply, screen };
+struct SkeletonDefinition { bool operator==(const SkeletonDefinition&) const = default; };
+struct BoneDefinition {
+    double length=40;
+    Inheritance inheritance=Inheritance::full;
+    bool visible=true;
+    std::uint32_t display_rgb=0x64d4dc;
+    bool operator==(const BoneDefinition&) const = default;
+};
+struct SlotDefinition {
+    int order=0;
+    std::string key;
+    bool visible=true;
+    std::array<double,4> tint{1,1,1,1};
+    RigBlend blend=RigBlend::normal;
+    bool operator==(const SlotDefinition&) const = default;
+};
+struct RegionDefinition {
+    Vector2 dimensions{64,64};
+    Vector2 pivot{0.5,0.5};
+    std::array<double,4> uv{0,0,1,1};
+    std::array<double,4> tint{1,1,1,1};
+    bool visible=true;
+    bool operator==(const RegionDefinition&) const = default;
+};
+struct SkinEntry {
+    ObjectId slot;
+    std::string key;
+    ObjectId region;
+    bool operator==(const SkinEntry&) const = default;
+};
+struct SkinDefinition {
+    bool fallback=false;
+    std::vector<SkinEntry> entries;
+    bool operator==(const SkinDefinition&) const = default;
+};
+enum class ConstraintKind { aim, two_bone, transform };
+struct ConstraintDefinition {
+    ConstraintKind kind=ConstraintKind::aim;
+    ObjectId bone;
+    ObjectId child{};
+    ObjectId target{};
+    Vector2 position{};
+    int order=0;
+    bool enabled=true;
+    double mix=1;
+    int bend=1;
+    bool local=false;
+    Transform2D offset{};
+    std::array<double,4> influences{1,1,1,1};
+    bool operator==(const ConstraintDefinition&) const = default;
+};
+/// Sparse setup replacements keyed by a persistent source bone ID.
+struct CharacterBoneOverride {
+    std::optional<Transform2D> setup;
+    std::optional<double> length;
+    std::optional<Vector2> translation{};
+    std::optional<double> rotation{};
+    std::optional<Vector2> scale{};
+    bool operator==(const CharacterBoneOverride&) const = default;
+};
+/// An expected source document snapshot for a rig stored in a registered project file.
+struct ExternalRigPin {
+    DocumentId document;
+    Revision revision;
+    bool operator==(const ExternalRigPin&) const = default;
+};
+struct CharacterRegionOverride {
+    AssetId image{};
+    std::optional<Transform2D> offset{};
+    bool operator==(const CharacterRegionOverride&) const = default;
+};
+struct CharacterConstraintOverride {
+    std::optional<double> mix;
+    std::optional<int> bend;
+    bool operator==(const CharacterConstraintOverride&) const = default;
+};
+/// One tick is 1/48000 second. Key and marker IDs have clip-local scope.
+using AnimationTick = std::int64_t;
+inline constexpr AnimationTick animation_ticks_per_second = 48000;
+inline constexpr AnimationTick max_animation_tick = AnimationTick{1} << 52;
+enum class AnimationChannel { translation_x, translation_y, rotation, scale_x, scale_y, shear_x, shear_y,
+                              tint_r, tint_g, tint_b, tint_a, attachment, draw_order, constraint_mix, ik_bend,
+                              constraint_x, constraint_y, constraint_translation, constraint_rotation,
+                              constraint_scale, constraint_shear, ffd_x, ffd_y, warp_strength, warp_point_x, warp_point_y, control_value, stack_strength };
+enum class Interpolation { stepped, linear, bezier };
+struct AnimationKey {
+    std::uint64_t id{};
+    AnimationTick time{};
+    std::variant<double, std::string> value{0.0};
+    Interpolation interpolation = Interpolation::linear;
+    std::array<double, 4> handles{1.0/3, 1.0/3, 2.0/3, 2.0/3};
+    bool operator==(const AnimationKey&) const = default;
+};
+struct AnimationTrack {
+    ObjectId target;
+    AnimationChannel channel;
+    std::vector<AnimationKey> keys;
+    bool operator==(const AnimationTrack&) const = default;
+};
+struct AnimationEvent {
+    std::uint64_t id{};
+    AnimationTick time{};
+    std::string name;
+    std::variant<std::monostate, bool, double, std::string> payload;
+    bool operator==(const AnimationEvent&) const = default;
+};
+struct AnimationDefinition {
+    ObjectId rig;
+    AnimationTick duration{};
+    unsigned frames_per_second = 24;
+    std::optional<std::pair<AnimationTick, AnimationTick>> loop{};
+    std::vector<AnimationTrack> tracks{};
+    std::vector<AnimationEvent> events{};
+    std::uint64_t last_identity{};
+    bool operator==(const AnimationDefinition&) const = default;
+};
+
+using MeshVertexId = StableId<struct MeshVertexTag>;
+using MeshFaceId = StableId<struct MeshFaceTag>;
+
+struct MeshInfluence {
+    ObjectId bone;
+    double weight;
+    bool operator==(const MeshInfluence&) const = default;
+};
+
+struct CharacterMeshWeights {
+    Revision topology_revision{};
+    std::map<MeshVertexId, std::vector<MeshInfluence>> vertices;
+    bool operator==(const CharacterMeshWeights&) const = default;
+};
+
+/// Rig reference and per-character setup and appearance. External links use the object's asset.
+struct CharacterDefinition {
+    ObjectId skeleton;
+    ObjectId skin;
+    std::map<ObjectId, CharacterBoneOverride> bones;
+    std::optional<ExternalRigPin> external{};
+    std::map<ObjectId, CharacterRegionOverride> regions{};
+    std::map<ObjectId, CharacterConstraintOverride> constraints{};
+    std::map<ObjectId, double> controls{};
+    std::map<ObjectId, CharacterMeshWeights> mesh_weights{};
+    bool operator==(const CharacterDefinition&) const = default;
+};
+struct MeshVertex {
+    MeshVertexId id;
+    Vector2 position;
+    Vector2 uv;
+    std::vector<MeshInfluence> influences;
+    bool operator==(const MeshVertex&) const = default;
+};
+
+struct MeshTriangle {
+    MeshFaceId id;
+    std::array<MeshVertexId, 3> vertices;
+    bool operator==(const MeshTriangle&) const = default;
+};
+
+/// Authoring geometry. Persistent meshes obtain their mesh ID from the owning project record.
+struct MeshGeometry {
+    ObjectId id;
+    Revision topology_revision{};
+    std::vector<MeshVertex> vertices;
+    std::vector<MeshTriangle> triangles;
+    bool operator==(const MeshGeometry&) const = default;
+};
+
+/// All bind transforms map into the same bind space.
+struct MeshBindBone {
+    ObjectId id;
+    Transform2D world;
+    bool operator==(const MeshBindBone&) const = default;
+};
+
+enum class DeformerKind { ffd, warp, affine, skinning };
+
+/// Operation identity is local to its owning mesh (the stack ID).
+struct DeformerOperation {
+    std::uint64_t id;
+    DeformerKind kind;
+    bool enabled = true;
+    double strength = 1;
+    Transform2D affine;
+    bool operator==(const DeformerOperation&) const = default;
+};
+
+/// Rest geometry and bind palette shared by mesh attachments in the owning skeleton.
+struct MeshDefinition {
+    Revision topology_revision{};
+    std::vector<MeshVertex> vertices;
+    std::vector<MeshTriangle> triangles;
+    Transform2D mesh_to_bind;
+    std::vector<MeshBindBone> bones;
+    Properties metadata;
+    std::vector<DeformerOperation> stack;
+    bool operator==(const MeshDefinition&) const = default;
+};
+
+/// A textured slot attachment referencing a mesh asset in the same skeleton.
+struct MeshAttachmentDefinition {
+    ObjectId mesh;
+    std::array<double, 4> tint{1, 1, 1, 1};
+    bool visible = true;
+    bool operator==(const MeshAttachmentDefinition&) const = default;
+};
+
+/// Sparse animatable vertex binding. Its object ID is the track target.
+struct FfdVertexDefinition {
+    MeshVertexId vertex;
+    Vector2 offset;
+    bool operator==(const FfdVertexDefinition&) const = default;
+};
+
+enum class WarpInterpolation { bilinear, cubic_bspline };
+
+struct WarpGrid {
+    Vector2 minimum;
+    Vector2 maximum;
+    std::uint32_t columns;
+    std::uint32_t rows;
+    WarpInterpolation interpolation = WarpInterpolation::bilinear;
+    bool operator==(const WarpGrid&) const = default;
+};
+
+/// Mesh-local lattice. Edited control points are stored as children with stable object IDs.
+struct WarpDefinition {
+    WarpGrid grid;
+    double strength = 1;
+    bool enabled = true;
+    std::vector<ObjectId> additional_meshes{};
+    bool operator==(const WarpDefinition&) const = default;
+};
+
+struct WarpPointDefinition {
+    std::uint32_t column{};
+    std::uint32_t row{};
+    Vector2 offset;
+    bool operator==(const WarpPointDefinition&) const = default;
+};
+
+enum class ControlValueKind { scalar, boolean, discrete };
+
+struct ControlDefinition {
+    ControlValueKind kind = ControlValueKind::scalar;
+    double value{};
+    double minimum = -1;
+    double maximum = 1;
+    bool clamp = true;
+    std::string description;
+    std::string unit;
+    std::string group;
+    int order{};
+    bool operator==(const ControlDefinition&) const = default;
+};
+
+enum class DriveCombination { override_value, add, multiply };
+enum class ResponseInterpolation { stepped, linear, smooth };
+
+struct ResponseKey {
+    double input;
+    double output;
+    bool operator==(const ResponseKey&) const = default;
+};
+
+struct DriveDefinition {
+    ObjectId source;
+    ObjectId target;
+    AnimationChannel property;
+    std::vector<ResponseKey> response;
+    DriveCombination combination = DriveCombination::add;
+    ResponseInterpolation interpolation = ResponseInterpolation::linear;
+    double scale = 1;
+    double offset{};
+    bool enabled = true;
+    std::vector<std::string> attachment_choices{};
+    bool operator==(const DriveDefinition&) const = default;
+};
+
+/// The object ID names an animatable strength for an explicit stack operation.
+struct StackStrengthDefinition {
+    std::uint64_t operation;
+    bool operator==(const StackStrengthDefinition&) const = default;
+};
+
+using RigDefinition=std::variant<std::monostate,SkeletonDefinition,BoneDefinition,SlotDefinition,
+                                 RegionDefinition,SkinDefinition,ConstraintDefinition,CharacterDefinition,AnimationDefinition,
+                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition>;
+
+/// Refers to the object created by an earlier zero-based command in the same group.
+/// Valid only in typed rig creation, UpdateRig and rig reference fields.
+[[nodiscard]] constexpr ObjectId rig_transaction_ref(std::size_t index) noexcept {
+    return {0,static_cast<std::uint64_t>(index)+1};
+}
+
+/// Authoring data for one hierarchy node.
+struct ObjectRecord {
+    ObjectId id;
+    std::string name;
+    ObjectId parent{};
+    Transform2D local{};
+    AssetId asset{};
+    RigDefinition rig{};
+    std::optional<std::uint64_t> sibling_order{};
+    bool operator==(const ObjectRecord&) const = default;
+};
+
+struct ProjectMetadata {
+    std::string name = "Untitled";
+    Properties fields;
+    bool operator==(const ProjectMetadata&) const = default;
+};
+
+/// Project-relative UTF-8 asset path and adapter-defined string metadata.
+struct AssetRecord {
+    AssetId id;
+    std::string path;
+    Properties metadata;
+    bool linked = false;
+    bool operator==(const AssetRecord&) const = default;
+};
+
+enum class ReparentMode { preserve_local, preserve_world };
+struct CreateObject { std::string name; ObjectId parent{}; Transform2D local{}; AssetId asset{}; RigDefinition rig{}; std::optional<std::size_t> parent_command{}; };
+struct DeleteObject { ObjectId id; }; // Deletes the subtree.
+struct RenameObject { ObjectId id; std::string name; };
+struct UpdateTransform { ObjectId id; Transform2D local; };
+struct ReparentObject { ObjectId id; ObjectId parent; ReparentMode mode = ReparentMode::preserve_local; };
+/// Insert objects in command order before a sibling. An invalid (zero) anchor appends.
+struct OrderObjects {
+    std::vector<ObjectId> ids;
+    ObjectId parent;
+    ObjectId before{};
+    ReparentMode mode = ReparentMode::preserve_world;
+};
+struct UpdateMetadata { ProjectMetadata value; };
+struct UpdateSettings { Properties value; };
+struct RegisterAsset { std::string path; Properties metadata; };
+struct RemoveAsset { AssetId id; }; // Rejects live references.
+struct UpdateRig { ObjectId id; RigDefinition definition; };
+/// Modify selected stable vertices without changing topology. Omitted properties remain unchanged.
+struct MeshVertexEdit {
+    MeshVertexId vertex;
+    std::optional<Vector2> position{};
+    std::optional<Vector2> uv{};
+    std::optional<std::vector<MeshInfluence>> influences{};
+};
+struct EditMeshVertices {
+    ObjectId mesh;
+    Revision topology_revision;
+    std::vector<MeshVertexEdit> edits;
+};
+/// Insert a midpoint on a manifold edge, retaining one face ID per adjacent face.
+struct SplitMeshEdge {
+    ObjectId mesh;
+    Revision topology_revision;
+    MeshVertexId first;
+    MeshVertexId second;
+};
+/// Flip a shared diagonal of two consistently wound triangles forming a convex quadrilateral.
+struct FlipMeshEdge {
+    ObjectId mesh;
+    Revision topology_revision;
+    MeshVertexId first;
+    MeshVertexId second;
+};
+/// New mesh elements receive identities from the project's monotonic allocator.
+struct AddMeshVertex { ObjectId mesh; Revision topology_revision; Vector2 position; Vector2 uv; };
+struct AddMeshFace { ObjectId mesh; Revision topology_revision; std::array<MeshVertexId, 3> vertices; };
+struct RemoveMeshElements {
+    ObjectId mesh;
+    Revision topology_revision;
+    std::vector<MeshVertexId> vertices;
+    std::vector<MeshFaceId> faces;
+};
+struct TriangulateMesh {
+    ObjectId mesh;
+    Revision topology_revision;
+    std::vector<MeshVertexId> boundary;
+};
+/// Copy a complete rig subtree, remapping IDs but sharing registered images.
+struct DuplicateRig { ObjectId id; std::string name; };
+/// Copy selected disjoint hierarchy roots. Links within the selection follow the copies.
+struct DuplicateHierarchy { std::vector<ObjectId> roots; std::optional<std::string> name{}; };
+/// Copy the current source rig, bake overrides and relink the same character.
+struct ExternalRigCopy {
+    ExternalRigPin pin;
+    std::vector<ObjectRecord> records;
+    std::map<AssetId, AssetRecord> images;
+};
+struct MakeUnique {
+    ObjectId character;
+    std::string name;
+    std::optional<ExternalRigCopy> external{};
+};
+/// Insert, replace or erase a key by clip-local ID. Apply a batch atomically.
+struct AnimationKeyEdit {
+    ObjectId target;
+    AnimationChannel channel;
+    std::uint64_t id;
+    std::optional<AnimationKey> value;
+};
+struct EditAnimationKeys { ObjectId clip; std::vector<AnimationKeyEdit> edits; };
+struct DuplicateAnimation { ObjectId clip; std::string name; };
+struct DuplicateBone { ObjectId id; std::string name; };
+struct AssignAsset { ObjectId id; AssetId asset; }; // An empty asset clears the link.
+
+using ProjectCommand = std::variant<CreateObject, DeleteObject, RenameObject, UpdateTransform, ReparentObject,
+                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh>;
+
+/// Optimistic concurrency guard. Empty fields use the explicitly selected session and current revision.
+struct EditContext {
+    std::optional<DocumentId> document;
+    std::optional<Revision> revision;
+};
+
+enum class ChangeKind { created, deleted, modified };
+enum class EditKind { transaction, undo, redo };
+struct ObjectChange { ObjectId id; ChangeKind kind; bool hierarchy_changed; bool presentation_only = false; };
+struct AssetChange { AssetId id; ChangeKind kind; };
+
+/// A single committed batch. Records are ordered by persistent ID.
+struct ProjectChange {
+    DocumentId document;
+    Revision previous_revision;
+    Revision revision;
+    EditKind kind;
+    std::vector<ObjectChange> objects;
+    std::vector<AssetChange> assets;
+    bool metadata_changed = false;
+    bool settings_changed = false;
+    std::vector<ObjectId> changed_rigs{};
+};
+
+struct EditReceipt {
+    Revision revision;
+    std::vector<ObjectId> created_objects;
+    std::vector<AssetId> created_assets;
+};
+
+struct HistoryLimits {
+    std::size_t entries = 100;
+    std::size_t estimated_bytes = 64 * 1024 * 1024;
+};
+
+struct HistoryUsage {
+    std::size_t undo_entries;
+    std::size_t redo_entries;
+    std::size_t estimated_bytes;
+};
+
+/// Immutable dense evaluation data. Handles resolve only in the snapshot that issued them.
+class RuntimeSnapshot {
+public:
+    struct Node { ObjectId id; Transform2D world; };
+    struct Handle {
+        friend class RuntimeSnapshot;
+        Handle() = default;
+    private:
+        Handle(std::weak_ptr<const std::vector<Node>> owner, std::size_t index)
+            : owner_(std::move(owner)), index_(index) {}
+        std::weak_ptr<const std::vector<Node>> owner_;
+        std::size_t index_ = 0;
+    };
+
+    /// Read-only records in deterministic parent-first order.
+    [[nodiscard]] std::span<const Node> nodes() const noexcept { return nodes_ ? std::span<const Node>{*nodes_} : std::span<const Node>{}; }
+    [[nodiscard]] Revision revision() const noexcept { return revision_; }
+    /// An out-of-range index produces an invalid handle.
+    [[nodiscard]] Handle handle(std::size_t index) const noexcept;
+    [[nodiscard]] std::optional<Node> resolve(const Handle& handle) const noexcept;
+
+private:
+    friend class Project;
+    RuntimeSnapshot(Revision revision, std::vector<Node> nodes);
+    Revision revision_;
+    std::shared_ptr<const std::vector<Node>> nodes_;
+};
+
+/// Single-owner-thread document. Queries return copies, except for immutable runtime snapshots.
+class Project {
+public:
+    using Listener = std::function<void(const ProjectChange&)>;
+    /// Shared connection. Destroy it on the document owner thread to disconnect.
+    using Subscription = std::shared_ptr<const Listener>;
+
+    explicit Project(HistoryLimits limits = {});
+    ~Project();
+    Project(const Project&) = delete;
+    Project& operator=(const Project&) = delete;
+
+    [[nodiscard]] DocumentId id() const noexcept;
+    [[nodiscard]] Revision revision() const noexcept;
+    /// Latest change to the skeleton subtree, including undo and redo.
+    [[nodiscard]] std::optional<Revision> rig_revision(ObjectId skeleton) const;
+    [[nodiscard]] std::uint64_t animation_key_watermark(ObjectId clip) const;
+    /// Enumerate local characters linked to this rig in persistent ID order.
+    [[nodiscard]] std::vector<ObjectId> rig_dependents(ObjectId skeleton) const;
+    [[nodiscard]] bool dirty() const noexcept;
+    [[nodiscard]] ProjectMetadata metadata() const;
+    [[nodiscard]] Properties settings() const;
+    [[nodiscard]] std::optional<ObjectRecord> object(ObjectId id) const;
+    [[nodiscard]] std::optional<AssetRecord> asset(AssetId id) const;
+    /// Registered assets in stable ID order, including assets with no current users.
+    [[nodiscard]] std::vector<AssetId> asset_ids() const;
+    [[nodiscard]] std::vector<ObjectId> children(ObjectId parent = {}) const;
+    [[nodiscard]] std::vector<ObjectId> traversal() const;
+    /// Presentation order. Existing children()/traversal() retain canonical ID order.
+    [[nodiscard]] std::vector<ObjectId> ordered_children(ObjectId parent = {}) const;
+    [[nodiscard]] ProjectResult<Transform2D> world_transform(ObjectId id) const;
+    [[nodiscard]] ProjectResult<RuntimeSnapshot> runtime_snapshot() const;
+    [[nodiscard]] ProjectResult<void> validate() const;
+    /// Inspect relative references. Missing files are reported as IDs, filesystem errors as errors.
+    [[nodiscard]] ProjectResult<std::vector<AssetId>> missing_assets(const std::filesystem::path& root) const;
+
+    /// Atomically execute one command or an ordered command group.
+    [[nodiscard]] ProjectResult<EditReceipt> execute(const ProjectCommand& command, EditContext context = {});
+    [[nodiscard]] ProjectResult<EditReceipt> execute(std::span<const ProjectCommand> commands, EditContext context = {});
+    [[nodiscard]] ProjectResult<EditReceipt> undo(EditContext context = {});
+    [[nodiscard]] ProjectResult<EditReceipt> redo(EditContext context = {});
+    [[nodiscard]] HistoryUsage history_usage() const noexcept;
+    /// Register a synchronous listener. Keep the returned connection alive to receive future batches.
+    [[nodiscard]] Subscription subscribe(Listener listener);
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+    friend class ProjectFormat;
+};
+
+} // namespace foundation

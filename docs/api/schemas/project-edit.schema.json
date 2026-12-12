@@ -1,0 +1,1841 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Foundation project edit request",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^(?!0{16})(?:[0-9a-f]{16})(?!0{16})[0-9a-f]{16}$"
+    },
+    "nullableId": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "transform": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "number"
+      }
+    },
+    "properties": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "command": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": { "const": "duplicate_hierarchy" },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/id" }
+            },
+            "name": { "type": "string", "minLength": 1 }
+          },
+          "required": ["type", "ids"],
+          "additionalProperties": false,
+          "if": { "required": ["name"] },
+          "then": { "properties": { "ids": { "maxItems": 1 } } }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "order_objects"
+            },
+            "ids": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "parent": {
+              "$ref": "#/$defs/nullableId"
+            },
+            "before": {
+              "$ref": "#/$defs/nullableId"
+            },
+            "preserve": {
+              "enum": [
+                "local",
+                "world"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "ids",
+            "parent",
+            "before",
+            "preserve"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "create"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parent": {
+              "$ref": "#/$defs/nullableRigReference"
+            },
+            "transform": {
+              "$ref": "#/$defs/transform"
+            },
+            "asset": {
+              "$ref": "#/$defs/nullableId"
+            },
+            "rig": {
+              "$ref": "#/$defs/rigDefinition"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "not": {
+                  "required": [
+                    "rig"
+                  ]
+                }
+              },
+              "then": {
+                "properties": {
+                  "parent": {
+                    "$ref": "#/$defs/nullableId"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "delete"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "rename"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "transform"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "transform": {
+              "$ref": "#/$defs/transform"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "transform"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "reparent"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "parent": {
+              "$ref": "#/$defs/nullableId"
+            },
+            "preserve": {
+              "enum": [
+                "local",
+                "world"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "parent",
+            "preserve"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "metadata"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "fields": {
+                  "$ref": "#/$defs/properties"
+                }
+              },
+              "required": [
+                "name",
+                "fields"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "settings"
+            },
+            "value": {
+              "$ref": "#/$defs/properties"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "register_asset"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "metadata": {
+              "$ref": "#/$defs/properties"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "remove_asset"
+            },
+            "asset": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "required": [
+            "type",
+            "asset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "assign_asset"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "asset": {
+              "$ref": "#/$defs/nullableId"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "asset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "rig_update"
+            },
+            "id": {
+              "$ref": "#/$defs/rigReference"
+            },
+            "rig": {
+              "$ref": "#/$defs/rigDefinition"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "rig"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "duplicate_bone"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "duplicate_rig"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "make_unique"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "duplicate_animation"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_edit_vertices"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "edits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/meshVertexEdit"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "edits"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_split_edge"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "first": {
+              "$ref": "#/$defs/id"
+            },
+            "second": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "first",
+            "second"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_flip_edge"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "first": {
+              "$ref": "#/$defs/id"
+            },
+            "second": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "first",
+            "second"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_add_vertex"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "position": {
+              "$ref": "#/$defs/point2"
+            },
+            "uv": {
+              "$ref": "#/$defs/point2"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "position",
+            "uv"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_add_face"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "vertices": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "vertices"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_remove_elements"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "vertices": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "faces": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "vertices",
+            "faces"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mesh_triangulate"
+            },
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "boundary": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 3
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "topology_revision",
+            "boundary"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "commands": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/command"
+              }
+            }
+          },
+          "required": [
+            "commands"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "history": {
+              "enum": [
+                "undo",
+                "redo"
+              ]
+            }
+          },
+          "required": [
+            "history"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "rigAlias": {
+      "type": "object",
+      "properties": {
+        "created": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "created"
+      ],
+      "additionalProperties": false
+    },
+    "rigReference": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "$ref": "#/$defs/rigAlias"
+        }
+      ]
+    },
+    "nullableRigReference": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/rigReference"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rigDefinition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "skeleton"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "bone"
+            },
+            "length": {
+              "type": "number",
+              "minimum": 0
+            },
+            "inheritance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "display_rgb": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16777215
+            }
+          },
+          "required": [
+            "kind",
+            "length",
+            "inheritance",
+            "visible",
+            "display_rgb"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "slot"
+            },
+            "order": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "key": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "tint": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "blend": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          },
+          "required": [
+            "kind",
+            "order",
+            "key",
+            "visible",
+            "tint",
+            "blend"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "region"
+            },
+            "dimensions": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "pivot": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "uv": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "tint": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "dimensions",
+            "pivot",
+            "uv",
+            "tint",
+            "visible"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "skin"
+            },
+            "fallback": {
+              "type": "boolean"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "slot": {
+                    "$ref": "#/$defs/rigReference"
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "region": {
+                    "$ref": "#/$defs/rigReference"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "key",
+                  "region"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "fallback",
+            "entries"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "constraint"
+            },
+            "solver": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "bone": {
+              "$ref": "#/$defs/rigReference"
+            },
+            "child": {
+              "$ref": "#/$defs/nullableRigReference"
+            },
+            "target": {
+              "$ref": "#/$defs/nullableRigReference"
+            },
+            "position": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "order": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "mix": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "bend": {
+              "enum": [
+                -1,
+                1
+              ]
+            },
+            "local": {
+              "type": "boolean"
+            },
+            "offset": {
+              "$ref": "#/$defs/transform"
+            },
+            "influences": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 4,
+              "maxItems": 4
+            }
+          },
+          "required": [
+            "kind",
+            "solver",
+            "bone",
+            "child",
+            "target",
+            "position",
+            "order",
+            "enabled",
+            "mix",
+            "bend",
+            "local",
+            "offset",
+            "influences"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "character"
+            },
+            "skeleton": {
+              "$ref": "#/$defs/rigReference"
+            },
+            "skin": {
+              "$ref": "#/$defs/nullableRigReference"
+            },
+            "bones": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bone": {
+                    "$ref": "#/$defs/rigReference"
+                  },
+                  "setup": {
+                    "$ref": "#/$defs/transform"
+                  },
+                  "length": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "translation": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "rotation": {
+                    "type": "number"
+                  },
+                  "scale": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "required": [
+                  "bone"
+                ],
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "setup"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "length"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "translation"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "rotation"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "scale"
+                    ]
+                  }
+                ]
+              }
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "region": {
+                    "$ref": "#/$defs/rigReference"
+                  },
+                  "image": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "offset": {
+                    "$ref": "#/$defs/transform"
+                  }
+                },
+                "required": [
+                  "region"
+                ],
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "image"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "offset"
+                    ]
+                  }
+                ]
+              }
+            },
+            "constraints": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "constraint": {
+                    "$ref": "#/$defs/rigReference"
+                  },
+                  "mix": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "bend": {
+                    "enum": [
+                      -1,
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "constraint"
+                ],
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "mix"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "bend"
+                    ]
+                  }
+                ]
+              }
+            },
+            "external": {
+              "type": "object",
+              "properties": {
+                "document": {
+                  "$ref": "#/$defs/id"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "document",
+                "revision"
+              ],
+              "additionalProperties": false
+            },
+            "mesh_weights": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mesh": { "$ref": "#/$defs/rigReference" },
+                  "topology_revision": { "type": "integer", "minimum": 0 },
+                  "vertices": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "vertex": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+                        "influences": { "type": "array", "items": { "$ref": "#/$defs/meshInfluence" } }
+                      },
+                      "required": ["vertex", "influences"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["mesh", "topology_revision", "vertices"],
+                "additionalProperties": false
+              }
+            },
+            "controls": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "control": {
+                    "$ref": "#/$defs/rigReference"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "control",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "skeleton",
+            "skin",
+            "bones"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "animation"
+            },
+            "rig": {
+              "$ref": "#/$defs/rigReference"
+            },
+            "duration": {
+              "$ref": "#/$defs/animationTick"
+            },
+            "fps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "loop": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/animationTick"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              ]
+            },
+            "tracks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "$ref": "#/$defs/rigReference"
+                  },
+                  "channel": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 27
+                  },
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/animationKey"
+                    }
+                  }
+                },
+                "required": [
+                  "target",
+                  "channel",
+                  "keys"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/animationIdentity"
+                  },
+                  "time": {
+                    "$ref": "#/$defs/animationTick"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "payload": {
+                    "type": [
+                      "null",
+                      "boolean",
+                      "number",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "time",
+                  "name",
+                  "payload"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "last_identity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            }
+          },
+          "required": [
+            "kind",
+            "rig",
+            "duration",
+            "fps",
+            "loop",
+            "tracks",
+            "events"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "mesh"
+            },
+            "topology_revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "vertices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "position": {
+                    "$ref": "#/$defs/point2"
+                  },
+                  "uv": {
+                    "$ref": "#/$defs/point2"
+                  },
+                  "influences": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/meshInfluence"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "position",
+                  "uv",
+                  "influences"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 3
+            },
+            "triangles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "vertices": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "id",
+                  "vertices"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "mesh_to_bind": {
+              "$ref": "#/$defs/transform"
+            },
+            "bones": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bone": {
+                    "$ref": "#/$defs/rigReference"
+                  },
+                  "world": {
+                    "$ref": "#/$defs/transform"
+                  }
+                },
+                "required": [
+                  "bone",
+                  "world"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "metadata": {
+              "$ref": "#/$defs/properties"
+            },
+            "stack": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "operation": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "strength": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "affine": {
+                    "$ref": "#/$defs/transform"
+                  }
+                },
+                "required": [
+                  "id",
+                  "operation",
+                  "enabled",
+                  "strength",
+                  "affine"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "topology_revision",
+            "vertices",
+            "triangles",
+            "mesh_to_bind",
+            "bones",
+            "metadata"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "mesh_attachment"
+            },
+            "mesh": {
+              "$ref": "#/$defs/rigReference"
+            },
+            "tint": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "mesh",
+            "tint",
+            "visible"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "ffd_vertex"
+            },
+            "vertex": {
+              "$ref": "#/$defs/id"
+            },
+            "offset": {
+              "$ref": "#/$defs/point2"
+            }
+          },
+          "required": [
+            "kind",
+            "vertex",
+            "offset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "warp"
+            },
+            "minimum": {
+              "$ref": "#/$defs/point2"
+            },
+            "maximum": {
+              "$ref": "#/$defs/point2"
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 256
+            },
+            "interpolation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "additional_meshes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/rigReference"
+              },
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "kind",
+            "minimum",
+            "maximum",
+            "columns",
+            "rows",
+            "interpolation",
+            "strength",
+            "enabled"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "warp_point"
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "row": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "offset": {
+              "$ref": "#/$defs/point2"
+            }
+          },
+          "required": [
+            "kind",
+            "column",
+            "row",
+            "offset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "control"
+            },
+            "value_kind": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "value": {
+              "type": "number"
+            },
+            "minimum": {
+              "type": "number"
+            },
+            "maximum": {
+              "type": "number"
+            },
+            "clamp": {
+              "type": "boolean"
+            },
+            "description": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "group": {
+              "type": "string"
+            },
+            "order": {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "kind",
+            "value_kind",
+            "value",
+            "minimum",
+            "maximum",
+            "clamp",
+            "description",
+            "unit",
+            "group",
+            "order"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "drive"
+            },
+            "source": {
+              "$ref": "#/$defs/rigReference"
+            },
+            "target": {
+              "$ref": "#/$defs/rigReference"
+            },
+            "property": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 27
+            },
+            "response": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/point2"
+              },
+              "minItems": 1
+            },
+            "combination": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "interpolation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "scale": {
+              "type": "number"
+            },
+            "offset": {
+              "type": "number"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "attachment_choices": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "kind",
+            "source",
+            "target",
+            "property",
+            "response",
+            "combination",
+            "interpolation",
+            "scale",
+            "offset",
+            "enabled"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "stack_strength"
+            },
+            "operation": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "operation"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "animationTick": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4503599627370496
+    },
+    "animationIdentity": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "animationKey": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/animationIdentity"
+        },
+        "time": {
+          "$ref": "#/$defs/animationTick"
+        },
+        "value": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "interpolation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "handles": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "id",
+        "time",
+        "value",
+        "interpolation",
+        "handles"
+      ],
+      "additionalProperties": false
+    },
+    "point2": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "meshInfluence": {
+      "type": "object",
+      "properties": {
+        "bone": {
+          "$ref": "#/$defs/rigReference"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "bone",
+        "weight"
+      ],
+      "additionalProperties": false
+    },
+    "meshVertexEdit": {
+      "type": "object",
+      "properties": {
+        "vertex": {
+          "$ref": "#/$defs/id"
+        },
+        "position": {
+          "$ref": "#/$defs/point2"
+        },
+        "uv": {
+          "$ref": "#/$defs/point2"
+        },
+        "influences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/meshInfluence"
+          }
+        }
+      },
+      "required": [
+        "vertex"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "document": {
+      "$ref": "#/$defs/id"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709551615
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/operation"
+      }
+    }
+  },
+  "required": [
+    "document",
+    "revision",
+    "operations"
+  ],
+  "additionalProperties": false
+}

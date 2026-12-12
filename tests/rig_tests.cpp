@@ -1,0 +1,305 @@
+#include "foundation/skeleton.hpp"
+#include "foundation/animation.hpp"
+#include <gtest/gtest.h>
+#include <algorithm>
+#include <random>
+
+namespace foundation {
+namespace {
+ObjectId add(Project& p, std::string name, ObjectId parent, RigDefinition definition,
+             Transform2D transform = {}, AssetId asset = {}) {
+    return p.execute(CreateObject{std::move(name), parent, transform, asset, std::move(definition)})
+        .value()
+        .created_objects.front();
+}
+void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
+    EXPECT_NEAR(actual.x, expected.x, tolerance);
+    EXPECT_NEAR(actual.y, expected.y, tolerance);
+}
+TEST(Rig, AtomicHierarchyDuplicateDeleteAndUndo) {
+    Project p;
+    const std::vector<ProjectCommand> cmds{
+        CreateObject{"Skeleton", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Root", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Child", rig_transaction_ref(1), {{}, {30, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Independent root", rig_transaction_ref(0), {}, {}, BoneDefinition{0}}};
+    const auto result = p.execute(cmds);
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result->created_objects.size(), 4U);
+    const auto root = result->created_objects[1], child = result->created_objects[2];
+    const auto duplicate = p.execute(DuplicateBone{child, "Copy"});
+    ASSERT_TRUE(duplicate);
+    const auto id = duplicate->created_objects.front();
+    EXPECT_EQ(p.object(id)->parent, root);
+    EXPECT_NE(id, child);
+    EXPECT_EQ(p.execute(ReparentObject{root, child}).error().code, ProjectErrorCode::cycle);
+    EXPECT_EQ(p.execute(ReparentObject{child, {}}).error().code, ProjectErrorCode::invalid_reference);
+    ASSERT_TRUE(p.execute(ReparentObject{child, result->created_objects[0], ReparentMode::preserve_world}));
+    near(p.world_transform(child)->translation, {30, 0});
+    EXPECT_TRUE(p.undo());
+    EXPECT_EQ(p.object(child)->parent, root);
+    ASSERT_TRUE(p.execute(DeleteObject{root}));
+    EXPECT_FALSE(p.object(child));
+    ASSERT_TRUE(p.undo());
+    EXPECT_TRUE(p.object(child));
+    EXPECT_EQ(p.object(child)->parent, root);
+    const auto previous = p.revision();
+    const std::vector<ProjectCommand> broken{RenameObject{child, "Rolled back"},
+                                             UpdateRig{child, BoneDefinition{-2}}};
+    EXPECT_FALSE(p.execute(broken));
+    EXPECT_EQ(p.revision(), previous);
+    EXPECT_EQ(p.object(child)->name, "Child");
+}
+TEST(Rig, AffineInheritanceAndSeparatePoses) {
+    Project p;
+    const auto root = add(p, "Skeleton", {}, SkeletonDefinition{});
+    const auto parent_transform = Transform2D::from_components({10, -2}, radians(30), {2, -3}, {0.5, 0});
+    const auto parent = add(p, "Parent", root, BoneDefinition{}, parent_transform);
+    for (const auto mode :
+         {Inheritance::full, Inheritance::translation_only, Inheritance::no_rotation_or_reflection,
+          Inheritance::no_scale, Inheritance::no_scale_or_reflection}) {
+        const auto id = add(p, "Bone", parent, BoneDefinition{20, mode}, {{}, {7, 5}});
+        near(p.world_transform(id)->translation,
+             inherited_transform(parent_transform, mode).local_to_world({7, 5}));
+    }
+    const auto no_scale = inherited_transform(parent_transform, Inheritance::no_scale);
+    EXPECT_NEAR(no_scale.linear.determinant(), -1, 1e-12);
+    const auto no_reflection = inherited_transform(parent_transform, Inheritance::no_scale_or_reflection);
+    EXPECT_NEAR(no_reflection.linear.determinant(), 1, 1e-12);
+    const auto no_rotation = inherited_transform(parent_transform, Inheritance::no_rotation_or_reflection);
+    near(no_rotation.linear * Vector2{1, 0}, {2, 0});
+    EXPECT_NEAR(no_rotation.linear.m01, -1.5, 1e-12);
+    const auto compiled = compile_rig(p, root);
+    ASSERT_TRUE(compiled);
+    RigPose a(*compiled), b(*compiled);
+    ASSERT_TRUE(a.override_bone(parent, {{}, {200, 100}}));
+    a.evaluate();
+    near(b.world()[0].translation, {10, -2});
+    near(a.world()[0].translation, {200, 100});
+    EXPECT_EQ(p.object(parent)->local, parent_transform);
+    ASSERT_TRUE(a.commit_overrides(p));
+    EXPECT_EQ(p.object(parent)->local.translation, (Vector2{200, 100}));
+    EXPECT_FALSE(a.commit_overrides(p));
+    a.reset();
+    near(a.world()[0].translation, {10, -2});
+}
+struct Limb {
+    Project project;
+    ObjectId root, upper, lower;
+    explicit Limb(Transform2D placement = {}, Transform2D setup = {}) {
+        root = add(project, "Skeleton", {}, SkeletonDefinition{}, placement);
+        upper = add(project, "Upper", root, BoneDefinition{30}, setup);
+        lower = add(project, "Lower", upper, BoneDefinition{20}, {{}, {30, 0}});
+    }
+};
+TEST(Rig, AnalyticIKAcrossRandomTargetsAndReflectedParent) {
+    const auto parent = Transform2D::from_components({4, 5}, 0.4, {-2, 3}, {0.3, 0});
+    Limb fixture(parent);
+    ConstraintDefinition c{
+        ConstraintKind::two_bone, fixture.upper, fixture.lower, {}, parent.local_to_world({28, 17})};
+    const auto handle = add(fixture.project, "IK", fixture.root, c);
+    const auto second_root = add(fixture.project, "Independent", fixture.root, BoneDefinition{10});
+    ConstraintDefinition independent{ConstraintKind::aim, second_root, {}, {}, parent.local_to_world({10, 8})};
+    independent.order = 1;
+    const auto second_handle = add(fixture.project, "Independent Aim", fixture.root, independent);
+    const auto compiled = compile_rig(fixture.project, fixture.root).value();
+    RigPose pose(compiled);
+    RigPose full(compiled);
+    near(pose.world()[1].local_to_world({20, 0}), c.position);
+    std::mt19937 engine(9);
+    std::uniform_real_distribution<double> angle(-3, 3), radius(11, 49);
+    for (int i = 0; i < 80; ++i) {
+        const auto r = radius(engine), t = angle(engine);
+        const auto target = parent.local_to_world({r * std::cos(t), r * std::sin(t)});
+        ASSERT_TRUE(pose.override_target(handle, target));
+        pose.evaluate();
+        near(pose.world()[1].local_to_world({20, 0}), target, 1e-7);
+        ASSERT_TRUE(full.override_target(handle, target));
+        full.reevaluate_full();
+        EXPECT_TRUE(std::ranges::equal(pose.world(), full.world()));
+        ASSERT_EQ(pose.recomputed_constraints().size(), 1U);
+        EXPECT_EQ(pose.recomputed_constraints().front(), handle);
+        ASSERT_EQ(pose.reused_constraints().size(), 1U);
+        EXPECT_EQ(pose.reused_constraints().front(), second_handle);
+        EXPECT_TRUE(std::ranges::find(pose.recomputed_bones(), second_root) == pose.recomputed_bones().end());
+    }
+    ASSERT_TRUE(pose.override_target(handle, parent.local_to_world({80, 0})));
+    pose.evaluate();
+    near(pose.world()[1].local_to_world({20, 0}), parent.local_to_world({50, 0}));
+    ASSERT_TRUE(pose.override_target(handle, parent.translation));
+    pose.evaluate();
+    EXPECT_EQ(pose.diagnostics().size(), 1U);
+    EXPECT_EQ(fixture.project.object(fixture.upper)->local, Transform2D{});
+}
+TEST(Rig, OrderedConstraintsSkipUntouchedBranchesWithinOneRoot) {
+    Project project;
+    const auto skeleton = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto root = add(project, "Root", skeleton, BoneDefinition{},
+                          Transform2D::from_components({9, 7}, 0.2, {-1.4, 1.2}, {0.25, 0}));
+    const auto a = add(project, "Driven", root, BoneDefinition{10});
+    const auto a_tip = add(project, "Driven tip", a, BoneDefinition{}, {{}, {10, 0}});
+    const auto guide = add(project, "Guide", root, BoneDefinition{}, {{}, {14, 12}});
+    const auto follower = add(project, "Follower", root, BoneDefinition{}, {{}, {5, -3}});
+    const auto idle = add(project, "Independent", root, BoneDefinition{8}, {{}, {20, 0}});
+    const auto idle_tip = add(project, "Independent tip", idle, BoneDefinition{}, {{}, {8, 0}});
+    const auto aim = add(project, "Aim", skeleton, ConstraintDefinition{ConstraintKind::aim, a, {}, guide});
+    const auto copy = add(project, "Follow the solved tip", skeleton,
+                          ConstraintDefinition{ConstraintKind::transform, follower, {}, a_tip, {}, 1});
+    const auto independent = add(project, "Independent aim", skeleton,
+                                 ConstraintDefinition{ConstraintKind::aim, idle, {}, {}, {11, 5}, 2});
+    const auto control = add(project, "Blend", skeleton, ControlDefinition{});
+    add(project, "Drive aim mix", skeleton,
+        DriveDefinition{control, aim, AnimationChannel::constraint_mix, {{0, 0.25}, {1, 1}},
+                        DriveCombination::override_value});
+    const auto clip_id = add(project, "Animated blend", {}, AnimationDefinition{skeleton, 48, 24, {},
+        {{control, AnimationChannel::control_value, {{1, 0, 0.0}, {2, 48, 1.0}}}}});
+
+    const auto compiled = compile_rig(project, skeleton).value();
+    const auto clip = compile_animation(project, clip_id).value();
+    RigPose pose(compiled), full(compiled), other(compiled);
+    const auto other_world = std::vector<Transform2D>(other.world().begin(), other.world().end());
+    const auto skipped = [&](ObjectId id) {
+        return std::ranges::find(pose.recomputed_bones(), id) == pose.recomputed_bones().end();
+    };
+    ASSERT_TRUE(pose.override_bone(guide, {{}, {11, 19}}));
+    ASSERT_TRUE(full.override_bone(guide, {{}, {11, 19}}));
+    pose.evaluate();
+    full.reevaluate_full();
+    EXPECT_TRUE(std::ranges::equal(pose.world(), full.world()));
+    EXPECT_TRUE(std::ranges::equal(pose.local(), full.local()));
+    EXPECT_TRUE(std::ranges::equal(pose.recomputed_constraints(), std::array{aim, copy}));
+    EXPECT_TRUE(std::ranges::equal(pose.reused_constraints(), std::array{independent}));
+    EXPECT_TRUE(skipped(root));
+    EXPECT_TRUE(skipped(idle));
+    EXPECT_TRUE(skipped(idle_tip));
+    EXPECT_GT(pose.skipped_fk_versions(), 0U);
+
+    const auto guide_affine = Transform2D::from_components({11, 19}, 0.25, {-1, 2}, {0.3, 0});
+    ASSERT_TRUE(pose.override_bone(guide, guide_affine));
+    pose.evaluate();
+    EXPECT_TRUE(pose.recomputed_constraints().empty());
+    EXPECT_TRUE(std::ranges::equal(pose.recomputed_bones(), std::array{guide}));
+
+    std::mt19937 random(93);
+    AnimationMixer mixer;
+    for (int frame = 0; frame < 128; ++frame) {
+        const auto tick = static_cast<AnimationTick>(random() % 49);
+        const auto x = 8 + static_cast<double>(random() % 30) / 3;
+        const auto y = 7 + static_cast<double>(random() % 36) / 3;
+        const auto value = frame % 3 == 0 ? std::optional{static_cast<double>(random() % 100) / 100} : std::nullopt;
+        for (auto* instance : {&pose, &full}) {
+            ASSERT_TRUE(instance->override_bone(guide, {{}, {x, y}}));
+            ASSERT_TRUE(instance->override_control(control, value));
+            ASSERT_TRUE(mixer.sample(*instance, std::array{AnimationLayer{clip.get(), tick}}));
+        }
+        full.reevaluate_full();
+        EXPECT_TRUE(std::ranges::equal(pose.world(), full.world()));
+        EXPECT_TRUE(std::ranges::equal(pose.local(), full.local()));
+        EXPECT_EQ(pose.diagnostics().size(), full.diagnostics().size());
+        EXPECT_TRUE(skipped(root));
+        EXPECT_TRUE(skipped(idle));
+        EXPECT_TRUE(skipped(idle_tip));
+        EXPECT_TRUE(std::ranges::find(pose.recomputed_constraints(), independent) == pose.recomputed_constraints().end());
+        EXPECT_TRUE(std::ranges::equal(other.world(), other_world));
+    }
+}
+
+TEST(Rig, OrderedWritersStopPropagationWhenTheFinalTransformIsUnchanged) {
+    Project project;
+    const auto skeleton = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto root = add(project, "Root", skeleton, BoneDefinition{});
+    const auto bone = add(project, "Written twice", root, BoneDefinition{10});
+    const auto tip = add(project, "Tip", bone, BoneDefinition{}, {{}, {10, 0}});
+    const auto guide = add(project, "Guide", root, BoneDefinition{}, {{}, {12, 4}});
+    const auto driver = add(project, "Driver", root, BoneDefinition{}, {{}, {3, 16}});
+    const auto first = add(project, "Copy guide", skeleton,
+        ConstraintDefinition{.kind = ConstraintKind::transform, .bone = bone, .target = guide,
+                             .influences = {1, 0, 0, 0}});
+    const auto second = add(project, "Override translation", skeleton,
+        ConstraintDefinition{.kind = ConstraintKind::transform, .bone = bone, .target = driver, .order = 1,
+                             .influences = {1, 0, 0, 0}});
+    auto definition = compile_rig(project, skeleton).value();
+    RigPose pose(definition), full(definition);
+    const auto previous = std::vector<Transform2D>(pose.world().begin(), pose.world().end());
+    ASSERT_TRUE(pose.override_bone(guide, {{}, {8, 17}}));
+    ASSERT_TRUE(full.override_bone(guide, {{}, {8, 17}}));
+    pose.evaluate();
+    full.reevaluate_full();
+    EXPECT_TRUE(std::ranges::equal(pose.world(), full.world()));
+    EXPECT_EQ(pose.world()[1], previous[1]);
+    EXPECT_TRUE(std::ranges::equal(pose.recomputed_constraints(), std::array{first, second}));
+    EXPECT_TRUE(std::ranges::find(pose.recomputed_bones(), bone) == pose.recomputed_bones().end());
+    EXPECT_TRUE(std::ranges::find(pose.recomputed_bones(), tip) == pose.recomputed_bones().end());
+}
+
+TEST(Rig, BendMixAndUnsupportedTwoBoneAffine) {
+    Limb fixture;
+    ConstraintDefinition c{ConstraintKind::two_bone, fixture.upper, fixture.lower, {}, {34, 0}};
+    const auto id = add(fixture.project, "IK", fixture.root, c);
+    RigPose positive(compile_rig(fixture.project, fixture.root).value());
+    EXPECT_GT(positive.world()[1].translation.y, 0);
+    c.bend = -1;
+    ASSERT_TRUE(fixture.project.execute(UpdateRig{id, c}));
+    RigPose negative(compile_rig(fixture.project, fixture.root).value());
+    EXPECT_LT(negative.world()[1].translation.y, 0);
+    c.mix = 0.5;
+    ASSERT_TRUE(fixture.project.execute(UpdateRig{id, c}));
+    RigPose partial(compile_rig(fixture.project, fixture.root).value());
+    EXPECT_GT(partial.world()[1].translation.y, negative.world()[1].translation.y);
+    EXPECT_LT(partial.world()[1].translation.y, 0);
+    ASSERT_TRUE(
+        fixture.project.execute(UpdateTransform{fixture.upper, Transform2D::from_components({}, 0, {3, 1})}));
+    RigPose unsupported(compile_rig(fixture.project, fixture.root).value());
+    EXPECT_EQ(unsupported.diagnostics().size(), 1U);
+}
+TEST(Rig, AimTransformOrderingAndDependencyRejection) {
+    Limb fixture;
+    const auto guide = add(fixture.project, "Guide", fixture.root, BoneDefinition{0},
+                           Transform2D::from_components({8, 17}, radians(90)));
+    ConstraintDefinition aim{ConstraintKind::aim, fixture.upper, {}, guide};
+    const auto aim_id = add(fixture.project, "Aim", fixture.root, aim);
+    RigPose aimed(compile_rig(fixture.project, fixture.root).value());
+    near(aimed.world()[0].linear * Vector2{1, 0}, Vector2{8, 17} * (1 / std::hypot(8, 17)));
+    ConstraintDefinition copy{ConstraintKind::transform, fixture.lower, {}, guide};
+    copy.order = 1;
+    const auto follower = add(fixture.project, "Follow", fixture.root, copy);
+    RigPose pose(compile_rig(fixture.project, fixture.root).value());
+    near(pose.world()[1].translation, {8, 17});
+    near(pose.world()[1].linear * Vector2{1, 0}, {0, 1});
+    const auto revision = fixture.project.revision();
+    aim.target = fixture.lower;
+    EXPECT_EQ(fixture.project.execute(UpdateRig{aim_id, aim}).error().code, ProjectErrorCode::cycle);
+    EXPECT_EQ(fixture.project.revision(), revision);
+    EXPECT_FALSE(fixture.project.execute(DeleteObject{guide}));
+    const std::vector<ProjectCommand> remove{DeleteObject{follower}, DeleteObject{aim_id},
+                                             DeleteObject{guide}};
+    EXPECT_TRUE(fixture.project.execute(remove));
+}
+TEST(Rig, OrderedSlotsAndSkinFallback) {
+    Project p;
+    const auto root = add(p, "Skeleton", {}, SkeletonDefinition{});
+    const auto bone = add(p, "Root", root, BoneDefinition{}, {{}, {40, 70}});
+    const auto asset = p.execute(RegisterAsset{"part.png", {}})->created_assets.front();
+    const auto a = add(p, "Front", bone, SlotDefinition{20, "normal"});
+    const auto b = add(p, "Back", bone, SlotDefinition{10, "normal"});
+    const auto back = add(p, "Back Image", b, RegionDefinition{}, {{}, {2, 5}}, asset);
+    const auto front = add(p, "Front Image", a, RegionDefinition{}, {}, asset);
+    const auto alt = add(p, "Alt Image", a, RegionDefinition{}, {}, asset);
+    add(p, "Default", root, SkinDefinition{true, {{a, "normal", front}, {b, "normal", back}}});
+    const auto skin = add(p, "Alt", root, SkinDefinition{false, {{a, "normal", alt}}});
+    RigPose pose(compile_rig(p, root).value());
+    ASSERT_EQ(pose.regions().size(), 2U);
+    EXPECT_EQ(pose.regions()[0].id, back);
+    near(pose.regions()[0].world.translation, {42, 75});
+    EXPECT_EQ(pose.regions()[1].id, front);
+    ASSERT_TRUE(pose.select_skin(skin));
+    pose.evaluate();
+    EXPECT_EQ(pose.regions()[0].id, back);
+    EXPECT_EQ(pose.regions()[1].id, alt);
+    ASSERT_TRUE(pose.override_slot(a, "unmapped"));
+    pose.evaluate();
+    EXPECT_EQ(pose.regions().size(), 1U);
+    EXPECT_FALSE(p.execute(DeleteObject{front}));
+}
+} // namespace
+} // namespace foundation

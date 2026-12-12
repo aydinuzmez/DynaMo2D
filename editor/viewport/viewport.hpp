@@ -1,0 +1,318 @@
+#pragma once
+
+#include "../input/input.hpp"
+#include "viewport_scene.hpp"
+#include "foundation/deformation.hpp"
+#include <QElapsedTimer>
+#include <QWindow>
+#include <functional>
+#include <memory>
+
+namespace foundation {
+
+class SceneRenderer;
+class AnimationPanel;
+
+/// Qt owns the native window. The renderer is released before the platform surface.
+class Viewport final : public QWindow {
+  public:
+    Viewport(std::function<void(QSize)> presented, std::function<void()> failed,
+             bool test_device_failure = false, const QString& project_file = {});
+    ~Viewport() override;
+
+  protected:
+    bool event(QEvent* event) override;
+    void exposeEvent(QExposeEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+
+  public:
+    void register_input(input::ActionRegistry& registry, QMenu& view_menu);
+    void use_animation_panel(AnimationPanel& panel) noexcept { deformation_animation_ = &panel; }
+    void cancel_input();
+    [[nodiscard]] bool route_pointer(QEvent& event);
+    [[nodiscard]] QString status() const;
+    [[nodiscard]] Project& document() { return *scene_.document(); }
+    [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const {
+        return scene_.inspect_mesh_stages(mesh);
+    }
+    [[nodiscard]] ObjectId selected_object() const {
+        return selected_.empty() ? ObjectId{} : selected_.front();
+    }
+    [[nodiscard]] std::span<const ObjectId> selected_objects() const { return selected_; }
+    [[nodiscard]] std::uint64_t project_session() const noexcept { return project_session_; }
+    void select_object(ObjectId id);
+    void preview_inspector_values(std::span<const AnimationPreviewValue> values,
+                                  ViewportScene::InspectorPreview setup = {}) {
+        scene_.preview_inspector_values(values, std::move(setup));
+        schedule_draw();
+    }
+    [[nodiscard]] std::optional<ObjectRecord> inspector_source(ObjectId id) const {
+        if (auto local = scene_.document()->object(id)) return local;
+        return scene_.external_inspector_record(id);
+    }
+    [[nodiscard]] std::optional<Vector2> inspector_bone_tip(ObjectId id) const {
+        const auto bone = std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id);
+        return bone == scene_.bones.end() ? std::nullopt : std::optional{bone->tip};
+    }
+    [[nodiscard]] std::optional<ViewportScene::TargetOverlay> inspect_constraint_overlay(ObjectId id) const {
+        const auto entry = std::ranges::find(scene_.targets, id, &ViewportScene::TargetOverlay::id);
+        return entry == scene_.targets.end() ? std::nullopt : std::optional{*entry};
+    }
+    [[nodiscard]] ObjectId external_inspector_bone() const {
+        for (const auto& bone : scene_.bones)
+            if (scene_.external_inspector_record(bone.id)) return bone.id;
+        return {};
+    }
+    void prepare_authoring_frame() { scene_.prepare(); }
+    [[nodiscard]] std::optional<Transform2D> authoring_transform(ObjectId id) const { return scene_.authoring_transform(id); }
+    [[nodiscard]] AnimationTick authoring_tick() const noexcept { return scene_.authoring_tick(); }
+    [[nodiscard]] bool authoring_pose() const noexcept { return scene_.authoring_pose(); }
+    bool preview_numeric_transform(std::span<const UpdateTransform> edits, bool begin) {
+        if (begin) scene_.prepare();
+        const auto accepted = begin ? scene_.begin_numeric_transform(edits) : scene_.preview_numeric_transform(edits);
+        if (accepted) schedule_draw();
+        return accepted;
+    }
+    void finish_numeric_transform(bool commit) {
+        scene_.finish_numeric_transform(commit);
+        schedule_draw();
+    }
+    bool apply_authoring_transforms(std::span<const UpdateTransform> edits) {
+        const auto accepted = scene_.apply_authoring_transforms(edits);
+        schedule_draw();
+        return accepted;
+    }
+    struct StackSelection { ObjectId mesh; std::uint64_t operation; bool operator==(const StackSelection&) const = default; };
+    void select_stack_stage(StackSelection value);
+    [[nodiscard]] std::optional<StackSelection> selected_stack_stage() const { return stack_selection_; }
+    void select_objects(std::vector<ObjectId> ids);
+    void preview_character(ObjectId id);
+    [[nodiscard]] ObjectId previewed_character() const noexcept { return scene_.previewed_character(); }
+    void set_animation_edit(ViewportScene::AnimationEdit handler) {
+        scene_.animation_edit = std::move(handler);
+    }
+    void ghosting(bool active) {
+        scene_.ghosting(active);
+        schedule_draw();
+    }
+    void clear_animation_edits() {
+        scene_.clear_animation_edits();
+        schedule_draw();
+    }
+    void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
+                      std::span<const AnimationPreviewValue> preview = {});
+    void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);
+    [[nodiscard]] bool make_external_unique(ObjectId id, std::string name) {
+        return scene_.make_external_unique(id, std::move(name));
+    }
+    [[nodiscard]] bool refresh_character_source(ObjectId id) { return scene_.refresh_character_source(id); }
+    void set_pose_mode(bool pose) {
+        scene_.pose_mode(pose);
+        schedule_draw();
+    }
+    void reset_pose() {
+        scene_.reset_pose();
+        schedule_draw();
+    }
+    [[nodiscard]] ObjectId active_skin(ObjectId owner) const { return scene_.active_skin(owner); }
+    [[nodiscard]] std::vector<ObjectRecord> preview_rig_records(ObjectId character) {
+        scene_.prepare();
+        return scene_.preview_rig_records(character);
+    }
+    [[nodiscard]] std::vector<ObjectId> rendered_attachments() const {
+        std::vector<ObjectId> result;
+        for (const auto& entry : scene_.items) if (entry.visible) result.push_back(entry.id);
+        return result;
+    }
+    void choose_skin(ObjectId id, ObjectId owner = {}) {
+        scene_.skin(id, owner);
+        schedule_draw();
+    }
+    void new_project();
+    [[nodiscard]] bool open_project(const QString& file);
+    [[nodiscard]] bool write_recovery(const QString& path) { return scene_.write_recovery(path); }
+    [[nodiscard]] bool open_recovery(const QString& path);
+    [[nodiscard]] bool save_project(const QString& file) { return scene_.save(file); }
+    [[nodiscard]] bool project_dirty() const { return scene_.dirty(); }
+    [[nodiscard]] QString project_path() const { return scene_.path(); }
+    [[nodiscard]] QString file_message() const { return scene_.message(); }
+    void capture(const QString& path, std::function<void(bool)> done);
+    [[nodiscard]] std::size_t gpu_deformed_vertices() const noexcept;
+    void use_cpu_deformation() noexcept { gpu_deformation_ = false; }
+    void benchmark_animation(std::size_t count) { animation_bench_count_ = count; }
+    void benchmark_rig() noexcept { rig_benchmark_ = true; }
+    [[nodiscard]] bool exercise_rig();
+    [[nodiscard]] bool exercise_character_group_pose(const std::function<bool()>& numeric);
+    [[nodiscard]] bool exercise_group_drag();
+    [[nodiscard]] bool exercise_bone_tool();
+    [[nodiscard]] bool exercise_bone_names();
+    [[nodiscard]] bool exercise_input();
+    void commit_pose() {
+        scene_.commit_pose();
+        schedule_draw();
+    }
+    void benchmark(std::size_t count, bool multiple = false);
+    void pixel_test(std::function<void(bool)> done);
+    [[nodiscard]] QString pixel_test_status() const;
+    [[nodiscard]] bool pixel_test_polled_while_hidden() const noexcept { return pixel_hidden_polls_ > 0; }
+    void force_device_loss();
+    [[nodiscard]] bool exercise_editing();
+    [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {});
+    [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
+    void show_wireframe() noexcept { wire_ = true; }
+    [[nodiscard]] QString sample() const;
+    void preview_weights(ObjectId mesh, Revision topology, ObjectId bone, Vector2 center, double radius,
+                         const ViewportScene::BrushWeights& weights) {
+        scene_.preview_weights(mesh, topology, bone, center, radius, weights);
+        schedule_draw();
+    }
+    [[nodiscard]] std::size_t previewed_weight_vertices() const noexcept {
+        return scene_.previewed_weight_vertices();
+    }
+    void clear_weight_preview() {
+        scene_.clear_weight_preview();
+        schedule_draw();
+    }
+    void redraw() { schedule_draw(); }
+
+  private:
+    void schedule_draw(int delay_ms = 0);
+    void draw();
+    void reset_project_tools();
+    enum class MeshTool { none, vertex, edge, face, warp, weights };
+    struct MeshGesture {
+        ObjectId attachment;
+        ObjectId mesh;
+        Revision topology;
+        EditContext context;
+        Vector2 start;
+        Vector2 delta;
+        bool marquee;
+        bool additive;
+        bool animate;
+        bool subtractive = false;
+        struct DragVertex {
+            MeshVertexId id;
+            std::uint32_t index;
+            Vector2 input, world;
+            ObjectId ffd;
+        };
+        std::vector<DragVertex> vertices{};
+        RigPose::RestPositions staged_positions{};
+        Vector2 solved_delta{};
+    };
+    [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
+    void finish_mesh_gesture(Vector2 screen);
+    void draw_mesh_edit();
+    [[nodiscard]] const render::Item* mesh_item() const;
+    struct LatticePoint {
+        ObjectId id;
+        WarpPointDefinition definition;
+        Vector2 base;
+        [[nodiscard]] auto selection_key() const {
+            return std::tuple{id, id ? 0U : definition.column, id ? 0U : definition.row};
+        }
+    };
+    std::set<std::tuple<ObjectId, std::uint32_t, std::uint32_t>> warp_selection_;
+    std::optional<StackSelection> stack_selection_;
+    void synchronize_warp_objects();
+    bool synchronizing_warp_objects_ = false;
+    [[nodiscard]] std::vector<LatticePoint> lattice_points() const;
+    void apply_lattice_gesture(Vector2 delta, bool commit);
+    ObjectId mesh_warp_{};
+
+    MeshTool mesh_tool_{};
+    AnimationPanel* deformation_animation_{};
+    ObjectId mesh_attachment_{};
+    std::set<std::array<std::uint32_t, 3>> mesh_selection_;
+    Revision mesh_selection_topology_{};
+    void synchronize_mesh_selection(std::span<const ObjectId> selection);
+    std::optional<MeshGesture> mesh_gesture_;
+    bool mesh_pointer_ = false;
+    void preview_mesh_gesture(MeshGesture& gesture);
+    QString mesh_edit_message_;
+    struct PaintGesture {
+        ObjectId mesh;
+        EditContext context;
+        Transform2D world_to_rest;
+        MeshDefinition geometry;
+        ViewportScene::BrushWeights changes;
+        std::optional<Vector2> last;
+    };
+    std::optional<PaintGesture> paint_gesture_;
+    ObjectId paint_bone_;
+    WeightPaintMode paint_mode_ = WeightPaintMode::add;
+    void dab_mesh_weights(Vector2 screen);
+    void finish_mesh_weights();
+
+
+    void fail();
+    std::unique_ptr<SceneRenderer> renderer_;
+    std::function<void(QSize)> presented_;
+    std::function<void()> failed_;
+    QElapsedTimer retry_window_;
+    bool test_device_failure_;
+    bool failed_permanently_ = false;
+    bool draw_pending_ = false;
+    ViewportScene scene_;
+    render::Camera camera_;
+    render::Geometry geometry_;
+    std::vector<ObjectId> selected_;
+    std::uint64_t project_session_{};
+    Revision selection_revision_{};
+    void prune_object_selection();
+    struct TransformGizmo { Vector2 center, x, y, uniform; };
+    [[nodiscard]] std::optional<TransformGizmo> transform_gizmo() const;
+    ViewportScene::TransformAxis pressed_axis_ = ViewportScene::TransformAxis::free;
+    void change_selection(std::vector<ObjectId> selection);
+    void selection_history(bool next);
+    void select_tool(char tool);
+    const input::ActionRegistry* input_actions_ = nullptr;
+    std::vector<std::vector<ObjectId>> selections_{{}};
+    std::size_t selection_index_ = 0;
+    std::array<std::vector<ObjectId>, 10> groups_;
+    Vector2 last_, box_start_, press_at_;
+    ObjectId pressed_object_{}, pressed_target_{};
+    Qt::MouseButton pressed_button_ = Qt::NoButton;
+    input::GestureBinding pointer_mode_ = input::GestureBinding::none;
+    bool command_drag_ = false, subtract_drag_ = false, pan_key_ = false, zoom_key_ = false, moved_ = false;
+    void append_bone_names(double unit);
+    bool bone_names_ = false, show_bones_ = true;
+    struct BoneLabelHit { QRectF bounds; ObjectId bone; };
+    std::vector<BoneLabelHit> bone_label_hits_;
+    std::vector<double> bone_name_widths_;
+    QStringList bone_name_lines_;
+    double bone_name_dpr_ = 0;
+    std::shared_ptr<const render::Image> bone_name_atlas_;
+    struct BoneCreation {
+        ObjectId parent;
+        EditContext context;
+        Transform2D inverse;
+        Vector2 start, end;
+        bool keep_parent;
+    };
+    std::optional<BoneCreation> bone_creation_;
+    bool box_ = false, grid_ = true, overlays_ = true, wire_ = false, animated_ = false, world_axes_ = true;
+    bool nearest_ = false;
+    bool alternate_background_ = false, framed_ = false;
+    std::size_t pixel_draw_attempts_ = 0, pixel_presentations_ = 0, pixel_waits_ = 0, pixel_losses_ = 0;
+    std::size_t pixel_hidden_polls_ = 0;
+    QString capture_path_;
+    std::function<void(bool)> capture_done_;
+    bool rig_benchmark_ = false;
+    bool gpu_deformation_ = true;
+    std::size_t animation_bench_count_{};
+    std::size_t benchmark_count_ = 0;
+    bool pixel_test_ = false, multiple_textures_ = false;
+    std::function<void(bool)> pixels_done_;
+    double frame_ms_ = 0;
+    double rig_update_ms_ = 0;
+    bool recovered_ = false;
+    char mode_ = 'g', last_tool_ = 'r';
+};
+
+} // namespace foundation

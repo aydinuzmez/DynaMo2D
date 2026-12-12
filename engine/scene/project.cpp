@@ -1,0 +1,1653 @@
+#include "project_internal.hpp"
+#include "foundation/skeleton.hpp"
+#include <foundation/deformation.hpp>
+
+#include <algorithm>
+#include <limits>
+#include <random>
+#include <system_error>
+
+namespace foundation {
+namespace project_detail {
+
+bool finite(Transform2D value) noexcept {
+    const auto [a, b, c, d] = value.linear;
+    const auto [x, y] = value.translation;
+    return std::isfinite(a) && std::isfinite(b) && std::isfinite(c) &&
+           std::isfinite(d) && std::isfinite(x) && std::isfinite(y);
+}
+
+bool valid_text(std::string_view value) noexcept {
+    // Reject control bytes and malformed UTF-8, including overlong encodings and surrogate code points.
+    for (std::size_t i = 0; i < value.size();) {
+        const auto lead = static_cast<unsigned char>(value[i++]);
+        if (lead < 0x20 || lead == 0x7f) {
+            return false;
+        }
+        if (lead < 0x80) {
+            continue;
+        }
+        if (lead < 0xc2 || lead > 0xf4) {
+            return false;
+        }
+        const std::size_t count = lead < 0xe0 ? 1U : lead < 0xf0 ? 2U : 3U;
+        if (count > value.size() - i) {
+            return false;
+        }
+        const auto next = static_cast<unsigned char>(value[i]);
+        if ((lead == 0xe0 && next < 0xa0) || (lead == 0xed && next >= 0xa0) ||
+            (lead == 0xf0 && next < 0x90) || (lead == 0xf4 && next >= 0x90)) {
+            return false;
+        }
+        for (std::size_t j = 0; j < count; ++j) {
+            if ((static_cast<unsigned char>(value[i++]) & 0xc0) != 0x80) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool valid_properties(const Properties& properties) noexcept {
+    return std::ranges::all_of(properties, [](const auto& pair) {
+        return !pair.first.empty() && valid_text(pair.first) && valid_text(pair.second);
+    });
+}
+
+bool valid_asset_path(std::string_view path, bool linked) noexcept {
+    if (linked)
+        while (path.starts_with("../")) path.remove_prefix(3);
+    if (!valid_text(path) || path.find_first_of("\\:<>|\"?*") != std::string_view::npos) {
+        return false;
+    }
+    while (true) {
+        const auto split = path.find('/');
+        const auto part = path.substr(0, split);
+        if (part.empty() || part == "." || part == ".." || part.back() == '.' || part.back() == ' ') {
+            return false;
+        }
+        if (split == std::string_view::npos) {
+            return true;
+        }
+        path.remove_prefix(split + 1);
+    }
+}
+
+std::unexpected<ProjectError> fail(ProjectErrorCode code, std::string detail) {
+    return std::unexpected(ProjectError{code, std::move(detail)});
+}
+
+} // namespace project_detail
+
+namespace {
+
+using namespace project_detail;
+using enum ProjectErrorCode;
+
+std::uint64_t random_scope() {
+    std::random_device source;
+    std::uniform_int_distribution<std::uint64_t> values(1);
+    return values(source);
+}
+
+template <typename Map>
+const typename Map::mapped_type* lookup(const Map& map, const typename Map::key_type& key) {
+    const auto found = map.find(key);
+    return found == map.end() ? nullptr : &found->second;
+}
+
+template <typename Record, typename Id>
+const Record* staged(const std::map<Id, Record>& base, const std::map<Id, Delta<Record>>& delta, Id id) {
+    const auto change = lookup(delta, id);
+    return change ? (change->after ? &*change->after : nullptr) : lookup(base, id);
+}
+
+template <typename Record, typename Id>
+void set_record(const std::map<Id, Record>& base, std::map<Id, Delta<Record>>& delta,
+                Id id, std::optional<Record> record) {
+    auto [entry, inserted] = delta.try_emplace(id);
+    if (inserted) {
+        if (const auto original = lookup(base, id)) {
+            entry->second.before = *original;
+        }
+    }
+    entry->second.after = std::move(record);
+    if (entry->second.before == entry->second.after) {
+        delta.erase(entry);
+    }
+}
+
+template <typename Fn>
+void each_child(const Edges& edges, ObjectId parent, Fn&& fn) {
+    for (auto it = edges.lower_bound({parent, {}}); it != edges.end() && it->first == parent; ++it) {
+        fn(*it);
+    }
+}
+
+template <typename Id>
+bool valid_optional_id(Id id) {
+    return id == Id{} || static_cast<bool>(id);
+}
+
+bool valid_name_value(std::string_view name) {
+    return !name.empty() && valid_text(name);
+}
+
+std::size_t size_of(const Properties& properties) {
+    std::size_t total = 0;
+    for (const auto& [key, value] : properties) {
+        total += sizeof(Properties::value_type) + 3 * sizeof(void*) + key.capacity() + value.capacity();
+    }
+    return total;
+}
+
+std::size_t rig_bytes(const RigDefinition& definition) {
+    if (const auto drive = std::get_if<DriveDefinition>(&definition))
+        return drive->response.capacity() * sizeof(ResponseKey);
+    if (const auto control = std::get_if<ControlDefinition>(&definition))
+        return control->description.capacity() + control->unit.capacity() + control->group.capacity();
+    if (const auto mesh = std::get_if<MeshDefinition>(&definition)) {
+        auto bytes = mesh->vertices.capacity() * sizeof(MeshVertex) +
+                     mesh->triangles.capacity() * sizeof(MeshTriangle) +
+                     mesh->bones.capacity() * sizeof(MeshBindBone) + size_of(mesh->metadata) +
+                     mesh->stack.capacity() * sizeof(DeformerOperation);
+        for (const auto& vertex : mesh->vertices)
+            bytes += vertex.influences.capacity() * sizeof(MeshInfluence);
+        return bytes;
+    }
+    if (const auto slot=std::get_if<SlotDefinition>(&definition)) return slot->key.capacity();
+    if (const auto skin=std::get_if<SkinDefinition>(&definition)) {
+        auto bytes=skin->entries.capacity()*sizeof(SkinEntry);
+        for (const auto& entry:skin->entries) bytes+=entry.key.capacity();
+        return bytes;
+    }
+    if (const auto clip = std::get_if<AnimationDefinition>(&definition)) {
+        auto bytes = clip->tracks.capacity() * sizeof(AnimationTrack) +
+                     clip->events.capacity() * sizeof(AnimationEvent);
+        for (const auto& track : clip->tracks) {
+            bytes += track.keys.capacity() * sizeof(AnimationKey);
+            for (const auto& key : track.keys)
+                if (const auto value = std::get_if<std::string>(&key.value)) bytes += value->capacity();
+        }
+        for (const auto& event : clip->events) {
+            bytes += event.name.capacity();
+            if (const auto payload = std::get_if<std::string>(&event.payload)) bytes += payload->capacity();
+        }
+        return bytes;
+    }
+    if (const auto character=std::get_if<CharacterDefinition>(&definition)) {
+        const auto map_bytes = [](const auto& map) {
+            return map.size() * (sizeof(typename std::remove_cvref_t<decltype(map)>::value_type) + 3 * sizeof(void*));
+        };
+        auto bytes = map_bytes(character->bones) + map_bytes(character->regions) +
+                     map_bytes(character->constraints) + map_bytes(character->controls) +
+                     map_bytes(character->mesh_weights);
+        for (const auto& [mesh, weights] : character->mesh_weights) {
+            static_cast<void>(mesh);
+            bytes += map_bytes(weights.vertices);
+            for (const auto& [vertex, influences] : weights.vertices) {
+                static_cast<void>(vertex);
+                bytes += influences.capacity() * sizeof(MeshInfluence);
+            }
+        }
+        return bytes;
+    }
+    return 0;
+}
+
+std::size_t journal_bytes(const Journal& journal) {
+    std::size_t total = sizeof(Journal) + 2 * sizeof(void*);
+    for (const auto& entry : journal.objects) {
+        const auto& change = entry.second;
+        total += sizeof(entry) + 3 * sizeof(void*);
+        if (change.before) total += change.before->name.capacity()+rig_bytes(change.before->rig);
+        if (change.after) total += change.after->name.capacity()+rig_bytes(change.after->rig);
+    }
+    for (const auto& entry : journal.assets) {
+        const auto& change = entry.second;
+        total += sizeof(entry) + 3 * sizeof(void*);
+        if (change.before) total += change.before->path.capacity() + size_of(change.before->metadata);
+        if (change.after) total += change.after->path.capacity() + size_of(change.after->metadata);
+    }
+    if (journal.metadata) {
+        const auto& [before, after] = *journal.metadata;
+        total += before.name.capacity() + after.name.capacity() + size_of(before.fields) + size_of(after.fields);
+    }
+    if (journal.settings) {
+        total += size_of(journal.settings->first) + size_of(journal.settings->second);
+    }
+    return total;
+}
+
+Transform2D effective_parent(Transform2D parent,const ObjectRecord& record) {
+    if (const auto bone=std::get_if<BoneDefinition>(&record.rig)) return inherited_transform(parent,bone->inheritance);
+    return parent;
+}
+
+template <typename Read>
+ProjectResult<Transform2D> world_for(ObjectId id, Read read, std::map<ObjectId, Transform2D>* cache = nullptr) {
+    const auto requested = read(id);
+    if (!id || !requested) {
+        return fail(invalid_id, "Object does not exist");
+    }
+    if (cache) {
+        if (const auto ready = lookup(*cache, id)) return *ready;
+        const auto parent = lookup(*cache, requested->parent);
+        if (!requested->parent || parent) {
+            const auto result = parent ? effective_parent(*parent,*requested) * requested->local : requested->local;
+            if (!finite(result)) return fail(invalid_transform, "World transform is out of range");
+            cache->emplace(id, result);
+            return result;
+        }
+    }
+    std::vector<const ObjectRecord*> chain;
+    Transform2D world;
+    while (id) {
+        if (cache) {
+            if (const auto ready = lookup(*cache, id)) {
+                world = *ready;
+                break;
+            }
+        }
+        const auto record = read(id);
+        chain.push_back(record);
+        id = record->parent;
+    }
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        world = (*it)->parent ? effective_parent(world,**it) * (*it)->local : (*it)->local;
+        if (!finite(world)) {
+            return fail(invalid_transform, "World transform is out of range");
+        }
+        if (cache) {
+            cache->emplace((*it)->id, world);
+        }
+    }
+    return world;
+}
+
+} // namespace
+
+namespace {
+void sort_sibling_order(std::vector<ObjectId>& ids, const auto& read) {
+    const auto rank = [&](ObjectId id) {
+        const auto& order = read(id)->sibling_order;
+        return std::tuple{!order.has_value(), order.value_or(0), id};
+    };
+    std::ranges::sort(ids, {}, rank);
+}
+bool only_sibling_order_changed(const ObjectRecord& before, const ObjectRecord& after) {
+    return before.sibling_order != after.sibling_order && before.parent == after.parent &&
+           before.name == after.name && before.local == after.local &&
+           before.asset == after.asset && before.rig == after.rig;
+}
+} // namespace
+
+struct Project::State::Draft {
+    explicit Draft(const State& source) : base(source), next(source.next_id) {}
+
+    const State& base;
+    std::uint64_t next;
+    Journal journal;
+    Edges added;
+    Edges removed;
+    std::map<std::string, std::optional<AssetId>, std::less<>> paths;
+    std::map<AssetId, std::size_t> uses;
+
+    [[nodiscard]] const ObjectRecord* object(ObjectId id) const { return staged(base.objects, journal.objects, id); }
+    [[nodiscard]] const AssetRecord* asset(AssetId id) const { return staged(base.assets, journal.assets, id); }
+
+    [[nodiscard]] std::vector<ObjectId> children(ObjectId parent) const {
+        std::vector<ObjectId> result;
+        each_child(base.edges, parent, [&](auto edge) { if (!removed.contains(edge)) result.push_back(edge.second); });
+        each_child(added, parent, [&](auto edge) { result.push_back(edge.second); });
+        std::ranges::sort(result);
+        return result;
+    }
+
+    [[nodiscard]] std::size_t use_count(AssetId id) const {
+        if (const auto value = lookup(uses, id)) return *value;
+        if (const auto value = lookup(base.asset_uses, id)) return *value;
+        return 0;
+    }
+
+    void set_edge(ObjectId parent, ObjectId id, bool present) {
+        const auto edge = std::pair{parent, id};
+        if (base.edges.contains(edge)) {
+            if (present) removed.erase(edge);
+            else removed.insert(edge);
+        } else if (present) {
+            added.insert(edge);
+        } else {
+            added.erase(edge);
+        }
+    }
+
+    void index_object(ObjectId id, const ObjectRecord* before, const ObjectRecord* value) {
+        const AssetId previous = before ? before->asset : AssetId{};
+        const AssetId after = value ? value->asset : AssetId{};
+        if (previous != after) {
+            if (previous) uses.insert_or_assign(previous, use_count(previous) - 1);
+            if (after) uses.insert_or_assign(after, use_count(after) + 1);
+        }
+        if (before && (!value || before->parent != value->parent)) set_edge(before->parent, id, false);
+        if (value && (!before || before->parent != value->parent)) set_edge(value->parent, id, true);
+    }
+
+    void put(ObjectId id, std::optional<ObjectRecord> value) {
+        index_object(id, object(id), value ? &*value : nullptr);
+        set_record(base.objects, journal.objects, id, std::move(value));
+    }
+
+    void put(AssetId id, std::optional<AssetRecord> value) {
+        if (const auto before = asset(id)) paths.insert_or_assign(before->path, std::nullopt);
+        if (value) paths.insert_or_assign(value->path, id);
+        set_record(base.assets, journal.assets, id, std::move(value));
+    }
+
+    std::map<std::size_t,ObjectId> created;
+    std::size_t command_index=0;
+    bool rig_check=false;
+
+    bool resolve(ObjectId& id) const {
+        if (id.scope!=0 || id.sequence==0) return true;
+        const auto found=created.find(static_cast<std::size_t>(id.sequence-1));
+        if (found==created.end()) return false;
+        id=found->second;
+        return true;
+    }
+
+    bool resolve(RigDefinition& definition) const {
+        if (auto skin=std::get_if<SkinDefinition>(&definition))
+            for (auto& entry:skin->entries) {
+                if (!resolve(entry.slot)||!resolve(entry.region)) return false;
+            }
+        if (auto constraint=std::get_if<ConstraintDefinition>(&definition))
+            return resolve(constraint->bone)&&resolve(constraint->child)&&resolve(constraint->target);
+        if (auto clip = std::get_if<AnimationDefinition>(&definition)) {
+            if (!resolve(clip->rig)) return false;
+            for (auto& track : clip->tracks)
+                if (!resolve(track.target)) return false;
+        }
+        if (auto mesh = std::get_if<MeshDefinition>(&definition)) {
+            for (auto& bone : mesh->bones)
+                if (!resolve(bone.id)) return false;
+            for (auto& vertex : mesh->vertices)
+                for (auto& influence : vertex.influences)
+                    if (!resolve(influence.bone)) return false;
+        }
+        if (auto warp = std::get_if<WarpDefinition>(&definition))
+            for (auto& mesh : warp->additional_meshes)
+                if (!resolve(mesh)) return false;
+        if (auto drive = std::get_if<DriveDefinition>(&definition))
+            return resolve(drive->source) && resolve(drive->target);
+        if (auto attachment = std::get_if<MeshAttachmentDefinition>(&definition))
+            return resolve(attachment->mesh);
+        if (auto character=std::get_if<CharacterDefinition>(&definition)) {
+            if (!resolve(character->skeleton) || !resolve(character->skin)) return false;
+            std::map<ObjectId, CharacterBoneOverride> resolved;
+            for (auto [id, value] : character->bones) {
+                auto bone = id;
+                if (!resolve(bone) || !resolved.emplace(bone, value).second) return false;
+            }
+            character->bones = std::move(resolved);
+            std::map<ObjectId, CharacterRegionOverride> regions;
+            for (const auto& [id, value] : character->regions) {
+                auto region = id;
+                if (!resolve(region) || !regions.emplace(region, value).second) return false;
+            }
+            character->regions = std::move(regions);
+            std::map<ObjectId, CharacterConstraintOverride> constraints;
+            for (const auto& [id, value] : character->constraints) {
+                auto constraint = id;
+                if (!resolve(constraint) || !constraints.emplace(constraint, value).second) return false;
+            }
+            character->constraints = std::move(constraints);
+            std::map<ObjectId, double> controls;
+            for (auto [id, value] : character->controls) {
+                auto control = id;
+                if (!resolve(control) || !controls.emplace(control, value).second) return false;
+            }
+            character->controls = std::move(controls);
+            std::map<ObjectId, CharacterMeshWeights> meshes;
+            for (auto& [mesh_id, weights] : character->mesh_weights) {
+                auto resolved_mesh = mesh_id;
+                for (auto& [vertex, influences] : weights.vertices) {
+                    static_cast<void>(vertex);
+                    for (auto& influence : influences)
+                        if (!resolve(influence.bone)) return false;
+                }
+                if (!resolve(resolved_mesh) || !meshes.emplace(resolved_mesh, std::move(weights)).second)
+                    return false;
+            }
+            character->mesh_weights = std::move(meshes);
+        }
+        return true;
+    }
+
+    [[nodiscard]] ProjectResult<void> prepare_animation_identities(
+        ObjectId id, AnimationDefinition& clip, const AnimationDefinition* before = nullptr) const {
+        std::set<std::uint64_t> existing;
+        auto each_identity = [](const AnimationDefinition& value, const auto& consume) {
+            for (const auto& track : value.tracks)
+                for (const auto& key : track.keys) consume(key.id);
+            for (const auto& event : value.events) consume(event.id);
+        };
+        const auto known = lookup(base.animation_identities, id);
+        auto issued = known ? *known : 0;
+        if (before) {
+            issued = std::max(issued, before->last_identity);
+            each_identity(*before, [&](std::uint64_t identity) { existing.insert(identity); });
+        }
+        bool reissued = false;
+        each_identity(clip, [&](std::uint64_t identity) {
+            if (identity <= issued && !existing.contains(identity)) reissued = true;
+            clip.last_identity = std::max(clip.last_identity, identity);
+        });
+        if (reissued) return fail(invalid_id, "Animation key or marker identity was already retired");
+        clip.last_identity = std::max(clip.last_identity, issued);
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(CreateObject command) {
+        if (command.parent_command) {
+            if (command.parent) return fail(invalid_reference,"Use a parent ID or a transaction reference");
+            command.parent=rig_transaction_ref(*command.parent_command);
+        }
+        if (!resolve(command.parent) || !resolve(command.rig))
+            return fail(invalid_reference,"Unknown transaction reference");
+        if (!valid_name_value(command.name)) return fail(invalid_name, "Expected a nonempty UTF-8 object name");
+        if (!finite(command.local)) return fail(invalid_transform, "Local transform must be finite");
+        if (!valid_optional_id(command.parent) || (command.parent && !object(command.parent))) {
+            return fail(invalid_reference, "Parent does not exist");
+        }
+        if (!valid_optional_id(command.asset) || (command.asset && !asset(command.asset))) {
+            return fail(invalid_reference, "Asset does not exist");
+        }
+        if (next == std::numeric_limits<std::uint64_t>::max()) return fail(exhausted, "Identity space exhausted");
+        const ObjectId id{base.identity_scope, next++};
+        if (object(id)) return fail(duplicate, "Object identity collision");
+        if (auto clip = std::get_if<AnimationDefinition>(&command.rig))
+            if (auto prepared = prepare_animation_identities(id, *clip); !prepared) return prepared;
+        rig_check|=command.rig.index()!=0 || (command.parent && object(command.parent)->rig.index()!=0);
+        put(id, ObjectRecord{id, command.name, command.parent, command.local, command.asset,std::move(command.rig)});
+        if (rig_check) created.emplace(command_index,id);
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const DeleteObject& command) {
+        if (!object(command.id)) return fail(invalid_id, "Object does not exist");
+        std::vector<ObjectId> pending{command.id};
+        while (!pending.empty()) {
+            const auto id = pending.back();
+            pending.pop_back();
+            rig_check|=object(id)->rig.index()!=0;
+            const auto descendants = children(id);
+            pending.insert(pending.end(), descendants.begin(), descendants.end());
+            put(id, std::nullopt);
+        }
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const RenameObject& command) {
+        const auto before = object(command.id);
+        if (!before) return fail(invalid_id, "Object does not exist");
+        if (!valid_name_value(command.name)) return fail(invalid_name, "Expected a nonempty UTF-8 object name");
+        auto value = *before;
+        value.name = command.name;
+        put(command.id, std::move(value));
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const UpdateTransform& command) {
+        const auto before = object(command.id);
+        if (!before) return fail(invalid_id, "Object does not exist");
+        if (!finite(command.local)) return fail(invalid_transform, "Local transform must be finite");
+        auto value = *before;
+        value.local = command.local;
+        rig_check |= base.character_count != 0 && std::holds_alternative<BoneDefinition>(value.rig);
+        put(command.id, std::move(value));
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const ReparentObject& command) {
+        const auto before = object(command.id);
+        if (!before) return fail(invalid_id, "Object does not exist");
+        if (!valid_optional_id(command.parent) || (command.parent && !object(command.parent))) {
+            return fail(invalid_reference, "Parent does not exist");
+        }
+        for (auto ancestor = command.parent; ancestor; ancestor = object(ancestor)->parent) {
+            if (ancestor == command.id) return fail(cycle, "Reparenting would create a cycle");
+        }
+        if (before->parent == command.parent) return {};
+        if (std::holds_alternative<FfdVertexDefinition>(before->rig) ||
+            std::holds_alternative<WarpPointDefinition>(before->rig) ||
+            std::holds_alternative<StackStrengthDefinition>(before->rig))
+            return fail(invalid_reference, "A stable deformation property cannot be reparented without migration");
+        auto value = *before;
+        if (command.mode == ReparentMode::preserve_world) {
+            const auto read = [this](ObjectId id) { return object(id); };
+            const auto world = world_for(command.id, read);
+            if (!world) return std::unexpected(world.error());
+            if (command.parent) {
+                const auto parent_world = world_for(command.parent, read);
+                if (!parent_world) return std::unexpected(parent_world.error());
+                const auto inverted = effective_parent(*parent_world,*before).inverse();
+                if (!inverted) return fail(singular_parent, "New parent world transform cannot be inverted");
+                value.local = *inverted * *world;
+            } else {
+                value.local = *world;
+            }
+            if (!finite(value.local)) return fail(invalid_transform, "Reparented local transform is out of range");
+        }
+        rig_check|=before->rig.index()!=0 || (command.parent && object(command.parent)->rig.index()!=0);
+        value.parent = command.parent;
+        value.sibling_order.reset();
+        put(command.id, std::move(value));
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const OrderObjects& command) {
+        if (!valid_optional_id(command.parent) || (command.parent && !object(command.parent)))
+            return fail(invalid_reference, "Destination parent does not exist");
+        if (command.ids.empty())
+            return fail(invalid_id, "Expected at least one object to order");
+        const std::set<ObjectId> moving(command.ids.begin(), command.ids.end());
+        if (moving.size() != command.ids.size())
+            return fail(duplicate, "Object occurs more than once in the order command");
+        if (!valid_optional_id(command.before) ||
+            (command.before && (!object(command.before) || object(command.before)->parent != command.parent ||
+                                moving.contains(command.before))))
+            return fail(invalid_reference, "Insertion anchor must be an unmoved destination sibling");
+        for (const auto id : command.ids) {
+            const auto* value = object(id);
+            if (!value) return fail(invalid_id, "Object does not exist");
+            for (auto ancestor = value->parent; ancestor; ancestor = object(ancestor)->parent)
+                if (moving.contains(ancestor))
+                    return fail(invalid_reference, "Order only the selected roots of a group");
+            for (auto ancestor = command.parent; ancestor; ancestor = object(ancestor)->parent)
+                if (ancestor == id) return fail(cycle, "Reparenting would create a cycle");
+        }
+        for (const auto id : command.ids) {
+            if (auto moved = apply(ReparentObject{id, command.parent, command.mode}); !moved)
+                return moved;
+        }
+        auto prior = children(command.parent);
+        sort_sibling_order(prior, [this](ObjectId id) { return object(id); });
+        auto order = prior;
+        std::erase_if(order, [&](ObjectId id) { return moving.contains(id); });
+        const auto position = command.before ? std::ranges::find(order, command.before) : order.end();
+        order.insert(position, command.ids.begin(), command.ids.end());
+        if (prior == order) return {};
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            const auto* existing = object(order[i]);
+            if (existing->sibling_order == i) continue;
+            auto value = *existing;
+            value.sibling_order = i;
+            put(value.id, std::move(value));
+        }
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const UpdateMetadata& command) {
+        if (!valid_name_value(command.value.name) || !valid_properties(command.value.fields)) {
+            return fail(invalid_name, "Invalid metadata");
+        }
+        journal.metadata = std::pair{base.metadata, command.value};
+        if (base.metadata == command.value) journal.metadata.reset();
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const UpdateSettings& command) {
+        if (!valid_properties(command.value)) return fail(invalid_name, "Invalid project settings");
+        journal.settings = std::pair{base.settings, command.value};
+        if (base.settings == command.value) journal.settings.reset();
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const RegisterAsset& command) {
+        if (!valid_asset_path(command.path)) return fail(invalid_path, "Expected a normalized project-relative path");
+        if (!valid_properties(command.metadata)) return fail(invalid_name, "Invalid asset metadata");
+        const auto path = lookup(paths, command.path);
+        if ((path && *path) || (!path && base.asset_paths.contains(command.path))) {
+            return fail(duplicate, "An asset already uses this path");
+        }
+        if (next == std::numeric_limits<std::uint64_t>::max()) return fail(exhausted, "Identity space exhausted");
+        const AssetId id{base.identity_scope, next++};
+        if (asset(id)) return fail(duplicate, "Asset identity collision");
+        put(id, AssetRecord{id, command.path, command.metadata});
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const RemoveAsset& command) {
+        if (!asset(command.id)) return fail(invalid_id, "Asset does not exist");
+        if (use_count(command.id) != 0) return fail(invalid_reference, "Asset still has object references");
+        rig_check = true;
+        put(command.id, std::nullopt);
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(UpdateRig command, bool mesh_topology_edit = false) {
+        if (!resolve(command.id)||!resolve(command.definition)) return fail(invalid_reference,"Unknown transaction reference");
+        const auto before=object(command.id);
+        if (!before) return fail(invalid_id,"Rig node does not exist");
+        if (!before->rig.index() || before->rig.index()!=command.definition.index())
+            return fail(invalid_reference,"Rig node type is immutable");
+        auto value=*before;
+        if (auto clip = std::get_if<AnimationDefinition>(&command.definition))
+            if (auto prepared = prepare_animation_identities(command.id,*clip,
+                    std::get_if<AnimationDefinition>(&before->rig)); !prepared) return prepared;
+        if (auto mesh = std::get_if<MeshDefinition>(&command.definition)) {
+            const auto& previous = std::get<MeshDefinition>(before->rig);
+            const bool topology_changed = mesh->triangles != previous.triangles ||
+                !std::ranges::equal(mesh->vertices, previous.vertices, {}, &MeshVertex::id, &MeshVertex::id);
+            if (topology_changed && !mesh_topology_edit)
+                return fail(invalid_reference, "Mesh topology changes require a typed mesh command");
+            if (topology_changed && std::max(base.revision, previous.topology_revision) == std::numeric_limits<Revision>::max())
+                return fail(exhausted, "Mesh topology revision space exhausted");
+            mesh->topology_revision = topology_changed ? std::max(base.revision, previous.topology_revision) + 1
+                                                       : previous.topology_revision;
+        }
+        if (const auto strength = std::get_if<StackStrengthDefinition>(&command.definition);
+            strength && *strength != std::get<StackStrengthDefinition>(before->rig))
+            return fail(invalid_reference, "A stack strength property cannot be retargeted without migration");
+        if (const auto ffd = std::get_if<FfdVertexDefinition>(&command.definition);
+            ffd && ffd->vertex != std::get<FfdVertexDefinition>(before->rig).vertex)
+            return fail(invalid_reference, "An FFD property cannot be retargeted without migration");
+        if (const auto point = std::get_if<WarpPointDefinition>(&command.definition)) {
+            const auto& previous = std::get<WarpPointDefinition>(before->rig);
+            if (point->column != previous.column || point->row != previous.row)
+                return fail(invalid_reference, "A warp control identity cannot change cells without migration");
+        }
+        if (const auto warp = std::get_if<WarpDefinition>(&command.definition)) {
+            const auto& previous = std::get<WarpDefinition>(before->rig);
+            if ((warp->grid.rows != previous.grid.rows || warp->grid.columns != previous.grid.columns) &&
+                !children(command.id).empty())
+                return fail(invalid_reference, "Warp grid resolution change requires removing or remapping its controls");
+        }
+        value.rig=std::move(command.definition);
+        rig_check=true;
+        put(value.id,std::move(value));
+        return {};
+    }
+    [[nodiscard]] ProjectResult<void> apply(const EditMeshVertices& command) {
+        const auto record = object(command.mesh);
+        const auto source = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        if (!source)
+            return fail(invalid_reference, "Expected a mesh asset");
+        if (source->topology_revision != command.topology_revision)
+            return fail(stale_revision, "Mesh topology has changed");
+        if (command.edits.empty())
+            return fail(empty_transaction, "Mesh edit batch is empty");
+
+        auto updated = *source;
+        std::map<MeshVertexId, MeshVertex*> vertices;
+        for (auto& vertex : updated.vertices)
+            vertices.emplace(vertex.id, &vertex);
+        std::set<MeshVertexId> edited;
+        for (const auto& edit : command.edits) {
+            const auto found = vertices.find(edit.vertex);
+            if (found == vertices.end())
+                return fail(invalid_reference, "Mesh vertex has been removed or does not exist");
+            if (!edited.insert(edit.vertex).second)
+                return fail(duplicate, "Mesh edit batch repeats a vertex");
+            if (edit.position) found->second->position = *edit.position;
+            if (edit.uv) found->second->uv = *edit.uv;
+            if (edit.influences) found->second->influences = *edit.influences;
+        }
+        return apply(UpdateRig{command.mesh, std::move(updated)});
+    }
+    std::optional<std::uint64_t> next_mesh_identity(const MeshDefinition& mesh) {
+        while (next < std::numeric_limits<std::uint64_t>::max()) {
+            const auto candidate = next++;
+            const bool used_vertex = std::ranges::any_of(mesh.vertices, [&](const MeshVertex& vertex) {
+                return vertex.id == MeshVertexId{base.identity_scope, candidate};
+            });
+            const bool used_face = std::ranges::any_of(mesh.triangles, [&](const MeshTriangle& face) {
+                return face.id == MeshFaceId{base.identity_scope, candidate};
+            });
+            if (!used_vertex && !used_face)
+                return candidate;
+        }
+        return {};
+    }
+    template <typename Command>
+    [[nodiscard]] ProjectResult<MeshDefinition> editable_mesh(const Command& command) const {
+        const auto record = object(command.mesh);
+        const auto source = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        if (!source)
+            return fail(invalid_reference, "Expected a mesh asset");
+        if (source->topology_revision != command.topology_revision)
+            return fail(stale_revision, "Mesh topology has changed");
+        return *source;
+    }
+    [[nodiscard]] ProjectResult<void> apply(const AddMeshVertex& command) {
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        const auto id = next_mesh_identity(*mesh);
+        if (!id) return fail(exhausted, "Mesh identity space exhausted");
+        mesh->vertices.push_back({{base.identity_scope, *id}, command.position, command.uv, {}});
+        return apply(UpdateRig{command.mesh, std::move(*mesh)}, true);
+    }
+    [[nodiscard]] ProjectResult<void> apply(const AddMeshFace& command) {
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        const auto id = next_mesh_identity(*mesh);
+        if (!id) return fail(exhausted, "Mesh identity space exhausted");
+        mesh->triangles.push_back({{base.identity_scope, *id}, command.vertices});
+        return apply(UpdateRig{command.mesh, std::move(*mesh)}, true);
+    }
+    [[nodiscard]] ProjectResult<void> apply(const RemoveMeshElements& command) {
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        const std::set<MeshVertexId> vertices(command.vertices.begin(), command.vertices.end());
+        const std::set<MeshFaceId> faces(command.faces.begin(), command.faces.end());
+        for (const auto id : vertices)
+            if (std::ranges::find(mesh->vertices, id, &MeshVertex::id) == mesh->vertices.end())
+                return fail(invalid_reference, "Mesh vertex to remove does not exist");
+        for (const auto id : faces)
+            if (std::ranges::find(mesh->triangles, id, &MeshTriangle::id) == mesh->triangles.end())
+                return fail(invalid_reference, "Mesh face to remove does not exist");
+        std::erase_if(mesh->vertices, [&](const auto& vertex) { return vertices.contains(vertex.id); });
+        std::erase_if(mesh->triangles, [&](const auto& face) {
+            return faces.contains(face.id) ||
+                std::ranges::any_of(face.vertices, [&](const auto vertex) { return vertices.contains(vertex); });
+        });
+        return apply(UpdateRig{command.mesh, std::move(*mesh)}, true);
+    }
+    [[nodiscard]] ProjectResult<void> apply(const TriangulateMesh& command) {
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        const auto result = triangulate_mesh_boundary(mesh->vertices, command.boundary);
+        if (!result) return std::unexpected(result.error());
+        std::vector<MeshTriangle> refreshed;
+        refreshed.reserve(result->size());
+        const auto unordered = [](auto corners) {
+            std::ranges::sort(corners);
+            return corners;
+        };
+        for (const auto& corners : *result) {
+            const auto match = std::ranges::find(mesh->triangles, unordered(corners),
+                [&](const MeshTriangle& face) { return unordered(face.vertices); });
+            if (match != mesh->triangles.end()) {
+                refreshed.push_back({match->id, corners});
+            } else {
+                const auto id = next_mesh_identity(*mesh);
+                if (!id) return fail(exhausted, "Mesh identity space exhausted");
+                refreshed.push_back({{base.identity_scope, *id}, corners});
+            }
+        }
+        mesh->triangles = std::move(refreshed);
+        return apply(UpdateRig{command.mesh, std::move(*mesh)}, true);
+    }
+    [[nodiscard]] ProjectResult<void> apply(const SplitMeshEdge& command) {
+        const auto record = object(command.mesh);
+        const auto source = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        if (!source)
+            return fail(invalid_reference, "Expected a mesh asset");
+        if (source->topology_revision != command.topology_revision)
+            return fail(stale_revision, "Mesh topology has changed");
+        const auto first = std::ranges::find(source->vertices, command.first, &MeshVertex::id);
+        const auto second = std::ranges::find(source->vertices, command.second, &MeshVertex::id);
+        if (first == source->vertices.end() || second == source->vertices.end() || first == second)
+            return fail(invalid_reference, "Mesh edge endpoints are invalid");
+        if (first->influences.empty() != second->influences.empty())
+            return fail(invalid_reference, "Cannot preserve weights on an edge between rigid and weighted vertices");
+
+        auto updated = *source;
+        const auto vertex_sequence = next_mesh_identity(updated);
+        if (!vertex_sequence)
+            return fail(exhausted, "Mesh identity space exhausted");
+        const MeshVertexId midpoint{base.identity_scope, *vertex_sequence};
+        std::map<ObjectId, double> blended;
+        for (const auto* vertex : {&*first, &*second}) {
+            double sum = 0;
+            for (const auto& influence : vertex->influences)
+                sum += influence.weight;
+            if (!vertex->influences.empty() && (!std::isfinite(sum) || sum <= 0))
+                return fail(malformed, "Cannot interpolate invalid endpoint weights");
+            for (const auto& influence : vertex->influences)
+                blended[influence.bone] += 0.5 * (influence.weight / sum);
+        }
+        std::vector<MeshInfluence> weights;
+        for (const auto& [bone, weight] : blended)
+            weights.push_back({bone, weight});
+        updated.vertices.push_back({midpoint, lerp(first->position, second->position, 0.5),
+                                    lerp(first->uv, second->uv, 0.5), std::move(weights)});
+
+        std::vector<MeshTriangle> new_faces;
+        for (auto& face : updated.triangles) {
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto a = face.vertices[i];
+                const auto b = face.vertices[(i + 1) % 3];
+                if (!((a == command.first && b == command.second) ||
+                      (a == command.second && b == command.first)))
+                    continue;
+                if (new_faces.size() == 2)
+                    return fail(malformed, "Cannot split a non-manifold edge");
+                const auto face_sequence = next_mesh_identity(updated);
+                if (!face_sequence)
+                    return fail(exhausted, "Mesh identity space exhausted");
+                const auto c = face.vertices[(i + 2) % 3];
+                face.vertices = {a, midpoint, c};
+                new_faces.push_back({{base.identity_scope, *face_sequence}, {midpoint, b, c}});
+                break;
+            }
+        }
+        if (new_faces.empty())
+            return fail(invalid_reference, "No face contains the requested mesh edge");
+        updated.triangles.insert(updated.triangles.end(), new_faces.begin(), new_faces.end());
+        return apply(UpdateRig{command.mesh, std::move(updated)}, true);
+    }
+    [[nodiscard]] ProjectResult<void> apply(const FlipMeshEdge& command) {
+        const auto record = object(command.mesh);
+        const auto source = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        if (!source)
+            return fail(invalid_reference, "Expected a mesh asset");
+        if (source->topology_revision != command.topology_revision)
+            return fail(stale_revision, "Mesh topology has changed");
+        if (!command.first || !command.second || command.first == command.second)
+            return fail(invalid_reference, "Mesh edge endpoints are invalid");
+        auto updated = *source;
+        std::optional<std::pair<std::size_t, MeshVertexId>> forward, backward;
+        for (std::size_t face = 0; face < updated.triangles.size(); ++face) {
+            const auto& vertices = updated.triangles[face].vertices;
+            for (std::size_t i = 0; i < vertices.size(); ++i) {
+                const auto a = vertices[i];
+                const auto b = vertices[(i + 1) % 3];
+                const bool opposite = a == command.second && b == command.first;
+                if (!opposite && !(a == command.first && b == command.second))
+                    continue;
+                auto& side = opposite ? backward : forward;
+                if (side)
+                    return fail(malformed, "Cannot flip an inconsistently wound or non-manifold edge");
+                side = std::pair{face, vertices[(i + 2) % 3]};
+            }
+        }
+        if (!forward || !backward)
+            return fail(invalid_reference, "Edge flip requires two adjacent faces");
+        const auto c = forward->second;
+        const auto d = backward->second;
+        for (const auto id : {command.first, command.second, c, d})
+            if (std::ranges::find(updated.vertices, id, &MeshVertex::id) == updated.vertices.end())
+                return fail(invalid_reference, "Adjacent faces reference an unknown vertex");
+        const auto position = [&](MeshVertexId id) {
+            return std::ranges::find(updated.vertices, id, &MeshVertex::id)->position;
+        };
+        const auto area = [&](MeshVertexId a, MeshVertexId b, MeshVertexId corner) {
+            const auto one = position(b) - position(a);
+            const auto two = position(corner) - position(a);
+            return one.x * two.y - one.y * two.x;
+        };
+        const auto winding = area(command.first, command.second, c);
+        const auto first_area = area(c, d, command.second);
+        const auto second_area = area(d, c, command.first);
+        const auto consistent = [&](double value) {
+            return std::isfinite(value) && value != 0 && std::signbit(value) == std::signbit(winding);
+        };
+        if (c == d || !consistent(first_area) || !consistent(second_area))
+            return fail(malformed, "Flipped edge would create a concave or invalid face");
+        for (std::size_t face = 0; face < updated.triangles.size(); ++face) {
+            if (face == forward->first || face == backward->first)
+                continue;
+            const auto& vertices = updated.triangles[face].vertices;
+            if (std::ranges::find(vertices, c) != vertices.end() && std::ranges::find(vertices, d) != vertices.end())
+                return fail(duplicate, "Flipped edge already belongs to another face");
+        }
+        updated.triangles[forward->first].vertices = {c, d, command.second};
+        updated.triangles[backward->first].vertices = {d, c, command.first};
+        return apply(UpdateRig{command.mesh, std::move(updated)}, true);
+    }
+    [[nodiscard]] ProjectResult<void> apply(const EditAnimationKeys& command) {
+        const auto record = object(command.clip);
+        const auto* source = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+        if (!source || command.edits.empty()) return fail(invalid_reference, "Expected a clip and key edits");
+        auto clip = *source;
+        for (const auto& edit : command.edits) {
+            auto track = std::ranges::find_if(clip.tracks, [&](const AnimationTrack& entry) {
+                return entry.target == edit.target && entry.channel == edit.channel;
+            });
+            if (track == clip.tracks.end()) {
+                if (!edit.value) return fail(invalid_reference, "Animation track is missing");
+                clip.tracks.push_back({edit.target, edit.channel, {}});
+                track = std::prev(clip.tracks.end());
+            }
+            const auto key = std::ranges::find(track->keys, edit.id, &AnimationKey::id);
+            if (edit.value) {
+                if (edit.value->id != edit.id) return fail(invalid_id, "Animation key identity cannot change");
+                if (key == track->keys.end()) track->keys.push_back(*edit.value);
+                else *key = *edit.value;
+            } else {
+                if (key == track->keys.end()) return fail(invalid_reference, "Animation key is missing");
+                track->keys.erase(key);
+            }
+        }
+        for (auto& track : clip.tracks) std::ranges::sort(track.keys, {}, &AnimationKey::time);
+        return apply(UpdateRig{command.clip, std::move(clip)});
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const DuplicateAnimation& command) {
+        const auto source = object(command.clip);
+        if (!source || !std::holds_alternative<AnimationDefinition>(source->rig))
+            return fail(invalid_reference, "Expected an animation to duplicate");
+        return apply(CreateObject{command.name, {}, {}, {}, source->rig});
+    }
+    [[nodiscard]] ProjectResult<void> apply(const DuplicateBone& command) {
+        const auto record=object(command.id);
+        if (!record || !std::holds_alternative<BoneDefinition>(record->rig))
+            return fail(invalid_reference,"Expected a bone to duplicate");
+        return apply(CreateObject{command.name,record->parent,record->local,record->asset,record->rig});
+    }
+    [[nodiscard]] ProjectResult<ObjectId> duplicate_rig(
+        ObjectId source, const std::string& name, const CharacterDefinition* character,
+        const ExternalRigCopy* external = nullptr, const DuplicateHierarchy* hierarchy = nullptr) {
+        if (auto valid = validate_pending_rig(); !valid) return std::unexpected(valid.error());
+        if (!valid_name_value(name)) return fail(invalid_name, "Invalid rig name");
+        std::vector<ObjectRecord> records;
+        if (hierarchy) {
+            std::set<ObjectId> roots;
+            for (const auto id : hierarchy->roots) {
+                const auto record = object(id);
+                if (!record || !roots.insert(id).second)
+                    return fail(invalid_reference, "Expected distinct hierarchy roots");
+                if (std::holds_alternative<FfdVertexDefinition>(record->rig) ||
+                    std::holds_alternative<WarpPointDefinition>(record->rig) ||
+                    std::holds_alternative<StackStrengthDefinition>(record->rig))
+                    return fail(invalid_reference, "Duplicate the owning mesh or warp to copy these properties");
+                records.push_back(*record);
+            }
+            for (const auto& record : records)
+                for (auto parent = record.parent; parent; parent = object(parent)->parent)
+                    if (roots.contains(parent))
+                        return fail(invalid_reference, "Remove selected descendants from the copy roots");
+            for (std::size_t i = 0; i < records.size(); ++i)
+                for (const auto id : children(records[i].id))
+                    records.push_back(*object(id));
+        } else if (external) {
+            records = external->records;
+            if (records.empty() || records.front().id != source ||
+                !std::holds_alternative<SkeletonDefinition>(records.front().rig))
+                return fail(invalid_reference, "External rig snapshot does not match the character");
+            if (records.front().parent ||
+                std::ranges::any_of(std::span(records).subspan(1), [](const ObjectRecord& record) {
+                    return !record.id || !record.parent || record.rig.index() < 2 ||
+                           (record.rig.index() > 6 && !std::holds_alternative<MeshDefinition>(record.rig) &&
+                            !std::holds_alternative<MeshAttachmentDefinition>(record.rig) &&
+                            !std::holds_alternative<FfdVertexDefinition>(record.rig) &&
+                            !std::holds_alternative<WarpDefinition>(record.rig) &&
+                            !std::holds_alternative<WarpPointDefinition>(record.rig) &&
+                            !std::holds_alternative<ControlDefinition>(record.rig) &&
+                            !std::holds_alternative<DriveDefinition>(record.rig) &&
+                            !std::holds_alternative<StackStrengthDefinition>(record.rig));
+                }))
+                return fail(invalid_reference, "Invalid external skeleton subtree");
+            std::set<ObjectId> visited{source};
+            for (const auto& record : std::span(records).subspan(1)) {
+                if (!visited.contains(record.parent) || !visited.insert(record.id).second)
+                    return fail(invalid_reference, "External records must form a parent-first skeleton subtree");
+            }
+            auto standalone = *character;
+            standalone.external.reset();
+            records.push_back({ObjectId{0, 1}, "Character", {}, {}, {}, std::move(standalone)});
+            if (auto valid = validate_rig(records); !valid) return std::unexpected(valid.error());
+            records.pop_back();
+            for (auto& record : records) {
+                if (!record.asset) continue;
+                const auto image = lookup(external->images, record.asset);
+                if (!image || !valid_asset_path(image->path, image->linked) || !valid_properties(image->metadata))
+                    return fail(invalid_path, "External rig image path is invalid");
+                const auto staged_path = lookup(paths, image->path);
+                auto used = staged_path ? staged_path->value_or(AssetId{}) : AssetId{};
+                if (!staged_path)
+                    if (const auto existing = lookup(base.asset_paths, image->path)) used = *existing;
+                if (!used) {
+                    if (next == std::numeric_limits<std::uint64_t>::max())
+                        return fail(exhausted, "Identity space exhausted");
+                    used = {base.identity_scope, next++};
+                    if (asset(used)) return fail(duplicate, "Asset identity collision");
+                    put(used, AssetRecord{used, image->path, image->metadata, image->linked});
+                }
+                record.asset = used;
+            }
+        } else {
+            const auto root = object(source);
+            if (!root || !std::holds_alternative<SkeletonDefinition>(root->rig))
+                return fail(invalid_reference, "Expected a skeleton to duplicate");
+            records.push_back(*root);
+            for (std::size_t i = 0; i < records.size(); ++i)
+                for (const auto id : children(records[i].id))
+                    records.push_back(*object(id));
+        }
+        std::map<ObjectId, ObjectId> remap;
+        for (const auto& record : records) {
+            if (next == std::numeric_limits<std::uint64_t>::max())
+                return fail(exhausted, "Identity space exhausted");
+            if (!remap.emplace(record.id, ObjectId{base.identity_scope, next++}).second)
+                return fail(duplicate, "Duplicate source object identity");
+        }
+        const auto mapped = [&](ObjectId id) {
+            if (!id) return ObjectId{};
+            if (hierarchy && !remap.contains(id)) return id;
+            return remap.at(id);
+        };
+        const auto new_root = mapped(source);
+        if (hierarchy) {
+            for (auto& root : std::span(records).first(hierarchy->roots.size())) {
+                root.name = hierarchy->name.value_or(root.name + " Copy");
+                if (auto* skin = std::get_if<SkinDefinition>(&root.rig)) skin->fallback = false;
+                if (auto* constraint = std::get_if<ConstraintDefinition>(&root.rig)) constraint->enabled = false;
+            }
+        } else records.front().name = name;
+        if (character && character->skin) {
+            auto selected = std::ranges::find(records, character->skin, &ObjectRecord::id);
+            auto& chosen = std::get<SkinDefinition>(selected->rig);
+            for (const auto& record : records) {
+                const auto fallback = std::get_if<SkinDefinition>(&record.rig);
+                if (!fallback || !fallback->fallback || record.id == character->skin) continue;
+                std::set<std::pair<ObjectId, std::string>> keys;
+                for (const auto& entry : chosen.entries) keys.emplace(entry.slot, entry.key);
+                for (const auto& entry : fallback->entries)
+                    if (keys.emplace(entry.slot, entry.key).second) chosen.entries.push_back(entry);
+                break;
+            }
+        }
+        for (auto& record : records) {
+            if (character) {
+                if (const auto change = lookup(character->bones, record.id)) {
+                    const auto setup = character_setup(record.local, *change);
+                    if (!setup) return std::unexpected(setup.error());
+                    record.local = *setup;
+                    if (change->length) std::get<BoneDefinition>(record.rig).length = *change->length;
+                }
+            }
+            if (character) {
+                if (const auto change = lookup(character->regions, record.id)) {
+                    if (change->image) record.asset = change->image;
+                    if (change->offset) record.local = record.local * *change->offset;
+                    if (!finite(record.local)) return fail(invalid_transform, "Region offset exceeds finite range");
+                }
+            }
+            if (auto skin = std::get_if<SkinDefinition>(&record.rig)) {
+                if (character && character->skin) skin->fallback = record.id == character->skin;
+                for (auto& entry : skin->entries) {
+                    entry.slot = mapped(entry.slot);
+                    entry.region = mapped(entry.region);
+                }
+            }
+            if (auto c = std::get_if<ConstraintDefinition>(&record.rig)) {
+                if (character) {
+                    if (const auto change = lookup(character->constraints, record.id)) {
+                        if (change->mix) c->mix = *change->mix;
+                        if (change->bend) c->bend = *change->bend;
+                    }
+                }
+                c->bone = mapped(c->bone);
+                c->child = mapped(c->child);
+                c->target = mapped(c->target);
+            }
+            if (auto mesh = std::get_if<MeshDefinition>(&record.rig)) {
+                if (character)
+                    if (const auto weights = lookup(character->mesh_weights, record.id))
+                        for (auto& vertex : mesh->vertices)
+                            if (const auto influences = lookup(weights->vertices, vertex.id))
+                                vertex.influences = *influences;
+                for (auto& bone : mesh->bones)
+                    bone.id = mapped(bone.id);
+                for (auto& vertex : mesh->vertices)
+                    for (auto& influence : vertex.influences)
+                        influence.bone = mapped(influence.bone);
+            }
+            if (character)
+                if (const auto change = lookup(character->controls, record.id))
+                    std::get<ControlDefinition>(record.rig).value = *change;
+            if (auto warp = std::get_if<WarpDefinition>(&record.rig))
+                for (auto& mesh : warp->additional_meshes)
+                    mesh = mapped(mesh);
+            if (auto drive = std::get_if<DriveDefinition>(&record.rig)) {
+                drive->source = mapped(drive->source);
+                drive->target = mapped(drive->target);
+            }
+            if (auto attachment = std::get_if<MeshAttachmentDefinition>(&record.rig))
+                attachment->mesh = mapped(attachment->mesh);
+            if (auto* clip = std::get_if<AnimationDefinition>(&record.rig)) {
+                clip->rig = mapped(clip->rig);
+                for (auto& track : clip->tracks) track.target = mapped(track.target);
+            }
+            if (auto* link = std::get_if<CharacterDefinition>(&record.rig); link && !link->external) {
+                link->skeleton = mapped(link->skeleton);
+                link->skin = mapped(link->skin);
+                const auto remap_overrides = [&](auto& overrides) {
+                    std::remove_reference_t<decltype(overrides)> copied;
+                    for (auto& [id, value] : overrides)
+                        copied.emplace(mapped(id), std::move(value));
+                    overrides = std::move(copied);
+                };
+                remap_overrides(link->bones);
+                remap_overrides(link->regions);
+                remap_overrides(link->constraints);
+                remap_overrides(link->controls);
+                remap_overrides(link->mesh_weights);
+                for (auto& [mesh, weights] : link->mesh_weights) {
+                    static_cast<void>(mesh);
+                    for (auto& [vertex, influences] : weights.vertices) {
+                        static_cast<void>(vertex);
+                        for (auto& influence : influences) influence.bone = mapped(influence.bone);
+                    }
+                }
+            }
+            record.id = mapped(record.id);
+            record.parent = mapped(record.parent);
+            if (!valid_name_value(record.name) || !finite(record.local))
+                return fail(malformed, "Invalid copied rig record");
+            if (object(record.id)) return fail(duplicate, "Object identity collision");
+            put(record.id, std::move(record));
+        }
+        rig_check = true;
+        created.emplace(command_index, new_root);
+        return new_root;
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const DuplicateRig& command) {
+        const auto result = duplicate_rig(command.id, command.name, nullptr);
+        if (!result) return std::unexpected(result.error());
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const DuplicateHierarchy& command) {
+        if (command.roots.empty() || (command.name && command.roots.size() != 1))
+            return fail(invalid_reference, "Supply copy roots and an optional name for a single root");
+        const auto result = duplicate_rig(command.roots.front(), command.name.value_or("Copy"),
+                                          nullptr, nullptr, &command);
+        if (!result) return std::unexpected(result.error());
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const MakeUnique& command) {
+        const auto record = object(command.character);
+        const auto* linked = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        if (!linked) return fail(invalid_reference, "Expected a linked character");
+        if (bool(linked->external) != bool(command.external) ||
+            (command.external && command.external->pin != *linked->external))
+            return fail(invalid_reference, "Make Unique requires the current pinned rig snapshot");
+        auto replacement = *record;
+        const auto result = duplicate_rig(linked->skeleton, command.name, linked,
+                                          command.external ? &*command.external : nullptr);
+        if (!result) return std::unexpected(result.error());
+        replacement.asset = {};
+        replacement.rig = CharacterDefinition{*result, {}, {}};
+        put(replacement.id, std::move(replacement));
+        return {};
+    }
+
+    [[nodiscard]] ProjectResult<void> validate_pending_rig() const {
+        if (!rig_check) return {};
+        std::vector<ObjectRecord> view;
+        view.reserve(base.objects.size()+journal.objects.size());
+        for (const auto& [id, record]:base.objects) if (!journal.objects.contains(id)) view.push_back(record);
+        for (const auto& [id, change]:journal.objects) {
+            static_cast<void>(id);
+            if (change.after) view.push_back(*change.after);
+        }
+        for (const auto& record : view) {
+            if (const auto link = std::get_if<CharacterDefinition>(&record.rig))
+                for (const auto& [region, change] : link->regions) {
+                    static_cast<void>(region);
+                    if (!valid_optional_id(change.image) || (change.image && !asset(change.image)))
+                        return fail(invalid_reference, "Character appearance references an unknown asset");
+                }
+        }
+        return validate_rig(view);
+    }
+
+    [[nodiscard]] ProjectResult<void> apply(const AssignAsset& command) {
+        const auto before = object(command.id);
+        if (!before) return fail(invalid_id, "Object does not exist");
+        if (!valid_optional_id(command.asset) || (command.asset && !asset(command.asset))) {
+            return fail(invalid_reference, "Asset does not exist");
+        }
+        auto value = *before;
+        value.asset = command.asset;
+        rig_check|=value.rig.index()!=0;
+        put(command.id, std::move(value));
+        return {};
+    }
+};
+
+Project::State::State(HistoryLimits configured)
+    : document{random_scope(), random_scope()}, identity_scope(random_scope()), limits(configured) {}
+
+std::string_view error_name(ProjectErrorCode code) noexcept {
+    switch (code) {
+    case invalid_id: return "invalid_id";
+    case invalid_name: return "invalid_name";
+    case invalid_transform: return "invalid_transform";
+    case invalid_reference: return "invalid_reference";
+    case cycle: return "cycle";
+    case singular_parent: return "singular_parent";
+    case invalid_path: return "invalid_path";
+    case duplicate: return "duplicate";
+    case stale_revision: return "stale_revision";
+    case wrong_document: return "wrong_document";
+    case empty_transaction: return "empty_transaction";
+    case no_history: return "no_history";
+    case reentrant_edit: return "reentrant_edit";
+    case exhausted: return "exhausted";
+    case malformed: return "malformed";
+    case unsupported_version: return "unsupported_version";
+    case io: return "io";
+    }
+    return "unknown";
+}
+
+ProjectResult<void> Project::State::check_context(EditContext context) const {
+    if (notifying) return fail(reentrant_edit, "Cannot edit while delivering a change notification");
+    if (context.document && *context.document != document) return fail(wrong_document, "Document identity mismatch");
+    if (context.revision && *context.revision != revision) return fail(stale_revision, "Expected revision is stale");
+    if (revision == std::numeric_limits<Revision>::max()) return fail(exhausted, "Revision space exhausted");
+    return {};
+}
+
+ProjectChange Project::State::publish(const Journal& journal, EditKind kind) {
+    const bool reverse = kind == EditKind::undo;
+    Draft patch(*this);
+    ProjectChange event{document, revision, revision + 1, kind, {}, {}, bool(journal.metadata), bool(journal.settings)};
+    event.objects.reserve(journal.objects.size());
+    event.assets.reserve(journal.assets.size());
+    std::map<ObjectId, ObjectRecord> replacements;
+    std::map<ObjectId, std::uint64_t> new_animation_identities;
+    std::map<AssetId, AssetRecord> asset_replacements;
+    std::set<ObjectId> invalidated;
+    std::vector<ObjectId> pending;
+
+    for (const auto& [id, change] : journal.objects) {
+        const auto& before = reverse ? change.after : change.before;
+        const auto& after = reverse ? change.before : change.after;
+        const bool hierarchy = !before || !after || before->parent != after->parent;
+        event.objects.push_back({id, !before ? ChangeKind::created : !after ? ChangeKind::deleted : ChangeKind::modified,
+                                 hierarchy || (before && after && before->sibling_order != after->sibling_order),
+                                 before && after && only_sibling_order_changed(*before, *after)});
+        patch.index_object(id, before ? &*before : nullptr, after ? &*after : nullptr);
+        if (after) {
+            replacements.emplace(id, *after);
+            if (const auto clip = std::get_if<AnimationDefinition>(&after->rig)) {
+                const auto issued = lookup(animation_identities, id);
+                new_animation_identities.emplace(id, std::max(clip->last_identity, issued ? *issued : 0));
+            }
+        }
+        if (!after || (before && (hierarchy || before->local != after->local || before->rig != after->rig))) pending.push_back(id);
+    }
+    std::map<ObjectId, Revision> rig_changes;
+    std::map<ObjectId, ObjectId> old_owners, new_owners;
+    const auto visit_rig = [&](const ObjectRecord& record, auto&& read, auto& owners) {
+        if (!record.rig.index() || std::holds_alternative<CharacterDefinition>(record.rig) ||
+            std::holds_alternative<AnimationDefinition>(record.rig)) return;
+        std::vector<ObjectId> chain;
+        const ObjectRecord* node = &record;
+        ObjectId root;
+        while (node) {
+            if (const auto existing = lookup(owners, node->id)) {
+                root = *existing;
+                break;
+            }
+            if (std::holds_alternative<SkeletonDefinition>(node->rig)) {
+                root = node->id;
+                break;
+            }
+            chain.push_back(node->id);
+            node = read(node->parent);
+        }
+        for (const auto id : chain) owners.emplace(id, root);
+        if (root) rig_changes.insert_or_assign(root, event.revision);
+    };
+    for (const auto& [id, change] : journal.objects) {
+        static_cast<void>(id);
+        const auto old_parent = [&](ObjectId parent) { return lookup(objects, parent); };
+        const auto new_parent = [&](ObjectId parent) {
+            const auto found = journal.objects.find(parent);
+            if (found == journal.objects.end()) return lookup(objects, parent);
+            const auto& value = reverse ? found->second.before : found->second.after;
+            return value ? &*value : static_cast<const ObjectRecord*>(nullptr);
+        };
+        const auto& before = reverse ? change.after : change.before;
+        const auto& after = reverse ? change.before : change.after;
+        if (before && after && only_sibling_order_changed(*before, *after)) continue;
+        if (before) visit_rig(*before, old_parent, old_owners);
+        if (after) visit_rig(*after, new_parent, new_owners);
+    }
+    event.changed_rigs.reserve(rig_changes.size());
+    for (const auto& [id, stamp] : rig_changes) {
+        static_cast<void>(stamp);
+        event.changed_rigs.push_back(id);
+    }
+    // Remove all old paths first. A group can replace an asset with a new ID at the same path.
+    for (const auto& entry : journal.assets) {
+        const auto& change = entry.second;
+        const auto& before = reverse ? change.after : change.before;
+        if (before) patch.paths.insert_or_assign(before->path, std::nullopt);
+    }
+    for (const auto& [id, change] : journal.assets) {
+        const auto& before = reverse ? change.after : change.before;
+        const auto& after = reverse ? change.before : change.after;
+        event.assets.push_back({id, !before ? ChangeKind::created : !after ? ChangeKind::deleted : ChangeKind::modified});
+        if (after) {
+            patch.paths.insert_or_assign(after->path, id);
+            asset_replacements.emplace(id, *after);
+        }
+    }
+    while (!pending.empty()) {
+        const auto id = pending.back();
+        pending.pop_back();
+        if (!invalidated.insert(id).second) continue;
+        const auto descendants = patch.children(id);
+        pending.insert(pending.end(), descendants.begin(), descendants.end());
+    }
+    std::map<std::string, AssetId, std::less<>> path_replacements;
+    for (const auto& [path, value] : patch.paths) {
+        if (value) path_replacements.emplace(path, *value);
+    }
+    auto new_metadata = journal.metadata
+        ? std::optional{reverse ? journal.metadata->first : journal.metadata->second} : std::nullopt;
+    auto new_settings = journal.settings
+        ? std::optional{reverse ? journal.settings->first : journal.settings->second} : std::nullopt;
+
+    // All allocation and copying is complete. Transfer prepared nodes and publish the revision.
+    for (const auto& [id, change] : journal.objects) {
+        const auto& before = reverse ? change.after : change.before;
+        const auto& after = reverse ? change.before : change.after;
+        if (before && std::holds_alternative<CharacterDefinition>(before->rig)) --character_count;
+        if (after && std::holds_alternative<CharacterDefinition>(after->rig)) ++character_count;
+        objects.erase(id);
+    }
+    objects.merge(replacements);
+    for (const auto& [id, issued] : new_animation_identities) {
+        static_cast<void>(issued);
+        animation_identities.erase(id);
+    }
+    animation_identities.merge(new_animation_identities);
+    for (const auto id : event.changed_rigs) {
+        rig_revisions.erase(id);
+        if (!objects.contains(id)) rig_changes.erase(id);
+    }
+    rig_revisions.merge(rig_changes);
+    for (const auto& [id, change] : journal.assets) {
+        static_cast<void>(change);
+        assets.erase(id);
+    }
+    assets.merge(asset_replacements);
+    for (const auto& [path, value] : patch.paths) {
+        static_cast<void>(value);
+        asset_paths.erase(path);
+    }
+    asset_paths.merge(path_replacements);
+    for (auto it = patch.uses.begin(); it != patch.uses.end();) {
+        auto value = patch.uses.extract(it++);
+        asset_uses.erase(value.key());
+        if (value.mapped() != 0) asset_uses.insert(std::move(value));
+    }
+    for (const auto& edge : patch.removed) edges.erase(edge);
+    edges.merge(patch.added);
+    for (const auto id : invalidated) world_cache.erase(id);
+    if (new_metadata) std::swap(metadata, *new_metadata);
+    if (new_settings) settings.swap(*new_settings);
+    token = reverse ? journal.before_token : journal.after_token;
+    revision = event.revision;
+    return event;
+}
+
+void Project::State::notify(const ProjectChange& event) noexcept {
+    notifying = true;
+    for (const auto& weak : listeners) {
+        if (const auto listener = weak.lock()) {
+            try { (*listener)(event); } catch (...) { /* The commit is already complete. */ }
+        }
+    }
+    notifying = false;
+    std::erase_if(listeners, [](const auto& weak) { return weak.expired(); });
+}
+
+void Project::State::trim_history() noexcept {
+    while (!undo_entries.empty() &&
+           (undo_entries.size() > limits.entries || history_bytes > limits.estimated_bytes)) {
+        history_bytes -= undo_entries.front().bytes;
+        undo_entries.pop_front();
+    }
+}
+
+ProjectResult<EditReceipt> Project::State::replay(EditKind kind, EditContext context) {
+    if (const auto valid = check_context(context); !valid) return std::unexpected(valid.error());
+    auto& source = kind == EditKind::undo ? undo_entries : redo_entries;
+    auto& destination = kind == EditKind::undo ? redo_entries : undo_entries;
+    if (source.empty()) return fail(no_history, "No entry is available");
+    const auto event = publish(source.back(), kind);
+    destination.splice(destination.end(), source, std::prev(source.end()));
+    notify(event);
+    return EditReceipt{event.revision, {}, {}};
+}
+
+RuntimeSnapshot::RuntimeSnapshot(Revision revision, std::vector<Node> nodes)
+    : revision_(revision), nodes_(std::make_shared<const std::vector<Node>>(std::move(nodes))) {}
+
+RuntimeSnapshot::Handle RuntimeSnapshot::handle(std::size_t index) const noexcept {
+    return nodes_ && index < nodes_->size() ? Handle{nodes_, index} : Handle{};
+}
+
+std::optional<RuntimeSnapshot::Node> RuntimeSnapshot::resolve(const Handle& handle_value) const noexcept {
+    const auto owner = handle_value.owner_.lock();
+    if (!owner || owner != nodes_ || handle_value.index_ >= owner->size()) return std::nullopt;
+    return (*owner)[handle_value.index_];
+}
+
+Project::Project(HistoryLimits limits) : state_(std::make_unique<State>(limits)) {}
+Project::~Project() = default;
+DocumentId Project::id() const noexcept { return state_->document; }
+Revision Project::revision() const noexcept { return state_->revision; }
+std::optional<Revision> Project::rig_revision(ObjectId skeleton) const {
+    const auto record = lookup(state_->objects, skeleton);
+    if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig)) return std::nullopt;
+    const auto stamp = lookup(state_->rig_revisions, skeleton);
+    return stamp ? *stamp : state_->revision;
+}
+std::uint64_t Project::animation_key_watermark(ObjectId clip) const {
+    const auto watermark = lookup(state_->animation_identities, clip);
+    return watermark ? *watermark : 0;
+}
+std::vector<ObjectId> Project::rig_dependents(ObjectId skeleton) const {
+    std::vector<ObjectId> result;
+    for (const auto& [id, record] : state_->objects) {
+        const auto link = std::get_if<CharacterDefinition>(&record.rig);
+        if (link && !link->external && link->skeleton == skeleton) result.push_back(id);
+    }
+    return result;
+}
+bool Project::dirty() const noexcept {
+    return state_->token != state_->saved_token || state_->issued_scopes.size() != state_->saved_scope_count;
+}
+ProjectMetadata Project::metadata() const { return state_->metadata; }
+Properties Project::settings() const { return state_->settings; }
+
+std::optional<ObjectRecord> Project::object(ObjectId id) const {
+    const auto record = lookup(state_->objects, id);
+    return record ? std::optional{*record} : std::nullopt;
+}
+
+std::vector<AssetId> Project::asset_ids() const {
+    std::vector<AssetId> ids;
+    ids.reserve(state_->assets.size());
+    for (const auto& [id, asset] : state_->assets) {
+        static_cast<void>(asset);
+        ids.push_back(id);
+    }
+    return ids;
+}
+
+std::optional<AssetRecord> Project::asset(AssetId id) const {
+    const auto record = lookup(state_->assets, id);
+    return record ? std::optional{*record} : std::nullopt;
+}
+
+std::vector<ObjectId> Project::children(ObjectId parent) const {
+    std::vector<ObjectId> result;
+    each_child(state_->edges, parent, [&](auto edge) { result.push_back(edge.second); });
+    return result;
+}
+
+std::vector<ObjectId> Project::ordered_children(ObjectId parent) const {
+    auto result = children(parent);
+    sort_sibling_order(result, [&](ObjectId id) { return lookup(state_->objects, id); });
+    return result;
+}
+
+std::vector<ObjectId> Project::traversal() const {
+    std::vector<ObjectId> result;
+    std::vector<ObjectId> pending;
+    result.reserve(state_->objects.size());
+    auto append = [&](ObjectId parent) {
+        const auto start = pending.size();
+        each_child(state_->edges, parent, [&](auto edge) { pending.push_back(edge.second); });
+        std::reverse(pending.begin() + static_cast<std::ptrdiff_t>(start), pending.end());
+    };
+    append({});
+    while (!pending.empty()) {
+        const auto id = pending.back();
+        pending.pop_back();
+        result.push_back(id);
+        append(id);
+    }
+    return result;
+}
+
+ProjectResult<Transform2D> Project::world_transform(ObjectId id) const {
+    return world_for(id, [&](ObjectId key) { return lookup(state_->objects, key); }, &state_->world_cache);
+}
+
+ProjectResult<RuntimeSnapshot> Project::runtime_snapshot() const {
+    std::vector<RuntimeSnapshot::Node> nodes;
+    nodes.reserve(state_->objects.size());
+    for (const auto id : traversal()) {
+        const auto world = world_transform(id);
+        if (!world) return std::unexpected(world.error());
+        nodes.push_back({id, *world});
+    }
+    return RuntimeSnapshot{revision(), std::move(nodes)};
+}
+
+ProjectResult<void> Project::validate() const {
+    if (!state_->document || !valid_name_value(state_->metadata.name) ||
+        !valid_properties(state_->metadata.fields) || !valid_properties(state_->settings)) {
+        return fail(malformed, "Invalid document identity, metadata or settings");
+    }
+    for (const auto& [id, record] : state_->objects) {
+        if (!id || id != record.id || !state_->issued_scopes.contains(id.scope)) {
+            return fail(invalid_id, "Invalid object ID or unrecorded allocation scope");
+        }
+        if (!valid_name_value(record.name)) return fail(invalid_name, "Invalid object name");
+        if (!finite(record.local)) return fail(invalid_transform, "Local transform must be finite");
+        if (!valid_optional_id(record.parent) || (record.parent && !state_->objects.contains(record.parent))) {
+            return fail(invalid_reference, "Parent does not exist");
+        }
+        if (!valid_optional_id(record.asset) || (record.asset && !state_->assets.contains(record.asset))) {
+            return fail(invalid_reference, "Asset does not exist");
+        }
+    }
+    for (const auto& [id, record] : state_->objects) {
+        static_cast<void>(id);
+        if (const auto link = std::get_if<CharacterDefinition>(&record.rig))
+            for (const auto& [region, change] : link->regions) {
+                static_cast<void>(region);
+                if (!valid_optional_id(change.image) || (change.image && !state_->assets.contains(change.image)))
+                    return fail(invalid_reference, "Character appearance references an unknown asset");
+            }
+    }
+    if (traversal().size() != state_->objects.size()) return fail(cycle, "Hierarchy contains a cycle");
+    for (const auto& [id, record] : state_->assets) {
+        if (!id || id != record.id || !state_->issued_scopes.contains(id.scope)) {
+            return fail(invalid_id, "Invalid asset ID or unrecorded allocation scope");
+        }
+        if (!valid_asset_path(record.path, record.linked)) return fail(invalid_path, "Invalid asset path");
+        if (!valid_properties(record.metadata)) return fail(invalid_name, "Invalid asset metadata");
+    }
+    if (std::ranges::any_of(state_->objects,[](const auto& pair){return pair.second.rig.index()!=0;})) {
+        std::vector<ObjectRecord> records;
+        records.reserve(state_->objects.size());
+        for (const auto& pair:state_->objects) records.push_back(pair.second);
+        return validate_rig(records);
+    }
+    return {};
+}
+
+ProjectResult<std::vector<AssetId>> Project::missing_assets(const std::filesystem::path& root) const {
+    std::vector<AssetId> missing;
+    for (const auto& [id, asset_value] : state_->assets) {
+        const auto& path = asset_value.path;
+        const std::u8string utf8(path.begin(), path.end());
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(root / utf8, error)) {
+            if (error && error != std::errc::no_such_file_or_directory && error != std::errc::not_a_directory) {
+                return fail(io, "Could not inspect asset reference: " + path);
+            }
+            missing.push_back(id);
+        }
+    }
+    return missing;
+}
+
+ProjectResult<EditReceipt> Project::execute(const ProjectCommand& command, EditContext context) {
+    return execute(std::span{&command, std::size_t{1}}, context);
+}
+
+ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> commands, EditContext context) {
+    auto& state = *state_;
+    if (const auto valid = state.check_context(context); !valid) return std::unexpected(valid.error());
+    if (commands.empty()) return fail(empty_transaction, "A transaction needs at least one command");
+    State::Draft draft(state);
+    for (std::size_t index = 0; index < commands.size(); ++index) {
+        draft.command_index=index;
+        auto result = std::visit([&](const auto& command) { return draft.apply(command); }, commands[index]);
+        if (!result) {
+            result.error().command_index = index;
+            return std::unexpected(std::move(result.error()));
+        }
+    }
+    if (auto valid=draft.validate_pending_rig(); !valid) return std::unexpected(std::move(valid.error()));
+    auto& journal = draft.journal;
+    EditReceipt receipt{state.revision, {}, {}};
+    if (journal.objects.empty() && journal.assets.empty() && !journal.settings && !journal.metadata) return receipt;
+    for (const auto& [id, change] : journal.objects) if (!change.before) receipt.created_objects.push_back(id);
+    for (const auto& [id, change] : journal.assets) if (!change.before) receipt.created_assets.push_back(id);
+    journal.before_token = state.token;
+    journal.after_token = state.revision + 1;
+    journal.bytes = journal_bytes(journal);
+    std::list<Journal> prepared;
+    prepared.push_back(std::move(journal));
+    std::set<std::uint64_t> scopes;
+    if (draft.next != state.next_id && !state.issued_scopes.contains(state.identity_scope)) {
+        scopes.insert(state.identity_scope);
+    }
+    const auto event = state.publish(prepared.back(), EditKind::transaction);
+    state.issued_scopes.merge(scopes);
+    state.next_id = draft.next;
+    for (const auto& entry : state.redo_entries) state.history_bytes -= entry.bytes;
+    state.redo_entries.clear();
+    state.history_bytes += prepared.back().bytes;
+    state.undo_entries.splice(state.undo_entries.end(), prepared);
+    state.trim_history();
+    receipt.revision = event.revision;
+    state.notify(event);
+    return receipt;
+}
+
+ProjectResult<EditReceipt> Project::undo(EditContext context) { return state_->replay(EditKind::undo, context); }
+ProjectResult<EditReceipt> Project::redo(EditContext context) { return state_->replay(EditKind::redo, context); }
+
+HistoryUsage Project::history_usage() const noexcept {
+    return {state_->undo_entries.size(), state_->redo_entries.size(), state_->history_bytes};
+}
+
+Project::Subscription Project::subscribe(Listener listener) {
+    if (state_->notifying || !listener) return {};
+    std::erase_if(state_->listeners, [](const auto& weak) { return weak.expired(); });
+    auto strong = std::make_shared<const Listener>(std::move(listener));
+    state_->listeners.push_back(strong);
+    return strong;
+}
+
+} // namespace foundation

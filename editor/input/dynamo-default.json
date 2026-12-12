@@ -1,0 +1,1338 @@
+{
+  "version": 1,
+  "name": "DynaMo Default",
+  "actions": [
+    {
+      "category": "Animate Mode",
+      "action": "Auto Key",
+      "bindings": [
+        "cmd + shift + A"
+      ]
+    },
+    {
+      "category": "Animate Mode",
+      "action": "Next Animation",
+      "bindings": [
+        "Y"
+      ]
+    },
+    {
+      "category": "Animate Mode",
+      "action": "Previous Animation",
+      "bindings": [
+        "T"
+      ]
+    },
+    {
+      "category": "Attachments",
+      "action": "Mesh - Edit Mesh",
+      "bindings": []
+    },
+    {
+      "category": "Dopesheet",
+      "action": "Set Loop End",
+      "bindings": [
+        "RIGHT_BRACKET"
+      ]
+    },
+    {
+      "category": "Dopesheet",
+      "action": "Set Loop Start",
+      "bindings": [
+        "LEFT_BRACKET"
+      ]
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.collapse_all",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.copy_keys",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.curve",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.delete_keys",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.duplicate_keys",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.duration",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.expand_all",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.key",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.paste_keys",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.remove_track",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.scale_time",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.snap",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.track",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "animation.transition",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.artwork",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.commit_pose",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.length",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.link",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.make_unique",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.pose_mode",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.preview",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.refresh",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.reset_override",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.reset_pose",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.reset_transform",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.show_rigs",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.skin",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "character.translation",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "diagnostics.panel",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.bind_stack_strength",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.create_drive",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.create_rig_control",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.create_warp",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.create_warp_point",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.edit_character_weights",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.edit_deformation",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.edit_stack",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.edit_warp_lattice",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.from_region",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.inspect_geometry",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.inspect_stages",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.inspect_warp_lattice",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_edges",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_faces",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_vertices",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_warp",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_weight_add",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_weight_bone",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_weight_replace",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_weight_smooth",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.viewport_weight_subtract",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "mesh.warp_targets",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "project.open_recent",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "project.recover",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.aim_create",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.attachment_configure",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.attachment_mesh",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.attachment_region",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.bone_length",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.constraint_configure",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.draw_order",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.duplicate",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.skin_configure",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.skin_default",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.skin_select",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.slot_attachment",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "rig.slot_configure",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.background",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.demo",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.filter",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.grid",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.overlays",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.reload_images",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.wireframe",
+      "bindings": []
+    },
+    {
+      "category": "DynaMo",
+      "action": "viewport.world_axes",
+      "bindings": []
+    },
+    {
+      "category": "General",
+      "action": "Next Skin",
+      "bindings": [
+        "PERIOD"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Pan Drag",
+      "bindings": [
+        "J"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Previous Skin",
+      "bindings": [
+        "COMMA"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Redo",
+      "bindings": [
+        "cmd + shift + Z",
+        "cmd + Y"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Setup/Animate Mode",
+      "bindings": [
+        "cmd + TAB"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Undo",
+      "bindings": [
+        "cmd + Z"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Zoom Drag Vertical",
+      "bindings": [
+        "U"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Zoom To 100%",
+      "bindings": [
+        "cmd + F"
+      ]
+    },
+    {
+      "category": "General",
+      "action": "Zoom To Fit",
+      "bindings": [
+        "cmd + shift + F"
+      ]
+    },
+    {
+      "category": "Ghosting",
+      "action": "Ghosting",
+      "bindings": []
+    },
+    {
+      "category": "Keying",
+      "action": "Key Active",
+      "bindings": [
+        "L"
+      ]
+    },
+    {
+      "category": "Keying",
+      "action": "Key Edited",
+      "bindings": [
+        "K"
+      ]
+    },
+    {
+      "category": "Keying",
+      "action": "Key Selected",
+      "bindings": [
+        "cmd + L"
+      ]
+    },
+    {
+      "category": "Keying",
+      "action": "Key Shown",
+      "bindings": [
+        "cmd + shift + L"
+      ]
+    },
+    {
+      "category": "Menu",
+      "action": "New Project",
+      "bindings": [
+        "cmd + shift + N"
+      ]
+    },
+    {
+      "category": "Menu",
+      "action": "New Skeleton",
+      "bindings": [
+        "cmd + N"
+      ]
+    },
+    {
+      "category": "Menu",
+      "action": "Open Project",
+      "bindings": [
+        "cmd + O"
+      ]
+    },
+    {
+      "category": "Menu",
+      "action": "Open Project (Browse)",
+      "bindings": [
+        "cmd + shift + O"
+      ]
+    },
+    {
+      "category": "Menu",
+      "action": "Save Project",
+      "bindings": [
+        "cmd + S"
+      ]
+    },
+    {
+      "category": "Menu",
+      "action": "Save Project As",
+      "bindings": [
+        "cmd + shift + S"
+      ]
+    },
+    {
+      "category": "New",
+      "action": "New Animation",
+      "bindings": []
+    },
+    {
+      "category": "New",
+      "action": "New Bone",
+      "bindings": []
+    },
+    {
+      "category": "New",
+      "action": "New IK Constraint",
+      "bindings": []
+    },
+    {
+      "category": "New",
+      "action": "New Skin",
+      "bindings": []
+    },
+    {
+      "category": "New",
+      "action": "New Slot",
+      "bindings": []
+    },
+    {
+      "category": "New",
+      "action": "New Transform Constraint",
+      "bindings": []
+    },
+    {
+      "category": "Options",
+      "action": "Bone Names",
+      "bindings": [
+        "cmd + shift + opt + B"
+      ]
+    },
+    {
+      "category": "Options",
+      "action": "Show Bones",
+      "bindings": [
+        "cmd + B"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "First Key",
+      "bindings": [
+        "Q"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Last Key",
+      "bindings": [
+        "E"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Next Frame",
+      "bindings": [
+        "'r'"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Next Frame (10)",
+      "bindings": [
+        "'R'"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Next Key",
+      "bindings": [
+        "'w'"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Play Backward",
+      "bindings": [
+        "A"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Play Forward",
+      "bindings": [
+        "D"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Previous Frame",
+      "bindings": [
+        "'f'"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Previous Frame (10)",
+      "bindings": [
+        "'F'"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Previous Key",
+      "bindings": [
+        "'s'"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Repeat",
+      "bindings": [
+        "cmd + R"
+      ]
+    },
+    {
+      "category": "Playback",
+      "action": "Stop",
+      "bindings": []
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 0",
+      "bindings": [
+        "shift + 0"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 1",
+      "bindings": [
+        "shift + 1"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 2",
+      "bindings": [
+        "shift + 2"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 3",
+      "bindings": [
+        "shift + 3"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 4",
+      "bindings": [
+        "shift + 4"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 5",
+      "bindings": [
+        "shift + 5"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 6",
+      "bindings": [
+        "shift + 6"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 7",
+      "bindings": [
+        "shift + 7"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 8",
+      "bindings": [
+        "shift + 8"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Add Selection 9",
+      "bindings": [
+        "shift + 9"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Copy",
+      "bindings": [
+        "cmd + C",
+        "cmd + INSERT"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Delete",
+      "bindings": [
+        "DELETE",
+        "BACKSPACE"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Deselect",
+      "bindings": [
+        "SPACE",
+        "ESCAPE"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Draw Order Bottom",
+      "bindings": [
+        "cmd + MINUS",
+        "cmd + NUMPAD_MINUS"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Draw Order Down",
+      "bindings": [
+        "MINUS",
+        "NUMPAD_MINUS"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Draw Order Down (5)",
+      "bindings": [
+        "shift + MINUS",
+        "shift + NUMPAD_MINUS"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Draw Order Top",
+      "bindings": [
+        "cmd + PLUS",
+        "cmd + NUMPAD_PLUS",
+        "cmd + EQUALS",
+        "cmd + NUMPAD_EQUALS"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Draw Order Up",
+      "bindings": [
+        "PLUS",
+        "NUMPAD_PLUS",
+        "EQUALS",
+        "NUMPAD_EQUALS"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Draw Order Up (5)",
+      "bindings": [
+        "shift + PLUS",
+        "shift + NUMPAD_PLUS",
+        "shift + EQUALS",
+        "shift + NUMPAD_EQUALS"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Duplicate",
+      "bindings": [
+        "cmd + D"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Next Selection",
+      "bindings": [
+        "PAGE_UP"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Paste",
+      "bindings": [
+        "cmd + V",
+        "shift + INSERT"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Previous Selection",
+      "bindings": [
+        "PAGE_DOWN"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Rename",
+      "bindings": [
+        "F2"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Select All",
+      "bindings": [
+        "cmd + A"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 0",
+      "bindings": [
+        "0"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 1",
+      "bindings": [
+        "1"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 2",
+      "bindings": [
+        "2"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 3",
+      "bindings": [
+        "3"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 4",
+      "bindings": [
+        "4"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 5",
+      "bindings": [
+        "5"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 6",
+      "bindings": [
+        "6"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 7",
+      "bindings": [
+        "7"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 8",
+      "bindings": [
+        "8"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Set Selection 9",
+      "bindings": [
+        "9"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 0",
+      "bindings": [
+        "cmd + 0"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 1",
+      "bindings": [
+        "cmd + 1"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 2",
+      "bindings": [
+        "cmd + 2"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 3",
+      "bindings": [
+        "cmd + 3"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 4",
+      "bindings": [
+        "cmd + 4"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 5",
+      "bindings": [
+        "cmd + 5"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 6",
+      "bindings": [
+        "cmd + 6"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 7",
+      "bindings": [
+        "cmd + 7"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 8",
+      "bindings": [
+        "cmd + 8"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Store Selection 9",
+      "bindings": [
+        "cmd + 9"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Visibility",
+      "bindings": [
+        "H"
+      ]
+    },
+    {
+      "category": "Setup Mode",
+      "action": "Set Parent",
+      "bindings": [
+        "P"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Create Tool",
+      "bindings": [
+        "N"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Last Tool",
+      "bindings": []
+    },
+    {
+      "category": "Tools",
+      "action": "Local Axes",
+      "bindings": []
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Down",
+      "bindings": [
+        "shift + DOWN"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Down (10)",
+      "bindings": [
+        "DOWN"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Left",
+      "bindings": [
+        "shift + LEFT"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Left (10)",
+      "bindings": [
+        "LEFT"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Right",
+      "bindings": [
+        "shift + RIGHT"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Right (10)",
+      "bindings": [
+        "RIGHT"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Up",
+      "bindings": [
+        "shift + UP"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Nudge Up (10)",
+      "bindings": [
+        "UP"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Rotate Tool",
+      "bindings": [
+        "C"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Scale Tool",
+      "bindings": [
+        "X"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Shear Tool",
+      "bindings": [
+        "Z"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Translate Tool",
+      "bindings": [
+        "V"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "Weights Tool",
+      "bindings": [
+        "G"
+      ]
+    },
+    {
+      "category": "Tools",
+      "action": "World Axes",
+      "bindings": []
+    },
+    {
+      "category": "Tree",
+      "action": "Child",
+      "bindings": [
+        "cmd + shift + DOWN"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Child Bone",
+      "bindings": [
+        "cmd + DOWN"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Collapse",
+      "bindings": [
+        "opt + LEFT"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Expand",
+      "bindings": [
+        "opt + RIGHT"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Expand/Collapse",
+      "bindings": [
+        "cmd + shift + ENTER",
+        "cmd + shift + NUMPAD_ENTER"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Next Sibling",
+      "bindings": [
+        "cmd + shift + RIGHT"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Next Sibling Bone",
+      "bindings": [
+        "cmd + RIGHT"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Parent",
+      "bindings": [
+        "cmd + shift + UP"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Parent Bone",
+      "bindings": [
+        "cmd + UP"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Previous Sibling",
+      "bindings": [
+        "cmd + shift + LEFT"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Previous Sibling Bone",
+      "bindings": [
+        "cmd + LEFT"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Replace",
+      "bindings": [
+        "F4"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Scroll To Selection",
+      "bindings": []
+    },
+    {
+      "category": "Tree",
+      "action": "Search",
+      "bindings": [
+        "ENTER",
+        "NUMPAD_ENTER"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Search - Clear",
+      "bindings": []
+    },
+    {
+      "category": "Tree",
+      "action": "Search - Next",
+      "bindings": [
+        "F3"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Search - Previous",
+      "bindings": [
+        "shift + F3"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Search - Select All",
+      "bindings": [
+        "cmd + ENTER",
+        "cmd + NUMPAD_ENTER"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Tree Down",
+      "bindings": [
+        "opt + DOWN"
+      ]
+    },
+    {
+      "category": "Tree",
+      "action": "Tree Filter",
+      "bindings": []
+    },
+    {
+      "category": "Tree",
+      "action": "Tree Filter - Attachments",
+      "bindings": []
+    },
+    {
+      "category": "Tree",
+      "action": "Tree Filter - Bones",
+      "bindings": []
+    },
+    {
+      "category": "Tree",
+      "action": "Tree Filter - Slots",
+      "bindings": []
+    },
+    {
+      "category": "Tree",
+      "action": "Tree Up",
+      "bindings": [
+        "opt + UP"
+      ]
+    },
+    {
+      "category": "Views",
+      "action": "Dopesheet View",
+      "bindings": [
+        "opt + D"
+      ]
+    },
+    {
+      "category": "Views",
+      "action": "Graph View",
+      "bindings": [
+        "opt + G"
+      ]
+    },
+    {
+      "category": "Views",
+      "action": "Mesh Tools View",
+      "bindings": [
+        "opt + E"
+      ]
+    },
+    {
+      "category": "Views",
+      "action": "Timeline View",
+      "bindings": [
+        "opt + L"
+      ]
+    },
+    {
+      "category": "Views",
+      "action": "Weights View",
+      "bindings": [
+        "opt + W"
+      ]
+    }
+  ]
+}

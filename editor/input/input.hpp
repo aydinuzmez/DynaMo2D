@@ -1,0 +1,126 @@
+#pragma once
+
+#include <QKeyEvent>
+#include <QStringList>
+#include <QtCore/QObject>
+#include <functional>
+#include <map>
+#include <optional>
+#include <vector>
+
+class QMenu;
+class QAction;
+
+namespace foundation::input {
+
+enum class InputContext {
+    global,
+    setup,
+    animate,
+    viewport,
+    tree,
+    inspector,
+    dopesheet,
+    timeline,
+    graph,
+    mesh,
+    weights,
+    text,
+    search,
+    modal,
+    drag
+};
+enum class Trigger { press, release };
+struct Binding {
+    int key = 0;
+    QString text;
+    Qt::KeyboardModifiers modifiers;
+    friend bool operator==(const Binding&, const Binding&) = default;
+    [[nodiscard]] bool matches(const QKeyEvent& event) const;
+};
+struct ReferenceAction {
+    QString category, name;
+    QStringList original;
+    std::vector<Binding> bindings;
+};
+struct Diagnostic {
+    qsizetype line;
+    QString detail;
+};
+
+struct ShortcutProfile {
+    QString name;
+    std::vector<ReferenceAction> actions;
+    std::vector<Diagnostic> diagnostics;
+    [[nodiscard]] static ShortcutProfile import_spine(const QString& text, QString name = "Imported");
+    [[nodiscard]] QByteArray serialize() const;
+    [[nodiscard]] static std::optional<ShortcutProfile> deserialize(const QByteArray& json);
+};
+
+struct Action {
+    QString id, label, category, reference;
+    InputContext context = InputContext::global;
+    bool repeat = false;
+    bool momentary = false;
+    std::function<void(Trigger)> run;
+    std::function<bool()> available{};
+};
+class ActionRegistry {
+  public:
+    bool add(Action action);
+    [[nodiscard]] bool invoke(const QString& id, Trigger trigger = Trigger::press) const;
+    QAction* menu(QMenu& menu, Action action);
+    [[nodiscard]] const std::map<QString, Action>& actions() const { return actions_; }
+
+  private:
+    std::map<QString, Action> actions_;
+};
+
+class ConflictResolver {
+  public:
+    [[nodiscard]] static int priority(InputContext context, InputContext active);
+};
+class ShortcutManager {
+  public:
+    ShortcutManager(const ActionRegistry& registry, ShortcutProfile defaults);
+    void use_profile(ShortcutProfile profile);
+    void reset();
+    [[nodiscard]] const ShortcutProfile& profile() const noexcept { return active_; }
+    [[nodiscard]] const ShortcutProfile& defaults() const noexcept { return defaults_; }
+    [[nodiscard]] QStringList conflicts() const;
+    [[nodiscard]] const Action* match(const QKeyEvent& event, InputContext context) const;
+
+  private:
+    struct RegisteredBinding {
+        Binding binding;
+        const Action* action;
+    };
+    void rebuild();
+    const ActionRegistry& registry_;
+    ShortcutProfile defaults_, active_;
+    std::map<int, std::vector<RegisteredBinding>> keys_;
+};
+
+class InputRouter final : public QObject {
+  public:
+    InputRouter(const ActionRegistry& registry, const ShortcutManager& shortcuts, QObject& root,
+                QObject& viewport, std::function<void()> cancel, std::function<bool(QEvent&)> pointer = {});
+    bool eventFilter(QObject* target, QEvent* event) override;
+    void interrupt();
+
+  private:
+    const ActionRegistry& registry_;
+    const ShortcutManager& shortcuts_;
+    QObject& root_;
+    QObject& viewport_;
+    std::function<void()> cancel_;
+    std::function<bool(QEvent&)> pointer_;
+    std::map<int, QString> held_;
+};
+
+enum class GestureBinding { none, select, box, pan, zoom, last_tool };
+[[nodiscard]] GestureBinding gesture(Qt::MouseButton button, bool command, bool pan, bool zoom, bool moved,
+                                     bool empty);
+[[nodiscard]] Qt::KeyboardModifier primary_modifier();
+
+} // namespace foundation::input

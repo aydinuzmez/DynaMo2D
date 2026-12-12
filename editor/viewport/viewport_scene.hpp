@@ -1,0 +1,209 @@
+#pragma once
+#include "foundation/animation.hpp"
+#include "renderer/gpu_scene.hpp"
+#include <QString>
+
+namespace foundation {
+
+/// Host-owned document adapter. Its CPU images and presentation attributes are transient.
+class ViewportScene {
+  public:
+    explicit ViewportScene(const QString& file);
+    void prepare();
+    void animate();
+    struct BoneTransformEdit { ObjectId id; Transform2D setup, original, value; };
+    using AnimationEdit = std::function<bool(std::span<const BoneTransformEdit>)>;
+    AnimationEdit animation_edit;
+    void clear_animation_edits();
+    void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
+                      std::span<const AnimationPreviewValue> preview = {});
+    void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);
+    using BrushWeights = std::map<MeshVertexId, std::vector<MeshInfluence>>;
+    void preview_weights(ObjectId mesh, Revision topology, ObjectId bone, Vector2 center, double radius,
+                         BrushWeights weights);
+    void clear_weight_preview();
+    struct InspectorPreview {
+        RigPose::StackPreview stack;
+        RigPose::DrivePreview drives;
+        RigPose::LengthPreview lengths;
+        std::map<ObjectId, RegionDefinition> regions;
+    };
+    void preview_inspector_values(std::span<const AnimationPreviewValue> values, InspectorPreview setup = {});
+    void preview_warp_points(std::map<ObjectId, Vector2> points, RigPose::WarpCellPreview cells = {});
+    void preview_mesh_rest(ObjectId mesh = {}, RigPose::RestPositions positions = {});
+    void preview_ffd_points(std::map<ObjectId, Vector2> points);
+    [[nodiscard]] std::size_t previewed_weight_vertices() const noexcept { return previewed_weight_vertices_; }
+    void begin(ObjectId id, Vector2 world, char mode, bool world_axes);
+    enum class TransformAxis { free, x, y };
+    void begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
+                         char mode, bool world_axes, TransformAxis axis = TransformAxis::free);
+    [[nodiscard]] std::optional<Vector2> transform_pivot(std::span<const ObjectId> selection) const;
+    [[nodiscard]] std::optional<Transform2D> transform_gizmo(ObjectId) const;
+    [[nodiscard]] std::optional<Vector2> active_transform_pivot() const;
+    [[nodiscard]] std::optional<Transform2D> authoring_transform(ObjectId id) const;
+    [[nodiscard]] std::optional<ObjectRecord> external_inspector_record(ObjectId id) const;
+    [[nodiscard]] AnimationTick authoring_tick() const noexcept { return animation_time_; }
+    [[nodiscard]] bool authoring_pose() const noexcept { return pose_mode_; }
+    bool begin_numeric_transform(std::span<const UpdateTransform> values);
+    bool preview_numeric_transform(std::span<const UpdateTransform> values);
+    void finish_numeric_transform(bool commit);
+    bool apply_authoring_transforms(std::span<const UpdateTransform> values);
+    [[nodiscard]] std::optional<Transform2D> bone_creation_parent(ObjectId parent) const;
+    void nudge(std::span<const ObjectId> selection, Vector2 offset);
+    void preview(Vector2 world);
+    void finish(bool commit);
+    void history(bool redo);
+    struct BoneOverlay {
+        ObjectId id;
+        Vector2 origin, tip;
+        std::optional<Vector2> parent;
+        std::uint32_t rgb;
+    };
+    struct TargetOverlay {
+        ObjectId id;
+        Vector2 position, origin;
+        std::optional<Vector2> elbow;
+        QString diagnostic;
+    };
+    struct GhostBone {
+        Vector2 origin, tip;
+        bool future;
+    };
+    std::vector<GhostBone> ghosts;
+    void ghosting(bool enabled);
+    std::vector<BoneOverlay> bones;
+    std::vector<TargetOverlay> targets;
+    void pose_mode(bool value);
+    [[nodiscard]] bool posed() const noexcept { return pose_mode_; }
+    void reset_pose();
+    void commit_pose();
+    void benchmark_pose();
+    void profile_animation_frame(std::size_t instances);
+    double animation_evaluation_ms{}, animation_extraction_ms{}, animation_channels_ms{}, animation_pose_ms{};
+    std::size_t animation_instances{};
+    void skin(ObjectId id, ObjectId owner = {});
+    [[nodiscard]] ObjectId active_skin(ObjectId owner) const;
+    [[nodiscard]] std::vector<ObjectRecord> preview_rig_records(ObjectId character) const;
+    void preview_character(ObjectId id);
+    [[nodiscard]] ObjectId previewed_character() const noexcept { return character_; }
+    [[nodiscard]] bool refresh_character_source(ObjectId id);
+    [[nodiscard]] bool make_external_unique(ObjectId id, std::string name);
+    [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const;
+    [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance) const;
+    [[nodiscard]] ObjectId pick_target(Vector2 position, double tolerance) const;
+    void begin_target(ObjectId id);
+    [[nodiscard]] bool dragging_target() const noexcept { return target_drag_.has_value(); }
+    void preview_target(Vector2 position);
+    void finish_target(bool commit);
+    void new_project();
+    [[nodiscard]] bool open(const QString& file);
+    [[nodiscard]] bool save(const QString& file);
+    [[nodiscard]] bool dirty() const;
+    [[nodiscard]] bool write_recovery(const QString& path);
+    [[nodiscard]] bool open_recovery(const QString& path);
+    [[nodiscard]] const QString& path() const { return path_; }
+    void reload_images() { assets_dirty_ = dirty_ = true; }
+    [[nodiscard]] bool dragging() const noexcept { return !drags_.empty(); }
+    [[nodiscard]] Project* document() const noexcept { return project_.get(); }
+    [[nodiscard]] QString message() const { return message_; }
+
+    render::Mesh sprite = render::quad(172, 144);
+    render::Mesh mesh;
+    render::Images images;
+    std::vector<render::Item> items;
+
+  private:
+    struct Drag {
+        ObjectId id;
+        Revision revision;
+        Transform2D before, staged, parent;
+        Vector2 start;
+        char mode;
+        bool world_axes;
+        std::optional<Transform2D> earlier_override;
+    };
+    [[nodiscard]] std::optional<Drag> prepare_drag(ObjectId id, Vector2 start, char mode, bool world_axes) const;
+    struct RigEntry {
+        std::shared_ptr<const CompiledRig> definition;
+        std::unique_ptr<RigPose> pose;
+        std::unique_ptr<RigPose> ghost{};
+        std::map<ObjectId, render::Mesh> mesh_geometry{};
+    };
+    struct CharacterPreview {
+        RigEntry entry;
+        CharacterDefinition configuration;
+        std::map<ObjectId, Vector2> targets;
+    };
+    struct TargetDrag {
+        ObjectId id;
+        Vector2 before, current;
+        Revision revision;
+        std::optional<Vector2> previous;
+    };
+    struct WeightPreview {
+        ObjectId mesh;
+        Revision topology;
+        ObjectId bone;
+        Vector2 center;
+        double radius;
+        BrushWeights weights;
+    };
+    std::optional<WeightPreview> weight_preview_;
+    std::map<ObjectId, Vector2> warp_preview_, ffd_preview_;
+    RigPose::WarpCellPreview warp_cell_preview_;
+    ObjectId rest_preview_mesh_;
+    RigPose::RestPositions rest_preview_positions_;
+
+    std::size_t previewed_weight_vertices_{};
+    std::map<ObjectId, RigEntry> rigs_;
+    std::map<ObjectId, ObjectId> owners_;
+    std::map<ObjectId, render::Mesh> region_meshes_;
+    std::map<ObjectId, Vector2> target_positions_;
+    std::optional<TargetDrag> target_drag_;
+    std::map<ObjectId, ObjectId> preview_skins_;
+    ObjectId character_;
+    CharacterRigCache character_cache_;
+    std::map<ObjectId, CharacterPreview> character_previews_;
+    std::unique_ptr<Project> inspector_source_;
+    ObjectId inspector_source_character_;
+    std::optional<CharacterDefinition> active_configuration_;
+    std::map<AssetId, render::TextureKey> external_images_;
+    bool pose_mode_ = false, ghosting_ = false;
+    std::shared_ptr<const CompiledAnimation> animation_, incoming_;
+    AnimationTick animation_time_{}, incoming_time_{};
+    double animation_weight_{};
+    AnimationMixer animation_mixer_;
+    AnimationTick profile_tick_{};
+    std::map<ObjectId, ObjectId> animation_edits_;
+    InspectorPreview inspector_setup_preview_;
+    std::vector<AnimationPreviewValue> inspector_preview_;
+    std::vector<AnimationPreviewValue> animation_preview_;
+    std::size_t generic_items_ = 0;
+    void park_character_preview();
+    void refresh_rigs();
+    void evaluate_rigs();
+    void initialize_demo();
+    void extract();
+    void read_assets();
+    std::unique_ptr<Project> project_;
+    Project::Subscription subscription_;
+    std::map<ObjectId, render::Item> styles_;
+    std::map<ObjectId, AssetId> styled_assets_;
+    bool numeric_transform_ = false;
+    [[nodiscard]] bool transform_root(ObjectId id, std::span<const ObjectId> selection) const;
+    void evaluate_drag_preview();
+    std::vector<Drag> drags_;
+    Vector2 drag_pivot_;
+    Matrix2 drag_basis_;
+    TransformAxis drag_axis_ = TransformAxis::free;
+    void replace_project(std::unique_ptr<Project> project, const QString& path);
+    void observe();
+    Revision demo_revision_ = 0;
+    bool recovered_copy_ = false;
+    QString path_;
+    QString root_, message_;
+    std::vector<ObjectId> changes_;
+    bool dirty_ = true, assets_dirty_ = true;
+    double phase_ = 0;
+};
+} // namespace foundation

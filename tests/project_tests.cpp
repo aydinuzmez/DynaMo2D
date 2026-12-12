@@ -1,0 +1,130 @@
+#include "foundation/project.hpp"
+#include <gtest/gtest.h>
+
+namespace foundation {
+namespace {
+
+ObjectId add(Project& project, std::string name, ObjectId parent = {}, Transform2D local = {}) {
+    return project.execute(CreateObject{std::move(name), parent, local}).value().created_objects.at(0);
+}
+
+TEST(Project, IdentityAndSubtreeUndo) {
+    Project project;
+    const auto root = add(project, "Root");
+    const auto child = add(project, "Child", root);
+    ASSERT_TRUE(project.execute(RenameObject{child, "Renamed"}));
+    EXPECT_EQ(project.object(child)->id, child);
+    const auto snapshot = project.runtime_snapshot().value();
+    const auto handle = snapshot.handle(1);
+    EXPECT_EQ(snapshot.resolve(handle)->id, child);
+    ASSERT_TRUE(project.execute(DeleteObject{root}));
+    EXPECT_FALSE(project.object(root));
+    EXPECT_FALSE(project.object(child));
+    EXPECT_FALSE(project.runtime_snapshot()->resolve(handle));
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.children(root), (std::vector{child}));
+    EXPECT_EQ(project.object(child)->name, "Renamed");
+    ASSERT_TRUE(project.redo());
+    EXPECT_NE(add(project, "New"), root);
+    EXPECT_FALSE(project.object(child));
+}
+
+TEST(Project, AtomicGroupAndOptimisticContext) {
+    Project project;
+    const auto id = add(project, "Original");
+    const auto revision = project.revision();
+    const auto usage = project.history_usage();
+    const auto context = EditContext{project.id(), revision};
+    const std::vector<ProjectCommand> broken{RenameObject{id, "Lost"}, ReparentObject{id, id}};
+    const auto failure = project.execute(broken, context);
+    ASSERT_FALSE(failure);
+    EXPECT_EQ(failure.error().code, ProjectErrorCode::cycle);
+    EXPECT_EQ(failure.error().command_index, 1);
+    EXPECT_EQ(project.history_usage().undo_entries, usage.undo_entries);
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_EQ(project.object(id)->name, "Original");
+    const std::vector<ProjectCommand> group{
+        RenameObject{id, "One group"}, UpdateSettings{{{"units", "pixels"}}}};
+    ASSERT_TRUE(project.execute(group, context));
+    EXPECT_EQ(project.revision(), revision + 1);
+    EXPECT_EQ(project.execute(DeleteObject{id}, context).error().code, ProjectErrorCode::stale_revision);
+    Project other;
+    EXPECT_EQ(project.undo({other.id(), {}}).error().code, ProjectErrorCode::wrong_document);
+    ASSERT_TRUE(project.undo());
+    EXPECT_TRUE(project.settings().empty());
+    EXPECT_EQ(project.object(id)->name, "Original");
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.settings().at("units"), "pixels");
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.execute(RenameObject{id, "New branch"}));
+    EXPECT_EQ(project.redo().error().code, ProjectErrorCode::no_history);
+}
+
+TEST(Project, ReparentWorldAndInvalidateDescendants) {
+    Project project;
+    const auto a = add(project, "A", {}, Transform2D::from_components({5, 1}, 0));
+    const auto b = add(project, "B", {}, Transform2D::from_components({0, 3}, 0, {-2, 2}, {0.5, 0}));
+    const auto leaf = add(project, "Leaf", a, Transform2D::from_components({1, 2}, 0));
+    const auto tip = add(project, "Tip", leaf);
+    const auto previous = project.world_transform(tip).value();
+    ASSERT_TRUE(project.execute(ReparentObject{leaf, b, ReparentMode::preserve_world}));
+    EXPECT_EQ(project.world_transform(tip).value(), previous);
+    EXPECT_EQ(project.traversal(), (std::vector{a, b, leaf, tip}));
+    ASSERT_TRUE(project.execute(UpdateTransform{b, Transform2D::from_components({10, 3}, 0, {-2, 2}, {0.5, 0})}));
+    EXPECT_NE(project.world_transform(tip).value(), previous);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.world_transform(tip).value(), previous);
+    const auto singular = add(project, "Singular", {}, Transform2D::from_components({}, 0, {0, 1}));
+    EXPECT_EQ(project.execute(ReparentObject{leaf, singular, ReparentMode::preserve_world}).error().code,
+              ProjectErrorCode::singular_parent);
+    EXPECT_EQ(project.execute(ReparentObject{leaf, ObjectId{999, 999}}).error().code,
+              ProjectErrorCode::invalid_reference);
+    ASSERT_TRUE(project.execute(ReparentObject{leaf, a, ReparentMode::preserve_local}));
+    EXPECT_NE(project.world_transform(tip).value(), previous);
+}
+
+TEST(Project, NotificationsAreCommittedGroupedAndNonReentrant) {
+    Project project;
+    std::vector<EditKind> kinds;
+    const auto listener = project.subscribe([&](const ProjectChange& event) {
+        EXPECT_EQ(event.revision, event.previous_revision + 1);
+        EXPECT_EQ(project.revision(), event.revision);
+        EXPECT_EQ(event.objects.size(), 2U);
+        EXPECT_TRUE(event.objects[0].id < event.objects[1].id);
+        EXPECT_EQ(project.execute(CreateObject{"Reentrant"}).error().code, ProjectErrorCode::reentrant_edit);
+        kinds.push_back(event.kind);
+    });
+    const std::vector<ProjectCommand> items{CreateObject{"First"}, CreateObject{"Second"}};
+    ASSERT_TRUE(project.execute(items));
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(kinds, (std::vector{EditKind::transaction, EditKind::undo, EditKind::redo}));
+}
+
+TEST(Project, AssetValidationAndHistoryBudget) {
+    Project project({2, 8192});
+    EXPECT_EQ(project.execute(RegisterAsset{"../escape", {}}).error().code, ProjectErrorCode::invalid_path);
+    EXPECT_EQ(project.execute(RegisterAsset{"C:/escape", {}}).error().code, ProjectErrorCode::invalid_path);
+    const auto asset = project.execute(RegisterAsset{"images/example.png", {}}).value().created_assets.at(0);
+    EXPECT_EQ(project.execute(RegisterAsset{"images/example.png", {}}).error().code, ProjectErrorCode::duplicate);
+    const auto object = add(project, "Sprite");
+    ASSERT_TRUE(project.execute(AssignAsset{object, asset}));
+    EXPECT_EQ(project.execute(RemoveAsset{asset}).error().code, ProjectErrorCode::invalid_reference);
+    const auto missing = project.missing_assets(std::filesystem::temp_directory_path() / "foundation-absent-root");
+    ASSERT_TRUE(missing);
+    EXPECT_EQ(*missing, (std::vector{asset}));
+    const std::vector<ProjectCommand> group{AssignAsset{object, {}}, RemoveAsset{asset},
+                                             RegisterAsset{"images/example.png", {}}};
+    ASSERT_TRUE(project.execute(group));
+    ASSERT_TRUE(project.undo());
+    EXPECT_TRUE(project.asset(asset));
+    EXPECT_EQ(project.object(object)->asset, asset);
+    const auto usage = project.history_usage();
+    EXPECT_LE(usage.undo_entries + usage.redo_entries, 2U);
+    EXPECT_GT(usage.estimated_bytes, 0U);
+    EXPECT_LE(usage.estimated_bytes, 8192U);
+    EXPECT_TRUE(project.validate());
+}
+
+} // namespace
+} // namespace foundation
