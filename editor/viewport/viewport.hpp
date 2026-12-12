@@ -344,6 +344,8 @@ class Viewport final : public QWindow {
     bool alternate_background_ = false, framed_ = false;
     std::size_t pixel_draw_attempts_ = 0, pixel_presentations_ = 0, pixel_waits_ = 0, pixel_losses_ = 0;
     std::size_t pixel_hidden_polls_ = 0;
+    std::uint64_t capture_sequence_{};
+    QElapsedTimer capture_timer_;
     QString capture_path_;
     std::function<void(bool)> capture_done_;
     bool rig_benchmark_ = false;

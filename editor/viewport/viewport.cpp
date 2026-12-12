@@ -183,6 +183,8 @@ void Viewport::draw() {
     if (pixel_test_) ++pixel_draw_attempts_;
     if (failed_permanently_) return;
     if (!isExposed() || size().isEmpty()) {
+        if (!capture_path_.isEmpty() && qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE"))
+            qInfo() << "Capture waiting for exposure" << capture_sequence_ << isExposed() << size() << capture_timer_.elapsed();
         if (renderer_) {
             if (pixel_test_ && renderer_->capture_pending()) ++pixel_hidden_polls_;
             if (renderer_->poll_capture()) schedule_draw(16);
@@ -421,17 +423,25 @@ void Viewport::draw() {
     const auto background =
         alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {
-        renderer_->capture([this, path = std::exchange(capture_path_, {})](render::Image image) {
+        const bool trace = qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
+        const auto capture_id = capture_sequence_;
+        const auto timer = capture_timer_;
+        if (trace) qInfo() << "Capture frame offered" << capture_id << document().revision()
+                           << size() * devicePixelRatio() << "elapsed ms" << timer.elapsed();
+        renderer_->capture([this, capture_id, trace, timer, path = std::exchange(capture_path_, {})](render::Image image) {
+            if (trace) qInfo() << "Capture mapped pixels" << capture_id << image.width << image.height << image.rgba.size();
             const auto png = render::encode_png(image);
             QSaveFile file(path);
             const auto size = static_cast<qint64>(png.size());
             const bool saved = !png.empty() && file.open(QIODevice::WriteOnly) &&
                                file.write(reinterpret_cast<const char*>(png.data()), size) == size &&
                                file.commit();
+            if (trace) qInfo() << "Capture PNG publication" << capture_id << saved << size
+                               << "elapsed ms" << timer.elapsed();
             auto finished = std::exchange(capture_done_, {});
             if (finished)
                 QTimer::singleShot(0, this, [finished = std::move(finished), saved] { finished(saved); });
-        });
+        }, trace ? capture_id : 0);
     }
     const QSize pixels = size() * devicePixelRatio();
     const auto frame = renderer_->draw(static_cast<std::uint32_t>(pixels.width()),
@@ -487,6 +497,11 @@ Vector2 point(QPointF position) { return {position.x(), position.y()}; }
 } // namespace
 
 void Viewport::capture(const QString& path, std::function<void(bool)> done) {
+    ++capture_sequence_;
+    if (qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE")) {
+        capture_timer_.start();
+        qInfo() << "Capture requested" << capture_sequence_ << document().revision() << isExposed() << size();
+    }
     capture_path_ = path;
     capture_done_ = std::move(done);
     schedule_draw();

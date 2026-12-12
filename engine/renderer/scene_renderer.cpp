@@ -24,6 +24,8 @@ struct SceneRenderer::Initialization {
     bool capture_inflight = false;
     bool query_inflight = false;
     Capture capture;
+    std::uint64_t capture_trace_id{};
+    std::chrono::steady_clock::time_point capture_started{};
     wgpu::Buffer capture_buffer, query_buffer;
     std::optional<double> gpu_ms, deformation_gpu_ms;
     bool device_requested = false;
@@ -76,6 +78,9 @@ SceneRenderer::SceneRenderer(const wgpu::SurfaceDescriptor& descriptor, wgpu::Ba
 }
 
 SceneRenderer::~SceneRenderer() {
+    if (initialization_->capture_trace_id && capture_pending())
+        std::clog << "Capture owner destroyed " << initialization_->capture_trace_id
+                  << " inflight=" << initialization_->capture_inflight << '\n';
     initialization_.reset();
     if (width_ != 0) {
         surface_.Unconfigure();
@@ -112,7 +117,11 @@ bool SceneRenderer::request_pipeline() {
     return scene_.initialize(device_, view_format_);
 }
 
-void SceneRenderer::capture(Capture callback) { initialization_->capture = std::move(callback); }
+void SceneRenderer::capture(Capture callback, std::uint64_t trace_id) {
+    initialization_->capture = std::move(callback);
+    initialization_->capture_trace_id = trace_id;
+    if (trace_id) initialization_->capture_started = std::chrono::steady_clock::now();
+}
 bool SceneRenderer::capture_pending() const noexcept {
     return initialization_->capture || initialization_->capture_inflight;
 }
@@ -333,25 +342,43 @@ FrameResult SceneRenderer::draw(std::uint32_t width, std::uint32_t height, const
     }
     if (grab) {
         initialization_->capture_inflight = true;
+        const auto trace_id = initialization_->capture_trace_id;
+        const auto started = initialization_->capture_started;
+        if (trace_id)
+            std::clog << "Capture submitted " << trace_id << " drawable=" << static_cast<unsigned>(frame.status)
+                      << " width=" << width << " height=" << height << " stride=" << stride
+                      << " elapsed_ms=" << std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - started).count() << '\n';
         const bool bgra =
             format_ == wgpu::TextureFormat::BGRA8Unorm || format_ == wgpu::TextureFormat::BGRA8UnormSrgb;
         initialization_->capture_buffer.MapAsync(
             wgpu::MapMode::Read, 0, std::size_t{stride} * height, wgpu::CallbackMode::AllowProcessEvents,
-            [weak, width, height, stride, bgra](wgpu::MapAsyncStatus status, wgpu::StringView) {
+            [weak, width, height, stride, bgra, trace_id, started](wgpu::MapAsyncStatus status, wgpu::StringView) {
+                if (trace_id)
+                    std::clog << "Capture map callback " << trace_id << " status=" << static_cast<unsigned>(status)
+                              << " owner_alive=" << !weak.expired() << " elapsed_ms="
+                              << std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - started).count() << '\n';
                 if (const auto state = weak.lock()) {
                     render::Image image{};
                     if (status == wgpu::MapAsyncStatus::Success) {
-                        image.width = width;
-                        image.height = height;
-                        image.rgba.resize(std::size_t{width} * height * 4);
-                        const auto* bytes =
-                            static_cast<const std::uint8_t*>(state->capture_buffer.GetConstMappedRange());
-                        for (std::size_t y = 0; y < height; ++y)
-                            std::memcpy(image.rgba.data() + y * width * 4, bytes + y * stride,
-                                        std::size_t{width} * 4);
-                        if (bgra)
-                            for (std::size_t i = 0; i < image.rgba.size(); i += 4)
-                                std::swap(image.rgba[i], image.rgba[i + 2]);
+                        const auto mapped_size = std::size_t{stride} * height;
+                        const auto* bytes = static_cast<const std::uint8_t*>(
+                            state->capture_buffer.GetConstMappedRange(0, mapped_size));
+                        if (trace_id)
+                            std::clog << "Capture range " << trace_id << " bytes=" << mapped_size
+                                      << " valid=" << (bytes != nullptr) << '\n';
+                        if (bytes) {
+                            image.width = width;
+                            image.height = height;
+                            image.rgba.resize(std::size_t{width} * height * 4);
+                            for (std::size_t y = 0; y < height; ++y)
+                                std::memcpy(image.rgba.data() + y * width * 4, bytes + y * stride,
+                                            std::size_t{width} * 4);
+                            if (bgra)
+                                for (std::size_t i = 0; i < image.rgba.size(); i += 4)
+                                    std::swap(image.rgba[i], image.rgba[i + 2]);
+                        }
                         state->capture_buffer.Unmap();
                     }
                     state->capture_buffer = nullptr;

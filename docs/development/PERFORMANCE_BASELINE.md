@@ -746,3 +746,9 @@ The matched Tree and constraint-preview medians were close to their earlier obse
 Reproduce with `DYNAMO_MEASURE_MODE_INTEGRATION=1 DYNAMO_MEASURE_TRANSFORM=1 DYNAMO_METAL_PRESENTATION_TIMING=1 ctest --preset mac-arm64-editor-release -R '^editor.gpu-mode-integration$' -V`. Use the preceding workspace, Tree, Inspector and constraint commands for the component reruns.
 
 The 24-bone contextual Inspector refresh was slower than the earlier 0.5753 ms median. With all other timing switches off, the matched rerun measured 0.8815 / 0.9844 / 1.0296 ms. The numeric drag preview measured 0.0333 / 0.0470 / 0.0622 ms. This confirms the refresh difference versus the earlier checkpoint and does not isolate a change to a particular commit. The integrated change did not alter the production Inspector refresh path.
+
+### Inspector workload comparison
+
+The 24-bone, 60-sample timing function is identical in the contextual Inspector and integration commits. Both measure a synchronous refresh after changing selection from the rig control to 24 bones in Setup, with linked preview and Pose Mode cleared. The workspace smoke uses isolated settings. The interval excludes selection dispatch, painting and presentation. The measured code and selection are comparable, but the earlier and later samples use different editor revisions and do not control the Qt cache state across processes.
+
+Three isolated Release reruns gave Inspector refresh medians of 0.9148, 0.9272 and 0.9230 ms. The difference from the earlier 0.5753 ms observation persists on the matched fixture. The responsible change has not been isolated.

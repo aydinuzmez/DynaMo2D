@@ -1995,14 +1995,43 @@ class RigControls {
             const auto result = std::make_shared<Result>();
             QEventLoop wait;
             QPointer<QEventLoop> tracked(&wait);
+            QElapsedTimer capture_elapsed;
+            capture_elapsed.start();
+            QTimer deadline;
+            deadline.setSingleShot(true);
+            QObject::connect(&deadline, &QTimer::timeout, &wait, &QEventLoop::quit);
+            deadline.start(5000);
+            // Native modal dismissal may leave the viewport obscured. Wait for the tested
+            // scene to present before asking Dawn to read back a subsequent drawable.
+            if (!viewport_.isExposed()) {
+                window_.raise();
+                window_.activateWindow();
+            }
+            bool presented = false;
+            viewport_.observe_outline_frames([&] {
+                presented = true;
+                wait.quit();
+            });
+            viewport_.redraw();
+            wait.exec();
+            viewport_.observe_outline_frames({});
+            if (!presented || !deadline.isActive()) {
+                qWarning() << "Attachment capture waiting for a presented frame" << file
+                           << "exposed" << viewport_.isExposed() << "revision" << project.revision()
+                           << "elapsed ms" << capture_elapsed.elapsed();
+                return false;
+            }
             viewport_.capture(path, [result, tracked](bool okay) {
                 result->finished = true;
                 result->saved = okay;
                 if (tracked) tracked->quit();
             });
-            QTimer::singleShot(5000, &wait, &QEventLoop::quit);
             if (!result->finished) wait.exec();
-            if (!result->saved) return false;
+            if (!result->saved) {
+                qWarning() << "Attachment capture did not publish" << file << "callback delivered" << result->finished
+                           << "elapsed ms" << capture_elapsed.elapsed();
+                return false;
+            }
             QFile pixels(path);
             if (!pixels.open(QIODevice::ReadOnly)) return false;
             const auto bytes = pixels.readAll();
@@ -2019,6 +2048,7 @@ class RigControls {
                         image->rgba[at + (primary + 2) % 3] < 45) ++count;
                 }
             }
+            if (count <= 100) qWarning() << "Attachment capture pixel assertion" << file << count;
             return count > 100;
         };
         if (!actions_.invoke("viewport.frame_all") || !capture_contains("green-front.png", 1))

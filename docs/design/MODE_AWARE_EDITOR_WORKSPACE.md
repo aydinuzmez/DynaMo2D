@@ -1,6 +1,6 @@
 # Mode-Aware Editor & Workspace System
 
-This is the current behavior reference for Phase 07 work package `DYN-P07-MODE-WORKSPACE`. Issues #267–274 passed within their documented native macOS ARM64 scope. [Parent #222](https://github.com/aydinuzmez/DynaMo2D/issues/222) and [integration #276](https://github.com/aydinuzmez/DynaMo2D/issues/276) remain Testing / PARTIAL. The combined macOS ARM64 fixture passed and the full sanitizer regression gate remains open. The individual fixtures exercise DynaMo through Qt and Dawn on Metal. Platform and reference limits are recorded below. [Current verification](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint)
+This is the current behavior reference for Phase 07 work package `DYN-P07-MODE-WORKSPACE`. Issues #267–274 passed within their documented native macOS ARM64 scope. [Parent #222](https://github.com/aydinuzmez/DynaMo2D/issues/222) and [integration #276](https://github.com/aydinuzmez/DynaMo2D/issues/276) are Done / PASS within the tested macOS ARM64 scope. The combined fixture and full sanitizer regression gate passed after the attachment capture reliability fix. The individual fixtures exercise DynaMo through Qt and Dawn on Metal. Platform and reference limits are recorded below. [Current verification](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint)
 
 ## Work item 1
 

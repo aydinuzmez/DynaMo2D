@@ -27,7 +27,8 @@ class SceneRenderer {
     [[nodiscard]] const render::FrameStats& stats() const noexcept { return scene_.stats(); }
 
     using Capture = std::function<void(render::Image)>;
-    void capture(Capture callback);
+    /// A nonzero trace ID correlates capture diagnostics across submission and mapping.
+    void capture(Capture callback, std::uint64_t trace_id = 0);
     [[nodiscard]] bool capture_pending() const noexcept;
     /// Deliver callbacks for an already submitted readback without acquiring a drawable.
     /// Returns true while the readback still needs event polling.

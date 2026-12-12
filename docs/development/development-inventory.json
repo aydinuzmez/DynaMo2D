@@ -2723,8 +2723,8 @@
             {
               "id": "DYN-P07-MODE-WORKSPACE",
               "title": "Mode-Aware Editor & Workspace System",
-              "workflow": "Testing",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md"
               ],
@@ -2813,8 +2813,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S10",
                   "title": "Integration and verification",
-                  "workflow": "Testing",
-                  "verification": "PARTIAL",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-10"
                   ]

@@ -389,7 +389,7 @@ Final verification ran the established five headless presets and three desktop c
 
 ## Mode-Aware Editor and Workspace Checkpoint
 
-The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / PARTIAL**. Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. This checkpoint does not close an original criterion.
+The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Done / PASS** within macOS ARM64 scope. Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. This checkpoint does not close an original criterion.
 
 | Issue | Status | Evidence or remaining requirement |
 | --- | --- | --- |
@@ -402,7 +402,7 @@ The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222)
 | #273 Mode-aware constraint Inspector | Done / PASS (macOS ARM64) | Native grouped controls, Setup and Animate policy, hierarchy validation and pinned-source override persistence. |
 | #274 Mode-specific workspace layouts | Done / PASS (macOS ARM64) | [Native two-process cold restart and separate hidden and floating dock restoration.](#mode-aware-editor-and-workspace-checkpoint-2) |
 | #275 Reference documentation | Done / PASS (documentation) | [Behavior matrix, action and publication checks](#mode-aware-reference-documentation). |
-| #276 Integration and verification | Testing / PARTIAL | [Integrated native workflow passed; full sanitizer gate remains open](#mode-aware-package-integration). |
+| #276 Integration and verification | Done / PASS (macOS ARM64) | [Integrated native workflow and sanitizer gate passed](#attachment-capture-reliability-follow-up). |
 
 ### Earlier workspace checkpoint evidence
 
@@ -555,3 +555,11 @@ All five headless configurations passed 60/60 each. Desktop Debug passed 79/79. 
 The initial Release failure occurred in the existing red-front draw-order, capture and history assertion. The initial sanitizer failure occurred in the existing pinned external artwork capture and history sequence, which also failed intermittently during the Tree checkpoint. A focused sanitizer repeat and the full sanitizer rerun failed in the existing missing-mapping capture and history assertion. The failures were workflow assertions without a reported sanitizer violation. The exact failing condition and common cause remain unresolved. The attachment assertions and deadlines were preserved.
 
 See [package timing](PERFORMANCE_BASELINE.md#phase-07-mode-aware-package-integration) for CPU and Qt timing, Metal drawable cadence and the slower Inspector refresh observed against its earlier baseline.
+
+### Attachment capture reliability follow-up
+
+Opt-in capture tracing reproduced the missing-mapping failure on the sixth sanitizer run. The viewport was unexposed at request and draw time after modal dismissal. The trace never reached frame handoff, GPU submission, mapping or PNG publication, and the test deadline expired without a callback. Earlier captures in the same process succeeded. This identifies a test-harness frame-readiness failure for the traced occurrence. It does not establish the cause of every historical capture failure.
+
+The attachment fixture now raises and activates its host window when the viewport is unexposed and waits for the native presented-frame callback before issuing the readback. Frame readiness and readback share the original five-second deadline. The framebuffer color thresholds remain intact. `DYNAMO_TRACE_CAPTURE=1` correlates request and revision, exposure, physical dimensions, submission, map status and range validation, and PNG publication. Rendering and sanitizer settings are unchanged.
+
+After the fix, the attachment fixture passed 8/8 Debug, 8/8 Release and 10/10 traced ASan/UBSan repetitions. All five headless configurations passed 60/60 each. Desktop Debug, Release and ASan/UBSan passed 79/79 each, including the native integration and cold restart fixtures. No sanitizer violations were reported. This establishes observed stability for the tested gate. Issues #276 and #222 are Done / PASS within macOS ARM64 scope. Phase 07 remains 13 PASS, 25 PARTIAL and 2 NOT VERIFIED.

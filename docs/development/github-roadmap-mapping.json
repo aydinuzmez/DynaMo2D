@@ -3542,15 +3542,15 @@
       "number": 222,
       "node_id": "I_kwDOWQOmB88AAAABnvTGHA",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/222",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZM",
       "fields": {
         "Title": "Mode-Aware Editor & Workspace System",
-        "Status": "Testing",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
         "Priority": "High",
-        "Verification": "PARTIAL"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-M06"
     },
@@ -3693,14 +3693,14 @@
       "number": 276,
       "node_id": "I_kwDOWQOmB88AAAABnvTiEA",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/276",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylf0",
       "fields": {
         "Title": "Integration and verification",
-        "Status": "Testing",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "PARTIAL"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },
