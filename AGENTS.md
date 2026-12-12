@@ -58,3 +58,15 @@ Independently author or appropriately license all DynaMo source code, configurat
 ## Project Language Policy
 
 English is the official language of DynaMo. All project-authored source code identifiers, comments, documentation, issues, pull requests, commit messages, roadmap entries, test reports, public-facing content, and default UI text must use English. Developer conversations may use other languages, but project deliverables must remain in English.
+
+## Development tracking
+
+Before implementation, identify or create the corresponding GitHub issue, read its acceptance criteria, set the Project status to In Progress and identify the active subtask. If synchronization is unavailable, record the pending status and its cause in the task's local evidence.
+
+During implementation, maintain progress, dependencies, defects, blockers and affected specifications. Keep the approved scope and record the reason and decision history for owner changes in the existing issues and acceptance criteria. Reconcile affected dependencies and add newly approved work to the roadmap.
+
+Set the task status to Testing during verification. Record actual results, evidence and platform limitations. Update verification independently from workflow. Set Done only when the applicable completion criteria are satisfied. Link actual commits and pull requests, update affected documentation and retain open verification requirements.
+
+### Public website synchronization
+
+Keep GitHub Issues and Projects authoritative for live task and subtask status. Reconcile stable IDs in the development inventory and GitHub mapping after approved hierarchy changes. Keep technical requirements and evidence in their Markdown sources. Trigger the Website workflow or allow its scheduled refresh after GitHub updates. Review failed snapshots, retain the last valid deployment and preserve the decision history. Treat the website as derived read-only output.

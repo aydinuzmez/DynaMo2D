@@ -1,0 +1,4101 @@
+{
+  "project": "https://github.com/users/aydinuzmez/projects/3",
+  "issues": {
+    "DYN-PUB-A": {
+      "number": 1,
+      "node_id": "I_kwDOWQOmB88AAAABnvQo5g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/1",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylPk",
+      "fields": {
+        "Title": "Repository and Open Source Readiness",
+        "Status": "Done",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": null
+    },
+    "DYN-PUB-B": {
+      "number": 2,
+      "node_id": "I_kwDOWQOmB88AAAABnvQpwg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/2",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylPo",
+      "fields": {
+        "Title": "GitHub Publication",
+        "Status": "Done",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": null
+    },
+    "DYN-PUB-C": {
+      "number": 3,
+      "node_id": "I_kwDOWQOmB88AAAABnvQqmw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/3",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylQ0",
+      "fields": {
+        "Title": "GitHub Projects and Historical Tracking",
+        "Status": "Done",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": null
+    },
+    "DYN-PUB-D": {
+      "number": 4,
+      "node_id": "I_kwDOWQOmB88AAAABnvQrfw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/4",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylRA",
+      "fields": {
+        "Title": "Website and Public Roadmap",
+        "Status": "Backlog",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": null
+    },
+    "DYN-P01": {
+      "number": 5,
+      "node_id": "I_kwDOWQOmB88AAAABnvQshg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/5",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylRI",
+      "fields": {
+        "Title": "Phase 01 \u2014 Foundation",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": null
+    },
+    "DYN-P01-M01": {
+      "number": 6,
+      "node_id": "I_kwDOWQOmB88AAAABnvQteA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/6",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylRc",
+      "fields": {
+        "Title": "Native foundation",
+        "Phase": "01",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": "DYN-P01"
+    },
+    "DYN-P01-M01-T01": {
+      "number": 7,
+      "node_id": "I_kwDOWQOmB88AAAABnvQuhA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/7",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylRg",
+      "fields": {
+        "Title": "C++23 native engine and headless entry point",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P01-M01"
+    },
+    "DYN-P01-M01-T02": {
+      "number": 8,
+      "node_id": "I_kwDOWQOmB88AAAABnvQvdA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/8",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylRk",
+      "fields": {
+        "Title": "Qt Widgets and Dawn separation",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P01-M01"
+    },
+    "DYN-P01-M01-T03": {
+      "number": 9,
+      "node_id": "I_kwDOWQOmB88AAAABnvQwdA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/9",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylRs",
+      "fields": {
+        "Title": "CMake and Ninja presets, pinned vcpkg and framework tests",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P01-M01"
+    },
+    "DYN-P01-M02": {
+      "number": 10,
+      "node_id": "I_kwDOWQOmB88AAAABnvQxcQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/10",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylR4",
+      "fields": {
+        "Title": "Dependency and platform verification",
+        "Phase": "01",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": "DYN-P01"
+    },
+    "DYN-P01-M02-T01": {
+      "number": 11,
+      "node_id": "I_kwDOWQOmB88AAAABnvQyoQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/11",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylR8",
+      "fields": {
+        "Title": "ARM64 Qt yield backport",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P01-M02"
+    },
+    "DYN-P01-M02-T02": {
+      "number": 12,
+      "node_id": "I_kwDOWQOmB88AAAABnvQz2Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/12",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylSE",
+      "fields": {
+        "Title": "Canonical macOS editor and headless builds",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P01-M02"
+    },
+    "DYN-P01-M02-T03": {
+      "number": 13,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ02A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/13",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylOQ",
+      "fields": {
+        "Title": "Rosetta headless and sanitizer regression",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P01-M02"
+    },
+    "DYN-P01-M03": {
+      "number": 14,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ2JA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/14",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylOY",
+      "fields": {
+        "Title": "Phase 01.1 \u2014 Foundation stabilization",
+        "Phase": "01",
+        "Category": "Infrastructure / CI"
+      },
+      "parent": "DYN-P01"
+    },
+    "DYN-P01.1-BASELINE": {
+      "number": 15,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ3MQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/15",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylOc",
+      "fields": {
+        "Title": "Preserve the macOS foundation stabilization baseline",
+        "Status": "Done",
+        "Phase": "01",
+        "Category": "Infrastructure / CI",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P01-M03"
+    },
+    "DYN-P02": {
+      "number": 16,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ4MA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/16",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylOk",
+      "fields": {
+        "Title": "Phase 02 \u2014 Core Engine",
+        "Status": "Done",
+        "Phase": "02",
+        "Category": "Core Engine"
+      },
+      "parent": null
+    },
+    "DYN-P02-M01": {
+      "number": 17,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ5Fw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/17",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylOs",
+      "fields": {
+        "Title": "Affine math and identity",
+        "Phase": "02",
+        "Category": "Core Engine"
+      },
+      "parent": "DYN-P02"
+    },
+    "DYN-P02-M01-T01": {
+      "number": 18,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ6Rg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/18",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylPA",
+      "fields": {
+        "Title": "Affine composition, inverse, negative scale and numerical edge cases",
+        "Status": "Done",
+        "Phase": "02",
+        "Category": "Core Engine",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P02-M01"
+    },
+    "DYN-P02-M01-T02": {
+      "number": 19,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ7VQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/19",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylPI",
+      "fields": {
+        "Title": "Stable object identity and deterministic project hierarchy",
+        "Status": "Done",
+        "Phase": "02",
+        "Category": "Core Engine",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P02-M01"
+    },
+    "DYN-P02-M02": {
+      "number": 20,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ8pw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/20",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylPQ",
+      "fields": {
+        "Title": "Authoritative editing and persistence",
+        "Phase": "02",
+        "Category": "Core Engine"
+      },
+      "parent": "DYN-P02"
+    },
+    "DYN-P02-M02-T01": {
+      "number": 21,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ9nw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/21",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylPY",
+      "fields": {
+        "Title": "Atomic command groups, history and revision validation",
+        "Status": "Done",
+        "Phase": "02",
+        "Category": "Core Engine",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P02-M02"
+    },
+    "DYN-P02-M02-T02": {
+      "number": 22,
+      "node_id": "I_kwDOWQOmB88AAAABnvQ-xw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/22",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylOE",
+      "fields": {
+        "Title": "Deterministic project format, safe save and asset registry",
+        "Status": "Done",
+        "Phase": "02",
+        "Category": "Core Engine",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P02-M02"
+    },
+    "DYN-P02-M02-T03": {
+      "number": 23,
+      "node_id": "I_kwDOWQOmB88AAAABnvRAAA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/23",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylQY",
+      "fields": {
+        "Title": "Headless inspection and transactions with machine-readable schemas",
+        "Status": "Done",
+        "Phase": "02",
+        "Category": "Core Engine",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P02-M02"
+    },
+    "DYN-P02-M03": {
+      "number": 24,
+      "node_id": "I_kwDOWQOmB88AAAABnvRBKg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/24",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylQg",
+      "fields": {
+        "Title": "CPU baseline",
+        "Phase": "02",
+        "Category": "Core Engine"
+      },
+      "parent": "DYN-P02"
+    },
+    "DYN-P02-M03-T01": {
+      "number": 25,
+      "node_id": "I_kwDOWQOmB88AAAABnvRCXw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/25",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylSA",
+      "fields": {
+        "Title": "Measure create, lookup, traversal, transactions and persistence",
+        "Status": "Done",
+        "Phase": "02",
+        "Category": "Core Engine",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P02-M03"
+    },
+    "DYN-P03": {
+      "number": 26,
+      "node_id": "I_kwDOWQOmB88AAAABnvRDdw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/26",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYk",
+      "fields": {
+        "Title": "Phase 03 \u2014 Rendering and Viewport",
+        "Status": "Done",
+        "Phase": "03",
+        "Category": "Rendering"
+      },
+      "parent": null
+    },
+    "DYN-P03-M01": {
+      "number": 27,
+      "node_id": "I_kwDOWQOmB88AAAABnvREdg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/27",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZg",
+      "fields": {
+        "Title": "Native rendering",
+        "Phase": "03",
+        "Category": "Rendering"
+      },
+      "parent": "DYN-P03"
+    },
+    "DYN-P03-M01-T01": {
+      "number": 28,
+      "node_id": "I_kwDOWQOmB88AAAABnvRFWA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/28",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylaU",
+      "fields": {
+        "Title": "Dawn/WebGPU Metal presentation",
+        "Status": "Done",
+        "Phase": "03",
+        "Category": "Rendering",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P03-M01"
+    },
+    "DYN-P03-M01-T02": {
+      "number": 29,
+      "node_id": "I_kwDOWQOmB88AAAABnvRGmA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/29",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyla8",
+      "fields": {
+        "Title": "Texture upload, painter order and blending",
+        "Status": "Done",
+        "Phase": "03",
+        "Category": "Rendering",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P03-M01"
+    },
+    "DYN-P03-M01-T03": {
+      "number": 30,
+      "node_id": "I_kwDOWQOmB88AAAABnvRHxQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/30",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylbg",
+      "fields": {
+        "Title": "Surface lifecycle and recoverable device loss",
+        "Status": "Done",
+        "Phase": "03",
+        "Category": "Rendering",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P03-M01"
+    },
+    "DYN-P03-M02": {
+      "number": 31,
+      "node_id": "I_kwDOWQOmB88AAAABnvRJCg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/31",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylcY",
+      "fields": {
+        "Title": "Viewport editing",
+        "Phase": "03",
+        "Category": "Rendering"
+      },
+      "parent": "DYN-P03"
+    },
+    "DYN-P03-M02-T01": {
+      "number": 32,
+      "node_id": "I_kwDOWQOmB88AAAABnvRKIQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/32",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfI",
+      "fields": {
+        "Title": "Camera, grid, picking, transform gestures and atomic history",
+        "Status": "Done",
+        "Phase": "03",
+        "Category": "Rendering",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P03-M02"
+    },
+    "DYN-P03-M02-T02": {
+      "number": 33,
+      "node_id": "I_kwDOWQOmB88AAAABnvRLHg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/33",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfg",
+      "fields": {
+        "Title": "High DPI and native pixel verification",
+        "Status": "Done",
+        "Phase": "03",
+        "Category": "Rendering",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P03-M02"
+    },
+    "DYN-P03-M03": {
+      "number": 34,
+      "node_id": "I_kwDOWQOmB88AAAABnvRMfA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/34",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldk",
+      "fields": {
+        "Title": "Performance baseline",
+        "Phase": "03",
+        "Category": "Rendering"
+      },
+      "parent": "DYN-P03"
+    },
+    "DYN-P03-M03-T01": {
+      "number": 35,
+      "node_id": "I_kwDOWQOmB88AAAABnvRNnA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/35",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfU",
+      "fields": {
+        "Title": "Native GPU and renderer frame measurements",
+        "Status": "Done",
+        "Phase": "03",
+        "Category": "Rendering",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P03-M03"
+    },
+    "DYN-P04": {
+      "number": 36,
+      "node_id": "I_kwDOWQOmB88AAAABnvRO7Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/36",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfw",
+      "fields": {
+        "Title": "Phase 04 \u2014 Skeleton and Rigging",
+        "Status": "Done",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging"
+      },
+      "parent": null
+    },
+    "DYN-P04-M01": {
+      "number": 37,
+      "node_id": "I_kwDOWQOmB88AAAABnvRP9g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/37",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylf4",
+      "fields": {
+        "Title": "Authoring data and evaluation",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging"
+      },
+      "parent": "DYN-P04"
+    },
+    "DYN-P04-M01-T01": {
+      "number": 38,
+      "node_id": "I_kwDOWQOmB88AAAABnvRRDg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/38",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylgA",
+      "fields": {
+        "Title": "Stable skeleton, bone, slot, skin and constraint objects",
+        "Status": "Done",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04-M01"
+    },
+    "DYN-P04-M01-T02": {
+      "number": 39,
+      "node_id": "I_kwDOWQOmB88AAAABnvRSLw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/39",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylgE",
+      "fields": {
+        "Title": "Forward transforms and inheritance under affine parents",
+        "Status": "Done",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04-M01"
+    },
+    "DYN-P04-M01-T03": {
+      "number": 40,
+      "node_id": "I_kwDOWQOmB88AAAABnvRTJg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/40",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylgM",
+      "fields": {
+        "Title": "Aim, analytic two-bone IK and ordered transform constraints",
+        "Status": "Done",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04-M01"
+    },
+    "DYN-P04-M01-T04": {
+      "number": 41,
+      "node_id": "I_kwDOWQOmB88AAAABnvRUOg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/41",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylgQ",
+      "fields": {
+        "Title": "Rig editing, native textured demo and deterministic serialization",
+        "Status": "Done",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04-M01"
+    },
+    "DYN-P04-M02": {
+      "number": 42,
+      "node_id": "I_kwDOWQOmB88AAAABnvRVfA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/42",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylgY",
+      "fields": {
+        "Title": "Runtime and scaling",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging"
+      },
+      "parent": "DYN-P04"
+    },
+    "DYN-P04-M02-T01": {
+      "number": 43,
+      "node_id": "I_kwDOWQOmB88AAAABnvRWww",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/43",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylgo",
+      "fields": {
+        "Title": "Separate runtime poses and shared compiled definitions",
+        "Status": "Done",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04-M02"
+    },
+    "DYN-P04-M02-T02": {
+      "number": 44,
+      "node_id": "I_kwDOWQOmB88AAAABnvRX8Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/44",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylhQ",
+      "fields": {
+        "Title": "Native rig smoke and core benchmark baseline",
+        "Status": "Done",
+        "Phase": "04",
+        "Category": "Skeleton & Rigging",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04-M02"
+    },
+    "DYN-P04.1": {
+      "number": 45,
+      "node_id": "I_kwDOWQOmB88AAAABnvRY-g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/45",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylhY",
+      "fields": {
+        "Title": "Phase 04.1 \u2014 Shared Rig and Input Architecture",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig"
+      },
+      "parent": null
+    },
+    "DYN-P04.1-M01": {
+      "number": 46,
+      "node_id": "I_kwDOWQOmB88AAAABnvRZ1Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/46",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylhc",
+      "fields": {
+        "Title": "Shared rig criteria",
+        "Phase": "04.1",
+        "Category": "Shared Rig"
+      },
+      "parent": "DYN-P04.1"
+    },
+    "DYN-P04.1-AC01": {
+      "number": 47,
+      "node_id": "I_kwDOWQOmB88AAAABnvRa1w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/47",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylh4",
+      "fields": {
+        "Title": "Reusable master rig linked from multiple characters",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC02": {
+      "number": 48,
+      "node_id": "I_kwDOWQOmB88AAAABnvRcLQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/48",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyliA",
+      "fields": {
+        "Title": "Independent runtime poses",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC03": {
+      "number": 49,
+      "node_id": "I_kwDOWQOmB88AAAABnvRdNQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/49",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyliM",
+      "fields": {
+        "Title": "Share compiled definitions for equivalent setups",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC04": {
+      "number": 50,
+      "node_id": "I_kwDOWQOmB88AAAABnvReZw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/50",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyliU",
+      "fields": {
+        "Title": "Sparse overrides preserve the source rig",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC05": {
+      "number": 51,
+      "node_id": "I_kwDOWQOmB88AAAABnvRfng",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/51",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyliY",
+      "fields": {
+        "Title": "Compatible master rig updates propagate",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC06": {
+      "number": 52,
+      "node_id": "I_kwDOWQOmB88AAAABnvRgmg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/52",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylic",
+      "fields": {
+        "Title": "Breaking rig revisions are handled explicitly",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC07": {
+      "number": 53,
+      "node_id": "I_kwDOWQOmB88AAAABnvRhnQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/53",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylik",
+      "fields": {
+        "Title": "Make Unique",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC08": {
+      "number": 54,
+      "node_id": "I_kwDOWQOmB88AAAABnvRi5w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/54",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyljs",
+      "fields": {
+        "Title": "Portable, validated external rig references",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC09": {
+      "number": 55,
+      "node_id": "I_kwDOWQOmB88AAAABnvRkMQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/55",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylj4",
+      "fields": {
+        "Title": "Cross-directory Save As",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC10": {
+      "number": 56,
+      "node_id": "I_kwDOWQOmB88AAAABnvRlZA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/56",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylkA",
+      "fields": {
+        "Title": "Existing project files remain readable",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC11": {
+      "number": 57,
+      "node_id": "I_kwDOWQOmB88AAAABnvRmmg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/57",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylkQ",
+      "fields": {
+        "Title": "Persistent operations use the Command API",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC12": {
+      "number": 58,
+      "node_id": "I_kwDOWQOmB88AAAABnvRn0g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/58",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylkY",
+      "fields": {
+        "Title": "Previous functionality remains intact",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC13": {
+      "number": 59,
+      "node_id": "I_kwDOWQOmB88AAAABnvRo2A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/59",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylks",
+      "fields": {
+        "Title": "Automated tests pass on available configurations",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC14": {
+      "number": 60,
+      "node_id": "I_kwDOWQOmB88AAAABnvRqGg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/60",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylk8",
+      "fields": {
+        "Title": "Performance and memory measured",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC15": {
+      "number": 88,
+      "node_id": "I_kwDOWQOmB88AAAABnvR9Nw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/88",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylWs",
+      "fields": {
+        "Title": "Shared-rig demo visually verified",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-AC16": {
+      "number": 89,
+      "node_id": "I_kwDOWQOmB88AAAABnvR9pQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/89",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXw",
+      "fields": {
+        "Title": "Future animation binding contract documented",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Shared Rig",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M01"
+    },
+    "DYN-P04.1-M02": {
+      "number": 70,
+      "node_id": "I_kwDOWQOmB88AAAABnvRyPw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/70",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyljk",
+      "fields": {
+        "Title": "Input and workflow addendum",
+        "Phase": "04.1",
+        "Category": "Shared Rig"
+      },
+      "parent": "DYN-P04.1"
+    },
+    "DYN-P04.1-EX01": {
+      "number": 90,
+      "node_id": "I_kwDOWQOmB88AAAABnvR-KQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/90",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylSQ",
+      "fields": {
+        "Title": "Duplicate Rig",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX02": {
+      "number": 91,
+      "node_id": "I_kwDOWQOmB88AAAABnvR-kA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/91",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylSU",
+      "fields": {
+        "Title": "Deterministic serialization and structural validation",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX03": {
+      "number": 92,
+      "node_id": "I_kwDOWQOmB88AAAABnvR_Cw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/92",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylhk",
+      "fields": {
+        "Title": "Undo/redo and transaction integrity",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX04": {
+      "number": 93,
+      "node_id": "I_kwDOWQOmB88AAAABnvR_eg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/93",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylhs",
+      "fields": {
+        "Title": "Minimal editor workflows",
+        "Status": "Backlog",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX05": {
+      "number": 94,
+      "node_id": "I_kwDOWQOmB88AAAABnvSAAQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/94",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylmE",
+      "fields": {
+        "Title": "Windows x64 compilation and D3D12 hardware",
+        "Status": "Backlog",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX06": {
+      "number": 95,
+      "node_id": "I_kwDOWQOmB88AAAABnvSAoA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/95",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylmI",
+      "fields": {
+        "Title": "Centralized InputRouter, ShortcutManager and ActionRegistry",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX07": {
+      "number": 96,
+      "node_id": "I_kwDOWQOmB88AAAABnvSCCg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/96",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylmU",
+      "fields": {
+        "Title": "Existing actions use stable IDs",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX08": {
+      "number": 97,
+      "node_id": "I_kwDOWQOmB88AAAABnvSCcQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/97",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylmc",
+      "fields": {
+        "Title": "Spine Compatible default profile",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX09": {
+      "number": 98,
+      "node_id": "I_kwDOWQOmB88AAAABnvSC4w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/98",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylmo",
+      "fields": {
+        "Title": "Entire supplied reference preserved",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX10": {
+      "number": 99,
+      "node_id": "I_kwDOWQOmB88AAAABnvSDTg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/99",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylms",
+      "fields": {
+        "Title": "Available editor functionality is bound",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX11": {
+      "number": 100,
+      "node_id": "I_kwDOWQOmB88AAAABnvSDvg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/100",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylm0",
+      "fields": {
+        "Title": "Multiple, empty, case-sensitive, punctuation and keypad bindings",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX12": {
+      "number": 101,
+      "node_id": "I_kwDOWQOmB88AAAABnvSEQg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/101",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylm4",
+      "fields": {
+        "Title": "Modifiers, physical keys and keyboard layouts",
+        "Status": "Backlog",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX13": {
+      "number": 102,
+      "node_id": "I_kwDOWQOmB88AAAABnvSEng",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/102",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylnA",
+      "fields": {
+        "Title": "Context precedence, conflicts, text and modal isolation",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX14": {
+      "number": 103,
+      "node_id": "I_kwDOWQOmB88AAAABnvSE8Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/103",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylnQ",
+      "fields": {
+        "Title": "Future contexts and temporary tools",
+        "Status": "Backlog",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX15": {
+      "number": 104,
+      "node_id": "I_kwDOWQOmB88AAAABnvSGPw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/104",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylnU",
+      "fields": {
+        "Title": "Import, diagnostics, profile export and reset",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX16": {
+      "number": 105,
+      "node_id": "I_kwDOWQOmB88AAAABnvSG5A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/105",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylnc",
+      "fields": {
+        "Title": "Existing viewport interaction compatibility",
+        "Status": "Backlog",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX17": {
+      "number": 106,
+      "node_id": "I_kwDOWQOmB88AAAABnvSHWg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/106",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylng",
+      "fields": {
+        "Title": "Existing workflows and automated input regression",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX18": {
+      "number": 107,
+      "node_id": "I_kwDOWQOmB88AAAABnvSHtA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/107",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylnk",
+      "fields": {
+        "Title": "Compatibility matrix and future phase tracking",
+        "Status": "Done",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX19": {
+      "number": 108,
+      "node_id": "I_kwDOWQOmB88AAAABnvSIHg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/108",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylns",
+      "fields": {
+        "Title": "Full Spine 4.3.00 editor behavior",
+        "Status": "Backlog",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P04.1-EX20": {
+      "number": 109,
+      "node_id": "I_kwDOWQOmB88AAAABnvSIkg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/109",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyln0",
+      "fields": {
+        "Title": "Windows shortcut and device compatibility",
+        "Status": "Backlog",
+        "Phase": "04.1",
+        "Category": "Input & Compatibility",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P04.1-M02"
+    },
+    "DYN-P05": {
+      "number": 61,
+      "node_id": "I_kwDOWQOmB88AAAABnvRvYQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/61",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyllg",
+      "fields": {
+        "Title": "Phase 05 \u2014 Animation System",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation"
+      },
+      "parent": null
+    },
+    "DYN-P05-M01": {
+      "number": 71,
+      "node_id": "I_kwDOWQOmB88AAAABnvRynQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/71",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylos",
+      "fields": {
+        "Title": "Animation model and evaluation",
+        "Phase": "05",
+        "Category": "Animation"
+      },
+      "parent": "DYN-P05"
+    },
+    "DYN-P05-AC01": {
+      "number": 110,
+      "node_id": "I_kwDOWQOmB88AAAABnvSJJA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/110",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylpk",
+      "fields": {
+        "Title": "Stable animation identities",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC01-REASSESS": {
+      "number": 238,
+      "node_id": "I_kwDOWQOmB88AAAABnvTOsw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/238",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltQ",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC01"
+    },
+    "DYN-P05-AC02": {
+      "number": 111,
+      "node_id": "I_kwDOWQOmB88AAAABnvSJkA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/111",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylpw",
+      "fields": {
+        "Title": "Deterministic headless evaluation",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC02-REASSESS": {
+      "number": 239,
+      "node_id": "I_kwDOWQOmB88AAAABnvTPMg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/239",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyls8",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC02"
+    },
+    "DYN-P05-AC03": {
+      "number": 112,
+      "node_id": "I_kwDOWQOmB88AAAABnvSLIQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/112",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylqI",
+      "fields": {
+        "Title": "Atomic key editing and undo/redo",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC03-REASSESS": {
+      "number": 240,
+      "node_id": "I_kwDOWQOmB88AAAABnvTPmQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/240",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyls0",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC03"
+    },
+    "DYN-P05-AC04": {
+      "number": 113,
+      "node_id": "I_kwDOWQOmB88AAAABnvSLiw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/113",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylqk",
+      "fields": {
+        "Title": "Stepped, linear and cubic B\u00e9zier curves",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC04-REASSESS": {
+      "number": 241,
+      "node_id": "I_kwDOWQOmB88AAAABnvTP_A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/241",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltU",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC04"
+    },
+    "DYN-P05-AC05": {
+      "number": 114,
+      "node_id": "I_kwDOWQOmB88AAAABnvSL7g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/114",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrE",
+      "fields": {
+        "Title": "Existing rig property animation",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC05-REASSESS": {
+      "number": 242,
+      "node_id": "I_kwDOWQOmB88AAAABnvTQYA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/242",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltA",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC05"
+    },
+    "DYN-P05-AC06": {
+      "number": 115,
+      "node_id": "I_kwDOWQOmB88AAAABnvSMOQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/115",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrc",
+      "fields": {
+        "Title": "Setup and Animate separation",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC06-REASSESS": {
+      "number": 243,
+      "node_id": "I_kwDOWQOmB88AAAABnvTQtg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/243",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltM",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC06"
+    },
+    "DYN-P05-AC07": {
+      "number": 116,
+      "node_id": "I_kwDOWQOmB88AAAABnvSMmg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/116",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrs",
+      "fields": {
+        "Title": "Shared animation across linked characters",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC07-REASSESS": {
+      "number": 244,
+      "node_id": "I_kwDOWQOmB88AAAABnvTRLA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/244",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltE",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC07"
+    },
+    "DYN-P05-AC08": {
+      "number": 117,
+      "node_id": "I_kwDOWQOmB88AAAABnvSNDQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/117",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylr8",
+      "fields": {
+        "Title": "Independent runtime playback instances",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC08-REASSESS": {
+      "number": 245,
+      "node_id": "I_kwDOWQOmB88AAAABnvTRsw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/245",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltI",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC08"
+    },
+    "DYN-P05-AC09": {
+      "number": 118,
+      "node_id": "I_kwDOWQOmB88AAAABnvSNeg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/118",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsI",
+      "fields": {
+        "Title": "Character override semantics specified and tested",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC09-REASSESS": {
+      "number": 246,
+      "node_id": "I_kwDOWQOmB88AAAABnvTS5A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/246",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltc",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC09"
+    },
+    "DYN-P05-AC10": {
+      "number": 119,
+      "node_id": "I_kwDOWQOmB88AAAABnvSN8Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/119",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsQ",
+      "fields": {
+        "Title": "Playback, seeking and looping",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC10-REASSESS": {
+      "number": 247,
+      "node_id": "I_kwDOWQOmB88AAAABnvTTSQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/247",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyluM",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC10"
+    },
+    "DYN-P05-AC11": {
+      "number": 120,
+      "node_id": "I_kwDOWQOmB88AAAABnvSPNQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/120",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsc",
+      "fields": {
+        "Title": "Mixing implemented and tested",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC11-REASSESS": {
+      "number": 248,
+      "node_id": "I_kwDOWQOmB88AAAABnvTT2g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/248",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylug",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC11"
+    },
+    "DYN-P05-AC12": {
+      "number": 121,
+      "node_id": "I_kwDOWQOmB88AAAABnvSPtA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/121",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylso",
+      "fields": {
+        "Title": "Deterministic animation events",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M01"
+    },
+    "DYN-P05-AC12-REASSESS": {
+      "number": 249,
+      "node_id": "I_kwDOWQOmB88AAAABnvTUQQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/249",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyluY",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC12"
+    },
+    "DYN-P05-M02": {
+      "number": 72,
+      "node_id": "I_kwDOWQOmB88AAAABnvRy_w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/72",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylok",
+      "fields": {
+        "Title": "Authoring and verification",
+        "Phase": "05",
+        "Category": "Animation"
+      },
+      "parent": "DYN-P05"
+    },
+    "DYN-P05-AC13": {
+      "number": 122,
+      "node_id": "I_kwDOWQOmB88AAAABnvSQKw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/122",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylp8",
+      "fields": {
+        "Title": "Timeline and Dopesheet",
+        "Status": "Backlog",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC13-REASSESS": {
+      "number": 250,
+      "node_id": "I_kwDOWQOmB88AAAABnvTUrQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/250",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylr4",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC13"
+    },
+    "DYN-P05-AC14": {
+      "number": 123,
+      "node_id": "I_kwDOWQOmB88AAAABnvSQew",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/123",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylqU",
+      "fields": {
+        "Title": "Graph Editor curve editing",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC14-REASSESS": {
+      "number": 251,
+      "node_id": "I_kwDOWQOmB88AAAABnvTVJQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/251",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylto",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC14"
+    },
+    "DYN-P05-AC15": {
+      "number": 124,
+      "node_id": "I_kwDOWQOmB88AAAABnvSQzg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/124",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylq0",
+      "fields": {
+        "Title": "Applicable Spine-compatible shortcuts",
+        "Status": "Backlog",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC15-REASSESS": {
+      "number": 252,
+      "node_id": "I_kwDOWQOmB88AAAABnvTVsw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/252",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyluU",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05-AC15"
+    },
+    "DYN-P05-AC16": {
+      "number": 125,
+      "node_id": "I_kwDOWQOmB88AAAABnvSRJg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/125",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrU",
+      "fields": {
+        "Title": "Authoritative Command API",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC16-REASSESS": {
+      "number": 253,
+      "node_id": "I_kwDOWQOmB88AAAABnvTWMQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/253",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltw",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC16"
+    },
+    "DYN-P05-AC17": {
+      "number": 126,
+      "node_id": "I_kwDOWQOmB88AAAABnvSRuQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/126",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrk",
+      "fields": {
+        "Title": "Programmatic animation inspection",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC17-REASSESS": {
+      "number": 254,
+      "node_id": "I_kwDOWQOmB88AAAABnvTXnQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/254",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltY",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC17"
+    },
+    "DYN-P05-AC18": {
+      "number": 127,
+      "node_id": "I_kwDOWQOmB88AAAABnvSSFg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/127",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylr0",
+      "fields": {
+        "Title": "Serialization and migration",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC18-REASSESS": {
+      "number": 255,
+      "node_id": "I_kwDOWQOmB88AAAABnvTYCw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/255",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylt0",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC18"
+    },
+    "DYN-P05-AC19": {
+      "number": 128,
+      "node_id": "I_kwDOWQOmB88AAAABnvSTPQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/128",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsE",
+      "fields": {
+        "Title": "Shared Rig regression",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC19-REASSESS": {
+      "number": 256,
+      "node_id": "I_kwDOWQOmB88AAAABnvTYYg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/256",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyluc",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC19"
+    },
+    "DYN-P05-AC20": {
+      "number": 129,
+      "node_id": "I_kwDOWQOmB88AAAABnvSTxA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/129",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsM",
+      "fields": {
+        "Title": "Regression and sanitizer verification",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC20-REASSESS": {
+      "number": 257,
+      "node_id": "I_kwDOWQOmB88AAAABnvTYtg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/257",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyluA",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC20"
+    },
+    "DYN-P05-AC21": {
+      "number": 130,
+      "node_id": "I_kwDOWQOmB88AAAABnvSUPw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/130",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsU",
+      "fields": {
+        "Title": "Performance benchmarks",
+        "Status": "Backlog",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC21-REASSESS": {
+      "number": 258,
+      "node_id": "I_kwDOWQOmB88AAAABnvTZDA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/258",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylt4",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05-AC21"
+    },
+    "DYN-P05-AC22": {
+      "number": 131,
+      "node_id": "I_kwDOWQOmB88AAAABnvSUwQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/131",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsk",
+      "fields": {
+        "Title": "Original demonstration animations",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC22-REASSESS": {
+      "number": 259,
+      "node_id": "I_kwDOWQOmB88AAAABnvTZZg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/259",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyltk",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC22"
+    },
+    "DYN-P05-AC23": {
+      "number": 132,
+      "node_id": "I_kwDOWQOmB88AAAABnvSVKQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/132",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylss",
+      "fields": {
+        "Title": "Platform and feature limitations documented",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-M02"
+    },
+    "DYN-P05-AC23-REASSESS": {
+      "number": 260,
+      "node_id": "I_kwDOWQOmB88AAAABnvTZyw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/260",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyluI",
+      "fields": {
+        "Title": "Phase 05.1 reassessment",
+        "Status": "Done",
+        "Phase": "05",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05-AC23"
+    },
+    "DYN-P05.1": {
+      "number": 62,
+      "node_id": "I_kwDOWQOmB88AAAABnvRvhQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/62",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyllk",
+      "fields": {
+        "Title": "Phase 05.1 \u2014 Animation Stabilization",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation"
+      },
+      "parent": null
+    },
+    "DYN-P05.1-M01": {
+      "number": 73,
+      "node_id": "I_kwDOWQOmB88AAAABnvRzbQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/73",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyloo",
+      "fields": {
+        "Title": "Multi-channel workflows and profiling",
+        "Phase": "05.1",
+        "Category": "Animation"
+      },
+      "parent": "DYN-P05.1"
+    },
+    "DYN-P05.1-AC01": {
+      "number": 133,
+      "node_id": "I_kwDOWQOmB88AAAABnvSVfw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/133",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylpM",
+      "fields": {
+        "Title": "Multi-channel editing",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC02": {
+      "number": 134,
+      "node_id": "I_kwDOWQOmB88AAAABnvSV2Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/134",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylpU",
+      "fields": {
+        "Title": "Atomic undo/redo",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC03": {
+      "number": 135,
+      "node_id": "I_kwDOWQOmB88AAAABnvSWaQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/135",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylpc",
+      "fields": {
+        "Title": "Collapsible Dopesheet hierarchy",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC04": {
+      "number": 136,
+      "node_id": "I_kwDOWQOmB88AAAABnvSXfg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/136",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylps",
+      "fields": {
+        "Title": "Selection survives filtering",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC05": {
+      "number": 137,
+      "node_id": "I_kwDOWQOmB88AAAABnvSYHQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/137",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylqE",
+      "fields": {
+        "Title": "Dopesheet and Graph synchronization",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC06": {
+      "number": 138,
+      "node_id": "I_kwDOWQOmB88AAAABnvSYow",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/138",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylqc",
+      "fields": {
+        "Title": "Implemented animation shortcuts verified",
+        "Status": "Backlog",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC07": {
+      "number": 139,
+      "node_id": "I_kwDOWQOmB88AAAABnvSY_Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/139",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylq8",
+      "fields": {
+        "Title": "Representative Metal profiling",
+        "Status": "Backlog",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC08": {
+      "number": 140,
+      "node_id": "I_kwDOWQOmB88AAAABnvSZXA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/140",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrY",
+      "fields": {
+        "Title": "Shared and duplicated clip memory",
+        "Status": "Backlog",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC09": {
+      "number": 141,
+      "node_id": "I_kwDOWQOmB88AAAABnvSZug",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/141",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylro",
+      "fields": {
+        "Title": "Channel extensibility audited",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-AC10": {
+      "number": 142,
+      "node_id": "I_kwDOWQOmB88AAAABnvSaIQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/142",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylsA",
+      "fields": {
+        "Title": "Confirmed blockers addressed or documented",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M01"
+    },
+    "DYN-P05.1-M02": {
+      "number": 74,
+      "node_id": "I_kwDOWQOmB88AAAABnvRz3Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/74",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylow",
+      "fields": {
+        "Title": "Readiness and regression",
+        "Phase": "05.1",
+        "Category": "Animation"
+      },
+      "parent": "DYN-P05.1"
+    },
+    "DYN-P05.1-AC11": {
+      "number": 143,
+      "node_id": "I_kwDOWQOmB88AAAABnvSafA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/143",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylpY",
+      "fields": {
+        "Title": "Phase 06 scope",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M02"
+    },
+    "DYN-P05.1-AC12": {
+      "number": 144,
+      "node_id": "I_kwDOWQOmB88AAAABnvSb3A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/144",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylpo",
+      "fields": {
+        "Title": "Phase 08 Python",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M02"
+    },
+    "DYN-P05.1-AC13": {
+      "number": 145,
+      "node_id": "I_kwDOWQOmB88AAAABnvScfw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/145",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylp0",
+      "fields": {
+        "Title": "Phase 09 external AI and MCP",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M02"
+    },
+    "DYN-P05.1-AC14": {
+      "number": 146,
+      "node_id": "I_kwDOWQOmB88AAAABnvSc3w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/146",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylqM",
+      "fields": {
+        "Title": "Phase 09.1 tracking/retargeting",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M02"
+    },
+    "DYN-P05.1-AC15": {
+      "number": 147,
+      "node_id": "I_kwDOWQOmB88AAAABnvSdRg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/147",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylqs",
+      "fields": {
+        "Title": "Phase 10 BAT/VAT",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M02"
+    },
+    "DYN-P05.1-AC16": {
+      "number": 148,
+      "node_id": "I_kwDOWQOmB88AAAABnvSdpQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/148",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrI",
+      "fields": {
+        "Title": "Regression and sanitizers",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M02"
+    },
+    "DYN-P05.1-AC17": {
+      "number": 149,
+      "node_id": "I_kwDOWQOmB88AAAABnvSd-g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/149",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylrg",
+      "fields": {
+        "Title": "Phase 06 scope boundary",
+        "Status": "Done",
+        "Phase": "05.1",
+        "Category": "Animation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P05.1-M02"
+    },
+    "DYN-P06": {
+      "number": 63,
+      "node_id": "I_kwDOWQOmB88AAAABnvRvqA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/63",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyllo",
+      "fields": {
+        "Title": "Phase 06 \u2014 Mesh and Deformation",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation"
+      },
+      "parent": null
+    },
+    "DYN-P06-M01": {
+      "number": 75,
+      "node_id": "I_kwDOWQOmB88AAAABnvR0Nw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/75",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylTA",
+      "fields": {
+        "Title": "Geometry and deformers",
+        "Phase": "06",
+        "Category": "Mesh & Deformation"
+      },
+      "parent": "DYN-P06"
+    },
+    "DYN-P06-AC01": {
+      "number": 150,
+      "node_id": "I_kwDOWQOmB88AAAABnvSeWQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/150",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylVk",
+      "fields": {
+        "Title": "Mesh assets and attachments",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC02": {
+      "number": 151,
+      "node_id": "I_kwDOWQOmB88AAAABnvSesw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/151",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylWE",
+      "fields": {
+        "Title": "Mesh topology editing",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC03": {
+      "number": 152,
+      "node_id": "I_kwDOWQOmB88AAAABnvSgUQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/152",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXQ",
+      "fields": {
+        "Title": "UV editing",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC04": {
+      "number": 153,
+      "node_id": "I_kwDOWQOmB88AAAABnvSgvQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/153",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYM",
+      "fields": {
+        "Title": "Invalid geometry rejection",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC05": {
+      "number": 154,
+      "node_id": "I_kwDOWQOmB88AAAABnvShFw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/154",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZI",
+      "fields": {
+        "Title": "Weighted skeletal skinning",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC06": {
+      "number": 155,
+      "node_id": "I_kwDOWQOmB88AAAABnvShag",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/155",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZ8",
+      "fields": {
+        "Title": "Weight editing and paint",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC07": {
+      "number": 156,
+      "node_id": "I_kwDOWQOmB88AAAABnvShwA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/156",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylas",
+      "fields": {
+        "Title": "Weight stroke undo/redo",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC08": {
+      "number": 157,
+      "node_id": "I_kwDOWQOmB88AAAABnvSiEw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/157",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylbQ",
+      "fields": {
+        "Title": "Animatable FFD",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC09": {
+      "number": 158,
+      "node_id": "I_kwDOWQOmB88AAAABnvSidQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/158",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylb8",
+      "fields": {
+        "Title": "Configurable Warp grids",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC10": {
+      "number": 159,
+      "node_id": "I_kwDOWQOmB88AAAABnvSiww",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/159",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylc0",
+      "fields": {
+        "Title": "Smooth Warp interpolation",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC11": {
+      "number": 160,
+      "node_id": "I_kwDOWQOmB88AAAABnvSkIw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/160",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldU",
+      "fields": {
+        "Title": "Nested Warp",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC12": {
+      "number": 161,
+      "node_id": "I_kwDOWQOmB88AAAABnvSk2Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/161",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylds",
+      "fields": {
+        "Title": "Deformer Stack",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC13": {
+      "number": 162,
+      "node_id": "I_kwDOWQOmB88AAAABnvSlUA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/162",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyleI",
+      "fields": {
+        "Title": "Invalid stack order rejection",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC14": {
+      "number": 163,
+      "node_id": "I_kwDOWQOmB88AAAABnvSl0g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/163",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyleo",
+      "fields": {
+        "Title": "Animatable Custom Rig Controls",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-AC15": {
+      "number": 164,
+      "node_id": "I_kwDOWQOmB88AAAABnvSmhw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/164",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfA",
+      "fields": {
+        "Title": "Driven Parameters",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M01"
+    },
+    "DYN-P06-M02": {
+      "number": 76,
+      "node_id": "I_kwDOWQOmB88AAAABnvR0kg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/76",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylTI",
+      "fields": {
+        "Title": "Dependencies, runtime and verification",
+        "Phase": "06",
+        "Category": "Mesh & Deformation"
+      },
+      "parent": "DYN-P06"
+    },
+    "DYN-P06-AC16": {
+      "number": 165,
+      "node_id": "I_kwDOWQOmB88AAAABnvSm8w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/165",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXI",
+      "fields": {
+        "Title": "Deterministic dependencies",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC17": {
+      "number": 166,
+      "node_id": "I_kwDOWQOmB88AAAABnvSncA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/166",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYE",
+      "fields": {
+        "Title": "Cycle rejection",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC18": {
+      "number": 167,
+      "node_id": "I_kwDOWQOmB88AAAABnvSoFw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/167",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylY4",
+      "fields": {
+        "Title": "Character-specific mesh and deformation",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC19": {
+      "number": 168,
+      "node_id": "I_kwDOWQOmB88AAAABnvSppg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/168",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZ0",
+      "fields": {
+        "Title": "Incompatible topology diagnostics",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC20": {
+      "number": 169,
+      "node_id": "I_kwDOWQOmB88AAAABnvSqFw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/169",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylao",
+      "fields": {
+        "Title": "Animation integration",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC21": {
+      "number": 170,
+      "node_id": "I_kwDOWQOmB88AAAABnvSqjQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/170",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylbM",
+      "fields": {
+        "Title": "Dopesheet and Graph integration",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC22": {
+      "number": 171,
+      "node_id": "I_kwDOWQOmB88AAAABnvSq-A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/171",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylb0",
+      "fields": {
+        "Title": "CPU reference path",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC23": {
+      "number": 172,
+      "node_id": "I_kwDOWQOmB88AAAABnvSrbQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/172",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylcw",
+      "fields": {
+        "Title": "Representative GPU skinning and deformation",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC24": {
+      "number": 173,
+      "node_id": "I_kwDOWQOmB88AAAABnvSr2A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/173",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldQ",
+      "fields": {
+        "Title": "Deformed rendering and picking",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC25": {
+      "number": 174,
+      "node_id": "I_kwDOWQOmB88AAAABnvSsaw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/174",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldo",
+      "fields": {
+        "Title": "Authoritative persistent edits",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC26": {
+      "number": 175,
+      "node_id": "I_kwDOWQOmB88AAAABnvSs1g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/175",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyleA",
+      "fields": {
+        "Title": "Serialization and legacy migration",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC27": {
+      "number": 176,
+      "node_id": "I_kwDOWQOmB88AAAABnvSuGQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/176",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyleg",
+      "fields": {
+        "Title": "Performance and memory",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC28": {
+      "number": 177,
+      "node_id": "I_kwDOWQOmB88AAAABnvSugw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/177",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyle8",
+      "fields": {
+        "Title": "Future integration readiness",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC29": {
+      "number": 178,
+      "node_id": "I_kwDOWQOmB88AAAABnvSu3Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/178",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfQ",
+      "fields": {
+        "Title": "Original demonstration",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P06-AC30": {
+      "number": 179,
+      "node_id": "I_kwDOWQOmB88AAAABnvSvNg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/179",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfo",
+      "fields": {
+        "Title": "Regression tests",
+        "Status": "Done",
+        "Phase": "06",
+        "Category": "Mesh & Deformation",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P06-M02"
+    },
+    "DYN-P07": {
+      "number": 64,
+      "node_id": "I_kwDOWQOmB88AAAABnvRvxw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/64",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylls",
+      "fields": {
+        "Title": "Phase 07 \u2014 Professional Editor",
+        "Status": "In Progress",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      },
+      "parent": null
+    },
+    "DYN-P07-M01": {
+      "number": 77,
+      "node_id": "I_kwDOWQOmB88AAAABnvR08w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/77",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylS8",
+      "fields": {
+        "Title": "Editor foundation",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      },
+      "parent": "DYN-P07"
+    },
+    "DYN-P07-AC01": {
+      "number": 180,
+      "node_id": "I_kwDOWQOmB88AAAABnvSvvA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/180",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylT4",
+      "fields": {
+        "Title": "Integrated main window",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC02": {
+      "number": 181,
+      "node_id": "I_kwDOWQOmB88AAAABnvSwPg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/181",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUM",
+      "fields": {
+        "Title": "Presentation architecture",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC03": {
+      "number": 182,
+      "node_id": "I_kwDOWQOmB88AAAABnvSwvQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/182",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUY",
+      "fields": {
+        "Title": "Visual design system",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC04": {
+      "number": 183,
+      "node_id": "I_kwDOWQOmB88AAAABnvSxHg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/183",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUk",
+      "fields": {
+        "Title": "Dockable and floating panels",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC05": {
+      "number": 184,
+      "node_id": "I_kwDOWQOmB88AAAABnvSycA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/184",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUs",
+      "fields": {
+        "Title": "Persistent configurable workspaces",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC06": {
+      "number": 185,
+      "node_id": "I_kwDOWQOmB88AAAABnvSy7w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/185",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylU0",
+      "fields": {
+        "Title": "Unified selection",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC07": {
+      "number": 186,
+      "node_id": "I_kwDOWQOmB88AAAABnvSzZg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/186",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylU8",
+      "fields": {
+        "Title": "Viewport navigation",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC08": {
+      "number": 187,
+      "node_id": "I_kwDOWQOmB88AAAABnvSz2A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/187",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylVA",
+      "fields": {
+        "Title": "Transform tools",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC09": {
+      "number": 188,
+      "node_id": "I_kwDOWQOmB88AAAABnvS0TQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/188",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylVI",
+      "fields": {
+        "Title": "Hierarchy authoring",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-AC10": {
+      "number": 189,
+      "node_id": "I_kwDOWQOmB88AAAABnvS0mQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/189",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylVQ",
+      "fields": {
+        "Title": "Context-sensitive Inspector",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M01"
+    },
+    "DYN-P07-M02": {
+      "number": 78,
+      "node_id": "I_kwDOWQOmB88AAAABnvR2Pw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/78",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylTY",
+      "fields": {
+        "Title": "Rigging and assets",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      },
+      "parent": "DYN-P07"
+    },
+    "DYN-P07-AC11": {
+      "number": 190,
+      "node_id": "I_kwDOWQOmB88AAAABnvS1Jg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/190",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylWA",
+      "fields": {
+        "Title": "Bone and constraint authoring",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M02"
+    },
+    "DYN-P07-AC12": {
+      "number": 191,
+      "node_id": "I_kwDOWQOmB88AAAABnvS1uQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/191",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXM",
+      "fields": {
+        "Title": "Slot, attachment, skin and draw order",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M02"
+    },
+    "DYN-P07-AC13": {
+      "number": 192,
+      "node_id": "I_kwDOWQOmB88AAAABnvS26A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/192",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYI",
+      "fields": {
+        "Title": "Shared rig and linked characters",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M02"
+    },
+    "DYN-P07-AC14": {
+      "number": 193,
+      "node_id": "I_kwDOWQOmB88AAAABnvS3VQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/193",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZE",
+      "fields": {
+        "Title": "External rigs and overrides",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M02"
+    },
+    "DYN-P07-M03": {
+      "number": 79,
+      "node_id": "I_kwDOWQOmB88AAAABnvR21Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/79",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylTQ",
+      "fields": {
+        "Title": "Deformation authoring",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      },
+      "parent": "DYN-P07"
+    },
+    "DYN-P07-AC15": {
+      "number": 194,
+      "node_id": "I_kwDOWQOmB88AAAABnvS3xw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/194",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylWQ",
+      "fields": {
+        "Title": "Main viewport mesh editing",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M03"
+    },
+    "DYN-P07-AC16": {
+      "number": 195,
+      "node_id": "I_kwDOWQOmB88AAAABnvS4Gg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/195",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXc",
+      "fields": {
+        "Title": "Professional weight painting",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M03"
+    },
+    "DYN-P07-AC17": {
+      "number": 196,
+      "node_id": "I_kwDOWQOmB88AAAABnvS4bg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/196",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYY",
+      "fields": {
+        "Title": "Integrated FFD",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M03"
+    },
+    "DYN-P07-AC18": {
+      "number": 197,
+      "node_id": "I_kwDOWQOmB88AAAABnvS49Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/197",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZQ",
+      "fields": {
+        "Title": "Warp and Nested Warp",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M03"
+    },
+    "DYN-P07-AC19": {
+      "number": 198,
+      "node_id": "I_kwDOWQOmB88AAAABnvS5ew",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/198",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylaM",
+      "fields": {
+        "Title": "Deformer Stack interface",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M03"
+    },
+    "DYN-P07-AC20": {
+      "number": 199,
+      "node_id": "I_kwDOWQOmB88AAAABnvS53w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/199",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyla0",
+      "fields": {
+        "Title": "Custom Rig Controls",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M03"
+    },
+    "DYN-P07-AC21": {
+      "number": 200,
+      "node_id": "I_kwDOWQOmB88AAAABnvS7DA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/200",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylbU",
+      "fields": {
+        "Title": "Driven Parameters",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M03"
+    },
+    "DYN-P07-M04": {
+      "number": 80,
+      "node_id": "I_kwDOWQOmB88AAAABnvR3Jw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/80",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylTc",
+      "fields": {
+        "Title": "Animation authoring",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      },
+      "parent": "DYN-P07"
+    },
+    "DYN-P07-AC22": {
+      "number": 201,
+      "node_id": "I_kwDOWQOmB88AAAABnvS7aA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/201",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylWo",
+      "fields": {
+        "Title": "Setup and Animate separation",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M04"
+    },
+    "DYN-P07-AC23": {
+      "number": 202,
+      "node_id": "I_kwDOWQOmB88AAAABnvS7vA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/202",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXs",
+      "fields": {
+        "Title": "Professional Dopesheet",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M04"
+    },
+    "DYN-P07-AC24": {
+      "number": 203,
+      "node_id": "I_kwDOWQOmB88AAAABnvS8IQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/203",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYc",
+      "fields": {
+        "Title": "Professional Graph Editor",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M04"
+    },
+    "DYN-P07-AC25": {
+      "number": 204,
+      "node_id": "I_kwDOWQOmB88AAAABnvS8ow",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/204",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZY",
+      "fields": {
+        "Title": "Playback and ghosting controls",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M04"
+    },
+    "DYN-P07-AC26": {
+      "number": 205,
+      "node_id": "I_kwDOWQOmB88AAAABnvS88w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/205",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylaQ",
+      "fields": {
+        "Title": "Auto Key and keyframe authoring",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M04"
+    },
+    "DYN-P07-M05": {
+      "number": 81,
+      "node_id": "I_kwDOWQOmB88AAAABnvR3uA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/81",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylTk",
+      "fields": {
+        "Title": "Compatibility and professional polish",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      },
+      "parent": "DYN-P07"
+    },
+    "DYN-P07-AC27": {
+      "number": 206,
+      "node_id": "I_kwDOWQOmB88AAAABnvS9SQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/206",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylV4",
+      "fields": {
+        "Title": "Centralized input dispatch",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC28": {
+      "number": 207,
+      "node_id": "I_kwDOWQOmB88AAAABnvS9pQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/207",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXA",
+      "fields": {
+        "Title": "Default Spine Compatible profile",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC29": {
+      "number": 208,
+      "node_id": "I_kwDOWQOmB88AAAABnvS-yw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/208",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYA",
+      "fields": {
+        "Title": "Audit of 394 supplied actions",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC30": {
+      "number": 209,
+      "node_id": "I_kwDOWQOmB88AAAABnvS_UA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/209",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYw",
+      "fields": {
+        "Title": "Verified compatible interactions",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC31": {
+      "number": 210,
+      "node_id": "I_kwDOWQOmB88AAAABnvS_sg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/210",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZk",
+      "fields": {
+        "Title": "Shortcut configuration",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC32": {
+      "number": 211,
+      "node_id": "I_kwDOWQOmB88AAAABnvTAFQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/211",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylaY",
+      "fields": {
+        "Title": "Project and asset management",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC33": {
+      "number": 212,
+      "node_id": "I_kwDOWQOmB88AAAABnvTAiQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/212",
+      "state": "CLOSED",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylbE",
+      "fields": {
+        "Title": "Safe save and recovery",
+        "Status": "Done",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PASS"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC34": {
+      "number": 213,
+      "node_id": "I_kwDOWQOmB88AAAABnvTBHg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/213",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylbw",
+      "fields": {
+        "Title": "Atomic history and cancellation",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC35": {
+      "number": 214,
+      "node_id": "I_kwDOWQOmB88AAAABnvTBgg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/214",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylck",
+      "fields": {
+        "Title": "Settings and diagnostics",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC36": {
+      "number": 215,
+      "node_id": "I_kwDOWQOmB88AAAABnvTB4Q",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/215",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldI",
+      "fields": {
+        "Title": "Accessibility and high DPI",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC37": {
+      "number": 216,
+      "node_id": "I_kwDOWQOmB88AAAABnvTDPg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/216",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldg",
+      "fields": {
+        "Title": "Performance and scalability",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC38": {
+      "number": 217,
+      "node_id": "I_kwDOWQOmB88AAAABnvTDrQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/217",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyld8",
+      "fields": {
+        "Title": "Future extension readiness",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC39": {
+      "number": 218,
+      "node_id": "I_kwDOWQOmB88AAAABnvTEFw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/218",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyleQ",
+      "fields": {
+        "Title": "Professional demo workflows",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-AC40": {
+      "number": 219,
+      "node_id": "I_kwDOWQOmB88AAAABnvTEfQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/219",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyle4",
+      "fields": {
+        "Title": "Regression verification and documentation",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "PARTIAL"
+      },
+      "parent": "DYN-P07-M05"
+    },
+    "DYN-P07-M06": {
+      "number": 82,
+      "node_id": "I_kwDOWQOmB88AAAABnvR4Jw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/82",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUA",
+      "fields": {
+        "Title": "Publication follow-up and viewport interaction",
+        "Phase": "07",
+        "Category": "Editor UI/UX"
+      },
+      "parent": "DYN-P07"
+    },
+    "DYN-P07-VIEWPORT-OUTLINES": {
+      "number": 220,
+      "node_id": "I_kwDOWQOmB88AAAABnvTFCg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/220",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXY",
+      "fields": {
+        "Title": "Attachment Hover & Selection Outlines",
+        "Status": "To Do",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Priority": "High",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-M06"
+    },
+    "DYN-P07-VIEWPORT-OUTLINES-S01": {
+      "number": 261,
+      "node_id": "I_kwDOWQOmB88AAAABnvTaLg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/261",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyla4",
+      "fields": {
+        "Title": "White hover and turquoise selected outlines with consistent geometry",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-VIEWPORT-OUTLINES"
+    },
+    "DYN-P07-VIEWPORT-OUTLINES-S02": {
+      "number": 262,
+      "node_id": "I_kwDOWQOmB88AAAABnvTbiQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/262",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylbc",
+      "fields": {
+        "Title": "Use alpha contours for region attachments and mesh boundaries where applicable",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-VIEWPORT-OUTLINES"
+    },
+    "DYN-P07-VIEWPORT-OUTLINES-S03": {
+      "number": 263,
+      "node_id": "I_kwDOWQOmB88AAAABnvTb-g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/263",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylcI",
+      "fields": {
+        "Title": "Follow evaluated and deformed geometry",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-VIEWPORT-OUTLINES"
+    },
+    "DYN-P07-VIEWPORT-OUTLINES-S04": {
+      "number": 264,
+      "node_id": "I_kwDOWQOmB88AAAABnvTcWQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/264",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldE",
+      "fields": {
+        "Title": "Separate regular selection from Mesh Edit Mode and keep gizmos and picking intact",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-VIEWPORT-OUTLINES"
+    },
+    "DYN-P07-VIEWPORT-OUTLINES-S05": {
+      "number": 265,
+      "node_id": "I_kwDOWQOmB88AAAABnvTcoQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/265",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldc",
+      "fields": {
+        "Title": "Keep hover independent of document, Inspector selection and history",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-VIEWPORT-OUTLINES"
+    },
+    "DYN-P07-VIEWPORT-OUTLINES-S06": {
+      "number": 266,
+      "node_id": "I_kwDOWQOmB88AAAABnvTdBA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/266",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyld0",
+      "fields": {
+        "Title": "Verify against owner-provided references and measure native viewport behavior",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-VIEWPORT-OUTLINES"
+    },
+    "DYN-CI-WINDOWS-BOOTSTRAP": {
+      "number": 221,
+      "node_id": "I_kwDOWQOmB88AAAABnvTFoQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/221",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYU",
+      "fields": {
+        "Title": "Windows CI Bootstrap Fix",
+        "Status": "To Do",
+        "Phase": "07",
+        "Category": "Infrastructure / CI",
+        "Priority": "High",
+        "Verification": "FAIL",
+        "Platform": "Windows x64"
+      },
+      "parent": "DYN-P07-M06"
+    },
+    "DYN-P07-MODE-WORKSPACE": {
+      "number": 222,
+      "node_id": "I_kwDOWQOmB88AAAABnvTGHA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/222",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZM",
+      "fields": {
+        "Title": "Mode-Aware Editor & Workspace System",
+        "Status": "To Do",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Priority": "High",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-M06"
+    },
+    "DYN-P07-MODE-WORKSPACE-S01": {
+      "number": 267,
+      "node_id": "I_kwDOWQOmB88AAAABnvTdWA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/267",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylcA",
+      "fields": {
+        "Title": "Setup and Animate mode architecture",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S02": {
+      "number": 268,
+      "node_id": "I_kwDOWQOmB88AAAABnvTduQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/268",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldA",
+      "fields": {
+        "Title": "Mode-aware views",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S03": {
+      "number": 269,
+      "node_id": "I_kwDOWQOmB88AAAABnvTePQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/269",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldY",
+      "fields": {
+        "Title": "Mode-aware Tree",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S04": {
+      "number": 270,
+      "node_id": "I_kwDOWQOmB88AAAABnvTfXA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/270",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyldw",
+      "fields": {
+        "Title": "Contextual Inspector",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S05": {
+      "number": 271,
+      "node_id": "I_kwDOWQOmB88AAAABnvTf8w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/271",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyleM",
+      "fields": {
+        "Title": "Mode-aware mesh editing",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S06": {
+      "number": 272,
+      "node_id": "I_kwDOWQOmB88AAAABnvTggA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/272",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyles",
+      "fields": {
+        "Title": "Mode-aware transform tools",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S07": {
+      "number": 273,
+      "node_id": "I_kwDOWQOmB88AAAABnvTg3w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/273",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfE",
+      "fields": {
+        "Title": "Mode-aware constraint Inspector",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S08": {
+      "number": 274,
+      "node_id": "I_kwDOWQOmB88AAAABnvThPw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/274",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfY",
+      "fields": {
+        "Title": "Mode-specific workspace layouts",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S09": {
+      "number": 275,
+      "node_id": "I_kwDOWQOmB88AAAABnvThpA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/275",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfs",
+      "fields": {
+        "Title": "Reference documentation",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-P07-MODE-WORKSPACE-S10": {
+      "number": 276,
+      "node_id": "I_kwDOWQOmB88AAAABnvTiEA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/276",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylf0",
+      "fields": {
+        "Title": "Integration and verification",
+        "Status": "Backlog",
+        "Phase": "07",
+        "Category": "Editor Architecture",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P07-MODE-WORKSPACE"
+    },
+    "DYN-BRANDING-MAC-ICON": {
+      "number": 223,
+      "node_id": "I_kwDOWQOmB88AAAABnvTGjg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/223",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylaA",
+      "fields": {
+        "Title": "macOS App Icon Refinement",
+        "Status": "To Do",
+        "Phase": "07",
+        "Category": "Branding",
+        "Verification": "NOT VERIFIED",
+        "Platform": "macOS"
+      },
+      "parent": "DYN-P07-M06"
+    },
+    "DYN-P08": {
+      "number": 65,
+      "node_id": "I_kwDOWQOmB88AAAABnvRv5A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/65",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyllU",
+      "fields": {
+        "Title": "Phase 08 \u2014 Python Scripting",
+        "Status": "Backlog",
+        "Phase": "08",
+        "Category": "Python Scripting"
+      },
+      "parent": null
+    },
+    "DYN-P08-M01": {
+      "number": 83,
+      "node_id": "I_kwDOWQOmB88AAAABnvR4jw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/83",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUU",
+      "fields": {
+        "Title": "Planned scope",
+        "Phase": "08",
+        "Category": "Python Scripting"
+      },
+      "parent": "DYN-P08"
+    },
+    "DYN-P08-PLAN01": {
+      "number": 224,
+      "node_id": "I_kwDOWQOmB88AAAABnvTHpw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/224",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylWc",
+      "fields": {
+        "Title": "Embed the approved CPython and pybind11 stack with authoritative editing APIs",
+        "Status": "Backlog",
+        "Phase": "08",
+        "Category": "Python Scripting",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P08-M01"
+    },
+    "DYN-P08-PLAN02": {
+      "number": 225,
+      "node_id": "I_kwDOWQOmB88AAAABnvTICA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/225",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXg",
+      "fields": {
+        "Title": "Add the script editor, console, history and diagnostics",
+        "Status": "Backlog",
+        "Phase": "08",
+        "Category": "Python Scripting",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P08-M01"
+    },
+    "DYN-P09": {
+      "number": 66,
+      "node_id": "I_kwDOWQOmB88AAAABnvRwHA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/66",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylnw",
+      "fields": {
+        "Title": "Phase 09 \u2014 External AI MCP and Skills",
+        "Status": "Backlog",
+        "Phase": "09",
+        "Category": "AI / MCP / Skills"
+      },
+      "parent": null
+    },
+    "DYN-P09-M01": {
+      "number": 84,
+      "node_id": "I_kwDOWQOmB88AAAABnvR46g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/84",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylTs",
+      "fields": {
+        "Title": "Planned scope",
+        "Phase": "09",
+        "Category": "AI / MCP / Skills"
+      },
+      "parent": "DYN-P09"
+    },
+    "DYN-P09-PLAN01": {
+      "number": 226,
+      "node_id": "I_kwDOWQOmB88AAAABnvTIbw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/226",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylW0",
+      "fields": {
+        "Title": "Expose local MCP tools, resources and prompts through the headless command API",
+        "Status": "Backlog",
+        "Phase": "09",
+        "Category": "AI / MCP / Skills",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09-M01"
+    },
+    "DYN-P09-PLAN02": {
+      "number": 227,
+      "node_id": "I_kwDOWQOmB88AAAABnvTIvw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/227",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylX0",
+      "fields": {
+        "Title": "Support technical, artistic, evaluation and refinement skills",
+        "Status": "Backlog",
+        "Phase": "09",
+        "Category": "AI / MCP / Skills",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09-M01"
+    },
+    "DYN-P09-PLAN03": {
+      "number": 228,
+      "node_id": "I_kwDOWQOmB88AAAABnvTJOQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/228",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYg",
+      "fields": {
+        "Title": "Discover versioned built-in, custom, community and project skill packages",
+        "Status": "Backlog",
+        "Phase": "09",
+        "Category": "AI / MCP / Skills",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09-M01"
+    },
+    "DYN-P09-PLAN04": {
+      "number": 229,
+      "node_id": "I_kwDOWQOmB88AAAABnvTJpQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/229",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZc",
+      "fields": {
+        "Title": "Resolve package dependencies and controlled script permissions without recompiling",
+        "Status": "Backlog",
+        "Phase": "09",
+        "Category": "AI / MCP / Skills",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09-M01"
+    },
+    "DYN-P09.1": {
+      "number": 67,
+      "node_id": "I_kwDOWQOmB88AAAABnvRwUA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/67",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyln8",
+      "fields": {
+        "Title": "Phase 09.1 \u2014 Motion Tracking and Retargeting",
+        "Status": "Backlog",
+        "Phase": "09.1",
+        "Category": "Motion Tracking"
+      },
+      "parent": null
+    },
+    "DYN-P09.1-M01": {
+      "number": 85,
+      "node_id": "I_kwDOWQOmB88AAAABnvR5XA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/85",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUg",
+      "fields": {
+        "Title": "Planned scope",
+        "Phase": "09.1",
+        "Category": "Motion Tracking"
+      },
+      "parent": "DYN-P09.1"
+    },
+    "DYN-P09.1-PLAN01": {
+      "number": 230,
+      "node_id": "I_kwDOWQOmB88AAAABnvTJ-w",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/230",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylV0",
+      "fields": {
+        "Title": "Accept live camera input and imported video",
+        "Status": "Backlog",
+        "Phase": "09.1",
+        "Category": "Motion Tracking",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09.1-M01"
+    },
+    "DYN-P09.1-PLAN02": {
+      "number": 231,
+      "node_id": "I_kwDOWQOmB88AAAABnvTKXg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/231",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylW4",
+      "fields": {
+        "Title": "Track face, head, body, hands, fingers and objects across synchronized sources",
+        "Status": "Backlog",
+        "Phase": "09.1",
+        "Category": "Motion Tracking",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09.1-M01"
+    },
+    "DYN-P09.1-PLAN03": {
+      "number": 232,
+      "node_id": "I_kwDOWQOmB88AAAABnvTLdg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/232",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylX8",
+      "fields": {
+        "Title": "Map tracked signals to arbitrary custom rig controls",
+        "Status": "Backlog",
+        "Phase": "09.1",
+        "Category": "Motion Tracking",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09.1-M01"
+    },
+    "DYN-P09.1-PLAN04": {
+      "number": 233,
+      "node_id": "I_kwDOWQOmB88AAAABnvTL5g",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/233",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylYo",
+      "fields": {
+        "Title": "Edit tracking clips and preview characters before approved key baking",
+        "Status": "Backlog",
+        "Phase": "09.1",
+        "Category": "Motion Tracking",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P09.1-M01"
+    },
+    "DYN-P10": {
+      "number": 68,
+      "node_id": "I_kwDOWQOmB88AAAABnvRwdg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/68",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyloI",
+      "fields": {
+        "Title": "Phase 10 \u2014 Unity and Unreal Runtime and BAT/VAT",
+        "Status": "Backlog",
+        "Phase": "10",
+        "Category": "Runtime & Export"
+      },
+      "parent": null
+    },
+    "DYN-P10-M01": {
+      "number": 86,
+      "node_id": "I_kwDOWQOmB88AAAABnvR7Fw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/86",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylVw",
+      "fields": {
+        "Title": "Planned scope",
+        "Phase": "10",
+        "Category": "Runtime & Export"
+      },
+      "parent": "DYN-P10"
+    },
+    "DYN-P10-PLAN01": {
+      "number": 234,
+      "node_id": "I_kwDOWQOmB88AAAABnvTMSw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/234",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylZs",
+      "fields": {
+        "Title": "Build independent Unity and Unreal runtimes",
+        "Status": "Backlog",
+        "Phase": "10",
+        "Category": "Runtime & Export",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P10-M01"
+    },
+    "DYN-P10-PLAN02": {
+      "number": 235,
+      "node_id": "I_kwDOWQOmB88AAAABnvTMrQ",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/235",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylak",
+      "fields": {
+        "Title": "Design runtime export and validated GPU BAT/VAT baking",
+        "Status": "Backlog",
+        "Phase": "10",
+        "Category": "Runtime & Export",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P10-M01"
+    },
+    "DYN-P11": {
+      "number": 69,
+      "node_id": "I_kwDOWQOmB88AAAABnvRxPw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/69",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQyloc",
+      "fields": {
+        "Title": "Phase 11 \u2014 Optimization and Release",
+        "Status": "Backlog",
+        "Phase": "11",
+        "Category": "Performance"
+      },
+      "parent": null
+    },
+    "DYN-P11-M01": {
+      "number": 87,
+      "node_id": "I_kwDOWQOmB88AAAABnvR71A",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/87",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylUo",
+      "fields": {
+        "Title": "Planned scope",
+        "Phase": "11",
+        "Category": "Performance"
+      },
+      "parent": "DYN-P11"
+    },
+    "DYN-P11-PLAN01": {
+      "number": 236,
+      "node_id": "I_kwDOWQOmB88AAAABnvTNEA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/236",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylWI",
+      "fields": {
+        "Title": "Investigate window resize performance",
+        "Status": "Backlog",
+        "Phase": "11",
+        "Category": "Performance",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P11-M01"
+    },
+    "DYN-P11-PLAN02": {
+      "number": 237,
+      "node_id": "I_kwDOWQOmB88AAAABnvTNlA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/237",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXU",
+      "fields": {
+        "Title": "Verify final packaging and supported platforms",
+        "Status": "Backlog",
+        "Phase": "11",
+        "Category": "Performance",
+        "Verification": "NOT VERIFIED"
+      },
+      "parent": "DYN-P11-M01"
+    }
+  },
+  "milestones": {
+    "DYN-P01-M01": 1,
+    "DYN-P01-M02": 2,
+    "DYN-P01-M03": 3,
+    "DYN-P02-M01": 4,
+    "DYN-P02-M02": 5,
+    "DYN-P02-M03": 6,
+    "DYN-P03-M01": 7,
+    "DYN-P03-M02": 8,
+    "DYN-P03-M03": 9,
+    "DYN-P04-M01": 10,
+    "DYN-P04-M02": 11,
+    "DYN-P04.1-M01": 12,
+    "DYN-P04.1-M02": 13,
+    "DYN-P05-M01": 14,
+    "DYN-P05-M02": 15,
+    "DYN-P05.1-M01": 16,
+    "DYN-P05.1-M02": 17,
+    "DYN-P06-M01": 18,
+    "DYN-P06-M02": 19,
+    "DYN-P07-M01": 20,
+    "DYN-P07-M02": 21,
+    "DYN-P07-M03": 22,
+    "DYN-P07-M04": 23,
+    "DYN-P07-M05": 24,
+    "DYN-P07-M06": 25,
+    "DYN-P08-M01": 26,
+    "DYN-P09-M01": 27,
+    "DYN-P09.1-M01": 28,
+    "DYN-P10-M01": 29,
+    "DYN-P11-M01": 30
+  },
+  "differences": []
+}

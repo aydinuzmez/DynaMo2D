@@ -1,0 +1,26 @@
+---
+import logo from "../../../assets/branding/web/dynamo-256.webp?url";
+import '../styles/site.css';
+import favicon from "../../../assets/branding/web/favicon.ico?url";
+const { title = 'DynaMo', description = 'An open-source 2D skeletal animation editor and runtime.' } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const nav = [['Features','features'],['Roadmap','roadmap'],['Documentation','docs'],['Changelog','changelog'],['Download','download'],['Community','community']];
+---
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+ <meta name="description" content={description} /><meta name="theme-color" content="#0c161c" />
+ <link rel="icon" href={favicon} /><title>{title === 'DynaMo' ? 'DynaMo · Open-source 2D animation' : title + ' · DynaMo'}</title>
+</head>
+<body>
+ <a class="skip" href="#content">Skip to content</a>
+ <header class="top"><div class="wrap nav">
+  <a class="brand" href={base+'/'}><img src={logo} width="36" height="36" alt="" /><strong>DynaMo</strong></a>
+  <nav aria-label="Main navigation">{nav.map(([label, path]) => <a href={base+'/'+path+'/'} aria-current={Astro.url.pathname === base+'/'+path+'/' ? 'page' : undefined}>{label}</a>)}</nav>
+  <a class="repo" href="https://github.com/aydinuzmez/DynaMo2D">GitHub</a>
+ </div></header>
+ <main class="wrap" id="content"><slot /></main>
+ <footer class="wrap foot"><span>DynaMo · Open-source 2D animation</span><a href="https://github.com/aydinuzmez/DynaMo2D/blob/develop/LICENSE">Apache-2.0 code license</a></footer>
+</body>
+</html>

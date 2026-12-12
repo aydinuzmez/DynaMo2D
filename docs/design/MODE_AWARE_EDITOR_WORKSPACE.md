@@ -1,0 +1,52 @@
+# Mode-Aware Editor & Workspace System
+
+Phase 07 work package `DYN-P07-MODE-WORKSPACE`, High priority. Current native evidence covers workspace persistence, shared selection, Setup creation, Animate editing and linked-character overrides. Historical Spine Editor 4.3.00 equivalence remains unverified. No approved reference screenshots were available for this planning pass. Request the specific Setup and Animate captures if measuring reference parity, and keep them private unless cleared for publication. Preserve DynaMo's visual identity. [Editor architecture](../architecture/EDITOR_PRESENTATION.md) · [Phase 07 evidence](../development/PHASE_07_VERIFICATION.md)
+
+## Work item 1
+
+Switch Setup and Animate behavior centrally while sharing one authoritative document. Persist each mode's layout and restore suitable selection, hierarchy context and prior dock state. Menu, toolbar, shortcut and context-menu availability share the same registered action rules. Preserve the existing mode-switch shortcut. Acceptance verifies repeated switches, save and reopen, cancellation and consistent action availability across entry points.
+
+## Work item 2
+
+Expose rigging and authoring views in Setup. Animate additionally offers supported Animations, Curves, Dopesheet, Graph, Ghosting, Playback and Timeline panels. Audio depends on actual feature support. Acceptance checks available view entries, mode transitions and visibility feedback.
+
+## Work item 3
+
+Present the same hierarchy and stable IDs in both modes. Setup exposes asset-authoring categories where relevant. Animate adds channel and key-state indicators. Preserve selection, expansion and scroll anchors where applicable. Verify tree and viewport synchronization through repeated switches and document edits.
+
+## Work item 4
+
+Use contextual property layouts for skeletons, bones, slots, regions, meshes, skins, constraints, animation channels, rig controls and deformation objects. In Setup expose supported structural operations. Animate exposes supported keyable properties and consistently disables structural edits. Verify typed selection, linked scope, animation key state and atomic history.
+
+## Work item 5
+
+Keep the compact contextual controls and direct textured viewport workflow in both modes. Setup edits structure. Animate edits supported deformation without changing topology. Audit Modify, Create, Delete, Reset, Generate, Trace, Triangles, Dim, Isolate and Deformed for actual availability. Verify the distinction between setup geometry and animated deformation, including Auto Key and explicit keying.
+
+## Work item 6
+
+Keep Rotate, Translate, Scale, Shear, Pose and Weights behavior and coordinate-space controls. Enable the main Create tool in valid Setup contexts and disable it in Animate. Show keying indicators where applicable. Verify equivalent action gating across input surfaces, Escape and grouped undo/redo.
+
+## Work item 7
+
+Audit the existing constraint model first. Expose appropriate source and target, offset, mix and property groups with collapsible sections, numeric controls and sliders. Provide linked sliders, Match, local, additive and clamp options where supported. Setup owns structural editing. Animate exposes supported keyable fields. Verify existing evaluator behavior and capture gaps before proposing new semantics.
+
+## Work item 8
+
+Setup defaults to a large viewport, right-side Tree and contextual properties, optional rigging and weight panels, and an optional animation timeline. Animate defaults to the viewport, Tree and contextual properties, animation panels, bottom Dopesheet and Graph, playback and keying controls. Restore customized docking and user-defined workspaces independently. Verify resets, restart persistence, floating docks and repeatable mode transitions.
+
+## Work item 9
+
+Maintain the availability matrix as workflows are verified. Document observed behavior with version, platform and evidence. Use owner-supplied screenshots as private behavioral references unless redistribution is explicitly cleared.
+
+| Action family | Setup target | Animate target |
+| --- | --- | --- |
+| Main Create and structural Inspector edits | Available in valid authoring contexts | Disabled |
+| Rotate, Translate, Scale, Shear, Pose, Weights | Existing tools and context rules | Supported pose, deformation and keying contexts |
+| Mesh topology | Supported structural edits | Disabled |
+| Mesh deformation | Supported setup editing | Supported animation deformation and keying |
+| Constraint editing | Supported structural and property fields | Supported animated channels |
+| Workspace layout | Restore Setup preference | Restore Animate preference |
+
+## Work item 10
+
+Exercise ShortcutManager, ActionRegistry, InputRouter, the authoritative Command API, unified selection, undo/redo, Auto Key, linked rigs and deformations through native macOS workflows. Retain future Python and MCP access through the existing architecture. Record actual Windows and physical-input coverage independently. Cross-reference Phase 07 criteria 1, 2, 4–6, 8–11, 15, 17, 22–27, 34, 38 and 40. Preserve all baseline results until independently verified evidence supports a change.

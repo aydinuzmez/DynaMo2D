@@ -1,0 +1,27 @@
+---
+import logo from "../../../assets/branding/web/dynamo-256.webp?url";
+import Site from '../layouts/Site.astro';
+import snapshot from '../../public/data/roadmap.json';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const phase = snapshot.items.filter(row => row.kind === 'task' && /^DYN-P07-AC\d\d$/.test(row.id));
+const passing = phase.filter(row => row.verification === 'PASS').length;
+const open = snapshot.items.filter(row => row.kind === 'task' && ['In Progress','Testing'].includes(row.workflow));
+---
+<Site>
+ <div class="hero">
+  <div><p class="kicker">Open-source 2D animation</p><h1>Build rigs.<br />Bring them to life.</h1>
+   <p class="lead">DynaMo is a native skeletal animation editor and runtime project. Author shared rigs, animate linked characters, and shape textured meshes in the viewport.</p>
+   <div class="hero-actions"><a class="button primary" href={base+'/roadmap/'}>Explore the roadmap</a><a class="button" href={base+'/download/'}>Build from source</a></div>
+  </div>
+  <img src={logo} width="256" height="256" alt="DynaMo logo" />
+ </div>
+ <section class="grid" aria-label="Project status">
+  <article class="panel"><p class="kicker">Implemented</p><h2>Native rigging and animation</h2><p>Shared rigs, constraints, keyframes, mesh deformation and warp editing have verified macOS workflows.</p><a href={base+'/features/'}>Feature coverage</a></article>
+  <article class="panel"><p class="kicker">In development</p><h2>Professional editor</h2><p>{passing} of {phase.length} Phase 07 acceptance criteria pass within their recorded scope.</p><a href={base+'/roadmap/'}>Inspect the verification results</a></article>
+  <article class="panel"><p class="kicker">Planned</p><h2>Connected production tools</h2><p>Python, MCP, motion tracking and game engine integration remain on the roadmap.</p><a href={base+'/docs/'}>Read the technical documentation</a></article>
+ </section>
+ <section class="section"><h2>Current development</h2>
+ {open.length ? <ul>{open.map(row => <li><a href={row.issue}>{row.title}</a> · {row.workflow}</li>)}</ul> : <p>Professional Editor remains open. The roadmap snapshot has no task marked In Progress or Testing.</p>}
+ <a href={base+'/community/'}>Contribute to DynaMo</a>
+ </section>
+</Site>

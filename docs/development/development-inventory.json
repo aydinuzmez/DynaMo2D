@@ -12,7 +12,8 @@
     "PASS",
     "PARTIAL",
     "FAIL",
-    "NOT VERIFIED"
+    "NOT VERIFIED",
+    "NOT APPLICABLE"
   ],
   "publication_gates": [
     {
@@ -23,7 +24,7 @@
     {
       "id": "DYN-PUB-B",
       "title": "GitHub Publication",
-      "workflow": "Blocked",
+      "workflow": "Done",
       "depends_on": [
         "DYN-PUB-A"
       ]
@@ -31,7 +32,7 @@
     {
       "id": "DYN-PUB-C",
       "title": "GitHub Projects and Historical Tracking",
-      "workflow": "Backlog",
+      "workflow": "Done",
       "depends_on": [
         "DYN-PUB-B"
       ]
@@ -49,7 +50,7 @@
     {
       "id": "DYN-P01",
       "title": "Foundation",
-      "category": "Infrastructure",
+      "category": "Infrastructure / CI",
       "workflow": "Done",
       "evidence": [
         "docs/decisions/0001-native-foundation.md"
@@ -127,6 +128,23 @@
               "verification": "PASS",
               "evidence": [
                 "docs/development/BUILD_GUIDE.md"
+              ],
+              "subtasks": [],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+            }
+          ]
+        },
+        {
+          "id": "DYN-P01-M03",
+          "title": "Phase 01.1 — Foundation stabilization",
+          "tasks": [
+            {
+              "id": "DYN-P01.1-BASELINE",
+              "title": "Preserve the macOS foundation stabilization baseline",
+              "workflow": "Done",
+              "verification": "PASS",
+              "evidence": [
+                "docs/development/PERFORMANCE_BASELINE.md"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate."
@@ -343,7 +361,7 @@
     {
       "id": "DYN-P04",
       "title": "Skeleton and Rigging",
-      "category": "Rigging",
+      "category": "Skeleton & Rigging",
       "workflow": "Done",
       "evidence": [
         "docs/development/PHASE_04_VERIFICATION.md"
@@ -437,7 +455,7 @@
     {
       "id": "DYN-P04.1",
       "title": "Shared Rig and Input Architecture",
-      "category": "Rigging",
+      "category": "Shared Rig",
       "workflow": "Done",
       "evidence": [
         "docs/development/PHASE_04_1_ACCEPTANCE.md"
@@ -655,7 +673,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The automated test asserts a new rig ID and a remapped bone identity."
+              "acceptance_evidence": "The automated test asserts a new rig ID and a remapped bone identity.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX02",
@@ -667,7 +686,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Fresh v3 CLI round-trip matched the relocated project byte for byte. Tests cover malformed documents, unsupported versions and stable references."
+              "acceptance_evidence": "Fresh v3 CLI round-trip matched the relocated project byte for byte. Tests cover malformed documents, unsupported versions and stable references.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX03",
@@ -679,7 +699,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Tests cover local and external Make Unique undo/redo, rejected breaking updates and existing editing transactions."
+              "acceptance_evidence": "Tests cover local and external Make Unique undo/redo, rejected breaking updates and existing editing transactions.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX04",
@@ -691,7 +712,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Link, preview, refresh, setup override editing and Make Unique are available. The viewport shows one character at a time. Complete linked skin authoring and self-contained packaging remain open."
+              "acceptance_evidence": "Link, preview, refresh, setup override editing and Make Unique are available. The viewport shows one character at a time. Complete linked skin authoring and self-contained packaging remain open.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX05",
@@ -703,7 +725,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Local verification covers macOS ARM64 and Rosetta headless."
+              "acceptance_evidence": "Local verification covers macOS ARM64 and Rosetta headless.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX06",
@@ -715,7 +738,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Editor router, pre-parsed shortcuts and stable handlers are wired to the native application. Pointer events feed the viewport gesture handler."
+              "acceptance_evidence": "Editor router, pre-parsed shortcuts and stable handlers are wired to the native application. Pointer events feed the viewport gesture handler.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX07",
@@ -727,7 +751,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Registered menu and keyboard actions share handlers. Rig edits continue through the project Command API."
+              "acceptance_evidence": "Registered menu and keyboard actions share handlers. Rig edits continue through the project Command API.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX08",
@@ -739,7 +764,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The application bundles the supplied macOS baseline. Native tests exercise those defaults."
+              "acceptance_evidence": "The application bundles the supplied macOS baseline. Native tests exercise those defaults.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX09",
@@ -751,7 +777,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The 431-line file is byte-identical to the supplied file. Tests and the matrix cover 394 actions in 15 sections."
+              "acceptance_evidence": "The 431-line file is byte-identical to the supplied file. Tests and the matrix cover 394 actions in 15 sections.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX10",
@@ -763,7 +790,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native smoke covers tools, undo/redo, both deselect keys and one selection group. The matrix differentiates verified and unverified bindings among the 56 connected entries."
+              "acceptance_evidence": "Native smoke covers tools, undo/redo, both deselect keys and one selection group. The matrix differentiates verified and unverified bindings among the 56 connected entries.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX11",
@@ -775,7 +803,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Automated parser and matching tests cover the supplied alternatives, empty entries, case, quoted punctuation and keypad distinction."
+              "acceptance_evidence": "Automated parser and matching tests cover the supplied alternatives, empty entries, case, quoted punctuation and keypad distinction.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX12",
@@ -787,7 +816,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Qt macOS Command mapping is exercised. Physical-key compatibility, independent Windows bindings and multiple hardware layouts remain open."
+              "acceptance_evidence": "Qt macOS Command mapping is exercised. Physical-key compatibility, independent Windows bindings and multiple hardware layouts remain open.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX13",
@@ -799,7 +829,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Tests cover precedence, equal-context conflict suppression, text and modal isolation, repeat suppression and focus interruption."
+              "acceptance_evidence": "Tests cover precedence, equal-context conflict suppression, text and modal isolation, repeat suppression and focus interruption.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX14",
@@ -811,7 +842,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Context types are present. Editor tests exercise hold/release, interruption and previous-tool switching. Animation and specialist contexts await their features."
+              "acceptance_evidence": "Context types are present. Editor tests exercise hold/release, interruption and previous-tool switching. Animation and specialist contexts await their features.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX15",
@@ -823,7 +855,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Unknown entries are preserved. CLI export and re-import round-trip. Reset restores the immutable default. Professional profile management UI remains Phase 07 scope."
+              "acceptance_evidence": "Unknown entries are preserved. CLI export and re-import round-trip. Reset restores the immutable default. Professional profile management UI remains Phase 07 scope.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX16",
@@ -835,7 +868,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Tested DynaMo behavior includes right click versus right drag and gesture classification. Hardware trackpad gestures, transform modifiers, scale-tool parity and exact Spine interaction comparison remain open."
+              "acceptance_evidence": "Tested DynaMo behavior includes right click versus right drag and gesture classification. Hardware trackpad gestures, transform modifiers, scale-tool parity and exact Spine interaction comparison remain open.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX17",
@@ -847,7 +881,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Standalone input tests and the Metal input smoke pass alongside the prior editor suites."
+              "acceptance_evidence": "Standalone input tests and the Metal input smoke pass alongside the prior editor suites.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX18",
@@ -859,7 +894,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Every reference action is tracked. Keyboard and pointer evidence are separate."
+              "acceptance_evidence": "Every reference action is tracked. Keyboard and pointer evidence are separate.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX19",
@@ -871,7 +907,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The exact editor binary was unavailable. The audit verifies the supplied binding file and tested DynaMo behavior."
+              "acceptance_evidence": "The exact editor binary was unavailable. The audit verifies the supplied binding file and tested DynaMo behavior.",
+              "category": "Input & Compatibility"
             },
             {
               "id": "DYN-P04.1-EX20",
@@ -883,7 +920,8 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Windows input and hardware tests were unavailable."
+              "acceptance_evidence": "Windows input and hardware tests were unavailable.",
+              "category": "Input & Compatibility"
             }
           ]
         }
@@ -1686,7 +1724,7 @@
     {
       "id": "DYN-P06",
       "title": "Mesh and Deformation",
-      "category": "Deformation",
+      "category": "Mesh & Deformation",
       "workflow": "Done",
       "evidence": [
         "docs/development/PHASE_06_VERIFICATION.md"
@@ -2074,7 +2112,7 @@
     {
       "id": "DYN-P07",
       "title": "Professional Editor",
-      "category": "Editor & UI",
+      "category": "Editor UI/UX",
       "workflow": "In Progress",
       "evidence": [
         "docs/development/PHASE_07_VERIFICATION.md"
@@ -2603,7 +2641,7 @@
               "workflow": "To Do",
               "verification": "NOT VERIFIED",
               "evidence": [
-                "docs/development/OPEN_SOURCE_READINESS.md#stage-c-task-management"
+                "docs/development/ROADMAP.md#editor-follow-up"
               ],
               "subtasks": [
                 {
@@ -2644,7 +2682,7 @@
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "category": "Editor & UI / Viewport Interaction",
+              "category": "Editor UI/UX",
               "priority": "High",
               "depends_on": [
                 "DYN-PUB-B",
@@ -2652,6 +2690,177 @@
               ],
               "blocks": [
                 "DYN-P07-AC13"
+              ],
+              "requirements": [
+                "Use white hover and turquoise selected silhouettes from texture alpha, including region attachments.",
+                "Use dashed mesh boundaries on hover, solid selected boundaries and appropriate vertex indicators.",
+                "Follow skinning, FFD, warp and transforms and replace inappropriate rectangular outlines.",
+                "Keep mesh editing overlays distinct and preserve transform tools, selection rules and picking.",
+                "Hover causes no project edit or undo entry. Measure rendering cost and verify on native Metal."
+              ]
+            },
+            {
+              "id": "DYN-CI-WINDOWS-BOOTSTRAP",
+              "title": "Windows CI Bootstrap Fix",
+              "workflow": "To Do",
+              "verification": "FAIL",
+              "evidence": [
+                "https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448"
+              ],
+              "subtasks": [],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "acceptance_evidence": "Both hosted Windows jobs stopped before compilation after MSVC setup replaced VCPKG_ROOT. Both hosted macOS jobs passed. Windows compilation, native D3D12 and physical input remain unverified.",
+              "category": "Infrastructure / CI",
+              "priority": "High",
+              "requirements": [
+                "Restore the pinned project-local VCPKG_ROOT after MSVC initialization and validate the bootstrap script path.",
+                "Preserve dependency pinning. Run Windows Debug and Release builds and applicable tests on hosted CI.",
+                "Record hosted results separately from native D3D12 and physical input evidence."
+              ],
+              "platform": "Windows x64"
+            },
+            {
+              "id": "DYN-P07-MODE-WORKSPACE",
+              "title": "Mode-Aware Editor & Workspace System",
+              "workflow": "To Do",
+              "verification": "NOT VERIFIED",
+              "evidence": [
+                "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md"
+              ],
+              "subtasks": [
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S01",
+                  "title": "Setup and Animate mode architecture",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-1"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S02",
+                  "title": "Mode-aware views",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-2"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S03",
+                  "title": "Mode-aware Tree",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-3"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S04",
+                  "title": "Contextual Inspector",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-4"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S05",
+                  "title": "Mode-aware mesh editing",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-5"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S06",
+                  "title": "Mode-aware transform tools",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S07",
+                  "title": "Mode-aware constraint Inspector",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-7"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S08",
+                  "title": "Mode-specific workspace layouts",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-8"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S09",
+                  "title": "Reference documentation",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-9"
+                  ]
+                },
+                {
+                  "id": "DYN-P07-MODE-WORKSPACE-S10",
+                  "title": "Integration and verification",
+                  "workflow": "Backlog",
+                  "verification": "NOT VERIFIED",
+                  "evidence": [
+                    "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-10"
+                  ]
+                }
+              ],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "category": "Editor Architecture",
+              "priority": "High",
+              "acceptance_refs": [
+                "DYN-P07-AC01",
+                "DYN-P07-AC02",
+                "DYN-P07-AC04",
+                "DYN-P07-AC05",
+                "DYN-P07-AC06",
+                "DYN-P07-AC08",
+                "DYN-P07-AC09",
+                "DYN-P07-AC10",
+                "DYN-P07-AC11",
+                "DYN-P07-AC15",
+                "DYN-P07-AC17",
+                "DYN-P07-AC22",
+                "DYN-P07-AC23",
+                "DYN-P07-AC24",
+                "DYN-P07-AC25",
+                "DYN-P07-AC26",
+                "DYN-P07-AC27",
+                "DYN-P07-AC34",
+                "DYN-P07-AC38",
+                "DYN-P07-AC40"
+              ]
+            },
+            {
+              "id": "DYN-BRANDING-MAC-ICON",
+              "title": "macOS App Icon Refinement",
+              "workflow": "To Do",
+              "verification": "NOT VERIFIED",
+              "evidence": [
+                "docs/development/BRANDING_INTEGRATION.md"
+              ],
+              "subtasks": [],
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "category": "Branding",
+              "platform": "macOS",
+              "requirements": [
+                "Review canvas proportions, optical size, padding and subtle edge treatment while preserving the approved logo.",
+                "Regenerate consistent assets and preserve Windows icon compatibility.",
+                "Verify Finder, Dock and app-switcher appearance on macOS."
               ]
             }
           ]
@@ -2666,7 +2875,7 @@
     {
       "id": "DYN-P08",
       "title": "Python Scripting",
-      "category": "Python",
+      "category": "Python Scripting",
       "workflow": "Backlog",
       "evidence": [
         "docs/development/ROADMAP.md"
@@ -2696,7 +2905,10 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "requirements": [
+                "Include Python Console, Script Editor, Command History, Command Echo, and diagnostics."
+              ]
             }
           ]
         }
@@ -2705,7 +2917,7 @@
     {
       "id": "DYN-P09",
       "title": "External AI MCP and Skills",
-      "category": "AI & MCP",
+      "category": "AI / MCP / Skills",
       "workflow": "Backlog",
       "evidence": [
         "docs/development/ROADMAP.md"
@@ -2766,7 +2978,7 @@
     {
       "id": "DYN-P09.1",
       "title": "Motion Tracking and Retargeting",
-      "category": "Motion Capture",
+      "category": "Motion Tracking",
       "workflow": "Backlog",
       "evidence": [
         "docs/development/ROADMAP.md"
@@ -2857,7 +3069,10 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "requirements": [
+                "Include BAT and VAT, GPU instancing, and native Unity and Unreal integration."
+              ]
             }
           ]
         }
@@ -2885,7 +3100,12 @@
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate."
+              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "requirements": [
+                "Measure window and dock resizing, viewport surface reconfiguration, Qt layout and event processing.",
+                "Investigate GPU synchronization, Retina and high-DPI behavior.",
+                "Report median, P95 and P99 latency in Debug and Release."
+              ]
             },
             {
               "id": "DYN-P11-PLAN02",

@@ -1,0 +1,78 @@
+name: Website
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'website/**'
+      - 'assets/branding/web/**'
+      - 'docs/development/github-roadmap-mapping.json'
+      - 'docs/development/development-inventory.json'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      publish: ${{ steps.refresh.outputs.publish }}
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Refresh public roadmap
+        id: refresh
+        env:
+          GH_TOKEN: ${{ secrets.ROADMAP_READ_TOKEN }}
+        run: |
+          publish=true
+          if [ -n "$GH_TOKEN" ]; then
+            python3 website/scripts/export-roadmap.py
+          elif [ "${{ github.event_name }}" = schedule ]; then
+            publish=false
+            echo "::notice::ROADMAP_READ_TOKEN is unset. The deployed snapshot remains unchanged."
+          else
+            echo "::notice::Building from the reviewed committed snapshot."
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+        working-directory: website
+      - run: npm test
+        working-directory: website
+      - run: npm run build
+        working-directory: website
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        if: steps.refresh.outputs.publish == 'true'
+        with:
+          path: website/dist
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

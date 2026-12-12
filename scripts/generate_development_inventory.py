@@ -228,14 +228,78 @@ def main():
             task(parent, f"{item['id']}-PLAN{index:02}", topic, "NOT VERIFIED", source)
         phases.append(item)
 
+    stabilization = milestone(phases[0], 3, "Phase 01.1 — Foundation stabilization")
+    task(stabilization, "DYN-P01.1-BASELINE", "Preserve the macOS foundation stabilization baseline",
+         "PASS", f"{DEVELOPMENT}/PERFORMANCE_BASELINE.md")
+    ci = task(group, "DYN-CI-WINDOWS-BOOTSTRAP", "Windows CI Bootstrap Fix", "FAIL",
+              "https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448",
+              "Both hosted Windows jobs stopped before compilation after MSVC setup replaced VCPKG_ROOT. "
+              "Both hosted macOS jobs passed. Windows compilation, native D3D12 and physical input remain unverified.")
+    ci.update(category="Infrastructure / CI", priority="High", workflow="To Do", requirements=[
+        "Restore the pinned project-local VCPKG_ROOT after MSVC initialization and validate the bootstrap script path.",
+        "Preserve dependency pinning. Run Windows Debug and Release builds and applicable tests on hosted CI.",
+        "Record hosted results separately from native D3D12 and physical input evidence.",
+    ], platform="Windows x64")
+    mode = task(group, "DYN-P07-MODE-WORKSPACE", "Mode-Aware Editor & Workspace System", "NOT VERIFIED",
+                "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md")
+    mode.update(category="Editor Architecture", priority="High", workflow="To Do",
+                acceptance_refs=[f"DYN-P07-AC{n:02}" for n in (1, 2, 4, 5, 6, 8, 9, 10, 11, 15, 17, 22, 23, 24, 25, 26, 27, 34, 38, 40)])
+    for index, topic in enumerate((
+        "Setup and Animate mode architecture", "Mode-aware views", "Mode-aware Tree",
+        "Contextual Inspector", "Mode-aware mesh editing", "Mode-aware transform tools",
+        "Mode-aware constraint Inspector", "Mode-specific workspace layouts",
+        "Reference documentation", "Integration and verification",
+    ), 1):
+        mode["subtasks"].append({"id": f"{mode['id']}-S{index:02}", "title": topic,
+                                 "workflow": "Backlog", "verification": "NOT VERIFIED",
+                                 "evidence": [f"docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-{index}"]})
+    icon = task(group, "DYN-BRANDING-MAC-ICON", "macOS App Icon Refinement", "NOT VERIFIED",
+                f"{DEVELOPMENT}/BRANDING_INTEGRATION.md")
+    icon.update(category="Branding", workflow="To Do", platform="macOS", requirements=[
+        "Review canvas proportions, optical size, padding and subtle edge treatment while preserving the approved logo.",
+        "Regenerate consistent assets and preserve Windows icon compatibility.",
+        "Verify Finder, Dock and app-switcher appearance on macOS.",
+    ])
+    hover.update(category="Editor UI/UX", evidence=[f"{DEVELOPMENT}/ROADMAP.md#editor-follow-up"],
+                 requirements=[
+                     "Use white hover and turquoise selected silhouettes from texture alpha, including region attachments.",
+                     "Use dashed mesh boundaries on hover, solid selected boundaries and appropriate vertex indicators.",
+                     "Follow skinning, FFD, warp and transforms and replace inappropriate rectangular outlines.",
+                     "Keep mesh editing overlays distinct and preserve transform tools, selection rules and picking.",
+                     "Hover causes no project edit or undo entry. Measure rendering cost and verify on native Metal.",
+                 ])
+    resize = phases[-1]["milestones"][0]["tasks"][0]
+    resize["requirements"] = [
+        "Measure window and dock resizing, viewport surface reconfiguration, Qt layout and event processing.",
+        "Investigate GPU synchronization, Retina and high-DPI behavior.",
+        "Report median, P95 and P99 latency in Debug and Release.",
+    ]
+    categories = {
+        "Infrastructure": "Infrastructure / CI", "Rigging": "Skeleton & Rigging",
+        "Deformation": "Mesh & Deformation", "Editor & UI": "Editor UI/UX",
+        "Python": "Python Scripting", "AI & MCP": "AI / MCP / Skills", "Motion Capture": "Motion Tracking",
+    }
+    for entry in phases:
+        entry["category"] = categories.get(entry["category"], entry["category"])
+        if entry["id"] == "DYN-P04.1":
+            entry["category"] = "Shared Rig"
+            for t in entry["milestones"][1]["tasks"]:
+                t["category"] = "Input & Compatibility"
+    next(entry for entry in phases if entry["id"] == "DYN-P08")["milestones"][0]["tasks"][1]["requirements"] = [
+        "Include Python Console, Script Editor, Command History, Command Echo, and diagnostics."
+    ]
+    phases[-2]["milestones"][0]["tasks"][1]["requirements"] = [
+        "Include BAT and VAT, GPU instancing, and native Unity and Unreal integration."
+    ]
+
     inventory = {
         "schema_version": 1,
         "workflow_values": ["Backlog", "To Do", "In Progress", "Testing", "Blocked", "Done"],
-        "verification_values": ["PASS", "PARTIAL", "FAIL", "NOT VERIFIED"],
+        "verification_values": ["PASS", "PARTIAL", "FAIL", "NOT VERIFIED", "NOT APPLICABLE"],
         "publication_gates": [
             {"id": "DYN-PUB-A", "title": "Repository and Open Source Readiness", "workflow": "Done"},
-            {"id": "DYN-PUB-B", "title": "GitHub Publication", "workflow": "Blocked", "depends_on": ["DYN-PUB-A"]},
-            {"id": "DYN-PUB-C", "title": "GitHub Projects and Historical Tracking", "workflow": "Backlog",
+            {"id": "DYN-PUB-B", "title": "GitHub Publication", "workflow": "Done", "depends_on": ["DYN-PUB-A"]},
+            {"id": "DYN-PUB-C", "title": "GitHub Projects and Historical Tracking", "workflow": "Done",
              "depends_on": ["DYN-PUB-B"]},
             {"id": "DYN-PUB-D", "title": "Website and Public Roadmap", "workflow": "Backlog",
              "depends_on": ["DYN-PUB-C"]},

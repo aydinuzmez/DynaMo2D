@@ -1,0 +1,200 @@
+const container = document.querySelector('#roadmap');
+const results = document.querySelector('#results');
+const message = document.querySelector('#result-count');
+const search = document.querySelector('#find-task');
+const selectors = [...container.querySelectorAll('select')];
+const buttons = [...container.querySelectorAll('.view-switch button')];
+const PAGE = 18;
+
+function element(tag, label, className) {
+  const node = document.createElement(tag);
+  if (label != null) node.textContent = label;
+  if (className) node.className = className;
+  return node;
+}
+function link(label, href) {
+  const node = element('a', label);
+  if (href.startsWith('https://github.com/aydinuzmez/DynaMo2D/')) node.href = href;
+  return node;
+}
+function updateReadout(data) {
+  document.querySelector('#freshness').textContent =
+    'Snapshot updated ' + new Date(data.generated_at).toLocaleString(undefined, { timeZone: 'UTC' }) + ' UTC';
+  const progress = document.querySelector('#progress');
+  const kinds = [['phase','Phases'],['milestone','Milestones'],['task','Tasks'],['subtask','Subtasks']];
+  const rows = data.items;
+  for (const [kind, name] of kinds) {
+    const members = rows.filter(row => row.kind === kind);
+    // Milestone anchors have no independent workflow field. Derive completion from child tasks.
+    const done = members.filter(row => row.workflow === 'Done' || kind === 'milestone' &&
+      rows.some(child => child.parent === row.id) &&
+      rows.filter(child => child.parent === row.id).every(child => child.workflow === 'Done'));
+    const panel = element('div', name, 'panel');
+    panel.append(element('strong', done.length + ' / ' + members.length + ' done'));
+    progress.append(panel);
+  }
+  const criteria = rows.filter(row => /^DYN-P07-AC\d{2}$/.test(row.id));
+  const counts = Object.fromEntries(data.verifications.map(state => [state, criteria.filter(row => row.verification === state).length]));
+  const panel = element('div', 'Phase 07 acceptance', 'panel');
+  panel.append(element('strong', counts.PASS + ' / ' + (criteria.length - counts['NOT APPLICABLE']) + ' PASS'),
+               element('span', counts.PARTIAL + ' PARTIAL · ' + counts['NOT VERIFIED'] + ' NOT VERIFIED'));
+  progress.append(panel);
+}
+
+function start(data) {
+  const rows = data.items;
+  const index = new Map(rows.map(row => [row.id, row]));
+  const children = new Map();
+  for (const row of rows) {
+    if (!children.has(row.parent)) children.set(row.parent, []);
+    children.get(row.parent).push(row);
+    row.searchText = [row.title,row.id,row.summary,row.category,...row.requirements].filter(Boolean).join(' ').toLowerCase();
+  }
+  for (const select of selectors) {
+    const key = select.dataset.filter;
+    const values = key === 'workflow' ? data.workflows : key === 'verification' ? data.verifications :
+      [...new Set(rows.map(row => row[key]).filter(Boolean))].sort();
+    select.append(...values.map(value => new Option(value, value)));
+  }
+  buttons.find(button => button.value === 'timeline').hidden = !rows.some(row => row.due);
+  let view = 'tree';
+  let term = '';
+  let retained = new Set();
+  let filtering = false;
+  const expanded = new Set();
+  const jump = new URLSearchParams(location.search).get('task');
+  if (jump && index.has(jump)) {
+    for (let row = index.get(jump); row; row = index.get(row.parent)) expanded.add(row.id);
+  }
+
+  function detail(row) {
+    const body = element('div', null, 'contents');
+    const meta = [row.id,row.category,row.priority,row.release,row.platform,row.verification_scope].filter(Boolean);
+    if (row.phase) meta.splice(1, 0, 'Phase ' + row.phase);
+    if (row.milestone_key && index.has(row.milestone_key)) meta.push(index.get(row.milestone_key).title);
+    body.append(element('p', meta.join(' · '), 'meta'));
+    if (row.due) body.append(element('p', 'Scheduled milestone · ' + row.due.slice(0,10)));
+    if (row.summary) body.append(element('p', row.summary));
+    if (row.requirements.length) {
+      const list = element('ul');
+      list.append(...row.requirements.map(text => element('li', text)));
+      body.append(element('strong','Acceptance criteria'), list);
+    }
+    for (const [platform, verdict] of Object.entries(row.platform_evidence)) body.append(element('p', platform + ' · ' + verdict));
+    const related = [['Parent', row.parent ? [row.parent] : []], ['Depends on', row.depends_on],
+                     ['Subtasks', (children.get(row.id) || []).filter(item=>item.kind==='subtask').map(item=>item.id)]];
+    for (const [name, ids] of related) {
+      if (!ids.length) continue;
+      const line = element('p', name + ' ');
+      for (const id of ids) {
+        const target = index.get(id);
+        if (target) line.append(link(target.title + ' (' + (target.workflow || 'No workflow') + ')', target.issue), ' · ');
+      }
+      body.append(line);
+    }
+    const evidence = element('p', null, 'meta');
+    evidence.append(link('GitHub issue', row.issue));
+    row.evidence.forEach((href, i) => evidence.append(link('Evidence ' + (i + 1), href)));
+    body.append(evidence, element('p', 'Issue updated ' + row.updated.slice(0,10), 'caption'));
+    return body;
+  }
+
+  function record(row, hierarchical) {
+    const disclosure = element('details', null, hierarchical ? 'branch' : 'card');
+    disclosure.dataset.row = row.id;
+    const summary = element('summary', row.title + ' ');
+    summary.append(element('small', [row.workflow,row.verification].filter(Boolean).join(' · ')));
+    disclosure.append(summary);
+    const fill = () => {
+      if (disclosure.children.length > 1) return;
+      const body = detail(row);
+      if (hierarchical) {
+        for (const child of children.get(row.id) || []) {
+          if (!filtering || retained.has(child.id)) body.append(record(child, true));
+        }
+      }
+      disclosure.append(body);
+    };
+    disclosure.addEventListener('toggle', () => {
+      if (disclosure.open) { expanded.add(row.id); fill(); } else expanded.delete(row.id);
+    });
+    if (expanded.has(row.id) || filtering && hierarchical && (children.get(row.id) || []).some(child => retained.has(child.id))) {
+      disclosure.open = true;
+      fill();
+    }
+    return disclosure;
+  }
+
+  function paginated(parent, records) {
+    let offset = 0;
+    const more = element('button', 'Show more');
+    more.type = 'button';
+    const next = () => {
+      const slice = records.slice(offset, offset + PAGE);
+      const cards = slice.map(row => record(row, false));
+      more.before(...cards);
+      offset += slice.length;
+      more.hidden = offset >= records.length;
+      return cards;
+    };
+    parent.append(more);
+    more.addEventListener('click', () => next()[0]?.querySelector('summary')?.focus());
+    next();
+  }
+
+  function render() {
+    term = search.value.trim().toLowerCase();
+    filtering = term.length > 0 || selectors.some(select => select.value);
+    const visible = rows.filter(row => (!term || row.searchText.includes(term)) &&
+      selectors.every(select => !select.value || row[select.dataset.filter] === select.value));
+    retained = new Set();
+    for (const match of visible) {
+      for (let row = match; row && !retained.has(row.id); row = index.get(row.parent)) retained.add(row.id);
+    }
+    results.replaceChildren();
+    message.textContent = visible.length
+      ? visible.length + ' matching records' : 'No matching records. Try a broader search or clear a filter.';
+    if (!visible.length) return;
+    if (view === 'tree') {
+      results.className = 'list';
+      results.append(...(children.get(null) || []).filter(row => retained.has(row.id)).map(row => record(row,true)));
+    } else if (view === 'board') {
+      results.className = 'board';
+      const tasks = visible.filter(row => row.kind === 'task' || row.kind === 'subtask');
+      for (const state of data.workflows) {
+        const lane = element('section', null, 'lane');
+        const matching = tasks.filter(row => row.workflow === state);
+        lane.append(element('h3', state + ' · ' + matching.length));
+        paginated(lane, matching);
+        results.append(lane);
+      }
+    } else {
+      results.className = 'list';
+      const listed = view === 'timeline' ? visible.filter(row => row.due).sort((a,b) => a.due.localeCompare(b.due)) : visible;
+      paginated(results, listed);
+    }
+  }
+  updateReadout(data);
+  selectors.forEach(select => select.addEventListener('change', render));
+  let update;
+  search.addEventListener('input', () => { clearTimeout(update); update = setTimeout(render, 90); });
+  buttons.forEach(button => button.addEventListener('click', () => {
+    view = button.value;
+    buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    render();
+  }));
+  render();
+  if (jump && index.has(jump)) {
+    const target = results.querySelector('[data-row="' + CSS.escape(jump) + '"] summary');
+    target?.focus();
+  }
+}
+
+fetch(container.dataset.source).then(async response => {
+  if (!response.ok) throw new Error('Snapshot request failed');
+  const data = await response.json();
+  if (data.schema_version !== 1 || !Array.isArray(data.items)) throw new Error('Unsupported snapshot');
+  start(data);
+}).catch(() => {
+  message.textContent = 'The snapshot is unavailable. Open the GitHub Project to browse tasks.';
+});

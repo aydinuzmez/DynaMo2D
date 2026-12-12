@@ -62,7 +62,7 @@ Retain native Unity and Unreal runtimes with standard skeletal animation, Bone A
 
 The [Phase 06 production checkpoint](PHASE_06_VERIFICATION.md) covers v5 persistence, editable mesh and lattice workspaces, Auto Key, and native Metal deformation in the viewport. Remaining acceptance evidence and features stay in Phase 06 scope.
 
-The [Phase 06 nonlinear closeout](PHASE_06_VERIFICATION.md) verifies direct main viewport manipulation through the evaluated deformation stack. Bone-level reverse scheduling is verified against sequential reference evaluation, including connected same-root constraints. Phase 06 is closed on macOS with 30 PASS. The default input profile remains Spine Compatible. Comprehensive historical interaction testing and professional UI refinement remain Phase 07 work, subject to approval.
+The [Phase 06 nonlinear closeout](PHASE_06_VERIFICATION.md) verifies direct main viewport manipulation through the evaluated deformation stack. Bone-level reverse scheduling is verified against sequential reference evaluation, including connected same-root constraints. Phase 06 is closed on macOS with 30 PASS. The published default input profile is DynaMo Default. Comprehensive historical interaction testing and professional UI refinement remain Phase 07 work, subject to approval.
 
 ## Phase 07 — Professional editor (authorized, in progress)
 
@@ -84,8 +84,20 @@ The approved icon is integrated into Qt and the macOS bundle. Windows executable
 
 ## Repository and open-source readiness
 
-Stage A prepares the source candidate, documentation and historical task inventory. Stage B publication requires owner approval and closure of ownership, asset rights and source notice gates. Stage C migrates approved history to GitHub Projects, and Stage D establishes the public website and roadmap. Each stage has its own authorization boundary.
+Stage A prepares the source candidate, documentation and historical task inventory. Stage B publication requires owner approval and closure of ownership, asset rights and source notice gates. Stage C uses the public DynaMo Development Roadmap Project for live tracking. Stage D establishes the public website and roadmap. [DynaMo Development Roadmap](https://github.com/users/aydinuzmez/projects/3) Each stage has its own authorization boundary.
 
 Stage A.1 adopts Apache-2.0 for project-owned source and rehearses an independent root history locally. DynaMo Default replaces the bundled external hotkey reference and preserves live shortcut assignments. Stage B applies the approved ownership and redistribution decisions, verifies a complete source candidate and publishes one clean initial commit. Compiled distribution is a separate release stage.
 
 The first editor task after publication and website completion is **Attachment Hover & Selection Outlines**, before Criterion 13. It preserves existing selection rules and gizmos while drawing alpha-aware or mesh-boundary outlines from evaluated geometry. [Structured development inventory](development-inventory.json)
+
+## Editor follow-up
+
+Stage B published the audited source to the public `develop` branch. A fresh macOS ARM64 Release checkout passed 72/72 tests including native Metal. Hosted macOS editor and headless jobs passed. Both Windows jobs stopped before compilation because MSVC initialization replaced the pinned `VCPKG_ROOT`. The Windows CI Bootstrap Fix is queued separately from native D3D12 and physical input verification. [Public root commit](https://github.com/aydinuzmez/DynaMo2D/commit/4df10d42b790f0e5ad7a7c09f2206ede504042dd) · [Hosted CI](https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448)
+
+Phase 07 also tracks the Mode-Aware Editor & Workspace System and macOS icon refinement. Attachment Hover & Selection Outlines remains the first editor feature after publication and the website, before Criterion 13. Phase 11 retains window and dock resize profiling with Debug and Release percentiles. Phase 01.1 is retained as a historical Foundation stabilization milestone. [Mode-aware specification](../design/MODE_AWARE_EDITOR_WORKSPACE.md) · [Stage C tracking](STAGE_C_GITHUB_PROJECTS.md)
+
+Live issue tracking includes the [Windows CI Bootstrap Fix](https://github.com/aydinuzmez/DynaMo2D/issues/221), [Attachment Hover & Selection Outlines](https://github.com/aydinuzmez/DynaMo2D/issues/220), [Mode-Aware Editor & Workspace System](https://github.com/aydinuzmez/DynaMo2D/issues/222) and [macOS App Icon Refinement](https://github.com/aydinuzmez/DynaMo2D/issues/223). Their GitHub Project fields carry live workflow and verification.
+
+## Public website
+
+Stage D adds a static Astro website with a searchable documentation index and a read-only roadmap derived from GitHub Projects. Its hierarchy, Kanban and list modes use the same snapshot and display the export timestamp. Site deployment is separate from application release and Windows CI repair. [Website maintenance](../../website/README.md) · [Stage D verification](STAGE_D_WEBSITE_VERIFICATION.md)
