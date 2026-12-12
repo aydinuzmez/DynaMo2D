@@ -921,7 +921,36 @@ bool Viewport::exercise_bone_names() {
     QCoreApplication::sendEvent(this, &key);
     return bone_names_;
 }
-bool Viewport::exercise_bone_tool(ObjectId interrupt_character) {
+bool Viewport::exercise_document_replacement(Vector2 release) {
+    const auto session = project_session();
+    const auto revision = document().revision();
+    const auto ids = document().traversal();
+    const auto snapshot = [&] {
+        std::vector<std::optional<ObjectRecord>> result;
+        result.reserve(ids.size());
+        for (const auto id : ids) result.push_back(document().object(id));
+        return result;
+    };
+    const auto records = snapshot();
+    const auto path = project_path();
+    if (path.isEmpty() || !open_project(path) || project_session() == session ||
+        document().revision() != revision || document().traversal() != ids || snapshot() != records)
+        return false;
+    const auto history = document().history_usage();
+    const QPointF at(release.x, release.y);
+    QMouseEvent move(QEvent::MouseMove, at, at, Qt::NoButton, Qt::LeftButton, {});
+    QMouseEvent up(QEvent::MouseButtonRelease, at, at, Qt::LeftButton, Qt::NoButton, {});
+    QCoreApplication::sendEvent(this, &move);
+    QCoreApplication::sendEvent(this, &up);
+    const auto after = document().history_usage();
+    return document().revision() == revision && document().traversal() == ids && snapshot() == records &&
+        history.undo_entries == after.undo_entries && history.redo_entries == after.redo_entries &&
+        !bone_creation_ && !mesh_gesture_ && !paint_gesture_ && !mesh_pointer_ &&
+        pressed_button_ == Qt::NoButton && gesture_scope_.isEmpty() && !scene_.dragging() &&
+        !scene_.has_mesh_preview() && scene_.previewed_weight_vertices() == 0;
+}
+
+bool Viewport::exercise_bone_tool(ObjectId interrupt_character, bool replace_document) {
     const auto failed = [](int line) { qWarning() << "Viewport Create Tool interaction failed" << line; return false; };
     scene_.prepare();
     const auto parent = selected_object();
@@ -978,6 +1007,19 @@ bool Viewport::exercise_bone_tool(ObjectId interrupt_character) {
     }
     send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
     send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    if (replace_document) {
+        if (!bone_creation_ || !status().contains(expected_scope) ||
+            !exercise_document_replacement(point(end))) return failed(__LINE__);
+        select_object(parent);
+        scene_.prepare();
+        if (!input_actions_->invoke("tool.create")) return failed(__LINE__);
+        send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+        if (!bone_creation_ || !status().contains(expected_scope)) return failed(__LINE__);
+        QCoreApplication::sendEvent(this, &escape);
+        send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+        return !bone_creation_ && document().revision() == revision && document().history_usage().undo_entries == 0;
+    }
     send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
     const auto child = selected_object();
     const auto object = document().object(child);

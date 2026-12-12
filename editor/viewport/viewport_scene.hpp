@@ -32,6 +32,10 @@ class ViewportScene {
     void preview_warp_points(std::map<ObjectId, Vector2> points, RigPose::WarpCellPreview cells = {});
     void preview_mesh_rest(ObjectId mesh = {}, RigPose::RestPositions positions = {});
     void preview_ffd_points(std::map<ObjectId, Vector2> points);
+    [[nodiscard]] bool has_mesh_preview() const noexcept {
+        return weight_preview_.has_value() || !warp_preview_.empty() || !warp_cell_preview_.empty() ||
+            !ffd_preview_.empty() || !rest_preview_positions_.empty();
+    }
     [[nodiscard]] std::size_t previewed_weight_vertices() const noexcept { return previewed_weight_vertices_; }
     void begin(ObjectId id, Vector2 world, char mode, bool world_axes);
     enum class TransformAxis { free, x, y };

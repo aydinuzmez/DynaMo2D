@@ -920,6 +920,13 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 app.exit(ok ? 0 : 1);
                 return;
             }
+            if (qEnvironmentVariable("DYNAMO_HIERARCHY_DRAG_CASE") == "stale-reopen" &&
+                qEnvironmentVariableIsSet("DYNAMO_HIERARCHY_DRAG_COORDINATES")) {
+                const bool ok = fresh && workspaces && rig_controls &&
+                                workspaces->exercise() && rig_controls->exercise_inspector();
+                app.exit(ok ? 0 : 1);
+                return;
+            }
             const bool ok = fresh && workspaces && workspaces->exercise() && rig_controls->exercise_inspector() &&
                 rig_controls->exercise_bone_creation() && rig_controls->exercise_property_editors() &&
                 foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&

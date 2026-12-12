@@ -2283,7 +2283,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The native four-character fixture verifies appearance, sparse weights and inheritance reset, master propagation, independent clip evaluation, deterministic reopen and cold restart. Native tests exercise linked weight scope, drag ownership labels, exposure recovery, overlapping capture delivery and pending teardown. Native stale-drop rejection and Setup gesture scope are covered. Linked Rotate, Scale and Shear and owner-switch cancellation for bone and mesh gestures have native evidence. Stale gesture document coverage and historical capture attribution remain partial.",
+              "acceptance_evidence": "The native four-character fixture verifies appearance, sparse weights and inheritance reset, master propagation, independent clip evaluation, deterministic reopen and cold restart. Native tests exercise linked weight scope, drag ownership labels, exposure recovery, overlapping capture delivery and pending teardown. Native stale-drop rejection and Setup gesture scope are covered. Linked Rotate, Scale and Shear and owner-switch cancellation for bone and mesh gestures have native evidence. Native document replacement cancels Create Bone and all four mesh gestures. Native Duplicate Rig and Make Unique evidence and historical capture attribution remain open.",
               "depends_on": [
                 "DYN-P07-VIEWPORT-OUTLINES"
               ]

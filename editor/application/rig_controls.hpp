@@ -753,8 +753,17 @@ class RigControls {
                 std::ranges::any_of(tracks, [&](const auto& track) {
                     return track.target == bone && track.channel == AnimationChannel::translation_x && !track.keys.empty();
                 });
-            if (persisted) qInfo("Integration project reopened with the authored bone pose");
-            return persisted;
+            if (!persisted) return fail(__LINE__);
+            viewport_.preview_character({});
+            viewport_.select_object(bone);
+            viewport_.requestActivate();
+            if (auto* container = window_.centralWidget()) container->setFocus();
+            QCoreApplication::processEvents();
+            if (!viewport_.exercise_bone_tool({}, true)) return fail(__LINE__);
+            qInfo("Native Create Bone document replacement and fresh gesture verified");
+            if (!viewport_.exercise_mesh_viewport({}, {}, true)) return fail(__LINE__);
+            qInfo("Integration project reopened with the authored bone pose");
+            return true;
         }
 
         const auto source = std::get<CharacterDefinition>(project.object(beacon)->rig).skeleton;

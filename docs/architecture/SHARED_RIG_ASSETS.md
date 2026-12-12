@@ -41,3 +41,5 @@ A native capture teardown fixture closes an auxiliary viewport with one Metal re
 Viewport transform, Create Bone and Setup mesh gestures display the ownership scope captured at pointer press. That scope remains visible during movement, including when mesh diagnostics are shown. A change to object selection cancels active gestures before the new selection is installed. Character and mode changes use the established cancellation paths.
 
 The linked pose fixture exercises Rotate, Scale and Shear through Qt pointer events. It checks the captured character scope, sparse overrides, peer and master isolation, and exact history. The Create Bone and mesh fixtures switch the preview owner while the pointer is held and check that cancelling preserves the project and history.
+
+The cold-restart fixture reopens the saved document during Create Bone and mesh vertex, edge, face and warp gestures. Session replacement cancels the captured input before installing the replacement. The old movement and release leave the replacement's records, revision and history intact. Each gesture can start again on the new session.

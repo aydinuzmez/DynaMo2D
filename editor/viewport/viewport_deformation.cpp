@@ -797,7 +797,7 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
     return false;
 }
 
-bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interrupt_character) {
+bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interrupt_character, bool replace_document) {
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup)
         return false;
     scene_.prepare();
@@ -923,6 +923,27 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
                 !mesh_gesture_ || !status().contains(expected_scope)) return false;
             qInfo() << "Native mesh owner switch cancelled the active gesture" << name;
         }
+        if (replace_document) {
+            const auto selection = selected_;
+            const auto tool = mesh_tool_;
+            const auto warp = mesh_warp_;
+            if (!mesh_gesture_ || !exercise_document_replacement(to)) return false;
+            select_objects(selection);
+            scene_.prepare();
+            mesh_tool_ = tool;
+            mesh_attachment_ = id;
+            mesh_warp_ = warp;
+            if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !mesh_gesture_ ||
+                mesh_gesture_->marquee || !status().contains(expected_scope)) return false;
+            QCoreApplication::sendEvent(this, &escape);
+            send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+            const auto after = document().history_usage();
+            const bool unchanged = !mesh_gesture_ && document().revision() == revision &&
+                document().object(object) == old && after.undo_entries == 0 && after.redo_entries == 0;
+            if (unchanged) qInfo() << "Native mesh document replacement and fresh gesture verified" << name;
+            return unchanged;
+        }
         const auto* preview_item = mesh_item();
         if (!preview_item || !outline_matches_prepared_mesh(*preview_item))
             return false;
@@ -986,6 +1007,7 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         if (!drag("03-warp", camera_.screen(affine.local_to_world(point->base + point->definition.offset)),
                   point->id))
             return false;
+        if (replace_document) return true;
         scene_.prepare();
         const auto empty = std::ranges::find_if(points, [](const auto& candidate) { return !candidate.id; });
         if (empty != points.end()) {
