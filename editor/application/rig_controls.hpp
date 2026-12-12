@@ -88,8 +88,20 @@ class RigControls {
 
         auto* authoring_tree = new HierarchyTree(panel);
         authoring_tree->begin = [this](ObjectId object) { return begin_tree_move(object); };
-        authoring_tree->accepts = [this](ObjectId target, DropPosition position) {
-            return hierarchy_drop(target, position).has_value();
+        auto* drag_scope = new QLabel(window_.statusBar());
+        drag_scope->setObjectName("dynamo.tree-drop-scope");
+        window_.statusBar()->addPermanentWidget(drag_scope);
+        drag_scope->hide();
+        authoring_tree->accepts = [this, drag_scope](ObjectId target, DropPosition position) {
+            const auto destination = hierarchy_drop(target, position);
+            const auto accepted = destination.has_value();
+            const auto target_scope = rig_edit_scope(target);
+            const auto row = viewport_.document().object(target);
+            const auto description = target_scope.isEmpty() && row ? QString::fromStdString(row->name) : target_scope;
+            drag_scope->setText((accepted ? QStringLiteral("Drop target: ") : QStringLiteral("Unavailable drop target: ")) +
+                                description);
+            drag_scope->show();
+            return accepted;
         };
         authoring_tree->commit = [this](ObjectId target, DropPosition position) {
             const auto destination = hierarchy_drop(target, position);
@@ -98,7 +110,11 @@ class RigControls {
         authoring_tree->scope = [this] {
             return tree_move_ ? rig_edit_scopes(tree_move_->objects).join(QLatin1Char('\n')) : QString{};
         };
-        authoring_tree->end = [this] { tree_move_.reset(); };
+        authoring_tree->end = [this, drag_scope] {
+            drag_scope->hide();
+            tree_move_.reset();
+        };
+        authoring_tree->leave = [drag_scope] { drag_scope->hide(); };
         tree_ = authoring_tree;
         tree_->setAccessibleName("Project hierarchy");
         tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -2535,6 +2551,7 @@ class RigControls {
             return fail(__LINE__);
         QFile pinned(external_path);
         if (!pinned.open(QIODevice::ReadOnly) || pinned.readAll() != original) return fail(__LINE__);
+        if (!viewport_.exercise_capture_teardown()) return fail(__LINE__);
         qInfo("Verified native attachment and skin authoring, painter-order Metal pixels, linked artwork isolation, animation and deterministic reopen");
         return true;
     }
@@ -4237,7 +4254,7 @@ class RigControls {
         std::function<bool(ObjectId)> begin;
         std::function<bool(ObjectId, DropPosition)> accepts, commit;
         std::function<QString()> scope;
-        std::function<void()> end;
+        std::function<void()> end, leave;
 
       protected:
         void startDrag(Qt::DropActions) override {
@@ -4277,11 +4294,13 @@ class RigControls {
                 event->acceptProposedAction();
             } else {
                 clear_indicator();
+                if (event->source() != this || !item) leave();
                 event->ignore();
             }
         }
         void dragLeaveEvent(QDragLeaveEvent* event) override {
             clear_indicator();
+            leave();
             event->accept();
         }
         void dropEvent(QDropEvent* event) override {
@@ -4527,6 +4546,28 @@ class RigControls {
         };
         const int edge = scenario == "above" || scenario == "cross" ? -1 : (scenario == "below" || scenario == "linked-root") ? 1 : 0;
         if (scenario == "invalid") target_id = other_root;
+        auto* surface = static_cast<HierarchyTree*>(tree_);
+        auto* scope_label = window_.findChild<QLabel*>("dynamo.tree-drop-scope");
+        if (!scope_label) return false;
+        const auto source_scope = surface->scope;
+        const auto accepts = surface->accepts;
+        bool source_observed = false, target_observed = false;
+        QScopedValueRollback source_hook(surface->scope, std::function<QString()>{[&] {
+            const auto shown = source_scope();
+            const auto expected = rig_edit_scope(scenario == "group" ? rig : source_id);
+            source_observed |= !expected.isEmpty() && shown.contains(expected);
+            return shown;
+        }});
+        QScopedValueRollback target_hook(surface->accepts, std::function<bool(ObjectId, DropPosition)>{[&](ObjectId id, DropPosition position) {
+            const bool accepted = accepts(id, position);
+            if (id == target_id) {
+                const auto expected = rig_edit_scope(id);
+                const auto row = project.object(id);
+                const auto name = expected.isEmpty() && row ? QString::fromStdString(row->name) : expected;
+                target_observed |= !name.isEmpty() && !scope_label->isHidden() && scope_label->text().contains(name);
+            }
+            return accepted;
+        }});
         const auto source = point(source_id, 0), target = point(target_id, edge);
         const auto coordinates = QString("%1 %2 %3 %4\n").arg(source.x()).arg(source.y())
                                      .arg(target.x()).arg(target.y()).toUtf8();
@@ -4542,6 +4583,11 @@ class RigControls {
         });
         QTimer::singleShot(rejected_drop ? 3000 : 10000, &wait_for_drop, &QEventLoop::quit);
         wait_for_drop.exec();
+        if (!source_observed || !target_observed) {
+            qWarning() << "Native drag scope not observed" << scenario << source_observed << target_observed;
+            return false;
+        }
+        qInfo() << "Native drag source and target scope verified" << scenario;
         if (rejected_drop) {
             const bool rejected = project.revision() == previous && project.object(source_id) == original_record;
             qInfo() << "OS-mediated invalid hierarchy drop rejected" << scenario << rejected;

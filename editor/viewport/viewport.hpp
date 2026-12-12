@@ -152,6 +152,7 @@ class Viewport final : public QWindow {
     void use_cpu_deformation() noexcept { gpu_deformation_ = false; }
     void benchmark_animation(std::size_t count) { animation_bench_count_ = count; }
     void benchmark_rig() noexcept { rig_benchmark_ = true; }
+    [[nodiscard]] bool exercise_capture_teardown();
     [[nodiscard]] bool exercise_rig();
     [[nodiscard]] bool exercise_character_group_pose(const std::function<bool()>& numeric);
     [[nodiscard]] bool exercise_group_drag(char tool = 'g');
@@ -263,6 +264,7 @@ class Viewport final : public QWindow {
         MeshDefinition geometry;
         ViewportScene::BrushWeights changes;
         std::optional<Vector2> last;
+        QString scope;
     };
     std::optional<PaintGesture> paint_gesture_;
     ObjectId paint_bone_;

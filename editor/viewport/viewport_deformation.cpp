@@ -331,8 +331,15 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                         vertex.influences = row->second;
             }
         }
+        QString scope;
+        if (link) {
+            scope = QStringLiteral("Linked character: %1").arg(QString::fromStdString(character->name));
+        } else if (const auto master = document().object(mesh->parent)) {
+            scope = QStringLiteral("Master rig: %1 · %2 linked characters")
+                .arg(QString::fromStdString(master->name)).arg(document().rig_dependents(master->id).size());
+        }
         paint_gesture_ = PaintGesture{mesh->id, link ? character->id : ObjectId{},
-            {document().id(), document().revision()}, *inverse, std::move(weights), {}, {}};
+            {document().id(), document().revision()}, *inverse, std::move(weights), {}, {}, std::move(scope)};
         dab_mesh_weights(screen);
         return true;
     }
@@ -977,12 +984,25 @@ bool Viewport::exercise_mesh_viewport(const QString& directory) {
         const auto at = camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
             mesh_world(*item, item->mesh->indices[1]) + mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0));
         const auto revision = document().revision();
-        const auto painted_owner = previewed_character() ? previewed_character() : mesh;
+        const auto linked_owner = previewed_character();
+        const auto painted_owner = linked_owner ? linked_owner : mesh;
         const auto previous_owner = document().object(painted_owner);
+        const auto master = document().object(original->parent);
+        const auto expected_scope = linked_owner
+            ? QStringLiteral("Linked character: %1").arg(QString::fromStdString(previous_owner->name))
+            : QStringLiteral("Master rig: %1 · %2 linked characters")
+                  .arg(QString::fromStdString(master->name)).arg(document().rig_dependents(master->id).size());
         if (!send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
-            !paint_gesture_ || document().revision() != revision || scene_.previewed_weight_vertices() == 0)
+            !paint_gesture_ || !status().contains(expected_scope) ||
+            !send(QEvent::MouseMove, at + Vector2{2, 1}, Qt::NoButton, Qt::LeftButton) ||
+            !status().contains(expected_scope) || document().revision() != revision ||
+            scene_.previewed_weight_vertices() == 0)
             return false;
-        cancel_input();
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(this, &escape);
+        if (paint_gesture_ || document().revision() != revision || document().object(painted_owner) != previous_owner)
+            return false;
+        qInfo() << "Native weight stroke scope and Escape verified" << expected_scope;
         if (scene_.previewed_weight_vertices() != 0 || document().object(mesh) != original ||
             !send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
             !send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {}) ||

@@ -675,3 +675,21 @@ The Quartz linked-root test moved a linked-character row with its source linkage
 One remaining ownership case is linked weight painting outside Pose mode. The stroke captures the linked character as its write owner. The shared scope label is currently selection-based, and the linked-character label is selected through the Pose-mode branch. The painting entry point needs a gesture-specific scope assertion before that case can pass.
 
 The final five headless configurations passed 60/60 each. Native Debug, Release and ASan/UBSan passed 79/79 each, and the focused attachment/shared-rig pairs passed 3/3 in each configuration. All twelve traced attachment runs in those suites exercised exactly one activation and delivered both overlapping captures. The targeted run also passed the hidden-pixel readback test. Test counts, project format v6 and the Phase 07 tally remain unchanged. Gate A and Gate B remain PARTIAL.
+
+### Criterion 13 weight ownership and capture teardown
+
+The weight stroke captures its display scope from the same owner used to choose the write command. The native viewport fixture checks that scope after press and movement, uses a Qt Escape event to cancel, verifies an unchanged revision and owner record, and then verifies a committed stroke and atomic undo/redo. The mode integration fixture exercised Beacon's linked ownership outside Pose mode. Its first run later stopped at the outline playback assertion after reporting one sample. The earlier linked inheritance reset remains covered by the four-character fixture.
+
+The capture teardown fixture opens an auxiliary Qt/Metal viewport. On its second presentation it confirms a pending readback and queues a second capture. It then destroys the viewport before either completion, confirms that both callback ownership tokens expired, and checks that no callback ran, no PNG was published and no further frame was presented. The original deadline and neighboring overlap and strict pixel checks remain in place. This is evidence of cancellation on window destruction, with no attribution of the older post-readiness timeout.
+
+| Native ownership surface | Checkpoint |
+| --- | --- |
+| Tree move | The drag image shows the source and the status bar shows the target, including a rejected target. Quartz checks both labels when the native drag starts. Mid-drag character, document session and revision changes retain their guarded paths, with direct native interruption coverage still open. |
+| Translate, Rotate, Scale and Shear | Existing native pointer and history checks remain in the matrix. The full gesture-time owner and interruption matrix remains open. |
+| Create Bone | Existing native drag, Escape and mode-switch checks remain in the matrix. The affected-character label still needs a gesture-time assertion. |
+| Mesh Geometry | Existing native manipulation and cancellation checks remain in the matrix. The gesture-time ownership matrix remains open. |
+| Weight Painting | The captured owner is checked at press and movement. Native Escape checks transient cleanup, and commit and history checks cover the rig and linked paths. Inheritance reset evidence remains in the four-character workflow. |
+
+Quartz confirmed both ownership labels for grouped same-master reparenting and cross-master rejection. The first linked-root attempt did not enter the drag callbacks. The linked-root rerun confirmed both labels, preserved linkage and world transform, and passed single-command undo/redo. The first-attempt evidence is retained.
+
+Final native Debug, Release and ASan/UBSan passed 79/79 each, including the mode integration rerun. The five headless configurations passed 60/60 each. Three traced attachment/shared-rig pairs passed in each desktop configuration. Twelve traced attachment runs exercised pending teardown, exposure recovery and overlapping delivery. The historical post-readiness timeout did not recur. Both gates remain PARTIAL. Criterion 14, project format v6 and the Phase 07 tally remain unchanged.

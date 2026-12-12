@@ -12,6 +12,9 @@
 #include "foundation/animation.hpp"
 #include <QDebug>
 #include <QEvent>
+#include <QEventLoop>
+#include <QPointer>
+#include <QTemporaryDir>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -520,6 +523,54 @@ void Viewport::capture(const QString& path, std::function<void(bool)> done, std:
     capture_done_ = std::move(done);
     schedule_draw();
 }
+bool Viewport::exercise_capture_teardown() {
+    QTemporaryDir directory;
+    if (!directory.isValid()) return false;
+    const auto first = directory.filePath("in-flight.png");
+    const auto second = directory.filePath("queued.png");
+    struct Observations { int callbacks = 0, frames = 0; };
+    const auto observed = std::make_shared<Observations>();
+    auto first_owner = std::make_shared<int>(0);
+    auto second_owner = std::make_shared<int>(0);
+    const std::weak_ptr<int> in_flight = first_owner, queued = second_owner;
+    QEventLoop wait;
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    connect(&deadline, &QTimer::timeout, &wait, &QEventLoop::quit);
+    bool destroyed_pending = false;
+    bool verified = false;
+    std::unique_ptr<Viewport> window;
+    window = std::make_unique<Viewport>([&](QSize) {
+        const auto frame = ++observed->frames;
+        if (frame == 1) {
+            window->capture(first, [observed, owner = std::move(first_owner)](bool) { ++observed->callbacks; });
+        } else if (frame == 2 && window->renderer_->capture_pending()) {
+            window->capture(second, [observed, owner = std::move(second_owner)](bool) { ++observed->callbacks; });
+            QTimer::singleShot(0, &wait, [&] {
+                destroyed_pending = window->renderer_ && window->renderer_->capture_pending() &&
+                    !window->capture_path_.isEmpty() && !in_flight.expired() && !queued.expired();
+                QPointer<Viewport> lifetime(window.get());
+                window.reset();
+                QTimer::singleShot(0, &wait, [&, lifetime] {
+                    verified = destroyed_pending && lifetime.isNull() && in_flight.expired() && queued.expired() &&
+                        observed->callbacks == 0 && observed->frames == 2 &&
+                        !QFileInfo::exists(first) && !QFileInfo::exists(second);
+                    wait.quit();
+                });
+            });
+        }
+    }, [&] { wait.quit(); });
+    window->resize(320, 240);
+    window->show();
+    deadline.start(5000);
+    wait.exec();
+    if (!verified)
+        qWarning() << "Capture teardown failed" << destroyed_pending << observed->frames << observed->callbacks;
+    else
+        qInfo("Native capture teardown released queued and in-flight callbacks without publication or delivery");
+    return verified;
+}
+
 void Viewport::benchmark(std::size_t count, bool multiple) {
     benchmark_count_ = count;
     multiple_textures_ = multiple;
@@ -1376,7 +1427,8 @@ QString Viewport::status() const {
             name = QString::fromStdString(record->name) + QStringLiteral("  •  ");
     const auto editor_mode = input_actions_ && input_actions_->mode() == input::EditorMode::animate
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
-    const auto scope = edit_scope_status_.isEmpty() ? QString{} : edit_scope_status_ + QStringLiteral("  •  ");
+    const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope : edit_scope_status_;
+    const auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
     return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + scope + name +
            QStringLiteral("%1%   %2 selected   %3 draws   %4 triangles")
                .arg(camera_.zoom * 100, 0, 'f', 0)
