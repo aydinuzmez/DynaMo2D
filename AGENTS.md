@@ -67,6 +67,12 @@ During implementation, maintain progress, dependencies, defects, blockers and af
 
 Set the task status to Testing during verification. Record actual results, evidence and platform limitations. Update verification independently from workflow. Set Done only when the applicable completion criteria are satisfied. Link actual commits and pull requests, update affected documentation and retain open verification requirements.
 
+### Primary Git checkout
+
+Use the existing SpineProject directory containing this file as the primary checkout for development, commits, and pushes. Its upstream is `origin` at `https://github.com/aydinuzmez/DynaMo2D.git`, with local `develop` tracking `origin/develop`. Use this checkout for routine development and publication. Keep historical publication checkouts as local evidence.
+
+Preserve private snapshot commits and tool-managed refs. Push only the explicitly intended public branch. Before committing, review staged paths and diffs for original branding metadata, private reports, credentials, nested repositories, and build artifacts. Inspect `git status --short`, stage each reviewed path with `git add -- <path>`, and check `git diff --cached --name-only` and `git diff --cached` before committing. Preserve unrelated working edits. Use the reviewed public logo and icon variants for publication.
+
 ### Public website synchronization
 
 Keep GitHub Issues and Projects authoritative for live task and subtask status. Reconcile stable IDs in the development inventory and GitHub mapping after approved hierarchy changes. Keep technical requirements and evidence in their Markdown sources. Trigger the Website workflow or allow its scheduled refresh after GitHub updates. Review failed snapshots, retain the last valid deployment and preserve the decision history. Treat the website as derived read-only output.
