@@ -722,3 +722,27 @@ The native Apple M4 Pro, macOS ARM64 Release fixture alternated between Transfor
 | Mix scrub input through evaluated preview | 0.0195 / 0.0399 / 0.2035 |
 
 Reproduce with `DYNAMO_MEASURE_CONSTRAINT_INSPECTOR=1 ctest --preset mac-arm64-editor-release -R '^editor.constraint-authoring$' -V`. Timing excludes drawing and Metal presentation. There is no matched pre-change run for this workload.
+
+## Phase 07 mode-aware package integration
+
+Apple M4 Pro, macOS ARM64 Release, native Qt and Dawn Metal. The integration fixture runs on the four-character deformation project. The workspace and constraint fixtures rerun their established workloads. Values are median / P95 / P99 in milliseconds.
+
+| Operation | Scope | Median / P95 / P99 |
+| --- | --- | ---: |
+| Alternate restored custom workspaces, 30 switches | Synchronous mode dispatch and Qt layout restore after cold launch | 17.551 / 21.529 / 22.820 |
+| Established mode switch, 30 switches | Synchronous mode dispatch and Qt layout restore | 21.964 / 26.221 / 27.545 |
+| Tree keys, 60 ticks | CPU key-state update and Qt notifications, 1,600 bones and 400 tracks | 0.0068 / 0.0090 / 0.1923 |
+| Contextual Inspector refresh, 60 switches | Synchronous selection and Inspector layout, 24 selected bones | 0.8831 / 0.9941 / 1.0855 |
+| Constraint Inspector refresh, 60 switches | Synchronous selection and typed property refresh | 0.1716 / 0.2075 / 0.3422 |
+| Constraint mix scrub, 60 samples | Qt input through evaluated CPU preview | 0.0194 / 0.0422 / 0.1896 |
+| Translate, 100 samples per mode | Qt input through prepared CPU preview | Setup 0.0034 / 0.0035 / 0.0046, Animate 0.0025 / 0.0032 / 0.0033 |
+| Vertex, edge, face and warp, 100 samples each | Qt input through prepared CPU preview | Vertex 0.042 / 0.051 / 0.075, edge 0.032 / 0.037 / 0.042, face 0.031 / 0.034 / 0.038, warp 0.012 / 0.014 / 0.015 |
+| Metal drawable intervals, 16 samples | Host presentation callbacks during the integration writer | 16.667 / 108.333 / 108.333 |
+
+Drawable intervals include gaps between interactions and dialog activity. They measure presentation cadence. CPU preparation, GPU execution time and physical scanout have separate measurement boundaries. Previous GPU timing remains in the deformation and outline baselines.
+
+The matched Tree and constraint-preview medians were close to their earlier observations. Established mode-switch median was 21.964 ms versus 15.460 ms at the Views checkpoint. It is within the earlier observed range of mode-switch runs. The restored custom workspace path uses a different fixture. Its result cannot isolate a mode-switch regression.
+
+Reproduce with `DYNAMO_MEASURE_MODE_INTEGRATION=1 DYNAMO_MEASURE_TRANSFORM=1 DYNAMO_METAL_PRESENTATION_TIMING=1 ctest --preset mac-arm64-editor-release -R '^editor.gpu-mode-integration$' -V`. Use the preceding workspace, Tree, Inspector and constraint commands for the component reruns.
+
+The 24-bone contextual Inspector refresh was slower than the earlier 0.5753 ms median. With all other timing switches off, the matched rerun measured 0.8815 / 0.9844 / 1.0296 ms. The numeric drag preview measured 0.0333 / 0.0470 / 0.0622 ms. This confirms the refresh difference versus the earlier checkpoint and does not isolate a change to a particular commit. The integrated change did not alter the production Inspector refresh path.

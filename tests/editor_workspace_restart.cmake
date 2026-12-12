@@ -8,10 +8,17 @@ if(NOT generated STREQUAL "0")
     file(REMOVE_RECURSE "${fixture}")
     message(FATAL_ERROR "Could not generate the restart fixture:\n${generation}${errors}")
 endif()
+set(project "${fixture}/relocated/DynaMo Animation.dynamo")
+set(stage_timeout 20)
+if(INTEGRATION)
+    set(project "${fixture}/deformation/DynaMo Deformation.dynamo")
+    set(extra --mode-integration --character Beacon)
+    set(stage_timeout 40)
+endif()
 foreach(stage IN ITEMS write read)
-    execute_process(COMMAND "${PROGRAM}" --project "${fixture}/relocated/DynaMo Animation.dynamo"
-        --workspace-restart-smoke "${fixture}/workspaces.ini" "${stage}"
-        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE diagnostics TIMEOUT 20)
+    execute_process(COMMAND "${PROGRAM}" --project "${project}"
+        --workspace-restart-smoke "${fixture}/workspaces.ini" "${stage}" ${extra}
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE diagnostics TIMEOUT ${stage_timeout})
     if(stage STREQUAL "write")
         set(expected "Workspace restart fixture written")
     else()

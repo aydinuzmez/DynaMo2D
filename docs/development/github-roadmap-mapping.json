@@ -3697,10 +3697,10 @@
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylf0",
       "fields": {
         "Title": "Integration and verification",
-        "Status": "Backlog",
+        "Status": "Testing",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "NOT VERIFIED"
+        "Verification": "PARTIAL"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },

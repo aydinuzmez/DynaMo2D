@@ -697,6 +697,207 @@ class RigControls {
         finish_numeric_scrub(false);
     }
 
+    bool exercise_mode_integration(bool writing) {
+        const auto fail = [](int line) { qWarning() << "Mode integration failed" << line; return false; };
+        auto& project = viewport_.document();
+        const auto named = [&](std::string_view name) {
+            for (const auto id : project.traversal())
+                if (project.object(id)->name == name) return id;
+            return ObjectId{};
+        };
+        const auto clip = named("Torso Bend");
+        const auto character_named = [&](std::string_view name) {
+            for (const auto id : project.children())
+                if (const auto row = project.object(id); row->name == name && std::holds_alternative<CharacterDefinition>(row->rig))
+                    return id;
+            return ObjectId{};
+        };
+        const auto beacon = character_named("Beacon"), ember = character_named("Ember");
+        if (!clip || !beacon || !ember || !property_animation_) return fail(__LINE__);
+        if (!writing) {
+            const auto bone = named("Integration bone");
+            const auto clip_record = project.object(clip);
+            const auto& tracks = std::get<AnimationDefinition>(clip_record->rig).tracks;
+            const bool persisted = bone && project.validate() &&
+                std::ranges::any_of(tracks, [&](const auto& track) {
+                    return track.target == bone && track.channel == AnimationChannel::translation_x && !track.keys.empty();
+                });
+            if (persisted) qInfo("Integration project reopened with the authored bone pose");
+            return persisted;
+        }
+
+        const auto source = std::get<CharacterDefinition>(project.object(beacon)->rig).skeleton;
+        viewport_.preview_character({});
+        viewport_.select_object(source);
+        viewport_.requestActivate();
+        if (auto* container = window_.centralWidget()) container->setFocus();
+        QCoreApplication::processEvents();
+        const auto original_children = project.children(source);
+        if (!viewport_.exercise_bone_tool()) return fail(__LINE__);
+        ObjectId bone;
+        for (const auto id : project.children(source)) {
+            if (std::ranges::find(original_children, id) != original_children.end()) continue;
+            const auto row = project.object(id);
+            const auto& candidate = std::get<BoneDefinition>(row->rig);
+            if (candidate.length > 0) bone = id;
+        }
+        if (!bone || !project.execute(RenameObject{bone, "Integration bone"})) return fail(__LINE__);
+        viewport_.select_object(bone);
+        const auto setup_before = project.object(bone);
+        if (!viewport_.exercise_group_drag() || project.object(bone) == setup_before) return fail(__LINE__);
+        const auto setup = project.object(bone);
+        if (!actions_.invoke("history.undo") || project.object(bone) != setup_before ||
+            !actions_.invoke("history.redo") || project.object(bone) != setup) return fail(__LINE__);
+
+        for (const char tool : {'r', 's', 'h'}) {
+            if (!viewport_.exercise_group_drag(tool) || project.object(bone)->local.linear == setup->local.linear ||
+                !actions_.invoke("history.undo") || project.object(bone) != setup) return fail(__LINE__);
+        }
+        if (!actions_.invoke("character.pose_mode") || !viewport_.authoring_pose() ||
+            !actions_.invoke("character.pose_mode") || viewport_.authoring_pose()) return fail(__LINE__);
+
+        ObjectId constraint;
+        for (const auto id : project.children(source))
+            if (std::holds_alternative<ConstraintDefinition>(project.object(id)->rig)) {
+                constraint = id;
+                break;
+            }
+        if (!constraint) return fail(__LINE__);
+        viewport_.select_object(constraint);
+        refresh();
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = window_.findChild<QDialog*>("dynamo.constraint-dialog");
+            if (!dialog) return;
+            auto* mix = dialog->findChild<QDoubleSpinBox*>("constraint.mix");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!mix || !buttons) { dialog->reject(); return; }
+            mix->setValue(0.75);
+            buttons->button(QDialogButtonBox::Ok)->click();
+            if (dialog->isVisible()) dialog->reject();
+        });
+        if (!actions_.invoke("rig.constraint_configure") ||
+            std::get<ConstraintDefinition>(project.object(constraint)->rig).mix != 0.75)
+            return fail(__LINE__);
+        const auto setup_constraint = project.object(constraint);
+        const auto other = project.execute(CreateObject{"Integration alternate clip", {}, {}, {},
+            AnimationDefinition{.rig = source, .duration = 48000}});
+        if (!other) return fail(__LINE__);
+
+        viewport_.preview_character(beacon);
+        viewport_.prepare_authoring_frame();
+        ObjectId mesh;
+        for (const auto id : viewport_.rendered_attachments()) {
+            const auto row = project.object(id);
+            const auto* binding = row ? std::get_if<MeshAttachmentDefinition>(&row->rig) : nullptr;
+            if (!binding) continue;
+            mesh = binding->mesh;
+            viewport_.select_object(id);
+            break;
+        }
+        if (!mesh) return fail(__LINE__);
+        // A topology revision cannot preserve weight overrides authored against its predecessor.
+        for (const auto id : project.children()) {
+            const auto row = project.object(id);
+            if (const auto* link = std::get_if<CharacterDefinition>(&row->rig); link && link->mesh_weights.contains(mesh)) {
+                auto updated = *link;
+                updated.mesh_weights.erase(mesh);
+                if (!project.execute(UpdateRig{id, std::move(updated)})) return fail(__LINE__);
+            }
+        }
+        const auto first_character = project.object(beacon), second_character = project.object(ember);
+        const auto original_geometry = project.object(mesh);
+        QTimer::singleShot(0, &window_, [&] {
+            auto* geometry = window_.findChild<QDialog*>("dynamo.mesh-geometry");
+            if (!geometry) return;
+            auto* add = geometry->findChild<QPushButton*>("dynamo.mesh-add-vertex");
+            if (add && !add->isHidden()) {
+                QTimer::singleShot(0, geometry, [] {
+                    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if (!dialog) return;
+                    auto* x = dialog->findChild<QDoubleSpinBox*>("dynamo.mesh-vertex-x");
+                    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                    if (!x || !buttons) { dialog->reject(); return; }
+                    x->setValue(250);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                });
+                add->click();
+            }
+            geometry->accept();
+        });
+        if (!actions_.invoke("mesh.inspect_geometry")) return fail(__LINE__);
+        const auto geometry = project.object(mesh);
+        if (std::get<MeshDefinition>(geometry->rig).vertices.size() !=
+            std::get<MeshDefinition>(original_geometry->rig).vertices.size() + 1) return fail(__LINE__);
+        if (!viewport_.exercise_mesh_viewport()) return fail(__LINE__);
+        const auto switched_revision = project.revision();
+        viewport_.preview_character(ember);
+        viewport_.prepare_authoring_frame();
+        if (viewport_.rendered_attachments().empty() || viewport_.previewed_character() != ember) return fail(__LINE__);
+        viewport_.preview_character(beacon);
+        viewport_.prepare_authoring_frame();
+        const auto initial_skin = viewport_.active_skin(beacon);
+        const auto alternate_skin = std::get<CharacterDefinition>(second_character->rig).skin;
+        viewport_.choose_skin(alternate_skin, beacon);
+        viewport_.prepare_authoring_frame();
+        if (viewport_.active_skin(beacon) != alternate_skin) return fail(__LINE__);
+        viewport_.choose_skin(initial_skin, beacon);
+        viewport_.prepare_authoring_frame();
+        if (project.revision() != switched_revision || project.object(beacon) != first_character ||
+            project.object(ember) != second_character) return fail(__LINE__);
+
+        if (!property_animation_->exercise_deformation([&](ObjectId selected_clip) {
+            return selected_clip == clip && viewport_.exercise_viewport_auto_key(clip, {});
+        }) || project.object(mesh) != geometry) return fail(__LINE__);
+        viewport_.select_object(constraint);
+        refresh();
+        auto* views = window_.findChild<QMenu*>("dynamo.views");
+        if (!views) return fail(__LINE__);
+        const auto entry = [views](const char* id) {
+            const auto entries = views->actions();
+            const auto found = std::ranges::find_if(entries, [id](const auto* item) { return item->data().toString() == id; });
+            return found == entries.end() ? nullptr : *found;
+        };
+        auto* graph = entry("animation.show_graph");
+        const auto* weights = entry("mesh.show_weights");
+        if (!graph || !weights || weights->isEnabled() || entry("view.audio") ||
+            actions_.invoke("tool.create") || actions_.invoke("tool.weights")) return fail(__LINE__);
+        graph->trigger();
+        if (!graph->isChecked()) return fail(__LINE__);
+        auto* mix = window_.findChild<QPushButton*>("dynamo.inspector.constraint.mix");
+        if (!mix || mix->isHidden() || actions_.invoke("rig.constraint_configure")) return fail(__LINE__);
+        mix->click();
+        const auto mix_revision = project.revision();
+        property_number_->setValue(0.35);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        if (project.revision() != mix_revision + 1 || project.object(constraint) != setup_constraint ||
+            !keyed_here_(constraint, AnimationChannel::constraint_mix)) return fail(__LINE__);
+        viewport_.select_object(bone);
+        const auto before_key = project.revision();
+        if (!viewport_.exercise_group_drag() || project.revision() != before_key + 1 ||
+            project.object(bone) != setup || !keyed_here_(bone, AnimationChannel::translation_x))
+            return fail(__LINE__);
+        refresh();
+        if (tree_->isColumnHidden(2) || !items_.at(bone)->toolTip(2).contains("Translate X (key at playhead)") ||
+            !scrub_labels_[0]->text().endsWith(QStringLiteral("◆")) ||
+            !actions_.invoke("animation.next_frame")) return fail(__LINE__);
+        refresh();
+        if (keyed_here_(bone, AnimationChannel::translation_x) ||
+            items_.at(bone)->toolTip(2).contains("Translate X (key at playhead)")) return fail(__LINE__);
+        const auto alternate = other->created_objects.front();
+        for (std::size_t attempts = 0; attempts < project.children().size(); ++attempts) {
+            if (!actions_.invoke("animation.next_clip")) return fail(__LINE__);
+            refresh();
+            if (items_.at(alternate)->text(2) == "Active") break;
+        }
+        if (items_.at(alternate)->text(2) != "Active" ||
+            !items_.at(bone)->text(2).isEmpty() || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        refresh();
+        if (!tree_->isColumnHidden(2) || !project.validate() ||
+            !viewport_.save_project(viewport_.project_path())) return fail(__LINE__);
+        qInfo("Integration verified Create, transforms, topology, FFD, constraints, linked previews, key indicators and save");
+        return true;
+    }
+
     bool exercise_mode_policy() {
         const auto fail = [](int line) { qWarning() << "Mode action policy failed" << line; return false; };
         viewport_.new_project();
@@ -5220,6 +5421,7 @@ class RigControls {
             initial[i] = fields[i].value();
             layout.addRow(QString::fromLatin1(names[i]), &fields[i]);
         }
+        fields[0].setObjectName("constraint.mix");
         fields[7].setObjectName("constraint.offset-x");
         const auto update_context = [&] {
             const auto two_bone = kind.currentIndex() == static_cast<int>(ConstraintKind::two_bone);

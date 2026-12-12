@@ -1,6 +1,6 @@
 # Mode-Aware Editor & Workspace System
 
-This is the current behavior reference for Phase 07 work package `DYN-P07-MODE-WORKSPACE`. Issues #267–274 passed within their documented native macOS ARM64 scope. [Parent #222](https://github.com/aydinuzmez/DynaMo2D/issues/222) remains Testing / PARTIAL, with [package integration #276](https://github.com/aydinuzmez/DynaMo2D/issues/276) open. The individual fixtures exercise DynaMo through Qt and Dawn on Metal. Platform and reference limits are recorded below. [Current verification](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint)
+This is the current behavior reference for Phase 07 work package `DYN-P07-MODE-WORKSPACE`. Issues #267–274 passed within their documented native macOS ARM64 scope. [Parent #222](https://github.com/aydinuzmez/DynaMo2D/issues/222) and [integration #276](https://github.com/aydinuzmez/DynaMo2D/issues/276) remain Testing / PARTIAL. The combined macOS ARM64 fixture passed and the full sanitizer regression gate remains open. The individual fixtures exercise DynaMo through Qt and Dawn on Metal. Platform and reference limits are recorded below. [Current verification](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint)
 
 ## Work item 1
 
@@ -105,4 +105,4 @@ The editor opens in Setup after restart. The native two-process macOS test resto
 
 ## Work item 10
 
-Exercise ShortcutManager, ActionRegistry, InputRouter, the authoritative Command API, unified selection, undo/redo, Auto Key, linked rigs and deformations through native macOS workflows. Retain future Python and MCP access through the existing architecture. Record actual Windows and physical-input coverage independently. Cross-reference Phase 07 criteria 1, 2, 4–6, 8–11, 15, 17, 22–27, 34, 38 and 40. Preserve all baseline results until independently verified evidence supports a change.
+The native integration fixture uses the existing four-character deformation demo. In one editor process it creates and transforms a bone, configures a constraint, authors mesh topology and then keys FFD, a bone transform and constraint mix in Animate. It switches skins, characters, clips and playhead positions, checks the Tree, Inspector and Views, and saves the authored document. A second editor process opens that document, checks the persisted pose key and restores independent custom Setup and Animate layouts. The existing dedicated fixtures retain coverage of empty and stale contexts, input surfaces, grouped constraint kinds and the protected pinned-source workflow. [Package integration evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-package-integration)

@@ -2813,8 +2813,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S10",
                   "title": "Integration and verification",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Testing",
+                  "verification": "PARTIAL",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-10"
                   ]

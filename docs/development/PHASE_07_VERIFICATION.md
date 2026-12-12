@@ -402,7 +402,7 @@ The [mode-aware work package](https://github.com/aydinuzmez/DynaMo2D/issues/222)
 | #273 Mode-aware constraint Inspector | Done / PASS (macOS ARM64) | Native grouped controls, Setup and Animate policy, hierarchy validation and pinned-source override persistence. |
 | #274 Mode-specific workspace layouts | Done / PASS (macOS ARM64) | [Native two-process cold restart and separate hidden and floating dock restoration.](#mode-aware-editor-and-workspace-checkpoint-2) |
 | #275 Reference documentation | Done / PASS (documentation) | [Behavior matrix, action and publication checks](#mode-aware-reference-documentation). |
-| #276 Integration and verification | Backlog / NOT VERIFIED | The checkpoint regressions don't establish acceptance for workflows that remain open. |
+| #276 Integration and verification | Testing / PARTIAL | [Integrated native workflow passed; full sanitizer gate remains open](#mode-aware-package-integration). |
 
 ### Earlier workspace checkpoint evidence
 
@@ -536,3 +536,22 @@ The five established headless configurations passed 60/60 each. Native ARM64 des
 Issue #275 reconciles the current [Setup and Animate behavior matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md) with registered action IDs, DynaMo Default assignments and native verification for Issues #267–274. The current table distinguishes verified editor behavior and unsupported controls from external references. Earlier fixture results and corrections remain in their checkpoints.
 
 The audit checked 30 changed Markdown links, including their repository paths or anchors where applicable, 51 registered action IDs and 22 bundled shortcut entries. Inventory regeneration was byte-identical on repeat and the workspace entries agreed with the GitHub mapping. All six JavaScript website tests and four Python exporter tests passed. The website build generated seven pages. This is documentation acceptance. No new platform or criterion-level verification is recorded. Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Parent #222 remains Testing / PARTIAL, and #276 remains open.
+
+## Mode-aware package integration
+
+The combined macOS ARM64 fixture passed. Issues #276 and #222 remain Testing / PARTIAL because the full sanitizer regression gate remains open. The established Phase 07 tally remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**.
+
+- The native writer opens the generated four-character deformation project with a Metal frame and active GPU deformation. It exercises Create with invalid and valid selection, verifies Escape and cancellation across a mode change, edits translation, rotation, scale and shear through viewport gestures and checks undo and redo. The same bone is reselected for Animate keying.
+- The writer sets constraint mix in the Setup configuration dialog and adds a vertex in the Mesh Geometry dialog. The disposable topology fixture clears only overrides tied to that mesh's old topology. Vertex, edge, face, warp and weight workflows use the existing textured viewport paths. Character and skin switches leave the tested character records and document revision intact.
+- Animate verifies that Setup-only actions reject dispatch, Graph opens through Views, FFD Auto Key preserves the edited mesh topology, and constraint mix and bone pose write keys without changing their Setup records. Forward and reverse playback and timeline scrubbing keep outlines aligned. Tree and Inspector exact-key indicators respond to authored keys, playhead movement and clip changes.
+- The writer saves the project and two independent layouts. The reader is a separate process and verifies the new bone and authored pose key, Setup's custom layout, Animate's floating panel and repeated Tree expansion and scroll restoration. Focused native cases separately cover the other constraint configurations, empty and stale contexts, context-menu rules and pinned external ownership.
+
+Reproduce with `ctest --preset mac-arm64-editor-release -R '^editor.gpu-mode-integration$' -V`. The fixture uses Qt-delivered events and Dawn Metal. Windows x64, Direct3D 12, physical keyboard, mouse and trackpad use, physical scanout and historical Spine 4.3.00 parity remain unverified. Audio and unsupported reference controls have no verification claim.
+
+### Regression results and open gate
+
+All five headless configurations passed 60/60 each. Desktop Debug passed 79/79. Release initially passed 78/79, then passed eight focused attachment reruns and a full 79/79 rerun. ASan/UBSan initially passed 78/79. The combined mode-aware test itself passed in Debug, Release and ASan/UBSan.
+
+The initial Release failure occurred in the existing red-front draw-order, capture and history assertion. The initial sanitizer failure occurred in the existing pinned external artwork capture and history sequence, which also failed intermittently during the Tree checkpoint. A focused sanitizer repeat and the full sanitizer rerun failed in the existing missing-mapping capture and history assertion. The failures were workflow assertions without a reported sanitizer violation. The exact failing condition and common cause remain unresolved. The attachment assertions and deadlines were preserved.
+
+See [package timing](PERFORMANCE_BASELINE.md#phase-07-mode-aware-package-integration) for CPU and Qt timing, Metal drawable cadence and the slower Inspector refresh observed against its earlier baseline.

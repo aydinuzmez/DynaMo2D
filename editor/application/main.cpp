@@ -372,6 +372,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     const auto restart_at = arguments.indexOf(QStringLiteral("--workspace-restart-smoke"));
     const bool restart_smoke = restart_at >= 0 && restart_at + 2 < arguments.size();
+    const bool integration_smoke = restart_smoke && arguments.contains(QStringLiteral("--mode-integration"));
     const auto workspace_capture_at = arguments.indexOf(QStringLiteral("--capture-workspaces"));
     const bool workspace_capture = workspace_capture_at >= 0 && workspace_capture_at + 1 < arguments.size();
     const bool development_run = std::ranges::any_of(arguments, [](const QString& value) {
@@ -495,8 +496,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
                     const auto stage_name = arguments.at(restart_at + 2);
-                    const bool ok = workspaces && (stage_name == "write" || stage_name == "read") &&
-                                    workspaces->exercise_restart(stage_name == "write", actions);
+                    const bool writing = stage_name == "write";
+                    const bool ok = workspaces && (writing || stage_name == "read") &&
+                        (!integration_smoke || (rig_controls && viewport->gpu_deformed_vertices() > 0 &&
+                                                rig_controls->exercise_mode_integration(writing))) &&
+                        workspaces->exercise_restart(writing, actions);
                     app.exit(ok ? 0 : 1);
                 });
                 return;

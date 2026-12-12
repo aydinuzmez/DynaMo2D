@@ -98,6 +98,12 @@ if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headl
                 "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py"
                 -P "${PROJECT_SOURCE_DIR}/tests/editor_workspace_restart.cmake")
         set_tests_properties(editor.gpu-workspace-restart PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 65)
+        add_test(NAME editor.gpu-mode-integration
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_deformation_demo.py" -DINTEGRATION=ON
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_workspace_restart.cmake")
+        set_tests_properties(editor.gpu-mode-integration PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 105)
         add_test(NAME editor.gpu-animation-smoke
             COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
                 "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"

@@ -968,6 +968,7 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
     if (!record || !std::holds_alternative<MeshDefinition>(record->rig))
         return false;
     QDialog dialog(&window);
+    dialog.setObjectName("dynamo.mesh-geometry");
     dialog.setWindowTitle(QString::fromStdString(record->name) + (character ? QStringLiteral(" — Character Weights") : QString{}));
     auto* layout = new QVBoxLayout(&dialog);
     auto* status = new QLabel(&dialog);
@@ -1038,6 +1039,7 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
         return item;
     };
     auto* insert = button("Add Vertex…");
+    insert->setObjectName("dynamo.mesh-add-vertex");
     auto* add_face = button("Add Face");
     auto* remove = button("Delete Selection…");
     auto* triangulate = button("Triangulate…");
@@ -1326,6 +1328,7 @@ bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exer
     QObject::connect(insert, &QPushButton::clicked, &dialog, [&] {
         PropertyDialog fields(window, QStringLiteral("Add Mesh Vertex"));
         auto* x = fields.number("X", 0);
+        x->setObjectName("dynamo.mesh-vertex-x");
         auto* y = fields.number("Y", 0);
         auto* u = fields.number("U", 0.5);
         auto* v = fields.number("V", 0.5);

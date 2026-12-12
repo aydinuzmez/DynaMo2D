@@ -427,6 +427,19 @@ bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& act
                    "round-trip Setup and Tree anchor"))
             return false;
     }
+    if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_MODE_INTEGRATION")) {
+        std::array<qint64, 30> samples{};
+        QElapsedTimer timer;
+        for (auto& sample : samples) {
+            timer.start();
+            if (!change_mode()) return false;
+            sample = timer.nsecsElapsed();
+        }
+        std::ranges::sort(samples);
+        qInfo("Restored workspace mode switch (30 samples): median %.3f ms, P95 %.3f ms, P99 %.3f ms",
+              static_cast<double>(samples[14]) / 1e6, static_cast<double>(samples[28]) / 1e6,
+              static_cast<double>(samples[29]) / 1e6);
+    }
     qInfo("Workspace cold restart verified both custom layouts, floating panels and Tree state");
     return true;
 }

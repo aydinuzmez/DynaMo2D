@@ -681,22 +681,22 @@ bool Viewport::exercise_rig() {
     scene_.prepare();
     return !scene_.bones.empty() && !scene_.items.empty() && document().object(selected.id) == original;
 }
-bool Viewport::exercise_group_drag() {
+bool Viewport::exercise_group_drag(char tool) {
     scene_.prepare();
-    select_tool('g');
+    select_tool(tool);
     const auto gizmo = transform_gizmo();
     if (!gizmo) {
         qWarning() << "Group gesture has no gizmo, selected" << selected_.size() << "bones" << scene_.bones.size();
         return false;
     }
-    const auto from = camera_.screen(gizmo->x);
-    const auto to = from + Vector2{24, 0};
+    const auto from = camera_.screen(tool == 'h' ? gizmo->y : gizmo->x);
+    const auto to = from + (tool == 'g' ? Vector2{24, 0} : Vector2{-20, 18});
     const auto send = [&](QEvent::Type type, Vector2 position, Qt::MouseButton button, Qt::MouseButtons held) {
         const QPointF at(position.x, position.y);
         QMouseEvent event(type, at, at, button, held, {});
         return route_pointer(event);
     };
-    if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_TRANSFORM")) {
+    if (tool == 'g' && qEnvironmentVariableIsSet("DYNAMO_MEASURE_TRANSFORM")) {
         QElapsedTimer timer;
         std::array<qint64, 100> samples{};
         const auto revision = document().revision();

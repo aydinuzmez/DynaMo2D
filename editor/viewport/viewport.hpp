@@ -153,7 +153,7 @@ class Viewport final : public QWindow {
     void benchmark_rig() noexcept { rig_benchmark_ = true; }
     [[nodiscard]] bool exercise_rig();
     [[nodiscard]] bool exercise_character_group_pose(const std::function<bool()>& numeric);
-    [[nodiscard]] bool exercise_group_drag();
+    [[nodiscard]] bool exercise_group_drag(char tool = 'g');
     [[nodiscard]] bool exercise_bone_tool();
     [[nodiscard]] bool exercise_bone_names();
     [[nodiscard]] bool exercise_input();
