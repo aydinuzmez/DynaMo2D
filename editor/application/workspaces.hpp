@@ -27,6 +27,7 @@ class Workspaces {
     void reset();
     void maximize_viewport();
     void switch_mode(bool animate);
+    bool exercise_restart(bool writing, const input::ActionRegistry& actions);
     bool exercise_modes(const input::ActionRegistry& actions);
     bool exercise();
     bool capture_presets(Viewport& viewport, const QString& directory, const input::ActionRegistry& actions);

@@ -358,6 +358,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
     const bool workspace_smoke = attachment_smoke || constraint_smoke || arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto restart_at = arguments.indexOf(QStringLiteral("--workspace-restart-smoke"));
+    const bool restart_smoke = restart_at >= 0 && restart_at + 2 < arguments.size();
     const auto workspace_capture_at = arguments.indexOf(QStringLiteral("--capture-workspaces"));
     const bool workspace_capture = workspace_capture_at >= 0 && workspace_capture_at + 1 < arguments.size();
     const bool development_run = std::ranges::any_of(arguments, [](const QString& value) {
@@ -479,6 +481,17 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             if (window.viewport)
                 window.refresh_title();
+            if (restart_smoke) {
+                if (stage != Stage::initial) return;
+                stage = Stage::finished;
+                QTimer::singleShot(0, &app, [&] {
+                    const auto stage_name = arguments.at(restart_at + 2);
+                    const bool ok = workspaces && (stage_name == "write" || stage_name == "read") &&
+                                    workspaces->exercise_restart(stage_name == "write", actions);
+                    app.exit(ok ? 0 : 1);
+                });
+                return;
+            }
             if (measure_timeline && animation_panel) {
                 animation_panel->measure_timeline();
                 QTimer::singleShot(0, &app, &QCoreApplication::quit);
@@ -800,14 +813,16 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     }
     window.setCentralWidget(QWidget::createWindowContainer(viewport, &window));
     if ((!development_run || workspace_smoke || workspace_capture) && rig_controls) {
-        if (workspace_smoke || workspace_capture) {
+        if (restart_smoke) {
+            workspace_settings = std::make_unique<QSettings>(arguments.at(restart_at + 1), QSettings::IniFormat);
+        } else if (workspace_smoke || workspace_capture) {
             workspace_fixture.emplace();
             if (!workspace_fixture->isValid()) return 1;
             workspace_settings = std::make_unique<QSettings>(workspace_fixture->filePath("workspaces.ini"), QSettings::IniFormat);
         } else
             workspace_settings = std::make_unique<QSettings>("DynaMo", "DynaMo");
         window.editor_settings = workspace_settings.get();
-        if (!workspace_capture) {
+        if (!workspace_capture && !restart_smoke) {
             const auto data = workspace_smoke ? workspace_fixture->path()
                 : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
             if (!data.isEmpty()) window.enable_recovery(QDir(data).filePath("Recovery"));

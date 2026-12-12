@@ -4,7 +4,7 @@ Phase 07 work package `DYN-P07-MODE-WORKSPACE`, High priority. Current native ev
 
 ## Implementation checkpoint
 
-Issues [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222), [#267](https://github.com/aydinuzmez/DynaMo2D/issues/267) and [#274](https://github.com/aydinuzmez/DynaMo2D/issues/274) are **Testing / PARTIAL**. The native editor shares one mode policy, gates Setup authoring actions, cancels active gestures on a mode switch and restores separate Setup and Animate layouts. Other subtasks remain open.
+Issues [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) and [#267](https://github.com/aydinuzmez/DynaMo2D/issues/267) are **Testing / PARTIAL**. [#274](https://github.com/aydinuzmez/DynaMo2D/issues/274) is **Done / PASS** in the macOS ARM64 scope. The native editor shares one mode policy, gates Setup authoring actions, cancels active gestures on a mode switch and restores separate Setup and Animate layouts. Other subtasks remain open.
 
 | Action family | Setup behavior | Animate behavior |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Issues [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222), [#267](https:/
 | Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
 | Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
 
-Remaining work includes a complete Views audit, Tree channel indicators, contextual Inspector and constraint groups, the requested mesh-control inventory, selection-sensitive Create presentation, and cold-launch workspace restoration verification. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint).
+Remaining work includes a complete Views audit, Tree channel indicators, contextual Inspector and constraint groups, the requested mesh-control inventory, and selection-sensitive Create presentation. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint-2).
 
 ## Work item 1
 
@@ -47,7 +47,7 @@ Audit the existing constraint model first. Expose appropriate source and target,
 
 ## Work item 8
 
-Setup defaults to a large viewport, right-side Tree and contextual properties, optional rigging and weight panels, and an optional animation timeline. Animate defaults to the viewport, Tree and contextual properties, animation panels, bottom Dopesheet and Graph, playback and keying controls. Restore customized docking and user-defined workspaces independently. Verify resets, restart persistence, floating docks and repeatable mode transitions.
+Setup defaults to a large viewport, right-side Tree and contextual properties, optional rigging and weight panels, and an optional animation timeline. Animate defaults to the viewport, Tree and contextual properties, animation panels, bottom Dopesheet and Graph, playback and keying controls. Restore customized docking and user-defined workspaces independently. The native restart test uses two desktop processes and an isolated settings file. Setup restores its custom layout at launch. Switching to Animate restores its separate custom layout and floating panel. Tree expansion and the scroll anchor survive repeated mode transitions in the reopened document. The existing workspace regression verifies layout reset.
 
 ## Work item 9
 

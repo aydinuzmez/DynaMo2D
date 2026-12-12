@@ -3663,14 +3663,14 @@
       "number": 274,
       "node_id": "I_kwDOWQOmB88AAAABnvThPw",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/274",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylfY",
       "fields": {
         "Title": "Mode-specific workspace layouts",
-        "Status": "Testing",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "PARTIAL"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },

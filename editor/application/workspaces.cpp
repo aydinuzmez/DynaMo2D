@@ -20,6 +20,8 @@
 #include <QSettings>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QScrollBar>
+#include <QTreeWidget>
 #include <QVariantMap>
 #include <algorithm>
 
@@ -293,6 +295,52 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, c
     return true;
 }
 
+bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& actions) {
+    auto* tree = docks_[0]->findChild<QTreeWidget*>();
+    const auto check = [](bool accepted, const char* phase) {
+        if (!accepted) qWarning() << "Workspace restart assertion failed:" << phase;
+        return accepted;
+    };
+    if (!check(tree && tree->topLevelItemCount(), "loaded Tree")) return false;
+    int branch_index = 0;
+    while (branch_index < tree->topLevelItemCount() && !tree->topLevelItem(branch_index)->childCount())
+        ++branch_index;
+    auto* branch = tree->topLevelItem(branch_index);
+    if (!check(branch, "expandable rig branch")) return false;
+    const auto change_mode = [&] { return actions.invoke("animation.mode"); };
+    if (writing) {
+        docks_[1]->hide();
+        if (!save_as("Restart Setup") || !change_mode()) return false;
+        docks_[2]->setFloating(true);
+        docks_[2]->show();
+        docks_[3]->show();
+        if (!save_as("Restart Animate")) return false;
+        // Destruction persists the active Animate layout; switching persisted Setup.
+        qInfo("Workspace restart fixture written");
+        return true;
+    }
+    if (!check(!animate_ && active_ == "Restart Setup" && docks_[1]->isHidden(), "cold Setup")) return false;
+    branch->setExpanded(true);
+    tree->expandAll();
+    tree->doItemsLayout();
+    auto* scroll = tree->verticalScrollBar();
+    if (!check(scroll->maximum() > 0, "scroll fixture")) return false;
+    scroll->setValue(scroll->maximum() / 2);
+    const auto scroll_anchor = scroll->value();
+    for (int i = 0; i < 2; ++i) {
+        if (!check(change_mode() && active_ == "Restart Animate" && docks_[2]->isFloating() &&
+                   !docks_[2]->isHidden() && !docks_[3]->isHidden() && !docks_[1]->isHidden(),
+                   "cold Animate and floating panel"))
+            return false;
+        if (!check(change_mode() && active_ == "Restart Setup" && docks_[1]->isHidden() &&
+                   tree->topLevelItem(branch_index) == branch && branch->isExpanded() && scroll->value() == scroll_anchor,
+                   "round-trip Setup and Tree anchor"))
+            return false;
+    }
+    qInfo("Workspace cold restart verified both custom layouts, floating panels and Tree state");
+    return true;
+}
+
 bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
     const auto* create = toolbar_actions_.value("tool.create");
     const auto* mode = toolbar_actions_.value("animation.mode");
@@ -338,18 +386,20 @@ bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
 bool Workspaces::exercise() {
     for (const auto& name : presets)
         if (!activate(name)) return false;
-    std::array<qint64, 30> switch_samples{};
-    QElapsedTimer timer;
-    for (std::size_t i = 0; i < switch_samples.size(); ++i) {
-        timer.start();
-        if (!activate(presets[static_cast<qsizetype>(i % static_cast<std::size_t>(presets.size()))]))
-            return false;
-        switch_samples[i] = timer.nsecsElapsed();
+    if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_MODE_SWITCH")) {
+        std::array<qint64, 30> switch_samples{};
+        QElapsedTimer timer;
+        for (std::size_t i = 0; i < switch_samples.size(); ++i) {
+            timer.start();
+            if (!activate(presets[static_cast<qsizetype>(i % static_cast<std::size_t>(presets.size()))]))
+                return false;
+            switch_samples[i] = timer.nsecsElapsed();
+        }
+        std::ranges::sort(switch_samples);
+        qInfo("Workspace switch through restored Qt layout (30 switches): median %.3f ms, P95 %.3f ms, P99 %.3f ms",
+              static_cast<double>(switch_samples[14]) / 1e6, static_cast<double>(switch_samples[28]) / 1e6,
+              static_cast<double>(switch_samples[29]) / 1e6);
     }
-    std::ranges::sort(switch_samples);
-    qInfo("Workspace switch through restored Qt layout (30 switches): median %.3f ms, P95 %.3f ms, P99 %.3f ms",
-          static_cast<double>(switch_samples[14]) / 1e6, static_cast<double>(switch_samples[28]) / 1e6,
-          static_cast<double>(switch_samples[29]) / 1e6);
     if (!activate("Animation") || docks_[2]->isHidden()) return false;
     docks_[2]->setFloating(true);
     if (!docks_[2]->isFloating() || !activate("Rigging") || !activate("Animation") || !docks_[2]->isFloating())

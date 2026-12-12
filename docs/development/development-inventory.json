@@ -2795,8 +2795,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S08",
                   "title": "Mode-specific workspace layouts",
-                  "workflow": "Testing",
-                  "verification": "PARTIAL",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-8"
                   ]

@@ -421,3 +421,20 @@ Windows x64, Direct3D 12, physical input and display scanout remain NOT VERIFIED
 | ARM64 desktop Debug, Release and ASan/UBSan with native Metal | 76/76 each |
 
 The checkpoint does not change project format v6 or the DynaMo Default shortcut profile.
+
+## Mode-Aware Editor and Workspace Checkpoint 2
+
+[Issue #274](https://github.com/aydinuzmez/DynaMo2D/issues/274) passed within the native macOS ARM64 scope. The test launches two independent editor processes against the same generated project and isolated settings file. The first saves separate custom layouts. After a cold start, Setup restores its hidden Inspector and Animate restores its floating Animation dock, visible Rig Controls and Inspector. Two round trips retain Tree expansion, the scroll anchor and the existing Tree instance. The existing workspace test still covers default reset. Tree presentation state is checked across switches in the restarted session.
+
+The test waits for the editor's native frame callback before checking the widgets. Reproduce with `ctest --preset mac-arm64-editor-release -R '^editor.gpu-workspace-restart$' -V`. Repeated Release starts verified the fixture after removing its assumption that the first Tree root is expandable. Workspace timing loops are opt-in. Sanitizer CTest runs unset the timing variable and retain the existing 25-second functional workspace deadline.
+
+[Issue #267](https://github.com/aydinuzmez/DynaMo2D/issues/267) remains Testing / PARTIAL. The new test reopens a generated project and toggles modes. Setup still enables the Create tool without a valid parent selected. The viewport checks the parent before beginning the gesture. Issue #267 still needs selection-sensitive availability across input surfaces and dedicated save/reopen coverage for linked character context and history. Views, Tree indicators, contextual Inspector, mesh and transform controls, constraint groups and package verification remain open. Phase 07 stays at **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**.
+
+Both Windows jobs on the preceding commit failed while bootstrapping vcpkg, before compilation. MSVC selected a Visual Studio vcpkg bootstrap path that did not exist. Windows runtime behavior and Direct3D 12 remain unverified. [Hosted CI evidence](https://github.com/aydinuzmez/DynaMo2D/actions/runs/48956713008) · [Bootstrap issue](https://github.com/aydinuzmez/DynaMo2D/issues/221)
+
+| Regression configuration | Result |
+| --- | --- |
+| ARM64 headless Debug, Release, RelWithDebInfo and ASan/UBSan | 59/59 each |
+| Rosetta x64 headless Debug | 59/59 |
+| ARM64 desktop Debug, Release and ASan/UBSan | 77/77 each, including the new native restart case |
+| Repeated ARM64 Release restart case | 8/8 |

@@ -250,10 +250,10 @@ def main():
         "Mode-aware constraint Inspector", "Mode-specific workspace layouts",
         "Reference documentation", "Integration and verification",
     ), 1):
-        testing = index in (1, 8)
+        workflow, verification = {1: ("Testing", "PARTIAL"), 8: ("Done", "PASS")}.get(
+            index, ("Backlog", "NOT VERIFIED"))
         mode["subtasks"].append({"id": f"{mode['id']}-S{index:02}", "title": topic,
-                                 "workflow": "Testing" if testing else "Backlog",
-                                 "verification": "PARTIAL" if testing else "NOT VERIFIED",
+                                 "workflow": workflow, "verification": verification,
                                  "evidence": [f"docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-{index}"]})
     icon = task(group, "DYN-BRANDING-MAC-ICON", "macOS App Icon Refinement", "NOT VERIFIED",
                 f"{DEVELOPMENT}/BRANDING_INTEGRATION.md")
