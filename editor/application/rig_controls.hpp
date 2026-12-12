@@ -645,9 +645,9 @@ class RigControls {
         add(menu, "character.show_rigs", "", "", QStringLiteral("Show Rig Assets"),
             [this] { viewport_.preview_character({}); }, {});
         add(menu, "character.skin", "", "", QStringLiteral("Character Skin…"),
-            [this] { edit_character_appearance(false); });
+            [this] { edit_character_appearance(false); }, input::EditorMode::setup, [this] { return has_selected_character(); });
         add(menu, "character.artwork", "", "", QStringLiteral("Character Artwork…"),
-            [this] { edit_character_appearance(true); });
+            [this] { edit_character_appearance(true); }, input::EditorMode::setup, [this] { return has_selected_character(); });
         add(menu, "character.mesh_attachment", "", "", QStringLiteral("Assign Character Mesh…"),
             [this] { assign_character_mesh(); }, input::EditorMode::setup, [this] {
                 const auto row = selected();
@@ -667,12 +667,20 @@ class RigControls {
             const auto* link = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
             return viewport_.selected_objects().size() == 1 && link && link->external;
         });
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        add(menu, "character.preview_external_animation", "", "", QStringLiteral("Preview External Animation…"),
+            [this] { preview_external_animation(); }, input::EditorMode::setup, [this] {
+                const auto record = selected();
+                const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+                return viewport_.selected_objects().size() == 1 && link && link->external;
+            });
+#endif
         add(menu, "character.translation", "", "", QStringLiteral("Character Bone Translation…"),
-            [this] { edit_character_translation(); });
+            [this] { edit_character_translation(); }, input::EditorMode::setup, [this] { return has_selected_character(); });
         add(menu, "character.length", "", "", QStringLiteral("Character Bone Length…"),
-            [this] { edit_character_length(false); });
+            [this] { edit_character_length(false); }, input::EditorMode::setup, [this] { return has_selected_character(); });
         add(menu, "character.reset_override", "", "", QStringLiteral("Reset Character Bone Override…"),
-            [this] { edit_character_length(true); });
+            [this] { edit_character_length(true); }, input::EditorMode::setup, [this] { return has_selected_character(); });
         add(menu, "rig.duplicate", "", "", QStringLiteral("Duplicate Rig…"), [this] {
             const auto record = selected();
             if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig))
@@ -2860,8 +2868,16 @@ class RigControls {
         viewport_.preview_character(external_id);
         viewport_.select_object(external_id);
         refresh();
-        if (!items_.contains(external_id) || !inspector_->text().contains("Pinned external rig"))
+        if (!items_.contains(external_id) || items_.at(external_id)->text(1) != "External character" ||
+            !items_.at(external_id)->toolTip(1).contains("PinnedArtwork.dynamo") ||
+            !inspector_->text().contains("Pinned external rig") ||
+            !inspector_->text().contains(QString::fromStdString(id_string(master_pin.document))))
             return fail(__LINE__);
+        kind_filter_->setCurrentText("Character");
+        if (items_.at(external_id)->isHidden()) return fail(__LINE__);
+        kind_filter_->setCurrentIndex(0);
+        viewport_.preview_character({});
+        viewport_.select_object(external_id);
         if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
                 auto* attachment = dialog.findChild<QComboBox*>("character.target");
                 auto* asset = dialog.findChild<QComboBox*>("character.asset");
@@ -2875,21 +2891,109 @@ class RigControls {
         if (!peer_link) return fail(__LINE__);
         const auto external_peer = peer_link->created_objects.front();
         const auto external_peer_record = owner.object(external_peer);
-        auto override_setup = std::get<CharacterDefinition>(owner.object(external_id)->rig);
-        override_setup.bones[ids[1]].length = 30;
-        if (!owner.execute(UpdateRig{external_id, override_setup})) return fail(__LINE__);
-        if (bone_tip(external_peer) != inherited_tips.front() ||
-            bone_tip(external_id) != inherited_tips.front() + Vector2{6, 0})
+        const auto bone_override = [&](const QString& action, double value) {
+            viewport_.select_object(external_id);
+            return form(action, "dynamo.character-bone-override", [&](QDialog& dialog) {
+                auto* target = dialog.findChild<QComboBox*>("character.bone");
+                auto* field = dialog.findChild<QDoubleSpinBox*>("character.bone.value");
+                auto* inherited = dialog.findChild<QLabel*>("character.bone.inherited");
+                if (!target || !inherited || !choose_item(*target, "Artwork bone") ||
+                    !inherited->text().contains("Source")) return false;
+                if (field) field->setValue(value);
+                return true;
+            });
+        };
+        const auto inherited_record = owner.object(external_id);
+        if (!bone_override("character.length", 30)) return fail(__LINE__);
+        const auto length_record = owner.object(external_id);
+        if (!bone_override("character.translation", 4) ||
+            bone_tip(external_id) != inherited_tips.front() + Vector2{10, 0} ||
+            bone_tip(external_peer) != inherited_tips.front() ||
+            owner.object(external_peer) != external_peer_record ||
+            !owner.undo() || owner.object(external_id) != length_record)
             return fail(__LINE__);
+        if (!bone_override("character.reset_override", 0) ||
+            owner.object(external_id) != inherited_record ||
+            !owner.undo() || owner.object(external_id) != length_record ||
+            !owner.redo() || owner.object(external_id) != inherited_record ||
+            !owner.undo() || owner.object(external_id) != length_record)
+            return fail(__LINE__);
+        auto* preview_action = menu_action("character.preview_external_animation");
+        const auto playback_revision_before = owner.revision();
+        const auto verify_external_playback = [&](ObjectId character, int position, Vector2 expected_tip) {
+            if (!preview_action) return false;
+            viewport_.select_object(character);
+            bool passed = false;
+            QTimer check;
+            QElapsedTimer elapsed;
+            QObject::connect(&check, &QTimer::timeout, &window_, [&] {
+                auto* dialog = window_.findChild<QDialog*>("dynamo.external-animation");
+                if (!dialog || !dialog->isVisible()) return;
+                auto* slider = dialog->findChild<QSlider*>("external.playhead");
+                auto* play = dialog->findChild<QPushButton*>("external.play");
+                if (!slider || !play) { dialog->reject(); return; }
+                if (!elapsed.isValid()) {
+                    slider->setValue(position);
+                    viewport_.prepare_authoring_frame();
+                    if (viewport_.previewed_character() != character ||
+                        viewport_.inspector_bone_tip(ids[1]) != expected_tip) {
+                        dialog->reject();
+                        return;
+                    }
+                    elapsed.start();
+                    play->click();
+                    return;
+                }
+                if (slider->value() != position) {
+                    passed = true;
+                    dialog->reject();
+                } else if (elapsed.elapsed() >= 2000) dialog->reject();
+            });
+            check.start(10);
+            return activate_rig_menu(preview_action) && passed;
+        };
+        viewport_.preview_character(external_id);
+        if (!verify_external_playback(external_id, 5000, inherited_tips.front() + Vector2{30, 0}) ||
+            !verify_external_playback(external_peer, 2500, inherited_tips.front() + Vector2{12, 0}) ||
+            owner.revision() != playback_revision_before || owner.object(external_peer) != external_peer_record ||
+            owner.object(external_id) != length_record)
+            return fail(__LINE__);
+        viewport_.preview_character(external_id);
         viewport_.select_object(external_id);
+        auto weighted_external = std::get<CharacterDefinition>(length_record->rig);
+        weighted_external.mesh_weights[ids[3]] = {0, {{{2, 1}, {{ids[2], 1}}}}};
+        if (!owner.execute(UpdateRig{external_id, weighted_external})) return fail(__LINE__);
         const auto read_bytes = [](const QString& name) {
             QFile file(name);
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
         };
         if (read_bytes(external_path) != original) return fail(__LINE__);
         auto updated_source = ProjectFormat::load(project_file_path(external_path));
-        if (!updated_source || !(*updated_source)->execute(UpdateTransform{ids[1], translated}) ||
-            !ProjectFormat::save(**updated_source, project_file_path(external_path))) return fail(__LINE__);
+        if (!updated_source || !(*updated_source)->execute(UpdateTransform{ids[1], translated}))
+            return fail(__LINE__);
+        const auto before_stale_source = owner.object(external_id);
+        const auto before_stale_revision = owner.revision();
+        const auto before_stale_history = owner.history_usage();
+        bool stale_source_rejected = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = window_.findChild<QDialog*>("dynamo.character-bone-override");
+            if (!dialog) return;
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            auto* problem = dialog->findChild<QLabel*>("rig.problem");
+            auto* value = dialog->findChild<QDoubleSpinBox*>("character.bone.value");
+            if (buttons && problem && value &&
+                ProjectFormat::save(**updated_source, project_file_path(external_path))) {
+                value->setValue(value->value() + 1);
+                buttons->button(QDialogButtonBox::Ok)->click();
+                stale_source_rejected = dialog->isVisible() && problem->text().contains("pinned source");
+            }
+            dialog->reject();
+        });
+        if (!actions_.invoke("character.length") || !stale_source_rejected ||
+            owner.object(external_id) != before_stale_source || owner.revision() != before_stale_revision ||
+            owner.history_usage().undo_entries != before_stale_history.undo_entries ||
+            owner.history_usage().redo_entries != before_stale_history.redo_entries)
+            return fail(__LINE__);
         const auto source_bytes = read_bytes(external_path);
         const auto old_link = owner.object(external_id);
         const auto refresh_revision = owner.revision();
@@ -2935,6 +3039,35 @@ class RigControls {
             !QFile::remove(external_path) || !QFile::rename(backup, external_path))
             return fail(__LINE__);
 
+        auto source_ember = std::get<CharacterDefinition>((*updated_source)->object(second)->rig);
+        source_ember.mesh_weights.clear();
+        if (!(*updated_source)->execute(std::array<ProjectCommand, 2>{
+                UpdateRig{second, source_ember}, SplitMeshEdge{ids[3], 0, {2, 1}, {2, 2}}}) ||
+            !QFile::rename(external_path, backup) ||
+            !ProjectFormat::save(**updated_source, project_file_path(external_path)))
+            return fail(__LINE__);
+        const auto incompatible_mesh = read_bytes(external_path);
+        bool topology_diagnosed = false;
+        QTimer topology_warning;
+        QObject::connect(&topology_warning, &QTimer::timeout, &window_, [&] {
+            auto* warning = window_.findChild<QMessageBox*>();
+            if (!warning || !warning->isVisible()) return;
+            topology_warning.stop();
+            topology_diagnosed = warning->text().contains("topology revision") &&
+                warning->text().contains(QStringLiteral("pinned revision %1").arg(updated_revision)) &&
+                warning->text().contains("pin and overrides were retained");
+            warning->accept();
+        });
+        topology_warning.start(1);
+        if (!activate_rig_menu(refresh_action) || !topology_diagnosed ||
+            owner.revision() != failed_revision || owner.object(external_id) != refreshed ||
+            owner.object(external_peer) != external_peer_record ||
+            owner.history_usage().undo_entries != failed_history.undo_entries ||
+            owner.history_usage().redo_entries != failed_history.redo_entries ||
+            read_bytes(external_path) != incompatible_mesh ||
+            !QFile::remove(external_path) || !QFile::rename(backup, external_path))
+            return fail(__LINE__);
+
         if (!owner.execute(DeleteObject{external_peer}) || !directory.mkpath("portable")) return fail(__LINE__);
         const auto portable = directory.filePath("portable/ArtworkOwner.dynamo");
         if (!viewport_.save_project(portable)) return fail(__LINE__);
@@ -2945,7 +3078,29 @@ class RigControls {
             !viewport_.save_project(portable) || read_bytes(portable) != portable_bytes ||
             read_bytes(external_path) != source_bytes) return fail(__LINE__);
         viewport_.preview_character(external_id);
+        viewport_.select_object(external_id);
+        const auto portable_session = viewport_.project_session();
+        bool stale_bone_rejected = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = window_.findChild<QDialog*>("dynamo.character-bone-override");
+            if (!dialog) return;
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            auto* problem = dialog->findChild<QLabel*>("rig.problem");
+            if (buttons && problem && viewport_.open_project(portable)) {
+                buttons->button(QDialogButtonBox::Ok)->click();
+                stale_bone_rejected = dialog->isVisible() && problem->text().contains("edit context changed");
+            }
+            dialog->reject();
+        });
+        if (!actions_.invoke("character.length") || !stale_bone_rejected ||
+            viewport_.project_session() == portable_session || viewport_.document().object(external_id) != refreshed ||
+            viewport_.document().history_usage().undo_entries != 0 ||
+            viewport_.document().history_usage().redo_entries != 0 ||
+            read_bytes(external_path) != source_bytes)
+            return fail(__LINE__);
+        viewport_.preview_character(external_id);
         if (!capture_contains("external-portable.png", 2)) return fail(__LINE__);
+        qInfo("External override authoring, inheritance, stale session and topology conflict verified");
         if (qEnvironmentVariableIsSet("DYNAMO_ATTACHMENT_EVIDENCE")) {
             const QDir external_evidence(QDir(proof_path).filePath("external"));
             if (!QDir().mkpath(external_evidence.filePath("portable")) ||
@@ -3971,6 +4126,7 @@ class RigControls {
                         .arg(link->bones.size()).arg(link->regions.size()).arg(link->mesh_weights.size());
                 const auto revision = link->external ? std::optional{link->external->revision} : project.rig_revision(link->skeleton);
                 if (revision) description += QStringLiteral("\nRig revision %1").arg(*revision);
+                if (link->external) description += QStringLiteral("\n") + external_source_summary(*record);
             }
             auto owner = record;
             while (owner && owner->parent && !std::holds_alternative<SkeletonDefinition>(owner->rig))
@@ -5441,6 +5597,22 @@ class RigControls {
             .arg(QString::fromLatin1(kinds.at(static_cast<std::size_t>(constraint.kind))))
             .arg(constraint.order).arg(chain, target);
     }
+    QString external_source_summary(const ObjectRecord& record) const {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        const auto* link = std::get_if<CharacterDefinition>(&record.rig);
+        if (link && link->external) {
+            const auto asset = viewport_.document().asset(record.asset);
+            return QStringLiteral("Read-only source: %1\nDocument %2 · Rig %3 · Pinned revision %4")
+                .arg(asset ? QString::fromStdString(asset->path) : QStringLiteral("Missing registration"),
+                     QString::fromStdString(id_string(link->external->document)),
+                     QString::fromStdString(id_string(link->skeleton)))
+                .arg(link->external->revision);
+        }
+#else
+        static_cast<void>(record);
+#endif
+        return {};
+    }
     void update_row(QTreeWidgetItem& item, const ObjectRecord& record) {
             constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
                                        "Region", "Skin",     "Constraint", "Character", "Animation",
@@ -5450,7 +5622,10 @@ class RigControls {
         item.setText(0, QString::fromStdString(record.name));
         item.setText(1, QString::fromLatin1(kinds[record.rig.index()]));
         const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
-        item.setToolTip(1, constraint ? describe_constraint(*constraint) : QString{});
+        const auto* link = std::get_if<CharacterDefinition>(&record.rig);
+        const auto source = external_source_summary(record);
+        item.setToolTip(1, constraint ? describe_constraint(*constraint) : source);
+        if (link && link->external) item.setText(1, QStringLiteral("External character"));
     }
     void filter() {
         const QSignalBlocker blocked(tree_);
@@ -5480,6 +5655,7 @@ class RigControls {
             const auto type = item->text(1);
             const auto filter_type = kind_filter_->currentText();
             const bool match_type = !kind || type == filter_type ||
+                (filter_type == "Character" && type == "External character") ||
                 (filter_type == "Attachments" && (type == "Region" || type == "Mesh attachment"));
             const bool match_query = item->text(0).contains(query, Qt::CaseInsensitive) ||
                                      item->text(1).contains(query, Qt::CaseInsensitive);
@@ -5689,11 +5865,22 @@ class RigControls {
     }
     void populate_hierarchy_menu(QMenu& context) {
         for (const auto& scope : rig_edit_scopes(viewport_.selected_objects())) context.addSection(scope);
-        for (const auto& id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"}) {
+        const auto add_action = [&](const char* id) {
             const auto found = actions_.actions().find(QString::fromLatin1(id));
-            if (found == actions_.actions().end()) continue;
+            if (found == actions_.actions().end()) return;
             auto* item_action = context.addAction(found->second.label);
             actions_.bind(*item_action, found->first);
+        };
+        for (const auto* id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"})
+            add_action(id);
+        const auto row = selected();
+        const auto* link = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
+        if (has_selected_character() && link && link->external) {
+            context.addSeparator();
+            for (const auto* id : {"character.refresh", "character.preview_external_animation",
+                                   "character.skin", "character.artwork", "character.length",
+                                   "character.translation", "character.reset_override"})
+                add_action(id);
         }
     }
     template<class Definition> bool has_rig_type() const {
@@ -5702,6 +5889,11 @@ class RigControls {
             const auto row = project.object(id);
             return row && std::holds_alternative<Definition>(row->rig);
         });
+    }
+    bool has_selected_character() const {
+        const auto row = selected();
+        return viewport_.selected_objects().size() == 1 && row &&
+            std::holds_alternative<CharacterDefinition>(row->rig);
     }
     std::optional<ObjectRecord> selected() const {
         return viewport_.document().object(viewport_.selected_object());
@@ -5770,6 +5962,117 @@ class RigControls {
     static std::filesystem::path project_file_path(const QString& value) {
         const auto bytes = value.toUtf8();
         return std::filesystem::path(std::u8string(bytes.cbegin(), bytes.cend()));
+    }
+
+    void preview_external_animation() {
+        const auto record = selected();
+        const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        if (!link || !link->external) return;
+        auto source = ProjectFormat::load_rig_dependency(viewport_.document(), record->id,
+            project_file_path(QFileInfo(viewport_.project_path()).absolutePath()));
+        if (!source) {
+            QMessageBox::warning(&window_, QStringLiteral("External Animation"),
+                                 QString::fromStdString(source.error().detail));
+            return;
+        }
+        QDialog dialog(&window_);
+        dialog.setObjectName(QStringLiteral("dynamo.external-animation"));
+        dialog.setWindowTitle(QStringLiteral("Read-only External Animation"));
+        QFormLayout form(&dialog);
+        QComboBox clips;
+        clips.setObjectName(QStringLiteral("external.clip"));
+        std::vector<ObjectId> ids;
+        for (const auto id : (*source)->children()) {
+            const auto candidate = (*source)->object(id);
+            const auto* clip = candidate ? std::get_if<AnimationDefinition>(&candidate->rig) : nullptr;
+            if (clip && clip->rig == link->skeleton) {
+                clips.addItem(rig_item_name(*candidate));
+                ids.push_back(id);
+            }
+        }
+        if (ids.empty()) {
+            QMessageBox::information(&window_, QStringLiteral("External Animation"),
+                                     QStringLiteral("The pinned master has no animation clips."));
+            return;
+        }
+        QLabel scope(rig_edit_scope(record->id) + QStringLiteral("\n") + external_source_summary(*record));
+        scope.setTextFormat(Qt::PlainText);
+        scope.setWordWrap(true);
+        QSlider playhead(Qt::Horizontal);
+        playhead.setObjectName(QStringLiteral("external.playhead"));
+        constexpr int scrub_steps = 10000;
+        playhead.setRange(0, scrub_steps);
+        QPushButton play(QStringLiteral("Play"));
+        play.setCheckable(true);
+        play.setObjectName(QStringLiteral("external.play"));
+        QDialogButtonBox buttons(QDialogButtonBox::Close);
+        form.addRow(&scope);
+        form.addRow(QStringLiteral("Pinned clip"), &clips);
+        form.addRow(QStringLiteral("Playhead"), &playhead);
+        form.addRow(&play);
+        form.addRow(&buttons);
+
+        const auto session = viewport_.project_session();
+        const auto previous_preview = viewport_.previewed_character();
+        viewport_.preview_character(record->id);
+        std::shared_ptr<const CompiledAnimation> animation;
+        AnimationPlayback playback;
+        QTimer timer;
+        QElapsedTimer elapsed;
+        std::vector<AnimationEvent> events;
+        const auto render_preview = [&] {
+            if (viewport_.project_session() != session || viewport_.selected_object() != record->id ||
+                viewport_.previewed_character() != record->id || viewport_.document().object(record->id) != record) {
+                dialog.reject();
+                return;
+            }
+            viewport_.animate_clip(animation, playback.time());
+            viewport_.redraw();
+        };
+        const auto load_clip = [&] {
+            auto compiled = compile_animation(**source, ids.at(static_cast<std::size_t>(clips.currentIndex())));
+            animation = compiled ? *compiled : nullptr;
+            playback.bind(animation);
+            playback.repeat(true);
+            play.setChecked(false);
+            play.setEnabled(animation && animation->clip().duration > 0);
+            playhead.setEnabled(bool(animation));
+            playhead.setValue(0);
+            render_preview();
+        };
+        QObject::connect(&clips, &QComboBox::currentIndexChanged, &dialog, [&](int) { load_clip(); });
+        QObject::connect(&playhead, &QSlider::valueChanged, &dialog, [&](int value) {
+            if (!animation) return;
+            const auto duration = animation->clip().duration;
+            playback.seek(duration / scrub_steps * value + duration % scrub_steps * value / scrub_steps);
+            render_preview();
+        });
+        QObject::connect(&play, &QPushButton::toggled, &dialog, [&](bool playing) {
+            play.setText(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
+            if (playing) {
+                playback.play();
+                elapsed.start();
+                timer.start(16);
+            } else {
+                timer.stop();
+                playback.pause();
+            }
+        });
+        QObject::connect(&timer, &QTimer::timeout, &dialog, [&] {
+            static_cast<void>(playback.advance(elapsed.restart() * animation_ticks_per_second / 1000, events));
+            const QSignalBlocker silent(&playhead);
+            playhead.setValue(static_cast<int>(static_cast<double>(playback.time()) * scrub_steps /
+                                               static_cast<double>(animation->clip().duration)));
+            render_preview();
+        });
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        load_clip();
+        dialog.exec();
+        if (viewport_.project_session() == session) {
+            viewport_.animate_clip({}, 0);
+            if (viewport_.previewed_character() == record->id) viewport_.preview_character(previous_preview);
+            viewport_.redraw();
+        }
     }
 
     void link_external_character() {
@@ -5871,53 +6174,86 @@ class RigControls {
         dialog.exec();
     }
 #endif
-    void edit_character_translation() {
+    void edit_character_translation() { edit_character_bone(true, false); }
+    void edit_character_length(bool reset) { edit_character_bone(false, reset); }
+
+    void edit_character_bone(bool translation, bool reset) {
         const auto record = selected();
-        if (!record || !std::holds_alternative<CharacterDefinition>(record->rig))
-            return;
-        auto link = std::get<CharacterDefinition>(record->rig);
-        const auto id = choose(QStringLiteral("Bone"), {2});
-        if (!id)
-            return;
-        const auto bone = viewport_.document().object(id);
-        auto& change = link.bones[id];
-        const auto inherited = change.setup.value_or(bone->local).translation;
-        const auto initial = change.translation.value_or(inherited);
-        bool ok = false;
-        const auto x = QInputDialog::getDouble(&window_, QStringLiteral("Character Bone Translation"),
-                                               QStringLiteral("X"), initial.x, -1000000, 1000000, 3, &ok);
-        if (!ok)
-            return;
-        const auto y = QInputDialog::getDouble(&window_, QStringLiteral("Character Bone Translation"),
-                                               QStringLiteral("Y"), initial.y, -1000000, 1000000, 3, &ok);
-        if (!ok)
-            return;
-        change.translation = Vector2{x, y};
-        edit(UpdateRig{record->id, link});
-    }
-    void edit_character_length(bool reset) {
-        const auto record = selected();
-        if (!record || !std::holds_alternative<CharacterDefinition>(record->rig))
-            return;
-        auto link = std::get<CharacterDefinition>(record->rig);
-        const auto id = choose(QStringLiteral("Bone"), {2});
-        if (!id)
-            return;
-        if (reset) {
-            link.bones.erase(id);
+        const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        if (!link || animating_() || viewport_.selected_objects().size() != 1) return;
+        std::vector<ObjectRecord> bones;
+        if (link->external) {
+            viewport_.preview_character(record->id);
+            viewport_.prepare_authoring_frame();
+            bones = viewport_.preview_rig_records(record->id);
+            std::erase_if(bones, [](const ObjectRecord& bone) {
+                return !std::holds_alternative<BoneDefinition>(bone.rig);
+            });
         } else {
-            const auto bone = viewport_.document().object(id);
-            const auto current = link.bones.contains(id) && link.bones.at(id).length
-                                     ? *link.bones.at(id).length
-                                     : std::get<BoneDefinition>(bone->rig).length;
-            bool ok = false;
-            const auto value = QInputDialog::getDouble(&window_, QStringLiteral("Character Bone Override"),
-                                                       QStringLiteral("Length"), current, 0, 1000000, 2, &ok);
-            if (!ok)
-                return;
-            link.bones[id].length = value;
+            bones = rig_records<BoneDefinition>(link->skeleton);
         }
-        edit(UpdateRig{record->id, link});
+        if (bones.empty()) {
+            QMessageBox::warning(&window_, QStringLiteral("Character Bone Override"),
+                                 QStringLiteral("No bones are available in the pinned rig. Check the source reference."));
+            return;
+        }
+
+        QDialog dialog(&window_);
+        dialog.setObjectName(QStringLiteral("dynamo.character-bone-override"));
+        dialog.setWindowTitle(reset ? QStringLiteral("Reset Character Bone Override") :
+                              translation ? QStringLiteral("Character Bone Translation") :
+                                            QStringLiteral("Character Bone Length"));
+        QFormLayout form(&dialog);
+        QComboBox target;
+        target.setObjectName(QStringLiteral("character.bone"));
+        for (const auto& bone : bones) target.addItem(rig_item_name(bone));
+        form.addRow(QStringLiteral("Bone"), &target);
+        QLabel inherited;
+        inherited.setObjectName(QStringLiteral("character.bone.inherited"));
+        QLabel state;
+        form.addRow(&inherited);
+        form.addRow(&state);
+        QDoubleSpinBox x, y;
+        x.setObjectName(QStringLiteral("character.bone.value"));
+        for (auto* field : {&x, &y}) {
+            field->setRange(translation ? -1000000 : 0, 1000000);
+            field->setDecimals(6);
+        }
+        if (!reset) {
+            form.addRow(translation ? QStringLiteral("Translation X") : QStringLiteral("Length"), &x);
+            if (translation) form.addRow(QStringLiteral("Translation Y"), &y);
+        }
+        const auto show_value = [&] {
+            const auto& bone = bones.at(static_cast<std::size_t>(target.currentIndex()));
+            const auto found = link->bones.find(bone.id);
+            const auto value = found == link->bones.end() ? CharacterBoneOverride{} : found->second;
+            if (translation) {
+                const auto base = value.setup.value_or(bone.local).translation;
+                const auto effective = value.translation.value_or(base);
+                inherited.setText(QStringLiteral("Source translation %1, %2")
+                    .arg(bone.local.translation.x).arg(bone.local.translation.y));
+                x.setValue(effective.x);
+                y.setValue(effective.y);
+            } else {
+                const auto length = std::get<BoneDefinition>(bone.rig).length;
+                inherited.setText(QStringLiteral("Source length %1").arg(length));
+                x.setValue(value.length.value_or(length));
+            }
+            state.setText(found == link->bones.end() ? QStringLiteral("Inherited from source") :
+                          QStringLiteral("Character-specific bone override"));
+        };
+        show_value();
+        QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, [&](int) { show_value(); });
+        run_rig_form(dialog, form, [&] {
+            const auto id = bones.at(static_cast<std::size_t>(target.currentIndex())).id;
+            auto next = *link;
+            if (reset) next.bones.erase(id);
+            else if (translation) next.bones[id].translation = Vector2{x.value(), y.value()};
+            else next.bones[id].length = x.value();
+            std::vector<ProjectCommand> commands;
+            if (next != *link) commands.emplace_back(UpdateRig{record->id, std::move(next)});
+            return commands;
+        });
     }
     bool master_setup() const {
         return !animating_() && !viewport_.authoring_pose() && !viewport_.previewed_character();
@@ -5966,13 +6302,22 @@ class RigControls {
         const EditContext context{project.id(), project.revision()};
         const auto session = viewport_.project_session();
         const auto target = viewport_.selected_object();
+        const auto ids = viewport_.selected_objects();
+        const std::vector<ObjectId> selection(ids.begin(), ids.end());
         const auto character = viewport_.previewed_character();
         const auto animate = animating_();
-        QLabel scope(rig_edit_scope(target));
+        auto scope_text = rig_edit_scope(target);
+        if (const auto record = project.object(target)) {
+            const auto external = external_source_summary(*record);
+            if (!external.isEmpty()) scope_text += QStringLiteral("\n") + external;
+        }
+        QLabel scope(scope_text);
+        scope.setTextFormat(Qt::PlainText);
         scope.setWordWrap(true);
         if (!scope.text().isEmpty()) form.addRow(&scope);
         QLabel problem;
         problem.setWordWrap(true);
+        problem.setTextFormat(Qt::PlainText);
         problem.setObjectName("rig.problem");
         form.addRow(&problem);
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -5980,13 +6325,27 @@ class RigControls {
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
             if (viewport_.project_session() != session || viewport_.document().revision() != context.revision ||
-                viewport_.selected_object() != target || viewport_.previewed_character() != character ||
+                viewport_.selected_object() != target || !std::ranges::equal(viewport_.selected_objects(), selection) ||
+                viewport_.previewed_character() != character ||
                 animating_() != animate) {
                 problem.setText("The edit context changed. Reopen this editor for the current target.");
                 return;
             }
             const auto commands = build();
             if (!commands.empty()) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+                const auto record = viewport_.document().object(target);
+                const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+                if (link && link->external) {
+                    auto source = ProjectFormat::load_rig_dependency(viewport_.document(), target,
+                        project_file_path(QFileInfo(viewport_.project_path()).absolutePath()));
+                    if (!source) {
+                        problem.setText(QStringLiteral("The pinned source cannot be verified. %1")
+                            .arg(QString::fromStdString(source.error().detail)));
+                        return;
+                    }
+                }
+#endif
                 auto result = viewport_.document().execute(commands, context);
                 if (!result) {
                     problem.setText(QString::fromStdString(result.error().detail));
@@ -6117,7 +6476,13 @@ class RigControls {
         std::vector<ObjectRecord> records;
         if (current->external) {
             viewport_.preview_character(character->id);
+            viewport_.prepare_authoring_frame();
             records = viewport_.preview_rig_records(character->id);
+            if (records.empty()) {
+                QMessageBox::warning(&window_, QStringLiteral("External Rig"),
+                                     QStringLiteral("The pinned rig is unavailable or has no appearance records."));
+                return;
+            }
         } else if (artwork) {
             for (const auto& slot : rig_records<SlotDefinition>(current->skeleton))
                 for (const auto id : viewport_.document().children(slot.id))

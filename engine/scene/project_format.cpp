@@ -425,7 +425,10 @@ ProjectResult<EditReceipt> ProjectFormat::refresh_rig_dependency(
     if (!staged) return std::unexpected(staged.error());
     if (auto valid = (*staged)->execute(UpdateRig{id, updated}); !valid) return std::unexpected(valid.error());
     CharacterRigCache cache;
-    if (auto valid = cache.resolve(**staged, id, source->get()); !valid) return std::unexpected(valid.error());
+    if (auto valid = cache.resolve(**staged, id, source->get()); !valid)
+        return fail(valid.error().code, "Source revision " + std::to_string((*source)->revision()) +
+            " is incompatible with pinned revision " + std::to_string(link->external->revision) +
+            ". " + valid.error().detail + ". The existing pin and overrides were retained.");
     return owner.execute(UpdateRig{id, std::move(updated)}, context);
 }
 

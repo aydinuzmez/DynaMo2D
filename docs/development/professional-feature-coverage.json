@@ -2019,21 +2019,23 @@
       "area": "DynaMo Core extensions",
       "requirement": "External rigs and overrides",
       "reference": "docs/development/ROADMAP.md#release-scope",
-      "equivalent": "Criterion 13 verified external link and refresh",
+      "equivalent": "Native Setup overrides, conflict rejection and read-only external clip preview",
       "implementation_evidence": [
-        "engine/scene/include/foundation/project.hpp"
+        "editor/application/rig_controls.hpp",
+        "engine/scene/project_format.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L163"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-14-external-rig-ownership-and-overrides",
+        "docs/development/PHASE_06_VERIFICATION.md"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal",
       "roadmap_ids": [
         "DYN-P07-AC14"
       ],
-      "gap": "Complete advanced override authoring, conflict controls and revision diagnostics.",
-      "acceptance": "Complete advanced override authoring, conflict controls and revision diagnostics.",
+      "gap": "Covered for supported pinned workflows in the stated scope",
+      "acceptance": "Verify pinned source visibility, character-local edits and reset, playback, compatible refresh, atomic conflicts, and deterministic portable reopen.",
       "dependencies": [],
       "release": "Core v1.0",
       "applicability_reason": null

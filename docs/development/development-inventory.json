@@ -3087,14 +3087,14 @@
             {
               "id": "DYN-P07-AC14",
               "title": "External rigs and overrides",
-              "workflow": "Backlog",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/PHASE_07_VERIFICATION.md#L163"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Prior external weight and rig workflows remain tested. Scope, revisions and conflict diagnostics require more UI integration.",
+              "acceptance_evidence": "Native macOS Qt and Metal verify pinned source ownership, character-local override and inheritance edits, read-only independent clip preview, compatible refresh, stale-session and topology-conflict rejection, source immutability, and deterministic portable reopen.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

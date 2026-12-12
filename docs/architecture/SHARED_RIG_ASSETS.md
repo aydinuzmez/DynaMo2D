@@ -55,3 +55,15 @@ The cold-restart fixture reopens the saved document during Create Bone and mesh 
 The Rig menu enables Duplicate Rig for a single skeleton and Make Character Rig Unique for a single linked character in Setup. The name prompt identifies the source master and dependent count or the character whose rig will change. Accepting the prompt requires the captured document session, revision, preview character, selection and Setup mode to remain current.
 
 Duplicate Rig creates a new skeleton and descendants with independent persistent object IDs. Internal references such as constraint targets and mesh attachments point to the copied records. Registered artwork assets can remain shared. Embedded Make Unique retains the character ID, creates an independent embedded rig with fresh IDs, and points the character at that rig. Supported sparse setup, artwork, constraint and weight overrides are materialized into the new rig. Other characters keep their original links. Undo and redo restore the linkage and copied records as a single history entry. Transient runtime poses and animation clip rebinding remain distinct from this setup and appearance workflow.
+
+### Pinned character overrides and playback
+
+The Tree identifies external characters. Its tooltip and the Inspector show the registered relative source path, source document ID, master rig ID and pinned revision. The Rig menu and external-character Tree context menu share action registration for refresh, artwork, skin, bone overrides and read-only clip preview. Setup actions require an eligible single character.
+
+The bone dialog selects bones from the resolved master, shows the inherited source value and edits the consuming character's sparse record. Reset removes the selected bone's override. The guarded form checks the document session and revision, full selection, preview owner and editor mode. It revalidates the pinned source before applying an external edit. The source remains read-only.
+
+Refresh validates the candidate revision and existing overrides before committing the pin. Rejected override compatibility reports name the candidate and pinned revisions and include the underlying reason. A rejected refresh retains the old pin and every override. Restore the previously accepted source file to continue resolving that revision or provide a compatible newer source. Undo restores the earlier pin and does not restore file contents.
+
+**Preview External Animation** plays or scrubs clips from the pinned master through the existing animation evaluator. It uses the selected character's effective setup and appearance, leaves the record and history intact, and clears the transient animation when closed. The consumer's animation authoring panel remains separate from this read-only preview.
+
+Character overrides can select a source skin and edit supported bone, artwork, constraint and sparse weight fields. Creating an external-only skin mapping or editing the external master remains outside these operations.
