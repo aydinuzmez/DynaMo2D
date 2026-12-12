@@ -118,6 +118,37 @@ void BM_LinkedFormat(benchmark::State& state, bool decode) {
 }
 #endif
 
+void BM_LinkedMemory(benchmark::State& state, bool duplicated) {
+    LinkedFixture fixture(static_cast<std::size_t>(state.range(0)), false, false);
+    CharacterRigCache cache;
+    const auto shared = cache.resolve(fixture.project, fixture.linked.front()).value().definition;
+    std::vector<RigPose> poses;
+    poses.reserve(fixture.linked.size());
+    for (std::size_t i = 0; i < fixture.linked.size(); ++i) {
+        auto definition = duplicated && i != 0 ? compile_rig(fixture.project, fixture.rig).value() : shared;
+        poses.emplace_back(std::move(definition));
+    }
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < poses.size(); ++i) {
+            auto& pose = poses[i];
+            static_cast<void>(pose.override_bone(fixture.bone, {{}, {static_cast<double>(i), 0}}));
+            pose.evaluate();
+            benchmark::DoNotOptimize(pose.world().data());
+        }
+    }
+    const auto definitions = duplicated ? poses.size() : 1;
+    state.counters["compiled_definitions"] = static_cast<double>(definitions);
+    state.counters["immutable_bone_rows_B"] =
+        static_cast<double>(definitions * shared->bones().size() * sizeof(CompiledRig::Bone));
+    state.counters["pose_transform_payload_B"] =
+        static_cast<double>(poses.size() * shared->bones().size() *
+                            (2 * sizeof(Transform2D) + sizeof(std::optional<Transform2D>)));
+    state.counters["editable_override_rows"] = 0;
+    state.counters["render_buffers_B"] = 0;
+}
+BENCHMARK_CAPTURE(BM_LinkedMemory, Shared, false)->Arg(10)->Arg(100)->Arg(1000)->Iterations(1);
+BENCHMARK_CAPTURE(BM_LinkedMemory, Duplicated, true)->Arg(10)->Arg(100)->Arg(1000)->Iterations(1);
+
 #define LINKED_COUNTS Arg(1)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMicrosecond)
 BENCHMARK_CAPTURE(BM_LinkedResolve, Shared, false)->LINKED_COUNTS;
 BENCHMARK_CAPTURE(BM_LinkedResolve, Distinct, true)->LINKED_COUNTS;

@@ -762,3 +762,15 @@ Apple M4 Pro macOS ARM64 Release. The existing 32-bone fixture ran 20 repetition
 | 10 | 4.84 / 4.92 / 4.96 | 10.07 / 10.34 / 10.49 |
 | 100 | 10.90 / 11.19 / 11.49 | 24.30 / 24.63 / 24.92 |
 | 1000 | 81.56 / 88.15 / 92.72 | 182.37 / 187.14 / 187.78 |
+
+### Matched compiled-rig memory
+
+Apple M4 Pro macOS ARM64 Release, one fresh process per cell. Each process retains the same authored 32-bone project and independently evaluates each instance with a transient root override. The duplicated case independently compiles an equivalent rig per pose. It does not duplicate serialized project records. Both cases have zero persistent editable override rows and zero render buffers. Bone and pose rows are counted payloads and exclude auxiliary containers, caches and allocator overhead. Peak RSS includes the whole process.
+
+| Poses | Immutable bone rows, shared / duplicated (bytes) | Pose transform payload, either case (bytes) | Peak RSS, shared / duplicated (bytes) |
+| ---: | ---: | ---: | ---: |
+| 10 | 4,352 / 43,520 | 48,640 | 3,112,960 / 3,260,416 |
+| 100 | 4,352 / 435,200 | 486,400 | 4,292,608 / 5,210,112 |
+| 1,000 | 4,352 / 4,352,000 | 4,864,000 | 17,350,656 / 25,608,192 |
+
+Use `/usr/bin/time -l foundation_benchmarks --benchmark_filter='^BM_LinkedMemory/Shared/1000/iterations:1$'` and repeat with Duplicated and the other counts. These are memory observations from one process per cell. The resolution latency distribution and Inspector slowdown are tracked above.

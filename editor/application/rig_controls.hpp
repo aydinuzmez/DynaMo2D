@@ -614,6 +614,12 @@ class RigControls {
             [this] { edit_character_appearance(false); });
         add(menu, "character.artwork", "", "", QStringLiteral("Character Artwork…"),
             [this] { edit_character_appearance(true); });
+        add(menu, "character.mesh_attachment", "", "", QStringLiteral("Assign Character Mesh…"),
+            [this] { assign_character_mesh(); }, input::EditorMode::setup, [this] {
+                const auto row = selected();
+                const auto* link = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
+                return viewport_.selected_objects().size() == 1 && link && !link->external;
+            });
         add(menu, "character.refresh", "", "", QStringLiteral("Refresh External Rig"), [this] {
             const auto record = selected();
             const auto link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
@@ -2149,6 +2155,34 @@ class RigControls {
         viewport_.preview_character(first);
         if (!capture_contains("linked-inherited.png", 1) || master != project.object(green) ||
             peer != project.object(first)) return fail(__LINE__);
+        viewport_.preview_character({});
+
+        viewport_.select_object(second);
+        const auto original_skin = project.object(default_skin);
+        const auto before_variant = project.revision();
+        if (!form("character.mesh_attachment", "dynamo.character-mesh-dialog", [&](QDialog& dialog) {
+                auto* mapping = dialog.findChild<QComboBox*>("character.mesh-mapping");
+                auto* mesh = dialog.findChild<QComboBox*>("character.mesh-attachment");
+                if (!mapping || !mesh) return false;
+                for (int i = 0; i < mapping->count(); ++i)
+                    if (mapping->itemText(i).startsWith("Front artwork") && mapping->itemText(i).endsWith("/ art")) {
+                        mapping->setCurrentIndex(i);
+                        return choose_item(*mesh, "Blue mesh");
+                    }
+                return false;
+            })) return fail(__LINE__);
+        const auto assigned = project.object(second);
+        const auto& variant = std::get<CharacterDefinition>(assigned->rig);
+        const auto variant_record = project.object(variant.skin);
+        if (!variant_record || project.revision() != before_variant + 1 ||
+            variant.regions != std::get<CharacterDefinition>(edited->rig).regions ||
+            project.object(default_skin) != original_skin || project.object(first) != peer ||
+            !project.undo() || project.object(variant.skin) || project.object(second) != edited ||
+            !project.redo() || project.object(second) != assigned)
+            return fail(__LINE__);
+        viewport_.preview_character(second);
+        if (!order(red, blue) || !capture_contains("linked-mesh-variant.png", 2) || !project.undo())
+            return fail(__LINE__);
         viewport_.preview_character({});
 
         const auto clip = project.execute(CreateObject{"Slot animation", {}, {}, {},
@@ -4984,6 +5018,91 @@ class RigControls {
         const auto current = found == skins.end() ? (step > 0 ? -1 : 0)
                                                   : static_cast<int>(found - skins.begin());
         viewport_.choose_skin(skins[static_cast<std::size_t>((current + step + size) % size)].id, owner);
+    }
+    void assign_character_mesh() {
+        const auto character = selected();
+        const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+        if (!link || link->external || animating_()) return;
+        const auto& project = viewport_.document();
+        SkinDefinition variant;
+        const auto skins = rig_records<SkinDefinition>(link->skeleton);
+        for (const auto& row : skins) {
+            const auto& skin = std::get<SkinDefinition>(row.rig);
+            if (skin.fallback) variant.entries = skin.entries;
+        }
+        if (const auto source = project.object(link->skin)) {
+            for (const auto& row : std::get<SkinDefinition>(source->rig).entries) {
+                const auto existing = std::ranges::find_if(variant.entries, [&](const auto& entry) {
+                    return entry.slot == row.slot && entry.key == row.key;
+                });
+                if (existing == variant.entries.end()) variant.entries.push_back(row);
+                else *existing = row;
+            }
+        }
+
+        QDialog dialog(&window_);
+        dialog.setWindowTitle("Assign Character Mesh");
+        dialog.setObjectName("dynamo.character-mesh-dialog");
+        QFormLayout form(&dialog);
+        QLabel scope(QStringLiteral("Character: %1").arg(QString::fromStdString(character->name)));
+        form.addRow(&scope);
+        QComboBox mapping, attachment;
+        mapping.setObjectName("character.mesh-mapping");
+        attachment.setObjectName("character.mesh-attachment");
+        std::vector<std::vector<ObjectId>> candidates;
+        std::vector<std::size_t> mappings;
+        for (std::size_t i = 0; i < variant.entries.size(); ++i) {
+            const auto& entry = variant.entries[i];
+            std::vector<ObjectId> meshes;
+            for (const auto id : project.ordered_children(entry.slot))
+                if (const auto row = project.object(id); row && std::holds_alternative<MeshAttachmentDefinition>(row->rig))
+                    meshes.push_back(id);
+            if (meshes.empty()) continue;
+            mapping.addItem(QStringLiteral("%1 / %2").arg(rig_item_name(*project.object(entry.slot)),
+                            QString::fromStdString(entry.key)));
+            mappings.push_back(i);
+            candidates.push_back(std::move(meshes));
+        }
+        if (mappings.empty()) {
+            window_.statusBar()->showMessage("Author a mesh attachment and a skin mapping on the same slot first.", 5000);
+            return;
+        }
+        const auto populate = [&] {
+            attachment.clear();
+            const auto index = static_cast<std::size_t>(mapping.currentIndex());
+            for (const auto id : candidates[index])
+                attachment.addItem(rig_item_name(*project.object(id)));
+        };
+        populate();
+        QObject::connect(&mapping, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
+            if (index >= 0) populate();
+        });
+        form.addRow("Slot and skin key", &mapping);
+        form.addRow("Mesh attachment", &attachment);
+        QLabel ownership("Creates a skin variant for this character. Existing meshes and skin mappings stay intact.");
+        ownership.setWordWrap(true);
+        form.addRow(&ownership);
+        run_rig_form(dialog, form, [&] {
+            const auto index = static_cast<std::size_t>(mapping.currentIndex());
+            auto& entry = variant.entries[mappings[index]];
+            const auto mesh = candidates[index][static_cast<std::size_t>(attachment.currentIndex())];
+            if (entry.region == mesh) return std::vector<ProjectCommand>{};
+            SkinDefinition overrides;
+            if (const auto source = project.object(link->skin))
+                overrides.entries = std::get<SkinDefinition>(source->rig).entries;
+            const auto existing = std::ranges::find_if(overrides.entries, [&](const auto& row) {
+                return row.slot == entry.slot && row.key == entry.key;
+            });
+            auto replacement = entry;
+            replacement.region = mesh;
+            if (existing == overrides.entries.end()) overrides.entries.push_back(std::move(replacement));
+            else *existing = std::move(replacement);
+            auto updated = *link;
+            updated.skin = rig_transaction_ref(0);
+            return std::vector<ProjectCommand>{
+                CreateObject{character->name + " Mesh Variant", link->skeleton, {}, {}, std::move(overrides)},
+                UpdateRig{character->id, std::move(updated)}};
+        });
     }
     void edit_character_appearance(bool artwork) {
         if (animating_()) return;

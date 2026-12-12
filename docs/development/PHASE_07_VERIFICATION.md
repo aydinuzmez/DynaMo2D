@@ -159,7 +159,7 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 10 | Context-sensitive Inspector | PASS | Native macOS Setup, Animate and linked Inspector workflows cover typed properties, evaluated Stack and Driven Response previews, cancellation, atomic history, field-level resets and v6 save/reopen. See the Criterion 10 checklist. |
 | 11 | Bone and constraint authoring | PASS | Native macOS Setup creates, retargets, configures, orders, duplicates and deletes supported constraints. Tests verify IK, aim and transform outputs, diagnostics, existing bone workflows, Animate and linked poses, history and reopened v6 output. See the Criterion 11 checklist. |
 | 12 | Slot, attachment, skin and draw order | PASS | Native macOS authoring verifies same-rig slot reparenting, region and mesh attachments, active/fallback skins, grouped and Quartz-dragged draw order, animation and linked artwork. Metal framebuffer checks and byte-identical v6 resave verify the integrated output. See the Criterion 12 checklist. |
-| 13 | Shared rig and linked characters | PARTIAL | Native attachment offset editing and rig revision and scope inspection are available. Full linked-character authoring and verification remain open. |
+| 13 | Shared rig and linked characters | PARTIAL | Native attachment offset editing, embedded character mesh assignment and rig revision and scope inspection are available. Full shared-edit scope and integrated four-character verification remain open. |
 | 14 | External rigs and overrides | PARTIAL | Prior external weight and rig workflows remain tested. Scope, revisions and conflict diagnostics require more UI integration. |
 | 15 | Main viewport mesh editing | PARTIAL | Native Metal and CPU fallback smoke verifies direct nonlinear vertex, edge and face editing, including prepared-preview and committed render-geometry agreement. Complete topology and UV authoring in the main workspace remain open. |
 | 16 | Professional weight painting | PARTIAL | Direct viewport strokes and undo remain verified. Brush options, locking, assignment and override controls need integrated panels. |
@@ -573,3 +573,25 @@ The focused native attachment fixture verifies a combined linked image and offse
 Criterion 13 remains PARTIAL. The Inspector scope label is available during selection, and coverage of scope feedback at every shared edit entry point is pending. Integrated authoring of character-specific mesh assignments, a complete four-character authoring and restart workflow, and a matched shared-versus-duplicated memory measurement remain open. External dependency workflows retain their separate Criterion 14 status. Windows x64, Direct3D 12, physical input, scanout and historical Spine parity remain unverified.
 
 The full Release desktop suite passed 79/79. The initial Debug desktop suite passed 78/79. The attachment test reached frame readiness but its blue-skin readback did not deliver a callback before the original deadline. This differs from the earlier unexposed-before-submission trace and remains under investigation.
+
+
+### Embedded linked-character mesh assignment
+
+The Setup Character menu can assign an existing same-slot mesh to the selected embedded linked character. The guarded form creates a non-fallback skin variant and switches the character in one transaction. A focused native Debug attachment test checked the unchanged master skin and peer record, preservation of the character override data, undo/redo and the Metal-rendered replacement. The first focused attempt used an obsolete slot label in the test driver and failed before assignment. The corrected driver passed.
+
+The matched shared and duplicated compiled-rig memory results are in [Performance baseline](PERFORMANCE_BASELINE.md#matched-compiled-rig-memory). The remaining Criterion 13 gaps are full pre-commit scope coverage across master editing surfaces, the integrated four-character authoring and cold-restart fixture, and diagnosis of the recurring blue-skin capture failure. Earlier Debug traces recorded both a missing readback callback after readiness and an unexposed viewport before readiness. A passing focused run does not establish the cause of either occurrence. Criterion 13 remains Testing / PARTIAL.
+
+| Criterion 13 workflow | Checkpoint evidence |
+| --- | --- |
+| Create master rigs and linked characters | Existing rig and shared-rig fixtures exercise the underlying workflows. The integrated four-character authoring sequence remains open. |
+| Assign per-character artwork, attachment offsets and meshes | Native attachment fixture checks artwork isolation, independent offset inheritance and the embedded same-slot mesh variant. A full linked mesh save/reopen sequence remains open. |
+| Edit proportions and sparse weights, then reset to inherited | Existing shared-rig and mesh fixtures cover separate ownership paths. Integrated verification with the same four characters remains open. |
+| Inspect rig revisions and distinguish master, inherited and override scope | Inspector reads revision and ownership. The mesh assignment form names the target character. Pre-commit feedback across all master edit surfaces remains open. |
+| Link and refresh external rigs, reject incompatible revisions and preserve the source | Existing external Inspector and core validation coverage remain in place. External dependency acceptance is tracked separately under Criterion 14. |
+| Duplicate rigs, make characters unique and keep poses independent | Existing shared-rig coverage verifies individual operations. The complete combined native authoring sequence and cold restart remain open. |
+
+The continuation matrix passed 60/60 in each headless configuration (ARM64 Debug, Release, RelWithDebInfo and ASan/UBSan, plus x64 Debug under Rosetta) and 79/79 in each native ARM64 desktop configuration (Debug, Release and ASan/UBSan). The attachment and shared-rig Metal tests passed in each desktop suite. Phase 07 remains 13 PASS, 25 PARTIAL and 2 NOT VERIFIED.
+
+Five consecutive traced Debug runs passed both the attachment and shared-rig Metal tests. The blue-skin capture completed in those runs. No capture code, timeouts or pixel thresholds changed in this increment.
+
+The existing shared-rig demo was opened from its relocated project in four separate native Release launches. Beacon, Ember, Twilight and Surveyor each produced a distinct Metal framebuffer and exited cleanly. This verifies the four existing appearances on fresh launches. The demo captures do not exercise the integrated four-character mesh, sparse weight, animation and persistence authoring sequence.
