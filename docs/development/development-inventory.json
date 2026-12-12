@@ -40,7 +40,8 @@
     {
       "id": "DYN-PUB-D",
       "title": "Website and Public Roadmap",
-      "workflow": "Backlog",
+      "workflow": "Blocked",
+      "verification": "PARTIAL",
       "depends_on": [
         "DYN-PUB-C"
       ]

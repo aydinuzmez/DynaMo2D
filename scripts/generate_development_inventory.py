@@ -301,7 +301,7 @@ def main():
             {"id": "DYN-PUB-B", "title": "GitHub Publication", "workflow": "Done", "depends_on": ["DYN-PUB-A"]},
             {"id": "DYN-PUB-C", "title": "GitHub Projects and Historical Tracking", "workflow": "Done",
              "depends_on": ["DYN-PUB-B"]},
-            {"id": "DYN-PUB-D", "title": "Website and Public Roadmap", "workflow": "Backlog",
+            {"id": "DYN-PUB-D", "title": "Website and Public Roadmap", "workflow": "Blocked", "verification": "PARTIAL",
              "depends_on": ["DYN-PUB-C"]},
         ],
         "phases": phases,

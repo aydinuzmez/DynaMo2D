@@ -48,8 +48,9 @@
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylRA",
       "fields": {
         "Title": "Website and Public Roadmap",
-        "Status": "Backlog",
-        "Category": "Infrastructure / CI"
+        "Status": "Blocked",
+        "Category": "Infrastructure / CI",
+        "Verification": "PARTIAL"
       },
       "parent": null
     },
