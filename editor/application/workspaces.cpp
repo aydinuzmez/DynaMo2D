@@ -348,8 +348,9 @@ bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
     const auto create_menu = std::ranges::find_if(menus, [](const auto* action) {
         return action->data().toString() == "tool.create";
     });
-    if (!create || !mode || create_menu == menus.end() || !create->isEnabled() || !(*create_menu)->isEnabled())
+    if (!create || !mode || create_menu == menus.end() || create->isEnabled() != (*create_menu)->isEnabled())
         return false;
+    const bool create_in_setup = create->isEnabled();
     docks_[1]->hide();
     if (!actions.invoke("animation.mode") || mode->text() != "Animate" ||
         create->isEnabled() || (*create_menu)->isEnabled() || actions.invoke("tool.create") ||
@@ -358,7 +359,7 @@ bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
         return false;
     docks_[2]->setFloating(true);
     if (!actions.invoke("animation.mode") || mode->text() != "Setup" ||
-        !create->isEnabled() || !(*create_menu)->isEnabled() || !docks_[1]->isHidden() ||
+        create->isEnabled() != create_in_setup || (*create_menu)->isEnabled() != create_in_setup || !docks_[1]->isHidden() ||
         !actions.invoke("animation.mode") || !docks_[2]->isFloating() ||
         !actions.invoke("animation.mode"))
         return false;

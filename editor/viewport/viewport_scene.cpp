@@ -1222,7 +1222,9 @@ std::optional<Transform2D> ViewportScene::bone_creation_parent(ObjectId parent) 
         return skeleton->second.definition->origin();
     const auto owner = owners_.find(parent);
     if (owner == owners_.end()) return std::nullopt;
-    const auto& rig = rigs_.at(owner->second);
+    const auto ready = rigs_.find(owner->second);
+    if (ready == rigs_.end()) return std::nullopt;
+    const auto& rig = ready->second;
     const auto definitions = rig.definition->bones();
     const auto found = std::ranges::find(definitions, parent, &CompiledRig::Bone::id);
     if (found == definitions.end()) return std::nullopt;

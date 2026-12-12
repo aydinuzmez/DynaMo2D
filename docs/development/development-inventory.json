@@ -2732,8 +2732,8 @@
                 {
                   "id": "DYN-P07-MODE-WORKSPACE-S01",
                   "title": "Setup and Animate mode architecture",
-                  "workflow": "Testing",
-                  "verification": "PARTIAL",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "evidence": [
                     "docs/design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-1"
                   ]

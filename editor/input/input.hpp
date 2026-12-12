@@ -75,6 +75,7 @@ class ActionRegistry {
     QAction* menu(QMenu& menu, Action action);
     void bind(QAction& item, const QString& id);
     void set_mode(EditorMode mode);
+    void refresh_availability() const;
     [[nodiscard]] EditorMode mode() const noexcept { return mode_; }
     [[nodiscard]] bool available(const Action& action) const;
     [[nodiscard]] const std::map<QString, Action>& actions() const { return actions_; }
@@ -83,7 +84,7 @@ class ActionRegistry {
     [[nodiscard]] bool mode_allows(const Action& action) const;
     EditorMode mode_ = EditorMode::setup;
     std::map<QString, Action> actions_;
-    std::vector<QPointer<QAction>> mode_items_;
+    std::vector<std::pair<QPointer<QAction>, const Action*>> mode_items_;
 };
 
 class ConflictResolver {

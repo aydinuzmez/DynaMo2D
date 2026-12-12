@@ -4,18 +4,18 @@ Phase 07 work package `DYN-P07-MODE-WORKSPACE`, High priority. Current native ev
 
 ## Implementation checkpoint
 
-Issues [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) and [#267](https://github.com/aydinuzmez/DynaMo2D/issues/267) are **Testing / PARTIAL**. [#274](https://github.com/aydinuzmez/DynaMo2D/issues/274) is **Done / PASS** in the macOS ARM64 scope. The native editor shares one mode policy, gates Setup authoring actions, cancels active gestures on a mode switch and restores separate Setup and Animate layouts. Other subtasks remain open.
+Issue [#222](https://github.com/aydinuzmez/DynaMo2D/issues/222) is **Testing / PARTIAL**. [#267](https://github.com/aydinuzmez/DynaMo2D/issues/267) is **Done / PASS** within the macOS ARM64 scope. [#274](https://github.com/aydinuzmez/DynaMo2D/issues/274) is **Done / PASS** in the macOS ARM64 scope. The native editor shares one mode policy, gates Setup authoring actions, cancels active gestures on a mode switch and restores separate Setup and Animate layouts. Other subtasks remain open.
 
 | Action family | Setup behavior | Animate behavior |
 | --- | --- | --- |
-| Main Create and structural rig menu actions | Enabled by mode. Individual operations still check selection and authoring scope. | Unavailable in bound menus, toolbar, hierarchy context menu and shortcut dispatch. |
+| Main Create and structural rig menu actions | Enabled by the shared mode and context policy. Viewport Create requires one eligible skeleton or bone. New Skeleton creates a root and needs no selection. | Unavailable in bound menus, toolbar, hierarchy context menu and shortcut dispatch. |
 | Weight painting and character weight editing | Available through the existing tools. | Setup weight edits are unavailable. |
 | Mesh creation and structural Mesh menu commands | Available in their existing selection contexts. | Unavailable. |
 | Edit Mesh, warp, skin preview and slot attachment choice | Existing setup functionality. | Existing FFD, warp and preview functionality, with slot keying where supported. |
 | Dopesheet, Graph and Timeline view entries | Available on request. | The default layout opens the Animation dock with Dopesheet and Graph tabs. |
 | Mode layout | Restores the user's Setup workspace. | Restores the user's Animate workspace. |
 
-Remaining work includes a complete Views audit, Tree channel indicators, contextual Inspector and constraint groups, the requested mesh-control inventory, and selection-sensitive Create presentation. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-aware-editor-and-workspace-checkpoint-2).
+Remaining work includes a complete Views audit, Tree channel indicators, contextual Inspector and constraint groups, and the requested mesh-control inventory. See the [Phase 07 checkpoint](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context).
 
 ## Work item 1
 

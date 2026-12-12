@@ -198,7 +198,16 @@ void Viewport::draw() {
     QElapsedTimer elapsed;
     elapsed.start();
     scene_.prepare();
+    const bool revision_changed = selection_revision_ != document().revision();
     prune_object_selection();
+    if (input_actions_) {
+        const bool animate = input_actions_->mode() == input::EditorMode::animate;
+        if (availability_dirty_ || revision_changed || availability_animate_ != animate) {
+            input_actions_->refresh_availability();
+            availability_dirty_ = false;
+            availability_animate_ = animate;
+        }
+    }
     if (animation_bench_count_)
         scene_.profile_animation_frame(animation_bench_count_);
     if (rig_benchmark_) {
@@ -777,6 +786,11 @@ bool Viewport::exercise_bone_tool() {
     const auto frame = scene_.bone_creation_parent(parent);
     if (!frame) return failed(__LINE__);
     QKeyEvent tool(QEvent::KeyPress, Qt::Key_N, Qt::NoModifier, "n");
+    select_object({});
+    select_tool('g');
+    QCoreApplication::sendEvent(this, &tool);
+    if (mode_ == 'n' || input_actions_->invoke("tool.create")) return failed(__LINE__);
+    select_object(parent);
     QCoreApplication::sendEvent(this, &tool);
     if (mode_ != 'n') return failed(__LINE__);
     const auto screen = camera_.screen(frame->local_to_world({12, 9}));
@@ -1236,6 +1250,7 @@ void Viewport::blend_clip(std::shared_ptr<const CompiledAnimation> clip, Animati
 }
 void Viewport::preview_character(ObjectId id) {
     scene_.preview_character(id);
+    availability_dirty_ = true;
     framed_ = false;
     select_object(id);
 }
@@ -1280,6 +1295,7 @@ bool Viewport::open_recovery(const QString& path) {
 
 void Viewport::reset_project_tools() {
     ++project_session_;
+    availability_dirty_ = true;
     outline_pointer_.reset();
     region_contours_.clear();
     mesh_contours_.clear();
@@ -1352,6 +1368,8 @@ void Viewport::change_selection(std::vector<ObjectId> selection) {
     if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
     selected_ = std::move(selection);
+    availability_dirty_ = true;
+    if (input_actions_) input_actions_->refresh_availability();
     selections_.resize(selection_index_ + 1);
     if (selections_.size() == 128)
         selections_.erase(selections_.begin());
@@ -1390,6 +1408,7 @@ void Viewport::selection_history(bool next) {
     if (stack_selection_ && std::ranges::find(selections_[selection_index_], stack_selection_->mesh) == selections_[selection_index_].end())
         stack_selection_.reset();
     selected_ = selections_[selection_index_];
+    availability_dirty_ = true;
     std::erase_if(selected_, [&](ObjectId id) {
         return !scene_.document()->object(id) &&
                std::ranges::find(scene_.items, id, &render::Item::id) == scene_.items.end() &&
@@ -1397,8 +1416,15 @@ void Viewport::selection_history(bool next) {
     });
     schedule_draw();
 }
+bool Viewport::can_create_bone() const {
+    if (mesh_tool_ != MeshTool::none || selected_.size() != 1 || !scene_.document()->object(selected_object()))
+        return false;
+    const auto frame = scene_.bone_creation_parent(selected_object());
+    return frame && frame->inverse().has_value();
+}
 void Viewport::select_tool(char tool) {
-    if (tool == 'n' && input_actions_ && input_actions_->mode() == input::EditorMode::animate) return;
+    if (tool == 'n' && (!can_create_bone() ||
+        (input_actions_ && input_actions_->mode() == input::EditorMode::animate))) return;
     if (mode_ != tool)
         std::swap(last_tool_, mode_);
     mode_ = tool;
@@ -1781,12 +1807,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     input_actions_ = &registry;
     using namespace input;
     const auto add = [&](QString id, QString label, QString group, QString name, auto fn,
-                         InputContext context = InputContext::viewport, std::optional<EditorMode> required_mode = {}) {
+                         InputContext context = InputContext::viewport, std::optional<EditorMode> required_mode = {},
+                         std::function<bool()> available = {}) {
         registry.menu(view_menu, {std::move(id), std::move(label), std::move(group), std::move(name), context,
                                   false, false, [this, fn](Trigger) {
                                       fn();
                                       schedule_draw();
-                                  }, {}, required_mode});
+                                  }, std::move(available), required_mode});
     };
     add(
         "history.undo", "Undo", "General", "Undo",
@@ -1816,6 +1843,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             }
         }
         mesh_tool_ = mesh_tool_ == tool ? MeshTool::none : tool;
+        availability_dirty_ = true;
     };
     add("mesh.viewport_vertices", "Edit Mesh Vertices in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::vertex); });
     add("mesh.viewport_edges", "Edit Mesh Edges in Viewport", {}, {}, [mesh_tool] { mesh_tool(MeshTool::edge); });
@@ -1879,7 +1907,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     }
     add("tool.create", "Create Tool", "Tools", "Create Tool", [this] {
         select_tool('n');
-    }, InputContext::viewport, EditorMode::setup);
+    }, InputContext::viewport, EditorMode::setup, [this] { return can_create_bone(); });
     add("tool.last", "Last Tool", "Tools", "Last Tool", [this] { select_tool(last_tool_); });
     add("selection.clear", "Deselect", "Selection", "Deselect", [this] {
         const bool active_drag = bone_creation_.has_value() || (pressed_button_ != Qt::NoButton && moved_);

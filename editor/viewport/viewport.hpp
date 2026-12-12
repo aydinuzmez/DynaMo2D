@@ -114,6 +114,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool refresh_character_source(ObjectId id) { return scene_.refresh_character_source(id); }
     void set_pose_mode(bool pose) {
         scene_.pose_mode(pose);
+        availability_dirty_ = true;
         schedule_draw();
     }
     void reset_pose() {
@@ -305,7 +306,10 @@ class Viewport final : public QWindow {
     void change_selection(std::vector<ObjectId> selection);
     void selection_history(bool next);
     void select_tool(char tool);
+    [[nodiscard]] bool can_create_bone() const;
     const input::ActionRegistry* input_actions_ = nullptr;
+    bool availability_dirty_ = true;
+    bool availability_animate_ = false;
     std::vector<std::vector<ObjectId>> selections_{{}};
     std::size_t selection_index_ = 0;
     std::array<std::vector<ObjectId>, 10> groups_;

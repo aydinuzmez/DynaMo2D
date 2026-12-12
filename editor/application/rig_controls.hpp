@@ -329,14 +329,19 @@ class RigControls {
                 if (!item->isSelected()) tree_->setCurrentItem(item);
                 else tree_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
                 QMenu context(tree_);
-                for (const auto& id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"}) {
-                    const auto found = actions_.actions().find(QString::fromLatin1(id));
-                    if (found == actions_.actions().end()) continue;
-                    auto* item_action = context.addAction(found->second.label);
-                    actions_.bind(*item_action, found->first);
-                }
+                populate_hierarchy_menu(context);
                 context.exec(tree_->viewport()->mapToGlobal(point));
             });
+        const auto one_of = [this](std::initializer_list<std::size_t> kinds) {
+            return [this, kinds = std::vector<std::size_t>(kinds)] {
+                const auto record = selected();
+                return record && std::ranges::find(kinds, record->rig.index()) != kinds.end();
+            };
+        };
+        const auto bone_on_master = [this] {
+            const auto record = selected();
+            return master_setup() && record && std::holds_alternative<BoneDefinition>(record->rig);
+        };
         add(menu, "rig.create", "Menu", "New Skeleton", QStringLiteral("New Skeleton…"), [this] {
             name(QStringLiteral("Skeleton name"), QStringLiteral("Skeleton"), [&](std::string value) {
                 edit(CreateObject{std::move(value), {}, {}, {}, SkeletonDefinition{}}, true);
@@ -360,6 +365,8 @@ class RigControls {
                 refresh();
                 viewport_.redraw();
             });
+        }, input::EditorMode::setup, [this, parent = one_of({1, 2})] {
+            return !viewport_.authoring_pose() && parent();
         });
         add(menu, "rig.bone_duplicate", "Selection", "Duplicate", QStringLiteral("Duplicate…"), [this] {
             if (animating_() || viewport_.authoring_pose()) return;
@@ -384,14 +391,14 @@ class RigControls {
                 if (record) name(QStringLiteral("Duplicate name"), QString::fromStdString(record->name) + " Copy",
                                  [&](std::string value) { duplicate(std::move(value)); });
             } else duplicate(std::nullopt);
-        });
+        }, input::EditorMode::setup, [this] { return !viewport_.authoring_pose() && !selection_roots(viewport_.selected_objects()).empty(); });
         add(menu, "selection.rename", "Selection", "Rename", QStringLiteral("Rename…"), [this] {
             const auto record = selected();
             if (!record)
                 return;
             name(QStringLiteral("Node name"), QString::fromStdString(record->name),
                  [&](std::string value) { edit(RenameObject{record->id, std::move(value)}); });
-        });
+        }, input::EditorMode::setup, [this] { return selected().has_value(); });
         add(menu, "rig.bone_length", "", "", QStringLiteral("Bone Length…"), [this] {
             const auto record = selected();
             if (!record || record->rig.index() != 2)
@@ -405,7 +412,7 @@ class RigControls {
                 bone.length = length;
                 edit(UpdateRig{record->id, bone});
             }
-        });
+        }, input::EditorMode::setup, one_of({2}));
         add(menu, "rig.bone_visibility", "Selection", "Visibility", QStringLiteral("Toggle Selected Visibility"), [this] {
             if (animating_()) return;
             auto& project = viewport_.document();
@@ -429,6 +436,12 @@ class RigControls {
                 }
             }
             if (!commands.empty()) static_cast<void>(edit_batch(commands, {project.id(), project.revision()}));
+        }, input::EditorMode::setup, [this] {
+            const auto ids = viewport_.selected_objects();
+            return !ids.empty() && std::ranges::all_of(ids, [this](ObjectId id) {
+                auto row = viewport_.document().object(id);
+                return row && visibility(row->rig);
+            });
         });
         add(menu, "rig.reparent", "Setup Mode", "Set Parent", QStringLiteral("Reparent Bone…"), [this] {
             const auto record = selected();
@@ -436,7 +449,7 @@ class RigControls {
                 return;
             if (const auto parent = choose(QStringLiteral("New parent"), {1, 2}))
                 edit(ReparentObject{record->id, parent, ReparentMode::preserve_world});
-        });
+        }, input::EditorMode::setup, one_of({2}));
         add(menu, "rig.draw_order", "", "", QStringLiteral("Slot Draw Order…"), [this] { edit_draw_order(); });
         for (const auto& [id, name, delta] : std::array{
                  std::tuple{"draw_order_down", "Draw Order Down", -1},
@@ -467,26 +480,26 @@ class RigControls {
             if (value != *source) edit(UpdateRig{character->id, std::move(value)});
         });
         add(menu, "rig.aim_create", "", "", QStringLiteral("Add One-Bone IK / Aim…"),
-            [this] { add_constraint(ConstraintKind::aim); });
+            [this] { add_constraint(ConstraintKind::aim); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.ik_create", "New", "New IK Constraint", QStringLiteral("Add IK Constraint…"),
-            [this] { add_constraint(ConstraintKind::two_bone); });
+            [this] { add_constraint(ConstraintKind::two_bone); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.constraint_create", "New", "New Transform Constraint",
             QStringLiteral("Add Transform Constraint…"),
-            [this] { add_constraint(ConstraintKind::transform); });
+            [this] { add_constraint(ConstraintKind::transform); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.constraint_configure", "", "", QStringLiteral("Configure Constraint…"),
             [this] { configure_constraint(); });
         add(menu, "spine.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
-            [this] { edit_slot(false); });
+            [this] { edit_slot(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.slot_configure", "", "", QStringLiteral("Configure Slot…"),
             [this] { edit_slot(true); });
         add(menu, "rig.attachment_region", "", "", QStringLiteral("New Region Attachment…"),
-            [this] { edit_attachment(false, false); });
+            [this] { edit_attachment(false, false); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.attachment_mesh", "", "", QStringLiteral("New Mesh Attachment…"),
-            [this] { edit_attachment(false, true); });
+            [this] { edit_attachment(false, true); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.attachment_configure", "", "", QStringLiteral("Configure Attachment…"),
             [this] { edit_attachment(true, false); });
         add(menu, "spine.new.new_skin", "New", "New Skin", QStringLiteral("New Skin…"),
-            [this] { edit_skin(false); });
+            [this] { edit_skin(false); }, input::EditorMode::setup, [this] { return master_setup() && skeleton_owner(viewport_.selected_object()); });
         add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
             [this] { edit_skin(true); });
         add(menu, "rig.slot_attachment", "", "", QStringLiteral("Choose Slot Attachment…"),
@@ -587,7 +600,7 @@ class RigControls {
                     return;
                 auto commands = delete_rig_nodes(roots);
                 if (edit_batch(commands, context)) viewport_.select_object({});
-            });
+            }, input::EditorMode::setup, [this] { return !selection_roots(viewport_.selected_objects()).empty(); });
         add(menu, "character.reset_pose", "", "", QStringLiteral("Reset Pose"),
             [this] { viewport_.reset_pose(); }, {});
         register_tree_navigation();
@@ -597,6 +610,86 @@ class RigControls {
     void cancel_mode_gestures() {
         finish_property_scrub(false);
         finish_numeric_scrub(false);
+    }
+
+    bool exercise_mode_policy() {
+        const auto fail = [](int line) { qWarning() << "Mode action policy failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto rig = project.execute(CreateObject{"Mode rig", {}, {}, {}, SkeletonDefinition{}});
+        if (!rig) return fail(__LINE__);
+        const auto rig_id = rig->created_objects.front();
+        const auto bone = project.execute(CreateObject{"Mode bone", rig_id, {}, {}, BoneDefinition{}});
+        if (!bone) return fail(__LINE__);
+        const auto bone_id = bone->created_objects.front();
+        CharacterDefinition variation{rig_id, {}, {}};
+        variation.bones[bone_id].translation = Vector2{12, 3};
+        const auto links = project.execute(std::array<ProjectCommand, 2>{
+            CreateObject{"Edited link", {}, {}, {}, variation},
+            CreateObject{"Peer link", {}, {}, {}, CharacterDefinition{rig_id, {}, {}}}});
+        if (!links) return fail(__LINE__);
+        const auto link = links->created_objects.front(), peer = links->created_objects.back();
+        const auto source = project.object(bone_id), peer_before = project.object(peer), original = project.object(link);
+        const auto widgets = window_.findChildren<QAction*>();
+        const auto projected = [&](const char* id, bool expected) {
+            bool found = false;
+            for (auto* item : widgets) {
+                if (item->data().toString() != id) continue;
+                found = true;
+                if (item->isEnabled() != expected) return false;
+            }
+            return found && actions_.available(actions_.actions().at(id)) == expected;
+        };
+        const auto context_allows_rename = [&] {
+            QMenu menu;
+            populate_hierarchy_menu(menu);
+            return std::ranges::any_of(menu.actions(), [](const auto* action) {
+                return action->data().toString() == "selection.rename" && action->isEnabled();
+            });
+        };
+        viewport_.prepare_authoring_frame();
+        if (!projected("rig.create", true) || !projected("tool.create", false) ||
+            !projected("rig.bone_create", false) || context_allows_rename() || actions_.invoke("rig.bone_create"))
+            return fail(__LINE__);
+        viewport_.select_object(rig_id);
+        if (!projected("tool.create", true) || !projected("rig.bone_create", true) ||
+            !projected("spine.new.new_slot", false))
+            return fail(__LINE__);
+        viewport_.select_object(bone_id);
+        if (!projected("spine.new.new_slot", true) || !projected("tool.create", true) || !context_allows_rename())
+            return fail(__LINE__);
+        viewport_.preview_character(link);
+        viewport_.set_pose_mode(true);
+        viewport_.select_object(bone_id);
+        viewport_.prepare_authoring_frame();
+        actions_.refresh_availability();
+        const auto unchanged = project.revision();
+        for (int i = 0; i < 2; ++i) {
+            if (!actions_.invoke("animation.mode") || !projected("tool.create", false) ||
+                context_allows_rename() || actions_.invoke("rig.create") || actions_.invoke("mesh.from_region") ||
+                actions_.invoke("selection.delete") || !actions_.invoke("animation.mode") ||
+                viewport_.previewed_character() != link || viewport_.selected_object() != bone_id ||
+                project.revision() != unchanged)
+                return fail(__LINE__);
+        }
+        if (!projected("tool.create", false) || actions_.invoke("tool.create") ||
+            !actions_.invoke("character.reset_transform") || project.revision() != unchanged + 1)
+            return fail(__LINE__);
+        const auto updated = project.object(link);
+        if (updated == original || project.object(peer) != peer_before || project.object(bone_id) != source ||
+            !actions_.invoke("history.undo") || project.object(link) != original ||
+            !actions_.invoke("history.redo") || project.object(link) != updated)
+            return fail(__LINE__);
+        QTemporaryDir fixture;
+        const auto path = fixture.filePath("mode-policy.dynamo");
+        if (!fixture.isValid() || !viewport_.save_project(path) || !viewport_.open_project(path))
+            return fail(__LINE__);
+        const auto& reopened = viewport_.document();
+        if (reopened.object(link) != updated || reopened.object(peer) != peer_before ||
+            reopened.object(bone_id) != source || actions_.invoke("tool.create"))
+            return fail(__LINE__);
+        qInfo("Native mode policy verified Create contexts, linked selection, ownership, history and project reopen");
+        return true;
     }
 
     bool exercise_bone_creation() {
@@ -3755,15 +3848,24 @@ class RigControls {
     static ObjectId item_id(const QTreeWidgetItem& item) {
         return {item.data(0, Qt::UserRole).toULongLong(), item.data(0, Qt::UserRole + 1).toULongLong()};
     }
+    void populate_hierarchy_menu(QMenu& context) {
+        for (const auto& id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"}) {
+            const auto found = actions_.actions().find(QString::fromLatin1(id));
+            if (found == actions_.actions().end()) continue;
+            auto* item_action = context.addAction(found->second.label);
+            actions_.bind(*item_action, found->first);
+        }
+    }
     std::optional<ObjectRecord> selected() const {
         return viewport_.document().object(viewport_.selected_object());
     }
     template <typename Callback>
     void add(QMenu* menu, QString id, QString category, QString reference, QString title, Callback callback,
-             std::optional<input::EditorMode> required_mode = input::EditorMode::setup) {
+             std::optional<input::EditorMode> required_mode = input::EditorMode::setup,
+             std::function<bool()> available = {}) {
         actions_.menu(*menu, {std::move(id), std::move(title), std::move(category), std::move(reference),
                               input::InputContext::global, false, false,
-                              [callback = std::move(callback)](input::Trigger) { callback(); }, {}, required_mode});
+                              [callback = std::move(callback)](input::Trigger) { callback(); }, std::move(available), required_mode});
     }
     template <typename Callback> void name(const QString& label, const QString& initial, Callback callback) {
         bool ok = false;

@@ -200,9 +200,11 @@ bool ActionRegistry::available(const Action& action) const {
 void ActionRegistry::set_mode(EditorMode mode) {
     if (mode == mode_) return;
     mode_ = mode;
-    std::erase_if(mode_items_, [](const auto& item) { return item.isNull(); });
-    for (const auto& item : mode_items_)
-        if (item) item->setEnabled(mode_allows(actions_.at(item->data().toString())));
+    refresh_availability();
+}
+void ActionRegistry::refresh_availability() const {
+    for (const auto& [item, action] : mode_items_)
+        if (item) item->setEnabled(available(*action));
 }
 bool ActionRegistry::invoke(const QString& id, Trigger trigger) const {
     const auto found = actions_.find(id);
@@ -224,10 +226,10 @@ QAction* ActionRegistry::menu(QMenu& menu, Action action) {
 void ActionRegistry::bind(QAction& item, const QString& id) {
     const auto& action = actions_.at(id);
     item.setData(id);
-    if (action.required_mode) {
-        item.setEnabled(mode_allows(action));
-        std::erase_if(mode_items_, [](const auto& bound) { return bound.isNull(); });
-        mode_items_.emplace_back(&item);
+    if (action.required_mode || action.available) {
+        item.setEnabled(available(action));
+        std::erase_if(mode_items_, [](const auto& bound) { return bound.first.isNull(); });
+        mode_items_.emplace_back(&item, &action);
     }
     QObject::connect(&item, &QAction::triggered, &item, [this, id] { static_cast<void>(invoke(id)); });
 }

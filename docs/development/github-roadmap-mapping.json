@@ -3558,14 +3558,14 @@
       "number": 267,
       "node_id": "I_kwDOWQOmB88AAAABnvTdWA",
       "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/267",
-      "state": "OPEN",
+      "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylcA",
       "fields": {
         "Title": "Setup and Animate mode architecture",
-        "Status": "Testing",
+        "Status": "Done",
         "Phase": "07",
         "Category": "Editor Architecture",
-        "Verification": "PARTIAL"
+        "Verification": "PASS"
       },
       "parent": "DYN-P07-MODE-WORKSPACE"
     },

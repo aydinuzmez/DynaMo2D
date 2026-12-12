@@ -1678,13 +1678,16 @@ bool exercise_mesh_editor(QMainWindow& window, Viewport& viewport, const QString
 
 void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPanel& animation, input::ActionRegistry& registry) {
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Mesh"));
-    const auto action = [&](QString id, QString label, auto handler) {
+    const auto action = [&](QString id, QString label, auto accepts, auto handler) {
         registry.menu(*menu, {std::move(id), std::move(label), "Mesh", {}, input::InputContext::global,
                               false, false, [&viewport, handler](input::Trigger) {
             auto& project = viewport.document();
             if (const auto selected = project.object(viewport.selected_object()))
                 handler(*selected, EditContext{project.id(), project.revision()});
-        }, {}, input::EditorMode::setup});
+        }, [&viewport, accepts] {
+            const auto row = viewport.document().object(viewport.selected_object());
+            return row && accepts(row->rig);
+        }, input::EditorMode::setup});
     };
     registry.menu(*menu, {"mesh.edit_deformation", "Edit Deformation Properties…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
@@ -1710,7 +1713,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             if (const auto selected = viewport.document().object(viewport.selected_object()))
                 edit_lattice(window, viewport, animation, *selected);
         }});
-    action("mesh.create_warp", "Add Warp…", [&window, &viewport](const auto& selected, EditContext context) {
+    action("mesh.create_warp", "Add Warp…", [](const RigDefinition& rig) {
+        return std::holds_alternative<MeshDefinition>(rig) || std::holds_alternative<WarpDefinition>(rig);
+    }, [&window, &viewport](const auto& selected, EditContext context) {
         WarpGrid grid{{-64, -64}, {64, 64}, 3, 3};
         if (const auto mesh = std::get_if<MeshDefinition>(&selected.rig)) {
             BoundingBox2D bounds;
@@ -1727,7 +1732,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         if (edit_property(window, definition))
             apply_property(window, viewport, CreateObject{"Warp", selected.id, {}, {}, std::move(definition)}, context);
     });
-    action("mesh.warp_targets", "Edit Warp Targets…", [&window, &viewport](const auto& selected, EditContext context) {
+    action("mesh.warp_targets", "Edit Warp Targets…", [](const RigDefinition& rig) {
+        return std::holds_alternative<WarpDefinition>(rig);
+    }, [&window, &viewport](const auto& selected, EditContext context) {
         const auto* source = std::get_if<WarpDefinition>(&selected.rig);
         auto& project = viewport.document();
         const auto mesh = project.object(selected.parent);
@@ -1756,7 +1763,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 warp.additional_meshes.push_back(ids[static_cast<std::size_t>(i)]);
         apply_property(window, viewport, UpdateRig{selected.id, std::move(warp)}, context);
     });
-    action("mesh.create_warp_point", "Add Warp Control Point…", [&window, &viewport](const auto& selected, EditContext context) {
+    action("mesh.create_warp_point", "Add Warp Control Point…", [](const RigDefinition& rig) {
+        return std::holds_alternative<WarpDefinition>(rig);
+    }, [&window, &viewport](const auto& selected, EditContext context) {
         const auto warp = std::get_if<WarpDefinition>(&selected.rig);
         if (!warp) return;
         PropertyDialog fields(window, QStringLiteral("Warp Control Point"));
@@ -1769,7 +1778,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 WarpPointDefinition{static_cast<std::uint32_t>(column->value()), static_cast<std::uint32_t>(row->value()),
                                     {x->value(), y->value()}}}, context);
     });
-    action("mesh.edit_stack", "Edit Deformer Stack…", [&window, &viewport](const auto& selected, EditContext context) {
+    action("mesh.edit_stack", "Edit Deformer Stack…", [](const RigDefinition& rig) {
+        return std::holds_alternative<MeshDefinition>(rig);
+    }, [&window, &viewport](const auto& selected, EditContext context) {
         const auto geometry = std::get_if<MeshDefinition>(&selected.rig);
         if (!geometry) return;
         auto stack = *geometry;
@@ -1815,7 +1826,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             fill(0);
             static_cast<void>(dialog.accept());
         }});
-    action("mesh.bind_stack_strength", "Bind Stack Strength…", [&window, &viewport](const auto& selected, EditContext context) {
+    action("mesh.bind_stack_strength", "Bind Stack Strength…", [](const RigDefinition& rig) {
+        return std::holds_alternative<MeshDefinition>(rig);
+    }, [&window, &viewport](const auto& selected, EditContext context) {
         const auto mesh = std::get_if<MeshDefinition>(&selected.rig);
         if (!mesh) return;
         PropertyDialog fields(window, QStringLiteral("Stack Strength Binding"));
@@ -1842,7 +1855,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 StackStrengthDefinition{operations[index]}}, context);
         }
     });
-    action("mesh.create_drive", "Add Driven Parameter…", [&window, &viewport](const auto& selected, EditContext context) {
+    action("mesh.create_drive", "Add Driven Parameter…", [](const RigDefinition& rig) {
+        const auto* control = std::get_if<ControlDefinition>(&rig); return control && control->minimum != control->maximum;
+    }, [&window, &viewport](const auto& selected, EditContext context) {
         const auto control = std::get_if<ControlDefinition>(&selected.rig);
         if (!control || control->minimum == control->maximum) return;
         PropertyDialog fields(window, QStringLiteral("New Driven Parameter"));
@@ -1893,7 +1908,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             apply_property(window, viewport, CreateObject{"Driven Parameter", selected.parent, {}, {}, std::move(drive)}, context);
         }
     });
-    action("mesh.create_rig_control", "Add Rig Control…", [&window, &viewport](const auto& selected, EditContext context) {
+    action("mesh.create_rig_control", "Add Rig Control…", [](const RigDefinition& rig) {
+        return std::holds_alternative<SkeletonDefinition>(rig);
+    }, [&window, &viewport](const auto& selected, EditContext context) {
         if (!std::holds_alternative<SkeletonDefinition>(selected.rig)) return;
         bool ok = false;
         const auto name = QInputDialog::getText(&window, QStringLiteral("Rig Control"), QStringLiteral("Name"),
@@ -1917,7 +1934,10 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 viewport.select_object(created->created_objects.front());
                 viewport.redraw();
             }
-        }, {}, input::EditorMode::setup});
+        }, [&viewport] {
+            const auto row = viewport.document().object(viewport.selected_object());
+            return row && std::holds_alternative<RegionDefinition>(row->rig);
+        }, input::EditorMode::setup});
     const auto open = [&window, &viewport, &animation](MeshCanvasTool preferred) {
         const auto selected = viewport.document().object(viewport.selected_object());
         if (!selected)

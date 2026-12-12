@@ -560,6 +560,7 @@ struct AnimationPanel::State {
         }
         if (mode_changed) mode_changed(animating());
         draw();
+        actions.refresh_availability();
     }
     void play(bool reverse) {
         if (!animating())

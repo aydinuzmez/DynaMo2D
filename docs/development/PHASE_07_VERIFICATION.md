@@ -438,3 +438,19 @@ Both Windows jobs on the preceding commit failed while bootstrapping vcpkg, befo
 | Rosetta x64 headless Debug | 59/59 |
 | ARM64 desktop Debug, Release and ASan/UBSan | 77/77 each, including the new native restart case |
 | Repeated ARM64 Release restart case | 8/8 |
+
+## Mode action availability and linked context
+
+Issue #267 is **PASS** in the macOS ARM64 native editor scope. The existing ActionRegistry now projects its mode and context predicates into menu, toolbar and hierarchy context actions. Shortcut matching and direct invocation consult the same policy. The viewport tool's activation and gesture entry also check the actual creation frame. An unavailable pressed action cannot mutate the project. Momentary release still unwinds held actions.
+
+| Context | Verified behavior |
+| --- | --- |
+| Setup with no selection | New Skeleton is available. Viewport Create, New Bone and hierarchy Rename are unavailable. The viewport Create key and direct dispatch leave the tool inactive. |
+| Setup with a skeleton or bone | Both support viewport Create and New Bone. The viewport requires an invertible evaluated parent. New Slot requires a bone. |
+| Linked-character pose | The native viewport fixture retains the linked character and bone selection across two full mode transitions. No project revision changes. Reset to inherited changes only the selected character override, with one undo and redo. |
+| Animate | Create, New Skeleton, mesh conversion, and hierarchy deletion are blocked. The existing Edit Mesh and deformation workflows remain covered by the native Metal regressions. |
+| Cancellation and reopen | The viewport test cancels a Create drag through Escape and mode switching. The linked fixture saves and reopens through the editor and checks the source bone and both characters' persistent records. Selection and active mode remain session state. |
+
+The context menu check uses the same Qt action definitions and construction path as the hierarchy menu. The key fixture sends Qt keyboard events through InputRouter. Reproduce with `ctest --preset mac-arm64-editor-release -R '^editor.workspaces$' -V`. Issue #274 remains covered by the separate native cold-restart case. Windows x64, Direct3D 12 and historical Spine parity remain unverified. Parent Issue #222 remains Testing / PARTIAL and Phase 07 remains **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**.
+
+The five headless configurations passed 59/59 each. macOS ARM64 desktop Debug, Release and ASan/UBSan passed 77/77 each. The first targeted run found a rig-owner lookup while switching preview contexts. The creation query now handles a rig that is temporarily unavailable during scene preparation. The native regression passed after that correction. [Mode-switch measurements](PERFORMANCE_BASELINE.md#phase-07-mode-action-availability)

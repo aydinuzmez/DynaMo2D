@@ -874,7 +874,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&
                 window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
                 (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy()) &&
-                workspaces->exercise_modes(actions);
+                workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy();
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||
