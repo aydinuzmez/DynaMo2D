@@ -2215,14 +2215,38 @@ class RigControls {
             if (trace)
                 qInfo() << "Attachment capture ready" << request << file << "elapsed ms" << capture_elapsed.elapsed();
             const auto following_path = QDir(proof_path).filePath("replacement-undo-following.png");
+            const auto following_request = exercise_exposure ? viewport_.reserve_capture_id() : 0;
+            ExposureLoss overlap_exposure;
+            const bool inject_overlap_loss = exercise_exposure &&
+                qEnvironmentVariableIsSet("DYNAMO_TEST_OVERLAP_EXPOSURE_LOSS");
+            bool overlap_loss_injected = false;
+            bool overlap_activation_requested = false;
+            bool overlap_recovered = false;
             if (exercise_exposure) {
+                overlap_exposure.lost = [&] {
+                    if (overlap_activation_requested || result->followup_saved ||
+                        (inject_overlap_loss && !overlap_loss_injected)) return;
+                    overlap_activation_requested = true;
+                    QTimer::singleShot(0, &wait, [&] {
+                        if (!deadline.isActive() || viewport_.isExposed() || result->followup_saved) return;
+                        overlap_recovered = true;
+                        if (trace) qInfo() << "Attachment capture restoring overlap exposure" << following_request;
+                        if (overlap_loss_injected) viewport_.show();
+                        activate_host();
+                    });
+                };
+                viewport_.installEventFilter(&overlap_exposure);
                 viewport_.observe_outline_frames([&] {
                     if (result->following) return;
                     result->following = true;
                     viewport_.capture(following_path, [result, tracked](bool okay) {
                         result->followup_saved = okay;
                         if (tracked) tracked->quit();
-                    });
+                    }, following_request);
+                    if (inject_overlap_loss) {
+                        overlap_loss_injected = true;
+                        viewport_.hide();
+                    }
                 });
             }
             viewport_.capture(path, [result, tracked, exercise_exposure](bool okay) {
@@ -2232,10 +2256,11 @@ class RigControls {
             }, request);
             if (!result->finished || exercise_exposure) wait.exec();
             if (exercise_exposure) {
+                viewport_.removeEventFilter(&overlap_exposure);
                 viewport_.observe_outline_frames({});
-                if (!result->finished || !result->followup_saved) {
-                    qWarning() << "Overlapping capture completion failed" << request
-                               << result->finished << result->followup_saved;
+                if (!result->finished || !result->followup_saved || (inject_overlap_loss && !overlap_recovered)) {
+                    qWarning() << "Overlapping capture completion failed" << request << following_request
+                               << result->finished << result->followup_saved << overlap_recovered;
                     return false;
                 }
                 qInfo() << "Overlapping capture completions verified" << request;
