@@ -8,6 +8,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDebug>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -1798,9 +1799,10 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     stage_uv("Reset");
     if (!menu_action("mesh.attachment_uv") || document().object(edited_id) != unedited) return fail(__LINE__);
     scene_.prepare();
-    enum class UvPreviewExit { cancel, selection, mode, commit };
+    enum class UvPreviewExit { cancel, selection, attachment, owner, mode, commit };
     bool uv_preview_delivered = false;
     bool uv_mode_round_trip = false;
+    bool uv_owner_round_trip = false;
     const auto drag_uv = [&](UvPreviewExit exit) {
         uv_preview_delivered = false;
         QTimer::singleShot(0, &dialog_callbacks, [&, exit] {
@@ -1820,6 +1822,17 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 select_object({});
                 select_object(*attachment_id);
             }
+            if (exit == UvPreviewExit::attachment) {
+                select_object(region->id);
+                select_object(*attachment_id);
+            }
+            if (exit == UvPreviewExit::owner) {
+                preview_character({});
+                uv_owner_round_trip = !previewed_character();
+                preview_character(owner->id);
+                uv_owner_round_trip &= previewed_character() == owner->id;
+                select_object(*attachment_id);
+            }
             if (exit == UvPreviewExit::mode) {
                 uv_mode_round_trip = input_actions_->invoke("animation.mode") &&
                     input_actions_->mode() == input::EditorMode::animate &&
@@ -1837,7 +1850,9 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     };
     const auto drag_revision = document().revision();
     const auto drag_history = document().history_usage();
-    for (const auto exit : {UvPreviewExit::cancel, UvPreviewExit::selection, UvPreviewExit::mode}) {
+    for (const auto exit : {UvPreviewExit::cancel, UvPreviewExit::selection, UvPreviewExit::attachment,
+                            UvPreviewExit::owner, UvPreviewExit::mode}) {
+        if (exit == UvPreviewExit::owner && !link) continue;
         drag_uv(exit);
         if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
             document().revision() != drag_revision || document().object(edited_id) != unedited ||
@@ -1848,6 +1863,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         if (exit != UvPreviewExit::cancel && !mesh_edit_message_.contains("authoring context changed"))
             return fail(__LINE__);
         if (exit == UvPreviewExit::mode && !uv_mode_round_trip) return fail(__LINE__);
+        if (exit == UvPreviewExit::owner && !uv_owner_round_trip) return fail(__LINE__);
     }
     drag_uv(UvPreviewExit::commit);
     if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
@@ -2068,6 +2084,46 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         }, "07b-delete-vertex") || !document().undo() || document().object(mesh_id) != triangulated)
         return fail(__LINE__);
     const auto final_mesh = document().object(mesh_id);
+    auto saved_uv_owner = dragged;
+    if (!link) {
+        const auto assets = document().asset_ids();
+        const auto replacement = std::ranges::find_if(assets, [&](AssetId id) {
+            return id != dragged->asset && can_load_artwork(id);
+        });
+        if (replacement == assets.end()) return fail(__LINE__);
+        const auto replacement_id = *replacement;
+        const auto asset_path = QString::fromStdString(document().asset(replacement_id)->path);
+        const auto before_revision = document().revision();
+        const auto before_history = document().history_usage();
+        bool replacement_delivered = false;
+        select_object(*attachment_id);
+        QTimer::singleShot(0, &dialog_callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
+            auto* images = dialog->findChild<QComboBox*>("attachment.asset");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            const auto row = images ? images->findText(asset_path) : -1;
+            if (row < 0 || !buttons || !buttons->button(QDialogButtonBox::Ok)) {
+                dialog->reject();
+                return;
+            }
+            images->setCurrentIndex(row);
+            replacement_delivered = true;
+            buttons->button(QDialogButtonBox::Ok)->click();
+            if (dialog->isVisible()) dialog->reject();
+        });
+        if (!menu_action("rig.attachment_configure") || !replacement_delivered ||
+            document().revision() != before_revision + 1 ||
+            document().history_usage().undo_entries != before_history.undo_entries + 1 ||
+            document().object(mesh_id) != final_mesh) return fail(__LINE__);
+        saved_uv_owner = document().object(*attachment_id);
+        if (!saved_uv_owner || saved_uv_owner->asset != replacement_id || saved_uv_owner->rig != dragged->rig ||
+            !prepared_uv_matches(*dragged_transform) || !document().undo() ||
+            document().object(*attachment_id) != dragged || !document().redo() ||
+            document().object(*attachment_id) != saved_uv_owner || document().object(mesh_id) != final_mesh ||
+            !prepared_uv_matches(*dragged_transform) ||
+            !tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    }
     const auto character = previewed_character();
     QTemporaryDir temporary;
     if (!temporary.isValid()) return fail(__LINE__);
@@ -2092,7 +2148,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     });
     if (!input_actions_->invoke("mesh.viewport_triangulate") || !replaced || project_session() == session ||
         document().revision() != saved_revision || document().object(mesh_id) != final_mesh ||
-        document().object(edited_id) != dragged ||
+        document().object(edited_id) != saved_uv_owner ||
         document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0 ||
         mesh_gesture_ || !mesh_selection_.empty() || !save_project(path) || bytes() != serialized)
         return fail(__LINE__);
