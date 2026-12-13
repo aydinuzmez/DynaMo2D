@@ -42,6 +42,52 @@
 
 namespace {
 
+// Installed only for traced native smoke runs. Each run has one host, container and viewport.
+class MeshWindowTrace final : public QObject {
+  public:
+    MeshWindowTrace(QWidget& host, QWidget& container, foundation::Viewport& viewport)
+        : host_(host), container_(container), viewport_(viewport) {
+        host_.installEventFilter(this);
+        container_.installEventFilter(this);
+        viewport_.installEventFilter(this);
+    }
+
+  protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        switch (event->type()) {
+        case QEvent::Expose:
+        case QEvent::Show:
+        case QEvent::Hide:
+        case QEvent::Resize:
+        case QEvent::WindowActivate:
+        case QEvent::WindowDeactivate:
+        case QEvent::WindowStateChange:
+        case QEvent::PlatformSurface:
+            if (remaining_ > 0) {
+                --remaining_;
+                qInfo() << "Mesh window trace" << event->type()
+                        << (watched == &host_ ? "host" : watched == &container_ ? "container" : "viewport")
+                        << "host" << static_cast<const void*>(&host_) << "viewport" << static_cast<const void*>(&viewport_)
+                        << "session" << viewport_.project_session() << "app" << QGuiApplication::applicationState()
+                        << "host visible" << host_.isVisible() << "active" << host_.isActiveWindow()
+                        << "container visible" << container_.isVisible()
+                        << "viewport visible" << viewport_.isVisible() << "exposed" << viewport_.isExposed()
+                        << "size" << viewport_.size();
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+  private:
+    QWidget& host_;
+    QWidget& container_;
+    foundation::Viewport& viewport_;
+    int remaining_ = 64;
+};
+
 class EditorWindow final : public QMainWindow {
   public:
     foundation::Viewport* viewport = nullptr;
@@ -961,6 +1007,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             router->interrupt();
         }, workspaces ? std::function<void(bool)>{[&](bool animate) { workspaces->switch_mode(animate); }}
                       : std::function<void(bool)>{});
+    std::optional<MeshWindowTrace> mesh_window_trace;
+    if (trace_first_frame)
+        mesh_window_trace.emplace(window, *window.centralWidget(), *viewport);
     if (first_frame_recovery || trace_first_frame) {
         using StartupDraw = foundation::Viewport::StartupDraw;
         const auto trace = [&](const char* phase) {

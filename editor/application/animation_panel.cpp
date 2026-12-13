@@ -1587,6 +1587,38 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
         int frames = 0;
         bool valid = true;
         const auto captured = std::make_shared<bool>(framebuffer.isEmpty());
+        const bool trace = qEnvironmentVariableIsSet("DYNAMO_TRACE_FIRST_FRAME");
+        const auto start_tick = previous;
+        const bool probe = !reverse && framebuffer.isEmpty() &&
+            qEnvironmentVariableIsSet("DYNAMO_TEST_PLAYBACK_EXPOSURE");
+        enum class ExposureProbe { initial, hide_queued, hidden, show_queued, restored };
+        auto probe_state = ExposureProbe::initial;
+        int ticks = 0, exposures = 0, samples_at_hide = 0;
+        auto tick_at_hide = start_tick;
+        bool exposed = s.viewport.isExposed();
+        bool hidden_sample_check = false;
+        if (trace || probe) {
+            QObject::connect(&s.timer, &QTimer::timeout, &loop, [&] {
+                ++ticks;
+                const auto observed = s.viewport.isExposed();
+                if (probe_state == ExposureProbe::hidden && !observed && s.playback.time() != tick_at_hide) {
+                    hidden_sample_check = frames == samples_at_hide && s.timer.isActive();
+                    probe_state = ExposureProbe::show_queued;
+                    qInfo() << "Mesh playback exposure probe clock advanced without presentation"
+                            << s.playback.time() << frames << hidden_sample_check;
+                    QTimer::singleShot(0, &loop, [&] {
+                        probe_state = ExposureProbe::restored;
+                        s.viewport.show();
+                    });
+                }
+                if (observed == exposed) return;
+                exposed = observed;
+                if (++exposures <= 4)
+                    qInfo() << "Mesh playback trace exposure" << exposed << "viewport"
+                            << static_cast<const void*>(&s.viewport) << "session" << s.viewport.project_session()
+                            << "tick" << s.playback.time() << "presented samples" << frames;
+            });
+        }
         s.viewport.observe_outline_frames([&] {
             if (frames == 5) {
                 if (*captured) loop.quit();
@@ -1597,6 +1629,15 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
             valid &= (reverse ? now < previous : now > previous) &&
                 s.viewport.exercise_bind_overlay_frame(true) && s.viewport.exercise_outline_frame();
             previous = now;
+            if (probe && probe_state == ExposureProbe::initial) {
+                probe_state = ExposureProbe::hide_queued;
+                QTimer::singleShot(0, &loop, [&] {
+                    tick_at_hide = s.playback.time();
+                    samples_at_hide = frames;
+                    probe_state = ExposureProbe::hidden;
+                    s.viewport.hide();
+                });
+            }
             const auto evidence = qEnvironmentVariable("DYNAMO_OUTLINE_PLAYBACK_EVIDENCE");
             if (frames == 1 && !framebuffer.isEmpty())
                 s.viewport.capture(framebuffer, [captured](bool ok) { *captured = ok; });
@@ -1611,7 +1652,16 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
         s.timer.stop();
         s.playback.pause();
         qInfo() << "Outline playback samples" << reverse << frames << valid;
-        return valid && frames == 5 && *captured;
+        if (trace)
+            qInfo() << "Mesh playback trace result" << "viewport" << static_cast<const void*>(&s.viewport)
+                    << "session" << s.viewport.project_session() << "reverse" << reverse
+                    << "start tick" << start_tick << "end tick" << s.playback.time()
+                    << "timer ticks" << ticks << "presented samples" << frames
+                    << "capture complete" << *captured << "exposed" << s.viewport.isExposed();
+        const bool probe_passed = !probe || (probe_state == ExposureProbe::restored && hidden_sample_check &&
+                                            s.viewport.isExposed() && frames > samples_at_hide);
+        if (probe) qInfo() << "Mesh playback exposure probe result" << probe_passed << frames;
+        return valid && frames == 5 && *captured && probe_passed;
     };
     s.playback.seek(s.compiled->clip().duration / 2);
     if (!observe(false) || !observe(true)) return false;
