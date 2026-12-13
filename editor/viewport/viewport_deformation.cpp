@@ -1983,6 +1983,52 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         qInfo() << "Native viewport topology committed with exact undo/redo" << action;
         return true;
     };
+    const auto hover_revision = document().revision();
+    const auto hover_history = document().history_usage();
+    const auto hover_overlay = [&](Vector2 at) {
+        const QPointF position(at.x, at.y);
+        QMouseEvent move(QEvent::MouseMove, position, position, Qt::NoButton, Qt::NoButton, {});
+        if (!route_pointer(move) || !move.isAccepted() || outline_pointer_ != at)
+            return std::ptrdiff_t{-1};
+        geometry_.rebuild({});
+        draw_mesh_edit();
+        return std::ranges::count(geometry_.vertices, render::white, &render::Vertex::color);
+    };
+    for (const auto& [action, kind] : std::array{
+            std::pair{"mesh.viewport_vertices", MeshTool::vertex},
+            std::pair{"mesh.viewport_edges", MeshTool::edge},
+            std::pair{"mesh.viewport_faces", MeshTool::face}}) {
+        if (!tool(action, kind) || outline_pointer_ || !mesh_selection_.empty()) return fail(__LINE__);
+        const auto at = kind == MeshTool::vertex ? vertex(0) : kind == MeshTool::edge
+            ? (vertex(0) + vertex(2)) * 0.5
+            : (vertex(0) + vertex(1) + vertex(2)) * (1.0 / 3.0);
+        const Vector2 outside{-10000, -10000};
+        const auto baseline = hover_overlay(outside);
+        if (baseline < 0 || hover_overlay(at) <= baseline || hover_overlay(outside) != baseline ||
+            document().object(mesh_id) != converted || document().revision() != hover_revision ||
+            document().history_usage().undo_entries != hover_history.undo_entries ||
+            document().history_usage().redo_entries != hover_history.redo_entries)
+            return fail(__LINE__);
+        if (hover_overlay(at) <= baseline) return fail(__LINE__);
+    }
+    if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    const auto drag_start = vertex(0);
+    const QPointF from(drag_start.x, drag_start.y);
+    const auto to = from + QPointF(QApplication::startDragDistance() + 4, 0);
+    QMouseEvent press(QEvent::MouseButtonPress, from, from, Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent move(QEvent::MouseMove, to, to, Qt::NoButton, Qt::LeftButton, {});
+    QMouseEvent release(QEvent::MouseButtonRelease, to, to, Qt::LeftButton, Qt::NoButton, {});
+    if (!route_pointer(press) || !route_pointer(move) || !mesh_gesture_ || mesh_gesture_->marquee ||
+        mesh_gesture_->delta == Vector2{} || document().revision() != hover_revision)
+        return fail(__LINE__);
+    const auto source_region = document().object(region->id);
+    if (!source_region || !document().execute(RenameObject{region->id, source_region->name + " revised"}) ||
+        !route_pointer(release) || mesh_gesture_ || pressed_button_ != Qt::NoButton ||
+        document().revision() != hover_revision + 1 || document().object(mesh_id) != converted ||
+        document().history_usage().undo_entries != hover_history.undo_entries + 1 ||
+        document().history_usage().redo_entries != 0 || !document().undo() ||
+        document().object(region->id) != source_region || document().object(mesh_id) != converted)
+        return fail(__LINE__);
     if (!tool("mesh.viewport_edges", MeshTool::edge) || !frame("02-converted")) return fail(__LINE__);
     if (!menu_action("mesh.viewport_bind_overlay") || !mesh_bind_overlay_ || !frame("02a-bind-overlay") ||
         !menu_action("mesh.viewport_bind_overlay") || mesh_bind_overlay_) return fail(__LINE__);
@@ -2163,35 +2209,76 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         });
         if (replacement == assets.end()) return fail(__LINE__);
         const auto replacement_id = *replacement;
-        const auto asset_path = QString::fromStdString(document().asset(replacement_id)->path);
-        const auto before_revision = document().revision();
-        const auto before_history = document().history_usage();
         bool replacement_delivered = false;
+        bool rejected_with_diagnostic = false;
         select_object(link ? owner->id : *attachment_id);
         const auto target_name = QStringLiteral("%1 [%2]").arg(QString::fromStdString(original_attachment->name))
             .arg(attachment_id->sequence);
-        QTimer::singleShot(0, &dialog_callbacks, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() !=
-                (link ? "dynamo.character-appearance-dialog" : "dynamo.attachment-dialog")) return;
-            if (link) {
-                auto* target = dialog->findChild<QComboBox*>("character.target");
-                const auto index = target ? target->findText(target_name) : -1;
-                if (index < 0) { dialog->reject(); return; }
-                target->setCurrentIndex(index);
+        const auto stage_replacement = [&](const QString& asset_path) {
+            replacement_delivered = false;
+            rejected_with_diagnostic = false;
+            select_object(link ? owner->id : *attachment_id);
+            QTimer::singleShot(0, &dialog_callbacks, [&, asset_path] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() !=
+                    (link ? "dynamo.character-appearance-dialog" : "dynamo.attachment-dialog")) return;
+                if (link) {
+                    auto* target = dialog->findChild<QComboBox*>("character.target");
+                    const auto index = target ? target->findText(target_name) : -1;
+                    if (index < 0) { dialog->reject(); return; }
+                    target->setCurrentIndex(index);
+                }
+                auto* images = dialog->findChild<QComboBox*>(link ? "character.asset" : "attachment.asset");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                const auto row = images ? images->findText(asset_path) : -1;
+                if (row < 0 || !buttons || !buttons->button(QDialogButtonBox::Ok)) {
+                    dialog->reject();
+                    return;
+                }
+                images->setCurrentIndex(row);
+                replacement_delivered = true;
+                buttons->button(QDialogButtonBox::Ok)->click();
+                if (dialog->isVisible()) {
+                    const auto* problem = dialog->findChild<QLabel*>("rig.problem");
+                    rejected_with_diagnostic = problem && problem->text().contains("not a supported PNG");
+                    dialog->reject();
+                }
+            });
+        };
+        if (link) {
+            const auto asset_dir = QFileInfo(project_path()).dir();
+            QTemporaryFile missing(asset_dir.filePath("uv-missing-XXXXXX.png"));
+            QTemporaryFile corrupt(asset_dir.filePath("uv-corrupt-XXXXXX.png"));
+            QTemporaryFile incompatible(asset_dir.filePath("uv-incompatible-XXXXXX.bmp"));
+            if (!missing.open() || !corrupt.open() || !incompatible.open()) return fail(__LINE__);
+            const auto missing_name = QFileInfo(missing.fileName()).fileName();
+            const auto broken_png = QByteArray::fromHex("89504e470d0a1a0a");
+            QImage bitmap(2, 2, QImage::Format_RGB32);
+            bitmap.fill(Qt::red);
+            if (!missing.remove() || corrupt.write(broken_png) != broken_png.size() || !corrupt.flush() ||
+                !bitmap.save(&incompatible, "BMP") || !incompatible.flush()) return fail(__LINE__);
+            const std::array paths{missing_name, QFileInfo(corrupt.fileName()).fileName(),
+                                   QFileInfo(incompatible.fileName()).fileName()};
+            std::vector<ProjectCommand> registrations;
+            for (const auto& path : paths) registrations.emplace_back(RegisterAsset{path.toStdString(), {}});
+            if (!document().execute(registrations)) return fail(__LINE__);
+            const auto invalid_revision = document().revision();
+            const auto history = document().history_usage();
+            const auto master = document().object(final_mesh->parent);
+            for (const auto& path : paths) {
+                stage_replacement(path);
+                if (!menu_action("character.artwork") || !replacement_delivered || !rejected_with_diagnostic ||
+                    document().revision() != invalid_revision || document().history_usage().undo_entries != history.undo_entries ||
+                    document().history_usage().redo_entries != history.redo_entries ||
+                    document().object(edited_id) != dragged || document().object(*attachment_id) != original_attachment ||
+                    document().object(mesh_id) != final_mesh || document().object(final_mesh->parent) != master ||
+                    !prepared_uv_matches(*dragged_transform)) return fail(__LINE__);
             }
-            auto* images = dialog->findChild<QComboBox*>(link ? "character.asset" : "attachment.asset");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            const auto row = images ? images->findText(asset_path) : -1;
-            if (row < 0 || !buttons || !buttons->button(QDialogButtonBox::Ok)) {
-                dialog->reject();
-                return;
-            }
-            images->setCurrentIndex(row);
-            replacement_delivered = true;
-            buttons->button(QDialogButtonBox::Ok)->click();
-            if (dialog->isVisible()) dialog->reject();
-        });
+            if (!document().undo()) return fail(__LINE__);
+        }
+        const auto before_revision = document().revision();
+        const auto before_history = document().history_usage();
+        stage_replacement(QString::fromStdString(document().asset(replacement_id)->path));
         if (!menu_action(link ? "character.artwork" : "rig.attachment_configure") || !replacement_delivered ||
             document().revision() != before_revision + 1 ||
             document().history_usage().undo_entries != before_history.undo_entries + 1 ||
