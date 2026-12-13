@@ -1053,7 +1053,7 @@ Scope is the macOS ARM64 native Qt editor and its Metal and CPU deformation path
 | Cancel stale authoring on selection, tool, mode, owner, revision or session changes | PARTIAL | [Stale outline](#criterion-15-stale-outline-confirmation), [UV interruption](#criterion-15-independent-attachment-uv-record), [hover changes](#criterion-15-mesh-smoke-exposure-tracing), and [shared and pinned callbacks](#criterion-15-shared-and-pinned-session-callbacks). The matrix covers representative gestures and callbacks. Alpha owner and revision callbacks have [native evidence](#criterion-15-near-collinear-oracle-and-alpha-interruptions). Alpha session and outline owner/session combinations remain incomplete. [New fixtures](#criterion-15-session-fixtures-and-isolated-verification) cover pending alpha and outline confirmations in code and await native execution. |
 | Preserve shared definitions, sparse overrides, and pinned source integrity | PASS | [Independent UV record](#criterion-15-independent-attachment-uv-record), [linked invalid artwork](#criterion-15-linked-invalid-artwork-and-hover-interruption), and [pinned session evidence](#criterion-15-shared-and-pinned-session-callbacks) |
 | Complete normal authoring in the textured main viewport | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification). Modal value entry and UV adjustment use the existing editor workflow. |
-| Verify native reliability | PARTIAL | [Exposure trace](#criterion-15-mesh-smoke-exposure-tracing) preserves the 82/83 run and passing follow-ups. The original exposure timeout and the independent Tree-filter and alpha-dialog incidents remain unattributed. |
+| Verify native reliability | PARTIAL | [Exposure trace](#criterion-15-mesh-smoke-exposure-tracing) preserves the 82/83 run and passing follow-ups. The original exposure timeout and the independent Tree-filter and alpha-dialog incidents remain unattributed. See the [isolated verification follow-up](#criterion-15-isolated-verification-follow-up). |
 | D3D12 runtime behavior | NOT VERIFIED | Foundation CI excludes GPU tests. Windows compilation and CPU tests are recorded separately. |
 
 The native topology fixture also delivers a pending UV release after an intervening region rename. It requires the authoritative stale-revision diagnostic, cleared gesture and element selection, identical mesh, attachment and owner records and prepared UVs, and exactly one history entry for the rename. Undo restores the region and a fresh UV drag still commits. The focused Debug fixture passed.
@@ -1115,3 +1115,33 @@ Foundation run [49096468949](https://github.com/aydinuzmez/DynaMo2D/actions/runs
 passed the hosted macOS ARM64 editor and headless jobs and the Windows x64
 headless job. The Windows editor job was still in progress at review. Foundation
 CI excludes native GPU presentation tests. D3D12 runtime remains NOT VERIFIED.
+
+### Criterion 15 isolated verification follow-up
+
+At fixture revision `12b1969c883249a07f7b8fed88f001ea2ee3bdc3`, the Debug,
+Release and ASan/UBSan macOS ARM64 background suites each passed 64/64.
+The alpha and outline interruption fixtures and bind-versus-evaluated playback
+overlays still require native execution. The focus and typing check also
+requires a separate logged-in graphical session. A dedicated Mac with a test
+account can provide both. A disposable guest is suitable only after checking
+that its Metal adapter and drawable presentation support the native fixtures.
+Use synthetic input directed to a disposable receiver inside that session and
+capture only the test receiver's results.
+
+The incident checks remain separate. For mesh smoke, record exposure, host
+activation, drawable acquisition and first presentation. The reproduced trace
+ended before first presentation and does not identify what removed exposure.
+For the Tree filter, retain the row identity, active filter, selection, hidden
+state and session trace at the failing assertion. For the alpha dialog, retain
+the action and modal identity, callback delivery and confirmation state before
+checking authoring context and history. This checkpoint produced no new native
+failure trace or causal attribution.
+
+Foundation [49097454048](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49097454048)
+passed macOS ARM64 editor and headless and Windows x64 headless. The
+[Windows editor job](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49097454048/job/151027636101)
+was still in progress at review. Its step named “Select MSVC x64 and bootstrap
+vcpkg” also contains configuration, compilation and CTest. The active step
+alone cannot identify the current command or show that the older bootstrap
+failure recurred. Keep Windows x64 editor acceptance pending and D3D12 runtime
+NOT VERIFIED.
