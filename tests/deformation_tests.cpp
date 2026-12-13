@@ -49,6 +49,51 @@ TEST(Deformation, ConstrainedContoursRetainHoleIslandVertexAndEdge) {
     EXPECT_FALSE(triangulate_mesh_contours(geometry.vertices, contours, crosses_hole));
 }
 
+TEST(Deformation, ConstrainedContoursFillNestedIslandAndRejectInvalidSegments) {
+    std::vector<MeshVertex> vertices;
+    for (const auto point : std::array<Vector2, 13>{{{0, 0}, {8, 0}, {8, 8}, {0, 8},
+            {2, 2}, {6, 2}, {6, 6}, {2, 6}, {3, 3}, {5, 3}, {5, 5}, {3, 5}, {4, 4}}})
+        vertices.push_back({{1, vertices.size() + 1}, point, {}, {}});
+    const auto id = [&](std::size_t index) { return vertices[index].id; };
+    using Segment = std::array<MeshVertexId, 2>;
+    const std::vector<std::vector<MeshVertexId>> contours{
+        {id(0), id(1), id(2), id(3)}, {id(4), id(5), id(6), id(7)}, {id(8), id(9), id(10), id(11)}};
+    const std::array<Segment, 1> constraints{Segment{id(8), id(12)}};
+    const auto triangles = triangulate_mesh_contours(vertices, contours, constraints);
+    ASSERT_TRUE(triangles) << triangles.error().detail;
+    double area = 0;
+    unsigned incident_faces = 0;
+    for (const auto& face : *triangles) {
+        const auto origin = vertices[face[0].sequence - 1].position;
+        const auto a = vertices[face[1].sequence - 1].position - origin;
+        const auto b = vertices[face[2].sequence - 1].position - origin;
+        const auto signed_area = (a.x * b.y - a.y * b.x) / 2;
+        EXPECT_GT(signed_area, 0);
+        area += signed_area;
+        if (std::ranges::find(face, id(8)) != face.end() && std::ranges::find(face, id(12)) != face.end())
+            ++incident_faces;
+    }
+    EXPECT_EQ(area, 52);
+    EXPECT_EQ(incident_faces, 2);
+    auto reordered = contours;
+    std::ranges::reverse(reordered);
+    for (auto& contour : reordered) std::ranges::reverse(contour);
+    const auto repeated = triangulate_mesh_contours(vertices, reordered, constraints);
+    ASSERT_TRUE(repeated) << repeated.error().detail;
+    EXPECT_EQ(*repeated, *triangles);
+
+    const std::array<Segment, 1> unsplit{Segment{id(8), id(10)}};
+    const auto rejected = triangulate_mesh_contours(vertices, contours, unsplit);
+    ASSERT_FALSE(rejected);
+    EXPECT_FALSE(rejected.error().detail.empty());
+
+    auto touching = contours;
+    touching.back().front() = id(4);
+    const auto rejected_touching = triangulate_mesh_contours(vertices, touching, constraints);
+    ASSERT_FALSE(rejected_touching);
+    EXPECT_FALSE(rejected_touching.error().detail.empty());
+}
+
 TEST(Deformation, AlphaMeshPreservesSampledHolesAndIslands) {
     std::vector<std::uint8_t> rgba(5 * 5 * 4);
     for (unsigned y = 0; y < 3; ++y)

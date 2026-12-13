@@ -1677,8 +1677,12 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     stage_uv("Reset");
     if (!menu_action("mesh.attachment_uv") || document().object(edited_id) != unedited) return fail(__LINE__);
     scene_.prepare();
-    const auto drag_uv = [&](bool accept, bool interrupt = false) {
-        QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt] {
+    enum class UvPreviewExit { cancel, selection, mode, commit };
+    bool uv_preview_delivered = false;
+    bool uv_mode_round_trip = false;
+    const auto drag_uv = [&](UvPreviewExit exit) {
+        uv_preview_delivered = false;
+        QTimer::singleShot(0, &dialog_callbacks, [&, exit] {
             auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!modal || modal->objectName() != "mesh.attachment_uv_drag") return;
             auto* canvas = modal->findChild<QWidget*>("mesh.attachment_uv_canvas");
@@ -1690,25 +1694,44 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             QMouseEvent release(QEvent::MouseButtonRelease, end, end, Qt::LeftButton, Qt::NoButton, {});
             QApplication::sendEvent(canvas, &press);
             QApplication::sendEvent(canvas, &move);
-            QApplication::sendEvent(canvas, &release);
-            if (interrupt) {
+            uv_preview_delivered = true;
+            if (exit == UvPreviewExit::selection) {
                 select_object({});
                 select_object(*attachment_id);
             }
-            if (accept) modal->accept();
-            else modal->reject();
+            if (exit == UvPreviewExit::mode) {
+                uv_mode_round_trip = input_actions_->invoke("animation.mode") &&
+                    input_actions_->mode() == input::EditorMode::animate &&
+                    input_actions_->invoke("animation.mode") &&
+                    input_actions_->mode() == input::EditorMode::setup;
+            }
+            QApplication::sendEvent(canvas, &release);
+            if (exit == UvPreviewExit::cancel) {
+                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+                QApplication::sendEvent(modal, &escape);
+            } else {
+                modal->accept();
+            }
         });
     };
     const auto drag_revision = document().revision();
-    drag_uv(false);
-    if (!menu_action("mesh.drag_attachment_uv") || document().revision() != drag_revision ||
-        document().object(edited_id) != unedited) return fail(__LINE__);
-    drag_uv(true, true);
-    if (!menu_action("mesh.drag_attachment_uv") || document().revision() != drag_revision ||
-        document().object(edited_id) != unedited ||
-        !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
-    drag_uv(true);
-    if (!menu_action("mesh.drag_attachment_uv") || document().revision() != drag_revision + 1 ||
+    const auto drag_history = document().history_usage();
+    for (const auto exit : {UvPreviewExit::cancel, UvPreviewExit::selection, UvPreviewExit::mode}) {
+        drag_uv(exit);
+        if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
+            document().revision() != drag_revision || document().object(edited_id) != unedited ||
+            document().object(mesh_id) != converted || document().object(*attachment_id) != original_attachment ||
+            document().history_usage().undo_entries != drag_history.undo_entries ||
+            document().history_usage().redo_entries != drag_history.redo_entries ||
+            !prepared_uv_matches({})) return fail(__LINE__);
+        if (exit != UvPreviewExit::cancel && !mesh_edit_message_.contains("authoring context changed"))
+            return fail(__LINE__);
+        if (exit == UvPreviewExit::mode && !uv_mode_round_trip) return fail(__LINE__);
+    }
+    drag_uv(UvPreviewExit::commit);
+    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
+        document().revision() != drag_revision + 1 ||
+        document().history_usage().undo_entries != drag_history.undo_entries + 1 ||
         document().object(mesh_id) != converted) return fail(__LINE__);
     const auto dragged = document().object(edited_id);
     if (!dragged) return fail(__LINE__);

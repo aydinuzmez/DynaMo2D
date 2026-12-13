@@ -911,7 +911,8 @@
       ],
       "test_evidence": [
         "docs/development/PHASE_07_VERIFICATION.md#criterion-15-outline-rebuild-and-geometry-feedback",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint",
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-uv-interruption-and-nested-contour-evidence"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -962,7 +963,8 @@
       ],
       "test_evidence": [
         "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint",
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-uv-interruption-and-nested-contour-evidence"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
