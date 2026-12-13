@@ -76,6 +76,13 @@
       }
     },
     {
+      "name": "mac-arm64-editor-sanitizers",
+      "inherits": "mac-arm64-sanitizers",
+      "cacheVariables": {
+        "FOUNDATION_EDITOR": true
+      }
+    },
+    {
       "name": "mac-x64",
       "hidden": true,
       "inherits": "vcpkg-ninja",
@@ -215,6 +222,10 @@
       "configurePreset": "mac-arm64-sanitizers"
     },
     {
+      "name": "mac-arm64-editor-sanitizers",
+      "configurePreset": "mac-arm64-editor-sanitizers"
+    },
+    {
       "name": "mac-x64-debug",
       "configurePreset": "mac-x64-debug"
     },
@@ -319,6 +330,42 @@
       "execution": {
         "noTestsAction": "error"
       }
+    },
+    {
+      "name": "mac-arm64-editor-sanitizers",
+      "configurePreset": "mac-arm64-editor-sanitizers",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "mac-arm64-editor-debug-background",
+      "inherits": "mac-arm64-editor-debug",
+      "filter": { "include": { "label": "^background$" } }
+    },
+    {
+      "name": "mac-arm64-editor-debug-native",
+      "inherits": "mac-arm64-editor-debug",
+      "filter": { "include": { "label": "^native$" } }
+    },
+    {
+      "name": "mac-arm64-editor-release-background",
+      "inherits": "mac-arm64-editor-release",
+      "filter": { "include": { "label": "^background$" } }
+    },
+    {
+      "name": "mac-arm64-editor-release-native",
+      "inherits": "mac-arm64-editor-release",
+      "filter": { "include": { "label": "^native$" } }
+    },
+    {
+      "name": "mac-arm64-editor-sanitizers-background",
+      "inherits": "mac-arm64-editor-sanitizers",
+      "filter": { "include": { "label": "^background$" } }
+    },
+    {
+      "name": "mac-arm64-editor-sanitizers-native",
+      "inherits": "mac-arm64-editor-sanitizers",
+      "filter": { "include": { "label": "^native$" } }
     },
     {
       "name": "mac-x64-debug",

@@ -77,6 +77,13 @@ Prioritize Core work until v1.0. Track comprehensive applicable stable professio
 
 Before engineering work, identify the roadmap and feature requirement IDs. Preserve the authoritative Command API, implement only the approved scope and record direct acceptance evidence. Maintain requirement mappings and update implementation and verification independently. Synchronize the public progress and tracking data, preserve unresolved limitations and stop for owner review where required. Award feature coverage only after the complete applicable requirement passes. Use the separate release gate register for release readiness.
 
+### Local test execution
+
+Use the macOS ARM64 background CTest preset for routine agent development.
+Run native GUI or full desktop verification only in an explicitly authorized
+graphical session. Record background and native evidence separately. See the
+[testing guide](docs/development/TESTING_GUIDE.md) for the profile commands.
+
 ### Primary Git checkout
 
 Use the existing SpineProject directory containing this file as the primary checkout for development, commits, and pushes. Its upstream is `origin` at `https://github.com/aydinuzmez/DynaMo2D.git`, with local `develop` tracking `origin/develop`. Use this checkout for routine development and publication. Keep historical publication checkouts as local evidence.

@@ -1,6 +1,46 @@
 # Testing guide
 
-CTest exercises the native lifecycle, duplicate starts, shutdown and restart, log sink failures, platform and build metadata, and the monotonic stopwatch. Headless process checks verify lifecycle output, version-only mode and invalid arguments. The tests require neither Qt nor a GPU. The CI matrix covers headless and desktop compilation in Debug and Release on macOS ARM64 and Windows x64. Its tests run without GUI mode. See [GitHub's hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+CTest exercises the native lifecycle, duplicate starts, shutdown and restart, log sink failures, platform and build metadata, and the monotonic stopwatch. Headless process checks verify lifecycle output, version-only mode and invalid arguments. The tests require neither Qt nor a GPU. The CI matrix covers headless and desktop compilation in Debug and Release on macOS ARM64 and Windows x64. Hosted CI uses its existing test filters and does not exercise native presentation. See [GitHub's hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+
+## macOS ARM64 test profiles
+
+Use the background preset for routine local development. Configure once per build
+type with the pinned dependencies and enable GPU tests to register the windowless
+Metal deformation test alongside the native GPU fixtures.
+
+```sh
+cmake --preset mac-arm64-editor-debug -DFOUNDATION_GPU_TESTS=ON
+cmake --build --preset mac-arm64-editor-debug
+ctest --preset mac-arm64-editor-debug-background
+```
+
+| Configuration | Background | Native GUI, opt in | Full verification, opt in |
+| --- | --- | --- | --- |
+| Debug | `mac-arm64-editor-debug-background` | `mac-arm64-editor-debug-native` | `mac-arm64-editor-debug` |
+| Release | `mac-arm64-editor-release-background` | `mac-arm64-editor-release-native` | `mac-arm64-editor-release` |
+| ASan/UBSan | `mac-arm64-editor-sanitizers-background` | `mac-arm64-editor-sanitizers-native` | `mac-arm64-editor-sanitizers` |
+
+Use each full verification name as the configure and build preset as well. The
+existing `mac-arm64-sanitizers` preset still builds and tests the headless
+configuration. With GPU tests, the project format, the CLI and Python 3
+available, the desktop profile registers 83 entries. Background runs 63 headless
+entries and `editor.gpu-deformation`. The latter runs GPU compute and readback
+without Qt or a presentation surface.
+
+The 19 native entries are `editor.workspaces`, `editor.constraint-authoring`,
+`editor.attachment-authoring`, `editor.input`, and the `editor.gpu-` entries with
+suffixes `smoke`, `failure-smoke`, `loss-smoke`, `pixel-smoke`,
+`pixel-hidden-smoke`, `edit-smoke`, `input-smoke`, `outline-smoke`,
+`rig-smoke`, `mesh-smoke`, `viewport-topology`, `workspace-restart`,
+`mode-integration`, `animation-smoke` and `shared-rig-smoke`. Even the hidden
+pixel fixture exercises native exposure behavior. Run native and full profiles
+only in a deliberately available graphical session. To inspect any profile
+without running it, append `--show-only=json-v1`.
+
+Foundation CI retains its existing configuration and test filters. Full native
+CI would need an isolated graphical session with a working Metal surface and
+the permissions needed by any Quartz input fixtures. Windowless GPU tests do
+not exercise native presentation, exposure or keyboard focus.
 
 ## GPU smoke test
 

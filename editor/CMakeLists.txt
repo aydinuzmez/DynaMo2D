@@ -69,7 +69,7 @@ if(FOUNDATION_GPU_TESTS)
     target_link_libraries(foundation_gpu_deformation_test PRIVATE foundation_renderer)
     foundation_target(foundation_gpu_deformation_test)
     add_test(NAME editor.gpu-deformation COMMAND foundation_gpu_deformation_test)
-    set_tests_properties(editor.gpu-deformation PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 20)
+    set_tests_properties(editor.gpu-deformation PROPERTIES RUN_SERIAL TRUE LABELS "gpu;background" TIMEOUT 20)
     foreach(mode gpu-smoke gpu-failure-smoke gpu-loss-smoke gpu-pixel-smoke gpu-pixel-hidden-smoke gpu-edit-smoke gpu-input-smoke gpu-outline-smoke)
         add_test(NAME editor.${mode}
             COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:foundation_editor>
@@ -138,3 +138,10 @@ if(FOUNDATION_TESTS)
     add_test(NAME editor.input COMMAND foundation_input_tests)
     set_tests_properties(editor.input PROPERTIES RUN_SERIAL TRUE)
 endif()
+
+# Editor tests require a native session unless explicitly verified and labeled background.
+get_property(editor_tests DIRECTORY PROPERTY TESTS)
+list(REMOVE_ITEM editor_tests editor.gpu-deformation)
+foreach(editor_test IN LISTS editor_tests)
+    set_property(TEST "${editor_test}" APPEND PROPERTY LABELS native)
+endforeach()

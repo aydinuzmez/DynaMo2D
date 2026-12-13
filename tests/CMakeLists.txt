@@ -4,13 +4,14 @@ add_executable(foundation_tests core_tests.cpp math_tests.cpp project_tests.cpp)
 target_link_libraries(foundation_tests PRIVATE foundation_core GTest::gtest_main)
 target_compile_definitions(foundation_tests PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
 foundation_target(foundation_tests)
-gtest_discover_tests(foundation_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(foundation_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS background)
 
 if(TARGET foundation_headless)
     foreach(mode run version invalid)
         add_test(NAME headless.${mode}
             COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:foundation_headless>
                 -DMODE=${mode} -DVERSION=${PROJECT_VERSION} -P "${CMAKE_CURRENT_SOURCE_DIR}/headless.cmake")
+        set_tests_properties(headless.${mode} PROPERTIES LABELS background)
     endforeach()
 endif()
 
@@ -18,12 +19,13 @@ if(TARGET foundation_format)
     add_executable(foundation_format_tests project_format_tests.cpp)
     target_link_libraries(foundation_format_tests PRIVATE foundation_format GTest::gtest_main)
     foundation_target(foundation_format_tests)
-    gtest_discover_tests(foundation_format_tests DISCOVERY_MODE PRE_TEST)
+    gtest_discover_tests(foundation_format_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS background)
 
     if(TARGET foundation_headless)
         add_test(NAME headless.project_workflow
             COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:foundation_headless>
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/project_cli.cmake")
+        set_tests_properties(headless.project_workflow PROPERTIES LABELS background)
     endif()
 endif()
 
