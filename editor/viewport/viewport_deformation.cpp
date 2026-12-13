@@ -1236,6 +1236,43 @@ void Viewport::draw_mesh_edit() {
     }
 }
 
+bool Viewport::exercise_bind_overlay_frame(bool visible) const {
+    constexpr render::Color bind_color{0.76f, 0.51f, 1.0f, 0.92f};
+    std::vector<Vector2> centers;
+    for (std::size_t i = 0; i < geometry_.vertices.size(); ++i) {
+        const auto& a = geometry_.vertices[i];
+        if (a.color != bind_color) continue;
+        if (++i == geometry_.vertices.size()) return false;
+        const auto& b = geometry_.vertices[i];
+        if (b.color != bind_color) return false;
+        centers.push_back({(static_cast<double>(a.x) + b.x) * 0.5,
+                           (static_cast<double>(a.y) + b.y) * 0.5});
+    }
+    if (!visible) return centers.empty();
+    const auto* item = mesh_item();
+    const auto record = viewport_mesh_record();
+    const auto attachment = item ? scene_.document()->object(item->id) : std::nullopt;
+    if (!item || !record || !attachment || !mesh_bind_overlay_) return false;
+    const auto& mesh = std::get<MeshDefinition>(record->rig);
+    const auto bind = item->transform * mesh.mesh_to_bind * attachment->local;
+    bool distinct = false;
+    std::size_t offset = 0;
+    constexpr double tolerance = 1e-4;
+    for (const auto& edge : mesh_elements(*item->mesh, true, false)) {
+        const auto a = bind.local_to_world(mesh.vertices[edge[0]].position);
+        const auto b = bind.local_to_world(mesh.vertices[edge[1]].position);
+        if (a == b) continue;
+        if (offset + 1 >= centers.size() ||
+            std::hypot(centers[offset].x - a.x, centers[offset].y - a.y) > tolerance ||
+            std::hypot(centers[offset + 1].x - b.x, centers[offset + 1].y - b.y) > tolerance)
+            return false;
+        const auto evaluated = mesh_world(*item, edge[0]);
+        distinct |= std::hypot(evaluated.x - a.x, evaluated.y - a.y) > tolerance;
+        offset += 2;
+    }
+    return distinct && offset > 0 && offset == centers.size();
+}
+
 bool Viewport::exercise_outline_frame() {
     const auto* item = mesh_item();
     const bool valid = item && outline_matches_prepared_mesh(*item);
@@ -2565,20 +2602,23 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const auto observed = ProjectFormat::encode(document());
         return observed && *observed == expected;
     };
-    if (character && !confirm_stale_outline([&] {
-            preview_character({});
-            const auto left = !previewed_character();
-            preview_character(character);
-            select_object(mesh_id);
-            return left && previewed_character() == character;
-        }, *outline_expected, outline_revision)) return fail(__LINE__);
+    if (character) {
+        if (!confirm_stale_outline([&] {
+                preview_character({});
+                const auto left = !previewed_character();
+                preview_character(character);
+                select_object(mesh_id);
+                return left && previewed_character() == character;
+            }, *outline_expected, outline_revision)) return fail(__LINE__);
+        qInfo("Native outline confirmation rejected after owner round trip");
+    }
     if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
     const auto outline_session = project_session();
     if (!confirm_stale_outline([&] {
             return open_project(path) && project_session() != outline_session;
         }, *outline_expected, outline_revision)) return fail(__LINE__);
     if (character) preview_character(character);
-    qInfo("Native outline confirmation rejected after owner change and project replacement");
+    qInfo("Native outline confirmation rejected after project replacement");
 
     const auto pinned_path = qEnvironmentVariable("DYNAMO_TOPOLOGY_PINNED_REOPEN");
     if (link && !pinned_path.isEmpty()) {
@@ -2596,6 +2636,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         qInfo("Native outline confirmation rejected after pinned document replacement");
         const auto prior_session = project_session();
         select_object(*attachment_id);
+        scene_.prepare();
         drag_uv(UvPreviewExit::pinned, pinned_path);
         if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_document_reopened ||
             !hover_before_reopen || !hover_cleared_on_reopen || project_session() == prior_session ||

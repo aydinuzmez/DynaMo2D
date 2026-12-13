@@ -1576,6 +1576,7 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     const auto revision = project.revision();
     const auto history = project.history_usage();
     const auto dirty = project.dirty();
+    if (!s.actions.invoke("mesh.viewport_bind_overlay")) return false;
     const auto observe = [&](bool reverse) {
         QEventLoop loop;
         auto previous = s.playback.time();
@@ -1584,7 +1585,8 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
         s.viewport.observe_outline_frames([&] {
             const auto now = s.playback.time();
             if (now == previous) return;
-            valid &= (reverse ? now < previous : now > previous) && s.viewport.exercise_outline_frame();
+            valid &= (reverse ? now < previous : now > previous) &&
+                s.viewport.exercise_bind_overlay_frame(true) && s.viewport.exercise_outline_frame();
             previous = now;
             const auto evidence = qEnvironmentVariable("DYNAMO_OUTLINE_PLAYBACK_EVIDENCE");
             if (frames == 1 && !evidence.isEmpty())
@@ -1621,6 +1623,22 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     QTimer::singleShot(2000, &scrub, &QEventLoop::quit);
     scrub.exec();
     s.viewport.observe_outline_frames({});
+    const auto selected = s.viewport.selected_object();
+    const auto selection_clears_overlay = [&] {
+        QEventLoop loop;
+        bool cleared = false;
+        s.viewport.observe_outline_frames([&] {
+            cleared = s.viewport.exercise_bind_overlay_frame(false);
+            loop.quit();
+        });
+        s.viewport.select_object({});
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        loop.exec();
+        s.viewport.observe_outline_frames({});
+        s.viewport.select_object(selected);
+        return cleared;
+    };
+    valid &= selection_clears_overlay();
     const auto after = project.history_usage();
     valid &= revision == project.revision() && dirty == project.dirty() &&
         history.undo_entries == after.undo_entries && history.redo_entries == after.redo_entries;

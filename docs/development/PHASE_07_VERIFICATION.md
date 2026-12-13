@@ -1049,8 +1049,8 @@ Scope is the macOS ARM64 native Qt editor and its Metal and CPU deformation path
 | Edit per-vertex and attachment-local UVs, including undo and redo | PASS | [UV dragging](#criterion-15-constrained-contours-and-uv-dragging) and [independent UV record](#criterion-15-independent-attachment-uv-record) |
 | Replace artwork with an active UV override, edit applicable region metadata, reject invalid artwork and verify persistence | PASS | [Region edits](#criterion-15-native-artwork-replacement-and-region-edits), [exact cold reopen](#criterion-15-independent-attachment-uv-record) and [linked invalid assets](#criterion-15-linked-invalid-artwork-and-hover-interruption). Crop, pivot and dimensions are region properties. |
 | Inspect topology and display vertices, edges and selected elements | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification) and [hover evidence](#criterion-15-linked-invalid-artwork-and-hover-interruption) |
-| UV, invalid geometry and bind-versus-evaluated feedback across edit contexts | PARTIAL | [Overlay checkpoints](#criterion-15-outline-rebuild-and-geometry-feedback) and [hover interruption](#criterion-15-linked-invalid-artwork-and-hover-interruption). The [near-collinear fixture](#criterion-15-near-collinear-oracle-and-alpha-interruptions) verifies the diagnostic with no selected element. [Presented bind and evaluated geometry during playback and context changes](#criterion-15-session-fixtures-and-isolated-verification) still needs native evidence. |
-| Cancel stale authoring on selection, tool, mode, owner, revision or session changes | PARTIAL | [Stale outline](#criterion-15-stale-outline-confirmation), [UV interruption](#criterion-15-independent-attachment-uv-record), [hover changes](#criterion-15-mesh-smoke-exposure-tracing), and [shared and pinned callbacks](#criterion-15-shared-and-pinned-session-callbacks). The matrix covers representative gestures and callbacks. Alpha owner and revision callbacks have [native evidence](#criterion-15-near-collinear-oracle-and-alpha-interruptions). Alpha session and outline owner/session combinations remain incomplete. [New fixtures](#criterion-15-session-fixtures-and-isolated-verification) cover pending alpha and outline confirmations in code and await native execution. |
+| UV, invalid geometry and bind-versus-evaluated feedback across edit contexts | PARTIAL | The [near-collinear fixture](#criterion-15-near-collinear-oracle-and-alpha-interruptions) verifies the no-selection diagnostic. The [native playback checkpoint](#criterion-15-owner-authorized-native-checkpoint) verifies forward and reverse presentation and selection cleanup. Playback across owner changes and explicit reflected and sheared transforms remains open. |
+| Cancel stale authoring on selection, tool, mode, owner, revision or session changes | PASS | [Native topology confirmation checkpoint](#criterion-15-owner-authorized-native-checkpoint) adds the four pending confirmations to the existing [UV interruption](#criterion-15-independent-attachment-uv-record), [hover changes](#criterion-15-mesh-smoke-exposure-tracing), and [shared and pinned callbacks](#criterion-15-shared-and-pinned-session-callbacks) evidence. |
 | Preserve shared definitions, sparse overrides, and pinned source integrity | PASS | [Independent UV record](#criterion-15-independent-attachment-uv-record), [linked invalid artwork](#criterion-15-linked-invalid-artwork-and-hover-interruption), and [pinned session evidence](#criterion-15-shared-and-pinned-session-callbacks) |
 | Complete normal authoring in the textured main viewport | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification). Modal value entry and UV adjustment use the existing editor workflow. |
 | Verify native reliability | PARTIAL | [Exposure trace](#criterion-15-mesh-smoke-exposure-tracing) preserves the 82/83 run and passing follow-ups. The original exposure timeout and the independent Tree-filter and alpha-dialog incidents remain unattributed. See the [isolated verification follow-up](#criterion-15-isolated-verification-follow-up). |
@@ -1270,3 +1270,65 @@ DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-debug-native   -R '^edito
 No isolated session was available at this checkpoint. The four stale-confirmation
 cases and presented playback overlays remain pending. The exposure, Tree-filter
 and alpha-dialog incidents remain separate and unattributed.
+
+### Criterion 15 owner-authorized native checkpoint
+
+The owner authorized native tests on the macOS ARM64 workstation. The Debug
+Metal smoke initialized the Apple M4 Pro adapter on macOS 26.6.1 and presented
+initial, resized and restored drawables. No production activation behavior
+changed.
+
+The first native topology attempt failed at the existing pinned UV callback:
+after the added pinned outline scenario reopened the saved project, the fixture
+queried the UV action before preparing the restored scene. Preparing the scene
+before the action query restored its existing preconditions. The traced Debug
+rerun passed the standalone, embedded Metal, embedded CPU fallback and pinned
+consumer runs. It delivered alpha confirmation after session replacement and
+outline confirmations after owner round trip, session replacement and pinned
+consumer replacement. The assertions required a fresh stale-context diagnostic,
+byte-exact encoded records, exact revision and both history depths, and cleared
+gesture and element selection. The harness checked the before/after SHA-256 of
+both the source project and pinned consumer.
+
+The mesh smoke now checks bind edge endpoints and evaluated attachment outlines
+from presented forward and reverse frames, verifies the bind overlay disappears
+on selection clear, and preserves the document revision and both history depths.
+The focused Debug fixture passed with Metal deformation and CPU fallback.
+Framebuffer captures show both the bind lattice and evaluated contour during
+playback. This checkpoint covers the fixture's animated transform and selection
+change. Separate playback coverage for owner changes and explicitly mirrored
+and sheared transforms remains open.
+
+The disposable macOS receiver stayed frontmost while the Debug background CTest
+profile ran six repetitions per entry. It received all 180 synthetic characters
+in order and recorded no foreign application activation or sampled focus loss.
+Synthetic events were sent directly to the receiver window. This checks
+application-level focus and delivery without observing real keystrokes or
+exercising system-wide keyboard routing.
+
+| Full native macOS ARM64 profile | First attempt |
+| --- | --- |
+| Debug | PASS, 83/83 |
+| Release | PASS, 83/83 |
+| ASan/UBSan | PASS, 83/83 |
+
+The full Debug topology run reported unchanged source SHA-256
+`9656a987a67369b2d67c2421843c271eef08b3653b465ce07591e1f87d4f78cc`
+and unchanged pinned consumer SHA-256
+`7564b16dff78be26e15c14e9a63380153823fb9664918b0c5930fed85dc6a5ec`.
+The Release and sanitizer runs also matched their own generated fixture files
+before and after authoring.
+
+Separate Debug runs published forward and reverse 1700 × 460 Metal framebuffer
+captures for both GPU deformation and CPU fallback. Both paths passed the
+presented geometry checks. The captures sample independently timed playback
+frames and provide visual evidence. Existing fixed-state pixel parity evidence
+is retained separately.
+
+Two additional traced ASan/UBSan runs each passed for attachment authoring,
+mesh smoke and viewport topology. The mesh traces reached first presentation
+and delivered the workflow callback. The Tree traces showed the correct pinned
+row visible and matched by the Character filter. The alpha traces showed modal
+delivery and the expected cancellation or stale-context outcomes. None of the
+three historical incidents reproduced. Their causes remain unattributed.
+Criterion 15 remains Testing / PARTIAL.

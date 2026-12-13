@@ -163,6 +163,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_attachment_outlines();
     /// Test one presented animation frame against its evaluated attachment geometry.
     [[nodiscard]] bool exercise_outline_frame();
+    [[nodiscard]] bool exercise_bind_overlay_frame(bool visible) const;
     void observe_outline_frames(std::function<void()> observer) { outline_observer_ = std::move(observer); }
     [[nodiscard]] bool exercise_attachment_hover(ObjectId id, bool reposition);
     void benchmark_outlines(bool legacy) { outline_benchmark_ = legacy; }
