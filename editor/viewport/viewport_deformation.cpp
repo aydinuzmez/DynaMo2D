@@ -513,6 +513,7 @@ void Viewport::generate_alpha_mesh(bool convex_hull) {
     auto* resolution = new QSpinBox(&dialog);
     resolution->setRange(2, 64);
     resolution->setValue(16);
+    resolution->setObjectName(QStringLiteral("mesh.alpha_resolution"));
     form.addRow(QStringLiteral("Alpha threshold"), threshold);
     form.addRow(QStringLiteral("Samples per axis"), resolution);
     auto* preview = new QLabel(&dialog);
@@ -1401,14 +1402,21 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
                 UpdateRig{region->id, image_region}})) return fail(__LINE__);
         scene_.prepare();
         const auto alpha_source = document().object(region->id);
-        const auto modal = [&](bool accept, bool interrupt = false) {
-            QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt] {
+        const auto modal = [&](bool accept, bool interrupt = false, int threshold_value = 150, int sample_count = 12, bool switch_mode = false) {
+            QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt, threshold_value, sample_count, switch_mode] {
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 if (!dialog || dialog->objectName() != "mesh.alpha_generation") return;
-                if (auto* threshold = dialog->findChild<QSpinBox*>("mesh.alpha_threshold")) threshold->setValue(150);
+                if (auto* threshold = dialog->findChild<QSpinBox*>("mesh.alpha_threshold")) threshold->setValue(threshold_value);
+                if (auto* resolution = dialog->findChild<QSpinBox*>("mesh.alpha_resolution")) resolution->setValue(sample_count);
                 if (interrupt) {
                     select_object({});
                     select_object(region->id);
+                }
+                if (switch_mode && (!input_actions_->invoke("animation.mode") ||
+                    input_actions_->mode() != input::EditorMode::animate ||
+                    !input_actions_->invoke("animation.mode"))) {
+                    dialog->reject();
+                    return;
                 }
                 if (accept) {
                     if (auto* box = dialog->findChild<QDialogButtonBox*>())
@@ -1429,6 +1437,36 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         if (!menu_action("mesh.trace_image") || document().revision() != revision ||
             document().history_usage().undo_entries != usage.undo_entries ||
             !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
+        modal(true, false, 150, 12, true);
+        if (!menu_action("mesh.trace_image") || document().revision() != revision ||
+            document().history_usage().undo_entries != usage.undo_entries ||
+            !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
+        struct AlphaCase {
+            int threshold;
+            int samples;
+            std::size_t faces;
+            const char* capture_name;
+        };
+        for (const auto& sample : std::array<AlphaCase, 2>{{
+                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 18, "00d-alpha-density"}}}) {
+            select_object(region->id);
+            scene_.prepare();
+            const auto before = document().revision();
+            const auto history = document().history_usage();
+            modal(true, false, sample.threshold, sample.samples);
+            if (!menu_action("mesh.trace_image") || document().revision() != before + 1 ||
+                document().history_usage().undo_entries != history.undo_entries + 1 ||
+                document().object(region->id) != alpha_source) return fail(__LINE__);
+            const auto generated_id = selected_object();
+            const auto generated = document().object(generated_id);
+            const auto* mesh = generated ? std::get_if<MeshDefinition>(&generated->rig) : nullptr;
+            if (!mesh || mesh->triangles.size() != sample.faces) return fail(__LINE__);
+            scene_.prepare();
+            if (!input_actions_->invoke("mesh.viewport_edges") || !mesh_item() || !frame(sample.capture_name) ||
+                !document().undo() || document().object(generated_id) ||
+                !document().redo() || document().object(generated_id) != generated ||
+                !document().undo() || document().object(generated_id)) return fail(__LINE__);
+        }
         for (const auto* action : {"mesh.trace_image", "mesh.generate_hull"}) {
             select_object(region->id);
             scene_.prepare();
@@ -1475,6 +1513,17 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
                 }
                 const auto rebuilt = document().object(generated_id);
                 const auto& geometry = std::get<MeshDefinition>(rebuilt->rig);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+                if (!directory.isEmpty()) {
+                    const auto source = QFileInfo(project_path()).absolutePath().toUtf8();
+                    const auto destination = QDir(directory).absoluteFilePath("Alpha Topology.dynamo").toUtf8();
+                    const auto saved = ProjectFormat::save_as(document(),
+                        std::filesystem::path(std::u8string(source.cbegin(), source.cend())),
+                        std::filesystem::path(std::u8string(destination.cbegin(), destination.cend())));
+                    if (!saved || (*saved)->object(generated_id) != rebuilt) return fail(__LINE__);
+                    artwork.setAutoRemove(false);
+                }
+#endif
                 if (geometry.vertices != mesh->vertices || geometry.triangles.size() != 88 ||
                     !frame("00b-alpha-contour-rebuild") ||
                     !document().undo() || document().object(generated_id) != generated ||
