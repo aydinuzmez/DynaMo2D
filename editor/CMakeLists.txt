@@ -141,6 +141,11 @@ if(FOUNDATION_TESTS)
     qt_add_resources(foundation_input_tests dynamo_shortcuts PREFIX "/shortcuts" FILES "${dynamo_shortcuts}")
     add_test(NAME editor.input COMMAND foundation_input_tests)
     set_tests_properties(editor.input PROPERTIES RUN_SERIAL TRUE)
+    if(WIN32)
+        # Surface Qt startup diagnostics and keep an unattended input test bounded.
+        set_tests_properties(editor.input PROPERTIES TIMEOUT 60 ENVIRONMENT
+            "QT_FORCE_STDERR_LOGGING=1;QT_DEBUG_PLUGINS=1")
+    endif()
 endif()
 
 # Editor tests require a native session unless explicitly verified and labeled background.
