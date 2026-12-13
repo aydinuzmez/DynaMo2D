@@ -76,6 +76,17 @@ Separate Tracking Clip, Mapping Profile and Animation Clip. Capture → Edit →
 
 Core retains native Unity and Unreal runtimes with standard skeletal animation, independent playback and essential export. BAT, VAT, advanced GPU instancing and specialized baking, including configurable precision, are Post-v1.0. Measure memory, speed and fidelity. Expose baking and export through future Python and MCP tools. Share bone animation data where compatible and keep baked vertex deformation character-specific. Game runtimes remain independent of Qt, editor, Python, MCP and tracking.
 
+### Approved engineering acceptance amendments
+
+Preserve the C++23 core, Qt 6 editor and Dawn/WebGPU abstraction. Keep affine transforms, parent-first evaluation and authored constraint order, integer ticks, sparse channels with explicit presence, the current triangulator, sparse affine skinning, and bilinear and cubic B-spline deformation. Retain immutable shared definitions, independent mutable instances, incremental evaluation, persistent GPU resources and the CPU reference. External tools inform workflows. DynaMo owns its architecture.
+
+- Constraint acceptance covers large-origin precision loss, ordered writes, bounded solving and continuity across supported poses. Path evaluation specifies distance along the curve and seam behavior. Secondary motion specifies fixed ticks, bounded catch-up, deterministic seek and per-instance state.
+- Phase 07 applies the existing shared-rig, mesh, weights, deformation and playback records. Criterion 15 remains Testing / PARTIAL and retains priority. The accepted foldover diagnostic belongs to Criterion 17. Criterion 16 requires explicit approval to start. Historical Tree-filter and alpha-dialog incidents remain unattributed.
+- Phase 10 schedules a bounded feasibility study for a shared renderer-independent C++ evaluator with Unity and Unreal adapters. Select supported engine versions and platforms during preparation. Require real host import and reimport, packaged playback, rendering correctness, resource lifetime and independent state. Verify export preserves explicit channel presence, event order, solver and deformation order, and revision compatibility. Validate both engines before freezing a public ABI.
+- Quality-driven triangulation refinement, alternate skinning, ARAP, MLS, additional cages, adaptive CPU/GPU dispatch, SIMD layout changes, crowd batching and BAT/VAT acceleration remain optional or future work. Backend policy changes require representative production measurements, including tail latency and numerical parity.
+
+[Phase 07 acceptance specification](../phases/PHASE_07.md)
+
 The [Phase 06 production checkpoint](PHASE_06_VERIFICATION.md) covers v5 persistence, editable mesh and lattice workspaces, Auto Key, and native Metal deformation in the viewport. Remaining acceptance evidence and features stay in Phase 06 scope.
 
 The [Phase 06 nonlinear closeout](PHASE_06_VERIFICATION.md) verifies direct main viewport manipulation through the evaluated deformation stack. Bone-level reverse scheduling is verified against sequential reference evaluation, including connected same-root constraints. Phase 06 is closed on macOS with 30 PASS. The published default input profile is DynaMo Default. Comprehensive historical interaction testing and professional UI refinement remain Phase 07 work, subject to approval.

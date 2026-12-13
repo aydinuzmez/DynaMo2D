@@ -579,6 +579,8 @@ Support viewing and comparing multiple linked characters where practical.
 
 Preserve independent playback and appearance.
 
+Exercise refresh with live consumers of the prior immutable rig revision. Preserve independent instance state and retire the prior resources after their last use. Reject incompatible bind and topology revisions atomically.
+
 ## 18. Mesh Editing Experience
 
 Integrate professional mesh editing directly into the textured main viewport.
@@ -615,6 +617,8 @@ Normal mesh authoring must not require the temporary auxiliary geometry editor.
 
 Preserve topology validation and stable identity behavior.
 
+Verify native, atomic rejection of invalid authored contours and constraints, including near-collinear inputs against a robust reference. Retain stable vertex IDs, UVs and weights across valid rebuilds. Verify artwork replacement combined with attachment-local affine UVs after an independent editor reopen. Cover overlay ownership and stale-session cancellation. Preserve the documented 256-vertex bound.
+
 ## 19. Weight Painting Experience
 
 Create a professional weight painting workflow directly on the textured character.
@@ -650,6 +654,8 @@ Escape must cancel the stroke.
 
 Ensure the workflow is consistent with Spine-compatible interaction expectations for equivalent tools.
 
+Verify exact locked influences, normalization of unlocked values and deterministic tie handling in opt-in pruning. Validate rig, topology and bind compatibility before weight transfer. Preserve one-step history and character isolation.
+
 ## 20. FFD Editing Experience
 
 Integrate Free-Form Deformation into the main viewport and animation workflow.
@@ -672,6 +678,8 @@ Ensure FFD editing uses the actual active Deformer Stack result.
 Preserve preview-to-commit consistency.
 
 Do not introduce an approximate deformation preview that bypasses the accepted Phase 06 evaluation behavior.
+
+Check authored deformation order with noncommuting stages and compare CPU and GPU positions on reflected rigs. Show locally inverted and collapsed evaluated triangles in the viewport. Distinguish whole-character reflection from local inversion. Allow intentional folds and leave geometry and animation unchanged. Rest-mesh validity remains a separate authoring rule.
 
 ## 21. Warp and Nested Warp Experience
 
@@ -925,6 +933,8 @@ Where practical, provide configurable:
 Preserve the active pose and project data during preview operations.
 
 Provide clear feedback when playback and editing operations interact.
+
+Verify absent versus explicitly keyed neutral values in layered playback. Preserve authored mix order and exact event IDs and ordering across directional loop boundaries, seeks, advance subdivision and interrupted transitions. Make event overflow observable.
 
 ## 29. Project and Asset Management
 
