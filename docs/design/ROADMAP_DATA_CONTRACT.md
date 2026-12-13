@@ -24,3 +24,9 @@ Evaluate mandatory gates independently of the coverage display. Manual PASS requ
 The exporter rejects duplicate identities, inconsistent issue mappings, bad hierarchy, invalid classifications and cyclic issue dependencies. Website tests check requirement IDs, mapped work and evidence, snapshot schema, hierarchy and release contradictions. A failed live export or failing build leaves the last deployed site available. Resolve the specific mismatch in its authoritative source and rerun Website. Scheduled refresh skips publication when live access is unavailable. The reviewed committed snapshot supports local builds and manual fallback when no token is configured. Compare repeated exports after excluding their export timestamps.
 
 GitHub Project views use task fields and labels. Canonical requirement and release-gate rows are rendered on the website because Projects views operate on Project items. Requirement mappings remain many-to-many in the registry. No duplicate issues are needed.
+
+### GitHub blockers outside the roadmap
+
+Schema version 1 accepts an optional `public_blockers` array of canonical GitHub issue URLs. A missing field means no public blockers outside the mapped inventory. The exporter keeps mapped issue dependencies in `depends_on` and validates their identities and the mapped graph as before. It puts confirmed public GitHub blockers outside the mapping in `public_blockers`. The roadmap displays them as GitHub links. They do not add inventory entries or contribute to progress or coverage.
+
+Existing snapshots need no migration. Consumers can continue using `depends_on` as a stable-ID graph. Validators reading new snapshots should allow the optional field. Export rejects private or malformed references, duplicate or self dependencies, mismatched mapped identities, and incomplete dependency pages. Cross-Project links remain GitHub references, outside the mapped graph's cycle checks.

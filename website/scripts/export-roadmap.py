@@ -25,7 +25,8 @@ query($id:ID!,$cursor:String) {
    ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2Field {name} } }
   } }
   content { ... on Issue { id number title body updatedAt url repository{nameWithOwner}
-    parent{id} milestone{number url title dueOn} blockedBy(first:50){nodes{id} pageInfo{hasNextPage}}
+    parent{id} milestone{number url title dueOn}
+    blockedBy(first:50){nodes{id number url repository{nameWithOwner isPrivate}} pageInfo{hasNextPage}}
   } }
   }
  } } }
@@ -130,6 +131,35 @@ def validate(rows, seed, milestones):
         visit(key, set())
 
 
+def dependencies(issue, ids, mapped_urls):
+    connection = issue["blockedBy"]
+    if connection["pageInfo"]["hasNextPage"]:
+        raise ValueError("Dependency list exceeds export capacity")
+    mapped, public = [], []
+    seen = set()
+    for other in connection["nodes"]:
+        repository = (other or {}).get("repository") or {}
+        slug = repository.get("nameWithOwner", "")
+        number = (other or {}).get("number")
+        node = (other or {}).get("id")
+        url = (other or {}).get("url")
+        if (not node or node == issue["id"] or node in seen or url == issue["url"] or
+            repository.get("isPrivate") is not False or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", slug) or
+            type(number) is not int or number < 1 or url != f"https://github.com/{slug}/issues/{number}"):
+            raise ValueError("Invalid or non-public roadmap dependency")
+        seen.add(node)
+        key = ids.get(node)
+        if key != mapped_urls.get(url):
+            raise ValueError("Roadmap dependency differs from the approved mapping")
+        if key is None:
+            if url in public:
+                raise ValueError("Duplicate public roadmap dependency URL")
+            public.append(url)
+        else:
+            mapped.append(key)
+    return sorted(mapped), sorted(public)
+
+
 def generate():
     seed = json.loads((DEVELOPMENT / "development-inventory.json").read_text())
     mapping = json.loads((DEVELOPMENT / "github-roadmap-mapping.json").read_text())
@@ -138,7 +168,8 @@ def generate():
     if mapping["project"] != PROJECT or mapping["issues"].keys() != index.keys():
         raise ValueError("Inventory and Project mapping differ")
     ids = {item["node_id"]: key for key, item in mapping["issues"].items()}
-    if len(ids) != len(index):
+    mapped_urls = {item["html_url"]: key for key, item in mapping["issues"].items()}
+    if len(ids) != len(index) or len(mapped_urls) != len(index):
         raise ValueError("Duplicate GitHub issue mappings")
     output = {}
     for item in items():
@@ -159,8 +190,7 @@ def generate():
             if fields.get(field) != facts[name]:
                 raise ValueError(f"Release classification differs from inventory at {key}: {field}")
         relation = ids[issue["parent"]["id"]] if issue["parent"] else None
-        if issue["blockedBy"]["pageInfo"]["hasNextPage"]:
-            raise ValueError("Dependency list exceeds export capacity")
+        mapped, public = dependencies(issue, ids, mapped_urls)
         milestone = issue["milestone"]
         parent = mapping["issues"][key]["parent"]
         milestone_key = key if kind == "milestone" else parent
@@ -177,7 +207,7 @@ def generate():
             verification_scope=facts.get("verification_scope"),
             release=fields["Target Release"], scope=fields["Scope"],
             feature_priority=fields["Feature Priority"], release_blocker=fields["Release Blocker"],
-            depends_on=sorted(ids[other["id"]] for other in issue["blockedBy"]["nodes"]),
+            depends_on=mapped,
             milestone=milestone["number"] if milestone else None, milestone_key=milestone_key,
             due=milestone["dueOn"] if milestone and kind=="milestone" else None,
             summary=safe_text(facts.get("acceptance_evidence", "")),
@@ -186,6 +216,8 @@ def generate():
             evidence=[link for ref in facts.get("evidence", []) if (link := evidence_url(ref, published))],
             issue=f"{REPO}/issues/{issue['number']}", updated=issue["updatedAt"],
         )
+        if public:
+            output[key]["public_blockers"] = public
     if output.keys() != index.keys():
         raise ValueError("Project is missing mapped records")
     validate(output, seed, mapping["milestones"])

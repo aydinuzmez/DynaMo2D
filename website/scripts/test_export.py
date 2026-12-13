@@ -61,3 +61,25 @@ class ExportTest(unittest.TestCase):
         task["release_blocker"] = "Yes"
         with self.assertRaisesRegex(ValueError, "Invalid release classification"):
             module.validate(self.rows, self.seed, self.milestones)
+
+    def test_mapped_and_unmapped_public_blockers(self):
+        repo = {"nameWithOwner": "aydinuzmez/DynaMo2D", "isPrivate": False}
+        mapped = {"id": "mapped", "number": 195, "url": module.REPO + "/issues/195", "repository": repo}
+        unmapped = {"id": "unmapped", "number": 309, "url": module.REPO + "/issues/309", "repository": repo}
+        issue = {"id": "current", "url": module.REPO + "/issues/194",
+                 "blockedBy": {"pageInfo": {"hasNextPage": False}, "nodes": [unmapped, mapped]}}
+        ids, urls = {"mapped": "DYN-MAPPED"}, {mapped["url"]: "DYN-MAPPED"}
+        self.assertEqual(module.dependencies(issue, ids, urls), (["DYN-MAPPED"], [unmapped["url"]]))
+        for invalid in (None, dict(unmapped, id="current"), dict(unmapped, url=mapped["url"], number=195),
+                        dict(unmapped, url="https://example.com/issues/309"),
+                        dict(unmapped, repository=dict(repo, isPrivate=True))):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                issue["blockedBy"]["nodes"] = [invalid]
+                module.dependencies(issue, ids, urls)
+        issue["blockedBy"]["nodes"] = [unmapped, unmapped]
+        with self.assertRaises(ValueError):
+            module.dependencies(issue, ids, urls)
+        issue["blockedBy"]["nodes"] = []
+        issue["blockedBy"]["pageInfo"]["hasNextPage"] = True
+        with self.assertRaisesRegex(ValueError, "export capacity"):
+            module.dependencies(issue, ids, urls)

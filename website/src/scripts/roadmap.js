@@ -113,6 +113,17 @@ function start(data) {
       }
       body.append(line);
     }
+    const blockers = element('ul');
+    for (const href of row.public_blockers || []) {
+      const issue = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]*)$/.exec(href);
+      if (!issue) continue;
+      const item = element('li');
+      const blocker = element('a', issue[1] + ' #' + issue[2]);
+      blocker.href = href;
+      item.append(blocker);
+      blockers.append(item);
+    }
+    if (blockers.children.length) body.append(element('strong', 'Blocking issues outside the roadmap'), blockers);
     const evidence = element('p', null, 'meta');
     evidence.append(link('GitHub issue', row.issue));
     row.evidence.forEach((href, i) => evidence.append(link('Evidence ' + (i + 1), href)));

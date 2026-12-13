@@ -119,3 +119,22 @@ test('release scope filters hierarchy, board and list without treating ancestors
   }
   dom.window.close();
 });
+
+test('public blockers link to GitHub without adding roadmap records', async () => {
+  const data = structuredClone(snapshot);
+  const row = data.items.find(item => item.issue.endsWith('/194'));
+  const blocker = 'https://github.com/aydinuzmez/DynaMo2D/issues/309';
+  const external = 'https://github.com/example/project/issues/42';
+  row.public_blockers = [blocker, external];
+  assert.ok(valid(data), JSON.stringify(valid.errors));
+  row.public_blockers.push('javascript:alert(1)');
+  assert.equal(valid(data), false);
+  const [dom] = await mount(data, '?task=' + row.id);
+  const detail = dom.window.document.querySelector('[data-row="' + row.id + '"]');
+  assert.match(detail.textContent, /Blocking issues outside the roadmap/);
+  assert.ok(detail.querySelector('a[href="' + blocker + '"]'));
+  assert.ok(detail.querySelector('a[href="' + external + '"]'));
+  assert.equal(detail.querySelector('a[href^="javascript:"]'), null);
+  assert.equal(data.items.length, snapshot.items.length);
+  dom.window.close();
+});
