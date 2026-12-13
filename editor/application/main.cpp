@@ -808,6 +808,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             qInfo() << "Pixel blend reference" << ok;
             app.exit(ok ? 0 : 1);
         });
+    if (capture && qEnvironmentVariableIsSet("DYNAMO_ATTACHMENT_REOPEN_EXPECTED")) {
+        const bool matches = viewport->verify_attachment_reopen(qEnvironmentVariable("DYNAMO_ATTACHMENT_REOPEN_EXPECTED"));
+        qInfo() << "Independent attachment reopen matches recorded UVs and records" << matches;
+        if (!matches) return 1;
+    }
     if (capture)
         viewport->capture(arguments.at(capture_at + 1), [&](bool ok) { app.exit(ok ? 0 : 1); });
     if (!(smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke ||

@@ -180,6 +180,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool pixel_test_polled_while_hidden() const noexcept { return pixel_hidden_polls_ > 0; }
     void force_device_loss();
     [[nodiscard]] bool exercise_editing();
+    [[nodiscard]] bool verify_attachment_reopen(const QString& expectation);
     [[nodiscard]] bool exercise_viewport_topology(QWidget& window, const QString& capture_directory);
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);

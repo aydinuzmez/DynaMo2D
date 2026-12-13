@@ -22,6 +22,7 @@
 #include <QRegularExpression>
 #include <QListWidget>
 #include <QDir>
+#include <QDataStream>
 #include <QEventLoop>
 #include <QFile>
 #include <QMouseEvent>
@@ -1339,6 +1340,65 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
     return false;
 }
 
+namespace {
+QByteArray attachment_reopen_record(ViewportScene& scene, ObjectId attachment_id) {
+    scene.prepare();
+    const auto attachment = scene.document()->object(attachment_id);
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    if (!binding) return {};
+    const auto source = scene.document()->object(binding->mesh);
+    const auto* mesh = source ? std::get_if<MeshDefinition>(&source->rig) : nullptr;
+    const auto item = std::ranges::find(scene.items, attachment_id, &render::Item::id);
+    if (!mesh || item == scene.items.end() || !item->mesh ||
+        mesh->vertices.size() != item->mesh->vertices.size()) return {};
+    const auto texture = scene.images.find(item->texture);
+    if (texture == scene.images.end()) return {};
+    AssetId image_id = attachment->asset;
+    auto transform = binding->uv_transform;
+    const auto owner = scene.document()->object(scene.previewed_character());
+    if (const auto* character = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr) {
+        if (const auto override = character->regions.find(attachment_id); override != character->regions.end()) {
+            if (override->second.image) image_id = override->second.image;
+            if (override->second.uv_transform) transform = *override->second.uv_transform;
+        }
+    }
+    QByteArray bytes;
+    QDataStream output(&bytes, QIODevice::WriteOnly);
+    const auto id = [](auto value) {
+        return QStringLiteral("%1:%2").arg(value.scope).arg(value.sequence);
+    };
+    output << id(attachment_id) << id(attachment->parent) << id(binding->mesh) << id(attachment->asset)
+           << id(owner ? owner->id : ObjectId{}) << id(image_id)
+           << transform.linear.m00 << transform.linear.m01 << transform.linear.m10 << transform.linear.m11
+           << transform.translation.x << transform.translation.y
+           << texture->second->width << texture->second->height << quint64(mesh->vertices.size());
+    for (std::size_t i = 0; i < mesh->vertices.size(); ++i) {
+        const auto& vertex = mesh->vertices[i];
+        const auto& prepared = item->mesh->vertices[i];
+        output << id(vertex.id) << vertex.uv.x << vertex.uv.y << prepared.u << prepared.v
+               << quint64(vertex.influences.size());
+        for (const auto& influence : vertex.influences)
+            output << id(influence.bone) << influence.weight;
+    }
+    return output.status() == QDataStream::Ok ? bytes : QByteArray{};
+}
+}
+
+bool Viewport::verify_attachment_reopen(const QString& expectation) {
+    QFile file(expectation);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    auto expected = file.readAll();
+    QDataStream input(&expected, QIODevice::ReadOnly);
+    QString attachment;
+    input >> attachment;
+    if (input.status() != QDataStream::Ok) return false;
+    for (const auto object : document().traversal()) {
+        if (QStringLiteral("%1:%2").arg(object.scope).arg(object.sequence) != attachment) continue;
+        return attachment_reopen_record(scene_, object) == expected;
+    }
+    return false;
+}
+
 bool Viewport::exercise_viewport_topology(QWidget& window, const QString& directory) {
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup) return false;
     const auto fail = [](int line) {
@@ -1799,13 +1859,15 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     stage_uv("Reset");
     if (!menu_action("mesh.attachment_uv") || document().object(edited_id) != unedited) return fail(__LINE__);
     scene_.prepare();
-    enum class UvPreviewExit { cancel, selection, attachment, owner, mode, commit };
+    enum class UvPreviewExit { cancel, selection, attachment, owner, mode, tool, session, commit };
     bool uv_preview_delivered = false;
     bool uv_mode_round_trip = false;
     bool uv_owner_round_trip = false;
-    const auto drag_uv = [&](UvPreviewExit exit) {
+    bool uv_tool_changed = false;
+    bool uv_document_reopened = false;
+    const auto drag_uv = [&](UvPreviewExit exit, const QString& reopen_path = {}) {
         uv_preview_delivered = false;
-        QTimer::singleShot(0, &dialog_callbacks, [&, exit] {
+        QTimer::singleShot(0, &dialog_callbacks, [&, exit, reopen_path] {
             auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             if (!modal || modal->objectName() != "mesh.attachment_uv_drag") return;
             auto* canvas = modal->findChild<QWidget*>("mesh.attachment_uv_canvas");
@@ -1839,6 +1901,13 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     input_actions_->invoke("animation.mode") &&
                     input_actions_->mode() == input::EditorMode::setup;
             }
+            if (exit == UvPreviewExit::tool) {
+                const auto prior = mesh_tool_;
+                const auto action = prior == MeshTool::edge ? "mesh.viewport_vertices" : "mesh.viewport_edges";
+                uv_tool_changed = input_actions_->invoke(action) && mesh_tool_ != prior;
+                select_object(*attachment_id);
+            }
+            if (exit == UvPreviewExit::session) uv_document_reopened = open_project(reopen_path);
             QApplication::sendEvent(canvas, &release);
             if (exit == UvPreviewExit::cancel) {
                 QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
@@ -1851,7 +1920,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto drag_revision = document().revision();
     const auto drag_history = document().history_usage();
     for (const auto exit : {UvPreviewExit::cancel, UvPreviewExit::selection, UvPreviewExit::attachment,
-                            UvPreviewExit::owner, UvPreviewExit::mode}) {
+                            UvPreviewExit::owner, UvPreviewExit::mode, UvPreviewExit::tool}) {
         if (exit == UvPreviewExit::owner && !link) continue;
         drag_uv(exit);
         if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
@@ -1864,6 +1933,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             return fail(__LINE__);
         if (exit == UvPreviewExit::mode && !uv_mode_round_trip) return fail(__LINE__);
         if (exit == UvPreviewExit::owner && !uv_owner_round_trip) return fail(__LINE__);
+        if (exit == UvPreviewExit::tool && (!uv_tool_changed || mesh_gesture_ || !mesh_selection_.empty()))
+            return fail(__LINE__);
     }
     drag_uv(UvPreviewExit::commit);
     if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
@@ -2085,10 +2156,10 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         return fail(__LINE__);
     const auto final_mesh = document().object(mesh_id);
     auto saved_uv_owner = dragged;
-    if (!link) {
+    {
         const auto assets = document().asset_ids();
         const auto replacement = std::ranges::find_if(assets, [&](AssetId id) {
-            return id != dragged->asset && can_load_artwork(id);
+            return id != original_attachment->asset && can_load_artwork(id);
         });
         if (replacement == assets.end()) return fail(__LINE__);
         const auto replacement_id = *replacement;
@@ -2096,11 +2167,20 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const auto before_revision = document().revision();
         const auto before_history = document().history_usage();
         bool replacement_delivered = false;
-        select_object(*attachment_id);
+        select_object(link ? owner->id : *attachment_id);
+        const auto target_name = QStringLiteral("%1 [%2]").arg(QString::fromStdString(original_attachment->name))
+            .arg(attachment_id->sequence);
         QTimer::singleShot(0, &dialog_callbacks, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
-            auto* images = dialog->findChild<QComboBox*>("attachment.asset");
+            if (!dialog || dialog->objectName() !=
+                (link ? "dynamo.character-appearance-dialog" : "dynamo.attachment-dialog")) return;
+            if (link) {
+                auto* target = dialog->findChild<QComboBox*>("character.target");
+                const auto index = target ? target->findText(target_name) : -1;
+                if (index < 0) { dialog->reject(); return; }
+                target->setCurrentIndex(index);
+            }
+            auto* images = dialog->findChild<QComboBox*>(link ? "character.asset" : "attachment.asset");
             auto* buttons = dialog->findChild<QDialogButtonBox*>();
             const auto row = images ? images->findText(asset_path) : -1;
             if (row < 0 || !buttons || !buttons->button(QDialogButtonBox::Ok)) {
@@ -2112,15 +2192,23 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             buttons->button(QDialogButtonBox::Ok)->click();
             if (dialog->isVisible()) dialog->reject();
         });
-        if (!menu_action("rig.attachment_configure") || !replacement_delivered ||
+        if (!menu_action(link ? "character.artwork" : "rig.attachment_configure") || !replacement_delivered ||
             document().revision() != before_revision + 1 ||
             document().history_usage().undo_entries != before_history.undo_entries + 1 ||
             document().object(mesh_id) != final_mesh) return fail(__LINE__);
-        saved_uv_owner = document().object(*attachment_id);
-        if (!saved_uv_owner || saved_uv_owner->asset != replacement_id || saved_uv_owner->rig != dragged->rig ||
-            !prepared_uv_matches(*dragged_transform) || !document().undo() ||
-            document().object(*attachment_id) != dragged || !document().redo() ||
-            document().object(*attachment_id) != saved_uv_owner || document().object(mesh_id) != final_mesh ||
+        saved_uv_owner = document().object(edited_id);
+        if (!saved_uv_owner) return fail(__LINE__);
+        if (link) {
+            auto expected = std::get<CharacterDefinition>(dragged->rig);
+            expected.regions.at(*attachment_id).image = replacement_id;
+            if (saved_uv_owner->rig != RigDefinition{expected} || document().object(*attachment_id) != original_attachment)
+                return fail(__LINE__);
+        } else if (saved_uv_owner->asset != replacement_id || saved_uv_owner->rig != dragged->rig) {
+            return fail(__LINE__);
+        }
+        if (!prepared_uv_matches(*dragged_transform) || !document().undo() ||
+            document().object(edited_id) != dragged || !document().redo() ||
+            document().object(edited_id) != saved_uv_owner || document().object(mesh_id) != final_mesh ||
             !prepared_uv_matches(*dragged_transform) ||
             !tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
     }
@@ -2133,6 +2221,12 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         QFile file(path);
         return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
     };
+    if (!directory.isEmpty()) {
+        const auto expectation = attachment_reopen_record(scene_, *attachment_id);
+        QFile expected(QDir(directory).filePath("Attachment UV.expected"));
+        if (expectation.isEmpty() || !expected.open(QIODevice::WriteOnly) ||
+            expected.write(expectation) != expectation.size() || !expected.flush()) return fail(__LINE__);
+    }
     if (!save_project(path)) return fail(__LINE__);
     const auto serialized = bytes();
     if (serialized.isEmpty()) return fail(__LINE__);
@@ -2154,6 +2248,17 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         return fail(__LINE__);
     if (character) preview_character(character);
     if (link && document().object(*attachment_id) != original_attachment) return fail(__LINE__);
+    if (!prepared_uv_matches(*dragged_transform)) return fail(__LINE__);
+    const auto uv_session = project_session();
+    select_object(*attachment_id);
+    drag_uv(UvPreviewExit::session, path);
+    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_document_reopened ||
+        project_session() == uv_session || !mesh_edit_message_.contains("authoring context changed") ||
+        document().revision() != saved_revision || document().object(edited_id) != saved_uv_owner ||
+        document().object(mesh_id) != final_mesh || document().history_usage().undo_entries != 0 ||
+        document().history_usage().redo_entries != 0 || mesh_gesture_ || !mesh_selection_.empty())
+        return fail(__LINE__);
+    if (character) preview_character(character);
     if (!prepared_uv_matches(*dragged_transform)) return fail(__LINE__);
     if (!tool("mesh.viewport_vertices", MeshTool::vertex) || !frame("08-reopened")) return fail(__LINE__);
     qInfo("Native viewport topology verified stale selection, Animate denial, document replacement and deterministic reopen");
