@@ -142,9 +142,9 @@ if(FOUNDATION_TESTS)
     add_test(NAME editor.input COMMAND foundation_input_tests)
     set_tests_properties(editor.input PROPERTIES RUN_SERIAL TRUE)
     if(WIN32)
-        # Surface Qt startup diagnostics and keep an unattended input test bounded.
+        # Use the pinned Qt platform plugin for the active build configuration.
         set_tests_properties(editor.input PROPERTIES TIMEOUT 60 ENVIRONMENT
-            "QT_FORCE_STDERR_LOGGING=1;QT_DEBUG_PLUGINS=1")
+            "QT_FORCE_STDERR_LOGGING=1;QT_DEBUG_PLUGINS=1;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QWindowsIntegrationPlugin>")
     endif()
 endif()
 

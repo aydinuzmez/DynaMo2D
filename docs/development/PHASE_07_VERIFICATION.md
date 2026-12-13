@@ -1227,3 +1227,18 @@ was available. The four native confirmation cases remain pending, including
 callback traces, exact record and history checks, cleanup and pinned-source
 hashes. Playback overlays and typing/focus remain separate pending checks.
 This checkpoint provides no new causal evidence for the historical incidents.
+
+### Criterion 15 Windows input startup diagnosis
+
+Foundation [49113517494](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49113517494)
+at `c08b3207d99962e43a3b8dddf69b2db82c13e3c9` built and linked the Windows
+x64 editor in Debug and Release. Each CTest run passed 63/64. The remaining
+test, `editor.input`, reached its 60-second timeout in both configurations.
+The [full job log](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49113517494/job/151078489811)
+identifies an initialization failure before test execution. Qt searched the
+build-tree editor's platform directory and could not find the Windows QPA
+plugin. The Windows test environment now points Qt at the platform plugin
+directory from the pinned Qt CMake target for the active configuration.
+The macOS ARM64 Debug background suite passed 64/64 after the change.
+Windows CTest on the plugin-path change requires a fresh hosted result.
+D3D12 runtime and isolated native macOS topology remain unverified by this run.
