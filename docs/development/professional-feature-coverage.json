@@ -929,16 +929,21 @@
       "area": "Mesh and deformation",
       "requirement": "Hull generation and outline tracing",
       "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
-      "equivalent": "Manual topology and selection",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Native sampled alpha tracing and convex hull generation with contour rebuild",
+      "implementation_evidence": [
+        "editor/viewport/viewport_deformation.cpp",
+        "engine/deformation/deformation.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-trace-parameter-acceptance"
+      ],
+      "implementation": "Partial",
+      "verification": "PARTIAL",
+      "platform": "Verified subset on macOS ARM64 Qt and Metal",
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Generate editable hulls using image coverage and support repeatable re-triangulation.",
+      "gap": "Complete native owner and stale-session interruption coverage and expanded trace acceptance.",
       "acceptance": "Generate editable hulls using image coverage and support repeatable re-triangulation.",
       "dependencies": [],
       "release": "Core v1.0",
