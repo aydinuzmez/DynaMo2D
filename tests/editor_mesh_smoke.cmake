@@ -78,7 +78,11 @@ foreach(path IN ITEMS production cpu)
                               "Native weight stroke tool switch and Qt focus-out cancellation verified"
                               "Native Weights dock active bone change cancelled stroke"
                               "Native Weights dock bone brush parameters modes and lock controls verified"
-                              "Native Weights dock automatic weights and inheritance reset verified")
+                              "Native Weights dock automatic weights and inheritance reset verified"
+                              "Native Weights dock selected influence inspection verified"
+                              "Native Weights dock stale revision rejected without a late write"
+                              "Native Weights dock four stroke modes preview commit and history verified"
+                              "Native Weights dock Setup Animate refresh verified")
         if(NOT run MATCHES "${boundary}")
             message(FATAL_ERROR "Missing native weight boundary (${path}): ${boundary}\n${run}")
         endif()

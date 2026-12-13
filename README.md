@@ -29,6 +29,8 @@ Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline
 
 Native main-viewport topology editing is verified on macOS ARM64. The broader mesh acceptance remains Testing / PARTIAL while overlay and advanced UV workflows are open. [Main viewport mesh status](https://github.com/aydinuzmez/DynaMo2D/issues/194)
 
+The Setup viewport Weights dock is implemented, with partial native verification. Integrated pinned-rig editing and persistence, remaining stroke interruptions, and quantitative deformation comparison are still open. [Professional weight painting status](https://github.com/aydinuzmez/DynaMo2D/issues/195)
+
 ## Planned
 
 The independent v1.0 goal is comprehensive functional coverage of applicable stable Spine Professional capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)

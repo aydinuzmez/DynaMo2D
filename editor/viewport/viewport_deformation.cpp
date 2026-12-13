@@ -3331,6 +3331,20 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         if (!send(QEvent::MouseButtonPress, weight_point, Qt::LeftButton, Qt::LeftButton) ||
             !send(QEvent::MouseButtonRelease, weight_point, Qt::LeftButton, {}) ||
             !mesh_selection_.contains({index, index, index})) return false;
+        auto* inspection = dock->findChild<QLabel*>("weights.inspected");
+        if (!inspection) return false;
+        const auto before_inspection = std::ranges::find(candidate->influences, paint_bone_, &MeshInfluence::bone);
+        const auto expected_inspection = QString::number(
+            before_inspection == candidate->influences.end() ? 0.0 : before_inspection->weight, 'g', 12);
+        const auto await_dock = [&](const auto& ready) {
+            QElapsedTimer elapsed;
+            elapsed.start();
+            while (!ready() && elapsed.elapsed() < 500)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            return ready();
+        };
+        if (!await_dock([&] { return inspection->text() == expected_inspection; })) return false;
+        qInfo("Native Weights dock selected influence inspection verified");
         const auto before_assignment = document().revision();
         const auto assignment_history = document().history_usage();
         const auto old_weight = std::ranges::find(candidate->influences, paint_bone_, &MeshInfluence::bone);
@@ -3366,7 +3380,75 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         } else if (!document().undo() || document().object(painted_owner) != previous_owner) {
             return false;
         }
+        // Seed a nonuniform row so all four brush modes have a real edit to make.
+        assign->click();
+        const auto seed_owner = document().object(painted_owner);
+        if (seed_owner != assigned_owner) return false;
         selection->click();
+        scene_.prepare();
+        item = mesh_item();
+        if (!item) return false;
+        const auto revision_point = camera_.screen(mesh_world(*item, index));
+        const auto prior_metadata = document().metadata();
+        auto changed_metadata = prior_metadata;
+        changed_metadata.name += " (revision fixture)";
+        if (!send(QEvent::MouseButtonPress, revision_point, Qt::LeftButton, Qt::LeftButton) ||
+            !paint_gesture_ || !document().execute(UpdateMetadata{changed_metadata}))
+            return false;
+        const auto changed_revision = document().revision();
+        const auto changed_history = document().history_usage();
+        send(QEvent::MouseButtonRelease, revision_point, Qt::LeftButton, {});
+        if (paint_gesture_ || scene_.previewed_weight_vertices() != 0 ||
+            !mesh_edit_message_.contains("authoring context changed") ||
+            document().revision() != changed_revision ||
+            document().history_usage().undo_entries != changed_history.undo_entries ||
+            document().history_usage().redo_entries != changed_history.redo_entries ||
+            document().metadata() != changed_metadata || document().object(painted_owner) != seed_owner ||
+            (linked_owner && document().object(mesh) != original) ||
+            !document().undo() || document().metadata() != prior_metadata)
+            return false;
+        qInfo("Native Weights dock stale revision rejected without a late write");
+        for (const auto mode : {WeightPaintMode::add, WeightPaintMode::subtract,
+                                WeightPaintMode::replace, WeightPaintMode::smooth}) {
+            brush_mode->setCurrentIndex(static_cast<int>(mode));
+            scene_.prepare();
+            item = mesh_item();
+            if (!item) return false;
+            const auto where = camera_.screen(mesh_world(*item, index));
+            const auto start_revision = document().revision();
+            const auto start_history = document().history_usage();
+            if (!send(QEvent::MouseButtonPress, where, Qt::LeftButton, Qt::LeftButton) ||
+                !paint_gesture_ || paint_gesture_->brush.mode != mode || paint_gesture_->changes.empty() ||
+                scene_.previewed_weight_vertices() == 0 || document().revision() != start_revision)
+                return false;
+            const auto rows = paint_gesture_->changes;
+            if (!send(QEvent::MouseButtonRelease, where, Qt::LeftButton, {}) ||
+                document().revision() != start_revision + 1 ||
+                document().history_usage().undo_entries != start_history.undo_entries + 1)
+                return false;
+            const auto committed = weight_target();
+            if (!committed) return false;
+            for (const auto& [vertex, weights] : rows) {
+                const auto observed = std::ranges::find(committed->geometry.vertices, vertex, &MeshVertex::id);
+                if (observed == committed->geometry.vertices.end() || observed->influences != weights) return false;
+            }
+            if (!document().undo() || document().object(painted_owner) != seed_owner ||
+                (linked_owner && document().object(mesh) != original))
+                return false;
+        }
+        if (!document().undo() || document().object(painted_owner) != previous_owner) return false;
+        brush_mode->setCurrentIndex(static_cast<int>(initial_brush.mode));
+        qInfo("Native Weights dock four stroke modes preview commit and history verified");
+        if (!input_actions_->invoke("animation.mode") || input_actions_->mode() != input::EditorMode::animate ||
+            input_actions_->invoke("mesh.show_weights") || !await_dock([&] { return !bones->isEnabled(); }) ||
+            !input_actions_->invoke("animation.mode") || input_actions_->mode() != input::EditorMode::setup)
+            return false;
+        select_object(id);
+        scene_.prepare();
+        if (!input_actions_->invoke("mesh.show_weights") || !await_dock([&] { return bones->isEnabled(); }) ||
+            !weight_tool_active() || bones->currentIndex() != initial_bone)
+            return false;
+        qInfo("Native Weights dock Setup Animate refresh verified");
         if (!dock->close() || dock->isVisible()) return false;
         qInfo("Native Weights dock selected-vertex numeric assignment verified");
         mesh_tool_ = MeshTool::none;

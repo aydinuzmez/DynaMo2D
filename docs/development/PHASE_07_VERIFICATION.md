@@ -1682,3 +1682,27 @@ The native mesh fixture drives the production Qt controls and verifies write res
 Criterion 16 and PRO-041 Stage 1 remain Testing / PARTIAL. Professional coverage remains 16/87. Criterion 15 and the separate exposure blocker retain their existing status.
 
 The follow-up complete native fixture passed 1/1 in Debug (17.48 s), Release (4.92 s) and ASan/UBSan (18.14 s). Desktop background passed 65/65 in all three configurations. The existing standalone headless presets passed 63/63 in Debug, Release, RelWithDebInfo and ASan/UBSan.
+
+### Native stroke and dock follow-up
+
+The existing `editor.gpu-mesh-smoke` fixture uses the production Setup Weights dock, Qt input routing and the native renderer. It now checks the selected influence's displayed numeric weight, then changes between Setup and Animate and checks the disabled and restored dock controls. Each of Add, Subtract, Replace and Smooth produces a preview, commits the previewed weight rows exactly, creates one undo entry and restores the original character record on undo. A metadata command deliberately advances the revision while a stroke is pending. The delivered mouse release clears the preview, produces the stale-context diagnostic and preserves the changed revision, both history depths, metadata, weight owner and shared mesh. The subsequent valid strokes commit.
+
+| Fixture | Debug | Release | ASan/UBSan |
+| --- | --- | --- | --- |
+| Native mesh smoke, including configured Metal and CPU paths | 1/1 (18.74 s) | 1/1 (5.97 s) | 1/1 (18.81 s) |
+| Desktop background | 65/65 | 65/65 | 65/65 |
+| Standalone headless | 63/63 | 63/63 | 63/63 |
+
+Standalone headless RelWithDebInfo also passed 63/63. Foundation run [49176849889](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49176849889) passed all four macOS ARM64 and Windows x64 Editor and Headless jobs on the preceding checkpoint. D3D12 runtime remains NOT VERIFIED.
+
+| Remaining Stage 1 area | Status |
+| --- | --- |
+| Rendered brush cursor and influence colors | NOT VERIFIED. No captured pixel comparison was performed. |
+| Locked influences during native strokes | PARTIAL. Dock lock controls and headless locked-weight handling have separate evidence. The native mode matrix uses unlocked strokes. |
+| Attachment, character, session and actual exposure-loss interruptions | NOT VERIFIED. Escape, Translate, synthetic FocusOut, bone switch and the new stale-revision case have direct fixture evidence. |
+| Integrated pinned-rig editing and persistence | NOT VERIFIED. Auxiliary coverage remains separate. |
+| Quantitative CPU-reference and Metal rendering comparison | NOT VERIFIED. The native fixture verifies exact effective rows at preview and commit. It does not compare evaluated positions or framebuffer samples across processes or after reopen. Active brush previews and sparse character weights use CPU-evaluated geometry in the Metal viewport. No geometric or pixel tolerance was established. |
+
+**Documentation and site synchronization.** The README now identifies the Weights dock as partially verified, the roadmap records the approved Criterion 16 Stage 1 checkpoint, and Issue #195 stays open and Testing. The existing changelog remains appropriate for this verification checkpoint. The Website refresh failed in the exporter because #194 depends on #309, whose issue ID is outside the public roadmap mapping. Deployment was skipped. The last published snapshot still shows #195 as Backlog / PARTIAL. The linkage, website design and generated progress were preserved. [Website run 49177708596](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49177708596)
+
+PRO-041 Stage 1 and Criterion 16 remain Testing / PARTIAL. Coverage remains 16/87. Criterion 15 and #309 remain open, and the observed sanitizer exposure failure and later passing rerun remain separate historical evidence.
