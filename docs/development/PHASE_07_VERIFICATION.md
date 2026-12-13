@@ -1387,3 +1387,241 @@ These passes provide regression evidence and leave their causes unattributed.
 Keep Criterion 15 Testing / PARTIAL pending disposition of that reliability
 risk. Windows x64 hosted build and CTest evidence stands separately from
 D3D12 runtime, which remains NOT VERIFIED.
+
+### Criterion 15 residual-risk recommendation for owner review
+
+Evidence baseline `71d6752b1ba01aad8093084d627631e560288ad8`.
+[Foundation 49165870225](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49165870225)
+passed all four jobs. Both editor jobs built and linked in Debug and Release
+and passed 64/64 per configuration under hosted filters. Windows x64 headless
+passed 63/63 in both configurations. macOS ARM64 headless passed 63/63 in
+Debug, Release and ASan/UBSan. D3D12 runtime remains NOT VERIFIED.
+
+Severity below describes the possible impact if an incident recurs in a user
+workflow. Likelihood is qualitative because the runs share a workstation and
+fixture and do not estimate production incidence.
+
+| Incident | Original failure and follow-up evidence | Severity, likelihood and Criterion 15 impact | Proposed disposition |
+| --- | --- | --- | --- |
+| First-frame Metal exposure timeout | The original full ASan/UBSan suite passed 82/83. Mesh smoke initialized Metal, gained and lost exposure, then timed out. Its isolated run passed. A later full traced run reproduced the pre-presentation failure. It reported a waiting draw at 0.537 s, lost exposure at 0.553 s, and reached the 15.321 s deadline at stage 0. The host was visible and inactive. Neither first presentation nor the queued workflow callback was observed. Subsequent traced full and focused runs passed. | High severity if a visible editor cannot present its first frame, since main-viewport authoring is unavailable. Intermittent and demonstrated in the full sanitizer sequence. User-workflow likelihood is unknown. The trace orders the events and leaves the exposure-loss trigger and recovery behavior under the historical sequence unresolved. | **BLOCK CLOSURE.** The known queued-capture exposure recovery covers a separate lifecycle boundary and provides no proof of first-presentation recovery. |
+| Pinned-character Tree filter | A Debug run passed 82/83. After selecting Character, the pinned external row failed its visibility check at the corresponding source assertion. Subsequent traced Debug repeats and full runs showed the same stable row identity, Character filter active, empty search, match membership and neither the row nor parent hidden. The original trace lacked those fields. | Medium severity. A hidden row can prevent selecting the pinned character through the filtered Tree. No mutation or source integrity failure was observed. Recurrence appears infrequent in the exercised fixture and production likelihood is unknown. The cause of the hidden flag remains unattributed. | **ACCEPT WITH FOLLOW-UP**, subject to owner approval. |
+| Alpha-dialog cancellation | A full ASan/UBSan suite passed 81/82. The first Cancel check failed at a compound assertion covering action dispatch, revision and undo depth. The original trace cannot distinguish those predicates. The isolated rerun passed. Later fixtures use the owning window and trace the modal callback, context, revision and both history depths separately. Subsequent runs verified Cancel and stale rejection. The later interior-edge pick failure occurred after a successful alpha commit and is separate. | Medium severity for a failed or unresponsive action, high if a Cancel operation is shown to write persistent state. No such mutation was established. Recurrence appears infrequent in the exercised fixture and production likelihood is unknown. The original predicate remains unattributed. | **ACCEPT WITH FOLLOW-UP**, subject to owner approval. Any demonstrated write on Cancel blocks acceptance. |
+
+Follow-up proposals for owner review. These are distinct investigations.
+
+- **First-present exposure**, owned by viewport lifecycle and rendering. Trigger on a
+  visible host losing exposure before first presentation or missing the existing
+  startup deadline. Re-run the full native sequence and the focused mesh smoke
+  with the current bounded trace. Capture host visibility, application state,
+  exposure, drawable attempts, first presentation and callback delivery on one
+  clock. Establish which transition triggers the loss and test recovery or
+  determine that the failure is fixture-only before proposing closure.
+- **Pinned external Character filter**, owned by the hierarchy and Tree editor.
+  Trigger when the known pinned row is hidden under Character with empty search.
+  Preserve combo value, stable row ID, match membership, row and ancestor hidden
+  flags, selection, session and revision. Reopen acceptance if normal editor
+  interaction hides the row or directs an edit to the wrong owner.
+- **Alpha dialog cancellation**, owned by mesh authoring and native input.
+  Trigger on missing QAction or modal delivery, an unexpected dialog result, or
+  any revision, history or source-record change after Cancel. Record dispatch,
+  modal identity, callback and context independently. Preserve the project and
+  both history depths across the failing action. Treat any proven Cancel write
+  or stale commit as a closure blocker.
+
+Recommend keeping Criterion 15 Testing / PARTIAL pending the first-presentation
+investigation and an explicit owner decision. No incident is classified as fixed.
+
+Full native macOS ARM64 verification after the final peer-skin assertion ran
+serially with `DYNAMO_TRACE_CAPTURE=1` and `UBSAN_OPTIONS=halt_on_error=1`.
+Debug passed 83/83 in 97.32 s, Release passed 83/83 in 44.44 s, and ASan/UBSan
+passed 83/83 in 109.05 s, each on its first attempt. Each run covered the
+peer-skin round trip and topology confirmations. The new traces record first
+presentation and callback delivery, the pinned row visible under Character,
+and actual alpha modal callbacks. None of the three historical incidents
+recurred in this checkpoint. The acceptance tally remains 15 PASS, one
+PARTIAL, and one separately tracked NOT VERIFIED.
+
+### Criterion 15 controlled first-frame exposure recovery
+
+The archived sanitizer trace around the original failure shows a preceding rig
+smoke shutting down normally. In the mesh process the platform surface and
+Show arrived at 0.416 s, then Qt reported embedded viewport exposure at 0.462 s
+while it was inactive. Metal adapter selection succeeded. The viewport reached
+its renderer wait at 0.537 s, was still exposed at 0.540 s, and lost exposure
+at 0.553 s while inactive. There is no resize, Hide, or surface destruction
+recorded at that transition. The host was still visible and inactive at the
+15.321 s deadline. Hide and the platform-surface teardown appeared after
+the timeout as the application exited.
+
+The last confirmed render step was the first draw attempt returning a waiting
+result after adapter selection. The code queues a retry at that boundary, but
+the old trace does not show timer delivery. The missing event sequence was
+renewed exposure followed by a successful frame. There is no first-frame
+callback to deliver until presentation succeeds. The old waiting message covers pending device or
+pipeline initialization as well as drawable unavailability. It cannot prove
+that acquisition was attempted or that a drawable was acquired and then
+abandoned. The trace does not explain why Qt withdrew exposure with the host
+visible.
+
+The macOS-only native recovery fixture hides either the host or its viewport
+container after the first renderer wait and waits for the existing retry to
+retire while unexposed. It then reveals the same widget and requires exposure,
+real Metal drawable acquisition, successful Surface Present, delivery of the
+queued workflow, and a decoded nonuniform framebuffer at the presented
+dimensions. The container path keeps the host visible and runs with both GPU
+and CPU deformation. These are test-only visibility changes. The fixture uses
+the existing startup deadline and does not activate the host explicitly, add
+a sleep or request an extra recovery render. The trace identifies the Qt
+host and viewport, the document session and resize dimensions, and correlates
+the viewport with the Metal layer's first four drawable acquisitions and
+presentation callbacks. A zero native presentation timestamp is recorded
+separately from a nonzero timestamp or a successful Surface Present return.
+
+The focused Debug run passed all three subcases. The restored Qt frames were
+reported at 0.559 s for the hidden host with Metal deformation, 0.477 s for the
+hidden container with Metal deformation, and 0.422 s for the hidden container
+with CPU deformation, measured from process start. The Metal callbacks also
+reported nonzero presentation timestamps in each subcase. Earlier exploratory
+runs recovered first presentation and then lost exposure again during later
+playback or capture. Those traces do not explain the historical startup
+failure.
+
+The forced visibility changes demonstrate recovery once Qt supplies a new
+exposure event. They do not reproduce the spontaneous exposure withdrawal or
+explain why it persisted. No production correction is justified by this
+evidence. The first-frame incident remains a closure blocker. Keep the
+Tree-filter and alpha-dialog incidents separate, D3D12 runtime NOT VERIFIED,
+and Criterion 15 Testing / PARTIAL.
+
+The owner has explicitly blocked closure on the unresolved startup incident.
+The final code registers 84 macOS desktop tests, including the new recovery
+fixture, and leaves the background profile at 64. The existing full Debug and
+Release runs each passed 84/84. The first full ASan/UBSan run passed 83/84.
+The new recovery fixture passed. The ordinary mesh smoke presented its first
+frame at 0.413 s and delivered the workflow callback at 0.425 s. Its later
+exposure loss at 3.876 s left the forward playback sampler with three of five
+frames before the existing deadline. In a traced focused sanitizer attempt,
+ordinary mesh smoke again presented first and delivered its callback, then lost
+exposure during playback with two of five frames observed. The controlled
+recovery fixture subsequently passed three consecutive sanitizer repetitions
+with all three recovery subcases per run. The playback failures are
+post-presentation transitions and do not identify the startup trigger.
+
+The ordinary mesh-smoke isolated rerun passed 1/1, and the unchanged full
+ASan/UBSan rerun passed 84/84 in 111.80 s. Neither result erases the earlier
+post-presentation failure. The controlled fixture can be repeated with
+`ctest --preset mac-arm64-editor-sanitizers-native -R '^editor[.]gpu-first-frame-recovery$' --repeat until-fail:3 -V`.
+No historical first-frame timeout was reproduced in these new full and focused
+runs. The historical trace and the owner closure block remain in effect.
+
+### Criterion 15 spontaneous exposure investigation
+
+[Foundation 49169566111](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49169566111)
+passed all four jobs at `bd8c552722c0a3d8b501a2bf18e5c09acf857474`.
+The macOS ARM64 and Windows x64 editor jobs each passed 64/64 hosted CTest
+entries in Debug and Release. Windows headless passed 63/63 in Debug and Release.
+macOS headless passed 63/63 in Debug, Release and ASan/UBSan. Hosted filters
+exclude native GPU presentation. D3D12 runtime remains NOT VERIFIED.
+
+**A. Startup.** The original trace shows Show and platform-surface creation
+before exposure, a successful adapter selection, and a waiting draw at
+0.537 s. Exposure was still true at 0.540 s and dropped at 0.553 s while the
+viewport was inactive. The host was still visible and inactive at the
+15.321 s deadline. No resize, Hide, surface teardown or renewed exposure was
+recorded between the drop and deadline. No successful first presentation or
+workflow callback was recorded. The original trace cannot distinguish a wait
+for renderer initialization from a blocked acquisition. It establishes no
+trigger for the exposure drop and provides no evidence of an acquired drawable
+that failed to present.
+
+**B. Playback.** The later full sanitizer failure had real presentation at
+0.413 s and delivered the mesh workflow callback at 0.425 s. An earlier resize
+transition restored exposure at 3.494 s. The original forward/reverse and scrub
+checks passed. The reflected/sheared forward sample requested capture at
+3.757 s, lost exposure at 3.876 s, delivered the capture callback successfully
+at 3.877 s, and received the inactive application notification at 3.888 s.
+The sampler ended at 5.810 s with three of five presented frames and no invalid
+geometry result. Independently, a focused repetition presented its first frame
+at 0.436 s and delivered the workflow at 0.439 s. It lost exposure and reported
+application inactivity at 3.507 s, ending the sample with two of five frames.
+Those late failures do not establish a failed first draw, a lost capture
+callback, or the application state change as the cause of the exposure drop.
+
+The playback sampler counts only successful presentations with advancing
+animation time. The viewport draw path deliberately returns early while
+unexposed. An opt-in probe hides the embedded QWindow after a presented sample,
+waits for an actual animation tick while it is unexposed, verifies that the
+sample count is unchanged, and shows it. It still requires all five samples
+within the original deadline after re-exposure. Debug passed on both Metal GPU
+deformation and CPU fallback. The clock advanced while presentation was
+suppressed, and the original frame count recovered after exposure returned.
+A sustained unexposed window can therefore legitimately supply too few samples
+for this native presentation test. The sampler's failure reports an unmet
+rendering requirement. The evidence does not support counting hidden ticks as
+frames, changing the timeout, or removing the test requirement.
+
+The opt-in trace correlates host, container and viewport events with the
+existing Metal layer identity and document session. It records bounded window
+events, playback exposure transitions, clock ticks, presented sample counts
+and capture completion. Three traced sanitizer repetitions each of ordinary
+mesh smoke and controlled startup recovery passed before adding the playback
+probe. Neither spontaneous exposure loss recurred with the additional
+correlation. The original logs were retained unchanged.
+
+No production fix is justified. To advance either investigation, capture a
+spontaneous failure with the new event trace. For A, retain the last host and
+container event, renderer readiness and Metal acquisition before exposure is
+withdrawn. For B, retain the event that changes visibility or application
+state and the timer and presentation counts until re-exposure or deadline.
+Use the existing deadlines and preserve both failures independently.
+Criterion 15 remains Testing / PARTIAL. The separate Tree-filter and
+alpha-dialog incidents and professional coverage remain unchanged.
+
+The final controlled playback probe passed Debug mesh smoke 1/1 and both
+the mesh smoke and first-frame recovery fixtures in Release and ASan/UBSan
+(2/2 per configuration). In all three builds, GPU deformation and CPU fallback
+each observed an advancing tick with one presented sample still counted,
+followed by five samples after restoration. The three-repeat passive sanitizer
+run passed 2/2 test entries with three executions each. No production correction
+was made, so no new full-matrix result is claimed for this checkpoint.
+
+### Criterion 15 bounded native exposure reproduction
+
+At `43c8f0abc7289b78cbc2d5951239f09c46b8e6b8`, the traced native ASan/UBSan
+investigation passed three executions each of rig smoke and ordinary mesh smoke.
+One additional PID-correlated mesh smoke passed. This bounded set covered
+the ordinary startup, Metal GPU deformation, CPU deformation fallback,
+subsequent playback and the pinned external-weight case without injecting
+visibility changes. Neither spontaneous deadline failure recurred.
+The archived startup and playback failure logs were preserved byte-for-byte.
+
+A passive macOS monitor sampled DynaMo test processes only. It recorded
+frontmost and active state, hidden state, and WindowServer top-level window
+on-screen flags. Matching the process ID and monotonic sampling interval to
+the Qt and Metal trace showed a recoverable transition in the CPU fallback
+run. At 2.635 s Qt set the embedded QWindow unexposed while the host,
+container and viewport still reported visible. Qt's host-deactivate event
+followed at 2.673 s. The passive samples continued to report the process
+frontmost and its host window on-screen. The container and viewport resized
+before renewed exposure, and all subsequent playback samples and captures
+completed. These observations show that Qt embedded exposure can differ from
+top-level visibility and frontmost application state. The sampled top-level
+window flags do not measure child-layer occlusion or attribute the trigger.
+
+For the startup incident, the missing evidence is an instrumented spontaneous
+loss before first presentation that captures the last native host and container
+transition and whether Metal acquisition was reached. For playback, the
+missing evidence is a spontaneous loss after playback begins that captures
+the last action or lifecycle event, embedded state, and outstanding render
+work through the deadline. The short recoverable transition above supplies
+neither causal sequence. No speculative recovery, production change, timeout
+change, or test relaxation was made.
+
+[Foundation 49172180068](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49172180068)
+passed all four jobs at the tested revision. Hosted CI excludes native GPU
+presentation. Criterion 15 remains Testing / PARTIAL and blocked on native
+reliability. Resume investigation only when a spontaneous recurrence can be
+captured with the correlated evidence above. No further reproduction campaign
+is planned for this checkpoint. The separate Tree-filter and alpha-dialog
+incidents remain unresolved. D3D12 runtime remains NOT VERIFIED and
+professional coverage remains 16/87.

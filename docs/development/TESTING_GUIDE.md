@@ -23,15 +23,15 @@ ctest --preset mac-arm64-editor-debug-background
 Use each full verification name as the configure and build preset as well. The
 existing `mac-arm64-sanitizers` preset still builds and tests the headless
 configuration. With GPU tests, the project format, the CLI and Python 3
-available, the desktop profile registers 83 entries. Background runs 63 headless
+available, the macOS desktop profile registers 84 entries. Background runs 63 headless
 entries and `editor.gpu-deformation`. The latter runs GPU compute and readback
 without Qt or a presentation surface.
 
-The 19 native entries are `editor.workspaces`, `editor.constraint-authoring`,
+The 20 native entries are `editor.workspaces`, `editor.constraint-authoring`,
 `editor.attachment-authoring`, `editor.input`, and the `editor.gpu-` entries with
 suffixes `smoke`, `failure-smoke`, `loss-smoke`, `pixel-smoke`,
 `pixel-hidden-smoke`, `edit-smoke`, `input-smoke`, `outline-smoke`,
-`rig-smoke`, `mesh-smoke`, `viewport-topology`, `workspace-restart`,
+`rig-smoke`, `mesh-smoke`, `first-frame-recovery`, `viewport-topology`, `workspace-restart`,
 `mode-integration`, `animation-smoke` and `shared-rig-smoke`. Even the hidden
 pixel fixture exercises native exposure behavior. Run native and full profiles
 only in a deliberately available graphical session. To inspect any profile
@@ -41,6 +41,20 @@ Foundation CI retains its existing configuration and test filters. Full native
 CI would need an isolated graphical session with a working Metal surface and
 the permissions needed by any Quartz input fixtures. Windowless GPU tests do
 not exercise native presentation, exposure or keyboard focus.
+
+To exercise controlled first-frame exposure loss on Metal in an authorized
+graphical session, run:
+
+```sh
+QT_MESSAGE_PATTERN='[%{time process}] %{message}' \
+  ctest --preset mac-arm64-editor-sanitizers-native -R '^editor[.]gpu-first-frame-recovery$' -V
+```
+
+The fixture hides the host or embedded viewport container after the first
+renderer wait. It verifies that a skipped retry is followed by resumed
+presentation and framebuffer readback after restoration. For passive startup
+diagnostics on the ordinary mesh smoke, set both `DYNAMO_TRACE_CAPTURE=1` and
+`DYNAMO_TRACE_FIRST_FRAME=1`.
 
 ## GPU smoke test
 
