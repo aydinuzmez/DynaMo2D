@@ -1203,3 +1203,27 @@ record and revision equality, unchanged undo and redo depths, gesture cleanup,
 and pinned source hashes. Bind-versus-evaluated playback overlays and the
 synthetic typing and focus check remain separate pending evidence. The three
 historical reliability incidents remain unattributed.
+
+### Criterion 15 Windows editor Debug build and interrupted verification
+
+Foundation [49104268439](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49104268439)
+tested `319dd18bb9878030de953961f66be273d44a3bcb`. The macOS ARM64 editor
+and headless jobs and Windows x64 headless job passed. The
+[Windows editor job](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49104268439/job/151049156125)
+was cancelled after reaching the configured 90-minute job limit.
+
+Windows x64 Debug completed all 53 build steps and linked the editor with
+warnings-as-errors. The previous C4702 and C1128 diagnostics did not recur.
+CTest recorded 63 passes and started `editor.input`, with no result or Debug
+suite summary in the log. The gap after the test started does not establish
+its cause. Release configuration completed and compilation began before
+cancellation. The seven Release CTest entries reported Not Run because their
+executables were missing from the incomplete build. Windows editor Debug
+compilation and linking are verified. Full Windows editor CTest and Release
+build acceptance remain incomplete. D3D12 runtime remains NOT VERIFIED.
+
+No authorized isolated macOS ARM64 graphical session with Metal presentation
+was available. The four native confirmation cases remain pending, including
+callback traces, exact record and history checks, cleanup and pinned-source
+hashes. Playback overlays and typing/focus remain separate pending checks.
+This checkpoint provides no new causal evidence for the historical incidents.
