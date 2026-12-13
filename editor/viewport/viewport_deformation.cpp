@@ -82,6 +82,41 @@ std::set<MeshElement> mesh_elements(const render::Mesh& mesh, bool edges, bool f
     }
     return result;
 }
+
+std::optional<MeshElement> mesh_element_at(const render::Item& item, const auto& camera,
+    Vector2 screen, const std::set<MeshElement>& elements, bool faces) {
+    std::optional<MeshElement> hit;
+    double best = 9;
+    for (const auto& element : elements) {
+        const auto a = camera.screen(mesh_world(item, element[0]));
+        const auto b = camera.screen(mesh_world(item, element[1]));
+        if (faces) {
+            const auto c = camera.screen(mesh_world(item, element[2]));
+            const auto turn = [](Vector2 first, Vector2 second) { return first.x * second.y - first.y * second.x; };
+            const auto side1 = turn(b - a, screen - a);
+            const auto side2 = turn(c - b, screen - b);
+            const auto side3 = turn(a - c, screen - c);
+            if (std::abs(turn(b - a, c - a)) > 1e-8 &&
+                ((side1 >= 0 && side2 >= 0 && side3 >= 0) || (side1 <= 0 && side2 <= 0 && side3 <= 0))) {
+                hit = element;
+                break;
+            }
+            continue;
+        }
+        const auto direction = b - a;
+        const auto length = direction.x * direction.x + direction.y * direction.y;
+        const auto offset = screen - a;
+        const auto t = length == 0 ? 0.0 : std::clamp((offset.x * direction.x + offset.y * direction.y) / length, 0.0, 1.0);
+        const auto difference = offset - direction * t;
+        const auto distance = std::hypot(difference.x, difference.y);
+        if (distance < best) {
+            best = distance;
+            hit = element;
+        }
+    }
+    return hit;
+}
+
 }
 
 std::optional<ObjectRecord> Viewport::viewport_mesh_record() const {
@@ -106,6 +141,7 @@ bool Viewport::can_edit_mesh(MeshEdit operation) const {
     if (!record || mesh_gesture_) return false;
     const auto& mesh = std::get<MeshDefinition>(record->rig);
     if (operation == MeshEdit::insert || operation == MeshEdit::triangulate) return true;
+    if (operation == MeshEdit::triangulate_outline) return !mesh.triangles.empty();
     if (mesh_selection_topology_ != mesh.topology_revision || mesh_selection_.empty()) return false;
     switch (operation) {
     case MeshEdit::face: return mesh_tool_ == MeshTool::vertex && mesh_selection_.size() == 3;
@@ -124,6 +160,7 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
     const auto topology = mesh.topology_revision;
     const EditContext context{document().id(), document().revision()};
     const auto session = project_session();
+    const auto epoch = mesh_edit_context_epoch_;
     const auto attachment = mesh_attachment_;
     const auto character = previewed_character();
     const auto tool = mesh_tool_;
@@ -138,6 +175,28 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
         const auto second = mesh.vertices[edge[1]].id;
         if (operation == MeshEdit::split) command = SplitMeshEdge{target, topology, first, second};
         else command = FlipMeshEdge{target, topology, first, second};
+    } else if (operation == MeshEdit::triangulate_outline) {
+        // The displayed mesh can lag an undo or a topology edit. Read the authoritative faces.
+        std::map<MeshVertexId, std::uint32_t> indices;
+        for (std::uint32_t i = 0; i < mesh.vertices.size(); ++i)
+            indices.emplace(mesh.vertices[i].id, i);
+        std::vector<std::uint32_t> corners;
+        corners.reserve(mesh.triangles.size() * 3);
+        for (const auto& face : mesh.triangles)
+            for (const auto vertex : face.vertices)
+                corners.push_back(indices.at(vertex));
+        const auto paths = render::boundary_paths(render::mesh_boundary(corners));
+        if (paths.size() != 1 || paths.front().size() < 4 || paths.front().front() != paths.front().back()) {
+            mesh_edit_message_ = QStringLiteral("Automatic triangulation requires one closed outline without holes or disconnected parts.");
+            return;
+        }
+        TriangulateMesh rebuild{target, topology, {}};
+        for (const auto index : std::span(paths.front()).first(paths.front().size() - 1))
+            rebuild.boundary.push_back(mesh.vertices[index].id);
+        if (QMessageBox::question(parent, QStringLiteral("Triangulate Mesh Outline"),
+                scope + QStringLiteral("\nRebuild the faces from the outline? Interior vertices remain in the mesh.")) !=
+            QMessageBox::Yes) return;
+        command = std::move(rebuild);
     } else if (operation == MeshEdit::remove) {
         RemoveMeshElements removal{target, topology, {}, {}};
         if (tool == MeshTool::vertex) {
@@ -214,7 +273,8 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
             else command = AddMeshVertex{target, topology, {values[0], values[1]}, {values[2], values[3]}};
         }
     }
-    if (project_session() != session || previewed_character() != character || mesh_attachment_ != attachment ||
+    if (project_session() != session || mesh_edit_context_epoch_ != epoch ||
+        previewed_character() != character || mesh_attachment_ != attachment ||
         mesh_tool_ != tool || mesh_selection_ != selection ||
         input_actions_->mode() != input::EditorMode::setup || viewport_mesh_record() != record) {
         mesh_edit_message_ = QStringLiteral("Mesh edit cancelled because its authoring context changed.");
@@ -512,32 +572,10 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                 warp_hit = points[i].selection_key();
             }
         }
-    } else for (const auto& element : mesh_elements(*item->mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face)) {
-        const auto a = camera_.screen(mesh_world(*item, element[0]));
-        const auto b = camera_.screen(mesh_world(*item, element[1]));
-        if (mesh_tool_ == MeshTool::face) {
-            const auto c = camera_.screen(mesh_world(*item, element[2]));
-            const auto turn = [](Vector2 first, Vector2 second) { return first.x * second.y - first.y * second.x; };
-            const auto side1 = turn(b - a, screen - a);
-            const auto side2 = turn(c - b, screen - b);
-            const auto side3 = turn(a - c, screen - c);
-            if (std::abs(turn(b - a, c - a)) > 1e-8 &&
-                ((side1 >= 0 && side2 >= 0 && side3 >= 0) || (side1 <= 0 && side2 <= 0 && side3 <= 0))) {
-                hit = element;
-                break;
-            }
-            continue;
-        }
-        const auto direction = b - a;
-        const auto length = direction.x * direction.x + direction.y * direction.y;
-        const auto offset = screen - a;
-        const auto t = length == 0 ? 0.0 : std::clamp((offset.x * direction.x + offset.y * direction.y) / length, 0.0, 1.0);
-        const auto difference = offset - direction * t;
-        const auto distance = std::hypot(difference.x, difference.y);
-        if (distance < best) {
-            best = distance;
-            hit = element;
-        }
+    } else {
+        hit = mesh_element_at(*item, camera_, screen,
+            mesh_elements(*item->mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face),
+            mesh_tool_ == MeshTool::face);
     }
     if (mesh_tool_ == MeshTool::warp) {
         if (warp_hit) {
@@ -814,6 +852,22 @@ void Viewport::draw_mesh_edit() {
     geometry_.append(std::span(&edited, 1));
     geometry_.append(items.subspan(index + 1));
     const auto unit = 1 / camera_.zoom;
+    if (mesh_bind_overlay_) {
+        const auto record = viewport_mesh_record();
+        const auto attachment = document().object(active->id);
+        if (record && attachment) {
+            const auto& mesh = std::get<MeshDefinition>(record->rig);
+            if (mesh.vertices.size() == active->mesh->vertices.size()) {
+                const auto bind = active->transform * mesh.mesh_to_bind * attachment->local;
+                for (const auto& edge : mesh_elements(*edited.mesh, true, false)) {
+                    const auto a = bind.local_to_world(mesh.vertices[edge[0]].position);
+                    const auto b = bind.local_to_world(mesh.vertices[edge[1]].position);
+                    if (a == b) continue;
+                    geometry_.line(a, b, unit, {0.76f, 0.51f, 1.0f, 0.92f});
+                }
+            }
+        }
+    }
     if (mesh_tool_ == MeshTool::warp) {
         const auto attachment = document().object(active->id);
         const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
@@ -829,18 +883,29 @@ void Viewport::draw_mesh_edit() {
                     selected ? render::Color{1, 0.75f, 0.25f, 1} : render::Color{0.4f, 0.84f, 0.98f, 1});
             }
         }
-    } else if (mesh_tool_ != MeshTool::weights) for (const auto& element : mesh_elements(*edited.mesh, mesh_tool_ == MeshTool::edge, mesh_tool_ == MeshTool::face)) {
-        const auto selected = mesh_selection_.contains(element);
-        const render::Color color = selected ? render::Color{1, 0.75f, 0.25f, 1} : render::Color{0.4f, 0.84f, 0.98f, 0.85f};
-        const auto a = mesh_world(edited, element[0]), b = mesh_world(edited, element[1]);
-        if (mesh_tool_ == MeshTool::face) {
-            const auto c = mesh_world(edited, element[2]);
-            for (const auto& [from, to] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}})
-                geometry_.line(from, to, (selected ? 2 : 1) * unit, color);
-        } else if (element[0] == element[1])
-            geometry_.circle(a, (selected ? 4 : 2.5) * unit, unit, color);
-        else
-            geometry_.line(a, b, (selected ? 2 : 1) * unit, color);
+    } else if (mesh_tool_ != MeshTool::weights) {
+        constexpr render::Color selected_color{1, 0.75f, 0.25f, 1};
+        constexpr render::Color geometry_color{0.4f, 0.84f, 0.98f, 0.85f};
+        constexpr render::Color invalid_color{1, 0.32f, 0.28f, 1};
+        const bool faces = mesh_tool_ == MeshTool::face;
+        const auto elements = mesh_elements(*edited.mesh, mesh_tool_ == MeshTool::edge, faces);
+        const auto hovered = outline_pointer_ && !mesh_gesture_ && pressed_button_ == Qt::NoButton
+            ? mesh_element_at(edited, camera_, *outline_pointer_, elements, faces) : std::nullopt;
+        for (const auto& element : elements) {
+            const bool selected = mesh_selection_.contains(element);
+            const bool highlighted = selected || hovered == element;
+            const auto color = selected && !mesh_edit_message_.isEmpty() ? invalid_color
+                : selected ? selected_color : highlighted ? render::white : geometry_color;
+            const auto a = mesh_world(edited, element[0]), b = mesh_world(edited, element[1]);
+            if (faces) {
+                const auto c = mesh_world(edited, element[2]);
+                for (const auto& [from, to] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}})
+                    geometry_.line(from, to, (highlighted ? 2 : 1) * unit, color);
+            } else if (element[0] == element[1])
+                geometry_.circle(a, (highlighted ? 4 : 2.5) * unit, unit, color);
+            else
+                geometry_.line(a, b, (highlighted ? 2 : 1) * unit, color);
+        }
     }
     if (mesh_gesture_ && mesh_gesture_->marquee) {
         BoundingBox2D box;
@@ -987,7 +1052,7 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         for (const auto* action : {"mesh.from_region", "mesh.viewport_vertices", "mesh.viewport_edges",
                                    "mesh.viewport_faces", "mesh.viewport_insert", "mesh.viewport_add_face",
                                    "mesh.viewport_delete", "mesh.viewport_split", "mesh.viewport_flip",
-                                   "mesh.viewport_triangulate", "mesh.viewport_uv"})
+                                   "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", "mesh.viewport_uv"})
             if (input_actions_->invoke(QString::fromLatin1(action))) return fail(__LINE__);
         return document().revision() == revision && document().object(owner->id) == owner &&
             document().history_usage().undo_entries == history.undo_entries &&
@@ -1059,6 +1124,8 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         return true;
     };
     if (!tool("mesh.viewport_edges", MeshTool::edge) || !frame("02-converted")) return fail(__LINE__);
+    if (!menu_action("mesh.viewport_bind_overlay") || !mesh_bind_overlay_ || !frame("02a-bind-overlay") ||
+        !menu_action("mesh.viewport_bind_overlay") || mesh_bind_overlay_) return fail(__LINE__);
     if (!click((vertex(0) + vertex(2)) * 0.5) ||
         !check("mesh.viewport_flip", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles.size() == 2 &&
@@ -1125,6 +1192,20 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         document().history_usage().undo_entries != usage.undo_entries ||
         !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
     if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    bool mode_round_trip = false;
+    QTimer::singleShot(0, &dialog_callbacks, [&] {
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            mode_round_trip = input_actions_->invoke("animation.mode") &&
+                input_actions_->mode() == input::EditorMode::animate &&
+                input_actions_->invoke("animation.mode");
+            dialog->setTextValue("1, 2, 3, 4");
+            dialog->accept();
+        }
+    });
+    if (!input_actions_->invoke("mesh.viewport_triangulate") || !mode_round_trip ||
+        document().revision() != revision || document().history_usage().undo_entries != usage.undo_entries ||
+        !mesh_edit_message_.contains("authoring context changed") ||
+        !tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
     if (!input_actions_->invoke("animation.mode") || input_actions_->mode() != input::EditorMode::animate)
         return fail(__LINE__);
     const bool animate_blocked = !input_actions_->invoke("mesh.viewport_triangulate");
@@ -1135,6 +1216,29 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
     if (!check("mesh.viewport_triangulate", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles.size() == 2;
         }, "07-triangulate")) return fail(__LINE__);
+    // Create a different diagonal so the automatic rebuild exercises a real change.
+    if (!tool("mesh.viewport_edges", MeshTool::edge)) return fail(__LINE__);
+    const auto manual = document().object(mesh_id);
+    const auto& manually_triangulated = std::get<MeshDefinition>(manual->rig);
+    const auto& a = manually_triangulated.triangles.front().vertices;
+    const auto& b = manually_triangulated.triangles.back().vertices;
+    std::array<std::uint32_t, 2> diagonal{};
+    std::size_t shared = 0;
+    for (std::uint32_t i = 0; i < manually_triangulated.vertices.size(); ++i) {
+        const auto id = manually_triangulated.vertices[i].id;
+        if (std::ranges::find(a, id) != a.end() && std::ranges::find(b, id) != b.end()) {
+            if (shared == diagonal.size()) return fail(__LINE__);
+            diagonal[shared++] = i;
+        }
+    }
+    if (shared != diagonal.size() || !click((vertex(diagonal[0]) + vertex(diagonal[1])) * 0.5) ||
+        !check("mesh.viewport_flip", [&](const MeshDefinition& edited) {
+            return edited.vertices == quad.vertices && edited.triangles != manually_triangulated.triangles;
+        })) return fail(__LINE__);
+    confirm_deletion();
+    if (!check("mesh.viewport_triangulate_outline", [&](const MeshDefinition& edited) {
+            return edited.vertices == quad.vertices && edited.triangles.size() == 2;
+        }, "07a-auto-triangulate")) return fail(__LINE__);
     if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
     const auto triangulated = document().object(mesh_id);
     const auto& topology = std::get<MeshDefinition>(triangulated->rig);

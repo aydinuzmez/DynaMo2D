@@ -1458,7 +1458,10 @@ void Viewport::blend_clip(std::shared_ptr<const CompiledAnimation> clip, Animati
     schedule_draw();
 }
 void Viewport::preview_character(ObjectId id) {
-    if (id != previewed_character()) cancel_input();
+    if (id != previewed_character()) {
+        ++mesh_edit_context_epoch_;
+        cancel_input();
+    }
     scene_.preview_character(id);
     availability_dirty_ = true;
     framed_ = false;
@@ -1511,6 +1514,7 @@ void Viewport::reset_project_tools() {
     mesh_contours_.clear();
     selection_revision_ = document().revision();
     mesh_tool_ = MeshTool::none;
+    mesh_bind_overlay_ = false;
     mesh_attachment_ = mesh_warp_ = {};
     mesh_selection_.clear();
     warp_selection_.clear();
@@ -1617,6 +1621,7 @@ void Viewport::change_selection(std::vector<ObjectId> selection) {
         return;
     if (scene_.dragging() || scene_.dragging_target() || bone_creation_ || paint_gesture_ || mesh_gesture_)
         cancel_input();
+    ++mesh_edit_context_epoch_;
     synchronize_mesh_selection(selection);
     if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
@@ -1679,6 +1684,7 @@ void Viewport::select_tool(char tool) {
     if (tool == 'n' && (!can_create_bone() ||
         (input_actions_ && input_actions_->mode() == input::EditorMode::animate))) return;
     if (mode_ != tool || mesh_tool_ != MeshTool::none) {
+        ++mesh_edit_context_epoch_;
         cancel_input();
         if (mode_ != tool) last_tool_ = mode_;
         mesh_tool_ = MeshTool::none;
@@ -1691,6 +1697,7 @@ void Viewport::select_tool(char tool) {
     schedule_draw();
 }
 void Viewport::enter_animate_mode() {
+    ++mesh_edit_context_epoch_;
     if (mode_ == 'n') select_tool('g');
     if (last_tool_ == 'n') last_tool_ = 'g';
     if (mesh_tool_ == MeshTool::weights) mesh_tool_ = MeshTool::none;
@@ -1925,7 +1932,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     if (pressed_button_ == Qt::NoButton) {
         const auto previous = hovered_attachment();
         outline_pointer_ = now;
-        if (previous != hovered_attachment())
+        if (previous != hovered_attachment() || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
         return;
     }
@@ -2104,6 +2111,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         if (!target) return;
         const auto attachment = target->id;
         const bool toggling_off = mesh_tool_ == tool && mesh_attachment_ == attachment;
+        ++mesh_edit_context_epoch_;
         cancel_input();
         mesh_selection_.clear();
         warp_selection_.clear();
@@ -2127,11 +2135,15 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_split", "Split Mesh Edge", MeshEdit::split},
              std::tuple{"mesh.viewport_flip", "Flip Mesh Edge", MeshEdit::flip},
              std::tuple{"mesh.viewport_triangulate", "Triangulate Mesh Boundary…", MeshEdit::triangulate},
+             std::tuple{"mesh.viewport_triangulate_outline", "Triangulate Mesh Outline", MeshEdit::triangulate_outline},
              std::tuple{"mesh.viewport_uv", "Edit Mesh UV…", MeshEdit::uv}}) {
         add(id, label, {}, {}, [this, operation] { edit_viewport_mesh(operation); },
             InputContext::viewport, EditorMode::setup,
             [this, operation] { return can_edit_mesh(operation); });
     }
+    add("mesh.viewport_bind_overlay", "Toggle Mesh Bind Geometry", {}, {},
+        [this] { mesh_bind_overlay_ = !mesh_bind_overlay_; }, InputContext::viewport, {},
+        [this] { return viewport_mesh_record().has_value(); });
     add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool",
         [activate_mesh_tool] { activate_mesh_tool(MeshTool::weights); },
         InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; });

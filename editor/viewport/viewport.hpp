@@ -228,7 +228,7 @@ class Viewport final : public QWindow {
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
     void finish_mesh_gesture(Vector2 screen);
-    enum class MeshEdit { insert, face, remove, split, flip, triangulate, uv };
+    enum class MeshEdit { insert, face, remove, split, flip, triangulate, triangulate_outline, uv };
     [[nodiscard]] std::optional<ObjectRecord> viewport_mesh_record() const;
     [[nodiscard]] bool can_edit_mesh(MeshEdit operation) const;
     void edit_viewport_mesh(MeshEdit operation);
@@ -261,6 +261,8 @@ class Viewport final : public QWindow {
     bool mesh_pointer_ = false;
     void preview_mesh_gesture(MeshGesture& gesture);
     QString mesh_edit_message_;
+    bool mesh_bind_overlay_ = false;
+    std::uint64_t mesh_edit_context_epoch_ = 0;
     QString edit_scope_status_;
     QString gesture_scope_;
     [[nodiscard]] bool exercise_document_replacement(Vector2 release);

@@ -905,12 +905,12 @@
       "area": "Mesh and deformation",
       "requirement": "Manual and automatic triangulation",
       "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
-      "equivalent": "Existing triangulator and registered main viewport boundary action",
+      "equivalent": "Manual ordered boundary and automatic rebuild from a single authored outline",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-outline-rebuild-and-geometry-feedback"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -918,7 +918,7 @@
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Provide artist-directed edges plus automatic valid triangulation with reversible rebuild.",
+      "gap": "Extend automatic generation beyond a single existing boundary and verify complex cases.",
       "acceptance": "Provide artist-directed edges plus automatic valid triangulation with reversible rebuild.",
       "dependencies": [],
       "release": "Core v1.0",
