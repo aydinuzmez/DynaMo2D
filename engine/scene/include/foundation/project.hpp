@@ -437,6 +437,8 @@ struct TriangulateMesh {
     ObjectId mesh;
     Revision topology_revision;
     std::vector<MeshVertexId> boundary;
+    std::vector<std::vector<MeshVertexId>> contours{};
+    std::vector<std::array<MeshVertexId, 2>> constraints{};
 };
 /// Copy a complete rig subtree, remapping IDs but sharing registered images.
 struct DuplicateRig { ObjectId id; std::string name; };

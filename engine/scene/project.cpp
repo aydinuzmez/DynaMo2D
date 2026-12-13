@@ -765,7 +765,11 @@ struct Project::State::Draft {
     [[nodiscard]] ProjectResult<void> apply(const TriangulateMesh& command) {
         auto mesh = editable_mesh(command);
         if (!mesh) return std::unexpected(mesh.error());
-        const auto result = triangulate_mesh_boundary(mesh->vertices, command.boundary);
+        if (!command.boundary.empty() && (!command.contours.empty() || !command.constraints.empty()))
+            return fail(malformed, "Choose an ordered boundary or constrained contours");
+        const auto result = command.contours.empty() && command.constraints.empty()
+            ? triangulate_mesh_boundary(mesh->vertices, command.boundary)
+            : triangulate_mesh_contours(mesh->vertices, command.contours, command.constraints);
         if (!result) return std::unexpected(result.error());
         std::vector<MeshTriangle> refreshed;
         refreshed.reserve(result->size());

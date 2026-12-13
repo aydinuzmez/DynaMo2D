@@ -235,7 +235,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool can_generate_alpha_mesh() const;
     void generate_alpha_mesh(bool convex_hull);
     [[nodiscard]] bool can_adjust_attachment_uv() const;
-    void adjust_attachment_uv();
+    void adjust_attachment_uv(bool interactive = false);
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
     [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;

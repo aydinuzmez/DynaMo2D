@@ -2141,6 +2141,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             InputContext::viewport, EditorMode::setup,
             [this, operation] { return can_edit_mesh(operation); });
     }
+    add("mesh.drag_attachment_uv", "Drag Attachment UV…", {}, {}, [this] { adjust_attachment_uv(true); },
+        InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
     add("mesh.attachment_uv", "Adjust Attachment UV…", {}, {}, [this] { adjust_attachment_uv(); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
     add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { generate_alpha_mesh(false); },

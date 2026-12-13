@@ -16,6 +16,39 @@ MeshGeometry triangle() {
             {{{4, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}}};
 }
 
+TEST(Deformation, ConstrainedContoursRetainHoleIslandVertexAndEdge) {
+    MeshGeometry geometry;
+    geometry.id = {1, 1};
+    for (const auto point : std::array<Vector2, 13>{{{0,0}, {8,0}, {8,8}, {0,8}, {2,2}, {6,2},
+            {6,6}, {2,6}, {10,0}, {12,0}, {12,2}, {10,2}, {1,1}}})
+        geometry.vertices.push_back({{1, geometry.vertices.size() + 1}, point, {}, {}});
+    const std::vector<std::vector<MeshVertexId>> contours{
+        {{1,1},{1,2},{1,3},{1,4}}, {{1,5},{1,6},{1,7},{1,8}}, {{1,9},{1,10},{1,11},{1,12}}};
+    const std::array<std::array<MeshVertexId, 2>, 1> edges{{{{{1,13},{1,2}}}}};
+    const auto triangles = triangulate_mesh_contours(geometry.vertices, contours, edges);
+    ASSERT_TRUE(triangles) << triangles.error().detail;
+    double area = 0;
+    bool retained_edge = false;
+    for (const auto& triangle : *triangles) {
+        const auto p = geometry.vertices[triangle[0].sequence - 1].position;
+        const auto a = geometry.vertices[triangle[1].sequence - 1].position - p;
+        const auto b = geometry.vertices[triangle[2].sequence - 1].position - p;
+        area += (a.x * b.y - a.y * b.x) / 2;
+        retained_edge |= std::ranges::find(triangle, edges[0][0]) != triangle.end() &&
+                         std::ranges::find(triangle, edges[0][1]) != triangle.end();
+        geometry.triangles.push_back({{1, geometry.triangles.size() + 1}, triangle});
+    }
+    EXPECT_EQ(area, 52);
+    EXPECT_TRUE(retained_edge);
+    EXPECT_TRUE(compile_mesh(geometry, {}, {}));
+    std::ranges::reverse(geometry.vertices);
+    const auto repeated = triangulate_mesh_contours(geometry.vertices, contours, edges);
+    ASSERT_TRUE(repeated);
+    EXPECT_EQ(*triangles, *repeated);
+    const std::array<std::array<MeshVertexId, 2>, 1> crosses_hole{{{{{1,5},{1,7}}}}};
+    EXPECT_FALSE(triangulate_mesh_contours(geometry.vertices, contours, crosses_hole));
+}
+
 TEST(Deformation, AlphaMeshPreservesSampledHolesAndIslands) {
     std::vector<std::uint8_t> rgba(5 * 5 * 4);
     for (unsigned y = 0; y < 3; ++y)

@@ -318,6 +318,133 @@ ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_boundar
     return result;
 }
 
+ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_contours(
+    std::span<const MeshVertex> vertices, std::span<const std::vector<MeshVertexId>> contours,
+    std::span<const std::array<MeshVertexId, 2>> constraints) {
+    using Edge = std::pair<std::size_t, std::size_t>;
+    using Face = std::array<MeshVertexId, 3>;
+    if (vertices.size() < 3 || vertices.size() > 256 || contours.empty())
+        return invalid(ProjectErrorCode::malformed, "Constrained triangulation requires contours and 3–256 vertices");
+
+    std::vector<MeshVertex> points(vertices.begin(), vertices.end());
+    std::ranges::sort(points, {}, &MeshVertex::id);
+    std::map<MeshVertexId, std::size_t> ids;
+    std::set<std::pair<double, double>> coordinates;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto [x, y] = points[i].position;
+        if (!points[i].id || !finite(points[i].position) || std::abs(x) > 1e100 || std::abs(y) > 1e100 ||
+            !ids.emplace(points[i].id, i).second || !coordinates.emplace(x, y).second)
+            return invalid(ProjectErrorCode::malformed, "Constrained triangulation requires distinct finite vertices");
+    }
+    const auto position = [&](std::size_t i) { return points[i].position; };
+    const auto orient = [](Vector2 a, Vector2 b, Vector2 c) {
+        return (static_cast<long double>(b.x) - a.x) * (static_cast<long double>(c.y) - a.y) -
+               (static_cast<long double>(b.y) - a.y) * (static_cast<long double>(c.x) - a.x);
+    };
+    const auto spans = [](Vector2 a, Vector2 b, Vector2 v) {
+        return v.x >= std::min(a.x, b.x) && v.x <= std::max(a.x, b.x) &&
+               v.y >= std::min(a.y, b.y) && v.y <= std::max(a.y, b.y);
+    };
+    const auto edge = [](std::size_t a, std::size_t b) -> Edge { return {std::min(a, b), std::max(a, b)}; };
+    const auto crosses = [&](Edge left, Edge right) {
+        const auto [a, b] = left;
+        const auto [c, d] = right;
+        const auto ab = position(a), bb = position(b), cb = position(c), db = position(d);
+        const auto o1 = orient(ab, bb, cb), o2 = orient(ab, bb, db);
+        const auto o3 = orient(cb, db, ab), o4 = orient(cb, db, bb);
+        return o1 != 0 && o2 != 0 && o3 != 0 && o4 != 0 &&
+            (o1 < 0) != (o2 < 0) && (o3 < 0) != (o4 < 0);
+    };
+    const auto unobstructed = [&](Edge candidate) {
+        const auto [a, b] = candidate;
+        if (a == b) return false;
+        for (std::size_t i = 0; i < points.size(); ++i)
+            if (i != a && i != b && orient(position(a), position(b), position(i)) == 0 &&
+                spans(position(a), position(b), position(i))) return false;
+        return true;
+    };
+    std::set<Edge> rim;
+    std::set<std::size_t> rim_vertices;
+    for (const auto& ring : contours) {
+        if (ring.size() < 3 || ring.size() > points.size())
+            return invalid(ProjectErrorCode::malformed, "A contour needs at least three distinct vertices");
+        for (std::size_t i = 0; i < ring.size(); ++i) {
+            const auto a = ids.find(ring[i]), b = ids.find(ring[(i + 1) % ring.size()]);
+            if (a == ids.end() || b == ids.end() || !rim_vertices.insert(a->second).second)
+                return invalid(ProjectErrorCode::invalid_reference, "Contours repeat, touch, or reference a missing vertex");
+            const auto segment = edge(a->second, b->second);
+            if (!unobstructed(segment) || std::ranges::any_of(rim, [&](Edge other) { return crosses(segment, other); }))
+                return invalid(ProjectErrorCode::malformed, "Contours cross or contain an unsplit edge");
+            rim.insert(segment);
+        }
+    }
+    const auto inside = [&](Vector2 at) {
+        bool contained = false;
+        for (const auto& [a, b] : rim) {
+            const auto p = position(a), q = position(b);
+            if ((p.y > at.y) != (q.y > at.y) &&
+                (orient(p, q, at) > 0) == (q.y > p.y)) contained = !contained;
+        }
+        return contained;
+    };
+    for (std::size_t i = 0; i < points.size(); ++i)
+        if (!rim_vertices.contains(i) && !inside(position(i)))
+            return invalid(ProjectErrorCode::invalid_reference, "A retained vertex lies outside the filled contours");
+
+    auto graph = rim;
+    const auto admissible = [&](Edge candidate) {
+        const auto [a, b] = candidate;
+        return inside(lerp(position(a), position(b), 0.5)) && unobstructed(candidate) &&
+            std::ranges::none_of(graph, [&](Edge other) { return crosses(candidate, other); });
+    };
+    for (const auto& constraint : constraints) {
+        const auto a = ids.find(constraint[0]), b = ids.find(constraint[1]);
+        if (a == ids.end() || b == ids.end())
+            return invalid(ProjectErrorCode::invalid_reference, "A constrained edge references a missing vertex");
+        const auto segment = edge(a->second, b->second);
+        if (!graph.contains(segment) && !admissible(segment))
+            return invalid(ProjectErrorCode::malformed, "A constrained edge crosses geometry or leaves the filled contours");
+        graph.insert(segment);
+    }
+    // A maximal non-crossing graph partitions each filled component into triangles.
+    for (std::size_t a = 0; a < points.size(); ++a)
+        for (std::size_t b = a + 1; b < points.size(); ++b)
+            if (!graph.contains({a, b}) && admissible({a, b})) graph.emplace(a, b);
+
+    std::vector<std::vector<std::size_t>> neighbors(points.size());
+    for (const auto& [a, b] : graph) {
+        neighbors[a].push_back(b);
+        neighbors[b].push_back(a);
+    }
+    for (std::size_t i = 0; i < neighbors.size(); ++i)
+        std::ranges::sort(neighbors[i], {}, [&](std::size_t j) {
+            const auto delta = position(j) - position(i);
+            return std::atan2(delta.y, delta.x);
+        });
+    const auto next = [&](std::size_t from, std::size_t to) {
+        const auto& adjacent = neighbors[to];
+        const auto at = std::ranges::find(adjacent, from);
+        return at == adjacent.begin() ? adjacent.back() : *std::prev(at);
+    };
+    std::vector<Face> result;
+    std::map<Edge, unsigned> used;
+    for (std::size_t a = 0; a < points.size(); ++a)
+        for (const auto b : neighbors[a]) {
+            const auto c = next(a, b);
+            if (a >= b || a >= c || next(b, c) != a || next(c, a) != b ||
+                orient(position(a), position(b), position(c)) <= 0 ||
+                !inside(lerp(lerp(position(a), position(b), 0.5), position(c), 1.0 / 3.0))) continue;
+            result.push_back({points[a].id, points[b].id, points[c].id});
+            ++used[edge(a, b)];
+            ++used[edge(b, c)];
+            ++used[edge(c, a)];
+        }
+    for (const auto& segment : graph)
+        if (used[segment] != (rim.contains(segment) ? 1U : 2U))
+            return invalid(ProjectErrorCode::malformed, "Constrained triangulation could not fill the contours");
+    return result;
+}
+
 ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
     std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,
     std::uint32_t resolution, std::uint8_t threshold, bool convex_hull) {

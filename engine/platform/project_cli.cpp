@@ -69,8 +69,22 @@ ProjectCommand command_from(const Json& data) {
             return result;
         };
         if (type == "mesh_triangulate") {
-            fields(data, {"type", "id", "topology_revision", "boundary"});
-            return TriangulateMesh{object(), unsigned_number(data.at("topology_revision")), vertices(data.at("boundary"))};
+            fields(data, {"type", "id", "topology_revision"}, {"boundary", "contours", "constraints"});
+            TriangulateMesh command{object(), unsigned_number(data.at("topology_revision")), {}};
+            if (data.contains("boundary")) command.boundary = vertices(data.at("boundary"));
+            if (data.contains("contours")) {
+                if (!data.at("contours").is_array()) throw BadInput{"Expected a contour array"};
+                for (const auto& ring : data.at("contours")) command.contours.push_back(vertices(ring));
+            }
+            if (data.contains("constraints")) {
+                if (!data.at("constraints").is_array()) throw BadInput{"Expected a constrained edge array"};
+                for (const auto& entry : data.at("constraints")) {
+                    const auto edge = vertices(entry);
+                    if (edge.size() != 2) throw BadInput{"Expected two constrained edge endpoints"};
+                    command.constraints.push_back({edge[0], edge[1]});
+                }
+            }
+            return command;
         }
         fields(data, {"type", "id", "topology_revision", "vertices", "faces"});
         if (!data.at("faces").is_array()) throw BadInput{"Expected mesh face identity array"};

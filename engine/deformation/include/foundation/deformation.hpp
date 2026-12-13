@@ -67,6 +67,12 @@ class CompiledMesh {
 [[nodiscard]] ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_boundary(
     std::span<const MeshVertex> vertices, std::span<const MeshVertexId> boundary);
 
+/// Triangulate non-touching closed contours under even-odd fill, retaining every supplied vertex
+/// and constrained edge. Rings omit the repeated closing vertex. Bounded to 256 vertices.
+[[nodiscard]] ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_contours(
+    std::span<const MeshVertex> vertices, std::span<const std::vector<MeshVertexId>> contours,
+    std::span<const std::array<MeshVertexId, 2>> constraints);
+
 /// Sample straight-alpha RGBA within a normalized crop. Generate an editable grid silhouette
 /// that retains sampled holes and islands, or its convex hull. Positions and UVs are region-local.
 [[nodiscard]] ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,

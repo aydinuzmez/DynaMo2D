@@ -625,15 +625,67 @@
                 "$ref": "#/$defs/id"
               },
               "minItems": 3
+            },
+            "contours": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "array",
+                "minItems": 3,
+                "items": {
+                  "$ref": "#/$defs/id"
+                }
+              }
+            },
+            "constraints": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/$defs/id"
+                }
+              }
             }
           },
           "required": [
             "type",
             "id",
-            "topology_revision",
-            "boundary"
+            "topology_revision"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "boundary"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "contours"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "constraints"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "required": [
+                "contours"
+              ],
+              "not": {
+                "required": [
+                  "boundary"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
