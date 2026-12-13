@@ -1530,6 +1530,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 // Select an interior segment through viewport picking before rebuilding the ring and island.
                 const auto* rendered = mesh_item();
                 if (!rendered || !rendered->mesh) return fail(__LINE__);
+                // Fit the authored mesh before sampling pointer positions in the current viewport.
+                camera_.frame(render::bounds(*rendered));
                 std::map<std::array<std::uint32_t, 2>, unsigned> edge_uses;
                 const auto& indices = rendered->mesh->indices;
                 for (std::size_t i = 0; i < indices.size(); i += 3)
