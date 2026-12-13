@@ -42,11 +42,11 @@ Direct vertices, edges, faces and warp lattice editing use the evaluated texture
 | Reference control | DynaMo behavior and selection prerequisites | Default input | Setup / Animate |
 | --- | --- | --- | --- |
 | Modify | Main Viewport Vertices, Edges and Faces require a selected mesh or visible mesh attachment. Warp requires a warp with a visible owning mesh. The geometry values dialog supports positions and UVs in Setup and bound FFD in Animate. | Menu, toolbar where present, or pointer drag. Alt+E opens Mesh Tools. | Rest positions and warp setup offsets / existing FFD bindings and authored warp points. |
-| Create | Add Vertex, Add Face, Split Edge and Bind Selected Vertex to FFD are in Mesh Geometry Values. Add Face needs three selected vertices. Edge operations need the endpoints; FFD binding needs one vertex. | Dialog buttons. | Setup only. |
-| Delete | Delete Selection removes selected vertices, a selected face, or incident faces of the selected edge after confirmation and validation. | Dialog button. | Setup only. |
+| Create | Insert Vertex, Create Face, Split Edge and Flip Edge use the registered main viewport actions. Create Face needs three selected vertices and edge operations need one selected edge. Mesh Geometry Values also supports FFD binding. | Viewport menu, mesh Tree context menu and applicable toolbar actions. | Setup only. |
+| Delete | Delete Selection removes selected vertices, a selected face, or incident faces of the selected edge after confirmation and validation. | Viewport menu or mesh Tree context menu. | Setup only. |
 | New | Create Mesh from Region converts a local rig region attachment using its slot, bind bone and UV mapping. | Mesh menu. | Setup only. |
 | Reset | Reset Selected FFD requires selected bound vertices. Auto Weights / Reset needs a bound mesh. Character weight reset removes selected or all sparse overrides. | Dialog buttons. | FFD reset works in both modes. Weight reset is Setup only. |
-| Generate | Triangulate uses a user-supplied ordered boundary. There is no automatic geometry generator. | Dialog button and boundary row input. | Setup only. |
+| Generate | Triangulate uses a user-supplied ordered boundary. There is no automatic geometry generator. | Viewport menu or mesh Tree context menu with ordered vertex input. | Setup only. |
 | Trace | No alpha tracing control. | Unassigned. | Unavailable. |
 | Triangles | Faces selects and displays the evaluated triangle geometry during viewport editing. The geometry dialog also shows topology. | Mesh or viewport menu and pointer. | Editable faces in Setup; Animate edits applicable bound vertices. No independent triangles toggle. |
 | Dim | No dedicated mesh dim control. | Unassigned. | Unavailable. |

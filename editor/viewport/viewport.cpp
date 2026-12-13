@@ -2103,12 +2103,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         const auto* target = mesh_tool_target(tool);
         if (!target) return;
         const auto attachment = target->id;
+        const bool toggling_off = mesh_tool_ == tool && mesh_attachment_ == attachment;
         cancel_input();
         mesh_selection_.clear();
         warp_selection_.clear();
         mesh_attachment_ = attachment;
         mesh_warp_ = tool == MeshTool::warp ? selected_object() : ObjectId{};
-        mesh_tool_ = mesh_tool_ == tool ? MeshTool::none : tool;
+        mesh_tool_ = toggling_off ? MeshTool::none : tool;
         availability_dirty_ = true;
     };
     for (const auto& [id, label, tool] : std::array{

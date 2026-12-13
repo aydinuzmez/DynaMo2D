@@ -1,6 +1,8 @@
 #include "viewport.hpp"
 #include "../application/animation_panel.hpp"
 
+#include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QDebug>
 #include <QDialog>
@@ -10,9 +12,11 @@
 #include <QListWidget>
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QScopedValueRollback>
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include <algorithm>
@@ -948,6 +952,233 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
         }
     }
     return false;
+}
+
+bool Viewport::exercise_viewport_topology(const QString& directory) {
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup) return false;
+    const auto fail = [](int line) {
+        qWarning() << "Native viewport topology assertion failed at line" << line;
+        return false;
+    };
+    const auto frame = [&](const QString& name) {
+        if (directory.isEmpty()) return true;
+        QEventLoop loop;
+        auto saved = std::make_shared<bool>(false);
+        capture(QDir(directory).filePath(name + ".png"), [guard = QPointer(&loop), saved](bool ok) {
+            *saved = ok;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+        return *saved;
+    };
+    QObject dialog_callbacks;
+    scene_.prepare();
+    const auto owner = document().object(previewed_character());
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    if (link && link->external) {
+        const auto source = std::ranges::find_if(scene_.items, [](const auto& item) {
+            return item.visible && bool(item.mesh);
+        });
+        if (source == scene_.items.end()) return fail(__LINE__);
+        select_object(source->id);
+        const auto revision = document().revision();
+        const auto history = document().history_usage();
+        for (const auto* action : {"mesh.from_region", "mesh.viewport_vertices", "mesh.viewport_edges",
+                                   "mesh.viewport_faces", "mesh.viewport_insert", "mesh.viewport_add_face",
+                                   "mesh.viewport_delete", "mesh.viewport_split", "mesh.viewport_flip",
+                                   "mesh.viewport_triangulate", "mesh.viewport_uv"})
+            if (input_actions_->invoke(QString::fromLatin1(action))) return fail(__LINE__);
+        return document().revision() == revision && document().object(owner->id) == owner &&
+            document().history_usage().undo_entries == history.undo_entries &&
+            document().history_usage().redo_entries == history.redo_entries && frame("pinned-read-only");
+    }
+    const QPointer window(QApplication::activeWindow());
+    const auto menu_action = [&](const char* id) {
+        input_actions_->refresh_availability();
+        const auto definition = input_actions_->actions().find(QString::fromLatin1(id));
+        if (definition == input_actions_->actions().end() || !window) return false;
+        for (auto* action : window->findChildren<QAction*>()) {
+            if (action->text() == definition->second.label && action->isEnabled()) {
+                action->trigger();
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto visible_region = std::ranges::find_if(scene_.items, [&](const render::Item& item) {
+        const auto row = document().object(item.id);
+        return item.visible && row && std::holds_alternative<RegionDefinition>(row->rig);
+    });
+    if (visible_region == scene_.items.end()) return fail(__LINE__);
+    const auto region = document().object(visible_region->id);
+    select_object(region->id);
+    const auto before_conversion = document().revision();
+    if (!frame("01-region")) return fail(__LINE__);
+    if (!menu_action("mesh.from_region") || document().revision() != before_conversion + 1 ||
+        document().object(region->id) != region) return fail(__LINE__);
+    const auto mesh_id = selected_object();
+    const auto converted = document().object(mesh_id);
+    if (!converted || !std::holds_alternative<MeshDefinition>(converted->rig)) return fail(__LINE__);
+    const auto& quad = std::get<MeshDefinition>(converted->rig);
+    if (quad.vertices.size() != 4 || quad.triangles.size() != 2 || !document().undo() ||
+        document().object(mesh_id) || !document().redo() || document().object(mesh_id) != converted)
+        return fail(__LINE__);
+
+    const auto tool = [&](const char* action, MeshTool expected) {
+        select_object(mesh_id);
+        scene_.prepare();
+        return ((mesh_tool_ == expected && mesh_item()) || input_actions_->invoke(QString::fromLatin1(action))) &&
+            mesh_tool_ == expected && mesh_item();
+    };
+    const auto click = [&](Vector2 at, Qt::KeyboardModifiers modifiers = {}) {
+        const QPointF point(at.x, at.y);
+        QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, modifiers);
+        QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, modifiers);
+        return route_pointer(press) && route_pointer(release);
+    };
+    const auto vertex = [&](std::uint32_t index) { return camera_.screen(mesh_world(*mesh_item(), index)); };
+    const auto check = [&](const char* action, const auto& valid, const QString& proof = {}) {
+        const auto old = document().object(mesh_id);
+        const auto revision = document().revision();
+        const auto usage = document().history_usage();
+        if (!menu_action(action) || document().revision() != revision + 1 ||
+            document().history_usage().undo_entries != usage.undo_entries + 1) {
+            qWarning() << action << "did not commit" << mesh_edit_message_ << mesh_selection_.size();
+            return false;
+        }
+        const auto edited = document().object(mesh_id);
+        if (!edited || !valid(std::get<MeshDefinition>(edited->rig))) {
+            qWarning() << action << "produced unexpected geometry";
+            return false;
+        }
+        if ((!proof.isEmpty() && !frame(proof)) || !document().undo() ||
+            document().object(mesh_id) != old || !document().redo() || document().object(mesh_id) != edited)
+            return false;
+        qInfo() << "Native viewport topology committed with exact undo/redo" << action;
+        return true;
+    };
+    if (!tool("mesh.viewport_edges", MeshTool::edge) || !frame("02-converted")) return fail(__LINE__);
+    if (!click((vertex(0) + vertex(2)) * 0.5) ||
+        !check("mesh.viewport_flip", [&](const MeshDefinition& edited) {
+            return edited.vertices == quad.vertices && edited.triangles.size() == 2 &&
+                std::ranges::equal(edited.triangles, quad.triangles, {}, &MeshTriangle::id, &MeshTriangle::id) &&
+                std::ranges::all_of(edited.triangles, [&](const auto& face) {
+                    return std::ranges::find(face.vertices, quad.vertices[1].id) != face.vertices.end() &&
+                        std::ranges::find(face.vertices, quad.vertices[3].id) != face.vertices.end();
+                });
+        }, "03-flip") || !document().undo()) return fail(__LINE__);
+    if (!tool("mesh.viewport_edges", MeshTool::edge) || !click((vertex(0) + vertex(2)) * 0.5) ||
+        !check("mesh.viewport_split", [&](const MeshDefinition& edited) {
+            return edited.vertices.size() == 5 && edited.triangles.size() == 4 &&
+                std::ranges::equal(quad.vertices, std::span(edited.vertices).first(4)) &&
+                edited.vertices.back().uv == lerp(quad.vertices[0].uv, quad.vertices[2].uv, 0.5) &&
+                edited.vertices.back().influences == quad.vertices[0].influences;
+        }, "04-split") || !document().undo()) return fail(__LINE__);
+    if (!tool("mesh.viewport_faces", MeshTool::face) || !click((vertex(0) + vertex(1) + vertex(2)) * (1.0 / 3.0)))
+        return fail(__LINE__);
+    const auto confirm_deletion = [&] {
+        QTimer::singleShot(0, &dialog_callbacks, [] {
+            if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                if (auto* yes = dialog->button(QMessageBox::Yes)) yes->click();
+        });
+    };
+    confirm_deletion();
+    if (!check("mesh.viewport_delete", [&](const MeshDefinition& edited) {
+            return edited.vertices == quad.vertices && edited.triangles.size() == 1 &&
+                edited.triangles.front() == quad.triangles.back();
+        }, "05-delete-face")) return fail(__LINE__);
+
+    if (!tool("mesh.viewport_vertices", MeshTool::vertex) || !click(vertex(0)) || !click(vertex(1), input::primary_modifier()) ||
+        !click(vertex(2), input::primary_modifier()) ||
+        !check("mesh.viewport_add_face", [&](const MeshDefinition& edited) {
+            return edited.vertices == quad.vertices && edited.triangles.size() == 2 &&
+                edited.triangles.front() == quad.triangles.back() &&
+                edited.triangles.back().id != quad.triangles.front().id;
+        }, "06-create-face")) return fail(__LINE__);
+
+    const auto boundary_dialog = [&](const QString& text, bool accept) {
+        QTimer::singleShot(0, &dialog_callbacks, [text, accept] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue(text);
+                if (accept) dialog->accept();
+                else dialog->reject();
+            }
+        });
+    };
+    boundary_dialog("1, 2, 3, 4", false);
+    const auto revision = document().revision();
+    const auto usage = document().history_usage();
+    if (!input_actions_->invoke("mesh.viewport_triangulate") || document().revision() != revision ||
+        document().history_usage().undo_entries != usage.undo_entries) return fail(__LINE__);
+    boundary_dialog("1, 3, 2, 4", true);
+    if (!input_actions_->invoke("mesh.viewport_triangulate") || document().revision() != revision ||
+        mesh_edit_message_.isEmpty()) return fail(__LINE__);
+    QTimer::singleShot(0, &dialog_callbacks, [&] {
+        select_object(region->id);
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setTextValue("1, 2, 3, 4");
+            dialog->accept();
+        }
+    });
+    if (!input_actions_->invoke("mesh.viewport_triangulate") || document().revision() != revision ||
+        document().history_usage().undo_entries != usage.undo_entries ||
+        !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
+    if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    if (!input_actions_->invoke("animation.mode") || input_actions_->mode() != input::EditorMode::animate)
+        return fail(__LINE__);
+    const bool animate_blocked = !input_actions_->invoke("mesh.viewport_triangulate");
+    if (!input_actions_->invoke("animation.mode") || !tool("mesh.viewport_vertices", MeshTool::vertex))
+        return fail(__LINE__);
+    if (!animate_blocked || document().revision() != revision) return fail(__LINE__);
+    boundary_dialog("1, 2, 3, 4", true);
+    if (!check("mesh.viewport_triangulate", [&](const MeshDefinition& edited) {
+            return edited.vertices == quad.vertices && edited.triangles.size() == 2;
+        }, "07-triangulate")) return fail(__LINE__);
+    if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    const auto triangulated = document().object(mesh_id);
+    const auto& topology = std::get<MeshDefinition>(triangulated->rig);
+    const auto removed = topology.vertices.front().id;
+    if (!click(vertex(0))) return fail(__LINE__);
+    confirm_deletion();
+    if (!check("mesh.viewport_delete", [&](const MeshDefinition& edited) {
+            return std::ranges::equal(edited.vertices, std::span(topology.vertices).subspan(1)) &&
+                std::ranges::none_of(edited.triangles, [&](const auto& face) {
+                    return std::ranges::find(face.vertices, removed) != face.vertices.end();
+                });
+        }, "07b-delete-vertex") || !document().undo() || document().object(mesh_id) != triangulated)
+        return fail(__LINE__);
+    const auto final_mesh = document().object(mesh_id);
+    const auto character = previewed_character();
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return fail(__LINE__);
+    const auto path = temporary.filePath("Topology.dynamo");
+    const auto bytes = [&] {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    if (!save_project(path)) return fail(__LINE__);
+    const auto serialized = bytes();
+    if (serialized.isEmpty()) return fail(__LINE__);
+    const auto saved_revision = document().revision();
+    const auto session = project_session();
+    bool replaced = false;
+    QTimer::singleShot(0, &dialog_callbacks, [&] {
+        replaced = open_project(path);
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setTextValue("1, 2, 3, 4");
+            dialog->accept();
+        }
+    });
+    if (!input_actions_->invoke("mesh.viewport_triangulate") || !replaced || project_session() == session ||
+        document().revision() != saved_revision || document().object(mesh_id) != final_mesh ||
+        document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0 ||
+        mesh_gesture_ || !mesh_selection_.empty() || !save_project(path) || bytes() != serialized)
+        return fail(__LINE__);
+    if (character) preview_character(character);
+    if (!tool("mesh.viewport_vertices", MeshTool::vertex) || !frame("08-reopened")) return fail(__LINE__);
+    qInfo("Native viewport topology verified stale selection, Animate denial, document replacement and deterministic reopen");
+    return true;
 }
 
 bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interrupt_character, bool replace_document) {

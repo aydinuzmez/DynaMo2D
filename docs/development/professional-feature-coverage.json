@@ -881,20 +881,20 @@
       "area": "Mesh and deformation",
       "requirement": "Direct mesh topology editing",
       "reference": "https://en.esotericsoftware.com/spine-meshes",
-      "equivalent": "Main viewport element tools, command-backed topology actions and linked weight conflict rejection",
+      "equivalent": "Native textured viewport conversion, vertex, edge and face editing with transactional topology validation",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-topology-and-ownership-verification"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt and Metal, including CPU deformation fallback",
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Verify production topology editing, invalid edit rejection and UV preservation.",
+      "gap": "Covered in the stated platform scope",
       "acceptance": "Verify production topology editing, invalid edit rejection and UV preservation.",
       "dependencies": [],
       "release": "Core v1.0",

@@ -385,7 +385,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
     const bool direct_mesh_smoke = arguments.contains(QStringLiteral("--gpu-direct-mesh-smoke"));
-    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke ||
+    const bool topology_smoke = arguments.contains(QStringLiteral("--gpu-viewport-topology-smoke"));
+    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || topology_smoke ||
                            arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
     const bool outline_smoke = arguments.contains(QStringLiteral("--gpu-outline-smoke"));
     const auto outline_benchmark = qEnvironmentVariable("DYNAMO_OUTLINE_BENCHMARK");
@@ -555,6 +556,14 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                         }
                         const bool production_path = (viewport->gpu_deformed_vertices() == 0) == cpu_deformation;
                         const auto capture_path = mesh_capture < 0 ? QString{} : arguments.value(mesh_capture + 1);
+                        if (topology_smoke) {
+                            const bool ok = (production_path || !viewport->previewed_character()) &&
+                                viewport->exercise_viewport_topology(
+                                capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());
+                            qInfo() << "Main viewport region conversion and topology" << ok;
+                            app.exit(ok ? 0 : 1);
+                            return;
+                        }
                         const bool direct = viewport->exercise_mesh_viewport(
                             capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());
                         qInfo() << "Main viewport vertex edge warp weight cancellation undo redo" << direct;

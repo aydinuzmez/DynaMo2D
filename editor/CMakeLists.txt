@@ -92,6 +92,12 @@ if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headl
                 "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_deformation_demo.py"
                 -P "${PROJECT_SOURCE_DIR}/tests/editor_mesh_smoke.cmake")
         set_tests_properties(editor.gpu-mesh-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 50)
+        add_test(NAME editor.gpu-viewport-topology
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DDEMO_SCRIPTS=${PROJECT_SOURCE_DIR}/scripts"
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_viewport_topology.cmake")
+        set_tests_properties(editor.gpu-viewport-topology PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 85)
         add_test(NAME editor.gpu-workspace-restart
             COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
                 "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
