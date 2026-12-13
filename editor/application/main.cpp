@@ -386,7 +386,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
     const bool direct_mesh_smoke = arguments.contains(QStringLiteral("--gpu-direct-mesh-smoke"));
     const bool topology_smoke = arguments.contains(QStringLiteral("--gpu-viewport-topology-smoke"));
-    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || topology_smoke ||
+    const bool first_frame_recovery = arguments.contains(QStringLiteral("--gpu-first-frame-recovery-smoke"));
+    const bool hide_container = arguments.contains(QStringLiteral("--first-frame-hide-container"));
+    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || topology_smoke || first_frame_recovery ||
                            arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
     const bool outline_smoke = arguments.contains(QStringLiteral("--gpu-outline-smoke"));
     const auto outline_benchmark = qEnvironmentVariable("DYNAMO_OUTLINE_BENCHMARK");
@@ -466,6 +468,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     enum class Stage { initial, resize, minimize, restore, finished };
     Stage stage = Stage::initial;
     const bool trace_mesh_start = mesh_smoke && qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
+    enum class ExposureStep { initial, hide_queued, hidden, restore_queued, restored, verified };
+    auto exposure_step = ExposureStep::initial;
+    const bool trace_first_frame = mesh_smoke && qEnvironmentVariableIsSet("DYNAMO_TRACE_FIRST_FRAME");
+    bool traced_startup_wait = false, traced_startup_skip = false;
     if (trace_mesh_start)
         QObject::connect(&app, &QGuiApplication::applicationStateChanged, &app,
                          [](Qt::ApplicationState state) { qInfo() << "Mesh smoke application state" << state; });
@@ -484,6 +490,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     std::size_t outline_frames = 0;
     QElapsedTimer outline_interval;
     std::optional<QTemporaryDir> outline_fixture;
+    std::optional<QTemporaryDir> startup_capture;
     foundation::AnimationPanel* animation_panel = nullptr;
     std::optional<QTemporaryDir> workspace_fixture;
     std::unique_ptr<QSettings> workspace_settings;
@@ -550,12 +557,51 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             if (mesh_smoke) {
                 if (stage == Stage::initial) {
+                    if (first_frame_recovery) {
+                        if (exposure_step != ExposureStep::restored || !window.isVisible() || !viewport->isExposed()) {
+                            qCritical() << "First-frame exposure fixture presented before recovery"
+                                        << static_cast<int>(exposure_step);
+                            app.exit(1);
+                            return;
+                        }
+                        exposure_step = ExposureStep::verified;
+                        qInfo() << "First-frame exposure fixture presented after restoration"
+                                << viewport->project_session() << pixels;
+                    }
+                    if (first_frame_recovery || trace_first_frame) viewport->observe_startup_draw({});
                     if (trace_mesh_start)
                         qInfo() << "Mesh smoke presented first frame; queueing workflow" << pixels;
                     stage = Stage::finished;
-                    QTimer::singleShot(0, &app, [&] {
+                    QTimer::singleShot(0, &app, [&, pixels] {
                         if (trace_mesh_start)
                             qInfo() << "Mesh smoke workflow callback delivered" << viewport->isExposed();
+                        if (first_frame_recovery) {
+                            const bool expected_backend = (viewport->gpu_deformed_vertices() == 0) == cpu_deformation;
+                            startup_capture.emplace();
+                            if (!expected_backend || !startup_capture->isValid()) {
+                                app.exit(1);
+                                return;
+                            }
+                            const auto file = startup_capture->filePath("first-frame.png");
+                            viewport->capture(file, [&, file, pixels](bool ok) {
+                                QFile png(file);
+                                if (!ok || !png.open(QIODevice::ReadOnly)) {
+                                    app.exit(1);
+                                    return;
+                                }
+                                const auto bytes = png.readAll();
+                                const auto frame = foundation::render::decode_png({
+                                    reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                    static_cast<std::size_t>(bytes.size())});
+                                const bool valid = frame && frame->width == static_cast<std::uint32_t>(pixels.width()) &&
+                                    frame->height == static_cast<std::uint32_t>(pixels.height()) &&
+                                    frame->rgba.size() >= 4 &&
+                                    !std::equal(frame->rgba.begin() + 4, frame->rgba.end(), frame->rgba.begin());
+                                qInfo() << "First-frame exposure fixture recovered framebuffer" << valid;
+                                app.exit(valid ? 0 : 1);
+                            });
+                            return;
+                        }
                         if (external_weight_smoke) {
                             const bool ok = foundation::exercise_mesh_editor(window, *viewport, {});
                             qInfo() << "External character weights numeric paint reset undo redo" << ok;
@@ -915,6 +961,46 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             router->interrupt();
         }, workspaces ? std::function<void(bool)>{[&](bool animate) { workspaces->switch_mode(animate); }}
                       : std::function<void(bool)>{});
+    if (first_frame_recovery || trace_first_frame) {
+        using StartupDraw = foundation::Viewport::StartupDraw;
+        const auto trace = [&](const char* phase) {
+            qInfo() << "First-frame exposure fixture" << phase << "session" << viewport->project_session()
+                    << "host" << static_cast<const void*>(&window) << "viewport" << static_cast<const void*>(viewport)
+                    << "visible" << window.isVisible() << "active" << window.isActiveWindow()
+                    << "container visible" << window.centralWidget()->isVisible()
+                    << "exposed" << viewport->isExposed() << "size" << viewport->size();
+        };
+        auto* exposure_target = hide_container ? window.centralWidget() : &window;
+        viewport->observe_startup_draw([&, trace, exposure_target](StartupDraw draw) {
+            if (draw == StartupDraw::waiting && !traced_startup_wait) {
+                traced_startup_wait = true;
+                trace("first renderer wait");
+            }
+            if (draw == StartupDraw::unexposed && traced_startup_wait && !traced_startup_skip) {
+                traced_startup_skip = true;
+                trace("first retry skipped for exposure");
+            }
+            if (!first_frame_recovery) return;
+            if (draw == StartupDraw::waiting && exposure_step == ExposureStep::initial) {
+                trace("waiting, queue hide");
+                exposure_step = ExposureStep::hide_queued;
+                QTimer::singleShot(0, &window, [&, trace, exposure_target] {
+                    exposure_target->hide();
+                    exposure_step = ExposureStep::hidden;
+                    trace("target hidden");
+                });
+            } else if (draw == StartupDraw::unexposed && exposure_step == ExposureStep::hidden &&
+                       !exposure_target->isVisible() && !viewport->isExposed()) {
+                trace("retry skipped, queue restore");
+                exposure_step = ExposureStep::restore_queued;
+                QTimer::singleShot(0, &window, [&, trace, exposure_target] {
+                    exposure_step = ExposureStep::restored;
+                    exposure_target->show();
+                    trace("target shown");
+                });
+            }
+        });
+    }
     window.show();
     if (workspace_capture)
         QTimer::singleShot(0, &app, [&] {

@@ -166,6 +166,10 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_bind_overlay_frame(bool visible) const;
     [[nodiscard]] bool exercise_visible_mesh(ObjectId attachment) const;
     void observe_outline_frames(std::function<void()> observer) { outline_observer_ = std::move(observer); }
+    enum class StartupDraw { waiting, unexposed };
+    void observe_startup_draw(std::function<void(StartupDraw)> observer) {
+        startup_draw_observer_ = std::move(observer);
+    }
     [[nodiscard]] bool exercise_attachment_hover(ObjectId id, bool reposition);
     void benchmark_outlines(bool legacy) { outline_benchmark_ = legacy; }
     void redraw_outline_sample();
@@ -296,6 +300,7 @@ class Viewport final : public QWindow {
     void fail();
     std::unique_ptr<SceneRenderer> renderer_;
     std::function<void(QSize)> presented_;
+    std::function<void(StartupDraw)> startup_draw_observer_;
     std::function<void()> failed_;
     QElapsedTimer retry_window_;
     bool test_device_failure_;

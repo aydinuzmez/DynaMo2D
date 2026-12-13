@@ -196,6 +196,8 @@ void Viewport::draw() {
     if (pixel_test_) ++pixel_draw_attempts_;
     if (failed_permanently_) return;
     if (!isExposed() || size().isEmpty()) {
+        if (startup_draw_observer_ && !isExposed())
+            startup_draw_observer_(StartupDraw::unexposed);
         if (!capture_path_.isEmpty() && qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE"))
             qInfo() << "Capture waiting for exposure" << capture_request_ << isExposed() << size() << capture_timer_.elapsed();
         if (renderer_) {
@@ -478,6 +480,7 @@ void Viewport::draw() {
             break;
         }
         schedule_draw(16);
+        if (startup_draw_observer_) startup_draw_observer_(StartupDraw::waiting);
         break;
     case FrameResult::presented:
         if (pixel_test_) ++pixel_presentations_;
