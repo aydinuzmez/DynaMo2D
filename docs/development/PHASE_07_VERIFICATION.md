@@ -162,7 +162,7 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 13 | Shared rig and linked characters | PASS | Native macOS Qt and Metal fixtures verify the four-character shared rig, Duplicate Rig and Make Unique, external link creation and compatible refresh, incompatible-source rejection, override isolation, atomic history, portable reopen and cold launch. |
 | 14 | External rigs and overrides | PASS | Native macOS Qt and Metal verify pinned source ownership, character-local override and inheritance edits, read-only independent clip preview, compatible refresh, stale-session and topology-conflict rejection, source immutability, and deterministic portable reopen. |
 | 15 | Main viewport mesh editing | PARTIAL | Native macOS Qt and Metal exercise Setup topology actions, alpha-generated contour rebuilds, attachment-local UVs and artwork replacement. Complex contour rejection, combined UV replacement and cold-reopen evidence, and the complete overlay and interruption matrix remain open. |
-| 16 | Professional weight painting | PARTIAL | Stage 1 integrates viewport brush, locking, assignment and inheritance controls. The new native workflow remains unverified. See [Stage 1 evidence](#criterion-16-stage-1--pro-041). |
+| 16 | Professional weight painting | PARTIAL | Stage 1 integrates viewport brush, locking, assignment and inheritance controls. Native stroke and numeric assignment checks passed. The wider interruption, ownership and parity matrix remains incomplete. See [Stage 1 evidence](#criterion-16-stage-1--pro-041). |
 | 17 | Integrated FFD | PARTIAL | Native main viewport FFD and Auto Key remain tested. Soft selection and the full copy, paste, rotate and scale workflow remain open. |
 | 18 | Warp and Nested Warp | PARTIAL | Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement. |
 | 19 | Deformer Stack interface | PARTIAL | Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified. |
@@ -1638,7 +1638,47 @@ The viewport snapshots brush parameters, lock set, active bone, owner, attachmen
 | Brush modes, exact lock preservation and unlocked normalization | PASS | `Deformation.WeightBrushModesNormalizeOnlyUnlockedMass` exercises Add, Subtract, Replace and Smooth with known expected values and checks source preservation on impossible normalization. |
 | Character weight command and persistence | PASS | The headless shared-geometry fixture verifies exact undo/redo, stale revision rejection, peer and master isolation, and deterministic persistence. |
 | macOS ARM64 background regression | PASS | Debug, Release and ASan/UBSan each passed 65/65, including windowless Metal deformation. |
-| Integrated viewport weight authoring | NOT VERIFIED | Native fixture coverage for selected-vertex numeric assignment and undo was compiled in all three configurations. Native GUI execution, visual evidence, and workflow-specific Metal/CPU parity remain pending. |
+| Textured viewport stroke and numeric assignment | PASS | Direct native fixture completed on both Metal GPU deformation and CPU fallback in Debug, Release and ASan/UBSan. Escape preserved revision and both history depths. Stroke release and selected-vertex assignment each added exactly one undo entry. Undo and redo restored the exact owner records. The linked stroke preserved the master mesh. |
+| Full dock control and interruption matrix | NOT VERIFIED | The [dock follow-up](#integrated-weights-dock-follow-up) records the new control, binding, reset and active-bone evidence. The remaining interruption and visual checks are still open. |
+| Pinned-source and persistence coverage | PARTIAL | The existing auxiliary external-weight editor exercises numeric editing, painting, reset and history, and reloads the pinned source to compare serialized records. The integrated viewport dock still needs a pinned-source stroke and save/reopen fixture, peer and sparse-row comparisons, and stale or incompatible source rejection. |
+| Integrated numerical and visual Metal/CPU comparison | NOT VERIFIED | Both rendering paths ran the same native direct fixture. The fixture does not compare captured pixels, vertex positions or effective weights across the two processes, or compare the preview and committed states after reopen. |
 | Full Stage 1 acceptance | PARTIAL | Native stroke interruption, visual feedback, ownership and pinned-source persistence still require direct verification for the new controls. |
 
+Native macOS ARM64 verification began at `8d42bb08146e96f4b66233ee0e3f8e4bb11638e0`. Foundation passed all four hosted jobs for that commit (macOS ARM64 Editor and Headless, Windows x64 Editor and Headless). Editor Debug and Release each passed 65/65 on both platforms. The headless logs report 64/64 for each executed configuration. D3D12 runtime and native presentation require separate evidence. [Foundation 49175566349](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49175566349)
+
+The first `editor.gpu-mesh-smoke` run passed in Debug and Release and failed in ASan/UBSan. The sanitizer trace records successful first presentation, callback delivery, the Escape check and the numeric assignment check. Later, the viewport became unexposed during playback, the application became inactive, and the sampler returned `Outline playback samples false 0 true`. CTest recorded 0/1. This observation does not establish a cause for the exposure withdrawal.
+
+| Configuration | Direct Metal and CPU fallback | First complete mesh fixture | Complete fixture with strengthened assertions |
+| --- | --- | --- | --- |
+| Debug | 2/2 PASS | 1/1 PASS (18.05 s) | 1/1 PASS (16.21 s) |
+| Release | 2/2 PASS | 1/1 PASS (5.02 s) | 1/1 PASS (4.49 s) |
+| ASan/UBSan | 2/2 PASS | 0/1 FAIL (12.07 s), playback exposure | 1/1 PASS (17.78 s) |
+
+The later sanitizer pass preserves the initial failure as separate evidence. The pinned source check in the complete fixture runs through the existing auxiliary workflow and compares the reopened source records byte for byte. It provides no acceptance evidence for pinned interactive writes through the new dock.
+
+The previous verification checkpoint added history, exact redo, Translate-switch and injected Qt FocusOut assertions. The existing CTest harness now requires the native weight markers. All three final complete mesh fixtures passed 1/1 on the workstation. The initial tool-switch probe attempted a structural tool in linked context, then tried to reactivate Weights without reselecting its target. The final fixture uses Translate, checks cancellation before restoring the target, and explicitly reselects the attachment before reactivating Weights. No production behavior changed. To reproduce, build each editor preset and run the following with `<configuration>` set to `debug`, `release` or `sanitizers`. For the direct subrun, generate a Beacon fixture with `scripts/create_deformation_demo.py`, open its deformation project with `--character Beacon --gpu-direct-mesh-smoke`, and repeat with `--cpu-deformation`. The two direct modes passed 2/2 per configuration.
+
+```sh
+DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V
+```
+
 Criterion 15 remains Testing / PARTIAL, blocked by [#309](https://github.com/aydinuzmez/DynaMo2D/issues/309). Professional coverage remains 16/87. D3D12 runtime remains NOT VERIFIED.
+
+### Integrated Weights dock follow-up
+
+The native mesh fixture drives the production Qt controls and verifies write results in the project. Switching the active bone through the dock now cancels the pending stroke before installing the new configuration. The fixture delivers a subsequent mouse release, verifies the unchanged revision, both history depths, master mesh and character record, and then commits and undoes a fresh stroke.
+
+| Requirement | Status | Evidence or remaining check |
+| --- | --- | --- |
+| Open and close dock, enter Setup Weights | PASS | Registered Views action opens the dock and activates the tool. The fixture verifies closing it after editing. A complete Setup/Animate control refresh sequence remains separate. |
+| Active bone, radius, strength, falloff, four modes, locks | PASS for control wiring | The fixture changes the actual combo boxes, spin boxes and checkbox and compares the active viewport values. Exact lock preservation and all four paint kernels have separate headless evidence. Full native strokes in each mode with locked influences remain open. |
+| Numeric assignment, automatic weights and inheritance reset | PASS for embedded fixture | Selected-vertex assignment checks the effective influence and one undo entry. Auto Weights changes the character record and undoes exactly. Reset restores the original character record and survives undo/redo. The shared mesh remains unchanged. |
+| Vertex inspection, brush cursor and weight colors | PARTIAL | Vertex picking and assignment passed. Numeric inspection text and stable rendered colors or cursor measurements remain open. |
+| Escape, Translate, injected Qt FocusOut, active bone change | PASS | Both history depths and revision stay unchanged on cancellation. The active bone case includes a late release and a subsequent successful stroke. |
+| Attachment, character, revision, session and real exposure loss | NOT VERIFIED | Direct weight-stroke interruption scenarios remain open. Headless revision guards and historical exposure traces retain their separate evidence. |
+| Integrated pinned rig editing and persistence | NOT VERIFIED | The legacy auxiliary editor checks a pinned source separately. The dock needs a pinned fixture with peer isolation, lock preservation, stale/topology rejection, deterministic reopen and exact undo/redo. |
+| Quantitative Metal/CPU parity | NOT VERIFIED | Both viewport configurations run the workflow. Active brush previews and committed sparse-weight attachments omit GPU skin inputs in the viewport scene, so those states use CPU-evaluated geometry even when Metal presents the frame. No cross-run vertex or framebuffer comparison or tolerance was established. |
+
+Criterion 16 and PRO-041 Stage 1 remain Testing / PARTIAL. Professional coverage remains 16/87. Criterion 15 and the separate exposure blocker retain their existing status.
+
+The follow-up complete native fixture passed 1/1 in Debug (17.48 s), Release (4.92 s) and ASan/UBSan (18.14 s). Desktop background passed 65/65 in all three configurations. The existing standalone headless presets passed 63/63 in Debug, Release, RelWithDebInfo and ASan/UBSan.

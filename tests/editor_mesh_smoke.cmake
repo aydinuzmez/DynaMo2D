@@ -73,6 +73,17 @@ foreach(path IN ITEMS production cpu)
     else()
         set(run "${cpu_output}${cpu_diagnostics}")
     endif()
+    foreach(boundary IN ITEMS "Native weight stroke scope and Escape verified"
+                              "Native Weights dock selected-vertex numeric assignment verified"
+                              "Native weight stroke tool switch and Qt focus-out cancellation verified"
+                              "Native Weights dock active bone change cancelled stroke"
+                              "Native Weights dock bone brush parameters modes and lock controls verified"
+                              "Native Weights dock automatic weights and inheritance reset verified")
+        if(NOT run MATCHES "${boundary}")
+            message(FATAL_ERROR "Missing native weight boundary (${path}): ${boundary}\n${run}")
+        endif()
+        message(STATUS "${path}: ${boundary}")
+    endforeach()
     string(REGEX MATCH "Weight input to viewport geometry[^
 ]*" preview_timing "${run}")
     if(NOT preview_timing)
@@ -99,3 +110,5 @@ if(NOT external_result STREQUAL "0" OR
     message(FATAL_ERROR "External character weights smoke failed (${external_result}):
 ${external_output}${external_diagnostics}")
 endif()
+
+message(STATUS "External character weights numeric paint reset undo redo true")

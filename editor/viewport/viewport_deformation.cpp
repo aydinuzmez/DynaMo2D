@@ -28,6 +28,7 @@
 #include <QDataStream>
 #include <QEventLoop>
 #include <QFile>
+#include <QFocusEvent>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QScopedValueRollback>
@@ -751,6 +752,7 @@ std::optional<Viewport::WeightTarget> Viewport::weight_target() const {
 }
 
 void Viewport::configure_weight_brush(WeightBrush brush, ObjectId bone) {
+    if (paint_gesture_ && paint_gesture_->bone != bone) cancel_input();
     weight_brush_ = std::move(brush);
     paint_bone_ = bone;
     schedule_draw();
@@ -3176,6 +3178,7 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         const auto at = camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
             mesh_world(*item, item->mesh->indices[1]) + mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0));
         const auto revision = document().revision();
+        const auto before_stroke = document().history_usage();
         const auto linked_owner = previewed_character();
         const auto painted_owner = linked_owner ? linked_owner : mesh;
         const auto previous_owner = document().object(painted_owner);
@@ -3192,13 +3195,46 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             return false;
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QCoreApplication::sendEvent(this, &escape);
-        if (paint_gesture_ || document().revision() != revision || document().object(painted_owner) != previous_owner)
+        if (paint_gesture_ || document().revision() != revision || document().object(painted_owner) != previous_owner ||
+            document().history_usage().undo_entries != before_stroke.undo_entries ||
+            document().history_usage().redo_entries != before_stroke.redo_entries)
             return false;
         qInfo() << "Native weight stroke scope and Escape verified" << expected_scope;
+        const auto cancelled_without_write = [&] {
+            return !paint_gesture_ && scene_.previewed_weight_vertices() == 0 &&
+                document().revision() == revision && document().object(painted_owner) == previous_owner &&
+                document().object(mesh) == original &&
+                document().history_usage().undo_entries == before_stroke.undo_entries &&
+                document().history_usage().redo_entries == before_stroke.redo_entries;
+        };
+        if (!send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_)
+            return false;
+        QFocusEvent focus_out(QEvent::FocusOut, Qt::OtherFocusReason);
+        QCoreApplication::sendEvent(this, &focus_out);
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {});
+        if (!cancelled_without_write()) { qWarning("Weight stroke focus-out left state"); return false; }
+        qInfo("Native weight stroke Qt focus-out cancellation verified");
+        if (!send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_ ||
+            !input_actions_->invoke("tool.translate") || mesh_tool_ != MeshTool::none) {
+            qWarning("Weight stroke could not switch to Translate");
+            return false;
+        }
+        send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {});
+        if (!cancelled_without_write()) {
+            qWarning("Weight stroke tool switch left state");
+            return false;
+        }
+        qInfo("Native weight stroke tool switch and Qt focus-out cancellation verified");
+        select_object(id);
+        scene_.prepare();
+        if (!input_actions_->invoke("tool.weights") || !weight_tool_active())
+            return false;
         if (scene_.previewed_weight_vertices() != 0 || document().object(mesh) != original ||
             !send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) ||
             !send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {}) ||
-            document().revision() != revision + 1 || document().object(painted_owner) == previous_owner ||
+            document().revision() != revision + 1 ||
+            document().history_usage().undo_entries != before_stroke.undo_entries + 1 ||
+            document().object(painted_owner) == previous_owner ||
             (painted_owner != mesh && document().object(mesh) != original))
             return false;
         const auto changed_owner = document().object(painted_owner);
@@ -3220,6 +3256,69 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         item = mesh_item();
         const auto effective = weight_target();
         if (!item || !effective) return false;
+        auto* bones = dock->findChild<QComboBox*>("weights.influence");
+        auto* brush_mode = dock->findChild<QComboBox*>("weights.mode");
+        auto* radius = dock->findChild<QDoubleSpinBox*>("weights.radius");
+        auto* strength = dock->findChild<QDoubleSpinBox*>("weights.strength");
+        auto* falloff = dock->findChild<QDoubleSpinBox*>("weights.falloff");
+        auto* lock = dock->findChild<QCheckBox*>("weights.lock");
+        auto* automatic = dock->findChild<QPushButton*>("weights.automatic");
+        auto* inherit = dock->findChild<QPushButton*>("weights.inherit");
+        if (!bones || !brush_mode || !radius || !strength || !falloff || !lock || !automatic || !inherit ||
+            bones->count() < 2 || bones->currentIndex() < 0)
+            return false;
+        const int initial_bone = bones->currentIndex();
+        const int other_bone = (initial_bone + 1) % bones->count();
+        const auto initial_brush = weight_brush_;
+        const auto before_bone_change = document().revision();
+        const auto before_bone_history = document().history_usage();
+        const auto weight_center = camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
+            mesh_world(*item, item->mesh->indices[1]) + mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0));
+        if (!send(QEvent::MouseButtonPress, weight_center, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_)
+            return false;
+        bones->setCurrentIndex(other_bone);
+        send(QEvent::MouseButtonRelease, weight_center, Qt::LeftButton, {});
+        if (paint_gesture_ || scene_.previewed_weight_vertices() != 0 ||
+            document().revision() != before_bone_change ||
+            document().history_usage().undo_entries != before_bone_history.undo_entries ||
+            document().history_usage().redo_entries != before_bone_history.redo_entries ||
+            document().object(painted_owner) != previous_owner || document().object(mesh) != original)
+            return false;
+        qInfo("Native Weights dock active bone change cancelled stroke");
+        const auto alternate = effective->geometry.bones[static_cast<std::size_t>(other_bone)].id;
+        if (paint_bone_ != alternate) return false;
+        lock->click();
+        if (std::ranges::find(weight_brush_.locked, alternate) == weight_brush_.locked.end()) return false;
+        lock->click();
+        if (weight_brush_.locked != initial_brush.locked) return false;
+        radius->setValue(51);
+        strength->setValue(0.625);
+        falloff->setValue(2);
+        if (weight_brush_.radius != 51 || weight_brush_.strength != 0.625 || weight_brush_.falloff != 2)
+            return false;
+        for (const auto mode : {WeightPaintMode::subtract, WeightPaintMode::replace, WeightPaintMode::smooth,
+                                WeightPaintMode::add}) {
+            brush_mode->setCurrentIndex(static_cast<int>(mode));
+            if (weight_brush_.mode != mode) return false;
+        }
+        radius->setValue(initial_brush.radius);
+        strength->setValue(initial_brush.strength);
+        falloff->setValue(initial_brush.falloff);
+        brush_mode->setCurrentIndex(static_cast<int>(initial_brush.mode));
+        bones->setCurrentIndex(initial_bone);
+        if (paint_bone_ != effective->geometry.bones[static_cast<std::size_t>(initial_bone)].id)
+            return false;
+        if (!send(QEvent::MouseButtonPress, weight_center, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_ ||
+            !send(QEvent::MouseButtonRelease, weight_center, Qt::LeftButton, {}) ||
+            document().revision() != before_bone_change + 1 ||
+            document().history_usage().undo_entries != before_bone_history.undo_entries + 1 ||
+            document().object(painted_owner) == previous_owner || !document().undo() ||
+            document().object(painted_owner) != previous_owner)
+            return false;
+        qInfo("Native Weights dock bone brush parameters modes and lock controls verified");
+        scene_.prepare();
+        item = mesh_item();
+        if (!item) return false;
         const auto candidate = std::ranges::find_if(effective->geometry.vertices, [&](const MeshVertex& vertex) {
             return std::ranges::any_of(vertex.influences, [&](const MeshInfluence& weight) {
                 return weight.bone != paint_bone_ && weight.weight > 0.05;
@@ -3233,19 +3332,42 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             !send(QEvent::MouseButtonRelease, weight_point, Qt::LeftButton, {}) ||
             !mesh_selection_.contains({index, index, index})) return false;
         const auto before_assignment = document().revision();
+        const auto assignment_history = document().history_usage();
         const auto old_weight = std::ranges::find(candidate->influences, paint_bone_, &MeshInfluence::bone);
         const double expected = old_weight != candidate->influences.end() && std::abs(old_weight->weight - 0.375) < 0.01
             ? 0.625 : 0.375;
         numeric->setValue(expected);
         assign->click();
         const auto assigned = weight_target();
-        if (!assigned || document().revision() != before_assignment + 1) return false;
+        if (!assigned || document().revision() != before_assignment + 1 ||
+            document().history_usage().undo_entries != assignment_history.undo_entries + 1) return false;
         const auto& influences = assigned->geometry.vertices[index].influences;
         const auto actual = std::ranges::find(influences, paint_bone_, &MeshInfluence::bone);
+        const auto assigned_owner = document().object(painted_owner);
         if (actual == influences.end() || std::abs(actual->weight - expected) > 1e-12 ||
-            !document().undo() || document().object(painted_owner) != previous_owner) return false;
+            !document().undo() || document().object(painted_owner) != previous_owner ||
+            !document().redo() || document().object(painted_owner) != assigned_owner) return false;
+        if (linked_owner) {
+            const auto before_auto = document().revision();
+            automatic->click();
+            const auto automatic_owner = document().object(painted_owner);
+            if (document().revision() != before_auto + 1 || automatic_owner == assigned_owner ||
+                document().object(mesh) != original || !document().undo() ||
+                document().object(painted_owner) != assigned_owner)
+                return false;
+            const auto before_reset = document().revision();
+            inherit->click();
+            if (document().revision() != before_reset + 1 ||
+                document().object(painted_owner) != previous_owner || document().object(mesh) != original ||
+                !document().undo() || document().object(painted_owner) != assigned_owner ||
+                !document().redo() || document().object(painted_owner) != previous_owner)
+                return false;
+            qInfo("Native Weights dock automatic weights and inheritance reset verified");
+        } else if (!document().undo() || document().object(painted_owner) != previous_owner) {
+            return false;
+        }
         selection->click();
-        dock->hide();
+        if (!dock->close() || dock->isVisible()) return false;
         qInfo("Native Weights dock selected-vertex numeric assignment verified");
         mesh_tool_ = MeshTool::none;
         mesh_selection_.clear();

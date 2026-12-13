@@ -2059,7 +2059,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     auto* influence_list = new QComboBox(controls);
     influence_list->setObjectName(QStringLiteral("weights.influence"));
     auto* lock_influence = new QCheckBox(QStringLiteral("Lock active influence"), controls);
+    lock_influence->setObjectName(QStringLiteral("weights.lock"));
     auto* brush_mode = new QComboBox(controls);
+    brush_mode->setObjectName(QStringLiteral("weights.mode"));
     brush_mode->addItems({QStringLiteral("Add"), QStringLiteral("Subtract"),
                           QStringLiteral("Replace"), QStringLiteral("Smooth")});
     const auto number = [&](const QString& label, double minimum, double maximum, double initial) {
@@ -2074,12 +2076,16 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     weights_form->addRow(lock_influence);
     weights_form->addRow(QStringLiteral("Brush mode"), brush_mode);
     auto* radius = number(QStringLiteral("Radius (px)"), 1, 512, viewport.weight_brush().radius);
+    radius->setObjectName(QStringLiteral("weights.radius"));
     auto* strength = number(QStringLiteral("Strength"), 0, 1, viewport.weight_brush().strength);
+    strength->setObjectName(QStringLiteral("weights.strength"));
     auto* falloff = number(QStringLiteral("Falloff"), 0.1, 10, viewport.weight_brush().falloff);
+    falloff->setObjectName(QStringLiteral("weights.falloff"));
     auto* picking = new QCheckBox(QStringLiteral("Select vertices in viewport"), controls);
     picking->setObjectName(QStringLiteral("weights.select_vertices"));
     weights_form->addRow(picking);
     auto* inspected = new QLabel(controls);
+    inspected->setObjectName(QStringLiteral("weights.inspected"));
     weights_form->addRow(QStringLiteral("Selected weight"), inspected);
     auto* numeric = number(QStringLiteral("Set selected weight"), 0, 1, 1);
     numeric->setObjectName(QStringLiteral("weights.numeric"));
@@ -2097,7 +2103,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     auto* assign = command_button(QStringLiteral("Assign Selected"), Viewport::WeightAssignment::numeric);
     assign->setObjectName(QStringLiteral("weights.assign"));
     auto* automatic = command_button(QStringLiteral("Auto Weights"), Viewport::WeightAssignment::automatic);
+    automatic->setObjectName(QStringLiteral("weights.automatic"));
     auto* inherit = command_button(QStringLiteral("Reset to Inherited"), Viewport::WeightAssignment::inherit);
+    inherit->setObjectName(QStringLiteral("weights.inherit"));
     weights_form->addRow(status);
     auto ids = std::make_shared<std::vector<ObjectId>>();
     const auto apply_brush = [&viewport, ids, influence_list, brush_mode, radius, strength, falloff](bool lock) {
