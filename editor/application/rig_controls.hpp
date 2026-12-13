@@ -5141,8 +5141,11 @@ class RigControls {
     }
     static bool* visibility(RigDefinition& definition) {
         return std::visit([](auto& value) -> bool* {
-            if constexpr (requires { value.visible; }) return &value.visible;
-            return nullptr;
+            if constexpr (requires { value.visible; }) {
+                return &value.visible;
+            } else {
+                return nullptr;
+            }
         }, definition);
     }
     std::vector<ObjectId> selection_roots(std::span<const ObjectId> ids) const {

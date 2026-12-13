@@ -1171,3 +1171,35 @@ playback fixtures and the synthetic typing and focus checks are still pending.
 The historical exposure, Tree-filter and alpha-dialog traces provide no new
 causal attribution at this checkpoint. No native deadlines, pixel comparisons,
 or production activation behavior changed.
+
+### Criterion 15 Foundation result at cc321c4
+
+Foundation [49099580742](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49099580742)
+completed on `cc321c455a780d413f73ac96f102300f3579e3f5`.
+
+| Job | Result from job logs |
+| --- | --- |
+| macOS ARM64 headless | PASS. Debug, Release and ASan/UBSan each passed 63/63. |
+| macOS ARM64 editor | PASS. Debug and Release each passed 64/64 under the hosted filters. |
+| Windows x64 headless | PASS. Debug and Release each passed 63/63. |
+| Windows x64 editor | FAIL. Pinned vcpkg dependency installation and Debug configuration completed. Compilation stopped at `main.cpp` before editor linking or CTest. Release was not reached. |
+
+The [Windows editor log](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49099580742/job/151034380380)
+shows that `animation_panel.cpp` compiled and the three previously reported
+C4458 and C4130 diagnostics were absent. MSVC instead reported C4702 for code
+after the selected `if constexpr` branch in the visibility visitor, then
+C1128 for exceeding the standard COFF section limit. The follow-up places the
+fallback return in an explicit `else` and enables `/bigobj` for the MSVC
+editor entry point only. Warnings-as-errors remains enabled. The macOS ARM64
+Debug, Release and ASan/UBSan editor builds succeeded after the follow-up, and
+each background suite passed 64/64. Windows editor build and CTest acceptance
+awaits a successful follow-up run. D3D12 runtime is
+NOT VERIFIED.
+
+The next native acceptance task is to run the existing topology fixture in an
+authorized isolated macOS session. Verify the four pending confirmation paths
+before expanding coverage. Require actual delivery, stale-context diagnostics,
+record and revision equality, unchanged undo and redo depths, gesture cleanup,
+and pinned source hashes. Bind-versus-evaluated playback overlays and the
+synthetic typing and focus check remain separate pending evidence. The three
+historical reliability incidents remain unattributed.
