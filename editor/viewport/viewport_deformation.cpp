@@ -257,7 +257,8 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
             operation == MeshEdit::insert ? QStringLiteral("Insert Mesh Vertex") : QStringLiteral("Triangulate Boundary");
         const auto prompt = operation == MeshEdit::uv ? QStringLiteral("U, V") :
             operation == MeshEdit::insert ? QStringLiteral("Rest X, Rest Y, U, V") :
-                QStringLiteral("Ordered vertex numbers (starting at 1). Replaces existing faces.");
+                QStringLiteral("Enter ordered vertex numbers starting at 1. Separate contour rings with ';'. "
+                               "After '|', enter constraint endpoint pairs separated by ';'. Replaces existing faces.");
         QString initial;
         if (operation == MeshEdit::uv) {
             const auto uv = mesh.vertices[uv_index].uv;
@@ -271,10 +272,30 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
         const auto invalid = [&] { mesh_edit_message_ = QStringLiteral("Invalid mesh coordinates or boundary indices."); };
         if (operation == MeshEdit::triangulate) {
             TriangulateMesh triangulate{target, topology, {}};
-            for (const auto& field : fields) {
-                const auto row = field.toULongLong(&ok);
-                if (!ok || row == 0 || row > mesh.vertices.size()) return invalid();
-                triangulate.boundary.push_back(mesh.vertices[static_cast<std::size_t>(row - 1)].id);
+            const auto sections = text.split('|');
+            if (sections.size() > 2) return invalid();
+            const auto read_vertices = [&](const QString& group, std::vector<MeshVertexId>& ids) {
+                for (const auto& field : group.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts)) {
+                    bool numeric = false;
+                    const auto row = field.toULongLong(&numeric);
+                    if (!numeric || row == 0 || row > mesh.vertices.size()) return false;
+                    ids.push_back(mesh.vertices[static_cast<std::size_t>(row - 1)].id);
+                }
+                return !ids.empty();
+            };
+            const auto rings = sections.front().split(';');
+            if (rings.size() == 1 && sections.size() == 1) {
+                if (!read_vertices(rings.front(), triangulate.boundary)) return invalid();
+            } else {
+                for (const auto& ring : rings)
+                    if (!read_vertices(ring, triangulate.contours.emplace_back())) return invalid();
+                if (sections.size() == 2) {
+                    for (const auto& pair : sections.back().split(';')) {
+                        std::vector<MeshVertexId> endpoints;
+                        if (!read_vertices(pair, endpoints) || endpoints.size() != 2) return invalid();
+                        triangulate.constraints.push_back({endpoints[0], endpoints[1]});
+                    }
+                }
             }
             command = std::move(triangulate);
         } else {
@@ -1564,6 +1585,40 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 if (edge_uses[std::array{segment[0], segment[1]}] != 2) return fail(__LINE__);
                 const auto first = mesh->vertices[segment[0]].id;
                 const auto second = mesh->vertices[segment[1]].id;
+                QStringList authored_rings;
+                for (const auto& boundary : boundaries) {
+                    QStringList rows;
+                    for (const auto index : std::span(boundary).first(boundary.size() - 1))
+                        rows.push_back(QString::number(index + 1));
+                    authored_rings.push_back(rows.join(','));
+                }
+                const auto authored = authored_rings.join(';') + QStringLiteral(" | %1,%2")
+                    .arg(segment[0] + 1).arg(segment[1] + 1);
+                const auto authored_revision = document().revision();
+                const auto authored_history = document().history_usage();
+                bool authored_delivered = false;
+                QTimer::singleShot(0, &dialog_callbacks, [&] {
+                    auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                    if (!dialog || !dialog->labelText().contains("contour rings")) return;
+                    authored_delivered = true;
+                    dialog->setTextValue(authored);
+                    dialog->accept();
+                });
+                if (!menu_action("mesh.viewport_triangulate") || !authored_delivered ||
+                    document().revision() != authored_revision + 1 ||
+                    document().history_usage().undo_entries != authored_history.undo_entries + 1)
+                    return fail(__LINE__);
+                const auto authored_record = document().object(generated_id);
+                const auto& authored_geometry = std::get<MeshDefinition>(authored_record->rig);
+                if (authored_geometry.vertices != mesh->vertices || authored_geometry.triangles.size() != 90 ||
+                    !document().undo() || document().object(generated_id) != generated ||
+                    !document().redo() || document().object(generated_id) != authored_record ||
+                    !document().undo() || document().object(generated_id) != generated) return fail(__LINE__);
+                scene_.prepare();
+                const auto* restored = mesh_item();
+                if (!restored || !click((camera_.screen(mesh_world(*restored, segment[0])) +
+                    camera_.screen(mesh_world(*restored, segment[1]))) * 0.5) ||
+                    mesh_selection_.size() != 1 || *mesh_selection_.begin() != segment) return fail(__LINE__);
                 QTimer::singleShot(0, &dialog_callbacks, [] {
                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
                         if (auto* yes = box->button(QMessageBox::Yes)) yes->click();
@@ -1854,9 +1909,18 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto usage = document().history_usage();
     if (!input_actions_->invoke("mesh.viewport_triangulate") || document().revision() != revision ||
         document().history_usage().undo_entries != usage.undo_entries) return fail(__LINE__);
-    boundary_dialog("1, 3, 2, 4", true);
-    if (!input_actions_->invoke("mesh.viewport_triangulate") || document().revision() != revision ||
-        mesh_edit_message_.isEmpty()) return fail(__LINE__);
+    const auto boundary_source = document().object(mesh_id);
+    for (const auto* invalid : {"1, 3, 2, 4", "1, 2, 3, 2", "1, 2",
+                               "1, 2, 3, 4 | 1, 3; 2, 4",
+                               "1, 2, 3, 4; 1, 2, 3", "1, 2, 3, 4 | 1, 1"}) {
+        mesh_edit_message_.clear();
+        boundary_dialog(invalid, true);
+        if (!menu_action("mesh.viewport_triangulate") || document().revision() != revision ||
+            document().object(mesh_id) != boundary_source ||
+            document().history_usage().undo_entries != usage.undo_entries ||
+            document().history_usage().redo_entries != usage.redo_entries ||
+            mesh_edit_message_.isEmpty()) return fail(__LINE__);
+    }
     QTimer::singleShot(0, &dialog_callbacks, [&] {
         select_object(region->id);
         if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
