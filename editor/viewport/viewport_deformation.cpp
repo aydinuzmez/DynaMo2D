@@ -1585,25 +1585,67 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 if (edge_uses[std::array{segment[0], segment[1]}] != 2) return fail(__LINE__);
                 const auto first = mesh->vertices[segment[0]].id;
                 const auto second = mesh->vertices[segment[1]].id;
-                QStringList authored_rings;
+                std::vector<QStringList> authored_rings;
                 for (const auto& boundary : boundaries) {
                     QStringList rows;
                     for (const auto index : std::span(boundary).first(boundary.size() - 1))
                         rows.push_back(QString::number(index + 1));
-                    authored_rings.push_back(rows.join(','));
+                    authored_rings.push_back(std::move(rows));
                 }
-                const auto authored = authored_rings.join(';') + QStringLiteral(" | %1,%2")
-                    .arg(segment[0] + 1).arg(segment[1] + 1);
+                const auto ring_text = [](const auto& rings) {
+                    QStringList text;
+                    for (const auto& ring : rings) text.push_back(ring.join(','));
+                    return text.join(';');
+                };
                 const auto authored_revision = document().revision();
                 const auto authored_history = document().history_usage();
                 bool authored_delivered = false;
-                QTimer::singleShot(0, &dialog_callbacks, [&] {
-                    auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-                    if (!dialog || !dialog->labelText().contains("contour rings")) return;
-                    authored_delivered = true;
-                    dialog->setTextValue(authored);
-                    dialog->accept();
-                });
+                const auto enter_contours = [&](const QString& input) {
+                    authored_delivered = false;
+                    QTimer::singleShot(0, &dialog_callbacks, [&, input] {
+                        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                        if (!dialog || !dialog->labelText().contains("contour rings")) return;
+                        authored_delivered = true;
+                        dialog->setTextValue(input);
+                        dialog->accept();
+                    });
+                };
+                const auto rejects_contours = [&](const QString& input, const QString& diagnostic) {
+                    mesh_edit_message_.clear();
+                    enter_contours(input);
+                    return menu_action("mesh.viewport_triangulate") && authored_delivered &&
+                        mesh_edit_message_ == diagnostic && document().object(generated_id) == generated &&
+                        document().revision() == authored_revision &&
+                        document().history_usage().undo_entries == authored_history.undo_entries &&
+                        document().history_usage().redo_entries == authored_history.redo_entries;
+                };
+                // Find three consecutive lattice points on one straight boundary segment.
+                bool checked_contacts = false;
+                for (std::size_t ring = 0; ring < boundaries.size() && !checked_contacts; ++ring) {
+                    const auto& boundary = boundaries[ring];
+                    for (std::size_t i = 1; i + 1 < boundary.size() - 1; ++i) {
+                        const auto a = mesh->vertices[boundary[i - 1]].position;
+                        const auto b = mesh->vertices[boundary[i]].position;
+                        const auto c = mesh->vertices[boundary[i + 1]].position;
+                        if (std::hypot((a.x + c.x) / 2 - b.x, (a.y + c.y) / 2 - b.y) > 1e-12)
+                            continue;
+                        const auto& rows = authored_rings[ring];
+                        const auto unsplit = ring_text(authored_rings) + QStringLiteral(" | %1,%2")
+                            .arg(rows.at(static_cast<qsizetype>(i - 1)), rows.at(static_cast<qsizetype>(i + 1)));
+                        auto contact = authored_rings;
+                        const auto point = contact[ring].takeAt(static_cast<qsizetype>(i));
+                        contact[(ring + 1) % contact.size()].push_front(point);
+                        if (!rejects_contours(unsplit, "A constrained edge crosses geometry or leaves the filled contours") ||
+                            !rejects_contours(ring_text(contact), "Contours cross or contain an unsplit edge"))
+                            return fail(__LINE__);
+                        checked_contacts = true;
+                        break;
+                    }
+                }
+                if (!checked_contacts) return fail(__LINE__);
+                const auto authored = ring_text(authored_rings) + QStringLiteral(" | %1,%2")
+                    .arg(segment[0] + 1).arg(segment[1] + 1);
+                enter_contours(authored);
                 if (!menu_action("mesh.viewport_triangulate") || !authored_delivered ||
                     document().revision() != authored_revision + 1 ||
                     document().history_usage().undo_entries != authored_history.undo_entries + 1)
@@ -2055,6 +2097,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         mesh_gesture_ || !mesh_selection_.empty() || !save_project(path) || bytes() != serialized)
         return fail(__LINE__);
     if (character) preview_character(character);
+    if (link && document().object(*attachment_id) != original_attachment) return fail(__LINE__);
+    if (!prepared_uv_matches(*dragged_transform)) return fail(__LINE__);
     if (!tool("mesh.viewport_vertices", MeshTool::vertex) || !frame("08-reopened")) return fail(__LINE__);
     qInfo("Native viewport topology verified stale selection, Animate denial, document replacement and deterministic reopen");
     return true;
