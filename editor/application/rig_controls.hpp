@@ -1944,8 +1944,14 @@ class RigControls {
         const auto directory = QDir(QFileInfo(viewport_.project_path()).absolutePath());
         const std::array image_names{"fixture-red.png", "fixture-green.png", "fixture-blue.png"};
         for (std::size_t i = 0; i < image_names.size(); ++i) {
-            render::Image image{1, 1, {10, 10, 10, 255}};
-            image.rgba[i] = 245;
+            const std::uint32_t width = i == 2 ? 6U : 2U;
+            const std::uint32_t height = i == 2 ? 3U : 2U;
+            render::Image image{width, height, std::vector<std::uint8_t>(width * height * 4)};
+            for (std::size_t pixel = 0; pixel < image.rgba.size(); pixel += 4) {
+                std::ranges::fill(std::span(image.rgba).subspan(pixel, 3), 10);
+                image.rgba[pixel + i] = 245;
+                image.rgba[pixel + 3] = 255;
+            }
             const auto png = render::encode_png(image);
             const auto path = QString::fromLatin1(image_names[i]);
             QFile output(directory.filePath(path));
@@ -2293,6 +2299,53 @@ class RigControls {
                 return asset && choose_item(*asset, image_names[2]) && set_label(dialog, "Replaced image");
             }) || !order(red, green) || !capture_contains("replacement.png", 2) ||
             !project.undo() || !capture_contains("replacement-undo.png", 1, true)) return fail(__LINE__);
+
+        const auto original_region = project.object(green);
+        const auto resize_revision = project.revision();
+        const auto resize_history = project.history_usage();
+        if (!form("rig.attachment_configure", "dynamo.attachment-dialog", [&](QDialog& dialog) {
+                auto* asset = dialog.findChild<QComboBox*>("attachment.asset");
+                if (!asset || !choose_item(*asset, image_names[0])) return false;
+                const std::array edits{58.0, 52.0, 0.25, 0.75, 0.125, 0.25, 0.875, 0.75};
+                for (std::size_t i = 0; i < edits.size(); ++i) {
+                    auto* field = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("attachment.region.%1").arg(i));
+                    if (!field) return false;
+                    field->setValue(edits[i]);
+                }
+                return true;
+            }) || project.revision() != resize_revision + 1 ||
+            project.history_usage().undo_entries != resize_history.undo_entries + 1) return fail(__LINE__);
+        const auto resized_region = project.object(green);
+        if (!resized_region || resized_region->asset == original_region->asset) return fail(__LINE__);
+        const auto& adjusted = std::get<RegionDefinition>(resized_region->rig);
+        if (adjusted.dimensions != Vector2{58, 52} || adjusted.pivot != Vector2{0.25, 0.75} ||
+            adjusted.uv != std::array{0.125, 0.25, 0.875, 0.75} ||
+            !capture_contains("replacement-cropped.png", 0) ||
+            !project.undo() || project.object(green) != original_region ||
+            !project.redo() || project.object(green) != resized_region ||
+            !project.undo() || project.object(green) != original_region) return fail(__LINE__);
+
+        constexpr auto missing_path = "fixture-missing-artwork.png";
+        if (!project.execute(RegisterAsset{missing_path, {}})) return fail(__LINE__);
+        const auto missing_revision = project.revision();
+        const auto missing_history = project.history_usage();
+        bool missing_diagnosed = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
+            auto* asset = dialog->findChild<QComboBox*>("attachment.asset");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            auto* problem = dialog->findChild<QLabel*>("rig.problem");
+            if (asset && buttons && problem && choose_item(*asset, missing_path)) {
+                buttons->button(QDialogButtonBox::Ok)->click();
+                missing_diagnosed = problem->text().contains("missing");
+            }
+            dialog->reject();
+        });
+        if (!actions_.invoke("rig.attachment_configure") || !missing_diagnosed ||
+            project.revision() != missing_revision ||
+            project.history_usage().undo_entries != missing_history.undo_entries ||
+            project.object(green) != original_region || !project.undo()) return fail(__LINE__);
 
         viewport_.select_object(front);
         if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {
@@ -6356,6 +6409,29 @@ class RigControls {
                     }
                 }
 #endif
+                const auto invalid_artwork = std::ranges::any_of(commands, [&](const ProjectCommand& command) {
+                    const auto invalid = [&](AssetId image) { return image && !viewport_.can_load_artwork(image); };
+                    if (const auto* assignment = std::get_if<AssignAsset>(&command))
+                        return invalid(assignment->asset);
+                    if (const auto* create = std::get_if<CreateObject>(&command))
+                        return (std::holds_alternative<RegionDefinition>(create->rig) ||
+                                std::holds_alternative<MeshAttachmentDefinition>(create->rig)) && invalid(create->asset);
+                    const auto* update = std::get_if<UpdateRig>(&command);
+                    const auto* character_update = update ? std::get_if<CharacterDefinition>(&update->definition) : nullptr;
+                    if (!character_update) return false;
+                    const auto original = viewport_.document().object(update->id);
+                    const auto* original_link = original ? std::get_if<CharacterDefinition>(&original->rig) : nullptr;
+                    if (!original_link) return false;
+                    return std::ranges::any_of(character_update->regions, [&](const auto& entry) {
+                        const auto prior = original_link->regions.find(entry.first);
+                        return (prior == original_link->regions.end() || prior->second.image != entry.second.image) &&
+                               invalid(entry.second.image);
+                    });
+                });
+                if (invalid_artwork) {
+                    problem.setText("The selected artwork is missing, inaccessible, or not a supported PNG.");
+                    return;
+                }
                 auto result = viewport_.document().execute(commands, context);
                 if (!result) {
                     problem.setText(QString::fromStdString(result.error().detail));
@@ -6669,6 +6745,26 @@ class RigControls {
             shown[i] = offset[i].value();
             form.addRow(QString::fromLatin1(names[i]), &offset[i]);
         }
+        const auto region_values = region ? *region : RegionDefinition{};
+        const std::array initial_region{region_values.dimensions.x, region_values.dimensions.y,
+            region_values.pivot.x, region_values.pivot.y, region_values.uv[0], region_values.uv[1],
+            region_values.uv[2], region_values.uv[3]};
+        constexpr std::array region_labels{"Width", "Height", "Pivot X", "Pivot Y",
+            "Crop U min", "Crop V min", "Crop U max", "Crop V max"};
+        std::array<QDoubleSpinBox, region_labels.size()> region_fields;
+        auto shown_region = initial_region;
+        if (!mesh) {
+            for (std::size_t i = 0; i < region_fields.size(); ++i) {
+                auto& field = region_fields[i];
+                field.setObjectName(QStringLiteral("attachment.region.%1").arg(i));
+                field.setDecimals(10);
+                field.setRange(i < 2 ? std::min(1e-10, initial_region[i]) : 0,
+                               i < 2 ? std::max(1e12, initial_region[i]) : 1);
+                field.setValue(initial_region[i]);
+                shown_region[i] = field.value();
+                form.addRow(QString::fromLatin1(region_labels[i]), &field);
+            }
+        }
         run_rig_form(dialog, form, [&] {
             auto staged = initial;
             for (std::size_t i = 0; i < offset.size(); ++i)
@@ -6676,7 +6772,15 @@ class RigControls {
             const Transform2D transform{{staged[2], staged[3], staged[4], staged[5]}, {staged[0], staged[1]}};
             const auto image = rig_choice(asset, assets);
             const auto name = label.text().toStdString();
-            RigDefinition definition = region ? *region : RegionDefinition{};
+            auto values = initial_region;
+            if (!mesh)
+                for (std::size_t i = 0; i < values.size(); ++i)
+                    if (region_fields[i].value() != shown_region[i]) values[i] = region_fields[i].value();
+            auto adjusted_region = region_values;
+            adjusted_region.dimensions = {values[0], values[1]};
+            adjusted_region.pivot = {values[2], values[3]};
+            adjusted_region.uv = {values[4], values[5], values[6], values[7]};
+            RigDefinition definition = adjusted_region;
             if (mesh) {
                 auto value = mesh_attachment ? *mesh_attachment : MeshAttachmentDefinition{};
                 value.mesh = rig_choice(geometry, meshes);

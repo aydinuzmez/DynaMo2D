@@ -270,6 +270,15 @@ void ViewportScene::initialize_demo() {
     add("Amber overlay", {125, -70}, -0.3, {0.9, 0.8}, {}, {}, 2, Blend::multiply, false);
     add("Iridescent mesh", {-12, -115}, 0.1, {1.2, 0.84}, {0.2, 0}, {}, 1, Blend::additive, true);
 }
+bool ViewportScene::can_load_artwork(AssetId id) const {
+    const auto asset = project_->asset(id);
+    if (!asset || root_.isEmpty()) return false;
+    const auto canonical = QFileInfo(QDir(root_).filePath(QString::fromStdString(asset->path))).canonicalFilePath();
+    const auto base = QFileInfo(root_).canonicalFilePath();
+    if (canonical.isEmpty() || (!asset->linked && (base.isEmpty() ||
+        !canonical.startsWith(base + QStringLiteral("/"))))) return false;
+    return static_cast<bool>(png(canonical));
+}
 void ViewportScene::read_assets() {
     if (root_.isEmpty())
         return;

@@ -70,6 +70,7 @@ class Viewport final : public QWindow {
             if (scene_.external_inspector_record(bone.id)) return bone.id;
         return {};
     }
+    [[nodiscard]] bool can_load_artwork(AssetId id) const { return scene_.can_load_artwork(id); }
     void prepare_authoring_frame() { scene_.prepare(); }
     [[nodiscard]] std::optional<Transform2D> authoring_transform(ObjectId id) const { return scene_.authoring_transform(id); }
     [[nodiscard]] AnimationTick authoring_tick() const noexcept { return scene_.authoring_tick(); }

@@ -106,6 +106,7 @@ class ViewportScene {
     [[nodiscard]] bool write_recovery(const QString& path);
     [[nodiscard]] bool open_recovery(const QString& path);
     [[nodiscard]] const QString& path() const { return path_; }
+    [[nodiscard]] bool can_load_artwork(AssetId id) const;
     void reload_images() { assets_dirty_ = dirty_ = true; }
     [[nodiscard]] bool dragging() const noexcept { return !drags_.empty(); }
     [[nodiscard]] Project* document() const noexcept { return project_.get(); }
