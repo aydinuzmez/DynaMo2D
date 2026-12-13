@@ -1398,14 +1398,16 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     if (input_actions_->available("mesh.trace_image")) {
         QTemporaryFile artwork(QFileInfo(project_path()).dir().filePath("alpha-acceptance-XXXXXX.png"));
         if (!artwork.open()) return fail(__LINE__);
-        // Original artwork with a 7×7 block, a 3×3 hole and a disconnected 2×2 island.
+        // Original artwork with a ring, a nested island and a separate island.
         QImage mask(12, 12, QImage::Format_RGBA8888);
         mask.fill(Qt::transparent);
         for (int y = 0; y < 12; ++y)
             for (int x = 0; x < 12; ++x) {
                 const bool ring = x < 7 && y < 7 && !(x >= 2 && x < 5 && y >= 2 && y < 5);
                 const bool island = x >= 9 && x < 11 && y >= 9 && y < 11;
-                if (ring || island) mask.setPixelColor(x, y, QColor(50, 200, 170, island ? 180 : 255));
+                const bool nested_island = x == 3 && y == 3;
+                if (ring || island || nested_island)
+                    mask.setPixelColor(x, y, QColor(50, 200, 170, ring ? 255 : 180));
             }
         const auto pixels = std::span(mask.constBits(), static_cast<std::size_t>(mask.sizeInBytes()));
         const auto png = render::encode_png({12, 12, {pixels.begin(), pixels.end()}});
@@ -1474,7 +1476,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             const char* capture_name;
         };
         for (const auto& sample : std::array<AlphaCase, 2>{{
-                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 18, "00d-alpha-density"}}}) {
+                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 20, "00d-alpha-density"}}}) {
             select_object(region->id);
             scene_.prepare();
             const auto before = document().revision();
@@ -1521,8 +1523,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                         return fail(__LINE__);
                 }
             }
-            if (tracing ? mesh->triangles.size() != 88 || std::abs(uv_area - 44.0 / 144) > 1e-12
-                        : uv_area <= 44.0 / 144) return fail(__LINE__);
+            if (tracing ? mesh->triangles.size() != 90 || std::abs(uv_area - 45.0 / 144) > 1e-12
+                        : uv_area <= 45.0 / 144) return fail(__LINE__);
             scene_.prepare();
             if (!input_actions_->invoke("mesh.viewport_edges") || !mesh_item() ||
                 !frame(tracing ? "00-alpha-trace" : "00-alpha-hull")) return fail(__LINE__);
@@ -1534,6 +1536,10 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 camera_.frame(render::bounds(*rendered));
                 std::map<std::array<std::uint32_t, 2>, unsigned> edge_uses;
                 const auto& indices = rendered->mesh->indices;
+                const auto boundaries = render::boundary_paths(render::mesh_boundary(indices));
+                if (boundaries.size() != 4 || std::ranges::any_of(boundaries, [](const auto& boundary) {
+                        return boundary.size() < 4 || boundary.front() != boundary.back();
+                    })) return fail(__LINE__);
                 for (std::size_t i = 0; i < indices.size(); i += 3)
                     for (std::size_t j = 0; j < 3; ++j) {
                         std::array edge{indices[i + j], indices[i + (j + 1) % 3]};
@@ -1563,8 +1569,10 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                         if (auto* yes = box->button(QMessageBox::Yes)) yes->click();
                 });
                 const auto revision_before_rebuild = document().revision();
+                const auto rebuild_history = document().history_usage();
                 if (!menu_action("mesh.viewport_triangulate_outline") ||
-                    document().revision() != revision_before_rebuild + 1) {
+                    document().revision() != revision_before_rebuild + 1 ||
+                    document().history_usage().undo_entries != rebuild_history.undo_entries + 1) {
                     qWarning() << "Native alpha contour rebuild failed" << mesh_edit_message_;
                     return fail(__LINE__);
                 }
@@ -1585,7 +1593,21 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     return std::ranges::find(face.vertices, first) != face.vertices.end() &&
                            std::ranges::find(face.vertices, second) != face.vertices.end();
                 });
-                if (retained_segment != 2 || geometry.vertices != mesh->vertices || geometry.triangles.size() != 88 ||
+                double rebuilt_area = 0;
+                for (const auto& face : geometry.triangles) {
+                    std::array<Vector2, 3> uv;
+                    for (std::size_t i = 0; i < uv.size(); ++i) {
+                        const auto vertex = std::ranges::find(geometry.vertices, face.vertices[i], &MeshVertex::id);
+                        if (vertex == geometry.vertices.end()) return fail(__LINE__);
+                        uv[i] = vertex->uv;
+                    }
+                    const auto ab = uv[1] - uv[0], ac = uv[2] - uv[0];
+                    const auto signed_area = (ab.x * ac.y - ab.y * ac.x) / 2;
+                    if (signed_area >= 0) return fail(__LINE__);
+                    rebuilt_area -= signed_area;
+                }
+                if (std::abs(rebuilt_area - uv_area) > 1e-12 ||
+                    retained_segment != 2 || geometry.vertices != mesh->vertices || geometry.triangles.size() != 90 ||
                     !frame("00b-alpha-contour-rebuild") ||
                     !document().undo() || document().object(generated_id) != generated ||
                     !document().redo() || document().object(generated_id) != rebuilt ||

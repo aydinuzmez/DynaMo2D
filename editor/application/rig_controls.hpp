@@ -2961,8 +2961,35 @@ class RigControls {
             !inspector_->text().contains("Pinned external rig") ||
             !inspector_->text().contains(QString::fromStdString(id_string(master_pin.document))))
             return fail(__LINE__);
+        const auto trace_character_filter = [&](const char* stage) {
+            const auto found = items_.find(external_id);
+            const auto* row = found == items_.end() ? nullptr : found->second;
+            const auto record = owner.object(external_id);
+            const auto* character = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+            const auto stable_id = [](ObjectId id) { return QString::fromStdString(id_string(id)); };
+            qInfo() << "Pinned character filter" << stage
+                    << "type" << kind_filter_->currentIndex() << kind_filter_->currentText()
+                    << "search-empty" << search_->text().trimmed().isEmpty()
+                    << "row-id" << (row ? stable_id(item_id(*row)) : QString{})
+                    << "expected-id" << stable_id(external_id)
+                    << "row-type" << (row ? row->text(1) : QString{})
+                    << "model-rows" << tree_->model()->rowCount()
+                    << "row-hidden" << (row && row->isHidden())
+                    << "parent-hidden" << (row && row->parent() && row->parent()->isHidden())
+                    << "match" << (std::ranges::find(search_matches_, external_id) != search_matches_.end())
+                    << "pinned" << bool(character && character->external)
+                    << "selected" << stable_id(viewport_.selected_object())
+                    << "session" << viewport_.project_session() << "revision" << owner.revision()
+                    << "window-active" << window_.isActiveWindow() << "viewport-exposed" << viewport_.isExposed();
+        };
+        const bool trace_filter = qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
+        if (trace_filter) trace_character_filter("before");
         kind_filter_->setCurrentText("Character");
-        if (items_.at(external_id)->isHidden()) return fail(__LINE__);
+        if (trace_filter) trace_character_filter("after");
+        if (items_.at(external_id)->isHidden()) {
+            if (!trace_filter) trace_character_filter("failed");
+            return fail(__LINE__);
+        }
         kind_filter_->setCurrentIndex(0);
         viewport_.preview_character({});
         viewport_.select_object(external_id);

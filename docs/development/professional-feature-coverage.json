@@ -912,7 +912,8 @@
       "test_evidence": [
         "docs/development/PHASE_07_VERIFICATION.md#criterion-15-outline-rebuild-and-geometry-feedback",
         "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-uv-interruption-and-nested-contour-evidence"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-uv-interruption-and-nested-contour-evidence",
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-nested-alpha-contours-and-tree-filter-tracing"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -938,7 +939,8 @@
       ],
       "test_evidence": [
         "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-trace-parameter-acceptance",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint",
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-nested-alpha-contours-and-tree-filter-tracing"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
