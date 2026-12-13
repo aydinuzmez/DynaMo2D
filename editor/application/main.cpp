@@ -558,7 +558,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                         const auto capture_path = mesh_capture < 0 ? QString{} : arguments.value(mesh_capture + 1);
                         if (topology_smoke) {
                             const bool ok = (production_path || !viewport->previewed_character()) &&
-                                viewport->exercise_viewport_topology(
+                                viewport->exercise_viewport_topology(window,
                                 capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());
                             qInfo() << "Main viewport region conversion and topology" << ok;
                             app.exit(ok ? 0 : 1);

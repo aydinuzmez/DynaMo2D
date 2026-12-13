@@ -122,7 +122,7 @@ Attachment Hover & Selection Outlines passed its 12 task checks in the verified 
 
 Criterion 13 is Done / PASS in the verified macOS ARM64 scope. Native Qt and Metal evidence covers the four-character rig workflow, Duplicate Rig, Make Unique, and external link creation and refresh. Criterion 14 retains the broader external override and conflict-resolution scope. [Criterion 13 verification](PHASE_07_VERIFICATION.md#criterion-13-external-link-and-refresh)
 
-Criterion 15 is Testing / PARTIAL. The main viewport exposes Setup topology and numeric UV actions through the existing command model. Native mesh tests exercise UV changes and vertex insertion. Direct verification of the remaining topology and conversion workflows is open. [Criterion 15 verification](PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint)
+Criterion 15 is Testing / PARTIAL. Native Setup tests cover constrained rebuilding with a viewport-picked edge, attachment-local UV editing and corrupt artwork rejection. Authored nested contour acceptance, UV replacement through an independent reopen, and the full overlay and ownership interruption matrix remain open. [Criterion 15 verification](PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint)
 
 ## Release management
 

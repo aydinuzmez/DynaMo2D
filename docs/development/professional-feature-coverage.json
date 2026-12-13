@@ -905,12 +905,13 @@
       "area": "Mesh and deformation",
       "requirement": "Manual and automatic triangulation",
       "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
-      "equivalent": "Manual ordered boundary and automatic rebuild from a single authored outline",
+      "equivalent": "Manual ordered boundary and automatic constrained rebuild from mesh contours",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-outline-rebuild-and-geometry-feedback"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-outline-rebuild-and-geometry-feedback",
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -918,7 +919,7 @@
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Extend automatic generation beyond a single existing boundary and verify complex cases.",
+      "gap": "Complete native acceptance for authored nested boundaries and invalid constrained contour arrangements.",
       "acceptance": "Provide artist-directed edges plus automatic valid triangulation with reversible rebuild.",
       "dependencies": [],
       "release": "Core v1.0",
@@ -935,7 +936,8 @@
         "engine/deformation/deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-trace-parameter-acceptance"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-trace-parameter-acceptance",
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -954,12 +956,13 @@
       "area": "Mesh and deformation",
       "requirement": "UV workflows",
       "reference": "https://en.esotericsoftware.com/spine-meshes",
-      "equivalent": "Main viewport numeric UV editing with stable identity and atomic undo and redo",
+      "equivalent": "Main viewport numeric UV editing and attachment-local affine adjustments with atomic undo and redo",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint",
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
@@ -967,7 +970,7 @@
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Verify native UV editing, image resize behavior and attachment-local transforms.",
+      "gap": "Verify prepared mesh UVs with combined artwork replacement and resize, isolated character ownership and independent cold reopen.",
       "acceptance": "Verify native UV editing, image resize behavior and attachment-local transforms.",
       "dependencies": [],
       "release": "Core v1.0",

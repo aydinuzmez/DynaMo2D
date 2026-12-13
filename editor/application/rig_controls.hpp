@@ -2326,26 +2326,36 @@ class RigControls {
             !project.undo() || project.object(green) != original_region) return fail(__LINE__);
 
         constexpr auto missing_path = "fixture-missing-artwork.png";
-        if (!project.execute(RegisterAsset{missing_path, {}})) return fail(__LINE__);
-        const auto missing_revision = project.revision();
-        const auto missing_history = project.history_usage();
-        bool missing_diagnosed = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
-            auto* asset = dialog->findChild<QComboBox*>("attachment.asset");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            auto* problem = dialog->findChild<QLabel*>("rig.problem");
-            if (asset && buttons && problem && choose_item(*asset, missing_path)) {
-                buttons->button(QDialogButtonBox::Ok)->click();
-                missing_diagnosed = problem->text().contains("missing");
-            }
-            dialog->reject();
-        });
-        if (!actions_.invoke("rig.attachment_configure") || !missing_diagnosed ||
-            project.revision() != missing_revision ||
-            project.history_usage().undo_entries != missing_history.undo_entries ||
-            project.object(green) != original_region || !project.undo()) return fail(__LINE__);
+        constexpr auto invalid_path = "fixture-invalid-artwork.png";
+        const QByteArray invalid_png("This file is deliberately not a PNG.");
+        QFile invalid_image(directory.filePath(invalid_path));
+        if (!invalid_image.open(QIODevice::WriteOnly) ||
+            invalid_image.write(invalid_png) != invalid_png.size() || !invalid_image.flush()) return fail(__LINE__);
+        invalid_image.close();
+        for (const auto* rejected_path : {missing_path, invalid_path}) {
+            if (!project.execute(RegisterAsset{rejected_path, {}})) return fail(__LINE__);
+            const auto revision = project.revision();
+            const auto history = project.history_usage();
+            bool diagnosed = false;
+            QTimer::singleShot(0, &window_, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
+                auto* asset = dialog->findChild<QComboBox*>("attachment.asset");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                auto* problem = dialog->findChild<QLabel*>("rig.problem");
+                if (asset && buttons && problem && choose_item(*asset, rejected_path)) {
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    diagnosed = dialog->isVisible() && problem->text().contains("supported PNG") &&
+                                (rejected_path != missing_path || problem->text().contains("missing"));
+                }
+                dialog->reject();
+            });
+            if (!actions_.invoke("rig.attachment_configure") || !diagnosed ||
+                project.revision() != revision || project.history_usage().undo_entries != history.undo_entries ||
+                project.history_usage().redo_entries != history.redo_entries ||
+                project.object(green) != original_region || !project.undo()) return fail(__LINE__);
+        }
+        if (!invalid_image.open(QIODevice::ReadOnly) || invalid_image.readAll() != invalid_png) return fail(__LINE__);
 
         viewport_.select_object(front);
         if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {

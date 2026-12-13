@@ -1317,7 +1317,7 @@ bool Viewport::exercise_viewport_auto_key(ObjectId clip, const QString& director
     return false;
 }
 
-bool Viewport::exercise_viewport_topology(const QString& directory) {
+bool Viewport::exercise_viewport_topology(QWidget& window, const QString& directory) {
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup) return false;
     const auto fail = [](int line) {
         qWarning() << "Native viewport topology assertion failed at line" << line;
@@ -1334,6 +1334,12 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         QTimer::singleShot(5000, &loop, &QEventLoop::quit);
         loop.exec();
         return *saved;
+    };
+    const auto click = [&](Vector2 at, Qt::KeyboardModifiers modifiers = {}) {
+        const QPointF point(at.x, at.y);
+        QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, modifiers);
+        QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, modifiers);
+        return route_pointer(press) && route_pointer(release);
     };
     QObject dialog_callbacks;
     scene_.prepare();
@@ -1356,17 +1362,30 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
             document().history_usage().undo_entries == history.undo_entries &&
             document().history_usage().redo_entries == history.redo_entries && frame("pinned-read-only");
     }
-    const QPointer window(QApplication::activeWindow());
+    const auto trace_topology = [&](const char* event, const char* action) {
+        if (!qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE")) return;
+        auto* modal = QApplication::activeModalWidget();
+        const auto history = document().history_usage();
+        qInfo() << "Native topology" << event << action
+                << "window-active" << window.isActiveWindow() << "viewport-exposed" << isExposed()
+                << "focus" << (QApplication::focusWidget() ? QApplication::focusWidget()->objectName() : QString{})
+                << "modal" << (modal ? modal->objectName() : QString{})
+                << "session" << project_session() << "revision" << document().revision()
+                << "undo" << history.undo_entries << "redo" << history.redo_entries;
+    };
     const auto menu_action = [&](const char* id) {
+        trace_topology("lookup", id);
         input_actions_->refresh_availability();
         const auto definition = input_actions_->actions().find(QString::fromLatin1(id));
-        if (definition == input_actions_->actions().end() || !window) return false;
-        for (auto* action : window->findChildren<QAction*>()) {
+        if (definition == input_actions_->actions().end()) return false;
+        for (auto* action : window.findChildren<QAction*>()) {
             if (action->text() == definition->second.label && action->isEnabled()) {
                 action->trigger();
+                trace_topology("returned", id);
                 return true;
             }
         }
+        trace_topology("unavailable", id);
         return false;
     };
     const auto visible_region = std::ranges::find_if(scene_.items, [&](const render::Item& item) {
@@ -1402,10 +1421,14 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
                 UpdateRig{region->id, image_region}})) return fail(__LINE__);
         scene_.prepare();
         const auto alpha_source = document().object(region->id);
+        bool alpha_dialog_delivered = false;
         const auto modal = [&](bool accept, bool interrupt = false, int threshold_value = 150, int sample_count = 12, bool switch_mode = false) {
+            alpha_dialog_delivered = false;
             QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt, threshold_value, sample_count, switch_mode] {
+                trace_topology("dialog callback", "alpha generation");
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 if (!dialog || dialog->objectName() != "mesh.alpha_generation") return;
+                alpha_dialog_delivered = true;
                 if (auto* threshold = dialog->findChild<QSpinBox*>("mesh.alpha_threshold")) threshold->setValue(threshold_value);
                 if (auto* resolution = dialog->findChild<QSpinBox*>("mesh.alpha_resolution")) resolution->setValue(sample_count);
                 if (interrupt) {
@@ -1431,14 +1454,17 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         const auto revision = document().revision();
         const auto usage = document().history_usage();
         modal(false);
-        if (!menu_action("mesh.trace_image") || document().revision() != revision ||
-            document().history_usage().undo_entries != usage.undo_entries) return fail(__LINE__);
+        if (!menu_action("mesh.trace_image")) return fail(__LINE__);
+        if (!alpha_dialog_delivered) return fail(__LINE__);
+        if (document().revision() != revision || document().object(region->id) != alpha_source ||
+            document().history_usage().undo_entries != usage.undo_entries ||
+            document().history_usage().redo_entries != usage.redo_entries) return fail(__LINE__);
         modal(true, true);
-        if (!menu_action("mesh.trace_image") || document().revision() != revision ||
+        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || document().revision() != revision ||
             document().history_usage().undo_entries != usage.undo_entries ||
             !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
         modal(true, false, 150, 12, true);
-        if (!menu_action("mesh.trace_image") || document().revision() != revision ||
+        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || document().revision() != revision ||
             document().history_usage().undo_entries != usage.undo_entries ||
             !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
         struct AlphaCase {
@@ -1454,7 +1480,7 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
             const auto before = document().revision();
             const auto history = document().history_usage();
             modal(true, false, sample.threshold, sample.samples);
-            if (!menu_action("mesh.trace_image") || document().revision() != before + 1 ||
+            if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || document().revision() != before + 1 ||
                 document().history_usage().undo_entries != history.undo_entries + 1 ||
                 document().object(region->id) != alpha_source) return fail(__LINE__);
             const auto generated_id = selected_object();
@@ -1472,7 +1498,7 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
             scene_.prepare();
             const auto before = document().revision();
             modal(true);
-            if (!menu_action(action) || document().revision() != before + 1 ||
+            if (!menu_action(action) || !alpha_dialog_delivered || document().revision() != before + 1 ||
                 document().object(region->id) != alpha_source) return fail(__LINE__);
             const auto generated_id = selected_object();
             const auto generated = document().object(generated_id);
@@ -1501,6 +1527,35 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
             if (!input_actions_->invoke("mesh.viewport_edges") || !mesh_item() ||
                 !frame(tracing ? "00-alpha-trace" : "00-alpha-hull")) return fail(__LINE__);
             if (tracing) {
+                // Select an interior segment through viewport picking before rebuilding the ring and island.
+                const auto* rendered = mesh_item();
+                if (!rendered || !rendered->mesh) return fail(__LINE__);
+                std::map<std::array<std::uint32_t, 2>, unsigned> edge_uses;
+                const auto& indices = rendered->mesh->indices;
+                for (std::size_t i = 0; i < indices.size(); i += 3)
+                    for (std::size_t j = 0; j < 3; ++j) {
+                        std::array edge{indices[i + j], indices[i + (j + 1) % 3]};
+                        std::ranges::sort(edge);
+                        ++edge_uses[edge];
+                    }
+                for (const auto& [edge, uses] : edge_uses) {
+                    if (uses != 2) continue;
+                    const auto a = camera_.screen(mesh_world(*rendered, edge[0]));
+                    const auto b = camera_.screen(mesh_world(*rendered, edge[1]));
+                    const auto midpoint = (a + b) * 0.5;
+                    if (midpoint.x < 0 || midpoint.y < 0 || midpoint.x >= width() || midpoint.y >= height()) continue;
+                    if (!click(midpoint)) return fail(__LINE__);
+                    if (mesh_selection_.size() == 1) {
+                        const auto picked = *mesh_selection_.begin();
+                        const auto picked_edge = edge_uses.find(std::array{picked[0], picked[1]});
+                        if (picked_edge != edge_uses.end() && picked_edge->second == 2) break;
+                    }
+                }
+                if (mesh_selection_.size() != 1) return fail(__LINE__);
+                const auto segment = *mesh_selection_.begin();
+                if (edge_uses[std::array{segment[0], segment[1]}] != 2) return fail(__LINE__);
+                const auto first = mesh->vertices[segment[0]].id;
+                const auto second = mesh->vertices[segment[1]].id;
                 QTimer::singleShot(0, &dialog_callbacks, [] {
                     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
                         if (auto* yes = box->button(QMessageBox::Yes)) yes->click();
@@ -1524,7 +1579,11 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
                     artwork.setAutoRemove(false);
                 }
 #endif
-                if (geometry.vertices != mesh->vertices || geometry.triangles.size() != 88 ||
+                const auto retained_segment = std::ranges::count_if(geometry.triangles, [&](const auto& face) {
+                    return std::ranges::find(face.vertices, first) != face.vertices.end() &&
+                           std::ranges::find(face.vertices, second) != face.vertices.end();
+                });
+                if (retained_segment != 2 || geometry.vertices != mesh->vertices || geometry.triangles.size() != 88 ||
                     !frame("00b-alpha-contour-rebuild") ||
                     !document().undo() || document().object(generated_id) != generated ||
                     !document().redo() || document().object(generated_id) != rebuilt ||
@@ -1593,14 +1652,20 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         if (changed == edited_link.regions.end() || changed->second.uv_transform != expected_uv ||
             document().object(*attachment_id) != original_attachment) return fail(__LINE__);
     } else if (std::get<MeshAttachmentDefinition>(changed_uv->rig).uv_transform != expected_uv) return fail(__LINE__);
-    scene_.prepare();
-    const auto rendered_uv = std::ranges::find(scene_.items, *attachment_id, &render::Item::id);
-    const auto mapped = expected_uv.local_to_world(quad.vertices.front().uv);
-    if (rendered_uv == scene_.items.end() || !rendered_uv->mesh ||
-        rendered_uv->mesh->vertices.front().u != static_cast<float>(mapped.x) ||
-        rendered_uv->mesh->vertices.front().v != static_cast<float>(mapped.y) ||
-        !frame("01a-attachment-uv") || !document().undo() || document().object(edited_id) != unedited ||
-        !document().redo() || document().object(edited_id) != changed_uv) return fail(__LINE__);
+    const auto prepared_uv_matches = [&](const Transform2D& transform) {
+        scene_.prepare();
+        const auto rendered = std::ranges::find(scene_.items, *attachment_id, &render::Item::id);
+        return rendered != scene_.items.end() && rendered->mesh &&
+            std::ranges::equal(rendered->mesh->vertices, quad.vertices,
+                [&](const auto& prepared, const MeshVertex& source) {
+                    const auto uv = transform.local_to_world(source.uv);
+                    return prepared.u == static_cast<float>(uv.x) && prepared.v == static_cast<float>(uv.y);
+                });
+    };
+    if (!prepared_uv_matches(expected_uv) || !frame("01a-attachment-uv") ||
+        !document().undo() || document().object(edited_id) != unedited ||
+        !prepared_uv_matches({}) || !document().redo() || document().object(edited_id) != changed_uv ||
+        !prepared_uv_matches(expected_uv)) return fail(__LINE__);
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     const auto uv_encoded = ProjectFormat::encode(document());
     if (!uv_encoded) return fail(__LINE__);
@@ -1655,7 +1720,7 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
     } else {
         dragged_transform = std::get<MeshAttachmentDefinition>(dragged->rig).uv_transform;
     }
-    if (dragged_transform != Transform2D{{}, {0.25, 0}} ||
+    if (dragged_transform != Transform2D{{}, {0.25, 0}} || !prepared_uv_matches(*dragged_transform) ||
         !frame("01b-drag-attachment-uv") || !document().undo() ||
         document().object(edited_id) != unedited || !document().redo() ||
         document().object(edited_id) != dragged) return fail(__LINE__);
@@ -1665,12 +1730,6 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         scene_.prepare();
         return ((mesh_tool_ == expected && mesh_item()) || input_actions_->invoke(QString::fromLatin1(action))) &&
             mesh_tool_ == expected && mesh_item();
-    };
-    const auto click = [&](Vector2 at, Qt::KeyboardModifiers modifiers = {}) {
-        const QPointF point(at.x, at.y);
-        QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, modifiers);
-        QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, modifiers);
-        return route_pointer(press) && route_pointer(release);
     };
     const auto vertex = [&](std::uint32_t index) { return camera_.screen(mesh_world(*mesh_item(), index)); };
     const auto check = [&](const char* action, const auto& valid, const QString& proof = {}) {
