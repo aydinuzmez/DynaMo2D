@@ -1145,3 +1145,29 @@ vcpkg” also contains configuration, compilation and CTest. The active step
 alone cannot identify the current command or show that the older bootstrap
 failure recurred. Keep Windows x64 editor acceptance pending and D3D12 runtime
 NOT VERIFIED.
+
+### Criterion 15 Windows editor build follow-up
+
+Foundation [49099020597](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49099020597)
+tested revision `4b7a4981156e2decf07ff362c02c515d944dc71d`. Job logs show
+macOS ARM64 headless 63/63 in Debug, Release and ASan/UBSan, macOS ARM64 editor
+64/64 in both Debug and Release with hosted CI filters, and Windows x64 headless
+63/63 in both Debug and Release. The Windows x64 editor job was still running
+and its log was unavailable at review.
+
+The earlier [Windows editor job](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49092451924/job/151011831328)
+completed with a Debug C++ compilation failure after vcpkg bootstrap and CMake
+configuration succeeded. MSVC reported C4458 for two locals shadowing Qt
+members and C4130 for a pointer comparison against a string constant in the
+missing-artwork test. The fixes rename the locals and compare the asset path by
+value. Warnings remain errors and the missing-file diagnostic assertion
+remains in place. Windows editor build and test acceptance awaits confirmation
+on the fixed revision. The macOS ARM64 Debug, Release and ASan/UBSan editor
+builds and all three background suites passed after the fix, with 64/64 tests
+per suite. D3D12 runtime remains NOT VERIFIED.
+
+The separate graphical session remains unavailable. The native preview and
+playback fixtures and the synthetic typing and focus checks are still pending.
+The historical exposure, Tree-filter and alpha-dialog traces provide no new
+causal attribution at this checkpoint. No native deadlines, pixel comparisons,
+or production activation behavior changed.

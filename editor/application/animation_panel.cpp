@@ -1656,10 +1656,10 @@ bool AnimationPanel::exercise() {
     if (s.viewport.document().revision() != revision + 1)
         return failed(__LINE__);
     auto current = s.viewport.document().object(s.id);
-    const auto& data = std::get<AnimationDefinition>(current->rig);
+    const auto& edited_clip = std::get<AnimationDefinition>(current->rig);
     const auto track = std::ranges::find_if(
-        data.tracks, [&](const auto& row) { return row.target == target && row.channel == property; });
-    if (track == data.tracks.end() || track->keys.front().id != first.id ||
+        edited_clip.tracks, [&](const auto& row) { return row.target == target && row.channel == property; });
+    if (track == edited_clip.tracks.end() || track->keys.front().id != first.id ||
         track->keys.front().time != destination)
         return failed(__LINE__);
     if (!s.viewport.document().undo())

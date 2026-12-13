@@ -2371,7 +2371,7 @@ class RigControls {
                 if (asset && buttons && problem && choose_item(*asset, rejected_path)) {
                     buttons->button(QDialogButtonBox::Ok)->click();
                     diagnosed = dialog->isVisible() && problem->text().contains("supported PNG") &&
-                                (rejected_path != missing_path || problem->text().contains("missing"));
+                                (std::string_view{rejected_path} != missing_path || problem->text().contains("missing"));
                 }
                 dialog->reject();
             });
@@ -4940,9 +4940,9 @@ class RigControls {
             const auto* current = currentItem();
             if (!current || !begin(item_id(*current))) return;
             auto* drag = new QDrag(this);
-            auto* data = new QMimeData;
-            data->setData("application/x-dynamo-hierarchy-item", {});
-            drag->setMimeData(data);
+            auto* mime = new QMimeData;
+            mime->setData("application/x-dynamo-hierarchy-item", {});
+            drag->setMimeData(mime);
             const auto description = scope();
             if (!description.isEmpty()) {
                 QLabel caption(description);
