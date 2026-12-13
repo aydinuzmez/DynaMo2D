@@ -1483,6 +1483,16 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto region = document().object(visible_region->id);
     select_object(region->id);
     if (input_actions_->available("mesh.trace_image")) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        QTemporaryFile alpha_replacement(QFileInfo(project_path()).dir().filePath("alpha-session-XXXXXX.dynamo"));
+        if (!alpha_replacement.open()) return fail(__LINE__);
+        alpha_replacement.close();
+        const auto alpha_replacement_path = alpha_replacement.fileName();
+        if (!save_project(alpha_replacement_path)) return fail(__LINE__);
+        const auto alpha_expected = ProjectFormat::encode(document());
+        const auto alpha_saved_revision = document().revision();
+        if (!alpha_expected) return fail(__LINE__);
+#endif
         QTemporaryFile artwork(QFileInfo(project_path()).dir().filePath("alpha-acceptance-XXXXXX.png"));
         if (!artwork.open()) return fail(__LINE__);
         // Original artwork with a ring, a nested island and a separate island.
@@ -1512,9 +1522,9 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const auto alpha_source = document().object(region->id);
         bool alpha_dialog_delivered = false;
         const auto modal = [&](bool accept, bool interrupt = false, int threshold_value = 150, int sample_count = 12, bool switch_mode = false,
-                               std::function<void()> before_confirm = {}) {
+                               std::function<void()> before_confirm = {}, bool* confirmation_delivered = nullptr) {
             alpha_dialog_delivered = false;
-            QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt, threshold_value, sample_count, switch_mode, before_confirm] {
+            QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt, threshold_value, sample_count, switch_mode, before_confirm, confirmation_delivered] {
                 trace_topology("dialog callback", "alpha generation");
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 if (!dialog || dialog->objectName() != "mesh.alpha_generation") return;
@@ -1535,6 +1545,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 if (accept) {
                     if (auto* box = dialog->findChild<QDialogButtonBox*>())
                         if (auto* button = box->button(QDialogButtonBox::Ok); button && button->isEnabled()) {
+                            if (confirmation_delivered) *confirmation_delivered = true;
                             button->click();
                             return;
                         }
@@ -1827,6 +1838,28 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             document().object(region->id) != alpha_source) return fail(__LINE__);
         if (!document().undo() || !document().undo() || document().object(region->id) != region)
             return fail(__LINE__);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        if (!document().redo() || !document().redo() || document().object(region->id) != alpha_source)
+            return fail(__LINE__);
+        scene_.prepare();
+        mesh_edit_message_.clear();
+        const auto alpha_session = project_session();
+        bool alpha_reopened = false;
+        bool alpha_confirmed = false;
+        modal(true, false, 150, 12, false, [&] {
+            alpha_reopened = open_project(alpha_replacement_path);
+        }, &alpha_confirmed);
+        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || !alpha_confirmed || !alpha_reopened ||
+            project_session() == alpha_session || !mesh_edit_message_.contains("authoring context changed") ||
+            document().revision() != alpha_saved_revision || document().history_usage().undo_entries != 0 ||
+            document().history_usage().redo_entries != 0 || mesh_gesture_ || !mesh_selection_.empty())
+            return fail(__LINE__);
+        const auto alpha_observed = ProjectFormat::encode(document());
+        if (!alpha_observed || *alpha_observed != *alpha_expected) return fail(__LINE__);
+        if (owner) preview_character(owner->id);
+        qInfo("Native alpha confirmation rejected after project replacement");
+#endif
+        if (document().object(region->id) != region) return fail(__LINE__);
         select_object(region->id);
         scene_.prepare();
     }
@@ -2507,6 +2540,46 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     if (!tool("mesh.viewport_vertices", MeshTool::vertex) || !frame("08-reopened")) return fail(__LINE__);
     qInfo("Native viewport topology verified stale selection, Animate denial, document replacement and deterministic reopen");
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto outline_expected = ProjectFormat::encode(document());
+    const auto outline_revision = document().revision();
+    if (!outline_expected) return fail(__LINE__);
+    const auto confirm_stale_outline = [&](const auto& interrupt, const std::string& expected,
+                                           std::uint64_t expected_revision) {
+        mesh_edit_message_.clear();
+        bool delivered = false;
+        bool interrupted = false;
+        QTimer::singleShot(0, &dialog_callbacks, [&] {
+            auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!dialog || !dialog->text().contains("preserve selected edges")) return;
+            interrupted = interrupt();
+            if (auto* yes = dialog->button(QMessageBox::Yes); yes && yes->isEnabled()) {
+                delivered = true;
+                yes->click();
+            }
+        });
+        if (!menu_action("mesh.viewport_triangulate_outline") || !delivered || !interrupted ||
+            !mesh_edit_message_.contains("authoring context changed") ||
+            document().revision() != expected_revision || document().history_usage().undo_entries != 0 ||
+            document().history_usage().redo_entries != 0 || mesh_gesture_ || !mesh_selection_.empty())
+            return false;
+        const auto observed = ProjectFormat::encode(document());
+        return observed && *observed == expected;
+    };
+    if (character && !confirm_stale_outline([&] {
+            preview_character({});
+            const auto left = !previewed_character();
+            preview_character(character);
+            select_object(mesh_id);
+            return left && previewed_character() == character;
+        }, *outline_expected, outline_revision)) return fail(__LINE__);
+    if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    const auto outline_session = project_session();
+    if (!confirm_stale_outline([&] {
+            return open_project(path) && project_session() != outline_session;
+        }, *outline_expected, outline_revision)) return fail(__LINE__);
+    if (character) preview_character(character);
+    qInfo("Native outline confirmation rejected after owner change and project replacement");
+
     const auto pinned_path = qEnvironmentVariable("DYNAMO_TOPOLOGY_PINNED_REOPEN");
     if (link && !pinned_path.isEmpty()) {
         const auto path_bytes = pinned_path.toUtf8();
@@ -2514,6 +2587,13 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             std::filesystem::path(std::u8string(path_bytes.cbegin(), path_bytes.cend())));
         if (!pinned) return fail(__LINE__);
         const auto expected = ProjectFormat::encode(**pinned);
+        const auto outline_pinned_session = project_session();
+        if (!expected || !tool("mesh.viewport_vertices", MeshTool::vertex) ||
+            !confirm_stale_outline([&] {
+                return open_project(pinned_path) && project_session() != outline_pinned_session;
+            }, *expected, (*pinned)->revision()) || !open_project(path)) return fail(__LINE__);
+        preview_character(character);
+        qInfo("Native outline confirmation rejected after pinned document replacement");
         const auto prior_session = project_session();
         select_object(*attachment_id);
         drag_uv(UvPreviewExit::pinned, pinned_path);

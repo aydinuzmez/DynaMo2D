@@ -1049,8 +1049,8 @@ Scope is the macOS ARM64 native Qt editor and its Metal and CPU deformation path
 | Edit per-vertex and attachment-local UVs, including undo and redo | PASS | [UV dragging](#criterion-15-constrained-contours-and-uv-dragging) and [independent UV record](#criterion-15-independent-attachment-uv-record) |
 | Replace artwork with an active UV override, edit applicable region metadata, reject invalid artwork and verify persistence | PASS | [Region edits](#criterion-15-native-artwork-replacement-and-region-edits), [exact cold reopen](#criterion-15-independent-attachment-uv-record) and [linked invalid assets](#criterion-15-linked-invalid-artwork-and-hover-interruption). Crop, pivot and dimensions are region properties. |
 | Inspect topology and display vertices, edges and selected elements | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification) and [hover evidence](#criterion-15-linked-invalid-artwork-and-hover-interruption) |
-| UV, invalid geometry and bind-versus-evaluated feedback across edit contexts | PARTIAL | [Overlay checkpoints](#criterion-15-outline-rebuild-and-geometry-feedback) and [hover interruption](#criterion-15-linked-invalid-artwork-and-hover-interruption). The [near-collinear fixture](#criterion-15-near-collinear-oracle-and-alpha-interruptions) verifies the diagnostic with no selected element. Bind-versus-evaluated feedback during playback and context changes lacks complete evidence. |
-| Cancel stale authoring on selection, tool, mode, owner, revision or session changes | PARTIAL | [Stale outline](#criterion-15-stale-outline-confirmation), [UV interruption](#criterion-15-independent-attachment-uv-record), [hover changes](#criterion-15-mesh-smoke-exposure-tracing), and [shared and pinned callbacks](#criterion-15-shared-and-pinned-session-callbacks). The matrix covers representative gestures and callbacks. Alpha owner and revision callbacks have [native evidence](#criterion-15-near-collinear-oracle-and-alpha-interruptions). Alpha session and outline owner/session combinations remain incomplete. |
+| UV, invalid geometry and bind-versus-evaluated feedback across edit contexts | PARTIAL | [Overlay checkpoints](#criterion-15-outline-rebuild-and-geometry-feedback) and [hover interruption](#criterion-15-linked-invalid-artwork-and-hover-interruption). The [near-collinear fixture](#criterion-15-near-collinear-oracle-and-alpha-interruptions) verifies the diagnostic with no selected element. [Presented bind and evaluated geometry during playback and context changes](#criterion-15-session-fixtures-and-isolated-verification) still needs native evidence. |
+| Cancel stale authoring on selection, tool, mode, owner, revision or session changes | PARTIAL | [Stale outline](#criterion-15-stale-outline-confirmation), [UV interruption](#criterion-15-independent-attachment-uv-record), [hover changes](#criterion-15-mesh-smoke-exposure-tracing), and [shared and pinned callbacks](#criterion-15-shared-and-pinned-session-callbacks). The matrix covers representative gestures and callbacks. Alpha owner and revision callbacks have [native evidence](#criterion-15-near-collinear-oracle-and-alpha-interruptions). Alpha session and outline owner/session combinations remain incomplete. [New fixtures](#criterion-15-session-fixtures-and-isolated-verification) cover pending alpha and outline confirmations in code and await native execution. |
 | Preserve shared definitions, sparse overrides, and pinned source integrity | PASS | [Independent UV record](#criterion-15-independent-attachment-uv-record), [linked invalid artwork](#criterion-15-linked-invalid-artwork-and-hover-interruption), and [pinned session evidence](#criterion-15-shared-and-pinned-session-callbacks) |
 | Complete normal authoring in the textured main viewport | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification). Modal value entry and UV adjustment use the existing editor workflow. |
 | Verify native reliability | PARTIAL | [Exposure trace](#criterion-15-mesh-smoke-exposure-tracing) preserves the 82/83 run and passing follow-ups. The original exposure timeout and the independent Tree-filter and alpha-dialog incidents remain unattributed. |
@@ -1069,3 +1069,49 @@ The alpha dialog fixture delivers a real confirmation after an embedded owner ro
 The historical mesh-smoke exposure timeout, Tree-filter failure and alpha-dialog failure remain separately unattributed. Both previously requested Windows editor runs were still in progress at the checkpoint. Windows D3D12 runtime remains NOT VERIFIED.
 
 Full local verification passed 63/63 for each of five headless configurations and 83/83 for native Debug and Release. Full ASan/UBSan passed 82/83, including the near-collinear and alpha tests. The mesh smoke reproduced an exposure timeout. At 0.537 s it was waiting for a drawable, at 0.553 s its inactive viewport lost exposure, and at 15.321 s it hit the existing deadline at startup stage 0. The host was still visible. No first presentation or workflow callback was recorded. This trace locates the failure before callback delivery, while the trigger for exposure loss remains unattributed. The isolated traced mesh-smoke rerun passed. Deadlines and assertions remain unchanged.
+
+### Criterion 15 session fixtures and isolated verification
+
+The topology smoke fixture now stages an alpha preview, replaces the active
+document before the modal confirmation, and requires delivery through the
+enabled confirmation button. It compares the replacement against the complete
+pre-recorded project serialization, revision and both empty history stacks.
+The prior alpha undo assertions and the real owner and revision confirmations
+remain in the fixture.
+
+The outline fixture requires an actual confirmation after an embedded owner
+round trip, reopening the saved document, and reopening the pinned consumer.
+It requires a fresh authoring-context diagnostic, unchanged encoded records and
+revision, unchanged history, and cleared gesture and element selection state.
+The existing driver still compares source and consumer file hashes before and
+after the fixture. Native execution of these new assertions is pending.
+
+The existing playback observer verifies rendered attachment outlines against the
+evaluated mesh. The existing bind-overlay capture is in Setup. These results
+leave direct bind-versus-evaluated overlay verification during playback and
+context changes open. The next native check should compare both sets of edges
+on presented frames, including a context change while playback is active.
+
+The reproduced mesh-smoke timeout remains a pre-presentation exposure loss.
+The host remained visible and neither first presentation nor callback delivery
+was observed. The trace establishes event order and leaves the cause of exposure
+loss open. The historical Tree-filter and alpha-dialog failures remain separate
+and unattributed. This checkpoint changes no production activation policy,
+deadlines or assertions.
+
+The macOS ARM64 Debug, Release and ASan/UBSan editor builds succeeded and
+each background preset passed 64/64. These runs include windowless Metal
+compute. The full native desktop suites were not run for this checkpoint.
+No isolated graphical
+session was available for native tests or direct typing and focus verification.
+Use a dedicated macOS runner or a disposable macOS guest with a fresh test
+account, a logged-in graphical session and working Metal. First verify that the
+guest exposes a usable Metal adapter and can present a frame. Run the disposable
+typing receiver and synthetic input wholly in that session and record
+application switches, editor-window appearance and the received test string.
+Use a dedicated Mac for native Metal evidence if the guest lacks that capability.
+
+Foundation run [49096468949](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49096468949)
+passed the hosted macOS ARM64 editor and headless jobs and the Windows x64
+headless job. The Windows editor job was still in progress at review. Foundation
+CI excludes native GPU presentation tests. D3D12 runtime remains NOT VERIFIED.
