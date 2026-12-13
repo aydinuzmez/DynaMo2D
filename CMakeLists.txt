@@ -49,6 +49,10 @@ if(FOUNDATION_PROJECT_FORMAT)
     add_library(foundation_format STATIC engine/scene/project_format.cpp engine/scene/rig_json.cpp)
     target_link_libraries(foundation_format PUBLIC foundation_core PRIVATE nlohmann_json::nlohmann_json)
     foundation_target(foundation_format)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        # MSVC 19.52 reports unreachable code in instantiated nlohmann JSON readers.
+        target_compile_options(foundation_format PRIVATE /wd4702)
+    endif()
 endif()
 
 add_library(foundation_render_scene STATIC engine/renderer/scene.cpp engine/renderer/attachment_outline.cpp)
