@@ -755,7 +755,7 @@ void ViewportScene::evaluate_rigs() {
             const auto active_bone = brush ? std::ranges::find(rig.definition->bones(), brush->bone, &CompiledRig::Bone::id)
                                            : rig.definition->bones().end();
             for (std::size_t i = 0; i < positions.size(); ++i) {
-                const auto uv = attachment.definition->vertices()[i].uv;
+                const auto uv = attachment.uv_transform.local_to_world(attachment.definition->vertices()[i].uv);
                 auto point = positions[i];
                 auto color = render::white;
                 if (brush && active_bone != rig.definition->bones().end()) {

@@ -33,3 +33,7 @@ A sparse FFD record binds its object ID to a vertex of its parent mesh. Warp-poi
 ## Version 6 presentation order
 
 An explicitly ordered sibling may have an unsigned `sibling_order` rank in its object record. Objects in the file remain sorted by persistent ID. Within a parent, ranked siblings precede unranked siblings. Equal ranks break ties by ID. Documents from versions 1–5 load with all siblings initially unranked and retain their ID-based order. The writer emits version 6 when a record has an explicit rank.
+
+### Attachment UV transforms
+
+Mesh attachment records may carry a normalized affine `uv_transform`. Omission means identity and the writer omits the identity field. Character appearance entries can carry an optional replacement affine for a mesh attachment, independently of its image and placement overrides. Older project files load with their original UV mapping. Applications predating this optional field may reject files that contain it. Make Unique materializes the effective affine on the resulting attachment. The affine is independent of mesh topology revision because it maps mesh UV coordinates and contains no stable vertex references.

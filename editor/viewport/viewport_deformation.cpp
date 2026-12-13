@@ -1,11 +1,20 @@
 #include "viewport.hpp"
 #include "../application/animation_panel.hpp"
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include <foundation/project_format.hpp>
+#endif
 
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QDebug>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QPushButton>
+#include <QSpinBox>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QRegularExpression>
@@ -290,6 +299,201 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
         mesh_selection_.clear();
     mesh_edit_message_.clear();
     availability_dirty_ = true;
+}
+
+bool Viewport::can_adjust_attachment_uv() const {
+    const auto selected = scene_.document()->object(selected_object());
+    const auto owner = scene_.document()->object(previewed_character());
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    if (!selected || selected_.size() != 1 || !std::holds_alternative<MeshAttachmentDefinition>(selected->rig) ||
+        (link && link->external)) return false;
+    if (link) {
+        auto root = selected;
+        while (root && root->parent) root = scene_.document()->object(root->parent);
+        if (!root || root->id != link->skeleton) return false;
+    }
+    const auto item = std::ranges::find(scene_.items, selected->id, &render::Item::id);
+    return item != scene_.items.end() && item->visible;
+}
+
+void Viewport::adjust_attachment_uv() {
+    if (!can_adjust_attachment_uv()) return;
+    const auto record = document().object(selected_object());
+    auto attachment = std::get<MeshAttachmentDefinition>(record->rig);
+    const auto character = previewed_character();
+    const auto owner = document().object(character);
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    const auto session = project_session();
+    const auto epoch = mesh_edit_context_epoch_;
+    const EditContext context{document().id(), document().revision()};
+    auto value = attachment.uv_transform;
+    if (link) {
+        const auto found = link->regions.find(record->id);
+        if (found != link->regions.end() && found->second.uv_transform) value = *found->second.uv_transform;
+    }
+    const auto initial = QStringLiteral("%1, %2, %3, %4, %5, %6")
+        .arg(value.linear.m00, 0, 'g', 17).arg(value.linear.m01, 0, 'g', 17)
+        .arg(value.linear.m10, 0, 'g', 17).arg(value.linear.m11, 0, 'g', 17)
+        .arg(value.translation.x, 0, 'g', 17).arg(value.translation.y, 0, 'g', 17);
+    bool accepted = false;
+    const auto text = QInputDialog::getText(QApplication::activeWindow(), QStringLiteral("Adjust Attachment UV"),
+        write_scope(link ? character : record->id) +
+            QStringLiteral("\nU′ = aU + bV + u; V′ = cU + dV + v. Enter a, b, c, d, u, v or Reset."),
+        QLineEdit::Normal, initial, &accepted);
+    if (!accepted) return;
+    if (session != project_session() || epoch != mesh_edit_context_epoch_ || selected_object() != record->id ||
+        character != previewed_character() || input_actions_->mode() != input::EditorMode::setup ||
+        !can_adjust_attachment_uv()) {
+        mesh_edit_message_ = QStringLiteral("Attachment UV edit cancelled because its authoring context changed.");
+        return;
+    }
+    const bool reset = text.trimmed().compare(QStringLiteral("Reset"), Qt::CaseInsensitive) == 0;
+    value = {};
+    if (!reset) {
+        const auto fields = text.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
+        std::array<double, 6> components{};
+        if (fields.size() != static_cast<qsizetype>(components.size())) {
+            mesh_edit_message_ = QStringLiteral("Attachment UV requires six finite coefficients.");
+            return;
+        }
+        for (std::size_t i = 0; i < components.size(); ++i) {
+            bool valid = false;
+            components[i] = fields[static_cast<qsizetype>(i)].toDouble(&valid);
+            if (!valid || !std::isfinite(components[i]) || std::abs(components[i]) > 1e6) {
+                mesh_edit_message_ = QStringLiteral("Attachment UV coefficient is invalid or out of range.");
+                return;
+            }
+        }
+        value = {{components[0], components[1], components[2], components[3]}, {components[4], components[5]}};
+    }
+    UpdateRig command{record->id, attachment};
+    if (link) {
+        auto changed = *link;
+        auto& appearance = changed.regions[record->id];
+        appearance.uv_transform = reset ? std::nullopt : std::optional(value);
+        if (!appearance.image && !appearance.offset && !appearance.uv_transform) changed.regions.erase(record->id);
+        command = {owner->id, std::move(changed)};
+    } else {
+        attachment.uv_transform = value;
+        command.definition = attachment;
+    }
+    const auto result = document().execute(command, context);
+    mesh_edit_message_ = result ? QString{} : QString::fromStdString(result.error().detail);
+}
+
+bool Viewport::can_generate_alpha_mesh() const {
+    const auto record = scene_.document()->object(selected_object());
+    const auto character = scene_.document()->object(previewed_character());
+    const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+    if (!record || !std::holds_alternative<RegionDefinition>(record->rig) || (link && link->external))
+        return false;
+    if (link) {
+        const auto appearance = link->regions.find(record->id);
+        if (appearance != link->regions.end() && appearance->second.image &&
+            appearance->second.image != record->asset) return false;
+    }
+    const auto item = std::ranges::find(scene_.items, record->id, &render::Item::id);
+    return item != scene_.items.end() && item->visible && item->texture >= 5 &&
+        scene_.images.contains(item->texture);
+}
+
+void Viewport::generate_alpha_mesh(bool convex_hull) {
+    if (!can_generate_alpha_mesh()) return;
+    const auto target = selected_object();
+    const auto item = std::ranges::find(scene_.items, target, &render::Item::id);
+    const auto image = scene_.images.at(item->texture);
+    const auto record = document().object(target);
+    const auto& region = std::get<RegionDefinition>(record->rig);
+    const EditContext context{document().id(), document().revision()};
+    const auto session = project_session();
+    const auto epoch = mesh_edit_context_epoch_;
+    const auto character = previewed_character();
+
+    QDialog dialog(QApplication::activeWindow());
+    dialog.setObjectName(QStringLiteral("mesh.alpha_generation"));
+    dialog.setWindowTitle(convex_hull ? QStringLiteral("Generate Image Hull") : QStringLiteral("Trace Image Alpha"));
+    QFormLayout form(&dialog);
+    auto* threshold = new QSpinBox(&dialog);
+    threshold->setRange(1, 255);
+    threshold->setValue(128);
+    threshold->setObjectName(QStringLiteral("mesh.alpha_threshold"));
+    auto* resolution = new QSpinBox(&dialog);
+    resolution->setRange(2, 64);
+    resolution->setValue(16);
+    form.addRow(QStringLiteral("Alpha threshold"), threshold);
+    form.addRow(QStringLiteral("Samples per axis"), resolution);
+    auto* preview = new QLabel(&dialog);
+    preview->setAccessibleName(QStringLiteral("Candidate geometry preview"));
+    form.addRow(preview);
+    auto* description = new QLabel(&dialog);
+    description->setWordWrap(true);
+    form.addRow(description);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    form.addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    std::optional<MeshGeometry> candidate;
+    const auto update_preview = [&] {
+        auto generated = mesh_from_alpha(image->rgba, image->width, image->height, region.uv,
+            static_cast<std::uint32_t>(resolution->value()), static_cast<std::uint8_t>(threshold->value()), convex_hull);
+        candidate.reset();
+        QPixmap canvas(300, 240);
+        canvas.fill(QColor(30, 38, 47));
+        QPainter painter(&canvas);
+        const QRectF plot(12, 12, 276, 216);
+        const auto& crop = region.uv;
+        const QImage source(image->rgba.data(), static_cast<int>(image->width), static_cast<int>(image->height),
+            static_cast<qsizetype>(image->width) * 4, QImage::Format_RGBA8888);
+        painter.save();
+        painter.translate(plot.center());
+        painter.scale(crop[0] > crop[2] ? -1 : 1, crop[1] > crop[3] ? -1 : 1);
+        painter.drawImage(QRectF(-plot.width() / 2, -plot.height() / 2, plot.width(), plot.height()), source,
+            QRectF(std::min(crop[0], crop[2]) * image->width, std::min(crop[1], crop[3]) * image->height,
+                std::abs(crop[2] - crop[0]) * image->width, std::abs(crop[3] - crop[1]) * image->height));
+        painter.restore();
+        const auto point = [&](Vector2 uv) {
+            return QPointF(plot.left() + uv.x * plot.width(), plot.top() + uv.y * plot.height());
+        };
+        if (generated) {
+            painter.setPen(QColor(85, 214, 209));
+            for (const auto& face : generated->triangles) {
+                QPolygonF polygon;
+                for (const auto vertex : face.vertices)
+                    polygon << point(generated->vertices[vertex.sequence - 1].uv);
+                painter.drawPolygon(polygon);
+            }
+            description->setText(write_scope(target) + QStringLiteral(" · %1 vertices, %2 faces")
+                .arg(generated->vertices.size()).arg(generated->triangles.size()));
+            candidate = std::move(*generated);
+        } else {
+            description->setText(QString::fromStdString(generated.error().detail));
+        }
+        painter.end();
+        preview->setPixmap(canvas);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(candidate.has_value());
+    };
+    QObject::connect(threshold, &QSpinBox::valueChanged, &dialog, [&] { update_preview(); });
+    QObject::connect(resolution, &QSpinBox::valueChanged, &dialog, [&] { update_preview(); });
+    update_preview();
+    if (dialog.exec() != QDialog::Accepted || !candidate) return;
+    if (project_session() != session || mesh_edit_context_epoch_ != epoch || previewed_character() != character ||
+        selected_object() != target || input_actions_->mode() != input::EditorMode::setup ||
+        document().id() != context.document || document().revision() != context.revision) {
+        mesh_edit_message_ = QStringLiteral("Mesh generation cancelled because its authoring context changed.");
+        return;
+    }
+    const auto commands = mesh_from_region(document(), target, &*candidate);
+    if (!commands) {
+        mesh_edit_message_ = QString::fromStdString(commands.error().detail);
+        return;
+    }
+    const auto created = document().execute(*commands, context);
+    if (!created) {
+        mesh_edit_message_ = QString::fromStdString(created.error().detail);
+        return;
+    }
+    mesh_edit_message_.clear();
+    select_object(created->created_objects.front());
 }
 
 std::vector<Viewport::LatticePoint> Viewport::lattice_points() const {
@@ -1049,10 +1253,10 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         select_object(source->id);
         const auto revision = document().revision();
         const auto history = document().history_usage();
-        for (const auto* action : {"mesh.from_region", "mesh.viewport_vertices", "mesh.viewport_edges",
+        for (const auto* action : {"mesh.from_region", "mesh.trace_image", "mesh.generate_hull", "mesh.viewport_vertices", "mesh.viewport_edges",
                                    "mesh.viewport_faces", "mesh.viewport_insert", "mesh.viewport_add_face",
                                    "mesh.viewport_delete", "mesh.viewport_split", "mesh.viewport_flip",
-                                   "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", "mesh.viewport_uv"})
+                                   "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", "mesh.viewport_uv", "mesh.attachment_uv"})
             if (input_actions_->invoke(QString::fromLatin1(action))) return fail(__LINE__);
         return document().revision() == revision && document().object(owner->id) == owner &&
             document().history_usage().undo_entries == history.undo_entries &&
@@ -1078,6 +1282,56 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
     if (visible_region == scene_.items.end()) return fail(__LINE__);
     const auto region = document().object(visible_region->id);
     select_object(region->id);
+    if (input_actions_->available("mesh.trace_image")) {
+        const auto modal = [&](bool accept) {
+            QTimer::singleShot(0, &dialog_callbacks, [accept] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "mesh.alpha_generation") return;
+                if (auto* threshold = dialog->findChild<QSpinBox*>("mesh.alpha_threshold")) threshold->setValue(150);
+                if (accept) {
+                    if (auto* box = dialog->findChild<QDialogButtonBox*>())
+                        if (auto* button = box->button(QDialogButtonBox::Ok); button && button->isEnabled()) {
+                            button->click();
+                            return;
+                        }
+                }
+                dialog->reject();
+            });
+        };
+        const auto revision = document().revision();
+        const auto usage = document().history_usage();
+        modal(false);
+        if (!menu_action("mesh.trace_image") || document().revision() != revision ||
+            document().history_usage().undo_entries != usage.undo_entries) return fail(__LINE__);
+        for (const auto* action : {"mesh.trace_image", "mesh.generate_hull"}) {
+            select_object(region->id);
+            scene_.prepare();
+            const auto before = document().revision();
+            modal(true);
+            if (!menu_action(action) || document().revision() != before + 1 ||
+                document().object(region->id) != region) return fail(__LINE__);
+            const auto generated_id = selected_object();
+            const auto generated = document().object(generated_id);
+            const auto* mesh = generated ? std::get_if<MeshDefinition>(&generated->rig) : nullptr;
+            scene_.prepare();
+            if (!mesh || mesh->triangles.empty() || !input_actions_->invoke("mesh.viewport_edges") || !mesh_item() ||
+                !frame(action == std::string_view("mesh.trace_image") ? "00-alpha-trace" : "00-alpha-hull") ||
+                !document().undo() || document().object(generated_id) || !document().redo() ||
+                document().object(generated_id) != generated || !document().undo()) return fail(__LINE__);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (!document().redo()) return fail(__LINE__);
+            const auto encoded = ProjectFormat::encode(document());
+            if (!encoded) return fail(__LINE__);
+            const auto decoded = ProjectFormat::decode(*encoded);
+            if (!decoded || (*decoded)->object(generated_id) != generated) return fail(__LINE__);
+            const auto repeated = ProjectFormat::encode(**decoded);
+            if (!repeated || *repeated != *encoded || !document().undo()) return fail(__LINE__);
+#endif
+            qInfo() << "Native alpha generation committed with exact undo/redo" << action;
+        }
+        select_object(region->id);
+        scene_.prepare();
+    }
     const auto before_conversion = document().revision();
     if (!frame("01-region")) return fail(__LINE__);
     if (!menu_action("mesh.from_region") || document().revision() != before_conversion + 1 ||
@@ -1090,6 +1344,58 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
         document().object(mesh_id) || !document().redo() || document().object(mesh_id) != converted)
         return fail(__LINE__);
 
+    const auto slot_records = document().children(region->parent);
+    const auto attachment_id = std::ranges::find_if(slot_records, [&](ObjectId id) {
+        const auto record = document().object(id);
+        const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
+        return attachment && attachment->mesh == mesh_id;
+    });
+    if (attachment_id == slot_records.end()) return fail(__LINE__);
+    select_object(*attachment_id);
+    scene_.prepare();
+    const auto edited_id = link ? owner->id : *attachment_id;
+    const auto unedited = document().object(edited_id);
+    const auto original_attachment = document().object(*attachment_id);
+    const auto stage_uv = [&](const QString& text) {
+        QTimer::singleShot(0, &dialog_callbacks, [text] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue(text);
+                dialog->accept();
+            }
+        });
+    };
+    stage_uv("0, 1, -1, 0, 0, 1");
+    const auto uv_revision = document().revision();
+    if (!menu_action("mesh.attachment_uv") || document().revision() != uv_revision + 1 ||
+        document().object(mesh_id) != converted) return fail(__LINE__);
+    const auto changed_uv = document().object(edited_id);
+    const auto expected_uv = Transform2D{{0, 1, -1, 0}, {0, 1}};
+    if (!changed_uv) return fail(__LINE__);
+    if (link) {
+        const auto& edited_link = std::get<CharacterDefinition>(changed_uv->rig);
+        const auto changed = edited_link.regions.find(*attachment_id);
+        if (changed == edited_link.regions.end() || changed->second.uv_transform != expected_uv ||
+            document().object(*attachment_id) != original_attachment) return fail(__LINE__);
+    } else if (std::get<MeshAttachmentDefinition>(changed_uv->rig).uv_transform != expected_uv) return fail(__LINE__);
+    scene_.prepare();
+    const auto rendered_uv = std::ranges::find(scene_.items, *attachment_id, &render::Item::id);
+    const auto mapped = expected_uv.local_to_world(quad.vertices.front().uv);
+    if (rendered_uv == scene_.items.end() || !rendered_uv->mesh ||
+        rendered_uv->mesh->vertices.front().u != static_cast<float>(mapped.x) ||
+        rendered_uv->mesh->vertices.front().v != static_cast<float>(mapped.y) ||
+        !frame("01a-attachment-uv") || !document().undo() || document().object(edited_id) != unedited ||
+        !document().redo() || document().object(edited_id) != changed_uv) return fail(__LINE__);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto uv_encoded = ProjectFormat::encode(document());
+    if (!uv_encoded) return fail(__LINE__);
+    const auto uv_decoded = ProjectFormat::decode(*uv_encoded);
+    if (!uv_decoded || (*uv_decoded)->object(edited_id) != changed_uv) return fail(__LINE__);
+    const auto uv_repeated = ProjectFormat::encode(**uv_decoded);
+    if (!uv_repeated || *uv_repeated != *uv_encoded) return fail(__LINE__);
+#endif
+    stage_uv("Reset");
+    if (!menu_action("mesh.attachment_uv") || document().object(edited_id) != unedited) return fail(__LINE__);
+    qInfo("Native attachment UV verified isolated ownership, render mapping, history and reset");
     const auto tool = [&](const char* action, MeshTool expected) {
         select_object(mesh_id);
         scene_.prepare();

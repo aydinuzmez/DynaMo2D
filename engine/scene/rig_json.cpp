@@ -182,9 +182,10 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         return StackStrengthDefinition{unsigned_number(j.at("operation"))};
     }
     if (type == "mesh_attachment") {
-        fields(j, {"kind", "mesh", "tint", "visible"});
+        fields(j, {"kind", "mesh", "tint", "visible"}, {"uv_transform"});
         return MeshAttachmentDefinition{rig_id(j.at("mesh"), aliases, false), vector<4>(j.at("tint")),
-                                        j.at("visible").get<bool>()};
+                                        j.at("visible").get<bool>(), j.contains("uv_transform") ?
+                                            transform(j.at("uv_transform")) : Transform2D{}};
     }
     if (type == "skin") {
         fields(j, {"kind", "fallback", "entries"});
@@ -241,12 +242,14 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
             if (!j.at("regions").is_array())
                 throw BadInput{"Expected a region override array"};
             for (const auto& entry : j.at("regions")) {
-                fields(entry, {"region"}, {"image", "offset"});
+                fields(entry, {"region"}, {"image", "offset", "uv_transform"});
                 CharacterRegionOverride change;
                 if (entry.contains("image"))
                     change.image = identifier<AssetId>(entry.at("image"), parse_asset_id);
                 if (entry.contains("offset"))
                     change.offset = transform(entry.at("offset"));
+                if (entry.contains("uv_transform"))
+                    change.uv_transform = transform(entry.at("uv_transform"));
                 if (!character.regions.emplace(rig_id(entry.at("region"), aliases, false), change).second)
                     throw BadInput{"Duplicate region override"};
             }
@@ -457,9 +460,13 @@ Json rig_definition(const RigDefinition& definition) {
     if (const auto ffd = std::get_if<FfdVertexDefinition>(&definition))
         return {{"kind", "ffd_vertex"}, {"vertex", id({ffd->vertex.scope, ffd->vertex.sequence})},
                 {"offset", pair(ffd->offset)}};
-    if (const auto attachment = std::get_if<MeshAttachmentDefinition>(&definition))
-        return {{"kind", "mesh_attachment"}, {"mesh", id(attachment->mesh)},
-                {"tint", attachment->tint}, {"visible", attachment->visible}};
+    if (const auto attachment = std::get_if<MeshAttachmentDefinition>(&definition)) {
+        Json result = {{"kind", "mesh_attachment"}, {"mesh", id(attachment->mesh)},
+                       {"tint", attachment->tint}, {"visible", attachment->visible}};
+        if (attachment->uv_transform != Transform2D{})
+            result["uv_transform"] = transform(attachment->uv_transform);
+        return result;
+    }
     if (const auto s = std::get_if<SkinDefinition>(&definition)) {
         auto entries = Json::array();
         for (const auto& e : s->entries)
@@ -508,6 +515,8 @@ Json rig_definition(const RigDefinition& definition) {
                     entry["image"] = id_string(change.image);
                 if (change.offset)
                     entry["offset"] = transform(*change.offset);
+                if (change.uv_transform)
+                    entry["uv_transform"] = transform(*change.uv_transform);
                 regions.push_back(std::move(entry));
             }
             result["regions"] = std::move(regions);

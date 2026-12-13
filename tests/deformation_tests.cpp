@@ -16,6 +16,36 @@ MeshGeometry triangle() {
             {{{4, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}}};
 }
 
+TEST(Deformation, AlphaMeshPreservesSampledHolesAndIslands) {
+    std::vector<std::uint8_t> rgba(5 * 5 * 4);
+    for (unsigned y = 0; y < 3; ++y)
+        for (unsigned x = 0; x < 3; ++x)
+            if (x != 1 || y != 1) rgba[(y * 5 + x) * 4 + 3] = 255;
+    rgba[(4 * 5 + 4) * 4 + 3] = 180;
+    const auto make = [&](bool hull, std::uint8_t threshold = 128) {
+        return mesh_from_alpha(rgba, 5, 5, {0, 0, 1, 1}, 5, threshold, hull);
+    };
+    const auto trace = make(false);
+    ASSERT_TRUE(trace) << trace.error().detail;
+    EXPECT_EQ(trace->triangles.size(), 18);
+    EXPECT_EQ(*trace, *make(false));
+    EXPECT_EQ(make(false, 200)->triangles.size(), 16);
+    auto geometry = *trace;
+    geometry.id = {1, 1};
+    EXPECT_TRUE(compile_mesh(geometry, {}, {}));
+    const auto hull = make(true);
+    ASSERT_TRUE(hull) << hull.error().detail;
+    EXPECT_LT(hull->triangles.size(), trace->triangles.size());
+    EXPECT_EQ(*hull, *make(true));
+    geometry = *hull;
+    geometry.id = {1, 1};
+    EXPECT_TRUE(compile_mesh(geometry, {}, {}));
+
+    rgba.assign(rgba.size(), 0);
+    EXPECT_FALSE(make(false));
+    EXPECT_FALSE(mesh_from_alpha(rgba, 5, 5, {0, 0, 0, 1}, 5, 128, false));
+}
+
 TEST(Deformation, BindAndWeightedAffineSkinning) {
     const Transform2D first{{}, {1, 2}};
     const Transform2D second{{-2, 0.5, 0, 3}, {4, 5}};

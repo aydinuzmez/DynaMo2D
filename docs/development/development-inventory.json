@@ -3240,7 +3240,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native Qt and Metal cover region conversion, edge split and flip, face creation and deletion, vertex deletion, ordered triangulation, history, reopen and pinned topology denial. Native verification also exercises automatic single-outline rebuild and modal mode-switch rejection. Element hover and bind-geometry overlays are available. Complete overlay, interruption, tracing and attachment-local UV acceptance remains open.",
+              "acceptance_evidence": "Native Qt and Metal cover region conversion, edge split and flip, face creation and deletion, vertex deletion, ordered triangulation, history, reopen and pinned topology denial. Native verification also exercises automatic single-outline rebuild and modal mode-switch rejection. Setup previews and commits sampled image-alpha meshes and convex hulls and supports attachment-local affine UV editing. Complex constrained regions, the full interruption and overlay matrix, advanced tracing and UV resize and replacement acceptance remain open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

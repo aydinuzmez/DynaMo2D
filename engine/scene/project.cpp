@@ -1071,6 +1071,11 @@ struct Project::State::Draft {
                 if (const auto change = lookup(character->regions, record.id)) {
                     if (change->image) record.asset = change->image;
                     if (change->offset) record.local = record.local * *change->offset;
+                    if (change->uv_transform) {
+                        auto* attachment = std::get_if<MeshAttachmentDefinition>(&record.rig);
+                        if (!attachment) return fail(invalid_reference, "UV adjustment requires a mesh attachment");
+                        attachment->uv_transform = *change->uv_transform;
+                    }
                     if (!finite(record.local)) return fail(invalid_transform, "Region offset exceeds finite range");
                 }
             }

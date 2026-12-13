@@ -232,6 +232,10 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::optional<ObjectRecord> viewport_mesh_record() const;
     [[nodiscard]] bool can_edit_mesh(MeshEdit operation) const;
     void edit_viewport_mesh(MeshEdit operation);
+    [[nodiscard]] bool can_generate_alpha_mesh() const;
+    void generate_alpha_mesh(bool convex_hull);
+    [[nodiscard]] bool can_adjust_attachment_uv() const;
+    void adjust_attachment_uv();
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
     [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;

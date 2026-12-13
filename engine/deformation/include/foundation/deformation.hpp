@@ -67,8 +67,15 @@ class CompiledMesh {
 [[nodiscard]] ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_boundary(
     std::span<const MeshVertex> vertices, std::span<const MeshVertexId> boundary);
 
+/// Sample straight-alpha RGBA within a normalized crop. Generate an editable grid silhouette
+/// that retains sampled holes and islands, or its convex hull. Positions and UVs are region-local.
+[[nodiscard]] ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
+    std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,
+    std::uint32_t resolution, std::uint8_t threshold, bool convex_hull);
+
 /// Prepare region-derived geometry, attachment and compatible skin mappings for one guarded edit.
-[[nodiscard]] ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& project, ObjectId region);
+[[nodiscard]] ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& project, ObjectId region,
+    const MeshGeometry* normalized = nullptr);
 
 enum class WeightPaintMode { add, subtract, replace, smooth };
 struct WeightDab {

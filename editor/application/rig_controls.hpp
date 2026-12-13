@@ -6565,7 +6565,7 @@ class RigControls {
                     if (offset_y.value() != displayed_offset.y) offset.translation.y = offset_y.value();
                     override.offset = offset;
                 }
-                if (!override.image && !override.offset) next.regions.erase(id);
+                if (!override.image && !override.offset && !override.uv_transform) next.regions.erase(id);
             }
             std::vector<ProjectCommand> commands;
             if (next != *current) commands.emplace_back(UpdateRig{character->id, std::move(next)});

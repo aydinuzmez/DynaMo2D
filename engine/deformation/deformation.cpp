@@ -318,7 +318,84 @@ ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_boundar
     return result;
 }
 
-ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& project, ObjectId region_id) {
+ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
+    std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,
+    std::uint32_t resolution, std::uint8_t threshold, bool convex_hull) {
+    if (!width || !height || rgba.size() / 4 / width < height || !threshold ||
+        resolution < 2 || resolution > 64 || !std::ranges::all_of(crop, [](double coordinate) {
+            return std::isfinite(coordinate) && coordinate >= 0 && coordinate <= 1;
+        }) || crop[0] == crop[2] || crop[1] == crop[3])
+        return invalid(ProjectErrorCode::malformed, "Alpha mesh needs decoded pixels, a valid crop, and 2–64 samples");
+
+    const auto columns = std::min(resolution, static_cast<std::uint32_t>(
+        std::ceil(std::abs(crop[2] - crop[0]) * width)));
+    const auto rows = std::min(resolution, static_cast<std::uint32_t>(
+        std::ceil(std::abs(crop[3] - crop[1]) * height)));
+    MeshGeometry result;
+    using GridPoint = std::pair<std::uint32_t, std::uint32_t>;
+    std::map<GridPoint, MeshVertexId> vertices;
+    const auto vertex = [&](GridPoint point) {
+        auto [entry, inserted] = vertices.try_emplace(point, MeshVertexId{1, result.vertices.size() + 1});
+        if (inserted) {
+            const Vector2 uv{static_cast<double>(point.first) / columns, static_cast<double>(point.second) / rows};
+            result.vertices.push_back({entry->second, {uv.x, 1 - uv.y}, uv, {}});
+        }
+        return entry->second;
+    };
+    const auto face = [&](std::array<MeshVertexId, 3> corners) {
+        result.triangles.push_back({{1, result.triangles.size() + 1}, corners});
+    };
+    for (std::uint32_t y = 0; y < rows; ++y) {
+        const auto v = std::lerp(crop[1], crop[3], (y + 0.5) / rows);
+        const auto row = std::min(height - 1, static_cast<std::uint32_t>(v * height));
+        for (std::uint32_t x = 0; x < columns; ++x) {
+            const auto u = std::lerp(crop[0], crop[2], (x + 0.5) / columns);
+            const auto col = std::min(width - 1, static_cast<std::uint32_t>(u * width));
+            if (rgba[(std::size_t{row} * width + col) * 4 + 3] < threshold) continue;
+            const auto a = vertex({x, y + 1}), b = vertex({x + 1, y + 1});
+            const auto c = vertex({x + 1, y}), d = vertex({x, y});
+            if (!convex_hull) {
+                face({a, b, c});
+                face({a, c, d});
+            }
+        }
+    }
+    if (vertices.empty())
+        return invalid(ProjectErrorCode::malformed, "No sampled image coverage reaches the alpha threshold");
+    if (!convex_hull) return result;
+
+    // Monotone chain on integer grid coordinates. Collinear corners stay off the hull.
+    std::vector<GridPoint> hull;
+    const auto append = [&](GridPoint point, std::size_t start) {
+        while (hull.size() >= start + 2) {
+            const auto [ax, ay] = hull[hull.size() - 2];
+            const auto [bx, by] = hull.back();
+            const auto cross = (static_cast<int>(bx) - static_cast<int>(ax)) *
+                    (static_cast<int>(point.second) - static_cast<int>(ay)) -
+                (static_cast<int>(by) - static_cast<int>(ay)) *
+                    (static_cast<int>(point.first) - static_cast<int>(ax));
+            if (cross > 0) break;
+            hull.pop_back();
+        }
+        hull.push_back(point);
+    };
+    for (const auto& [point, id] : vertices) append(point, 0);
+    const auto upper_start = hull.size() - 1;
+    for (auto it = std::next(vertices.rbegin()); it != vertices.rend(); ++it)
+        append(it->first, upper_start);
+    hull.pop_back();
+    vertices.clear();
+    result.vertices.clear();
+    std::ranges::reverse(hull);
+    std::vector<MeshVertexId> boundary;
+    for (const auto point : hull) boundary.push_back(vertex(point));
+    for (std::size_t i = 1; i + 1 < boundary.size(); ++i)
+        face({boundary[0], boundary[i], boundary[i + 1]});
+    return result;
+}
+
+ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& project, ObjectId region_id,
+    const MeshGeometry* normalized) {
     const auto record = project.object(region_id);
     const auto region = record ? std::get_if<RegionDefinition>(&record->rig) : nullptr;
     if (!region)
@@ -344,15 +421,26 @@ ProjectResult<std::vector<ProjectCommand>> mesh_from_region(const Project& proje
     MeshDefinition mesh;
     mesh.mesh_to_bind = world * record->local;
     mesh.bones.push_back({bone->id, world});
-    for (const auto uv : std::array{Vector2{0, 1}, Vector2{1, 1}, Vector2{1, 0}, Vector2{0, 0}}) {
+    const auto make_vertex = [&](MeshVertexId id, Vector2 uv) {
         const Vector2 position{(uv.x - region->pivot.x) * region->dimensions.x,
                                (1 - uv.y - region->pivot.y) * region->dimensions.y};
         const Vector2 mapped_uv{std::lerp(region->uv[0], region->uv[2], uv.x),
                                 std::lerp(region->uv[1], region->uv[3], uv.y)};
-        mesh.vertices.push_back({{1, mesh.vertices.size() + 1}, position, mapped_uv, {{bone->id, 1}}});
+        mesh.vertices.push_back({id, position, mapped_uv, {{bone->id, 1}}});
+    };
+    if (normalized) {
+        for (const auto& vertex : normalized->vertices) {
+            if (!finite(vertex.uv) || vertex.uv.x < 0 || vertex.uv.x > 1 || vertex.uv.y < 0 || vertex.uv.y > 1)
+                return invalid(ProjectErrorCode::malformed, "Generated region coordinates must be normalized");
+            make_vertex(vertex.id, vertex.uv);
+        }
+        mesh.triangles = normalized->triangles;
+    } else {
+        for (const auto uv : std::array{Vector2{0, 1}, Vector2{1, 1}, Vector2{1, 0}, Vector2{0, 0}})
+            make_vertex({1, mesh.vertices.size() + 1}, uv);
+        mesh.triangles = {{{1, 1}, {{{1, 1}, {1, 2}, {1, 3}}}},
+                          {{1, 2}, {{{1, 1}, {1, 3}, {1, 4}}}}};
     }
-    mesh.triangles = {{{1, 1}, {{{1, 1}, {1, 2}, {1, 3}}}},
-                      {{1, 2}, {{{1, 1}, {1, 3}, {1, 4}}}}};
     std::vector<ProjectCommand> commands{
         CreateObject{record->name + " Geometry", root->id, {}, {}, std::move(mesh)},
         CreateObject{record->name + " Mesh", slot->id, {}, record->asset,

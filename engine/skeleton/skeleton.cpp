@@ -314,7 +314,8 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 if (!id || (!character.external && ((kind(id) != 4 && kind(id) != 10) || owner(id) != character.skeleton)))
                     return error(invalid_reference,
                                  "Character appearance must reference a region in its rig");
-                if ((!change.image && !change.offset) || (change.offset && !finite(*change.offset)))
+                if ((!change.image && !change.offset && !change.uv_transform) || (change.offset && !finite(*change.offset)) ||
+                    (change.uv_transform && (!finite(*change.uv_transform) || (!character.external && kind(id) != 10))))
                     return error(malformed, "Invalid character region override");
             }
             for (const auto& [id, change] : character.constraints) {
@@ -421,8 +422,8 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (parent_kind != 3 || !r.asset || kind(attachment.mesh) != 9 ||
                 owner(attachment.mesh) != owner(r.id))
                 return error(invalid_reference, "Mesh attachments need a slot, an image and a mesh in the same skeleton");
-            if (!color(attachment.tint))
-                return error(malformed, "Invalid mesh attachment tint");
+            if (!color(attachment.tint) || !finite(attachment.uv_transform))
+                return error(malformed, "Invalid mesh attachment tint or UV transform");
             break;
         }
         case 11: {
@@ -886,8 +887,9 @@ ProjectResult<ResolvedCharacter> CharacterRigCache::resolve(const Project& proje
     if (character->skin &&
         std::ranges::find(base->skins_, character->skin, &ObjectRecord::id) == base->skins_.end())
         return error(invalid_reference, "Character skin is missing from its source rig");
-    for (const auto& [region, unused] : character->regions) {
-        static_cast<void>(unused);
+    for (const auto& [region, change] : character->regions) {
+        if (change.uv_transform && !base->mesh_attachments_.contains(region))
+            return error(invalid_reference, "Character UV adjustments require a mesh attachment");
         if (!base->regions_.contains(region) && !base->mesh_attachments_.contains(region))
             return error(invalid_reference, "Character override region is missing from its source rig");
     }
@@ -1319,6 +1321,7 @@ void RigPose::attachments() {
             const auto change = appearance == appearance_.end() ? nullptr : &appearance->second;
             const auto local = change && change->offset ? attachment.local * *change->offset : attachment.local;
             const auto image = change && change->image ? change->image : attachment.asset;
+            const auto uv = change && change->uv_transform ? *change->uv_transform : attachment.definition.uv_transform;
             const auto evaluated_ffd = [&](std::size_t index) {
                 if (!driven_ffd_.empty())
                     return driven_ffd_[index];
@@ -1353,7 +1356,7 @@ void RigPose::attachments() {
                 for (std::size_t component = 0; component < tint.size(); ++component)
                     tint[component] *= attachment.definition.tint[component];
                 meshes_.push_back({id, slot.id, image, &mesh, tint, slot.definition.blend,
-                                   (animated_order_ || driven_order_) ? animated->order : slot.definition.order, local, sparse});
+                                   (animated_order_ || driven_order_) ? animated->order : slot.definition.order, local, sparse, uv});
             };
             const auto stack = definition_->mesh_stacks_.find(attachment.definition.mesh);
             const auto stack_strength_value = [&](const DeformerOperation& operation) {

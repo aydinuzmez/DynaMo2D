@@ -2141,6 +2141,12 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             InputContext::viewport, EditorMode::setup,
             [this, operation] { return can_edit_mesh(operation); });
     }
+    add("mesh.attachment_uv", "Adjust Attachment UV…", {}, {}, [this] { adjust_attachment_uv(); },
+        InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
+    add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { generate_alpha_mesh(false); },
+        InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
+    add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { generate_alpha_mesh(true); },
+        InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
     add("mesh.viewport_bind_overlay", "Toggle Mesh Bind Geometry", {}, {},
         [this] { mesh_bind_overlay_ = !mesh_bind_overlay_; }, InputContext::viewport, {},
         [this] { return viewport_mesh_record().has_value(); });

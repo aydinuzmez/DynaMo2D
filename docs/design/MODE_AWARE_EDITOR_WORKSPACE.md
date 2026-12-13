@@ -46,8 +46,8 @@ Direct vertices, edges, faces and warp lattice editing use the evaluated texture
 | Delete | Delete Selection removes selected vertices, a selected face, or incident faces of the selected edge after confirmation and validation. | Viewport menu or mesh Tree context menu. | Setup only. |
 | New | Create Mesh from Region converts a local rig region attachment using its slot, bind bone and UV mapping. | Mesh menu. | Setup only. |
 | Reset | Reset Selected FFD requires selected bound vertices. Auto Weights / Reset needs a bound mesh. Character weight reset removes selected or all sparse overrides. | Dialog buttons. | FFD reset works in both modes. Weight reset is Setup only. |
-| Generate | Triangulate accepts an ordered boundary. Triangulate Mesh Outline rebuilds faces automatically from one closed existing mesh boundary. Image-driven geometry generation remains unavailable. | Viewport menu or mesh Tree context menu with ordered vertex input. | Setup only. |
-| Trace | No alpha tracing control. | Unassigned. | Unavailable. |
+| Generate | Triangulate accepts an ordered boundary. Triangulate Mesh Outline rebuilds faces automatically from one closed existing mesh boundary. Generate Image Hull builds a convex mesh from sampled alpha on a visible local region. | Viewport menu or mesh Tree context menu with ordered vertex input. | Setup only. |
+| Trace | Trace Image Alpha samples the visible local region, previews the textured mesh and commits accepted coverage through the region conversion transaction. Pinned sources and character-local replacement artwork are excluded. | Viewport menu. | Setup only. |
 | Triangles | Faces selects and displays the evaluated triangle geometry during viewport editing. The geometry dialog also shows topology. | Mesh or viewport menu and pointer. | Editable faces in Setup; Animate edits applicable bound vertices. No independent triangles toggle. |
 | Dim | No dedicated mesh dim control. | Unassigned. | Unavailable. |
 | Isolate | No dedicated mesh isolation toggle. | Unassigned. | Unavailable. |

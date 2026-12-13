@@ -126,6 +126,7 @@ struct ExternalRigPin {
 struct CharacterRegionOverride {
     AssetId image{};
     std::optional<Transform2D> offset{};
+    std::optional<Transform2D> uv_transform{};
     bool operator==(const CharacterRegionOverride&) const = default;
 };
 struct CharacterConstraintOverride {
@@ -260,6 +261,7 @@ struct MeshAttachmentDefinition {
     ObjectId mesh;
     std::array<double, 4> tint{1, 1, 1, 1};
     bool visible = true;
+    Transform2D uv_transform{};
     bool operator==(const MeshAttachmentDefinition&) const = default;
 };
 

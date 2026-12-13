@@ -9,7 +9,13 @@ function(run_checked)
     if(NOT result STREQUAL "0")
         message(FATAL_ERROR "Topology fixture failed (${result}):\n${output}${diagnostics}")
     endif()
-    message(STATUS "${output}${diagnostics}")
+    set(log "${output}${diagnostics}")
+    if("${ARGV0}" STREQUAL "${PROGRAM}" AND
+       NOT "${ARGV}" MATCHES "External Weights" AND
+       (NOT log MATCHES "exact undo/redo mesh.trace_image" OR NOT log MATCHES "exact undo/redo mesh.generate_hull"))
+        message(FATAL_ERROR "Alpha authoring did not run:\n${log}")
+    endif()
+    message(STATUS "${log}")
 endfunction()
 
 run_checked("${PYTHON}" "${DEMO_SCRIPTS}/create_rig_demo.py" "${HEADLESS}" "${fixture}/standalone")

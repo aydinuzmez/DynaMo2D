@@ -160,6 +160,7 @@ struct EvaluatedMesh {
     int order;
     Transform2D attachment_local;
     bool sparse_weights{};
+    Transform2D uv_transform{};
 };
 
 /// Child-first GPU-ready lattice input. Controls are row-major in the associated span.
