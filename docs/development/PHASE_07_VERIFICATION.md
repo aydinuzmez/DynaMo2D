@@ -1049,11 +1049,11 @@ Scope is the macOS ARM64 native Qt editor and its Metal and CPU deformation path
 | Edit per-vertex and attachment-local UVs, including undo and redo | PASS | [UV dragging](#criterion-15-constrained-contours-and-uv-dragging) and [independent UV record](#criterion-15-independent-attachment-uv-record) |
 | Replace artwork with an active UV override, edit applicable region metadata, reject invalid artwork and verify persistence | PASS | [Region edits](#criterion-15-native-artwork-replacement-and-region-edits), [exact cold reopen](#criterion-15-independent-attachment-uv-record) and [linked invalid assets](#criterion-15-linked-invalid-artwork-and-hover-interruption). Crop, pivot and dimensions are region properties. |
 | Inspect topology and display vertices, edges and selected elements | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification) and [hover evidence](#criterion-15-linked-invalid-artwork-and-hover-interruption) |
-| UV, invalid geometry and bind-versus-evaluated feedback across edit contexts | PARTIAL | The [near-collinear fixture](#criterion-15-near-collinear-oracle-and-alpha-interruptions) verifies the no-selection diagnostic. The [native playback checkpoint](#criterion-15-owner-authorized-native-checkpoint) verifies forward and reverse presentation and selection cleanup. Playback across owner changes and explicit reflected and sheared transforms remains open. |
+| UV, invalid geometry and bind-versus-evaluated feedback across edit contexts | PASS | The [near-collinear fixture](#criterion-15-near-collinear-oracle-and-alpha-interruptions) verifies the no-selection diagnostic. [Native affine and owner playback](#criterion-15-native-affine-and-owner-playback) verifies presented bind and evaluated geometry, owner round trips and cleanup in Metal and CPU deformation paths. |
 | Cancel stale authoring on selection, tool, mode, owner, revision or session changes | PASS | [Native topology confirmation checkpoint](#criterion-15-owner-authorized-native-checkpoint) adds the four pending confirmations to the existing [UV interruption](#criterion-15-independent-attachment-uv-record), [hover changes](#criterion-15-mesh-smoke-exposure-tracing), and [shared and pinned callbacks](#criterion-15-shared-and-pinned-session-callbacks) evidence. |
 | Preserve shared definitions, sparse overrides, and pinned source integrity | PASS | [Independent UV record](#criterion-15-independent-attachment-uv-record), [linked invalid artwork](#criterion-15-linked-invalid-artwork-and-hover-interruption), and [pinned session evidence](#criterion-15-shared-and-pinned-session-callbacks) |
 | Complete normal authoring in the textured main viewport | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification). Modal value entry and UV adjustment use the existing editor workflow. |
-| Verify native reliability | PARTIAL | [Exposure trace](#criterion-15-mesh-smoke-exposure-tracing) preserves the 82/83 run and passing follow-ups. The original exposure timeout and the independent Tree-filter and alpha-dialog incidents remain unattributed. See the [isolated verification follow-up](#criterion-15-isolated-verification-follow-up). |
+| Verify native reliability | PARTIAL | The [exposure trace](#criterion-15-mesh-smoke-exposure-tracing) and [native affine checkpoint](#criterion-15-native-affine-and-owner-playback) preserve the initial failure and follow-up evidence. The exposure, Tree-filter and alpha-dialog incidents remain separately unattributed. Closure awaits causal evidence or an explicit residual-risk acceptance decision. |
 | Windows x64 editor build and hosted CTest | PASS | [Foundation 49125278274](#criterion-15-windows-editor-build-and-hosted-ctest) verified compilation, linking and 64/64 filtered CTest entries in Debug and Release. |
 | D3D12 runtime behavior | NOT VERIFIED | Foundation CI excludes GPU tests. |
 
@@ -1332,3 +1332,58 @@ row visible and matched by the Character filter. The alpha traces showed modal
 delivery and the expected cancellation or stale-context outcomes. None of the
 three historical incidents reproduced. Their causes remain unattributed.
 Criterion 15 remains Testing / PARTIAL.
+
+### Criterion 15 native affine and owner playback
+
+Starting from `3ea7eaf9b9f30000e01802e9c54199852f72eee6`, the native fixture
+authors a negative X scale with an X-by-Y shear of 0.35 for the mesh attachment.
+It observes five advancing frames in each playback direction and requires
+complete Metal framebuffer captures. The bind endpoint oracle applies the
+three affine maps as separate scalar equations. The evaluated outline check
+continues to compare against the evaluated mesh for each presented frame.
+
+The framebuffer check samples the purple bind wireframe in forward and reverse
+captures. A second check holds the owner, camera, affine and playhead fixed and
+compares Metal captures with the bind overlay enabled and disabled. It requires
+at least 500 pixel locations that meet the bind chroma condition only when
+the overlay is enabled. The existing fixed-state CPU/GPU pixel comparisons
+remain in place. The timed playback captures are not a pixel-exact comparison
+between different deformation paths.
+
+During advancing playback the fixture switches to a linked peer with a different
+skin. It looks up the expected alternate attachment from the authored skin
+slot and key, verifies that its mesh replaces the original, and checks that the
+old overlay, selection and gesture state are gone. After switching back it waits
+for presentation before reactivating the mesh tool. The restored owner must
+present its own attachment and the correct bind and evaluated geometry.
+Revision, owner and peer records, attachment state and both history depths stay
+unchanged through playback and the round trip. One undo restores the fixture's
+original attachment transform.
+
+The first development probes found two fixture issues. The Qt image decoder
+did not load the captured PNG in this build, so the checks use the existing
+bounded PNG decoder. The owner round trip needed a presented frame after the
+switch back before querying mesh-tool availability. The final tests require
+each frame and callback and preserve the existing deadlines and assertions.
+
+The full desktop suites passed 83/83 in Debug, Release and ASan/UBSan before
+the final addition of the explicit peer-skin visibility check. After that
+addition, the focused native mesh-smoke and mode-integration tests passed
+2/2 in each configuration.
+
+| Final mesh smoke | Metal deformation bind-only pixels | CPU fallback bind-only pixels |
+| --- | ---: | ---: |
+| Debug | 6,570 | 6,555 |
+| Release | 6,553 | 6,553 |
+| ASan/UBSan | 6,556 | 6,554 |
+
+Two further traced ASan/UBSan repetitions per test passed for attachment
+authoring, mesh smoke and topology during the verification increment.
+Mesh smoke recorded first presentation and callback delivery. The Tree trace
+recorded the expected pinned row as matched and shown. The alpha trace recorded
+the modal callback and expected rejection or cancellation. The historical
+exposure timeout, Tree-filter failure and alpha-dialog failure did not recur.
+These passes provide regression evidence and leave their causes unattributed.
+Keep Criterion 15 Testing / PARTIAL pending disposition of that reliability
+risk. Windows x64 hosted build and CTest evidence stands separately from
+D3D12 runtime, which remains NOT VERIFIED.

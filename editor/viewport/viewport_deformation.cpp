@@ -1236,6 +1236,12 @@ void Viewport::draw_mesh_edit() {
     }
 }
 
+bool Viewport::exercise_visible_mesh(ObjectId attachment) const {
+    const auto item = std::ranges::find(scene_.items, attachment, &render::Item::id);
+    return item != scene_.items.end() && item->visible && item->mesh_attachment &&
+        item->mesh && item->mesh->valid();
+}
+
 bool Viewport::exercise_bind_overlay_frame(bool visible) const {
     constexpr render::Color bind_color{0.76f, 0.51f, 1.0f, 0.92f};
     std::vector<Vector2> centers;
@@ -1248,19 +1254,27 @@ bool Viewport::exercise_bind_overlay_frame(bool visible) const {
         centers.push_back({(static_cast<double>(a.x) + b.x) * 0.5,
                            (static_cast<double>(a.y) + b.y) * 0.5});
     }
-    if (!visible) return centers.empty();
+    if (!visible) return centers.empty() && !mesh_attachment_ && mesh_selection_.empty() && !mesh_gesture_;
     const auto* item = mesh_item();
     const auto record = viewport_mesh_record();
     const auto attachment = item ? scene_.document()->object(item->id) : std::nullopt;
     if (!item || !record || !attachment || !mesh_bind_overlay_) return false;
     const auto& mesh = std::get<MeshDefinition>(record->rig);
-    const auto bind = item->transform * mesh.mesh_to_bind * attachment->local;
+    // Evaluate the three affine maps point by point, independently of the
+    // composed matrix used by draw_mesh_edit.
+    const auto apply = [](const Transform2D& t, Vector2 p) {
+        return Vector2{t.linear.m00 * p.x + t.linear.m01 * p.y + t.translation.x,
+                       t.linear.m10 * p.x + t.linear.m11 * p.y + t.translation.y};
+    };
+    const auto bind_point = [&](Vector2 p) {
+        return apply(item->transform, apply(mesh.mesh_to_bind, apply(attachment->local, p)));
+    };
     bool distinct = false;
     std::size_t offset = 0;
     constexpr double tolerance = 1e-4;
     for (const auto& edge : mesh_elements(*item->mesh, true, false)) {
-        const auto a = bind.local_to_world(mesh.vertices[edge[0]].position);
-        const auto b = bind.local_to_world(mesh.vertices[edge[1]].position);
+        const auto a = bind_point(mesh.vertices[edge[0]].position);
+        const auto b = bind_point(mesh.vertices[edge[1]].position);
         if (a == b) continue;
         if (offset + 1 >= centers.size() ||
             std::hypot(centers[offset].x - a.x, centers[offset].y - a.y) > tolerance ||

@@ -1,6 +1,8 @@
 #include <QEventLoop>
+#include <QFile>
 #include "animation_panel.hpp"
 #include "../transform_components.hpp"
+#include "renderer/png.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -17,9 +19,11 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QPointer>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -1577,21 +1581,28 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     const auto history = project.history_usage();
     const auto dirty = project.dirty();
     if (!s.actions.invoke("mesh.viewport_bind_overlay")) return false;
-    const auto observe = [&](bool reverse) {
+    const auto observe = [&](bool reverse, const QString& framebuffer = {}) {
         QEventLoop loop;
         auto previous = s.playback.time();
         int frames = 0;
         bool valid = true;
+        const auto captured = std::make_shared<bool>(framebuffer.isEmpty());
         s.viewport.observe_outline_frames([&] {
+            if (frames == 5) {
+                if (*captured) loop.quit();
+                return;
+            }
             const auto now = s.playback.time();
             if (now == previous) return;
             valid &= (reverse ? now < previous : now > previous) &&
                 s.viewport.exercise_bind_overlay_frame(true) && s.viewport.exercise_outline_frame();
             previous = now;
             const auto evidence = qEnvironmentVariable("DYNAMO_OUTLINE_PLAYBACK_EVIDENCE");
-            if (frames == 1 && !evidence.isEmpty())
+            if (frames == 1 && !framebuffer.isEmpty())
+                s.viewport.capture(framebuffer, [captured](bool ok) { *captured = ok; });
+            else if (frames == 1 && !evidence.isEmpty())
                 s.viewport.capture(evidence + (reverse ? "/reverse.png" : "/forward.png"), {});
-            if (!valid || ++frames == 5) loop.quit();
+            if (!valid || (++frames == 5 && *captured)) loop.quit();
         });
         s.play(reverse);
         QTimer::singleShot(2000, &loop, &QEventLoop::quit);
@@ -1600,7 +1611,7 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
         s.timer.stop();
         s.playback.pause();
         qInfo() << "Outline playback samples" << reverse << frames << valid;
-        return valid && frames == 5;
+        return valid && frames == 5 && *captured;
     };
     s.playback.seek(s.compiled->clip().duration / 2);
     if (!observe(false) || !observe(true)) return false;
@@ -1643,7 +1654,161 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     valid &= revision == project.revision() && dirty == project.dirty() &&
         history.undo_entries == after.undo_entries && history.redo_entries == after.redo_entries;
     qInfo() << "Outline playback and timeline scrub" << valid;
-    return valid;
+    if (!valid) return false;
+
+    const auto owner = s.viewport.previewed_character();
+    const auto owner_record = project.object(owner);
+    const auto* character = owner_record ? std::get_if<CharacterDefinition>(&owner_record->rig) : nullptr;
+    const auto attachment = project.object(selected);
+    if (!character || !attachment || !std::holds_alternative<MeshAttachmentDefinition>(attachment->rig))
+        return false;
+    ObjectId peer{};
+    for (const auto id : project.traversal()) {
+        const auto record = project.object(id);
+        const auto* candidate = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        if (id != owner && candidate && !candidate->external && candidate->skeleton == character->skeleton &&
+            candidate->skin != character->skin) {
+            peer = id;
+            break;
+        }
+    }
+    if (!peer) return false;
+    const auto peer_record = project.object(peer);
+    const auto skin_record = [&](const CharacterDefinition& definition) -> std::optional<ObjectRecord> {
+        if (definition.skin) return project.object(definition.skin);
+        for (const auto id : project.children(definition.skeleton)) {
+            const auto record = project.object(id);
+            const auto* skin = record ? std::get_if<SkinDefinition>(&record->rig) : nullptr;
+            if (skin && skin->fallback) return record;
+        }
+        return std::nullopt;
+    };
+    const auto source_skin = skin_record(*character);
+    const auto peer_skin = peer_record
+        ? skin_record(std::get<CharacterDefinition>(peer_record->rig)) : std::nullopt;
+    if (!source_skin || !peer_skin) return false;
+    const auto& source_entries = std::get<SkinDefinition>(source_skin->rig).entries;
+    const auto source_entry = std::ranges::find(source_entries, selected, &SkinEntry::region);
+    if (source_entry == source_entries.end()) return false;
+    const auto& peer_entries = std::get<SkinDefinition>(peer_skin->rig).entries;
+    const auto peer_entry = std::ranges::find_if(peer_entries, [&](const auto& entry) {
+        return entry.slot == source_entry->slot && entry.key == source_entry->key;
+    });
+    if (peer_entry == peer_entries.end() || peer_entry->region == selected) return false;
+    const auto peer_attachment = peer_entry->region;
+    // An explicit affine map reflecting X and shearing X by Y.
+    constexpr Transform2D affine{{-1, 0.35, 0, 1}, {}};
+    if (!project.execute(UpdateTransform{selected, affine})) return false;
+    refresh();
+    if (!s.compiled || !s.actions.invoke("mesh.viewport_vertices")) return false;
+    const auto affine_revision = project.revision();
+    const auto affine_history = project.history_usage();
+    const auto affine_attachment = project.object(selected);
+    if (!affine_attachment || affine_attachment->local != affine) return false;
+
+    QTemporaryDir captures;
+    if (!captures.isValid()) return false;
+    const auto evidence = qEnvironmentVariable("DYNAMO_OUTLINE_PLAYBACK_EVIDENCE");
+    const auto forward = evidence.isEmpty() ? captures.filePath("forward.png") : evidence + "/affine-forward.png";
+    const auto reverse = evidence.isEmpty() ? captures.filePath("reverse.png") : evidence + "/affine-reverse.png";
+    s.playback.seek(s.compiled->clip().duration / 2);
+    if (!observe(false, forward) || !observe(true, reverse)) return false;
+    const auto read_frame = [](const QString& file) -> std::shared_ptr<const render::Image> {
+        QFile capture(file);
+        if (!capture.open(QIODevice::ReadOnly)) return {};
+        const auto bytes = capture.readAll();
+        return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                   static_cast<std::size_t>(bytes.size())});
+    };
+    const auto purple = [](const std::uint8_t* pixel) {
+        return pixel[2] > pixel[0] + 12 && pixel[0] > pixel[1] + 12;
+    };
+    const auto purple_pixels = [&](const QString& file) {
+        const auto image = read_frame(file);
+        std::size_t count = 0;
+        if (image)
+            for (std::size_t i = 0; i < image->rgba.size(); i += 4)
+                count += purple(image->rgba.data() + i);
+        return count;
+    };
+    const auto forward_pixels = purple_pixels(forward), reverse_pixels = purple_pixels(reverse);
+    qInfo() << "Reflected shear framebuffer purple pixels" << forward_pixels << reverse_pixels;
+    if (forward_pixels < 50 || reverse_pixels < 50) return false;
+
+    // Hold the clock, artwork and camera fixed so unrelated pixels cannot satisfy
+    // the overlay check. Capture through the same Metal framebuffer readback.
+    const auto capture_frame = [&](const QString& path) {
+        QEventLoop loop;
+        const auto saved = std::make_shared<bool>(false);
+        s.viewport.capture(path, [saved, guard = QPointer(&loop)](bool ok) {
+            *saved = ok;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        loop.exec();
+        return *saved ? read_frame(path) : nullptr;
+    };
+    const auto on = capture_frame(captures.filePath("bind-on.png"));
+    if (!s.actions.invoke("mesh.viewport_bind_overlay")) return false;
+    const auto off = capture_frame(captures.filePath("bind-off.png"));
+    if (!s.actions.invoke("mesh.viewport_bind_overlay") || !on || !off ||
+        on->width != off->width || on->height != off->height || on->rgba.size() != off->rgba.size())
+        return false;
+    std::size_t added = 0;
+    for (std::size_t i = 0; i < on->rgba.size(); i += 4)
+        added += purple(on->rgba.data() + i) && !purple(off->rgba.data() + i);
+    qInfo() << "Reflected shear bind-only framebuffer pixels" << added;
+    if (added < 500) return false;
+
+    QEventLoop owner_loop;
+    const auto owner_start = s.playback.time();
+    auto owner_tick = owner_start;
+    int owner_stage = 0;
+    bool owner_valid = true;
+    s.viewport.observe_outline_frames([&] {
+        const auto tick = s.playback.time();
+        if (tick == owner_tick) return;
+        owner_tick = tick;
+        if (owner_stage == 0) {
+            owner_valid = s.timer.isActive() && s.viewport.previewed_character() == owner &&
+                s.viewport.exercise_bind_overlay_frame(true);
+            s.viewport.preview_character(peer);
+        } else if (owner_stage == 1) {
+            const auto cleaned = s.viewport.exercise_bind_overlay_frame(false);
+            const auto correct_mesh = s.viewport.exercise_visible_mesh(peer_attachment) &&
+                !s.viewport.exercise_visible_mesh(selected);
+            qInfo() << "Peer playback context" << s.timer.isActive()
+                    << (s.viewport.previewed_character() == peer) << (s.viewport.selected_object() == peer)
+                    << cleaned << correct_mesh;
+            owner_valid &= s.timer.isActive() && s.viewport.previewed_character() == peer &&
+                s.viewport.selected_object() == peer && cleaned && correct_mesh;
+            s.viewport.preview_character(owner);
+            s.viewport.select_object(selected);
+        } else if (owner_stage == 2) {
+            owner_valid &= s.timer.isActive() && s.viewport.previewed_character() == owner &&
+                s.viewport.selected_object() == selected && s.viewport.exercise_bind_overlay_frame(false) &&
+                s.viewport.exercise_visible_mesh(selected) && !s.viewport.exercise_visible_mesh(peer_attachment) &&
+                s.actions.invoke("mesh.viewport_vertices");
+        } else {
+            owner_valid &= s.timer.isActive() && s.viewport.previewed_character() == owner &&
+                s.viewport.selected_object() == selected &&
+                s.viewport.exercise_bind_overlay_frame(true) && s.viewport.exercise_outline_frame();
+        }
+        if (!owner_valid || ++owner_stage == 4) owner_loop.quit();
+    });
+    s.play(false);
+    QTimer::singleShot(2000, &owner_loop, &QEventLoop::quit);
+    owner_loop.exec();
+    s.viewport.observe_outline_frames({});
+    s.timer.stop();
+    s.playback.pause();
+    const auto final_history = project.history_usage();
+    owner_valid &= owner_stage == 4 && project.revision() == affine_revision &&
+        project.object(selected) == affine_attachment && project.object(owner) == owner_record &&
+        project.object(peer) == peer_record && final_history.undo_entries == affine_history.undo_entries &&
+        final_history.redo_entries == affine_history.redo_entries;
+    qInfo() << "Reflected shear playback owner round trip" << owner_stage << owner_valid;
+    return owner_valid && project.undo() && project.object(selected) == attachment;
 }
 
 bool AnimationPanel::exercise() {
