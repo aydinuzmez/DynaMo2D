@@ -1511,9 +1511,10 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         scene_.prepare();
         const auto alpha_source = document().object(region->id);
         bool alpha_dialog_delivered = false;
-        const auto modal = [&](bool accept, bool interrupt = false, int threshold_value = 150, int sample_count = 12, bool switch_mode = false) {
+        const auto modal = [&](bool accept, bool interrupt = false, int threshold_value = 150, int sample_count = 12, bool switch_mode = false,
+                               std::function<void()> before_confirm = {}) {
             alpha_dialog_delivered = false;
-            QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt, threshold_value, sample_count, switch_mode] {
+            QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt, threshold_value, sample_count, switch_mode, before_confirm] {
                 trace_topology("dialog callback", "alpha generation");
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 if (!dialog || dialog->objectName() != "mesh.alpha_generation") return;
@@ -1530,6 +1531,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     dialog->reject();
                     return;
                 }
+                if (before_confirm) before_confirm();
                 if (accept) {
                     if (auto* box = dialog->findChild<QDialogButtonBox*>())
                         if (auto* button = box->button(QDialogButtonBox::Ok); button && button->isEnabled()) {
@@ -1789,6 +1791,40 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
 #endif
             qInfo() << "Native alpha generation committed with exact undo/redo" << action;
         }
+        select_object(region->id);
+        scene_.prepare();
+        if (link) {
+            const auto owner_before = document().object(owner->id);
+            const auto owner_revision = document().revision();
+            const auto owner_history = document().history_usage();
+            bool owner_switched = false;
+            modal(true, false, 150, 12, false, [&] {
+                preview_character({});
+                owner_switched = !previewed_character();
+                preview_character(owner->id);
+                owner_switched &= previewed_character() == owner->id;
+                select_object(region->id);
+            });
+            if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || !owner_switched ||
+                !mesh_edit_message_.contains("authoring context changed") ||
+                document().object(owner->id) != owner_before || document().object(region->id) != alpha_source ||
+                document().revision() != owner_revision ||
+                document().history_usage().undo_entries != owner_history.undo_entries ||
+                document().history_usage().redo_entries != owner_history.redo_entries) return fail(__LINE__);
+        }
+        scene_.prepare();
+        const auto alpha_revision = document().revision();
+        const auto alpha_history = document().history_usage();
+        bool alpha_renamed = false;
+        modal(true, false, 150, 12, false, [&] {
+            alpha_renamed = document().execute(RenameObject{region->id, "Alpha preview revision fixture"}).has_value();
+        });
+        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || !alpha_renamed ||
+            !mesh_edit_message_.contains("authoring context changed") ||
+            document().revision() != alpha_revision + 1 ||
+            document().history_usage().undo_entries != alpha_history.undo_entries + 1 ||
+            document().history_usage().redo_entries != 0 || !document().undo() ||
+            document().object(region->id) != alpha_source) return fail(__LINE__);
         if (!document().undo() || !document().undo() || document().object(region->id) != region)
             return fail(__LINE__);
         select_object(region->id);
@@ -2263,6 +2299,45 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 });
         }, "07b-delete-vertex") || !document().undo() || document().object(mesh_id) != triangulated)
         return fail(__LINE__);
+    // These integral coordinates are exactly representable as doubles. The
+    // independent integer determinant is one, even though the authoring
+    // predicate treats the separation as too small to resolve safely.
+    constexpr std::int64_t n = 1'000'000'000;
+    constexpr std::int64_t determinant = n * (2 * n - 1) - (n - 1) * (2 * n + 1);
+    static_assert(determinant == 1);
+    if (!tool("mesh.viewport_edges", MeshTool::edge) ||
+        !tool("mesh.viewport_vertices", MeshTool::vertex) || !mesh_selection_.empty())
+        return fail(__LINE__);
+    const auto before_oracle = document().object(mesh_id);
+    const auto original_count = std::get<MeshDefinition>(before_oracle->rig).vertices.size();
+    for (const auto position : std::array<Vector2, 3>{{{3 * n, 3 * n}, {4 * n, 4 * n - 1}, {5 * n + 1, 5 * n - 1}}}) {
+        const auto current = document().object(mesh_id);
+        const auto topology_revision = std::get<MeshDefinition>(current->rig).topology_revision;
+        if (!document().execute(AddMeshVertex{mesh_id, topology_revision, position, {0.25, 0.75}}))
+            return fail(__LINE__);
+    }
+    const auto oracle_mesh = document().object(mesh_id);
+    const auto oracle_revision = document().revision();
+    const auto oracle_history = document().history_usage();
+    const auto boundary = QStringLiteral("%1,%2,%3 | %1,%2")
+        .arg(original_count + 1).arg(original_count + 3).arg(original_count + 2);
+    bool oracle_delivered = false;
+    QTimer::singleShot(0, &dialog_callbacks, [&] {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (!dialog || !dialog->labelText().contains("contour rings")) return;
+        oracle_delivered = true;
+        dialog->setTextValue(boundary);
+        dialog->accept();
+    });
+    if (!menu_action("mesh.viewport_triangulate") || !oracle_delivered ||
+        mesh_edit_message_ != "Contours cross or contain an unsplit edge" ||
+        !mesh_selection_.empty() || !status().contains(mesh_edit_message_) ||
+        document().object(mesh_id) != oracle_mesh || document().revision() != oracle_revision ||
+        document().history_usage().undo_entries != oracle_history.undo_entries ||
+        document().history_usage().redo_entries != oracle_history.redo_entries ||
+        !document().undo() || !document().undo() || !document().undo() ||
+        document().object(mesh_id) != before_oracle) return fail(__LINE__);
+    qInfo("Native near-collinear contour rejected at authoring tolerance; exact determinant is 1");
     const auto final_mesh = document().object(mesh_id);
     auto saved_uv_owner = dragged;
     {
