@@ -649,7 +649,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             return;
                         }
                         if (external_weight_smoke) {
-                            const bool ok = foundation::exercise_mesh_editor(window, *viewport, {});
+                            const bool ok = viewport->exercise_pinned_weight_dock() &&
+                                foundation::exercise_mesh_editor(window, *viewport, {});
                             qInfo() << "External character weights numeric paint reset undo redo" << ok;
                             app.exit(ok ? 0 : 1);
                             return;

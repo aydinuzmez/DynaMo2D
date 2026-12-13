@@ -22,6 +22,7 @@
 #include <QSpinBox>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QMainWindow>
 #include <QRegularExpression>
 #include <QListWidget>
 #include <QDir>
@@ -3449,6 +3450,114 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             !weight_tool_active() || bones->currentIndex() != initial_bone)
             return false;
         qInfo("Native Weights dock Setup Animate refresh verified");
+        const auto interrupt_stroke = [&](const auto& interrupt) {
+            scene_.prepare();
+            const auto* target = mesh_item();
+            if (!target || target->mesh->indices.size() < 3) return false;
+            const auto& triangles = target->mesh->indices;
+            const auto where = camera_.screen((mesh_world(*target, triangles[0]) + mesh_world(*target, triangles[1]) +
+                mesh_world(*target, triangles[2])) * (1.0 / 3.0));
+            const auto revision = document().revision();
+            const auto history = document().history_usage();
+            const auto records = document().traversal();
+            std::vector<std::optional<ObjectRecord>> before;
+            for (const auto record : records) before.push_back(document().object(record));
+            if (!send(QEvent::MouseButtonPress, where, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_ || !interrupt())
+                return false;
+            send(QEvent::MouseButtonRelease, where, Qt::LeftButton, {});
+            if (paint_gesture_ || scene_.previewed_weight_vertices() != 0 || document().revision() != revision ||
+                document().history_usage().undo_entries != history.undo_entries ||
+                document().history_usage().redo_entries != history.redo_entries ||
+                document().traversal() != records)
+                return false;
+            for (std::size_t i = 0; i < records.size(); ++i)
+                if (document().object(records[i]) != before[i]) return false;
+            return true;
+        };
+        const auto restore_weights = [&] {
+            scene_.prepare();
+            select_object(id);
+            return (weight_tool_active() && mesh_attachment_ == id) ||
+                (input_actions_->invoke("tool.weights") && weight_tool_active() && mesh_attachment_ == id);
+        };
+        const auto other_attachment = std::ranges::find_if(scene_.items, [&](const render::Item& entry) {
+            const auto record = document().object(entry.id);
+            return entry.visible && entry.id != id && record &&
+                (std::holds_alternative<MeshAttachmentDefinition>(record->rig) ||
+                 std::holds_alternative<RegionDefinition>(record->rig));
+        });
+        if (other_attachment == scene_.items.end()) return false;
+        const auto alternate_attachment = other_attachment->id;
+        if (!interrupt_stroke([&] {
+                select_object(alternate_attachment);
+                return selected_object() == alternate_attachment;
+            }) || !restore_weights())
+            return false;
+        qInfo("Native Weights dock attachment selection rejected late release");
+        if (linked_owner) {
+            const auto ids = document().traversal();
+            const auto peer = std::ranges::find_if(ids, [&](ObjectId peer_id) {
+                const auto record = document().object(peer_id);
+                const auto* character = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+                return peer_id != linked_owner && character && character->skeleton == original->parent;
+            });
+            if (peer == ids.end() || !interrupt_stroke([&] {
+                    preview_character(*peer);
+                    return previewed_character() == *peer;
+                }))
+                return false;
+            preview_character(linked_owner);
+            if (!restore_weights()) return false;
+            qInfo("Native Weights dock character switch rejected late release");
+        }
+        auto* dock_host = qobject_cast<QMainWindow*>(dock->parentWidget());
+        auto* container = dock_host ? dock_host->centralWidget() : nullptr;
+        if (!container || !isExposed() || !interrupt_stroke([&] {
+                container->hide();
+                const bool lost_exposure = await_dock([&] { return !isExposed(); });
+                container->show();
+                return lost_exposure && await_dock([&] { return isExposed(); });
+            }))
+            return false;
+        qInfo("Native Weights dock controlled exposure loss rejected late release");
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        const auto path = project_path();
+        QFile saved(path);
+        if (!saved.open(QIODevice::ReadOnly)) return false;
+        const auto bytes = saved.readAll();
+        saved.close();
+        const auto baseline = ProjectFormat::decode(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+        if (!baseline) return false;
+        const auto expected_reopen = ProjectFormat::encode(**baseline);
+        const auto session = project_session();
+        scene_.prepare();
+        item = mesh_item();
+        if (!expected_reopen || !item || item->mesh->indices.empty()) return false;
+        const auto old_point = camera_.screen(mesh_world(*item, item->mesh->indices.front()));
+        if (!send(QEvent::MouseButtonPress, old_point, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_ ||
+            !open_project(path) || project_session() == session)
+            return false;
+        send(QEvent::MouseButtonRelease, old_point, Qt::LeftButton, {});
+        const auto reopened = ProjectFormat::encode(document());
+        if (paint_gesture_ || scene_.previewed_weight_vertices() != 0 || !reopened ||
+            *reopened != *expected_reopen || document().history_usage().undo_entries != 0 ||
+            document().history_usage().redo_entries != 0)
+            return false;
+        preview_character(linked_owner);
+        if (!restore_weights()) return false;
+        const auto reopened_revision = document().revision();
+        const auto* reopened_item = mesh_item();
+        if (!reopened_item || reopened_item->mesh->indices.size() < 3) return false;
+        const auto& indices = reopened_item->mesh->indices;
+        const auto reopened_point = camera_.screen((mesh_world(*reopened_item, indices[0]) +
+            mesh_world(*reopened_item, indices[1]) + mesh_world(*reopened_item, indices[2])) * (1.0 / 3.0));
+        if (!send(QEvent::MouseButtonPress, reopened_point, Qt::LeftButton, Qt::LeftButton) ||
+            !paint_gesture_ || !send(QEvent::MouseButtonRelease, reopened_point, Qt::LeftButton, {}) ||
+            document().revision() != reopened_revision + 1 || document().history_usage().undo_entries != 1 ||
+            !document().undo())
+            return false;
+        qInfo("Native Weights dock document replacement rejected late release and recovered editing");
+#endif
         if (!dock->close() || dock->isVisible()) return false;
         qInfo("Native Weights dock selected-vertex numeric assignment verified");
         mesh_tool_ = MeshTool::none;
@@ -3457,4 +3566,151 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
     }
     return false;
 }
+bool Viewport::exercise_pinned_weight_dock() {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto fail = [](int line) { qWarning() << "Native pinned Weights dock check failed at line" << line; return false; };
+    const auto owner = previewed_character();
+    const auto original = document().object(owner);
+    const auto* link = original ? std::get_if<CharacterDefinition>(&original->rig) : nullptr;
+    if (!link || !link->external || !input_actions_) return fail(__LINE__);
+    const auto original_path = project_path();
+    const QDir folder = QFileInfo(original_path).absoluteDir();
+    const auto path = [](const QString& value) {
+        const auto utf8 = value.toUtf8();
+        return std::filesystem::path(std::u8string(utf8.cbegin(), utf8.cend()));
+    };
+    const auto source = ProjectFormat::load_rig_dependency(document(), owner, path(folder.absolutePath()));
+    if (!source) return fail(__LINE__);
+    const auto source_bytes = ProjectFormat::encode(**source);
+    if (!source_bytes) return fail(__LINE__);
+    const auto peer_creation = document().execute(CreateObject{"Pinned weight peer", {}, {}, original->asset, *link});
+    if (!peer_creation || peer_creation->created_objects.size() != 1) return fail(__LINE__);
+    const auto peer = peer_creation->created_objects.front();
+    const auto peer_record = document().object(peer);
+    scene_.prepare();
+    const auto visible = std::ranges::find_if(scene_.items, [&](const render::Item& item) {
+        const auto record = weight_source_record(item.id);
+        return item.visible && item.mesh && record && std::holds_alternative<MeshAttachmentDefinition>(record->rig);
+    });
+    if (visible == scene_.items.end()) return fail(__LINE__);
+    const auto attachment = visible->id;
+    select_object(attachment);
+    if (!input_actions_->invoke("mesh.show_weights") || !weight_tool_active()) {
+        qWarning() << "Pinned Weights context" << (selected_object() == attachment)
+                   << bool(weight_source_record(attachment)) << bool((*source)->object(attachment))
+                   << (mesh_tool_target(MeshTool::weights) != nullptr)
+                   << input_actions_->available("tool.weights");
+        return fail(__LINE__);
+    }
+    QDockWidget* dock = nullptr;
+    for (auto* host : QApplication::topLevelWidgets()) {
+        dock = host->findChild<QDockWidget*>("dynamo.viewport-weights");
+        if (dock) break;
+    }
+    if (!dock || !dock->isVisible()) return fail(__LINE__);
+    auto* pick = dock->findChild<QCheckBox*>("weights.select_vertices");
+    auto* numeric = dock->findChild<QDoubleSpinBox*>("weights.numeric");
+    auto* assign = dock->findChild<QPushButton*>("weights.assign");
+    auto* reset = dock->findChild<QPushButton*>("weights.inherit");
+    auto* automatic = dock->findChild<QPushButton*>("weights.automatic");
+    if (!pick || !numeric || !assign || !reset || !automatic) return fail(__LINE__);
+    scene_.prepare();
+    const auto initial = weight_target();
+    const auto* item = mesh_item();
+    if (!initial || !item || initial->character != owner) return fail(__LINE__);
+    const auto mesh = initial->mesh;
+    const auto master = weight_source_record(mesh);
+    const auto same_sources = [&] {
+        const auto read = ProjectFormat::load_rig_dependency(document(), owner, path(folder.absolutePath()));
+        if (!read) return fail(__LINE__);
+        const auto reopened_source = ProjectFormat::encode(**read);
+        return reopened_source && *reopened_source == *source_bytes && document().object(peer) == peer_record &&
+            weight_source_record(mesh) == master;
+    };
+    const auto effective = std::ranges::find_if(initial->geometry.vertices, [&](const MeshVertex& vertex) {
+        return std::ranges::any_of(vertex.influences, [&](const MeshInfluence& influence) {
+            return influence.bone != paint_bone_ && influence.weight > 0.05;
+        });
+    });
+    if (effective == initial->geometry.vertices.end()) return fail(__LINE__);
+    const auto vertex = static_cast<std::uint32_t>(effective - initial->geometry.vertices.begin());
+    const auto screen = camera_.screen(mesh_world(*item, vertex));
+    const auto point = QPointF(screen.x, screen.y);
+    pick->setChecked(true);
+    QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, {});
+    QCoreApplication::sendEvent(this, &press);
+    QCoreApplication::sendEvent(this, &release);
+    if (!mesh_selection_.contains({vertex, vertex, vertex})) return fail(__LINE__);
+    constexpr double assigned_weight = 0.4375;
+    numeric->setValue(assigned_weight);
+    const auto revision = document().revision();
+    const auto history = document().history_usage();
+    assign->click();
+    const auto authored = document().object(owner);
+    const auto updated = weight_target();
+    if (!updated || document().revision() != revision + 1 ||
+        document().history_usage().undo_entries != history.undo_entries + 1 || !same_sources())
+        return fail(__LINE__);
+    scene_.prepare();
+    item = mesh_item();
+    if (!item || item->mesh->vertices.size() != updated->geometry.vertices.size()) return fail(__LINE__);
+    std::vector<Vector2> assigned_positions;
+    assigned_positions.reserve(item->mesh->vertices.size());
+    for (std::uint32_t i = 0; i < item->mesh->vertices.size(); ++i)
+        assigned_positions.push_back(mesh_world(*item, i));
+    const auto& weights = updated->geometry.vertices[vertex].influences;
+    const auto active = std::ranges::find(weights, paint_bone_, &MeshInfluence::bone);
+    if (active == weights.end() || active->weight != assigned_weight ||
+        !document().undo() || document().object(owner) != original ||
+        !document().redo() || document().object(owner) != authored)
+        return fail(__LINE__);
+    automatic->click();
+    if (document().object(owner) == authored || !same_sources() ||
+        !document().undo() || document().object(owner) != authored)
+        return fail(__LINE__);
+    reset->click();
+    if (document().object(owner) != original || !same_sources() ||
+        !document().undo() || document().object(owner) != authored)
+        return fail(__LINE__);
+    const auto saved_state = ProjectFormat::encode(document());
+    QTemporaryFile copy(folder.filePath(QStringLiteral("pinned-weight-XXXXXX.dynamo")));
+    if (!saved_state || !copy.open()) return fail(__LINE__);
+    const auto copy_path = copy.fileName();
+    copy.close();
+    if (!ProjectFormat::save(document(), path(copy_path)) || !open_project(copy_path))
+        return fail(__LINE__);
+    preview_character(owner);
+    scene_.prepare();
+    select_object(attachment);
+    if (!input_actions_->invoke("mesh.show_weights")) return fail(__LINE__);
+    const auto reopened = weight_target();
+    const auto reopened_state = ProjectFormat::encode(document());
+    if (!reopened || !reopened_state || *reopened_state != *saved_state || document().object(owner) != authored ||
+        reopened->geometry.vertices != updated->geometry.vertices || !same_sources() ||
+        document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0)
+        return fail(__LINE__);
+    item = mesh_item();
+    if (!item || item->mesh->vertices.size() != assigned_positions.size()) return fail(__LINE__);
+    double max_position_delta = 0;
+    for (std::uint32_t i = 0; i < assigned_positions.size(); ++i) {
+        const auto delta = mesh_world(*item, i) - assigned_positions[i];
+        max_position_delta = std::max(max_position_delta, std::hypot(delta.x, delta.y));
+    }
+    // Prepared viewport vertices are float32. One ten-thousandth of a project unit
+    // allows float roundoff at the fixture's coordinate scale while rejecting visible drift.
+    if (max_position_delta > 1e-4) return fail(__LINE__);
+    qInfo() << "Pinned Weights dock reopened position error (project units)" << max_position_delta;
+    pick->setChecked(false);
+    dock->close();
+    if (!open_project(original_path)) return fail(__LINE__);
+    preview_character(owner);
+    scene_.prepare();
+    qInfo("Native pinned Weights dock numeric auto reset history and deterministic reopen verified");
+    return true;
+#else
+    return false;
+#endif
+}
+
 } // namespace foundation

@@ -1706,3 +1706,29 @@ Standalone headless RelWithDebInfo also passed 63/63. Foundation run [4917684988
 **Documentation and site synchronization.** The README now identifies the Weights dock as partially verified, the roadmap records the approved Criterion 16 Stage 1 checkpoint, and Issue #195 stays open and Testing. The existing changelog remains appropriate for this verification checkpoint. The Website refresh failed in the exporter because #194 depends on #309, whose issue ID is outside the public roadmap mapping. Deployment was skipped. The last published snapshot still shows #195 as Backlog / PARTIAL. The linkage, website design and generated progress were preserved. [Website run 49177708596](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49177708596)
 
 PRO-041 Stage 1 and Criterion 16 remain Testing / PARTIAL. Coverage remains 16/87. Criterion 15 and #309 remain open, and the observed sanitizer exposure failure and later passing rerun remain separate historical evidence.
+
+### Public blocker export and native interruption follow-up
+
+The live Website exporter now preserves public GitHub blockers outside the approved roadmap inventory as linked URLs. The public snapshot still has 308 records. Criterion 15 shows its existing link to #309, and #195 shows Testing / PARTIAL. The homepage reports 16 of 87 applicable requirements verified. The change keeps the mapped dependency graph and its validation intact. Website validation passed 16 Node tests and seven Python exporter tests, and the production build generated seven pages. Both hosted jobs passed and the deployed snapshot was fetched and checked. [Website run 49178660166](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49178660166) · [Roadmap data contract](../design/ROADMAP_DATA_CONTRACT.md#github-blockers-outside-the-roadmap)
+
+| Follow-up | Result | Evidence and limits |
+| --- | --- | --- |
+| Attachment selection and linked-character switch | PASS | Native pointer press starts the stroke. The attachment selection or peer preview changes through the editor's selection path. A late Qt release leaves all document records, revision and both history depths intact. Selecting the original target restores the Weights tool. |
+| Controlled viewport exposure loss | PASS | The test hides the actual window container, observes an unexposed viewport, restores exposure, and delivers a late release. Exposure withdrawal clears the pending weight stroke. Records and history remain exact. This controlled transition is independent of the unresolved spontaneous exposure recorded in #309. |
+| Document session replacement | PASS | The fixture reopens the project during a pending stroke, checks an actual session change, and delivers the late release. The result matches the independently decoded saved document byte for byte with empty history. A fresh stroke commits once and undoes in the replacement session. |
+| Integrated pinned rig authoring | PARTIAL | The native dock assigns a selected vertex numerically, generates automatic weights, and resets inheritance. It checks exact owner undo/redo, peer and master records, and canonical serialized source bytes after reloading the pinned dependency. A separately saved project reopens with exact effective vertex records and serialized project data. Dedicated native brush strokes with locked influences and stale source or incompatible topology cases remain open. |
+| CPU-evaluated reopen positions | PASS for the pinned numeric operation | Every prepared viewport vertex is compared between committed assignment and reopen. Maximum Euclidean error is checked against `1e-4` project units to allow float32 rounding at fixture scale. This compares CPU-evaluated geometry presented by Metal. It provides no GPU skinning parity result. |
+| Framebuffer and full quantitative sequence | NOT VERIFIED | Stable brush cursor and influence-color pixels, and matched position and framebuffer measurements before editing, during preview, after commit, after undo/redo and after reopen remain open. |
+
+The native regression uses `DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V` with Debug, Release and ASan/UBSan. The existing fixture thresholds and deadlines apply. The production change is limited to cancelling a pending weight stroke when Qt reports loss of viewport exposure. Historical exposure diagnostics, Criterion 15, #309 and D3D12 runtime verification are unaffected.
+
+The preceding Foundation run [49177852463](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49177852463) passed macOS ARM64 Editor and Headless and Windows x64 Editor and Headless. The README and roadmap already classify this work as Testing / PARTIAL. The changelog and professional coverage registry require no classification or release changes.
+
+| macOS ARM64 configuration | Complete native mesh fixture | Pinned CPU fallback subrun | Desktop background | Standalone headless |
+| --- | --- | --- | --- | --- |
+| Debug | 1/1 (19.68 s) | 1/1 | 65/65 | 63/63 |
+| Release | 1/1 (5.96 s) | 1/1 | 65/65 | 63/63 |
+| ASan/UBSan | 1/1 (22.43 s) | 1/1 | 65/65 | 63/63 |
+| RelWithDebInfo | — | — | — | 63/63 |
+
+The pinned numeric operation measured zero maximum position error before and after reopen in every configuration, both through the normal Metal viewport and with `--cpu-deformation`. The separate CPU subruns used the same generated external fixture and the editor's `--gpu-external-weight-smoke --cpu-deformation` entry point. These are repeatability measurements for CPU-evaluated sparse geometry.

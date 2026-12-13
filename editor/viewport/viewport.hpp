@@ -190,6 +190,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_viewport_topology(QWidget& window, const QString& capture_directory);
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
+    [[nodiscard]] bool exercise_pinned_weight_dock();
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
     [[nodiscard]] QString sample() const;

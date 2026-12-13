@@ -82,7 +82,11 @@ foreach(path IN ITEMS production cpu)
                               "Native Weights dock selected influence inspection verified"
                               "Native Weights dock stale revision rejected without a late write"
                               "Native Weights dock four stroke modes preview commit and history verified"
-                              "Native Weights dock Setup Animate refresh verified")
+                              "Native Weights dock Setup Animate refresh verified"
+                              "Native Weights dock controlled exposure loss rejected late release"
+                              "Native Weights dock attachment selection rejected late release"
+                              "Native Weights dock character switch rejected late release"
+                              "Native Weights dock document replacement rejected late release and recovered editing")
         if(NOT run MATCHES "${boundary}")
             message(FATAL_ERROR "Missing native weight boundary (${path}): ${boundary}\n${run}")
         endif()
@@ -110,9 +114,17 @@ ${run}")
 endforeach()
 
 if(NOT external_result STREQUAL "0" OR
-    NOT "${external_output}${external_diagnostics}" MATCHES "External character weights numeric paint reset undo redo true")
+    NOT "${external_output}${external_diagnostics}" MATCHES "External character weights numeric paint reset undo redo true" OR
+    NOT "${external_output}${external_diagnostics}" MATCHES "Native pinned Weights dock numeric auto reset history and deterministic reopen verified")
     message(FATAL_ERROR "External character weights smoke failed (${external_result}):
 ${external_output}${external_diagnostics}")
 endif()
 
+string(REGEX MATCH "Pinned Weights dock reopened position error[^
+]*" position_error "${external_diagnostics}")
+if(NOT position_error)
+    message(FATAL_ERROR "Missing pinned reopen position comparison:\n${external_diagnostics}")
+endif()
+message(STATUS "${position_error}")
+message(STATUS "Native pinned Weights dock numeric auto reset history and deterministic reopen verified")
 message(STATUS "External character weights numeric paint reset undo redo true")

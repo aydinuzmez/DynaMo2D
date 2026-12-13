@@ -177,6 +177,7 @@ void Viewport::exposeEvent(QExposeEvent*) {
     if (isExposed()) {
         schedule_draw();
     } else {
+        if (paint_gesture_) cancel_input();
         retry_window_.invalidate();
     }
 }
