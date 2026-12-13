@@ -1864,12 +1864,16 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     stage_uv("Reset");
     if (!menu_action("mesh.attachment_uv") || document().object(edited_id) != unedited) return fail(__LINE__);
     scene_.prepare();
-    enum class UvPreviewExit { cancel, selection, attachment, owner, mode, tool, session, commit };
+    enum class UvPreviewExit { cancel, selection, attachment, owner, mode, tool, session, shared, pinned, commit };
     bool uv_preview_delivered = false;
     bool uv_mode_round_trip = false;
     bool uv_owner_round_trip = false;
     bool uv_tool_changed = false;
     bool uv_document_reopened = false;
+    ObjectId shared_attachment;
+    bool shared_selection_delivered = false;
+    bool hover_before_reopen = false;
+    bool hover_cleared_on_reopen = false;
     const auto drag_uv = [&](UvPreviewExit exit, const QString& reopen_path = {}) {
         uv_preview_delivered = false;
         QTimer::singleShot(0, &dialog_callbacks, [&, exit, reopen_path] {
@@ -1912,7 +1916,19 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 uv_tool_changed = input_actions_->invoke(action) && mesh_tool_ != prior;
                 select_object(*attachment_id);
             }
-            if (exit == UvPreviewExit::session) uv_document_reopened = open_project(reopen_path);
+            if (exit == UvPreviewExit::shared) {
+                select_object(shared_attachment);
+                shared_selection_delivered = selected_object() == shared_attachment;
+                select_object(*attachment_id);
+            }
+            if (exit == UvPreviewExit::session || exit == UvPreviewExit::pinned) {
+                const QPointF hover_at(40, 40);
+                QMouseEvent hover(QEvent::MouseMove, hover_at, hover_at, Qt::NoButton, Qt::NoButton, {});
+                hover_before_reopen = route_pointer(hover) && hover.isAccepted() &&
+                    outline_pointer_ == Vector2{40, 40};
+                uv_document_reopened = open_project(reopen_path);
+                hover_cleared_on_reopen = !outline_pointer_;
+            }
             QApplication::sendEvent(canvas, &release);
             if (exit == UvPreviewExit::cancel) {
                 QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
@@ -2366,11 +2382,30 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     if (character) preview_character(character);
     if (link && document().object(*attachment_id) != original_attachment) return fail(__LINE__);
     if (!prepared_uv_matches(*dragged_transform)) return fail(__LINE__);
+    const auto attachment_before_share = document().object(*attachment_id);
+    if (!attachment_before_share) return fail(__LINE__);
+    const auto share = document().execute(CreateObject{"Shared mesh callback fixture", attachment_before_share->parent,
+        attachment_before_share->local, attachment_before_share->asset, attachment_before_share->rig});
+    if (!share || share->created_objects.size() != 1) return fail(__LINE__);
+    shared_attachment = share->created_objects.front();
+    const auto shared_record = document().object(shared_attachment);
+    const auto shared_revision = document().revision();
+    const auto shared_history = document().history_usage();
+    select_object(*attachment_id);
+    drag_uv(UvPreviewExit::shared);
+    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !shared_selection_delivered ||
+        !mesh_edit_message_.contains("authoring context changed") || mesh_gesture_ || !mesh_selection_.empty() ||
+        document().revision() != shared_revision || document().history_usage().undo_entries != shared_history.undo_entries ||
+        document().history_usage().redo_entries != shared_history.redo_entries ||
+        document().object(edited_id) != saved_uv_owner || document().object(shared_attachment) != shared_record ||
+        document().object(*attachment_id) != attachment_before_share || document().object(mesh_id) != final_mesh)
+        return fail(__LINE__);
     const auto uv_session = project_session();
     select_object(*attachment_id);
     drag_uv(UvPreviewExit::session, path);
     if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_document_reopened ||
-        project_session() == uv_session || !mesh_edit_message_.contains("authoring context changed") ||
+        project_session() == uv_session || !hover_before_reopen || !hover_cleared_on_reopen ||
+        !mesh_edit_message_.contains("authoring context changed") ||
         document().revision() != saved_revision || document().object(edited_id) != saved_uv_owner ||
         document().object(mesh_id) != final_mesh || document().history_usage().undo_entries != 0 ||
         document().history_usage().redo_entries != 0 || mesh_gesture_ || !mesh_selection_.empty())
@@ -2379,6 +2414,28 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     if (!prepared_uv_matches(*dragged_transform)) return fail(__LINE__);
     if (!tool("mesh.viewport_vertices", MeshTool::vertex) || !frame("08-reopened")) return fail(__LINE__);
     qInfo("Native viewport topology verified stale selection, Animate denial, document replacement and deterministic reopen");
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto pinned_path = qEnvironmentVariable("DYNAMO_TOPOLOGY_PINNED_REOPEN");
+    if (link && !pinned_path.isEmpty()) {
+        const auto path_bytes = pinned_path.toUtf8();
+        const auto pinned = ProjectFormat::load(
+            std::filesystem::path(std::u8string(path_bytes.cbegin(), path_bytes.cend())));
+        if (!pinned) return fail(__LINE__);
+        const auto expected = ProjectFormat::encode(**pinned);
+        const auto prior_session = project_session();
+        select_object(*attachment_id);
+        drag_uv(UvPreviewExit::pinned, pinned_path);
+        if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_document_reopened ||
+            !hover_before_reopen || !hover_cleared_on_reopen || project_session() == prior_session ||
+            !mesh_edit_message_.contains("authoring context changed") || mesh_gesture_ ||
+            !mesh_selection_.empty() || document().history_usage().undo_entries != 0 ||
+            document().history_usage().redo_entries != 0 || !expected) return fail(__LINE__);
+        const auto observed = ProjectFormat::encode(document());
+        if (!observed || *observed != *expected || document().revision() != (*pinned)->revision())
+            return fail(__LINE__);
+        qInfo("Native delayed UV callback rejected after pinned document reopen");
+    }
+#endif
     return true;
 }
 
