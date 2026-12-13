@@ -468,6 +468,8 @@ void Viewport::draw() {
     case FrameResult::waiting:
         if (pixel_test_) ++pixel_waits_;
         if (!retry_window_.isValid()) {
+            if (qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE"))
+                qInfo() << "Viewport waiting for drawable" << pixels << "exposed" << isExposed();
             retry_window_.start();
         }
         if (retry_window_.hasExpired(5000)) {

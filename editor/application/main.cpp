@@ -465,6 +465,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
 
     enum class Stage { initial, resize, minimize, restore, finished };
     Stage stage = Stage::initial;
+    const bool trace_mesh_start = mesh_smoke && qEnvironmentVariableIsSet("DYNAMO_TRACE_CAPTURE");
+    if (trace_mesh_start)
+        QObject::connect(&app, &QGuiApplication::applicationStateChanged, &app,
+                         [](Qt::ApplicationState state) { qInfo() << "Mesh smoke application state" << state; });
     QElapsedTimer operation;
     QSize first_frame;
     foundation::input::ActionRegistry actions;
@@ -546,8 +550,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             if (mesh_smoke) {
                 if (stage == Stage::initial) {
+                    if (trace_mesh_start)
+                        qInfo() << "Mesh smoke presented first frame; queueing workflow" << pixels;
                     stage = Stage::finished;
                     QTimer::singleShot(0, &app, [&] {
+                        if (trace_mesh_start)
+                            qInfo() << "Mesh smoke workflow callback delivered" << viewport->isExposed();
                         if (external_weight_smoke) {
                             const bool ok = foundation::exercise_mesh_editor(window, *viewport, {});
                             qInfo() << "External character weights numeric paint reset undo redo" << ok;
@@ -954,7 +962,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||
         benchmark_rig || animation_bench || input_smoke || mesh_smoke || animation_smoke || character_pose_smoke || measure_timeline) {
         QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&] { shutdown.start(); });
-        QTimer::singleShot(15000, &app, [&app, viewport, pixel_smoke, capture] {
+        QTimer::singleShot(15000, &app, [&app, &stage, &window, viewport, pixel_smoke, capture, trace_mesh_start] {
+            if (trace_mesh_start)
+                qInfo() << "Mesh smoke deadline" << "stage" << static_cast<int>(stage)
+                        << "host visible" << window.isVisible() << "host active" << window.isActiveWindow()
+                        << "viewport exposed" << viewport->isExposed();
             if (pixel_smoke || capture) qCritical().noquote() << viewport->pixel_test_status();
             qCritical("GPU smoke test timed out");
             app.exit(1);

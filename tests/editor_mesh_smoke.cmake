@@ -45,6 +45,12 @@ foreach(path IN ITEMS production cpu)
 ${run}")
     endif()
     message(STATUS "${path}: ${preview_timing}")
+    if(DEFINED ENV{DYNAMO_TRACE_CAPTURE})
+        string(REGEX MATCHALL "[^\n\r]*(Mesh smoke application state|Mesh smoke presented first frame|Mesh smoke workflow callback delivered|Viewport waiting for drawable|Capture viewport exposure)[^\n\r]*" lifecycle "${run}")
+        foreach(event IN LISTS lifecycle)
+            message(STATUS "${path}: ${event}")
+        endforeach()
+    endif()
     string(REGEX MATCHALL "0[123]-(vertex|edge|warp) [^
 
 ]+" direct_timing "${run}")

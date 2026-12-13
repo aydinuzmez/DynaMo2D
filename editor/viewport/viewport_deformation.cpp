@@ -1440,6 +1440,11 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                                    "mesh.viewport_delete", "mesh.viewport_split", "mesh.viewport_flip",
                                    "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", "mesh.viewport_uv", "mesh.attachment_uv", "mesh.drag_attachment_uv"})
             if (input_actions_->invoke(QString::fromLatin1(action))) return fail(__LINE__);
+        const auto first = camera_.screen(mesh_world(*source, 0));
+        const QPointF at(first.x, first.y);
+        QMouseEvent hover(QEvent::MouseMove, at, at, Qt::NoButton, Qt::NoButton, {});
+        if (!route_pointer(hover) || !hover.isAccepted() || outline_pointer_ != first ||
+            mesh_tool_ != MeshTool::none || mesh_gesture_ || !mesh_selection_.empty()) return fail(__LINE__);
         return document().revision() == revision && document().object(owner->id) == owner &&
             document().history_usage().undo_entries == history.undo_entries &&
             document().history_usage().redo_entries == history.redo_entries && frame("pinned-read-only");
@@ -2012,6 +2017,31 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         if (hover_overlay(at) <= baseline) return fail(__LINE__);
     }
     if (!tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    const auto hover_attachment = document().object(*attachment_id);
+    const auto clear_hover_context = [&] {
+        return !mesh_gesture_ && mesh_selection_.empty() && document().object(mesh_id) == converted &&
+            document().object(*attachment_id) == hover_attachment && document().object(edited_id) == dragged &&
+            document().revision() == hover_revision &&
+            document().history_usage().undo_entries == hover_history.undo_entries &&
+            document().history_usage().redo_entries == hover_history.redo_entries;
+    };
+    if (hover_overlay(vertex(0)) < 0) return fail(__LINE__);
+    select_object(region->id);
+    if (mesh_item() || !clear_hover_context() || !tool("mesh.viewport_vertices", MeshTool::vertex))
+        return fail(__LINE__);
+    if (hover_overlay(vertex(0)) < 0 || !input_actions_->invoke("animation.mode") ||
+        input_actions_->mode() != input::EditorMode::animate || outline_pointer_ || !clear_hover_context() ||
+        !input_actions_->invoke("animation.mode") || input_actions_->mode() != input::EditorMode::setup ||
+        !tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+    if (link) {
+        if (hover_overlay(vertex(0)) < 0) return fail(__LINE__);
+        preview_character({});
+        if (previewed_character() || outline_pointer_ || mesh_item() || !clear_hover_context())
+            return fail(__LINE__);
+        preview_character(owner->id);
+        if (previewed_character() != owner->id || !tool("mesh.viewport_vertices", MeshTool::vertex))
+            return fail(__LINE__);
+    }
     const auto drag_start = vertex(0);
     const QPointF from(drag_start.x, drag_start.y);
     const auto to = from + QPointF(QApplication::startDragDistance() + 4, 0);
