@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialog>
+#include <QDockWidget>
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QSpinBox>
@@ -2048,8 +2049,135 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }, mesh_selected});
     registry.menu(*menu, {"mesh.show_tools", "Mesh Tools", "Views", "Mesh Tools View",
         input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }, mesh_selected});
+    auto* weights_dock = new QDockWidget(QStringLiteral("Viewport Weights"), &window);
+    weights_dock->setObjectName(QStringLiteral("dynamo.viewport-weights"));
+    auto* controls = new QWidget(weights_dock);
+    auto* weights_form = new QFormLayout(controls);
+    weights_dock->setWidget(controls);
+    window.addDockWidget(Qt::RightDockWidgetArea, weights_dock);
+    weights_dock->hide();
+    auto* influence_list = new QComboBox(controls);
+    influence_list->setObjectName(QStringLiteral("weights.influence"));
+    auto* lock_influence = new QCheckBox(QStringLiteral("Lock active influence"), controls);
+    auto* brush_mode = new QComboBox(controls);
+    brush_mode->addItems({QStringLiteral("Add"), QStringLiteral("Subtract"),
+                          QStringLiteral("Replace"), QStringLiteral("Smooth")});
+    const auto number = [&](const QString& label, double minimum, double maximum, double initial) {
+        auto* field = new QDoubleSpinBox(controls);
+        field->setDecimals(4);
+        field->setRange(minimum, maximum);
+        field->setValue(initial);
+        weights_form->addRow(label, field);
+        return field;
+    };
+    weights_form->addRow(QStringLiteral("Active bone"), influence_list);
+    weights_form->addRow(lock_influence);
+    weights_form->addRow(QStringLiteral("Brush mode"), brush_mode);
+    auto* radius = number(QStringLiteral("Radius (px)"), 1, 512, viewport.weight_brush().radius);
+    auto* strength = number(QStringLiteral("Strength"), 0, 1, viewport.weight_brush().strength);
+    auto* falloff = number(QStringLiteral("Falloff"), 0.1, 10, viewport.weight_brush().falloff);
+    auto* picking = new QCheckBox(QStringLiteral("Select vertices in viewport"), controls);
+    picking->setObjectName(QStringLiteral("weights.select_vertices"));
+    weights_form->addRow(picking);
+    auto* inspected = new QLabel(controls);
+    weights_form->addRow(QStringLiteral("Selected weight"), inspected);
+    auto* numeric = number(QStringLiteral("Set selected weight"), 0, 1, 1);
+    numeric->setObjectName(QStringLiteral("weights.numeric"));
+    auto* status = new QLabel(controls);
+    status->setWordWrap(true);
+    const auto command_button = [&](const QString& text, Viewport::WeightAssignment operation) {
+        auto* button = new QPushButton(text, controls);
+        weights_form->addRow(button);
+        QObject::connect(button, &QPushButton::clicked, controls, [&viewport, status, numeric, operation] {
+            const auto error = viewport.assign_viewport_weights(operation, numeric->value());
+            status->setText(error.isEmpty() ? QStringLiteral("Weights updated.") : error);
+        });
+        return button;
+    };
+    auto* assign = command_button(QStringLiteral("Assign Selected"), Viewport::WeightAssignment::numeric);
+    assign->setObjectName(QStringLiteral("weights.assign"));
+    auto* automatic = command_button(QStringLiteral("Auto Weights"), Viewport::WeightAssignment::automatic);
+    auto* inherit = command_button(QStringLiteral("Reset to Inherited"), Viewport::WeightAssignment::inherit);
+    weights_form->addRow(status);
+    auto ids = std::make_shared<std::vector<ObjectId>>();
+    const auto apply_brush = [&viewport, ids, influence_list, brush_mode, radius, strength, falloff](bool lock) {
+        const auto index = influence_list->currentIndex();
+        if (index < 0 || static_cast<std::size_t>(index) >= ids->size()) return;
+        const auto bone = (*ids)[static_cast<std::size_t>(index)];
+        auto brush = viewport.weight_brush();
+        brush.radius = radius->value();
+        brush.strength = strength->value();
+        brush.falloff = falloff->value();
+        brush.mode = static_cast<WeightPaintMode>(brush_mode->currentIndex());
+        std::erase(brush.locked, bone);
+        if (lock) brush.locked.push_back(bone);
+        viewport.configure_weight_brush(std::move(brush), bone);
+    };
+    QObject::connect(lock_influence, &QCheckBox::toggled, controls, apply_brush);
+    QObject::connect(influence_list, &QComboBox::currentIndexChanged, controls,
+        [&viewport, ids, lock_influence, apply_brush](int index) {
+            if (index < 0 || static_cast<std::size_t>(index) >= ids->size()) return;
+            const auto id = (*ids)[static_cast<std::size_t>(index)];
+            const auto& locks = viewport.weight_brush().locked;
+            const bool locked = std::ranges::find(locks, id) != locks.end();
+            const QSignalBlocker signal(lock_influence);
+            lock_influence->setChecked(locked);
+            apply_brush(locked);
+        });
+    for (auto* field : {radius, strength, falloff})
+        QObject::connect(field, &QDoubleSpinBox::valueChanged, controls,
+                        [apply_brush, lock_influence] { apply_brush(lock_influence->isChecked()); });
+    QObject::connect(brush_mode, &QComboBox::currentIndexChanged, controls,
+                     [apply_brush, lock_influence] { apply_brush(lock_influence->isChecked()); });
+    QObject::connect(picking, &QCheckBox::toggled, controls, [&viewport](bool enabled) {
+        viewport.select_weight_vertices(enabled);
+    });
+    const auto refresh_weights = [&viewport, &registry, controls, ids, influence_list, brush_mode, lock_influence,
+                                  picking, inspected, assign, automatic, inherit] {
+        const auto target = viewport.weight_target();
+        const bool active = target && viewport.weight_tool_active() && registry.mode() == input::EditorMode::setup;
+        controls->setEnabled(active);
+        if (!active) return;
+        std::vector<ObjectId> bones;
+        for (const auto& bind : target->geometry.bones) bones.push_back(bind.id);
+        const QSignalBlocker influence_blocker(influence_list), mode_blocker(brush_mode),
+            lock_blocker(lock_influence), picking_blocker(picking);
+        if (*ids != bones) {
+            influence_list->clear();
+            *ids = std::move(bones);
+            for (const auto id : *ids) influence_list->addItem(viewport.weight_influence_name(id));
+        }
+        const auto current = std::ranges::find(*ids, viewport.weight_bone());
+        const auto index = current == ids->end() ? (ids->empty() ? -1 : 0) : static_cast<int>(current - ids->begin());
+        influence_list->setCurrentIndex(index);
+        if (current == ids->end() && index >= 0)
+            viewport.configure_weight_brush(viewport.weight_brush(), ids->front());
+        const auto& brush = viewport.weight_brush();
+        brush_mode->setCurrentIndex(static_cast<int>(brush.mode));
+        lock_influence->setChecked(std::ranges::find(brush.locked, viewport.weight_bone()) != brush.locked.end());
+        picking->setChecked(viewport.weight_vertex_selection());
+        inspected->setText(viewport.inspect_weight_selection());
+        assign->setEnabled(index >= 0);
+        automatic->setEnabled(index >= 0);
+        inherit->setVisible(bool(target->character));
+    };
+    auto* refresh_timer = new QTimer(weights_dock);
+    refresh_timer->setInterval(150);
+    QObject::connect(refresh_timer, &QTimer::timeout, controls, refresh_weights);
+    QObject::connect(weights_dock, &QDockWidget::visibilityChanged, controls, [refresh_timer, refresh_weights](bool shown) {
+        if (shown) {
+            refresh_weights();
+            refresh_timer->start();
+        } else {
+            refresh_timer->stop();
+        }
+    });
     registry.menu(*menu, {"mesh.show_weights", "Weights", "Views", "Weights View",
-        input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::weights); }, mesh_selected, input::EditorMode::setup});
+        input::InputContext::global, false, false, [&viewport, &registry, weights_dock](input::Trigger) {
+            if (viewport.weight_tool_active() || registry.invoke("tool.weights")) weights_dock->show();
+        }, [&viewport, &registry] {
+            return viewport.weight_tool_active() || registry.available("tool.weights");
+        }, input::EditorMode::setup});
 
 }
 

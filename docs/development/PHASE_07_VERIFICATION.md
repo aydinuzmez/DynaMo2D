@@ -162,7 +162,7 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 13 | Shared rig and linked characters | PASS | Native macOS Qt and Metal fixtures verify the four-character shared rig, Duplicate Rig and Make Unique, external link creation and compatible refresh, incompatible-source rejection, override isolation, atomic history, portable reopen and cold launch. |
 | 14 | External rigs and overrides | PASS | Native macOS Qt and Metal verify pinned source ownership, character-local override and inheritance edits, read-only independent clip preview, compatible refresh, stale-session and topology-conflict rejection, source immutability, and deterministic portable reopen. |
 | 15 | Main viewport mesh editing | PARTIAL | Native macOS Qt and Metal exercise Setup topology actions, alpha-generated contour rebuilds, attachment-local UVs and artwork replacement. Complex contour rejection, combined UV replacement and cold-reopen evidence, and the complete overlay and interruption matrix remain open. |
-| 16 | Professional weight painting | PARTIAL | Direct viewport strokes and undo remain verified. Brush options, locking, assignment and override controls need integrated panels. |
+| 16 | Professional weight painting | PARTIAL | Stage 1 integrates viewport brush, locking, assignment and inheritance controls. The new native workflow remains unverified. See [Stage 1 evidence](#criterion-16-stage-1--pro-041). |
 | 17 | Integrated FFD | PARTIAL | Native main viewport FFD and Auto Key remain tested. Soft selection and the full copy, paste, rotate and scale workflow remain open. |
 | 18 | Warp and Nested Warp | PARTIAL | Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement. |
 | 19 | Deformer Stack interface | PARTIAL | Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified. |
@@ -1625,3 +1625,20 @@ captured with the correlated evidence above. No further reproduction campaign
 is planned for this checkpoint. The separate Tree-filter and alpha-dialog
 incidents remain unresolved. D3D12 runtime remains NOT VERIFIED and
 professional coverage remains 16/87.
+
+
+## Criterion 16 Stage 1 — PRO-041
+
+The Setup **Views → Weights** dock uses the registered Weights tool on the textured viewport. It exposes bound bones, brush parameters and modes, influence locks, selected-vertex inspection and assignment, automatic weights, and linked-character inheritance reset. Vertex colors show the active influence, and the paint preview uses the evaluated mesh. The existing geometry editor remains available for numerical workflows.
+
+The viewport snapshots brush parameters, lock set, active bone, owner, attachment, session, revision and topology at press. A stroke stages preview data and submits one command on release. Linked-character writes use the consuming document and omit rows equal to inherited weights. A pinned source remains read-only. The file format is unchanged.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Brush modes, exact lock preservation and unlocked normalization | PASS | `Deformation.WeightBrushModesNormalizeOnlyUnlockedMass` exercises Add, Subtract, Replace and Smooth with known expected values and checks source preservation on impossible normalization. |
+| Character weight command and persistence | PASS | The headless shared-geometry fixture verifies exact undo/redo, stale revision rejection, peer and master isolation, and deterministic persistence. |
+| macOS ARM64 background regression | PASS | Debug, Release and ASan/UBSan each passed 65/65, including windowless Metal deformation. |
+| Integrated viewport weight authoring | NOT VERIFIED | Native fixture coverage for selected-vertex numeric assignment and undo was compiled in all three configurations. Native GUI execution, visual evidence, and workflow-specific Metal/CPU parity remain pending. |
+| Full Stage 1 acceptance | PARTIAL | Native stroke interruption, visual feedback, ownership and pinned-source persistence still require direct verification for the new controls. |
+
+Criterion 15 remains Testing / PARTIAL, blocked by [#309](https://github.com/aydinuzmez/DynaMo2D/issues/309). Professional coverage remains 16/87. D3D12 runtime remains NOT VERIFIED.

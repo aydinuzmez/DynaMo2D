@@ -2171,7 +2171,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_weight_subtract", "Weight Paint Subtract", WeightPaintMode::subtract},
              std::tuple{"mesh.viewport_weight_replace", "Weight Paint Replace", WeightPaintMode::replace},
              std::tuple{"mesh.viewport_weight_smooth", "Weight Paint Smooth", WeightPaintMode::smooth}}) {
-        add(id, label, {}, {}, [this, mode] { paint_mode_ = mode; }, InputContext::viewport,
+        add(id, label, {}, {}, [this, mode] { weight_brush_.mode = mode; }, InputContext::viewport,
             EditorMode::setup, [this] { return mesh_tool_ == MeshTool::weights && mesh_item(); });
     }
     add("tool.rotate", "Rotate", "Tools", "Rotate Tool", [this] { select_tool('r'); });

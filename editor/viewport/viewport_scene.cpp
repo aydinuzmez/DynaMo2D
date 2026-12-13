@@ -1176,7 +1176,10 @@ std::optional<Vector2> ViewportScene::active_transform_pivot() const {
     return drags_.empty() ? std::nullopt : std::optional{drag_pivot_};
 }
 std::optional<ObjectRecord> ViewportScene::external_inspector_record(ObjectId id) const {
-    if (!pose_mode_ || !inspector_source_ || inspector_source_character_ != character_ ||
+    return pose_mode_ ? pinned_source_record(id) : std::nullopt;
+}
+std::optional<ObjectRecord> ViewportScene::pinned_source_record(ObjectId id) const {
+    if (!inspector_source_ || inspector_source_character_ != character_ ||
         !active_configuration_ || !active_configuration_->external) return std::nullopt;
     const auto owner = project_->object(character_);
     const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;

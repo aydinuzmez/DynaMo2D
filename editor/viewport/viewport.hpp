@@ -201,6 +201,28 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::size_t previewed_weight_vertices() const noexcept {
         return scene_.previewed_weight_vertices();
     }
+    struct WeightBrush {
+        double radius = 28;
+        double strength = 0.25;
+        double falloff = 1;
+        WeightPaintMode mode = WeightPaintMode::add;
+        std::vector<ObjectId> locked;
+    };
+    struct WeightTarget {
+        ObjectId attachment, mesh, character;
+        MeshDefinition geometry;
+    };
+    [[nodiscard]] std::optional<WeightTarget> weight_target() const;
+    [[nodiscard]] bool weight_tool_active() const;
+    [[nodiscard]] const WeightBrush& weight_brush() const { return weight_brush_; }
+    [[nodiscard]] ObjectId weight_bone() const { return paint_bone_; }
+    [[nodiscard]] QString weight_influence_name(ObjectId bone) const;
+    void configure_weight_brush(WeightBrush brush, ObjectId bone);
+    void select_weight_vertices(bool enabled);
+    [[nodiscard]] bool weight_vertex_selection() const { return weight_vertex_selection_; }
+    [[nodiscard]] QString inspect_weight_selection() const;
+    enum class WeightAssignment { numeric, automatic, inherit };
+    [[nodiscard]] QString assign_viewport_weights(WeightAssignment operation, double value = 0);
     void clear_weight_preview() {
         scene_.clear_weight_preview();
         schedule_draw();
@@ -284,6 +306,9 @@ class Viewport final : public QWindow {
         ObjectId mesh;
         ObjectId character;
         EditContext context;
+        std::uint64_t session;
+        ObjectId preview_owner, attachment, bone;
+        WeightBrush brush;
         Transform2D world_to_rest;
         MeshDefinition geometry;
         ViewportScene::BrushWeights changes;
@@ -292,7 +317,12 @@ class Viewport final : public QWindow {
     };
     std::optional<PaintGesture> paint_gesture_;
     ObjectId paint_bone_;
-    WeightPaintMode paint_mode_ = WeightPaintMode::add;
+    WeightBrush weight_brush_;
+    bool weight_vertex_selection_ = false;
+    [[nodiscard]] bool weight_stroke_current(const PaintGesture& stroke) const;
+    [[nodiscard]] QString commit_weight_rows(const WeightTarget& target, ViewportScene::BrushWeights rows,
+                                            EditContext context);
+    [[nodiscard]] std::optional<ObjectRecord> weight_source_record(ObjectId id) const;
     void dab_mesh_weights(Vector2 screen);
     void finish_mesh_weights();
 

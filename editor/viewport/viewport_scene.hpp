@@ -46,6 +46,7 @@ class ViewportScene {
     [[nodiscard]] std::optional<Vector2> active_transform_pivot() const;
     [[nodiscard]] std::optional<Transform2D> authoring_transform(ObjectId id) const;
     [[nodiscard]] std::optional<ObjectRecord> external_inspector_record(ObjectId id) const;
+    [[nodiscard]] std::optional<ObjectRecord> pinned_source_record(ObjectId id) const;
     [[nodiscard]] AnimationTick authoring_tick() const noexcept { return animation_time_; }
     [[nodiscard]] bool authoring_pose() const noexcept { return pose_mode_; }
     bool begin_numeric_transform(std::span<const UpdateTransform> values);

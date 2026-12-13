@@ -12,6 +12,9 @@
 #include <QDebug>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDockWidget>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
 #include <QPainter>
@@ -46,9 +49,12 @@ const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
     const auto& project = *scene_.document();
     const auto character = project.object(previewed_character());
     const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
-    if (link && link->external) return nullptr;
+    if (link && link->external && tool != MeshTool::weights) return nullptr;
+    const auto source_record = [&](ObjectId id) {
+        return tool == MeshTool::weights ? weight_source_record(id) : project.object(id);
+    };
     const auto selected = selected_object();
-    auto owner = project.object(selected);
+    auto owner = source_record(selected);
     if (!owner) return nullptr;
     if (tool == MeshTool::warp) {
         if (!std::holds_alternative<WarpDefinition>(owner->rig)) return nullptr;
@@ -61,11 +67,11 @@ const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
         if (!item.visible || !item.mesh) return false;
         if (std::holds_alternative<MeshAttachmentDefinition>(owner->rig) && item.id != selected)
             return false;
-        const auto attachment = project.object(item.id);
+        const auto attachment = source_record(item.id);
         const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
         if (!binding || (item.id != selected && binding->mesh != owner->id)) return false;
         if (tool != MeshTool::weights) return true;
-        const auto mesh = project.object(binding->mesh);
+        const auto mesh = source_record(binding->mesh);
         const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
         return geometry && !geometry->bones.empty();
     });
@@ -705,9 +711,195 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
         deformation_animation_->stage_deformation(values);
 }
 
+std::optional<ObjectRecord> Viewport::weight_source_record(ObjectId id) const {
+    const auto owner = scene_.document()->object(previewed_character());
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    return link && link->external ? scene_.pinned_source_record(id) : scene_.document()->object(id);
+}
+
+QString Viewport::weight_influence_name(ObjectId bone) const {
+    const auto record = weight_source_record(bone);
+    return QString::fromStdString(record ? record->name : id_string(bone));
+}
+
+bool Viewport::weight_tool_active() const {
+    return mesh_tool_ == MeshTool::weights && mesh_item();
+}
+
+std::optional<Viewport::WeightTarget> Viewport::weight_target() const {
+    const auto* item = mesh_tool_ == MeshTool::weights ? mesh_item() : mesh_tool_target(MeshTool::weights);
+    if (!item) return {};
+    const auto attachment = weight_source_record(item->id);
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    const auto mesh = binding ? weight_source_record(binding->mesh) : std::nullopt;
+    const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+    const auto owner = scene_.document()->object(previewed_character());
+    const auto* character = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    if (!geometry || (character && character->skeleton != mesh->parent)) return {};
+    WeightTarget target{item->id, mesh->id, character ? owner->id : ObjectId{}, *geometry};
+    if (character) {
+        const auto rows = character->mesh_weights.find(mesh->id);
+        if (rows != character->mesh_weights.end()) {
+            if (rows->second.topology_revision != geometry->topology_revision) return {};
+            for (auto& vertex : target.geometry.vertices) {
+                const auto row = rows->second.vertices.find(vertex.id);
+                if (row != rows->second.vertices.end()) vertex.influences = row->second;
+            }
+        }
+    }
+    return target;
+}
+
+void Viewport::configure_weight_brush(WeightBrush brush, ObjectId bone) {
+    weight_brush_ = std::move(brush);
+    paint_bone_ = bone;
+    schedule_draw();
+}
+
+void Viewport::select_weight_vertices(bool enabled) {
+    if (paint_gesture_) cancel_input();
+    weight_vertex_selection_ = enabled;
+    schedule_draw();
+}
+
+QString Viewport::inspect_weight_selection() const {
+    const auto target = weight_target();
+    if (!target) return {};
+    std::optional<double> weight;
+    for (const auto& element : mesh_selection_) {
+        if (element[0] >= target->geometry.vertices.size()) continue;
+        const auto& influences = target->geometry.vertices[element[0]].influences;
+        const auto value = std::ranges::find(influences, paint_bone_, &MeshInfluence::bone);
+        const auto amount = value == influences.end() ? 0.0 : value->weight;
+        if (weight && *weight != amount) return QStringLiteral("Mixed");
+        weight = amount;
+    }
+    return weight ? QString::number(*weight, 'g', 12) : QStringLiteral("No vertices selected");
+}
+
+bool Viewport::weight_stroke_current(const PaintGesture& stroke) const {
+    const auto mesh = weight_source_record(stroke.mesh);
+    const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+    return project_session() == stroke.session && scene_.document()->id() == stroke.context.document &&
+        scene_.document()->revision() == stroke.context.revision && previewed_character() == stroke.preview_owner &&
+        mesh_attachment_ == stroke.attachment && mesh_tool_ == MeshTool::weights &&
+        (!input_actions_ || input_actions_->mode() == input::EditorMode::setup) && geometry &&
+        geometry->topology_revision == stroke.geometry.topology_revision;
+}
+
+QString Viewport::commit_weight_rows(const WeightTarget& target, ViewportScene::BrushWeights rows,
+                                     EditContext context) {
+    if (rows.empty()) return {};
+    EditMeshVertices edits{target.mesh, target.geometry.topology_revision, {}};
+    if (!target.character) {
+        for (auto& [vertex, influences] : rows)
+            edits.edits.push_back({vertex, {}, {}, std::move(influences)});
+        const auto result = document().execute(std::move(edits), context);
+        return result ? QString{} : QString::fromStdString(result.error().detail);
+    }
+    const auto owner = document().object(target.character);
+    const auto mesh = weight_source_record(target.mesh);
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    const auto* inherited = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+    if (!link || !inherited || inherited->topology_revision != edits.topology_revision)
+        return QStringLiteral("Weight ownership or topology changed.");
+    auto updated = *link;
+    auto& weights = updated.mesh_weights[target.mesh];
+    weights.topology_revision = edits.topology_revision;
+    for (auto& [id, influences] : rows) {
+        const auto vertex = std::ranges::find(inherited->vertices, id, &MeshVertex::id);
+        if (vertex == inherited->vertices.end()) return QStringLiteral("Unknown weight vertex.");
+        if (vertex->influences == influences) weights.vertices.erase(id);
+        else weights.vertices.insert_or_assign(id, std::move(influences));
+    }
+    if (weights.vertices.empty()) updated.mesh_weights.erase(target.mesh);
+    if (updated == *link) return {};
+    const auto result = document().execute(UpdateRig{target.character, std::move(updated)}, context);
+    return result ? QString{} : QString::fromStdString(result.error().detail);
+}
+
+QString Viewport::assign_viewport_weights(WeightAssignment operation, double value) {
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_)
+        return QStringLiteral("Weight assignment requires an idle Setup viewport.");
+    const auto target = weight_target();
+    if (!target || mesh_tool_ != MeshTool::weights)
+        return QStringLiteral("Select a bound mesh in the Weights tool.");
+    const auto inherited = weight_source_record(target->mesh);
+    if (!inherited) return QStringLiteral("The mesh source is unavailable.");
+    if (operation == WeightAssignment::numeric && (mesh_selection_.empty() || !std::isfinite(value) || value < 0 || value > 1))
+        return QStringLiteral("Select vertices and enter a weight from zero to one.");
+    if (operation == WeightAssignment::inherit && !target->character)
+        return QStringLiteral("Only linked characters have inherited weights.");
+    const EditContext context{document().id(), document().revision()};
+    ViewportScene::BrushWeights rows;
+    const auto& locks = weight_brush_.locked;
+    const auto locked = [&](ObjectId id) { return std::ranges::find(locks, id) != locks.end(); };
+    const auto& source = std::get<MeshDefinition>(inherited->rig);
+    // The existing stroke kernel is also used for a single selected vertex.
+    MeshDefinition single;
+    single.bones = target->geometry.bones;
+    single.topology_revision = target->geometry.topology_revision;
+    single.vertices.resize(1);
+    for (std::uint32_t i = 0; i < target->geometry.vertices.size(); ++i) {
+        if (!mesh_selection_.empty() && !mesh_selection_.contains({i, i, i})) continue;
+        const auto& vertex = target->geometry.vertices[i];
+        if (operation == WeightAssignment::inherit) {
+            for (const auto bone : locks) {
+                const auto prior = std::ranges::find(vertex.influences, bone, &MeshInfluence::bone);
+                const auto next = std::ranges::find(source.vertices[i].influences, bone, &MeshInfluence::bone);
+                if ((prior == vertex.influences.end()) != (next == source.vertices[i].influences.end()) ||
+                    (prior != vertex.influences.end() && prior->weight != next->weight))
+                    return QStringLiteral("Reset would change a locked influence.");
+            }
+            if (vertex.influences != source.vertices[i].influences)
+                rows.emplace(vertex.id, source.vertices[i].influences);
+            continue;
+        }
+        auto bone = paint_bone_;
+        if (operation == WeightAssignment::automatic) {
+            const auto bind = target->geometry.mesh_to_bind.local_to_world(vertex.position);
+            double nearest = std::numeric_limits<double>::infinity();
+            bone = {};
+            for (const auto& candidate : single.bones) {
+                if (locked(candidate.id)) continue;
+                const auto distance = bind - candidate.world.translation;
+                const auto magnitude = std::hypot(distance.x, distance.y);
+                if (magnitude < nearest || (magnitude == nearest && candidate.id < bone)) {
+                    bone = candidate.id;
+                    nearest = magnitude;
+                }
+            }
+        }
+        if (!bone || locked(bone)) return QStringLiteral("Choose an unlocked bind bone.");
+        double remaining = 1, old = 0;
+        for (const auto& influence : vertex.influences) {
+            if (locked(influence.bone)) remaining -= influence.weight;
+            if (influence.bone == bone) old = influence.weight;
+        }
+        const auto desired = operation == WeightAssignment::automatic ? remaining : value;
+        if (desired > remaining || desired < 0)
+            return QStringLiteral("The requested weight exceeds the unlocked mass.");
+        if (desired == old) continue;
+        const auto mode = desired > old ? WeightPaintMode::add : WeightPaintMode::subtract;
+        single.vertices.front() = vertex;
+        const std::array dab{WeightDab{vertex.position, 1, std::abs(desired - old), 1}};
+        const auto edit = paint_mesh_weights(target->mesh, single, bone, mode, dab, locks);
+        if (!edit) return QString::fromStdString(edit.error().detail);
+        if (!edit->edits.empty()) rows.emplace(vertex.id, *edit->edits.front().influences);
+    }
+    const auto error = commit_weight_rows(*target, std::move(rows), context);
+    schedule_draw();
+    return error;
+}
+
 void Viewport::dab_mesh_weights(Vector2 screen) {
-    if (!paint_gesture_ || paint_gesture_->context.revision != document().revision())
+    if (!paint_gesture_) return;
+    outline_pointer_ = screen;
+    if (!weight_stroke_current(*paint_gesture_)) {
+        cancel_input();
+        mesh_edit_message_ = QStringLiteral("Weight stroke cancelled because its authoring context changed.");
         return;
+    }
     auto& stroke = *paint_gesture_;
     const auto world = camera_.world(screen);
     auto center = stroke.world_to_rest.local_to_world(world);
@@ -731,7 +923,7 @@ void Viewport::dab_mesh_weights(Vector2 screen) {
             break;
         }
     }
-    const auto dx = stroke.world_to_rest.linear * Vector2{28 / camera_.zoom, 0};
+    const auto dx = stroke.world_to_rest.linear * Vector2{stroke.brush.radius / camera_.zoom, 0};
     const auto radius = std::hypot(dx.x, dx.y);
     if (stroke.last) {
         const auto difference = center - *stroke.last;
@@ -739,16 +931,21 @@ void Viewport::dab_mesh_weights(Vector2 screen) {
             return;
     }
     stroke.last = center;
-    const std::array dabs{WeightDab{center, radius, 0.25, 1}};
-    const auto result = paint_mesh_weights(stroke.mesh, stroke.geometry, paint_bone_, paint_mode_, dabs);
-    if (!result)
+    const std::array dabs{WeightDab{center, radius, stroke.brush.strength, stroke.brush.falloff}};
+    const auto result = paint_mesh_weights(stroke.mesh, stroke.geometry, stroke.bone, stroke.brush.mode, dabs,
+                                           stroke.brush.locked);
+    if (!result) {
+        const auto detail = QString::fromStdString(result.error().detail);
+        cancel_input();
+        mesh_edit_message_ = detail;
         return;
+    }
     for (const auto& edit : result->edits) {
         const auto vertex = std::ranges::find(stroke.geometry.vertices, edit.vertex, &MeshVertex::id);
         vertex->influences = *edit.influences;
         stroke.changes.insert_or_assign(edit.vertex, *edit.influences);
     }
-    preview_weights(stroke.mesh, stroke.geometry.topology_revision, paint_bone_, center, radius, stroke.changes);
+    preview_weights(stroke.mesh, stroke.geometry.topology_revision, stroke.bone, center, radius, stroke.changes);
 }
 
 void Viewport::finish_mesh_weights() {
@@ -756,36 +953,13 @@ void Viewport::finish_mesh_weights() {
     scene_.clear_weight_preview();
     if (!stroke || stroke->changes.empty())
         return;
-    if (stroke->context.revision != document().revision() ||
-        (stroke->character && stroke->character != previewed_character())) return;
-    EditMeshVertices edits{stroke->mesh, stroke->geometry.topology_revision, {}};
-    ProjectCommand command;
-    if (stroke->character) {
-        const auto character = document().object(stroke->character);
-        const auto geometry = document().object(stroke->mesh);
-        if (!character || !geometry) return;
-        auto link = std::get<CharacterDefinition>(character->rig);
-        const auto& inherited = std::get<MeshDefinition>(geometry->rig);
-        auto& weights = link.mesh_weights[stroke->mesh];
-        weights.topology_revision = edits.topology_revision;
-        for (auto& [id, influences] : stroke->changes) {
-            const auto vertex = std::ranges::find(inherited.vertices, id, &MeshVertex::id);
-            if (vertex == inherited.vertices.end()) return;
-            if (vertex->influences == influences)
-                weights.vertices.erase(id);
-            else
-                weights.vertices.insert_or_assign(id, std::move(influences));
-        }
-        if (weights.vertices.empty()) link.mesh_weights.erase(stroke->mesh);
-        command = UpdateRig{stroke->character, std::move(link)};
-    } else {
-        for (auto& [vertex, influences] : stroke->changes)
-            edits.edits.push_back({vertex, {}, {}, std::move(influences)});
-        command = std::move(edits);
+    if (!weight_stroke_current(*stroke)) {
+        mesh_edit_message_ = QStringLiteral("Weight stroke cancelled because its authoring context changed.");
+        return;
     }
-    const auto result = document().execute(command, stroke->context);
-    if (!result)
-        qWarning() << QString::fromStdString(result.error().detail);
+    mesh_edit_message_ = commit_weight_rows({stroke->attachment, stroke->mesh, stroke->character,
+                                             std::move(stroke->geometry)},
+                                            std::move(stroke->changes), stroke->context);
 }
 
 void Viewport::synchronize_warp_objects() {
@@ -830,14 +1004,17 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     const auto* item = mesh_item();
     if (!item)
         return false;
-    const auto record = document().object(item->id);
+    const auto get_record = [&](ObjectId id) {
+        return mesh_tool_ == MeshTool::weights ? weight_source_record(id) : document().object(id);
+    };
+    const auto record = get_record(item->id);
     const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
-    const auto mesh = attachment ? document().object(attachment->mesh) : std::nullopt;
+    const auto mesh = attachment ? get_record(attachment->mesh) : std::nullopt;
     const auto* authored = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
     const auto character = document().object(previewed_character());
     const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
     if (!authored || authored->vertices.size() != item->mesh->vertices.size() ||
-        (link && (link->external || mesh->parent != link->skeleton))) {
+        (link && (mesh->parent != link->skeleton || (link->external && mesh_tool_ != MeshTool::weights)))) {
         mesh_attachment_ = {};
         return false;
     }
@@ -858,15 +1035,18 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         if (!inverse) return true;
         if (std::ranges::find(authored->bones, paint_bone_, &MeshBindBone::id) == authored->bones.end())
             paint_bone_ = authored->bones.front().id;
-        auto weights = *authored;
-        if (link) {
-            if (const auto overrides = link->mesh_weights.find(mesh->id); overrides != link->mesh_weights.end()) {
-                if (overrides->second.topology_revision != authored->topology_revision) return true;
-                for (auto& vertex : weights.vertices)
-                    if (const auto row = overrides->second.vertices.find(vertex.id); row != overrides->second.vertices.end())
-                        vertex.influences = row->second;
+        if (weight_vertex_selection_) {
+            const auto hit = mesh_element_at(*item, camera_, screen, mesh_elements(*item->mesh, false, false), false);
+            if (!additive) mesh_selection_.clear();
+            if (hit) {
+                if (subtractive) mesh_selection_.erase(*hit);
+                else mesh_selection_.insert(*hit);
             }
+            schedule_draw();
+            return true;
         }
+        auto target = weight_target();
+        if (!target) return true;
         QString scope;
         if (link) {
             scope = QStringLiteral("Linked character: %1").arg(QString::fromStdString(character->name));
@@ -875,7 +1055,8 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                 .arg(QString::fromStdString(master->name)).arg(document().rig_dependents(master->id).size());
         }
         paint_gesture_ = PaintGesture{mesh->id, link ? character->id : ObjectId{},
-            {document().id(), document().revision()}, *inverse, std::move(weights), {}, {}, std::move(scope)};
+            {document().id(), document().revision()}, project_session(), previewed_character(), item->id, paint_bone_,
+            weight_brush_, *inverse, std::move(target->geometry), {}, {}, std::move(scope)};
         dab_mesh_weights(screen);
         return true;
     }
@@ -1204,7 +1385,27 @@ void Viewport::draw_mesh_edit() {
                     selected ? render::Color{1, 0.75f, 0.25f, 1} : render::Color{0.4f, 0.84f, 0.98f, 1});
             }
         }
-    } else if (mesh_tool_ != MeshTool::weights) {
+    } else if (mesh_tool_ == MeshTool::weights) {
+        if (!paint_gesture_) {
+            const auto target = weight_target();
+            if (target) {
+                for (std::uint32_t i = 0; i < target->geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i) {
+                    const auto& influences = target->geometry.vertices[i].influences;
+                    const auto found = std::ranges::find(influences, paint_bone_, &MeshInfluence::bone);
+                    const auto amount = found == influences.end() ? 0.0f : static_cast<float>(found->weight);
+                    geometry_.circle(mesh_world(edited, i), 2.5 * unit, unit,
+                                     {0.18f + 0.82f * amount, 0.25f, 0.93f - 0.75f * amount, 1});
+                }
+            }
+        }
+        for (const auto& element : mesh_selection_)
+            if (element[0] < edited.mesh->vertices.size())
+                geometry_.circle(mesh_world(edited, element[0]), 4 * unit, unit, {1, 0.75f, 0.25f, 1});
+        if (outline_pointer_ && !weight_vertex_selection_) {
+            const auto radius = paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
+            geometry_.circle(camera_.world(*outline_pointer_), radius * unit, unit, {1, 0.75f, 0.25f, 1});
+        }
+    } else {
         constexpr render::Color selected_color{1, 0.75f, 0.25f, 1};
         constexpr render::Color geometry_color{0.4f, 0.84f, 0.98f, 0.85f};
         constexpr render::Color invalid_color{1, 0.32f, 0.28f, 1};
@@ -3005,6 +3206,47 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             !document().redo() || document().object(painted_owner) != changed_owner ||
             !document().undo() || document().object(painted_owner) != previous_owner)
             return false;
+        if (!input_actions_->invoke("mesh.show_weights")) return false;
+        QDockWidget* dock = nullptr;
+        for (auto* host : QApplication::topLevelWidgets()) {
+            dock = host->findChild<QDockWidget*>("dynamo.viewport-weights");
+            if (dock) break;
+        }
+        auto* selection = dock ? dock->findChild<QCheckBox*>("weights.select_vertices") : nullptr;
+        auto* numeric = dock ? dock->findChild<QDoubleSpinBox*>("weights.numeric") : nullptr;
+        auto* assign = dock ? dock->findChild<QPushButton*>("weights.assign") : nullptr;
+        if (!dock || !dock->isVisible() || !selection || !numeric || !assign) return false;
+        scene_.prepare();
+        item = mesh_item();
+        const auto effective = weight_target();
+        if (!item || !effective) return false;
+        const auto candidate = std::ranges::find_if(effective->geometry.vertices, [&](const MeshVertex& vertex) {
+            return std::ranges::any_of(vertex.influences, [&](const MeshInfluence& weight) {
+                return weight.bone != paint_bone_ && weight.weight > 0.05;
+            });
+        });
+        if (candidate == effective->geometry.vertices.end()) return false;
+        const auto index = static_cast<std::uint32_t>(candidate - effective->geometry.vertices.begin());
+        const auto weight_point = camera_.screen(mesh_world(*item, index));
+        selection->click();
+        if (!send(QEvent::MouseButtonPress, weight_point, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseButtonRelease, weight_point, Qt::LeftButton, {}) ||
+            !mesh_selection_.contains({index, index, index})) return false;
+        const auto before_assignment = document().revision();
+        const auto old_weight = std::ranges::find(candidate->influences, paint_bone_, &MeshInfluence::bone);
+        const double expected = old_weight != candidate->influences.end() && std::abs(old_weight->weight - 0.375) < 0.01
+            ? 0.625 : 0.375;
+        numeric->setValue(expected);
+        assign->click();
+        const auto assigned = weight_target();
+        if (!assigned || document().revision() != before_assignment + 1) return false;
+        const auto& influences = assigned->geometry.vertices[index].influences;
+        const auto actual = std::ranges::find(influences, paint_bone_, &MeshInfluence::bone);
+        if (actual == influences.end() || std::abs(actual->weight - expected) > 1e-12 ||
+            !document().undo() || document().object(painted_owner) != previous_owner) return false;
+        selection->click();
+        dock->hide();
+        qInfo("Native Weights dock selected-vertex numeric assignment verified");
         mesh_tool_ = MeshTool::none;
         mesh_selection_.clear();
         return true;

@@ -224,6 +224,42 @@ TEST(Deformation, WeightPreviewPreservesLockedValuesAndSupportsCancellation) {
     EXPECT_FALSE(paint_mesh_weights({1, 1}, geometry, {3, 1}, WeightPaintMode::add, dabs, locks));
 }
 
+TEST(Deformation, WeightBrushModesNormalizeOnlyUnlockedMass) {
+    const ObjectId active{3, 1}, other{3, 2}, locked{3, 3};
+    const auto data = triangle();
+    MeshDefinition geometry;
+    geometry.vertices = data.vertices;
+    geometry.triangles = data.triangles;
+    geometry.bones = {{active, {}}, {other, {}}, {locked, {}}};
+    geometry.vertices[0].influences = {{active, 0.25}, {other, 0.5}, {locked, 0.25}};
+    geometry.vertices[1].influences = geometry.vertices[2].influences =
+        {{active, 0.5}, {other, 0.25}, {locked, 0.25}};
+    const auto original = geometry;
+    const std::array dabs{WeightDab{geometry.vertices[0].position, 0.1, 0.25, 2}};
+    const std::array locks{locked};
+    const std::array cases{
+        std::pair{WeightPaintMode::add, 0.5}, std::pair{WeightPaintMode::subtract, 0.0},
+        std::pair{WeightPaintMode::replace, 0.375}, std::pair{WeightPaintMode::smooth, 0.3125}};
+    for (const auto& [mode, expected] : cases) {
+        const auto edit = paint_mesh_weights({1, 1}, geometry, active, mode, dabs, locks);
+        ASSERT_TRUE(edit) << edit.error().detail;
+        ASSERT_EQ(edit->edits.size(), 1U);
+        const auto& values = *edit->edits.front().influences;
+        const auto weight = [&](ObjectId id) {
+            const auto entry = std::ranges::find(values, id, &MeshInfluence::bone);
+            return entry == values.end() ? 0.0 : entry->weight;
+        };
+        EXPECT_EQ(weight(active), expected);
+        EXPECT_EQ(weight(other), 0.75 - expected);
+        EXPECT_EQ(weight(locked), 0.25);
+        EXPECT_EQ(geometry, original);
+    }
+    geometry.vertices[0].influences = {{active, 0.75}, {locked, 0.25}};
+    const auto impossible = geometry;
+    EXPECT_FALSE(paint_mesh_weights({1, 1}, geometry, active, WeightPaintMode::subtract, dabs, locks));
+    EXPECT_EQ(geometry, impossible);
+}
+
 TEST(Deformation, TriangulatesConcaveOutlineAndInsertsInteriorVertex) {
     const std::array<MeshVertex, 6> points{{
         {{2, 1}, {0, 0}, {}, {}}, {{2, 2}, {4, 0}, {}, {}}, {{2, 3}, {4, 4}, {}, {}},
