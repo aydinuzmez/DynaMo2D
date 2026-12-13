@@ -1911,6 +1911,32 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         !check("mesh.viewport_flip", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles != manually_triangulated.triangles;
         })) return fail(__LINE__);
+    const auto staged_mesh = document().object(mesh_id);
+    const auto staged_revision = document().revision();
+    const auto staged_history = document().history_usage();
+    bool revision_changed_in_dialog = false;
+    QTimer::singleShot(0, &dialog_callbacks, [&] {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!dialog || !dialog->text().contains("preserve selected edges")) return;
+        auto result = document().execute(RenameObject{mesh_id, "Staged contour fixture"});
+        revision_changed_in_dialog = result.has_value();
+        if (!result) qWarning() << QString::fromStdString(result.error().detail);
+        if (auto* yes = dialog->button(QMessageBox::Yes)) yes->click();
+    });
+    if (!menu_action("mesh.viewport_triangulate_outline") || !revision_changed_in_dialog ||
+        document().revision() != staged_revision + 1 ||
+        document().history_usage().undo_entries != staged_history.undo_entries + 1 ||
+        document().history_usage().redo_entries != 0 ||
+        document().object(mesh_id)->rig != staged_mesh->rig ||
+        (!mesh_edit_message_.contains("authoring context changed") &&
+         mesh_edit_message_ != "Expected revision is stale")) {
+        qWarning() << "Staged outline rejection" << revision_changed_in_dialog << mesh_edit_message_
+                   << document().revision() << staged_revision << document().history_usage().undo_entries
+                   << staged_history.undo_entries << (document().object(mesh_id) == staged_mesh);
+        return fail(__LINE__);
+    }
+    if (!document().undo() || document().object(region->id) != region ||
+        document().object(mesh_id) != staged_mesh) return fail(__LINE__);
     confirm_deletion();
     if (!check("mesh.viewport_triangulate_outline", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles.size() == 2;
