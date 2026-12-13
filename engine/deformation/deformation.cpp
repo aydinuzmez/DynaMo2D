@@ -338,8 +338,11 @@ ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_contour
     }
     const auto position = [&](std::size_t i) { return points[i].position; };
     const auto orient = [](Vector2 a, Vector2 b, Vector2 c) {
-        return (static_cast<long double>(b.x) - a.x) * (static_cast<long double>(c.y) - a.y) -
-               (static_cast<long double>(b.y) - a.y) * (static_cast<long double>(c.x) - a.x);
+        const auto x = (static_cast<long double>(b.x) - a.x) * (static_cast<long double>(c.y) - a.y);
+        const auto y = (static_cast<long double>(b.y) - a.y) * (static_cast<long double>(c.x) - a.x);
+        // Region sampling and authoring transforms already rounded the coordinates to double.
+        const auto uncertainty = 16 * std::numeric_limits<double>::epsilon() * (std::abs(x) + std::abs(y));
+        return std::abs(x - y) <= uncertainty ? 0.0L : x - y;
     };
     const auto spans = [](Vector2 a, Vector2 b, Vector2 v) {
         return v.x >= std::min(a.x, b.x) && v.x <= std::max(a.x, b.x) &&

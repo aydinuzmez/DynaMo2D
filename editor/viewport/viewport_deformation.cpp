@@ -1,4 +1,5 @@
 #include "viewport.hpp"
+#include "renderer/png.hpp"
 #include "../application/animation_panel.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include <foundation/project_format.hpp>
@@ -26,6 +27,7 @@
 #include <QPointer>
 #include <QScopedValueRollback>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QTimer>
 
 #include <algorithm>
@@ -1374,6 +1376,31 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
     const auto region = document().object(visible_region->id);
     select_object(region->id);
     if (input_actions_->available("mesh.trace_image")) {
+        QTemporaryFile artwork(QFileInfo(project_path()).dir().filePath("alpha-acceptance-XXXXXX.png"));
+        if (!artwork.open()) return fail(__LINE__);
+        // Original artwork with a 7×7 block, a 3×3 hole and a disconnected 2×2 island.
+        QImage mask(12, 12, QImage::Format_RGBA8888);
+        mask.fill(Qt::transparent);
+        for (int y = 0; y < 12; ++y)
+            for (int x = 0; x < 12; ++x) {
+                const bool ring = x < 7 && y < 7 && !(x >= 2 && x < 5 && y >= 2 && y < 5);
+                const bool island = x >= 9 && x < 11 && y >= 9 && y < 11;
+                if (ring || island) mask.setPixelColor(x, y, QColor(50, 200, 170, island ? 180 : 255));
+            }
+        const auto pixels = std::span(mask.constBits(), static_cast<std::size_t>(mask.sizeInBytes()));
+        const auto png = render::encode_png({12, 12, {pixels.begin(), pixels.end()}});
+        if (png.empty() || artwork.write(reinterpret_cast<const char*>(png.data()),
+                static_cast<qint64>(png.size())) != static_cast<qint64>(png.size()) || !artwork.flush())
+            return fail(__LINE__);
+        const auto registered = document().execute(RegisterAsset{QFileInfo(artwork.fileName()).fileName().toStdString(), {}});
+        if (!registered || registered->created_assets.size() != 1) return fail(__LINE__);
+        auto image_region = std::get<RegionDefinition>(region->rig);
+        image_region.uv = {0, 0, 1, 1};
+        if (!document().execute(std::vector<ProjectCommand>{
+                AssignAsset{region->id, registered->created_assets.front()},
+                UpdateRig{region->id, image_region}})) return fail(__LINE__);
+        scene_.prepare();
+        const auto alpha_source = document().object(region->id);
         const auto modal = [&](bool accept, bool interrupt = false) {
             QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt] {
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -1408,14 +1435,53 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
             const auto before = document().revision();
             modal(true);
             if (!menu_action(action) || document().revision() != before + 1 ||
-                document().object(region->id) != region) return fail(__LINE__);
+                document().object(region->id) != alpha_source) return fail(__LINE__);
             const auto generated_id = selected_object();
             const auto generated = document().object(generated_id);
             const auto* mesh = generated ? std::get_if<MeshDefinition>(&generated->rig) : nullptr;
+            if (!mesh) return fail(__LINE__);
+            const bool tracing = action == std::string_view("mesh.trace_image");
+            double uv_area = 0;
+            for (const auto& face : mesh->triangles) {
+                const auto uv = [&](MeshVertexId id) {
+                    return std::ranges::find(mesh->vertices, id, &MeshVertex::id)->uv;
+                };
+                const auto a = uv(face.vertices[0]), b = uv(face.vertices[1]), c = uv(face.vertices[2]);
+                const auto ab = b - a, ac = c - a;
+                const auto signed_area = (ab.x * ac.y - ab.y * ac.x) / 2;
+                if (signed_area >= 0) return fail(__LINE__);
+                uv_area -= signed_area;
+                if (tracing) {
+                    const auto center = (a + b + c) * (1.0 / 3.0);
+                    if (mask.pixelColor(static_cast<int>(center.x * 12), static_cast<int>(center.y * 12)).alpha() < 150)
+                        return fail(__LINE__);
+                }
+            }
+            if (tracing ? mesh->triangles.size() != 88 || std::abs(uv_area - 44.0 / 144) > 1e-12
+                        : uv_area <= 44.0 / 144) return fail(__LINE__);
             scene_.prepare();
-            if (!mesh || mesh->triangles.empty() || !input_actions_->invoke("mesh.viewport_edges") || !mesh_item() ||
-                !frame(action == std::string_view("mesh.trace_image") ? "00-alpha-trace" : "00-alpha-hull") ||
-                !document().undo() || document().object(generated_id) || !document().redo() ||
+            if (!input_actions_->invoke("mesh.viewport_edges") || !mesh_item() ||
+                !frame(tracing ? "00-alpha-trace" : "00-alpha-hull")) return fail(__LINE__);
+            if (tracing) {
+                QTimer::singleShot(0, &dialog_callbacks, [] {
+                    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                        if (auto* yes = box->button(QMessageBox::Yes)) yes->click();
+                });
+                const auto revision_before_rebuild = document().revision();
+                if (!menu_action("mesh.viewport_triangulate_outline") ||
+                    document().revision() != revision_before_rebuild + 1) {
+                    qWarning() << "Native alpha contour rebuild failed" << mesh_edit_message_;
+                    return fail(__LINE__);
+                }
+                const auto rebuilt = document().object(generated_id);
+                const auto& geometry = std::get<MeshDefinition>(rebuilt->rig);
+                if (geometry.vertices != mesh->vertices || geometry.triangles.size() != 88 ||
+                    !frame("00b-alpha-contour-rebuild") ||
+                    !document().undo() || document().object(generated_id) != generated ||
+                    !document().redo() || document().object(generated_id) != rebuilt ||
+                    !document().undo() || document().object(generated_id) != generated) return fail(__LINE__);
+            }
+            if (!document().undo() || document().object(generated_id) || !document().redo() ||
                 document().object(generated_id) != generated || !document().undo()) return fail(__LINE__);
 #ifdef FOUNDATION_VIEWPORT_FORMAT
             if (!document().redo()) return fail(__LINE__);
@@ -1428,6 +1494,8 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
 #endif
             qInfo() << "Native alpha generation committed with exact undo/redo" << action;
         }
+        if (!document().undo() || !document().undo() || document().object(region->id) != region)
+            return fail(__LINE__);
         select_object(region->id);
         scene_.prepare();
     }
@@ -1716,7 +1784,8 @@ bool Viewport::exercise_viewport_topology(const QString& directory) {
     const auto character = previewed_character();
     QTemporaryDir temporary;
     if (!temporary.isValid()) return fail(__LINE__);
-    const auto path = temporary.filePath("Topology.dynamo");
+    const auto path = directory.isEmpty() ? temporary.filePath("Topology.dynamo")
+                                         : QDir(directory).filePath("Topology.dynamo");
     const auto bytes = [&] {
         QFile file(path);
         return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
