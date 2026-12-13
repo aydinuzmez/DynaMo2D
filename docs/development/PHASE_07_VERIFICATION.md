@@ -1732,3 +1732,31 @@ The preceding Foundation run [49177852463](https://github.com/aydinuzmez/DynaMo2
 | RelWithDebInfo | — | — | — | 63/63 |
 
 The pinned numeric operation measured zero maximum position error before and after reopen in every configuration, both through the normal Metal viewport and with `--cpu-deformation`. The separate CPU subruns used the same generated external fixture and the editor's `--gpu-external-weight-smoke --cpu-deformation` entry point. These are repeatability measurements for CPU-evaluated sparse geometry.
+
+### Locked pinned strokes, replacement sources and framebuffer follow-up
+
+| Stage 1 requirement | Status | Native or numerical evidence |
+| --- | --- | --- |
+| Weights dock and Setup/Animate context | PASS | Prior fixture evidence covers control wiring, open/close, selected influence and numeric inspection, assignment, automatic weights, and mode refresh. |
+| Add, Subtract, Replace and Smooth with a locked influence | PASS | `editor.gpu-mesh-smoke` uses a three-influence pinned fixture. For a single vertex, the fixture independently calculates active weight expectations, including the topology-neighbor mean for Smooth, with `1e-5` tolerance for pointer-to-rest mapping. Preview and commit rows match exactly. Locked values compare exactly and total mass compares to one within `1e-12`. Each stroke creates one undo entry. Undo/redo restores precise owner records, and peer and pinned mesh records remain intact. |
+| Impossible locked normalization | PASS | A native Subtract stroke with both other influences locked is rejected with an explicit diagnostic. Revision, records and both history depths remain unchanged. |
+| Stroke interruption | PASS for exercised cases | Prior evidence covers Escape, Translate, injected Qt FocusOut, bone changes, attachment selection, character switch, local revision, session replacement, and controlled exposure loss. The controlled transition remains independent of #309. |
+| Pinned revision, incompatible topology and recovery | PASS for exercised cases | A disposable source is replaced during the native stroke first with a new revision and then with a valid edge split. The late release revalidates the pin on disk before authoring, rejects both replacements and preserves owner, peer, revision, history and the replacement source bytes. Restoring the compatible source permits a fresh stroke. Separate replacement source identity variants remain unverified. |
+| Pinned persistence | PASS | The fresh locked Smooth stroke saves and reopens with byte-identical canonical project data, exact effective weights and pinned records, and empty reopened history. |
+| Rendered brush feedback | PARTIAL | Direct framebuffer readbacks sample 5×5 physical-pixel neighborhoods. The expected 18-logical-pixel cursor rim contains gold pixels, and the inner control region and selection-mode control show no gold pixels. Two bone selections produce the expected weight colors within eight 8-bit sRGB levels per channel. Falloff appearance and rendered refresh at every edit, history and mode checkpoint remain open. |
+| Quantitative deformation | PARTIAL | The fixture checks all prepared vertices across preview/commit, undo/before, redo/commit, and save/reopen within `1e-4` project units. Weight rows compare exactly. That tolerance covers float32 viewport precision at the fixture's coordinate scale. Sparse weights and brush previews use CPU-evaluated geometry. Metal presents and captures that geometry. Independent GPU skinning parity and a full framebuffer checkpoint comparison remain unverified. |
+
+The production correction reloads the external dependency at commit before writing a pinned character's sparse weight rows. Revision, identity and mesh geometry checks therefore cover changes arriving on disk during the stroke. The test writes only a generated pinned source copy and restores its exact bytes.
+
+Foundation [49179392310](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49179392310) passed all four hosted jobs. The published roadmap retains 308 records, #195 Testing / PARTIAL, the #194 → #309 link and 16/87 applicable requirements verified. README, roadmap and changelog were reviewed and their existing scope and status remain accurate. Website verification passed 16 Node tests, seven Python tests and the seven-page production build. Criterion 15 remains Testing / PARTIAL and D3D12 runtime remains NOT VERIFIED.
+
+| macOS ARM64 configuration | Complete native mesh fixture | Desktop background | Standalone headless |
+| --- | --- | --- | --- |
+| Debug | 1/1 (22.60 s) | 65/65 | 63/63 |
+| Release | 1/1 (6.30 s) | 65/65 | 63/63 |
+| ASan/UBSan | 1/1 (25.87 s) | 65/65 | 63/63 |
+| RelWithDebInfo | — | — | 63/63 |
+
+The native run used `DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V`. For the paired check, generate one external weights fixture with `create_deformation_demo.py --external-weights`, then run the Debug native editor twice using `DYNAMO_TRACE_WEIGHT_CHECKPOINTS=1` and `--gpu-external-weight-smoke`, with `--cpu-deformation` added for the second process. Both runs compared 24 exact effective weight rows at each of before, preview, commit, undo, redo and reopen, with zero maximum corresponding position error. The Smooth stroke changed one row. The fixture's setup pose produced no net position displacement from that edit, so a non-bind displacement comparison remains open. Both paired runs detected ten gold rim pixels and maximum color residuals of 0.211457 and 0.284926 8-bit sRGB levels at the two sampled influence rings. Wider framebuffer transitions and falloff evidence remain open.
+
+Stage 1 and Criterion 16 remain Testing / PARTIAL. Historical exposure incidents and #309 retain their separate status. Professional coverage stays 16/87.

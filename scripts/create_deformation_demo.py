@@ -89,6 +89,8 @@ def generate_deformation(cli, output, dense_mesh=False, external_weights=False, 
                 u0, v0, u1, v1 = region["rig"]["uv"]
                 columns, rows = (17, 17) if dense_mesh else ((3, 5) if len(source_regions) % 2 else (4, 6))
                 vertices = []
+                extra_bone = head["id"] if external_weights else None
+                locked_mass = 0.125 if extra_bone else 0
                 triangles = []
                 for y in range(rows):
                     t = y / (rows - 1)
@@ -99,8 +101,9 @@ def generate_deformation(cli, output, dense_mesh=False, external_weights=False, 
                             "id": identifier(11, len(vertices) + 1),
                             "position": [(u - px) * width, (t - py) * height],
                             "uv": [u0 + (u1-u0) * u, v1 + (v0-v1) * t],
-                            "influences": [{"bone": bone, "weight": weight},
-                                           {"bone": root, "weight": 1 - weight}],
+                            "influences": [{"bone": bone, "weight": weight * (1 - locked_mass)},
+                                           {"bone": root, "weight": (1 - weight) * (1 - locked_mass)}]
+                            + ([{"bone": extra_bone, "weight": locked_mass}] if extra_bone else []),
                         })
                 for y in range(rows - 1):
                     for x in range(columns - 1):
@@ -114,7 +117,7 @@ def generate_deformation(cli, output, dense_mesh=False, external_weights=False, 
 
                 geometry = {"kind": "mesh", "topology_revision": 0, "vertices": vertices,
                             "triangles": triangles, "mesh_to_bind": compose(bind[bone], region["transform"]),
-                            "bones": [{"bone": value, "world": bind[value]} for value in (bone, root)],
+                            "bones": [{"bone": value, "world": bind[value]} for value in (bone, root) + ((extra_bone,) if extra_bone else ())],
                             "metadata": {"fixture": "weighted torso"}}
                 mesh = {"created": len(commands)}
                 commands.append({"type": "create", "name": f"{skin['name']} Torso Geometry",
@@ -211,10 +214,12 @@ def generate_deformation(cli, output, dense_mesh=False, external_weights=False, 
         raise ValueError(f"Incompatible topology edit was not rejected atomically: {error}")
     if external_weights:
         external_file = destination.with_name("External Weights.dynamo")
+        pinned_source = destination.with_name("Pinned Weights Source.dynamo")
+        pinned_source.write_bytes(destination.read_bytes())
         dependent = run("new", external_file, "External weights")
         registered = run("edit", external_file, request={
             "document": dependent["document"], "revision": dependent["revision"], "operations": [
-                {"commands": [{"type": "register_asset", "path": destination.name}]}]})
+                {"commands": [{"type": "register_asset", "path": pinned_source.name}]}]})
         beacon = next(row for row in loaded["objects"] if row["name"] == "Beacon" and row["rig"]["kind"] == "character")
         rig_link = {**beacon["rig"], "external": {"document": loaded["document"], "revision": loaded["revision"]}}
         run("edit", external_file, request={

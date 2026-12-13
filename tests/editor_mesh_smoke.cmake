@@ -120,11 +120,38 @@ if(NOT external_result STREQUAL "0" OR
 ${external_output}${external_diagnostics}")
 endif()
 
+foreach(boundary IN ITEMS "Native pinned locked weight stroke matrix and impossible edit verified"
+                          "Native pinned weight stroke rejected changed source revision and preserved history"
+                          "Native pinned weight stroke rejected replacement with changed topology")
+    if(NOT external_diagnostics MATCHES "${boundary}")
+        message(FATAL_ERROR "Missing pinned weight boundary: ${boundary}\n${external_diagnostics}")
+    endif()
+    message(STATUS "${boundary}")
+endforeach()
+string(REGEX MATCH "Pinned locked weights preview commit undo redo position error[^
+
+]*"
+    checkpoint_error "${external_diagnostics}")
+if(NOT checkpoint_error)
+    message(FATAL_ERROR "Missing pinned weight checkpoint comparison:\n${external_diagnostics}")
+endif()
+message(STATUS "${checkpoint_error}")
 string(REGEX MATCH "Pinned Weights dock reopened position error[^
-]*" position_error "${external_diagnostics}")
+
+]*" position_error "${external_diagnostics}")
 if(NOT position_error)
     message(FATAL_ERROR "Missing pinned reopen position comparison:\n${external_diagnostics}")
 endif()
 message(STATUS "${position_error}")
+string(REGEX MATCHALL "Pinned Weights dock (cursor rim region verified with gold pixels|influence pixel errors)[^
+]*"
+    feedback "${external_diagnostics}")
+list(LENGTH feedback feedback_count)
+if(NOT feedback_count EQUAL 2)
+    message(FATAL_ERROR "Missing pinned weight framebuffer evidence:\n${external_diagnostics}")
+endif()
+foreach(measurement IN LISTS feedback)
+    message(STATUS "${measurement}")
+endforeach()
 message(STATUS "Native pinned Weights dock numeric auto reset history and deterministic reopen verified")
 message(STATUS "External character weights numeric paint reset undo redo true")

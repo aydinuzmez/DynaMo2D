@@ -17,6 +17,8 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QPainter>
 #include <QPushButton>
 #include <QSpinBox>
@@ -33,6 +35,7 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QScopedValueRollback>
+#include <QSaveFile>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTimer>
@@ -806,6 +809,18 @@ QString Viewport::commit_weight_rows(const WeightTarget& target, ViewportScene::
     const auto* inherited = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
     if (!link || !inherited || inherited->topology_revision != edits.topology_revision)
         return QStringLiteral("Weight ownership or topology changed.");
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    if (link->external) {
+        const auto directory = QFileInfo(project_path()).absolutePath().toUtf8();
+        const auto source = ProjectFormat::load_rig_dependency(document(), target.character,
+            std::filesystem::path(std::u8string(directory.cbegin(), directory.cend())));
+        if (!source)
+            return QStringLiteral("Pinned weight source changed: %1").arg(QString::fromStdString(source.error().detail));
+        const auto current = (*source)->object(target.mesh);
+        if (current != mesh)
+            return QStringLiteral("Pinned weight source geometry changed.");
+    }
+#endif
     auto updated = *link;
     auto& weights = updated.mesh_weights[target.mesh];
     weights.topology_revision = edits.topology_revision;
@@ -3652,13 +3667,6 @@ bool Viewport::exercise_pinned_weight_dock() {
     if (!updated || document().revision() != revision + 1 ||
         document().history_usage().undo_entries != history.undo_entries + 1 || !same_sources())
         return fail(__LINE__);
-    scene_.prepare();
-    item = mesh_item();
-    if (!item || item->mesh->vertices.size() != updated->geometry.vertices.size()) return fail(__LINE__);
-    std::vector<Vector2> assigned_positions;
-    assigned_positions.reserve(item->mesh->vertices.size());
-    for (std::uint32_t i = 0; i < item->mesh->vertices.size(); ++i)
-        assigned_positions.push_back(mesh_world(*item, i));
     const auto& weights = updated->geometry.vertices[vertex].influences;
     const auto active = std::ranges::find(weights, paint_bone_, &MeshInfluence::bone);
     if (active == weights.end() || active->weight != assigned_weight ||
@@ -3673,6 +3681,223 @@ bool Viewport::exercise_pinned_weight_dock() {
     if (document().object(owner) != original || !same_sources() ||
         !document().undo() || document().object(owner) != authored)
         return fail(__LINE__);
+    auto* bones = dock->findChild<QComboBox*>("weights.influence");
+    auto* lock = dock->findChild<QCheckBox*>("weights.lock");
+    auto* mode_field = dock->findChild<QComboBox*>("weights.mode");
+    auto* radius = dock->findChild<QDoubleSpinBox*>("weights.radius");
+    auto* strength = dock->findChild<QDoubleSpinBox*>("weights.strength");
+    if (!bones || !lock || !mode_field || !radius || !strength || bones->count() != 3) return fail(__LINE__);
+    const int active_index = bones->currentIndex();
+    const auto active_bone = paint_bone_;
+    const int locked_index = 2;
+    const auto locked_bone = updated->geometry.bones[locked_index].id;
+    if (active_index < 0 || active_index == locked_index) return fail(__LINE__);
+    const auto amount = [](const auto& row, ObjectId bone) {
+        const auto influence = std::ranges::find(row, bone, &MeshInfluence::bone);
+        return influence == row.end() ? 0.0 : influence->weight;
+    };
+    bones->setCurrentIndex(locked_index);
+    lock->setChecked(true);
+    bones->setCurrentIndex(active_index);
+    radius->setValue(1);
+    strength->setValue(0.125);
+    pick->setChecked(false);
+    const auto expected_geometry = updated->geometry;
+    const auto& center = expected_geometry.vertices[vertex];
+    std::set<MeshVertexId> neighbors;
+    for (const auto& triangle : expected_geometry.triangles) {
+        if (std::ranges::find(triangle.vertices, center.id) == triangle.vertices.end()) continue;
+        for (const auto adjacent : triangle.vertices)
+            if (adjacent != center.id) neighbors.insert(adjacent);
+    }
+    if (neighbors.empty()) return fail(__LINE__);
+    double average = 0;
+    for (const auto adjacent : neighbors) {
+        const auto rest = std::ranges::find(expected_geometry.vertices, adjacent, &MeshVertex::id);
+        average += amount(rest->influences, active_bone) / static_cast<double>(neighbors.size());
+    }
+    const auto fixed = amount(center.influences, locked_bone);
+    if (!(fixed > 0 && fixed < 0.4375)) return fail(__LINE__);
+    const auto old = amount(center.influences, active_bone);
+    const auto paint_at_vertex = [&](QEvent::Type event_type) {
+        QMouseEvent event(event_type, point, point, Qt::LeftButton,
+                          event_type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const std::array modes{
+        std::pair{WeightPaintMode::add, old + 0.125},
+        std::pair{WeightPaintMode::subtract, old - 0.125},
+        std::pair{WeightPaintMode::replace, std::lerp(old, 1 - fixed, 0.125)},
+        std::pair{WeightPaintMode::smooth, std::lerp(old, average, 0.125)}};
+    const auto positions = [&] {
+        scene_.prepare();
+        std::vector<Vector2> sample;
+        if (const auto* geometry = mesh_item()) {
+            sample.reserve(geometry->mesh->vertices.size());
+            for (std::uint32_t i = 0; i < geometry->mesh->vertices.size(); ++i)
+                sample.push_back(mesh_world(*geometry, i));
+        }
+        return sample;
+    };
+    const auto record_checkpoint = [&](const char* label, const auto& points, const MeshDefinition& geometry) {
+        if (!qEnvironmentVariableIsSet("DYNAMO_TRACE_WEIGHT_CHECKPOINTS")) return;
+        QJsonArray samples;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            QJsonArray weights;
+            for (const auto& influence : geometry.vertices[i].influences)
+                weights.append(QJsonArray{QString::fromStdString(id_string(influence.bone)), influence.weight});
+            samples.append(QJsonArray{points[i].x, points[i].y, weights});
+        }
+        qInfo().noquote() << "Pinned weight checkpoint" << label
+                          << QJsonDocument(samples).toJson(QJsonDocument::Compact);
+    };
+    double max_checkpoint_error = 0;
+    const auto same_positions = [&](const auto& left, const auto& right) {
+        if (left.empty() || left.size() != right.size()) return false;
+        for (std::size_t i = 0; i < left.size(); ++i) {
+            const auto delta = left[i] - right[i];
+            max_checkpoint_error = std::max(max_checkpoint_error, std::hypot(delta.x, delta.y));
+        }
+        return max_checkpoint_error <= 1e-4;
+    };
+    std::optional<ObjectRecord> painted;
+    std::optional<WeightTarget> painted_geometry;
+    for (const auto& [mode, expected] : modes) {
+        mode_field->setCurrentIndex(static_cast<int>(mode));
+        const auto before = document().revision();
+        const auto prior_history = document().history_usage();
+        const auto before_positions = positions();
+        paint_at_vertex(QEvent::MouseButtonPress);
+        if (!paint_gesture_ || paint_gesture_->changes.size() != 1 ||
+            !paint_gesture_->changes.contains(center.id) || document().revision() != before)
+            return fail(__LINE__);
+        const auto row = paint_gesture_->changes.at(center.id);
+        const auto preview_positions = positions();
+        if (mode == WeightPaintMode::smooth) {
+            record_checkpoint("before", before_positions, expected_geometry);
+            record_checkpoint("preview", preview_positions, paint_gesture_->geometry);
+        }
+        double total = 0;
+        for (const auto& influence : row) total += influence.weight;
+        if (amount(row, locked_bone) != fixed || std::abs(amount(row, active_bone) - expected) > 1e-5 ||
+            std::abs(total - 1) > 1e-12)
+            return fail(__LINE__);
+        paint_at_vertex(QEvent::MouseButtonRelease);
+        painted = document().object(owner);
+        painted_geometry = weight_target();
+        const auto committed_positions = positions();
+        if (painted_geometry && mode == WeightPaintMode::smooth)
+            record_checkpoint("commit", committed_positions, painted_geometry->geometry);
+        if (!painted_geometry || painted_geometry->geometry.vertices[vertex].influences != row ||
+            !same_positions(preview_positions, committed_positions) ||
+            document().revision() != before + 1 || document().history_usage().undo_entries != prior_history.undo_entries + 1 ||
+            !same_sources() || !document().undo() || document().object(owner) != authored ||
+            !same_positions(before_positions, positions()))
+            return fail(__LINE__);
+        const auto undone = weight_target();
+        if (!undone || undone->geometry.vertices != expected_geometry.vertices) return fail(__LINE__);
+        if (mode == WeightPaintMode::smooth) record_checkpoint("undo", positions(), undone->geometry);
+        if (!document().redo() || document().object(owner) != painted ||
+            !same_positions(committed_positions, positions()))
+            return fail(__LINE__);
+        const auto redone = weight_target();
+        if (!redone || redone->geometry.vertices != painted_geometry->geometry.vertices) return fail(__LINE__);
+        if (mode == WeightPaintMode::smooth) record_checkpoint("redo", positions(), redone->geometry);
+        if (!document().undo() || document().object(owner) != authored) return fail(__LINE__);
+        qInfo() << "Pinned locked weight viewport mode verified" << static_cast<int>(mode);
+    }
+    qInfo() << "Pinned locked weights preview commit undo redo position error" << max_checkpoint_error;
+    const int other_index = 1 - active_index;
+    bones->setCurrentIndex(other_index);
+    lock->setChecked(true);
+    bones->setCurrentIndex(active_index);
+    mode_field->setCurrentIndex(static_cast<int>(WeightPaintMode::subtract));
+    const auto rejected_revision = document().revision();
+    const auto rejected_history = document().history_usage();
+    paint_at_vertex(QEvent::MouseButtonPress);
+    paint_at_vertex(QEvent::MouseButtonRelease);
+    if (paint_gesture_ || !mesh_edit_message_.contains("No unlocked influence") ||
+        document().revision() != rejected_revision || document().object(owner) != authored ||
+        document().history_usage().undo_entries != rejected_history.undo_entries ||
+        document().history_usage().redo_entries != rejected_history.redo_entries || !same_sources())
+        return fail(__LINE__);
+    bones->setCurrentIndex(other_index);
+    lock->setChecked(false);
+    bones->setCurrentIndex(locked_index);
+    lock->setChecked(false);
+    bones->setCurrentIndex(active_index);
+    const auto pinned_asset = document().asset(original->asset);
+    if (!pinned_asset || pinned_asset->path != "Pinned Weights Source.dynamo") return fail(__LINE__);
+    const auto source_file = folder.filePath(QString::fromStdString(pinned_asset->path));
+    QFile raw(source_file);
+    if (!raw.open(QIODevice::ReadOnly)) return fail(__LINE__);
+    const auto exact_source = raw.readAll();
+    raw.close();
+    auto changed_source = ProjectFormat::decode(*source_bytes);
+    if (!changed_source) return fail(__LINE__);
+    auto metadata = (*changed_source)->metadata();
+    metadata.name += " (stale pin fixture)";
+    if (!(*changed_source)->execute(UpdateMetadata{metadata})) return fail(__LINE__);
+    const auto write_source = [&](const QByteArray& bytes) {
+        QSaveFile file(source_file);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    };
+    const auto reject_changed_source = [&](const Project& modified) {
+        const auto encoded = ProjectFormat::encode(modified);
+        if (!encoded) return false;
+        const auto bytes = QByteArray::fromStdString(*encoded);
+        paint_at_vertex(QEvent::MouseButtonPress);
+        if (!paint_gesture_ || paint_gesture_->changes.empty() || !write_source(bytes)) return false;
+        paint_at_vertex(QEvent::MouseButtonRelease);
+        const bool rejected = !paint_gesture_ && mesh_edit_message_.contains("Pinned weight source changed") &&
+            document().object(owner) == authored && document().object(peer) == peer_record &&
+            document().revision() == rejected_revision &&
+            document().history_usage().undo_entries == rejected_history.undo_entries &&
+            document().history_usage().redo_entries == rejected_history.redo_entries;
+        QFile replacement(source_file);
+        const bool intact = replacement.open(QIODevice::ReadOnly) && replacement.readAll() == bytes;
+        replacement.close();
+        return write_source(exact_source) && rejected && intact && same_sources();
+    };
+    mode_field->setCurrentIndex(static_cast<int>(WeightPaintMode::add));
+    if (!reject_changed_source(**changed_source)) return fail(__LINE__);
+    const auto& triangle = expected_geometry.triangles.front();
+    for (const auto record_id : (*changed_source)->traversal()) {
+        const auto record = (*changed_source)->object(record_id);
+        const auto* character = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        if (!character || !character->mesh_weights.contains(mesh)) continue;
+        auto replacement = *character;
+        replacement.mesh_weights.erase(mesh);
+        if (!(*changed_source)->execute(UpdateRig{record_id, std::move(replacement)})) return fail(__LINE__);
+    }
+    const auto split = (*changed_source)->execute(SplitMeshEdge{mesh, expected_geometry.topology_revision,
+                                                                 triangle.vertices[0], triangle.vertices[1]});
+    if (!split) {
+        qWarning() << "Pinned topology replacement fixture:" << QString::fromStdString(split.error().detail);
+        return fail(__LINE__);
+    }
+    if (!reject_changed_source(**changed_source)) return fail(__LINE__);
+    qInfo("Native pinned weight stroke rejected changed source revision and preserved history");
+    qInfo("Native pinned weight stroke rejected replacement with changed topology");
+    bones->setCurrentIndex(locked_index);
+    lock->setChecked(true);
+    bones->setCurrentIndex(active_index);
+    mode_field->setCurrentIndex(static_cast<int>(WeightPaintMode::smooth));
+    paint_at_vertex(QEvent::MouseButtonPress);
+    if (!paint_gesture_ || paint_gesture_->changes.empty()) return fail(__LINE__);
+    paint_at_vertex(QEvent::MouseButtonRelease);
+    if (document().revision() != rejected_revision + 1 || document().object(owner) != painted ||
+        document().history_usage().undo_entries != rejected_history.undo_entries + 1 || !same_sources())
+        return fail(__LINE__);
+    scene_.prepare();
+    item = mesh_item();
+    if (!item || !painted_geometry || item->mesh->vertices.size() != painted_geometry->geometry.vertices.size())
+        return fail(__LINE__);
+    std::vector<Vector2> assigned_positions;
+    assigned_positions.reserve(item->mesh->vertices.size());
+    for (std::uint32_t i = 0; i < item->mesh->vertices.size(); ++i)
+        assigned_positions.push_back(mesh_world(*item, i));
+    qInfo("Native pinned locked weight stroke matrix and impossible edit verified");
     const auto saved_state = ProjectFormat::encode(document());
     QTemporaryFile copy(folder.filePath(QStringLiteral("pinned-weight-XXXXXX.dynamo")));
     if (!saved_state || !copy.open()) return fail(__LINE__);
@@ -3686,8 +3911,8 @@ bool Viewport::exercise_pinned_weight_dock() {
     if (!input_actions_->invoke("mesh.show_weights")) return fail(__LINE__);
     const auto reopened = weight_target();
     const auto reopened_state = ProjectFormat::encode(document());
-    if (!reopened || !reopened_state || *reopened_state != *saved_state || document().object(owner) != authored ||
-        reopened->geometry.vertices != updated->geometry.vertices || !same_sources() ||
+    if (!reopened || !reopened_state || *reopened_state != *saved_state || document().object(owner) != painted ||
+        reopened->geometry.vertices != painted_geometry->geometry.vertices || !same_sources() ||
         document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0)
         return fail(__LINE__);
     item = mesh_item();
@@ -3701,7 +3926,86 @@ bool Viewport::exercise_pinned_weight_dock() {
     // allows float roundoff at the fixture's coordinate scale while rejecting visible drift.
     if (max_position_delta > 1e-4) return fail(__LINE__);
     qInfo() << "Pinned Weights dock reopened position error (project units)" << max_position_delta;
+    record_checkpoint("reopen", positions(), reopened->geometry);
+    QTemporaryDir captures;
+    if (!captures.isValid()) return fail(__LINE__);
+    const auto capture_frame = [&](const QString& name) -> std::shared_ptr<const render::Image> {
+        const auto filename = captures.filePath(name);
+        QEventLoop loop;
+        auto completed = std::make_shared<bool>(false);
+        capture(filename, [guard = QPointer(&loop), completed](bool success) {
+            *completed = success;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+        QFile file(filename);
+        if (!*completed || !file.open(QIODevice::ReadOnly)) return {};
+        const auto bytes = file.readAll();
+        return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                   static_cast<std::size_t>(bytes.size())});
+    };
     pick->setChecked(false);
+    radius->setValue(18);
+    const QPointF brush_center(32, 32);
+    QMouseEvent hover(QEvent::MouseMove, brush_center, brush_center, Qt::NoButton, Qt::NoButton, {});
+    QCoreApplication::sendEvent(this, &hover);
+    const auto rim = capture_frame(QStringLiteral("brush-rim.png"));
+    pick->setChecked(true);
+    const auto hidden = capture_frame(QStringLiteral("brush-hidden.png"));
+    if (!rim || !hidden || size().isEmpty()) return fail(__LINE__);
+    const double scale = devicePixelRatio();
+    const auto gold_count = [&](const render::Image& frame, int offset) {
+        int count = 0;
+        const int x = static_cast<int>((brush_center.x() + offset) * scale);
+        const int y = static_cast<int>(brush_center.y() * scale);
+        if (x < 2 || y < 2 || static_cast<std::uint32_t>(x + 2) >= frame.width ||
+            static_cast<std::uint32_t>(y + 2) >= frame.height) return -1;
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const auto at = (static_cast<std::size_t>(y + dy) * frame.width + static_cast<std::size_t>(x + dx)) * 4;
+                if (frame.rgba[at] >= 225 && frame.rgba[at + 1] >= 140 &&
+                    frame.rgba[at + 1] <= 235 && frame.rgba[at + 2] <= 155)
+                    ++count;
+            }
+        return count;
+    };
+    const auto rim_pixels = gold_count(*rim, 18);
+    if (rim_pixels <= 0 || gold_count(*rim, 12) != 0 || gold_count(*hidden, 18) != 0)
+        return fail(__LINE__);
+    qInfo() << "Pinned Weights dock cursor rim region verified with gold pixels" << rim_pixels;
+    pick->setChecked(false);
+    const auto color_error = [&](int bone_index, ObjectId expected_bone, const QString& name) {
+        bones->setCurrentIndex(bone_index);
+        const auto* geometry = mesh_item();
+        if (!geometry || paint_bone_ != expected_bone) return std::numeric_limits<double>::infinity();
+        const auto vertex_point = camera_.screen(mesh_world(*geometry, vertex));
+        const auto frame = capture_frame(name);
+        if (!frame) return std::numeric_limits<double>::infinity();
+        const auto influence = amount(painted_geometry->geometry.vertices[vertex].influences, expected_bone);
+        const auto srgb = [](double linear) { return 255 * (1.055 * std::pow(linear, 1.0 / 2.4) - 0.055); };
+        const std::array expected_color{srgb(0.18 + 0.82 * influence), srgb(0.25),
+                                        srgb(0.93 - 0.75 * influence)};
+        const int x = static_cast<int>((vertex_point.x + 2.5) * scale);
+        const int y = static_cast<int>(vertex_point.y * scale);
+        if (x < 2 || y < 2 || static_cast<std::uint32_t>(x + 2) >= frame->width ||
+            static_cast<std::uint32_t>(y + 2) >= frame->height) return std::numeric_limits<double>::infinity();
+        double closest = std::numeric_limits<double>::infinity();
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const auto at = (static_cast<std::size_t>(y + dy) * frame->width +
+                                 static_cast<std::size_t>(x + dx)) * 4;
+                double error = 0;
+                for (std::size_t c = 0; c < expected_color.size(); ++c)
+                    error = std::max(error, std::abs(frame->rgba[at + c] - expected_color[c]));
+                closest = std::min(closest, error);
+            }
+        return closest;
+    };
+    const auto active_error = color_error(active_index, active_bone, QStringLiteral("active-influence.png"));
+    const auto fixed_error = color_error(locked_index, locked_bone, QStringLiteral("alternate-influence.png"));
+    qInfo() << "Pinned Weights dock influence pixel errors" << active_error << fixed_error;
+    if (active_error > 8 || fixed_error > 8) return fail(__LINE__);
     dock->close();
     if (!open_project(original_path)) return fail(__LINE__);
     preview_character(owner);
