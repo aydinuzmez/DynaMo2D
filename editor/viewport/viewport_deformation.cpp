@@ -1864,12 +1864,13 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     stage_uv("Reset");
     if (!menu_action("mesh.attachment_uv") || document().object(edited_id) != unedited) return fail(__LINE__);
     scene_.prepare();
-    enum class UvPreviewExit { cancel, selection, attachment, owner, mode, tool, session, shared, pinned, commit };
+    enum class UvPreviewExit { cancel, selection, attachment, owner, mode, tool, session, shared, pinned, revision, commit };
     bool uv_preview_delivered = false;
     bool uv_mode_round_trip = false;
     bool uv_owner_round_trip = false;
     bool uv_tool_changed = false;
     bool uv_document_reopened = false;
+    bool uv_revision_delivered = false;
     ObjectId shared_attachment;
     bool shared_selection_delivered = false;
     bool hover_before_reopen = false;
@@ -1929,6 +1930,11 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 uv_document_reopened = open_project(reopen_path);
                 hover_cleared_on_reopen = !outline_pointer_;
             }
+            if (exit == UvPreviewExit::revision) {
+                const auto current = document().object(region->id);
+                uv_revision_delivered = current && document().execute(
+                    RenameObject{current->id, current->name + " UV preview revision"}).has_value();
+            }
             QApplication::sendEvent(canvas, &release);
             if (exit == UvPreviewExit::cancel) {
                 QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
@@ -1957,9 +1963,20 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         if (exit == UvPreviewExit::tool && (!uv_tool_changed || mesh_gesture_ || !mesh_selection_.empty()))
             return fail(__LINE__);
     }
+    const auto uv_source_region = document().object(region->id);
+    drag_uv(UvPreviewExit::revision);
+    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_revision_delivered ||
+        mesh_edit_message_ != "Expected revision is stale" || mesh_gesture_ || !mesh_selection_.empty() ||
+        document().revision() != drag_revision + 1 ||
+        document().history_usage().undo_entries != drag_history.undo_entries + 1 ||
+        document().history_usage().redo_entries != 0 || document().object(edited_id) != unedited ||
+        document().object(mesh_id) != converted || document().object(*attachment_id) != original_attachment ||
+        !prepared_uv_matches({}) || !document().undo() || document().object(region->id) != uv_source_region)
+        return fail(__LINE__);
+    const auto commit_revision = document().revision();
     drag_uv(UvPreviewExit::commit);
     if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
-        document().revision() != drag_revision + 1 ||
+        document().revision() != commit_revision + 1 ||
         document().history_usage().undo_entries != drag_history.undo_entries + 1 ||
         document().object(mesh_id) != converted) return fail(__LINE__);
     const auto dragged = document().object(edited_id);
