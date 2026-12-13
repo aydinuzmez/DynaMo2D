@@ -45,7 +45,7 @@ cmake --build --preset mac-arm64-debug
 ctest --preset mac-arm64-debug --output-on-failure
 ```
 
-Use the `mac-arm64-editor-release` preset for the desktop build. Native editor tests require a logged-in graphical session. The desktop editor and Metal are verified on macOS ARM64. macOS x64 headless Debug was exercised through Rosetta. **Windows x64 and Direct3D 12 remain unverified.** Exact historical Spine Editor 4.3.00 behavior also remains unverified. [Build guide](docs/development/BUILD_GUIDE.md) · [Test guide](docs/development/TESTING_GUIDE.md) · [Known limitations](docs/development/KNOWN_LIMITATIONS.md)
+Use the `mac-arm64-editor-release` preset for the desktop build. Native editor tests require a logged-in graphical session. The desktop editor and Metal are verified on macOS ARM64. macOS x64 headless Debug was exercised through Rosetta. Windows x64 editor Debug and Release builds and hosted tests passed. **Direct3D 12 runtime remains unverified.** Exact historical Spine Editor 4.3.00 behavior also remains unverified. [Build guide](docs/development/BUILD_GUIDE.md) · [Test guide](docs/development/TESTING_GUIDE.md) · [Known limitations](docs/development/KNOWN_LIMITATIONS.md)
 
 ## Contributing and licensing
 

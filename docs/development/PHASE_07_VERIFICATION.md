@@ -1054,7 +1054,8 @@ Scope is the macOS ARM64 native Qt editor and its Metal and CPU deformation path
 | Preserve shared definitions, sparse overrides, and pinned source integrity | PASS | [Independent UV record](#criterion-15-independent-attachment-uv-record), [linked invalid artwork](#criterion-15-linked-invalid-artwork-and-hover-interruption), and [pinned session evidence](#criterion-15-shared-and-pinned-session-callbacks) |
 | Complete normal authoring in the textured main viewport | PASS | [Native topology and ownership verification](#criterion-15-native-topology-and-ownership-verification). Modal value entry and UV adjustment use the existing editor workflow. |
 | Verify native reliability | PARTIAL | [Exposure trace](#criterion-15-mesh-smoke-exposure-tracing) preserves the 82/83 run and passing follow-ups. The original exposure timeout and the independent Tree-filter and alpha-dialog incidents remain unattributed. See the [isolated verification follow-up](#criterion-15-isolated-verification-follow-up). |
-| D3D12 runtime behavior | NOT VERIFIED | Foundation CI excludes GPU tests. Windows compilation and CPU tests are recorded separately. |
+| Windows x64 editor build and hosted CTest | PASS | [Foundation 49125278274](#criterion-15-windows-editor-build-and-hosted-ctest) verified compilation, linking and 64/64 filtered CTest entries in Debug and Release. |
+| D3D12 runtime behavior | NOT VERIFIED | Foundation CI excludes GPU tests. |
 
 The native topology fixture also delivers a pending UV release after an intervening region rename. It requires the authoritative stale-revision diagnostic, cleared gesture and element selection, identical mesh, attachment and owner records and prepared UVs, and exactly one history entry for the rename. Undo restores the region and a fresh UV drag still commits. The focused Debug fixture passed.
 
@@ -1242,3 +1243,30 @@ directory from the pinned Qt CMake target for the active configuration.
 The macOS ARM64 Debug background suite passed 64/64 after the change.
 Windows CTest on the plugin-path change requires a fresh hosted result.
 D3D12 runtime and isolated native macOS topology remain unverified by this run.
+
+
+### Criterion 15 Windows editor build and hosted CTest
+
+[Foundation 49125278274](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49125278274)
+passed all four hosted jobs on `84b1cafa032c2b7498a6ef5704b81b927a723e09`.
+The [Windows x64 editor log](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49125278274/job/151115504256)
+recorded 53/53 build steps through linking in both Debug and Release.
+Both configurations passed 64/64 CTest entries under the hosted filters.
+After supplying the pinned Qt platform plugin path, `editor.input` passed
+in 0.42 s in Debug and 0.12 s in Release. D3D12 runtime remains NOT VERIFIED.
+
+Native topology acceptance requires an explicitly authorized isolated macOS
+ARM64 host or guest with a logged-in test account and a Metal-backed editor
+window that can acquire and present a drawable. A dedicated Mac is suitable.
+A guest needs the same Metal presentation preflight before native testing.
+The session must be separate from the owner's active desktop. With the pinned
+dependencies and GPU fixtures configured, run the existing fixture on that
+session and retain its output.
+
+```sh
+DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-debug-native   -R '^editor[.]gpu-viewport-topology$' -V
+```
+
+No isolated session was available at this checkpoint. The four stale-confirmation
+cases and presented playback overlays remain pending. The exposure, Tree-filter
+and alpha-dialog incidents remain separate and unattributed.
