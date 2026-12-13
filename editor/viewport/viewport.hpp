@@ -313,7 +313,7 @@ class Viewport final : public QWindow {
         Transform2D world_to_rest;
         MeshDefinition geometry;
         ViewportScene::BrushWeights changes;
-        std::optional<Vector2> last;
+        std::optional<Vector2> last, last_screen;
         QString scope;
     };
     std::optional<PaintGesture> paint_gesture_;

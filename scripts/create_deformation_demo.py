@@ -216,12 +216,27 @@ def generate_deformation(cli, output, dense_mesh=False, external_weights=False, 
         external_file = destination.with_name("External Weights.dynamo")
         pinned_source = destination.with_name("Pinned Weights Source.dynamo")
         pinned_source.write_bytes(destination.read_bytes())
+        # Keep the embedded demo unchanged. Offset one bind matrix in the pinned
+        # fixture so the setup pose has a known +12-unit X skinning translation.
+        shifted_binds = []
+        for row in loaded["objects"]:
+            if row["rig"]["kind"] != "mesh":
+                continue
+            bones = row["rig"]["bones"]
+            shifted = {**bones[0], "world": list(bones[0]["world"])}
+            shifted["world"][4] -= 12
+            shifted_binds.append({"type": "rig_update", "id": row["id"],
+                                  "rig": {**row["rig"], "bones": [shifted, *bones[1:]]}})
+        run("edit", pinned_source, request={
+            "document": loaded["document"], "revision": loaded["revision"],
+            "operations": [{"commands": shifted_binds}]})
+        pinned = run("inspect", pinned_source)
         dependent = run("new", external_file, "External weights")
         registered = run("edit", external_file, request={
             "document": dependent["document"], "revision": dependent["revision"], "operations": [
                 {"commands": [{"type": "register_asset", "path": pinned_source.name}]}]})
         beacon = next(row for row in loaded["objects"] if row["name"] == "Beacon" and row["rig"]["kind"] == "character")
-        rig_link = {**beacon["rig"], "external": {"document": loaded["document"], "revision": loaded["revision"]}}
+        rig_link = {**beacon["rig"], "external": {"document": pinned["document"], "revision": pinned["revision"]}}
         run("edit", external_file, request={
             "document": dependent["document"], "revision": registered["revision"], "operations": [
                 {"commands": [{"type": "create", "name": "External Beacon", "asset": registered["operations"][0]["assets"][0],

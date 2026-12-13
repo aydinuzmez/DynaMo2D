@@ -919,6 +919,8 @@ void Viewport::dab_mesh_weights(Vector2 screen) {
         return;
     }
     auto& stroke = *paint_gesture_;
+    if (stroke.last_screen == screen) return;
+    stroke.last_screen = screen;
     const auto world = camera_.world(screen);
     auto center = stroke.world_to_rest.local_to_world(world);
     if (const auto* item = mesh_item()) {
@@ -1074,7 +1076,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         }
         paint_gesture_ = PaintGesture{mesh->id, link ? character->id : ObjectId{},
             {document().id(), document().revision()}, project_session(), previewed_character(), item->id, paint_bone_,
-            weight_brush_, *inverse, std::move(target->geometry), {}, {}, std::move(scope)};
+            weight_brush_, *inverse, std::move(target->geometry), {}, {}, {}, std::move(scope)};
         dab_mesh_weights(screen);
         return true;
     }
@@ -3719,8 +3721,25 @@ bool Viewport::exercise_pinned_weight_dock() {
     const auto fixed = amount(center.influences, locked_bone);
     if (!(fixed > 0 && fixed < 0.4375)) return fail(__LINE__);
     const auto old = amount(center.influences, active_bone);
+    QPointF stroke_point;
     const auto paint_at_vertex = [&](QEvent::Type event_type) {
-        QMouseEvent event(event_type, point, point, Qt::LeftButton,
+        if (event_type == QEvent::MouseButtonPress) {
+            scene_.prepare();
+            const auto* current = mesh_item();
+            if (!current) return;
+            auto evaluated = mesh_world(*current, vertex);
+            const auto& faces = current->mesh->indices;
+            for (std::size_t i = 0; i + 2 < faces.size(); i += 3) {
+                if (faces[i] != vertex && faces[i + 1] != vertex && faces[i + 2] != vertex) continue;
+                const auto interior = (mesh_world(*current, faces[i]) + mesh_world(*current, faces[i + 1]) +
+                                       mesh_world(*current, faces[i + 2])) * (1.0 / 3.0);
+                evaluated = evaluated + (interior - evaluated) * 1e-9;
+                break;
+            }
+            const auto projected = camera_.screen(evaluated);
+            stroke_point = QPointF(projected.x, projected.y);
+        }
+        QMouseEvent event(event_type, stroke_point, stroke_point, Qt::LeftButton,
                           event_type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
         QCoreApplication::sendEvent(this, &event);
     };
@@ -3752,6 +3771,8 @@ bool Viewport::exercise_pinned_weight_dock() {
                           << QJsonDocument(samples).toJson(QJsonDocument::Compact);
     };
     double max_checkpoint_error = 0;
+    double max_oracle_error = 0;
+    double smooth_displacement = 0;
     const auto same_positions = [&](const auto& left, const auto& right) {
         if (left.empty() || left.size() != right.size()) return false;
         for (std::size_t i = 0; i < left.size(); ++i) {
@@ -3769,10 +3790,29 @@ bool Viewport::exercise_pinned_weight_dock() {
         const auto before_positions = positions();
         paint_at_vertex(QEvent::MouseButtonPress);
         if (!paint_gesture_ || paint_gesture_->changes.size() != 1 ||
-            !paint_gesture_->changes.contains(center.id) || document().revision() != before)
+            !paint_gesture_->changes.contains(center.id) || document().revision() != before) {
+            qWarning() << "Pinned non-bind stroke target" << bool(paint_gesture_)
+                       << (paint_gesture_ ? paint_gesture_->changes.size() : 0) << mesh_edit_message_;
             return fail(__LINE__);
+        }
         const auto row = paint_gesture_->changes.at(center.id);
         const auto preview_positions = positions();
+        if (before_positions.size() != expected_geometry.vertices.size() ||
+            preview_positions.size() != before_positions.size() || active_bone != expected_geometry.bones.front().id)
+            return fail(__LINE__);
+        // Only the first bind palette entry in this fixture differs from setup.
+        // Its world-X translation is 12, so a weight delta contributes 12 * dw.
+        for (std::size_t i = 0; i < before_positions.size(); ++i) {
+            const double dx = i == vertex ? 12 * (expected - old) : 0;
+            const auto observed = preview_positions[i] - before_positions[i];
+            max_oracle_error = std::max(max_oracle_error, std::hypot(observed.x - dx, observed.y));
+            if (i == vertex && mode == WeightPaintMode::smooth)
+                smooth_displacement = std::hypot(observed.x, observed.y);
+        }
+        if (max_oracle_error > 1e-4) {
+            qWarning() << "Pinned non-bind weight oracle error" << max_oracle_error;
+            return fail(__LINE__);
+        }
         if (mode == WeightPaintMode::smooth) {
             record_checkpoint("before", before_positions, expected_geometry);
             record_checkpoint("preview", preview_positions, paint_gesture_->geometry);
@@ -3807,6 +3847,8 @@ bool Viewport::exercise_pinned_weight_dock() {
         qInfo() << "Pinned locked weight viewport mode verified" << static_cast<int>(mode);
     }
     qInfo() << "Pinned locked weights preview commit undo redo position error" << max_checkpoint_error;
+    if (smooth_displacement <= 0.01) return fail(__LINE__);
+    qInfo() << "Pinned non-bind weight oracle and Smooth displacement" << max_oracle_error << smooth_displacement;
     const int other_index = 1 - active_index;
     bones->setCurrentIndex(other_index);
     lock->setChecked(true);
@@ -3842,14 +3884,14 @@ bool Viewport::exercise_pinned_weight_dock() {
         QSaveFile file(source_file);
         return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
     };
-    const auto reject_changed_source = [&](const Project& modified) {
+    const auto reject_changed_source = [&](const Project& modified, QStringView diagnostic) {
         const auto encoded = ProjectFormat::encode(modified);
         if (!encoded) return false;
         const auto bytes = QByteArray::fromStdString(*encoded);
         paint_at_vertex(QEvent::MouseButtonPress);
         if (!paint_gesture_ || paint_gesture_->changes.empty() || !write_source(bytes)) return false;
         paint_at_vertex(QEvent::MouseButtonRelease);
-        const bool rejected = !paint_gesture_ && mesh_edit_message_.contains("Pinned weight source changed") &&
+        const bool rejected = !paint_gesture_ && mesh_edit_message_.contains(diagnostic) &&
             document().object(owner) == authored && document().object(peer) == peer_record &&
             document().revision() == rejected_revision &&
             document().history_usage().undo_entries == rejected_history.undo_entries &&
@@ -3860,7 +3902,7 @@ bool Viewport::exercise_pinned_weight_dock() {
         return write_source(exact_source) && rejected && intact && same_sources();
     };
     mode_field->setCurrentIndex(static_cast<int>(WeightPaintMode::add));
-    if (!reject_changed_source(**changed_source)) return fail(__LINE__);
+    if (!reject_changed_source(**changed_source, u"Pinned weight source changed")) return fail(__LINE__);
     const auto& triangle = expected_geometry.triangles.front();
     for (const auto record_id : (*changed_source)->traversal()) {
         const auto record = (*changed_source)->object(record_id);
@@ -3876,9 +3918,23 @@ bool Viewport::exercise_pinned_weight_dock() {
         qWarning() << "Pinned topology replacement fixture:" << QString::fromStdString(split.error().detail);
         return fail(__LINE__);
     }
-    if (!reject_changed_source(**changed_source)) return fail(__LINE__);
+    if (!reject_changed_source(**changed_source, u"Pinned weight source changed")) return fail(__LINE__);
     qInfo("Native pinned weight stroke rejected changed source revision and preserved history");
     qInfo("Native pinned weight stroke rejected replacement with changed topology");
+    auto different_identity = *source_bytes;
+    const auto old_identity = id_string((*source)->id());
+    const auto document_field = std::string{"\"document\": \""} + old_identity + "\"";
+    const auto identity_at = different_identity.find(document_field);
+    if (identity_at == std::string::npos) return fail(__LINE__);
+    const auto new_identity = id_string(Project{}.id());
+    different_identity.replace(identity_at + document_field.find(old_identity), old_identity.size(), new_identity);
+    const auto other_document = ProjectFormat::decode(different_identity);
+    if (!other_document || (*other_document)->id() == (*source)->id() ||
+        (*other_document)->revision() != (*source)->revision() ||
+        (*other_document)->object(mesh) != master ||
+        !reject_changed_source(**other_document, u"Pinned weight source changed"))
+        return fail(__LINE__);
+    qInfo("Native pinned weight stroke rejected different source identity at the same revision");
     bones->setCurrentIndex(locked_index);
     lock->setChecked(true);
     bones->setCurrentIndex(active_index);
@@ -3945,14 +4001,14 @@ bool Viewport::exercise_pinned_weight_dock() {
         return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
                                    static_cast<std::size_t>(bytes.size())});
     };
+    pick->setChecked(true);
+    const auto hidden = capture_frame(QStringLiteral("brush-hidden.png"));
     pick->setChecked(false);
     radius->setValue(18);
     const QPointF brush_center(32, 32);
     QMouseEvent hover(QEvent::MouseMove, brush_center, brush_center, Qt::NoButton, Qt::NoButton, {});
     QCoreApplication::sendEvent(this, &hover);
     const auto rim = capture_frame(QStringLiteral("brush-rim.png"));
-    pick->setChecked(true);
-    const auto hidden = capture_frame(QStringLiteral("brush-hidden.png"));
     if (!rim || !hidden || size().isEmpty()) return fail(__LINE__);
     const double scale = devicePixelRatio();
     const auto gold_count = [&](const render::Image& frame, int offset) {
@@ -3971,8 +4027,11 @@ bool Viewport::exercise_pinned_weight_dock() {
         return count;
     };
     const auto rim_pixels = gold_count(*rim, 18);
-    if (rim_pixels <= 0 || gold_count(*rim, 12) != 0 || gold_count(*hidden, 18) != 0)
+    if (rim_pixels <= 0 || gold_count(*rim, 12) != 0 || gold_count(*hidden, 18) != 0) {
+        qWarning() << "Pinned cursor rim, interior, and hidden samples" << rim_pixels
+                   << gold_count(*rim, 12) << gold_count(*hidden, 18);
         return fail(__LINE__);
+    }
     qInfo() << "Pinned Weights dock cursor rim region verified with gold pixels" << rim_pixels;
     pick->setChecked(false);
     const auto color_error = [&](int bone_index, ObjectId expected_bone, const QString& name) {

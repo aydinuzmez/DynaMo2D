@@ -1760,3 +1760,36 @@ Foundation [49179392310](https://github.com/aydinuzmez/DynaMo2D/actions/runs/491
 The native run used `DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V`. For the paired check, generate one external weights fixture with `create_deformation_demo.py --external-weights`, then run the Debug native editor twice using `DYNAMO_TRACE_WEIGHT_CHECKPOINTS=1` and `--gpu-external-weight-smoke`, with `--cpu-deformation` added for the second process. Both runs compared 24 exact effective weight rows at each of before, preview, commit, undo, redo and reopen, with zero maximum corresponding position error. The Smooth stroke changed one row. The fixture's setup pose produced no net position displacement from that edit, so a non-bind displacement comparison remains open. Both paired runs detected ten gold rim pixels and maximum color residuals of 0.211457 and 0.284926 8-bit sRGB levels at the two sampled influence rings. Wider framebuffer transitions and falloff evidence remain open.
 
 Stage 1 and Criterion 16 remain Testing / PARTIAL. Historical exposure incidents and #309 retain their separate status. Professional coverage stays 16/87.
+
+### Non-bind stroke oracle and source identity follow-up
+
+The pinned fixture offsets the first bone's bind matrix by −12 world-X project units while retaining the setup pose and other bind matrices. The independent oracle predicts a vertex displacement of `12 × (new active weight − old active weight)` along X and zero along Y. The fixture checks every vertex and all four modes against this oracle at `1e-4` project units. The near-vertex native pointer sample lies just inside an adjacent triangle. This keeps the sample in the evaluated-geometry pick domain and makes the center-weight approximation smaller than the position tolerance.
+
+The fixture exposed a duplicate dab on stationary release when preview deformation moved the mesh underneath the pointer. A stroke now ignores repeated screen samples after checking its authoring context. The non-bind fixture compares the preview and committed rows exactly and checks that coordinates agree across preview/commit, before/undo, and commit/redo/reopen. Peer and pinned master records retain exact preservation checks.
+
+A separate replacement changes only the source document ID while retaining the original pinned revision and mesh record. The fixture decodes and checks those conditions before delivering the late release. Production pin validation rejects the replacement before authoring. Revision, both history depths, owner and peer records, and the replacement file's bytes are unchanged. The fixture restores the original file and commits a fresh stroke.
+
+| Stage 1 requirement | Closure status |
+| --- | --- |
+| Dock controls and native weight authoring | PASS in the verified macOS fixture. |
+| Three-influence locked Add, Subtract, Replace and Smooth, normalization and exact history | PASS. Each mode agrees with the independent weight and non-bind position oracle. The impossible request remains rejected. |
+| Ownership, stroke cancellation and late release | PASS for the established native interruption matrix and the stationary-release regression. |
+| Pinned revision, topology and source identity rejection, recovery and persistence | PASS in the native pinned fixture. |
+| Non-bind prepared geometry and effective weights | PASS in the CPU-evaluated viewport fixture. The renderer presents these sparse-weight positions through Metal. |
+| Rendered feedback | PARTIAL and mandatory for Stage 1. The radius rim and two influence colors have native framebuffer evidence. Dedicated falloff comparison and the matched visual regions through preview, commit, undo/redo, mode changes and reopen remain unverified. |
+| Independent GPU skinning | Independent runtime limitation. This sparse-weight preview path is CPU-evaluated and Stage 1 does not require a new GPU skinning path. |
+| Windows D3D12 runtime | NOT VERIFIED, independent platform gate. |
+| Pruning, transfer and welding | Later approved requirements outside Stage 1. |
+
+PRO-041 Stage 1 and Criterion 16 remain Testing / PARTIAL. Criterion 15, #309 and the historical exposure records keep their separate status. Professional coverage stays 16/87.
+
+The matched native Debug run used one generated pinned source for both the normal Metal viewport and `--cpu-deformation`. With `DYNAMO_TRACE_WEIGHT_CHECKPOINTS=1`, all 24 effective rows matched exactly at before, preview, commit, undo, redo and reopen. Maximum corresponding position error was zero at each checkpoint. Smooth displaced the painted vertex by `0.593582` project units. The maximum independent oracle residual across all four modes was `1.54796e-6` project units. The paired framebuffers each yielded ten gold rim pixels and the same two ring color residuals of `0.211457` and `0.284926` 8-bit sRGB levels.
+
+| macOS ARM64 configuration | Native mesh smoke | Desktop background | Standalone headless |
+| --- | --- | --- | --- |
+| Debug | 1/1 | 65/65 | 63/63 |
+| Release | 1/1 | 65/65 | 63/63 |
+| ASan/UBSan | 1/1 | 65/65 | 63/63 |
+| RelWithDebInfo | — | — | 63/63 |
+
+Native command: `DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V`. The same editor configurations passed their `-background` presets. The standalone configurations used `ctest --preset mac-arm64-<configuration>`. The live website retains 308 records, #195 Testing / PARTIAL, the #194 → #309 link and 16/87 verified coverage. README, roadmap, and changelog were reviewed and retain their existing status language.

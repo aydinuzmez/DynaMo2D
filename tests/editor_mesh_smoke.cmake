@@ -122,7 +122,8 @@ endif()
 
 foreach(boundary IN ITEMS "Native pinned locked weight stroke matrix and impossible edit verified"
                           "Native pinned weight stroke rejected changed source revision and preserved history"
-                          "Native pinned weight stroke rejected replacement with changed topology")
+                          "Native pinned weight stroke rejected replacement with changed topology"
+                          "Native pinned weight stroke rejected different source identity at the same revision")
     if(NOT external_diagnostics MATCHES "${boundary}")
         message(FATAL_ERROR "Missing pinned weight boundary: ${boundary}\n${external_diagnostics}")
     endif()
@@ -136,6 +137,11 @@ if(NOT checkpoint_error)
     message(FATAL_ERROR "Missing pinned weight checkpoint comparison:\n${external_diagnostics}")
 endif()
 message(STATUS "${checkpoint_error}")
+string(REGEX MATCH "Pinned non-bind weight oracle and Smooth displacement[^\n\r]*" oracle "${external_diagnostics}")
+if(NOT oracle)
+    message(FATAL_ERROR "Missing non-bind weight oracle evidence:\n${external_diagnostics}")
+endif()
+message(STATUS "${oracle}")
 string(REGEX MATCH "Pinned Weights dock reopened position error[^
 
 ]*" position_error "${external_diagnostics}")
@@ -144,7 +150,8 @@ if(NOT position_error)
 endif()
 message(STATUS "${position_error}")
 string(REGEX MATCHALL "Pinned Weights dock (cursor rim region verified with gold pixels|influence pixel errors)[^
-]*"
+
+]*"
     feedback "${external_diagnostics}")
 list(LENGTH feedback feedback_count)
 if(NOT feedback_count EQUAL 2)
