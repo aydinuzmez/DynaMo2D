@@ -29,7 +29,7 @@ Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline
 
 Native main-viewport topology editing is verified on macOS ARM64. The broader mesh acceptance remains Testing / PARTIAL while overlay and advanced UV workflows are open. [Main viewport mesh status](https://github.com/aydinuzmez/DynaMo2D/issues/194)
 
-The Setup viewport Weights dock is implemented, with partial native verification. Integrated pinned-rig editing and persistence, remaining stroke interruptions, and quantitative deformation comparison are still open. [Professional weight painting status](https://github.com/aydinuzmez/DynaMo2D/issues/195)
+Viewport weight authoring passed its Stage 1 checks on macOS ARM64, including locked strokes, rendered falloff feedback, and pinned-rig persistence. The broader professional weight painting criterion remains Testing / PARTIAL while later requirements are open. [Professional weight painting status](https://github.com/aydinuzmez/DynaMo2D/issues/195)
 
 ## Planned
 

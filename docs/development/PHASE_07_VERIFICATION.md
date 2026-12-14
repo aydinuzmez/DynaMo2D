@@ -162,7 +162,7 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 13 | Shared rig and linked characters | PASS | Native macOS Qt and Metal fixtures verify the four-character shared rig, Duplicate Rig and Make Unique, external link creation and compatible refresh, incompatible-source rejection, override isolation, atomic history, portable reopen and cold launch. |
 | 14 | External rigs and overrides | PASS | Native macOS Qt and Metal verify pinned source ownership, character-local override and inheritance edits, read-only independent clip preview, compatible refresh, stale-session and topology-conflict rejection, source immutability, and deterministic portable reopen. |
 | 15 | Main viewport mesh editing | PARTIAL | Native macOS Qt and Metal exercise Setup topology actions, alpha-generated contour rebuilds, attachment-local UVs and artwork replacement. Complex contour rejection, combined UV replacement and cold-reopen evidence, and the complete overlay and interruption matrix remain open. |
-| 16 | Professional weight painting | PARTIAL | Stage 1 integrates viewport brush, locking, assignment and inheritance controls. Native stroke and numeric assignment checks passed. The wider interruption, ownership and parity matrix remains incomplete. See [Stage 1 evidence](#criterion-16-stage-1--pro-041). |
+| 16 | Professional weight painting | PARTIAL | PRO-041 Stage 1 passed in native macOS ARM64. Later Criterion 16 requirements remain open. See [Stage 1 visual acceptance](#stage-1-visual-acceptance). |
 | 17 | Integrated FFD | PARTIAL | Native main viewport FFD and Auto Key remain tested. Soft selection and the full copy, paste, rotate and scale workflow remain open. |
 | 18 | Warp and Nested Warp | PARTIAL | Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement. |
 | 19 | Deformer Stack interface | PARTIAL | Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified. |
@@ -1793,3 +1793,43 @@ The matched native Debug run used one generated pinned source for both the norma
 | RelWithDebInfo | — | — | 63/63 |
 
 Native command: `DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V`. The same editor configurations passed their `-background` presets. The standalone configurations used `ctest --preset mac-arm64-<configuration>`. The live website retains 308 records, #195 Testing / PARTIAL, the #194 → #309 link and 16/87 verified coverage. README, roadmap, and changelog were reviewed and retain their existing status language.
+
+### Stage 1 visual acceptance
+
+**Decision: PASS in the macOS ARM64 native scope.** Criterion 16 remains Testing / PARTIAL for later requirements. PRO-042 and PRO-043 remain outside this checkpoint. Professional coverage remains 16/87.
+
+Section 19 calls for falloff, heatmaps and clear feedback during painting. The existing UI represents radius with a circular cursor and shows falloff through the response of the in-stroke weight heatmap. A standalone falloff contour is outside the approved requirement. This checkpoint changes only verification code and status documentation.
+
+| Requirement | Evidence and measured result | Stage 1 result |
+| --- | --- | --- |
+| Production dock and Setup/Animate behavior | Native mesh fixture uses the actual dock, UI controls and textured viewport. Prior numeric, Auto Weights and inheritance tests remain in the suite. | PASS |
+| Locked modes, normalization, atomic history | Pinned dock runs Add, Subtract, Replace and Smooth. Locked rows are exact, weight sums remain within `1e-12`, preview and commit rows match exactly, and a stroke adds one undo entry. Impossible normalization leaves both history depths intact. | PASS |
+| Owned edits and interruption | Native cases cover Escape, Translate, FocusOut, influence, attachment, character, revision, session and controlled exposure changes. Late releases preserve records and history. Controlled exposure is distinct from the historical #309 failures. | PASS |
+| Integrated external pin and persistence | Pinned revision, topology and identity changes reject writes. Recovery commits a fresh stroke. Source and peer records remain exact, and a saved character reopens with exact weights. | PASS |
+| Non-bind geometry | Smooth displaced the authored vertex by 0.593582 project units. The maximum independent four-mode oracle residual was 1.54796e-6 against a 1e-4 tolerance. The prior paired Metal viewport and forced CPU fallback study matched all 24 rows and positions at six checkpoints. Sparse-weight evaluation runs on the CPU, with Metal presentation and framebuffer readback. | PASS |
+| Cursor, falloff and rendered heatmap | Direct PNG readback samples both sides of the 18-logical-pixel rim, with negative samples inside the rim and in selection mode. With radius 12 and strength 0.25, exponents 1 and 4 produced weight deltas of about 0.177005 and 0.0628234. Both matched the distance-based prediction within 1e-12. The same brush-centered region contained 330 pixels exceeding an 8-level sRGB difference. Brush probes canceled with no authored change. | PASS |
+| Framebuffer lifecycle | Rendered localized regions cover before, preview, commit, undo, redo, Setup → Animate → Setup, and reopen. The idle weight marker disappears during preview and Animate. Commit, undo, redo, restored Setup and reopen reproduce the expected marker. The Animate capture also excludes the gold cursor rim. | PASS |
+| Independent GPU skinning and Windows D3D12 runtime | Separate runtime gates. Sparse weight previews in this workflow evaluate on the CPU. Windows D3D12 runtime remains NOT VERIFIED. | Outside Stage 1 |
+
+The marker test samples a 5×5 physical-pixel neighborhood projected through the viewport camera using the captured frame extent and device pixel ratio. RGB expectations use the sRGB transfer function. Eight levels per channel allow sampling and edge coverage differences without accepting a missing marker. The falloff probe compares the same brush region at a stable framebuffer extent. No capture or native test deadline changed.
+
+Criterion 15 remains Testing / PARTIAL. Issue #309 and the historical exposure evidence retain their existing status.
+
+| Native framebuffer check | Observed on Debug, Release and ASan/UBSan |
+| --- | --- |
+| Cursor | 10 gold pixels at each opposite radius sample. Zero at the inner controls, with vertex picking enabled, and at the corresponding Animate positions. |
+| Falloff preview | Linear delta 0.177005, quartic delta 0.0628234. The localized previews differed by more than eight RGB levels in 330 pixels. Both probes canceled without a write. |
+| Before, preview, commit, undo and redo | Closest marker color errors of 0.294, 88.0398, 0.211457, 0.294 and 0.211457 sRGB levels respectively. The preview switches from the idle marker to in-stroke mesh feedback. |
+| Animate and restored Setup | Marker errors of 161.201 and 0.211457 sRGB levels respectively, showing removal and restoration. |
+| Reopen and bone switching | Active and alternate influence marker errors of 0.211457 and 0.284926 sRGB levels. |
+
+An early Debug visual probe sampled the first newly docked frame during a viewport resize from 598 to 572 logical pixels and failed the before-stroke marker check. The final fixture presents and captures one layout frame before taking measurements. The final Debug, Release and ASan/UBSan native fixtures passed with the same assertions and deadlines. This fixture sequencing result is separate from #309.
+
+| macOS ARM64 configuration | Native `editor.gpu-mesh-smoke` | Desktop background | Standalone headless |
+| --- | --- | --- | --- |
+| Debug | 1/1 (26.70 s) | 65/65 | 63/63 |
+| Release | 1/1 (7.52 s) | 65/65 | 63/63 |
+| ASan/UBSan | 1/1 (29.18 s) | 65/65 | 63/63 |
+| RelWithDebInfo | — | — | 63/63 |
+
+The native command was `DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V`. All four jobs in [Foundation 49181209646](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49181209646) passed on the preceding checkpoint. Website checks passed 16 Node tests, seven Python tests and a seven-page production build. A live export validated 308 records, Criterion 16 Testing / PARTIAL with the new Stage 1 PASS summary, and the existing #194 → #309 blocker link.

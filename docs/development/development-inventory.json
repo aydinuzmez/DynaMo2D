@@ -3255,15 +3255,15 @@
             {
               "id": "DYN-P07-AC16",
               "title": "Professional weight painting",
-              "workflow": "Backlog",
+              "workflow": "Testing",
               "verification": "PARTIAL",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L165",
+                "https://github.com/aydinuzmez/DynaMo2D/issues/195",
                 "docs/phases/PHASE_07.md#19-weight-painting-experience"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Direct viewport strokes and undo remain verified. Brush options, locking, assignment and override controls need integrated panels.",
+              "verification_scope": "Stage 1 passed on macOS ARM64. Criterion 16 remains partial.",
+              "acceptance_evidence": "PRO-041 Stage 1 passed native macOS ARM64 verification for dock controls, locked strokes, rendered falloff and history, and pinned-source persistence. Criterion 16 remains Testing / PARTIAL with later requirements open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

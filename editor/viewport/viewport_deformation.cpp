@@ -3722,6 +3722,7 @@ bool Viewport::exercise_pinned_weight_dock() {
     if (!(fixed > 0 && fixed < 0.4375)) return fail(__LINE__);
     const auto old = amount(center.influences, active_bone);
     QPointF stroke_point;
+    double dab_fraction = 1e-9;
     const auto paint_at_vertex = [&](QEvent::Type event_type) {
         if (event_type == QEvent::MouseButtonPress) {
             scene_.prepare();
@@ -3733,7 +3734,7 @@ bool Viewport::exercise_pinned_weight_dock() {
                 if (faces[i] != vertex && faces[i + 1] != vertex && faces[i + 2] != vertex) continue;
                 const auto interior = (mesh_world(*current, faces[i]) + mesh_world(*current, faces[i + 1]) +
                                        mesh_world(*current, faces[i + 2])) * (1.0 / 3.0);
-                evaluated = evaluated + (interior - evaluated) * 1e-9;
+                evaluated = evaluated + (interior - evaluated) * dab_fraction;
                 break;
             }
             const auto projected = camera_.screen(evaluated);
@@ -3770,6 +3771,55 @@ bool Viewport::exercise_pinned_weight_dock() {
         qInfo().noquote() << "Pinned weight checkpoint" << label
                           << QJsonDocument(samples).toJson(QJsonDocument::Compact);
     };
+    QTemporaryDir captures;
+    if (!captures.isValid()) return fail(__LINE__);
+    const auto capture_frame = [&](const QString& name) -> std::shared_ptr<const render::Image> {
+        const auto filename = captures.filePath(name);
+        QEventLoop loop;
+        auto completed = std::make_shared<bool>(false);
+        capture(filename, [guard = QPointer(&loop), completed](bool success) {
+            *completed = success;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+        QFile file(filename);
+        if (!*completed || !file.open(QIODevice::ReadOnly)) return {};
+        const auto bytes = file.readAll();
+        return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                   static_cast<std::size_t>(bytes.size())});
+    };
+    const auto feedback_color_error = [&](const render::Image& frame, Vector2 projected, double influence) {
+        const auto srgb = [](double linear) { return 255 * (1.055 * std::pow(linear, 1.0 / 2.4) - 0.055); };
+        const std::array expected{srgb(0.18 + 0.82 * influence), srgb(0.25), srgb(0.93 - 0.75 * influence)};
+        const double scale = devicePixelRatio();
+        const int x = static_cast<int>((projected.x + 2.5) * scale);
+        const int y = static_cast<int>(projected.y * scale);
+        if (x < 2 || y < 2 || static_cast<std::uint32_t>(x + 2) >= frame.width ||
+            static_cast<std::uint32_t>(y + 2) >= frame.height)
+            return std::numeric_limits<double>::infinity();
+        double closest = std::numeric_limits<double>::infinity();
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const auto at = (static_cast<std::size_t>(y + dy) * frame.width +
+                                 static_cast<std::size_t>(x + dx)) * 4;
+                double error = 0;
+                for (std::size_t c = 0; c < expected.size(); ++c)
+                    error = std::max(error, std::abs(frame.rgba[at + c] - expected[c]));
+                closest = std::min(closest, error);
+            }
+        return closest;
+    };
+    const auto check_marker = [&](const QString& name, Vector2 world, double influence) {
+        const auto frame = capture_frame(name);
+        if (!frame) return std::numeric_limits<double>::infinity();
+        auto captured_camera = camera_;
+        captured_camera.viewport = {frame->width / devicePixelRatio(), frame->height / devicePixelRatio()};
+        return feedback_color_error(*frame, captured_camera.screen(world), influence);
+    };
+    // Present the initial dock layout before sampling from its resized drawable.
+    if (!capture_frame(QStringLiteral("weights-dock-layout.png"))) return fail(__LINE__);
+    std::array<double, 5> visual_errors{};
     double max_checkpoint_error = 0;
     double max_oracle_error = 0;
     double smooth_displacement = 0;
@@ -3788,6 +3838,10 @@ bool Viewport::exercise_pinned_weight_dock() {
         const auto before = document().revision();
         const auto prior_history = document().history_usage();
         const auto before_positions = positions();
+        if (mode == WeightPaintMode::smooth) {
+            if (vertex >= before_positions.size()) return fail(__LINE__);
+            visual_errors[0] = check_marker(QStringLiteral("before-stroke.png"), before_positions[vertex], old);
+        }
         paint_at_vertex(QEvent::MouseButtonPress);
         if (!paint_gesture_ || paint_gesture_->changes.size() != 1 ||
             !paint_gesture_->changes.contains(center.id) || document().revision() != before) {
@@ -3816,6 +3870,7 @@ bool Viewport::exercise_pinned_weight_dock() {
         if (mode == WeightPaintMode::smooth) {
             record_checkpoint("before", before_positions, expected_geometry);
             record_checkpoint("preview", preview_positions, paint_gesture_->geometry);
+            visual_errors[1] = check_marker(QStringLiteral("stroke-preview.png"), preview_positions[vertex], old);
         }
         double total = 0;
         for (const auto& influence : row) total += influence.weight;
@@ -3826,8 +3881,11 @@ bool Viewport::exercise_pinned_weight_dock() {
         painted = document().object(owner);
         painted_geometry = weight_target();
         const auto committed_positions = positions();
-        if (painted_geometry && mode == WeightPaintMode::smooth)
+        if (painted_geometry && mode == WeightPaintMode::smooth) {
+            if (vertex >= committed_positions.size()) return fail(__LINE__);
             record_checkpoint("commit", committed_positions, painted_geometry->geometry);
+            visual_errors[2] = check_marker(QStringLiteral("stroke-commit.png"), committed_positions[vertex], expected);
+        }
         if (!painted_geometry || painted_geometry->geometry.vertices[vertex].influences != row ||
             !same_positions(preview_positions, committed_positions) ||
             document().revision() != before + 1 || document().history_usage().undo_entries != prior_history.undo_entries + 1 ||
@@ -3836,19 +3894,90 @@ bool Viewport::exercise_pinned_weight_dock() {
             return fail(__LINE__);
         const auto undone = weight_target();
         if (!undone || undone->geometry.vertices != expected_geometry.vertices) return fail(__LINE__);
-        if (mode == WeightPaintMode::smooth) record_checkpoint("undo", positions(), undone->geometry);
+        if (mode == WeightPaintMode::smooth) {
+            record_checkpoint("undo", positions(), undone->geometry);
+            visual_errors[3] = check_marker(QStringLiteral("stroke-undo.png"), before_positions[vertex], old);
+        }
         if (!document().redo() || document().object(owner) != painted ||
             !same_positions(committed_positions, positions()))
             return fail(__LINE__);
         const auto redone = weight_target();
         if (!redone || redone->geometry.vertices != painted_geometry->geometry.vertices) return fail(__LINE__);
-        if (mode == WeightPaintMode::smooth) record_checkpoint("redo", positions(), redone->geometry);
+        if (mode == WeightPaintMode::smooth) {
+            record_checkpoint("redo", positions(), redone->geometry);
+            visual_errors[4] = check_marker(QStringLiteral("stroke-redo.png"), committed_positions[vertex], expected);
+        }
         if (!document().undo() || document().object(owner) != authored) return fail(__LINE__);
         qInfo() << "Pinned locked weight viewport mode verified" << static_cast<int>(mode);
     }
+    qInfo() << "Pinned visual checkpoints before preview commit undo redo" << visual_errors[0] << visual_errors[1]
+            << visual_errors[2] << visual_errors[3] << visual_errors[4];
+    if (visual_errors[0] > 8 || !std::isfinite(visual_errors[1]) || visual_errors[1] <= 8 ||
+        visual_errors[2] > 8 || visual_errors[3] > 8 || visual_errors[4] > 8) return fail(__LINE__);
     qInfo() << "Pinned locked weights preview commit undo redo position error" << max_checkpoint_error;
     if (smooth_displacement <= 0.01) return fail(__LINE__);
     qInfo() << "Pinned non-bind weight oracle and Smooth displacement" << max_oracle_error << smooth_displacement;
+    auto* falloff_field = dock->findChild<QDoubleSpinBox*>("weights.falloff");
+    if (!falloff_field) return fail(__LINE__);
+    const auto original_falloff = falloff_field->value();
+    mode_field->setCurrentIndex(static_cast<int>(WeightPaintMode::add));
+    double falloff_delta[2]{};
+    std::shared_ptr<const render::Image> falloff_frames[2];
+    dab_fraction = 0.18;
+    radius->setValue(12);
+    strength->setValue(0.25);
+    const auto falloff_revision = document().revision();
+    const auto falloff_history = document().history_usage();
+    for (int probe = 0; probe < 2; ++probe) {
+        const double exponent = probe == 0 ? 1 : 4;
+        falloff_field->setValue(exponent);
+        paint_at_vertex(QEvent::MouseButtonPress);
+        if (!paint_gesture_ || !paint_gesture_->last || !paint_gesture_->changes.contains(center.id))
+            return fail(__LINE__);
+        const auto brush_offset = *paint_gesture_->last - center.position;
+        const auto brush_radius = paint_gesture_->world_to_rest.linear * Vector2{12 / camera_.zoom, 0};
+        const double footprint = 1 - std::hypot(brush_offset.x, brush_offset.y) / std::hypot(brush_radius.x, brush_radius.y);
+        const double prediction = std::min(1 - fixed - old, 0.25 * std::pow(footprint, exponent));
+        falloff_delta[probe] = amount(paint_gesture_->changes.at(center.id), active_bone) - old;
+        if (!(footprint > 0 && footprint < 1) || std::abs(falloff_delta[probe] - prediction) > 1e-12 ||
+            amount(paint_gesture_->changes.at(center.id), locked_bone) != fixed)
+            return fail(__LINE__);
+        falloff_frames[probe] = capture_frame(probe == 0 ? QStringLiteral("falloff-linear.png") :
+                                                        QStringLiteral("falloff-quartic.png"));
+        QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(this, &cancel);
+        if (!falloff_frames[probe] || paint_gesture_ || document().object(owner) != authored ||
+            document().revision() != falloff_revision ||
+            document().history_usage().undo_entries != falloff_history.undo_entries ||
+            document().history_usage().redo_entries != falloff_history.redo_entries)
+            return fail(__LINE__);
+    }
+    const auto& linear = *falloff_frames[0];
+    const auto& quartic = *falloff_frames[1];
+    const double pixel_scale = devicePixelRatio();
+    const int brush_x = static_cast<int>(stroke_point.x() * pixel_scale);
+    const int brush_y = static_cast<int>(stroke_point.y() * pixel_scale);
+    const int span = static_cast<int>(12 * pixel_scale);
+    if (linear.width != quartic.width || linear.height != quartic.height ||
+        brush_x < span || brush_y < span || static_cast<std::uint32_t>(brush_x + span) >= linear.width ||
+        static_cast<std::uint32_t>(brush_y + span) >= linear.height)
+        return fail(__LINE__);
+    int changed_pixels = 0;
+    for (int y = brush_y - span; y <= brush_y + span; ++y)
+        for (int x = brush_x - span; x <= brush_x + span; ++x) {
+            const auto pixel = (static_cast<std::size_t>(y) * linear.width + static_cast<std::size_t>(x)) * 4;
+            int delta = 0;
+            for (std::size_t c = 0; c < 3; ++c)
+                delta = std::max(delta, std::abs(linear.rgba[pixel + c] - quartic.rgba[pixel + c]));
+            if (delta > 8) ++changed_pixels;
+        }
+    qInfo() << "Pinned Weights falloff linear and quartic weight deltas and changed pixels"
+            << falloff_delta[0] << falloff_delta[1] << changed_pixels;
+    if (falloff_delta[0] <= falloff_delta[1] || changed_pixels == 0) return fail(__LINE__);
+    dab_fraction = 1e-9;
+    radius->setValue(1);
+    strength->setValue(0.125);
+    falloff_field->setValue(original_falloff);
     const int other_index = 1 - active_index;
     bones->setCurrentIndex(other_index);
     lock->setChecked(true);
@@ -3983,24 +4112,6 @@ bool Viewport::exercise_pinned_weight_dock() {
     if (max_position_delta > 1e-4) return fail(__LINE__);
     qInfo() << "Pinned Weights dock reopened position error (project units)" << max_position_delta;
     record_checkpoint("reopen", positions(), reopened->geometry);
-    QTemporaryDir captures;
-    if (!captures.isValid()) return fail(__LINE__);
-    const auto capture_frame = [&](const QString& name) -> std::shared_ptr<const render::Image> {
-        const auto filename = captures.filePath(name);
-        QEventLoop loop;
-        auto completed = std::make_shared<bool>(false);
-        capture(filename, [guard = QPointer(&loop), completed](bool success) {
-            *completed = success;
-            if (guard) guard->quit();
-        });
-        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
-        loop.exec();
-        QFile file(filename);
-        if (!*completed || !file.open(QIODevice::ReadOnly)) return {};
-        const auto bytes = file.readAll();
-        return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
-                                   static_cast<std::size_t>(bytes.size())});
-    };
     pick->setChecked(true);
     const auto hidden = capture_frame(QStringLiteral("brush-hidden.png"));
     pick->setChecked(false);
@@ -4027,12 +4138,15 @@ bool Viewport::exercise_pinned_weight_dock() {
         return count;
     };
     const auto rim_pixels = gold_count(*rim, 18);
-    if (rim_pixels <= 0 || gold_count(*rim, 12) != 0 || gold_count(*hidden, 18) != 0) {
-        qWarning() << "Pinned cursor rim, interior, and hidden samples" << rim_pixels
-                   << gold_count(*rim, 12) << gold_count(*hidden, 18);
+    const auto left_rim_pixels = gold_count(*rim, -18);
+    if (rim_pixels <= 0 || left_rim_pixels <= 0 || gold_count(*rim, 12) != 0 || gold_count(*rim, -12) != 0 ||
+        gold_count(*hidden, 18) != 0 || gold_count(*hidden, -18) != 0) {
+        qWarning() << "Pinned cursor rim, interior, and hidden samples" << rim_pixels << left_rim_pixels
+                   << gold_count(*rim, 12) << gold_count(*rim, -12)
+                   << gold_count(*hidden, 18) << gold_count(*hidden, -18);
         return fail(__LINE__);
     }
-    qInfo() << "Pinned Weights dock cursor rim region verified with gold pixels" << rim_pixels;
+    qInfo() << "Pinned Weights dock cursor rim region verified with gold pixels" << left_rim_pixels << rim_pixels;
     pick->setChecked(false);
     const auto color_error = [&](int bone_index, ObjectId expected_bone, const QString& name) {
         bones->setCurrentIndex(bone_index);
@@ -4042,29 +4156,33 @@ bool Viewport::exercise_pinned_weight_dock() {
         const auto frame = capture_frame(name);
         if (!frame) return std::numeric_limits<double>::infinity();
         const auto influence = amount(painted_geometry->geometry.vertices[vertex].influences, expected_bone);
-        const auto srgb = [](double linear) { return 255 * (1.055 * std::pow(linear, 1.0 / 2.4) - 0.055); };
-        const std::array expected_color{srgb(0.18 + 0.82 * influence), srgb(0.25),
-                                        srgb(0.93 - 0.75 * influence)};
-        const int x = static_cast<int>((vertex_point.x + 2.5) * scale);
-        const int y = static_cast<int>(vertex_point.y * scale);
-        if (x < 2 || y < 2 || static_cast<std::uint32_t>(x + 2) >= frame->width ||
-            static_cast<std::uint32_t>(y + 2) >= frame->height) return std::numeric_limits<double>::infinity();
-        double closest = std::numeric_limits<double>::infinity();
-        for (int dy = -2; dy <= 2; ++dy)
-            for (int dx = -2; dx <= 2; ++dx) {
-                const auto at = (static_cast<std::size_t>(y + dy) * frame->width +
-                                 static_cast<std::size_t>(x + dx)) * 4;
-                double error = 0;
-                for (std::size_t c = 0; c < expected_color.size(); ++c)
-                    error = std::max(error, std::abs(frame->rgba[at + c] - expected_color[c]));
-                closest = std::min(closest, error);
-            }
-        return closest;
+        return feedback_color_error(*frame, vertex_point, influence);
     };
     const auto active_error = color_error(active_index, active_bone, QStringLiteral("active-influence.png"));
     const auto fixed_error = color_error(locked_index, locked_bone, QStringLiteral("alternate-influence.png"));
     qInfo() << "Pinned Weights dock influence pixel errors" << active_error << fixed_error;
     if (active_error > 8 || fixed_error > 8) return fail(__LINE__);
+    bones->setCurrentIndex(active_index);
+    const auto mark_location = positions();
+    if (vertex >= mark_location.size() || !input_actions_->invoke("animation.mode") ||
+        input_actions_->mode() != input::EditorMode::animate)
+        return fail(__LINE__);
+    const auto mark_weight = amount(reopened->geometry.vertices[vertex].influences, active_bone);
+    const auto animate_frame = capture_frame(QStringLiteral("animate-without-weights.png"));
+    if (!animate_frame || gold_count(*animate_frame, 18) != 0 || gold_count(*animate_frame, -18) != 0)
+        return fail(__LINE__);
+    auto animate_camera = camera_;
+    animate_camera.viewport = {animate_frame->width / scale, animate_frame->height / scale};
+    const auto animate_error = feedback_color_error(*animate_frame, animate_camera.screen(mark_location[vertex]), mark_weight);
+    if (!std::isfinite(animate_error) || animate_error <= 8 || weight_tool_active() ||
+        !input_actions_->invoke("animation.mode") || input_actions_->mode() != input::EditorMode::setup)
+        return fail(__LINE__);
+    select_object(attachment);
+    scene_.prepare();
+    if (!input_actions_->invoke("mesh.show_weights") || !weight_tool_active()) return fail(__LINE__);
+    const auto restored_error = check_marker(QStringLiteral("setup-weights-restored.png"), mark_location[vertex], mark_weight);
+    if (restored_error > 8) return fail(__LINE__);
+    qInfo() << "Pinned Weights rendered Animate and restored Setup marker errors" << animate_error << restored_error;
     dock->close();
     if (!open_project(original_path)) return fail(__LINE__);
     preview_character(owner);

@@ -142,6 +142,15 @@ if(NOT oracle)
     message(FATAL_ERROR "Missing non-bind weight oracle evidence:\n${external_diagnostics}")
 endif()
 message(STATUS "${oracle}")
+string(REGEX MATCHALL "Pinned (visual checkpoints before preview commit undo redo|Weights falloff linear and quartic weight deltas and changed pixels|Weights rendered Animate and restored Setup marker errors)[^\n\r]*"
+    visual_checkpoints "${external_diagnostics}")
+list(LENGTH visual_checkpoints visual_count)
+if(NOT visual_count EQUAL 3)
+    message(FATAL_ERROR "Missing pinned visual checkpoints:\n${external_diagnostics}")
+endif()
+foreach(measurement IN LISTS visual_checkpoints)
+    message(STATUS "${measurement}")
+endforeach()
 string(REGEX MATCH "Pinned Weights dock reopened position error[^
 
 ]*" position_error "${external_diagnostics}")
