@@ -762,6 +762,34 @@ struct Project::State::Draft {
         });
         return apply(UpdateRig{command.mesh, std::move(*mesh)}, true);
     }
+    [[nodiscard]] ProjectResult<void> apply(const WeldMeshBoundary& command) {
+        const auto record = object(command.mesh);
+        const auto owner = object(command.owner);
+        if (!record || record->parent != command.owner || !owner ||
+            !std::holds_alternative<SkeletonDefinition>(owner->rig))
+            return fail(invalid_reference, "Boundary welding requires a writable local master mesh");
+        auto mesh = editable_mesh(command);
+        if (!mesh) return std::unexpected(mesh.error());
+        for (const auto id : children(command.mesh)) {
+            const auto* binding = std::get_if<FfdVertexDefinition>(&object(id)->rig);
+            if (binding && std::ranges::any_of(command.pairs, [&](const auto& pair) {
+                    return binding->vertex == pair.survivor || binding->vertex == pair.retired;
+                }))
+                return fail(invalid_reference, "A weld endpoint has an FFD binding");
+        }
+        for (const auto id : children({})) {
+            const auto* character = std::get_if<CharacterDefinition>(&object(id)->rig);
+            if (character && !character->external && character->skeleton == command.owner &&
+                character->mesh_weights.contains(command.mesh))
+                return fail(invalid_reference, "A linked character has sparse weights on this mesh");
+        }
+        // The candidate preserves exact rest, UV and authored weights at each corner.
+        // With no endpoint FFD or sparse overrides, validated warp and affine stages
+        // sample identical inputs and parameters on both endpoints in every attachment.
+        auto welded = weld_mesh_boundary(command.mesh, *mesh, command.pairs);
+        if (!welded) return std::unexpected(welded.error());
+        return apply(UpdateRig{command.mesh, std::move(*welded)}, true);
+    }
     [[nodiscard]] ProjectResult<void> apply(const TriangulateMesh& command) {
         auto mesh = editable_mesh(command);
         if (!mesh) return std::unexpected(mesh.error());
@@ -1605,6 +1633,13 @@ ProjectResult<std::vector<AssetId>> Project::missing_assets(const std::filesyste
         }
     }
     return missing;
+}
+
+ProjectResult<void> Project::preview_mesh_weld(const WeldMeshBoundary& command, EditContext context) const {
+    if (auto valid = state_->check_context(context); !valid) return valid;
+    State::Draft draft(*state_);
+    if (auto staged = draft.apply(command); !staged) return staged;
+    return draft.validate_pending_rig();
 }
 
 ProjectResult<EditReceipt> Project::execute(const ProjectCommand& command, EditContext context) {

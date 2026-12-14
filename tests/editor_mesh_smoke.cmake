@@ -103,7 +103,8 @@ foreach(path IN ITEMS production cpu)
                               "Native weight projection scoped framebuffer and shared attachments verified"
                               "Native weight projection focus loss restored both framebuffer regions"
                               "Native weight projection dock Escape preserved state and fresh Preview and Apply succeeded"
-                              "Native weight projection isolation history reopen and sparse elision verified")
+                              "Native weight projection isolation history reopen and sparse elision verified"
+                              "Native boundary weld dock markers cancellation history reopen and external pins verified")
         if(NOT run MATCHES "${boundary}")
             message(FATAL_ERROR "Missing native weight boundary (${path}): ${boundary}\n${run}")
         endif()

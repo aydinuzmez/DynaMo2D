@@ -678,7 +678,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                                 return viewport->exercise_viewport_auto_key(
                                     clip, capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());
                             }) && viewport->exercise_weight_copy_dock(window, false) &&
-                            viewport->exercise_weight_copy_dock(window, false, true);
+                            viewport->exercise_weight_copy_dock(window, false, true) &&
+                            viewport->exercise_boundary_weld_dock(window);
                         qInfo() << "Mesh weight stroke cancellation undo redo" << ok;
                         app.exit(ok ? 0 : 1);
                     });
@@ -981,7 +982,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             [viewport](QEvent& event) { return viewport->route_pointer(event); },
             [viewport, weights_dock](QObject* target) {
                 const auto* widget = qobject_cast<QWidget*>(target);
-                return weights_dock && widget && weights_dock->isAncestorOf(widget) && viewport->weight_copy_ready();
+                return weights_dock && widget && weights_dock->isAncestorOf(widget) &&
+                    (viewport->weight_copy_ready() || viewport->boundary_weld_ready());
             });
     }
     window.setCentralWidget(QWidget::createWindowContainer(viewport, &window));

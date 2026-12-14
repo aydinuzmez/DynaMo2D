@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QPushButton>
 #include <QSpinBox>
@@ -79,7 +80,7 @@ const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
         if (tool != MeshTool::weights) return true;
         const auto mesh = source_record(binding->mesh);
         const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
-        return geometry && !geometry->bones.empty();
+        return geometry && (!link || !geometry->bones.empty());
     });
     return found == scene_.items.end() ? nullptr : &*found;
 }
@@ -773,6 +774,7 @@ void Viewport::configure_weight_brush(WeightBrush brush, ObjectId bone) {
 void Viewport::select_weight_vertices(bool enabled) {
     cancel_weight_cleanup();
     cancel_weight_copy();
+    cancel_boundary_weld();
     if (paint_gesture_) cancel_input();
     weight_vertex_selection_ = enabled;
     schedule_draw();
@@ -874,6 +876,7 @@ bool Viewport::weight_cleanup_ready() const {
 }
 
 QString Viewport::stage_weight_cleanup(WeightCleanupOptions options) {
+    cancel_boundary_weld();
     cancel_weight_cleanup();
     cancel_weight_copy();
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
@@ -1074,6 +1077,7 @@ QString Viewport::stage_weight_projection(ObjectId source_id) {
 }
 
 QString Viewport::stage_weight_transfer(ObjectId source_id, std::optional<std::span<const WeightCopyPair>> pairs) {
+    cancel_boundary_weld();
     cancel_weight_copy();
     cancel_weight_cleanup();
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
@@ -1186,7 +1190,121 @@ QString Viewport::apply_weight_copy() {
     return commit_weight_rows(staged->target, std::move(staged->rows), staged->context, fresh.get());
 }
 
+QString Viewport::boundary_weld_vertex_ids() const {
+    if (!weight_tool_active() || previewed_character()) return {};
+    const auto target = weight_target();
+    if (!target) return {};
+    std::map<std::pair<MeshVertexId, MeshVertexId>, int> incidences;
+    for (const auto& face : target->geometry.triangles)
+        for (std::size_t corner = 0; corner < face.vertices.size(); ++corner) {
+            const auto from = face.vertices[corner], to = face.vertices[(corner + 1) % face.vertices.size()];
+            ++incidences[{std::min(from, to), std::max(from, to)}];
+        }
+    std::set<MeshVertexId> boundary;
+    for (const auto& [edge, count] : incidences)
+        if (count == 1) boundary.insert({edge.first, edge.second});
+    QStringList lines;
+    for (const auto& vertex : target->geometry.vertices)
+        if (boundary.contains(vertex.id))
+            lines.push_back(QStringLiteral("%1  (%2, %3)")
+                .arg(QString::fromStdString(id_string(ObjectId{vertex.id.scope, vertex.id.sequence})))
+                .arg(vertex.position.x, 0, 'g', 17).arg(vertex.position.y, 0, 'g', 17));
+    return lines.join(u'\n');
+}
+
+Viewport::BoundaryWeldScope Viewport::boundary_weld_scope(const WeldMeshBoundary& command) const {
+    BoundaryWeldScope scope;
+    const auto& project = *scene_.document();
+    for (const auto id : project.traversal()) {
+        const auto attachment = project.object(id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        if (binding && binding->mesh == command.mesh) scope.attachments.push_back(id);
+    }
+    scope.dependents = project.rig_dependents(command.owner);
+    return scope;
+}
+
+bool Viewport::boundary_weld_ready() const {
+    if (!boundary_weld_ || !input_actions_ || input_actions_->mode() != input::EditorMode::setup ||
+        paint_gesture_ || previewed_character() || !weight_tool_active()) return false;
+    const auto& staged = *boundary_weld_;
+    const auto& project = *scene_.document();
+    return project_session() == staged.session && mesh_edit_context_epoch_ == staged.epoch &&
+        project.id() == staged.context.document && project.revision() == staged.context.revision &&
+        mesh_attachment_ == staged.attachment.id && mesh_selection_ == staged.selection &&
+        mesh_selection_topology_ == staged.selection_topology;
+}
+
+void Viewport::cancel_boundary_weld() {
+    if (boundary_weld_) {
+        boundary_weld_.reset();
+        schedule_draw();
+    }
+}
+
+QString Viewport::stage_boundary_weld(std::vector<MeshWeldPair> pairs) {
+    cancel_boundary_weld();
+    cancel_weight_cleanup();
+    cancel_weight_copy();
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
+        return QStringLiteral("Boundary welding requires an idle Setup Weights tool.");
+    if (previewed_character())
+        return QStringLiteral("Open the writable master rig to weld. Character and pinned previews cannot change topology.");
+    const auto attachment = document().object(mesh_attachment_);
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    const auto mesh = binding ? document().object(binding->mesh) : std::nullopt;
+    const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+    if (!geometry) return QStringLiteral("Choose an attachment of the writable master mesh.");
+
+    WeldMeshBoundary command{mesh->parent, mesh->id, geometry->topology_revision, std::move(pairs)};
+    const EditContext context{document().id(), document().revision()};
+    if (const auto valid = document().preview_mesh_weld(command, context); !valid)
+        return QString::fromStdString(valid.error().detail);
+    auto scope = boundary_weld_scope(command);
+    std::map<MeshVertexId, std::uint32_t> indices;
+    for (std::uint32_t i = 0; i < geometry->vertices.size(); ++i) indices.emplace(geometry->vertices[i].id, i);
+    std::vector<std::array<std::uint32_t, 2>> markers;
+    for (const auto& [survivor, retired] : command.pairs)
+        markers.push_back({indices.at(survivor), indices.at(retired)});
+
+    const auto names = [&](const std::vector<ObjectId>& ids) {
+        QStringList labels;
+        for (const auto id : ids)
+            labels.push_back(QStringLiteral("%1 (%2)").arg(QString::fromStdString(document().object(id)->name),
+                                                            QString::fromStdString(id_string(id))));
+        return labels.isEmpty() ? QStringLiteral("None") : labels.join(QStringLiteral(", "));
+    };
+    const auto description = QStringLiteral("%1 pairs on %2 (%3). Turquoise marks survivors. Amber marks retired vertices.\n"
+        "%4\nAffected attachments (including inactive skins)\n%5\nLinked characters\n%6\n"
+        "Saving a new master revision can prevent external consumers from resolving the rig on reopen. "
+        "Their pins require an exact revision match.\n"
+        "The new topology can also make external sparse weight overrides incompatible with a later refresh.")
+        .arg(command.pairs.size()).arg(QString::fromStdString(attachment->name), QString::fromStdString(mesh->name),
+             write_scope(command.owner), names(scope.attachments), names(scope.dependents));
+    boundary_weld_ = BoundaryWeldPreview{std::move(command), context, project_session(), mesh_edit_context_epoch_,
+        *attachment, *mesh, mesh_selection_, mesh_selection_topology_, std::move(scope), std::move(markers)};
+    schedule_draw();
+    return description;
+}
+
+QString Viewport::apply_boundary_weld() {
+    if (!boundary_weld_ready()) {
+        cancel_boundary_weld();
+        return QStringLiteral("Boundary weld context changed. Preview again before applying.");
+    }
+    auto staged = std::exchange(boundary_weld_, {});
+    schedule_draw();
+    if (document().object(staged->attachment.id) != staged->attachment ||
+        document().object(staged->mesh.id) != staged->mesh || boundary_weld_scope(staged->command) != staged->scope)
+        return QStringLiteral("Boundary weld topology or affected scope changed. Preview again before applying.");
+    const auto applied = document().execute(staged->command, staged->context);
+    if (!applied) return QString::fromStdString(applied.error().detail);
+    mesh_selection_.clear();
+    return {};
+}
+
 QString Viewport::assign_viewport_weights(WeightAssignment operation, double value) {
+    cancel_boundary_weld();
     cancel_weight_cleanup();
     cancel_weight_copy();
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_)
@@ -1406,13 +1524,16 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
             : std::nullopt;
         cancel_weight_cleanup();
         cancel_weight_copy();
+        cancel_boundary_weld();
         item = mesh_item();
-        if (!item || (deformation_animation_ && deformation_animation_->is_animating()) || authored->bones.empty())
+        if (!item || (deformation_animation_ && deformation_animation_->is_animating()))
             return true;
+        if (authored->bones.empty() && !weight_vertex_selection_) return true;
         const auto affine = item->transform * authored->mesh_to_bind * record->local;
         const auto inverse = affine.inverse();
         if (!inverse) return true;
-        if (std::ranges::find(authored->bones, paint_bone_, &MeshBindBone::id) == authored->bones.end())
+        if (!authored->bones.empty() &&
+            std::ranges::find(authored->bones, paint_bone_, &MeshBindBone::id) == authored->bones.end())
             paint_bone_ = authored->bones.front().id;
         if (weight_vertex_selection_) {
             if (!additive) mesh_selection_.clear();
@@ -1764,7 +1885,7 @@ void Viewport::draw_mesh_edit() {
             }
         }
     } else if (mesh_tool_ == MeshTool::weights) {
-        if (!paint_gesture_) {
+        if (!hide_weight_indicators_for_weld_capture_ && !paint_gesture_) {
             const auto target = weight_target();
             if (target) {
                 for (std::uint32_t i = 0; i < target->geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i) {
@@ -1776,9 +1897,10 @@ void Viewport::draw_mesh_edit() {
                 }
             }
         }
-        for (const auto& element : mesh_selection_)
-            if (element[0] < edited.mesh->vertices.size())
-                geometry_.circle(mesh_world(edited, element[0]), 4 * unit, unit, {1, 0.75f, 0.25f, 1});
+        if (!hide_weight_indicators_for_weld_capture_)
+            for (const auto& element : mesh_selection_)
+                if (element[0] < edited.mesh->vertices.size())
+                    geometry_.circle(mesh_world(edited, element[0]), 4 * unit, unit, {1, 0.75f, 0.25f, 1});
         if (weight_copy_ready()) {
             const auto& staged = *weight_copy_;
             for (std::uint32_t i = 0; i < staged.target.geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i)
@@ -1790,6 +1912,19 @@ void Viewport::draw_mesh_edit() {
             for (std::uint32_t i = 0; i < staged.target.geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i)
                 if (staged.rows.contains(staged.target.geometry.vertices[i].id))
                     geometry_.circle(mesh_world(edited, i), 6 * unit, unit, {0.25f, 0.9f, 0.85f, 1});
+        }
+        if (boundary_weld_ready()) {
+            constexpr render::Color survivor_color{0.25f, 0.9f, 0.85f, 1};
+            constexpr render::Color retired_color{1, 0.62f, 0.24f, 1};
+            std::optional<Vector2> previous;
+            for (const auto& [survivor, retired] : boundary_weld_->markers) {
+                if (survivor >= edited.mesh->vertices.size() || retired >= edited.mesh->vertices.size()) break;
+                const auto at = mesh_world(edited, survivor), removed = mesh_world(edited, retired);
+                if (previous && *previous != at) geometry_.line(*previous, at, 2 * unit, survivor_color);
+                geometry_.circle(removed, 9 * unit, 2 * unit, retired_color);
+                geometry_.circle(at, 5 * unit, 2 * unit, survivor_color);
+                previous = at;
+            }
         }
         if (outline_pointer_ && !weight_vertex_selection_) {
             const auto radius = paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
@@ -5386,6 +5521,680 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
     static_cast<void>(window);
     static_cast<void>(pinned);
     static_cast<void>(projection);
+    return false;
+#endif
+}
+
+bool Viewport::exercise_boundary_weld_dock(QWidget& window) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto expect = [](const char* condition, const auto& expected, const auto& actual) {
+        if (actual == expected) return true;
+        qWarning() << "Boundary weld" << condition << "expected" << expected << "actual" << actual;
+        return false;
+    };
+    const auto succeeded = [](const char* operation, const auto& result) {
+        if (result) return true;
+        qWarning() << "Boundary weld" << operation << "expected success, actual error"
+                   << QString::fromStdString(result.error().detail);
+        return false;
+    };
+    const auto original_path = project_path();
+    const auto original_owner = previewed_character();
+    QTemporaryDir files(QFileInfo(original_path).absoluteDir().filePath("boundary-weld-XXXXXX"));
+    if (!files.isValid()) {
+        qWarning() << "Could not create the boundary weld fixture directory:" << files.errorString();
+        return false;
+    }
+    if (!expect("has an action registry", true, input_actions_ != nullptr)) return false;
+    if (input_actions_->mode() != input::EditorMode::setup &&
+        !expect("enter Setup action dispatched", true, input_actions_->invoke("animation.mode"))) return false;
+    if (!expect("fixture mode is Setup", true, input_actions_->mode() == input::EditorMode::setup)) return false;
+    const auto native_path = [](const QString& path) {
+        const auto bytes = path.toUtf8();
+        return std::filesystem::path(std::u8string(bytes.cbegin(), bytes.cend()));
+    };
+    const auto read = [](const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    const auto master_path = files.filePath("master.dynamo"), consumer_path = files.filePath("consumer.dynamo");
+    const render::Image fixture_texture{2, 2, {184, 109, 78, 255, 235, 178, 68, 255,
+                                               184, 109, 78, 255, 184, 109, 78, 255}};
+    const auto png = render::encode_png(fixture_texture);
+    if (png.empty()) {
+        qWarning("Could not encode the boundary weld fixture PNG");
+        return false;
+    }
+    QSaveFile texture(files.filePath("weld.png"));
+    if (!texture.open(QIODevice::WriteOnly)) {
+        qWarning() << "Could not open the boundary weld fixture PNG:" << texture.errorString();
+        return false;
+    }
+    const auto size = static_cast<qint64>(png.size());
+    const auto written = texture.write(reinterpret_cast<const char*>(png.data()), size);
+    if (written != size) {
+        qWarning() << "Boundary weld fixture PNG write" << (written < 0 ? "failed" : "was short")
+                   << "expected bytes" << size << "actual bytes" << written << texture.errorString();
+        return false;
+    }
+    if (!texture.commit()) {
+        qWarning() << "Could not commit the boundary weld fixture PNG:" << texture.errorString();
+        return false;
+    }
+    Project master;
+    const auto image = master.execute(RegisterAsset{"weld.png", {}});
+    if (!succeeded("register fixture texture", image)) return false;
+    const auto root = rig_transaction_ref(0), bone = rig_transaction_ref(1), mesh = rig_transaction_ref(2);
+    const auto slot = rig_transaction_ref(3), sibling_slot = rig_transaction_ref(4), hidden_slot = rig_transaction_ref(5);
+    const auto attachment = rig_transaction_ref(6), sibling = rig_transaction_ref(7), hidden = rig_transaction_ref(8);
+    const MeshVertexId a{71, 1}, b{71, 2}, c{71, 3}, d{71, 4}, e{71, 5}, f{71, 6};
+    MeshDefinition geometry;
+    geometry.bones = {{bone, {}}};
+    for (const auto point : std::array<Vector2, 6>{{{0, 0}, {22, 0}, {22, 30}, {22, 0}, {44, 0}, {22, 30}}})
+        geometry.vertices.push_back({{71, geometry.vertices.size() + 1}, point, {point.x / 44, point.y / 30}, {{bone, 1}}});
+    geometry.triangles = {{{72, 1}, {a, b, c}}, {{72, 2}, {d, e, f}}};
+    const auto art = image->created_assets.front();
+    const auto created = master.execute(std::vector<ProjectCommand>{
+        CreateObject{"Weld Master", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Weld Bone", root, {{}, {0, 8}}, {}, BoneDefinition{}},
+        CreateObject{"Seam Geometry", root, {}, {}, geometry},
+        CreateObject{"Primary Slot", bone, {}, {}, SlotDefinition{0, "primary"}},
+        CreateObject{"Sibling Slot", bone, {}, {}, SlotDefinition{1, "sibling"}},
+        CreateObject{"Hidden Slot", bone, {}, {}, SlotDefinition{2, "hidden"}},
+        CreateObject{"Seam Attachment", slot, {{}, {-66, 0}}, art, MeshAttachmentDefinition{mesh}},
+        CreateObject{"Visible Weld Sibling", sibling_slot, {{}, {14, 0}}, art, MeshAttachmentDefinition{mesh}},
+        CreateObject{"Inactive Weld Sibling", hidden_slot, {}, art, MeshAttachmentDefinition{mesh}},
+        CreateObject{"Default Weld Skin", root, {}, {}, SkinDefinition{true, {{slot, "primary", attachment},
+            {sibling_slot, "sibling", sibling}}}},
+        CreateObject{"Inactive Weld Skin", root, {}, {}, SkinDefinition{false, {{hidden_slot, "hidden", hidden}}}},
+        CreateObject{"Weld Inheritor", {}, {}, {}, CharacterDefinition{.skeleton = root}}});
+    if (!succeeded("create master records", created) ||
+        !succeeded("save fixture master", ProjectFormat::save(master, native_path(master_path)))) return false;
+    const auto& ids = created->created_objects;
+    const auto original_mesh = master.object(ids[2]), inheritor = master.object(ids[11]);
+    const auto original_bytes = read(master_path);
+    Project consumer;
+    const auto registered = consumer.execute(RegisterAsset{"master.dynamo", {}});
+    if (!succeeded("register master dependency", registered) ||
+        !expect("fixture master file is nonempty", true, !original_bytes.isEmpty())) return false;
+    const auto dependency = registered->created_assets.front();
+    CharacterDefinition pin{.skeleton = ids[0], .external = ExternalRigPin{master.id(), master.revision()}};
+    auto sparse = pin;
+    sparse.mesh_weights[ids[2]] = {0, {{a, {{ids[1], 1}}}}};
+    const auto linked = consumer.execute(std::vector<ProjectCommand>{
+        CreateObject{"Old Weld Pin", {}, {}, dependency, pin},
+        CreateObject{"Old Weld Sparse Pin", {}, {}, dependency, sparse}});
+    if (!succeeded("create consumer records", linked) ||
+        !succeeded("save fixture consumer", ProjectFormat::save(consumer, native_path(consumer_path)))) return false;
+    const auto pin_id = linked->created_objects[0], sparse_id = linked->created_objects[1];
+    const auto directory = native_path(files.path());
+    for (const auto id : {pin_id, sparse_id}) {
+        if (const auto source = ProjectFormat::load_rig_dependency(consumer, id, directory); !source) {
+            qWarning() << "Could not resolve boundary weld fixture pin" << QString::fromStdString(id_string(id))
+                       << QString::fromStdString(source.error().detail);
+            return false;
+        }
+    }
+
+    auto* dock = window.findChild<QDockWidget*>("dynamo.viewport-weights");
+    if (!expect("found Weights dock", true, dock != nullptr)) return false;
+    auto* picking = dock->findChild<QCheckBox*>("weights.select_vertices");
+    auto* toggle = dock->findChild<QCheckBox*>("weights.weld");
+    auto* mapping = dock->findChild<QPlainTextEdit*>("weights.weld.pairs");
+    auto* status = dock->findChild<QPlainTextEdit*>("weights.weld.status");
+    auto* preview = dock->findChild<QPushButton*>("weights.weld.preview");
+    auto* apply = dock->findChild<QPushButton*>("weights.weld.apply");
+    auto* cancel = dock->findChild<QPushButton*>("weights.weld.cancel");
+    if (!expect("found vertex picking control", true, picking != nullptr) ||
+        !expect("found weld toggle", true, toggle != nullptr) ||
+        !expect("found weld pair input", true, mapping != nullptr) ||
+        !expect("found weld status", true, status != nullptr) ||
+        !expect("found weld Preview button", true, preview != nullptr) ||
+        !expect("found weld Apply button", true, apply != nullptr) ||
+        !expect("found weld Cancel button", true, cancel != nullptr)) return false;
+    const auto invoke = [&](const char* action) { return input_actions_->invoke(action); };
+    const auto wait_for = [](auto condition) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (!condition() && elapsed.elapsed() < 700)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        return condition();
+    };
+    const auto display_id = [](auto id) { return QString::fromStdString(id_string(ObjectId{id.scope, id.sequence})); };
+    const auto pairs = display_id(b) + " = " + display_id(d) + '\n' + display_id(c) + " = " + display_id(f);
+    const auto activate = [&](const char* checkpoint, ObjectId owner) {
+        toggle->setChecked(false);
+        preview_character(owner);
+        scene_.prepare();
+        select_object(ids[6]);
+        if (!expect(checkpoint, true, invoke("mesh.show_weights")) ||
+            !expect("active Weights attachment ID", display_id(ids[6]), display_id(mesh_attachment_))) return false;
+        toggle->setChecked(true);
+        if (!wait_for([&] {
+            return dock->isVisible() && preview->isVisible() && preview->isEnabled() &&
+                input_actions_->available("mesh.preview_boundary_weld");
+        })) {
+            qWarning() << "Boundary weld" << checkpoint
+                       << "expected visible dock, visible and enabled Preview, available action. Actual"
+                       << dock->isVisible() << preview->isVisible() << preview->isEnabled()
+                       << input_actions_->available("mesh.preview_boundary_weld") << "status" << status->toPlainText();
+            return false;
+        }
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        camera_.frame({{-82, -18}, {79, 60}});
+        framed_ = true;
+        mapping->setPlainText(pairs);
+        return true;
+    };
+    const auto state = [&] {
+        const auto history = document().history_usage();
+        return std::tuple{ProjectFormat::encode(document()), document().dirty(), history.undo_entries, history.redo_entries};
+    };
+    const auto same_bytes = [](const char* checkpoint, std::string_view expected, std::string_view actual) {
+        if (actual == expected) return true;
+        const auto [left, right] = std::ranges::mismatch(expected, actual);
+        const auto byte = [](auto at, auto end) { return at == end ? -1 : static_cast<int>(static_cast<unsigned char>(*at)); };
+        qWarning() << "Boundary weld" << checkpoint << "serialized bytes first differ at offset" << (left - expected.begin())
+                   << "expected byte/length" << byte(left, expected.end()) << expected.size()
+                   << "actual byte/length" << byte(right, actual.end()) << actual.size() << "(-1 means end of file)";
+        return false;
+    };
+    const auto unchanged = [&](const char* checkpoint, const auto& expected_state) {
+        const auto& [expected_bytes, expected_dirty, expected_undo, expected_redo] = expected_state;
+        const auto [actual_bytes, actual_dirty, actual_undo, actual_redo] = state();
+        if (!succeeded("encode expected document state", expected_bytes) ||
+            !succeeded("encode current document state", actual_bytes)) return false;
+        if (expected_dirty != actual_dirty || expected_undo != actual_undo || expected_redo != actual_redo) {
+            qWarning() << "Boundary weld" << checkpoint << "expected dirty/undo/redo"
+                       << expected_dirty << expected_undo << expected_redo << "actual"
+                       << actual_dirty << actual_undo << actual_redo;
+            return false;
+        }
+        return same_bytes(checkpoint, *expected_bytes, *actual_bytes);
+    };
+    const auto stage = [&](const char* checkpoint, bool should_stage = true) {
+        preview->click();
+        const auto ready = boundary_weld_ready();
+        const auto apply_enabled = apply->isEnabled();
+        const auto cancel_enabled = cancel->isEnabled();
+        if (ready == should_stage && apply_enabled == should_stage && cancel_enabled == should_stage) return true;
+        qWarning() << "Boundary weld" << checkpoint << "expected readiness/Apply enabled/Cancel enabled all" << should_stage
+                   << "actual readiness/Apply enabled/Cancel enabled" << ready << apply_enabled << cancel_enabled
+                   << "status" << status->toPlainText();
+        return false;
+    };
+    const auto cleared = [&](const char* checkpoint) {
+        if (wait_for([&] { return !boundary_weld_ && !apply->isEnabled(); })) return true;
+        qWarning() << "Boundary weld" << checkpoint << "expected no staged weld and disabled Apply"
+                   << "actual staged weld/Apply enabled" << boundary_weld_.has_value() << apply->isEnabled()
+                   << "status" << status->toPlainText();
+        return false;
+    };
+    const auto select_vertex = [&](std::uint32_t index) {
+        picking->setChecked(true);
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!expect("vertex picking has a mesh item", true, item != nullptr)) return false;
+        if (index >= item->mesh->vertices.size()) {
+            qWarning() << "Boundary weld vertex picking expected index" << index << "within the actual vertex count"
+                       << item->mesh->vertices.size();
+            return false;
+        }
+        const auto screen = camera_.screen(mesh_world(*item, index));
+        const QPointF at(screen.x, screen.y);
+        QMouseEvent down(QEvent::MouseButtonPress, at, at, Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent up(QEvent::MouseButtonRelease, at, at, Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(this, &down);
+        QCoreApplication::sendEvent(this, &up);
+        if (mesh_selection_.size() == 1 && mesh_selection_.contains({index, index, index})) return true;
+        qWarning() << "Boundary weld expected a single selected vertex" << index
+                   << "actual selection size" << mesh_selection_.size();
+        for (const auto& element : mesh_selection_)
+            qWarning() << "Boundary weld selected element" << element[0] << element[1] << element[2];
+        return false;
+    };
+    if (!expect("open pinned consumer", true, open_project(consumer_path)) || !activate("activate pinned consumer", pin_id))
+        return false;
+    const auto before_pin = state();
+    if (!stage("pinned preview denied", false)) return false;
+    if (!status->toPlainText().contains("pinned previews")) {
+        qWarning() << "Boundary weld expected pinned previews refusal, actual status" << status->toPlainText();
+        return false;
+    }
+    if (!unchanged("pinned preview document", before_pin) ||
+        !same_bytes("pinned preview master file", original_bytes.toStdString(), read(master_path).toStdString()) ||
+        !expect("open master after pinned refusal", true, open_project(master_path)) ||
+        !activate("activate master after pinned refusal", {})) return false;
+    const auto before = state();
+
+    const auto rgba = [](const render::Image& image, int x, int y) {
+        const auto offset = (static_cast<std::size_t>(y) * image.width + static_cast<std::size_t>(x)) * 4;
+        return std::array<int, 4>{image.rgba[offset], image.rgba[offset + 1], image.rgba[offset + 2], image.rgba[offset + 3]};
+    };
+    const auto image_size = [](const render::Image& image) {
+        return QSize(static_cast<int>(image.width), static_cast<int>(image.height));
+    };
+    const auto log_pixel = [](const char* checkpoint, int x, int y, const auto& expected, const auto& actual) {
+        qWarning() << "Boundary weld" << checkpoint << "pixel" << QPoint(x, y) << "expected RGBA"
+                   << expected[0] << expected[1] << expected[2] << expected[3] << "actual RGBA"
+                   << actual[0] << actual[1] << actual[2] << actual[3];
+    };
+    const auto has_fixture_texture = [&](const char* checkpoint) {
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!expect(checkpoint, true, item != nullptr) ||
+            !expect("textured fixture attachment ID", display_id(ids[6]), display_id(item->id))) return false;
+        const auto loaded = scene_.images.find(item->texture);
+        if (!expect("fixture texture loaded", true, loaded != scene_.images.end() && loaded->second != nullptr)) return false;
+        const auto& image = *loaded->second;
+        if (!expect("fixture texture dimensions", image_size(fixture_texture), image_size(image)) ||
+            !expect("fixture texture RGBA byte count", fixture_texture.rgba.size(), image.rgba.size())) return false;
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 2; ++x) {
+                const auto expected = rgba(fixture_texture, x, y), actual = rgba(image, x, y);
+                if (actual != expected) {
+                    log_pixel(checkpoint, x, y, expected, actual);
+                    return false;
+                }
+            }
+        return true;
+    };
+    const auto capture_pixels = [&](const char* checkpoint, bool hide_weight_indicators = true)
+        -> std::shared_ptr<const render::Image> {
+        // The selection outline follows mesh connectivity and loses the internal seam after welding.
+        // Keep the Weights tool active so the dedicated weld preview markers still draw.
+        const QScopedValueRollback hide_outlines(overlays_, false);
+        const QScopedValueRollback hide_wire(wire_, false);
+        const QScopedValueRollback hide_indicators(hide_weight_indicators_for_weld_capture_, hide_weight_indicators);
+        const auto path = files.filePath(QString::fromLatin1(checkpoint) + ".png");
+        QEventLoop loop;
+        const auto completed = std::make_shared<std::optional<bool>>();
+        capture(path, [guard = QPointer(&loop), completed](bool ok) {
+            *completed = ok;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        if (!completed->has_value()) loop.exec();
+        if (!completed->has_value()) {
+            qWarning() << "Boundary weld framebuffer capture timed out after 2000 ms" << checkpoint;
+            return {};
+        }
+        if (!completed->value()) {
+            qWarning() << "Boundary weld framebuffer capture callback returned false" << checkpoint;
+            return {};
+        }
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            qWarning() << "Boundary weld framebuffer PNG read failed opening" << checkpoint << file.errorString();
+            return {};
+        }
+        const auto bytes = file.readAll();
+        if (file.error() != QFileDevice::NoError) {
+            qWarning() << "Boundary weld framebuffer PNG read failed" << checkpoint << file.errorString();
+            return {};
+        }
+        const auto decoded = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.data()),
+                                                 static_cast<std::size_t>(bytes.size())});
+        if (!decoded) qWarning() << "Boundary weld framebuffer PNG decode failed" << checkpoint
+                                 << "bytes read" << bytes.size();
+        return decoded;
+    };
+    const auto compare_pixels = [&](const char* checkpoint, const auto& left, const auto& right,
+                                    Vector2 low, Vector2 high, bool should_differ = false) {
+        if (!expect(checkpoint, true, left != nullptr && right != nullptr)) return false;
+        if (!expect(checkpoint, image_size(*left), image_size(*right))) return false;
+        const auto top = camera_.screen({low.x, high.y}) * devicePixelRatio();
+        const auto bottom = camera_.screen({high.x, low.y}) * devicePixelRatio();
+        if (top.x < 0 || top.y < 0 || bottom.x >= left->width || bottom.y >= left->height) {
+            qWarning() << "Boundary weld" << checkpoint << "expected region within framebuffer"
+                       << image_size(*left) << "actual corners"
+                       << QPointF(top.x, top.y) << QPointF(bottom.x, bottom.y);
+            return false;
+        }
+        for (int y = static_cast<int>(top.y); y < static_cast<int>(bottom.y); ++y)
+            for (int x = static_cast<int>(top.x); x < static_cast<int>(bottom.x); ++x) {
+                const auto expected = rgba(*left, x, y), actual = rgba(*right, x, y);
+                if (expected == actual) continue;
+                if (should_differ) return true;
+                log_pixel(checkpoint, x, y, expected, actual);
+                return false;
+            }
+        if (should_differ) qWarning() << "Boundary weld" << checkpoint << "expected changed pixels, actual region identical";
+        return !should_differ;
+    };
+    if (!has_fixture_texture("baseline fixture texture")) return false;
+    const auto* baseline_item = mesh_item();
+    if (!expect("baseline vertex count", geometry.vertices.size(), baseline_item->mesh->vertices.size())) return false;
+    const auto sibling_item = std::ranges::find(scene_.items, ids[7], &render::Item::id);
+    if (!expect("baseline sibling has fixture geometry", true,
+                sibling_item != scene_.items.end() && sibling_item->mesh &&
+                    sibling_item->mesh->vertices.size() == geometry.vertices.size())) return false;
+    const auto texture_probe = [&](const render::Item& item) {
+        // Inside face d-e-f at UV (0.825, 0.15), in the flat gold texel and away from the seam markers.
+        return mesh_world(item, 3) * 0.2 + mesh_world(item, 4) * 0.65 + mesh_world(item, 5) * 0.15;
+    };
+    const auto primary_texture_point = texture_probe(*baseline_item);
+    const auto sibling_texture_point = texture_probe(*sibling_item);
+    const auto has_visible_texture = [&](const char* checkpoint, const render::Image& image, Vector2 point) {
+        const auto pixel = camera_.screen(point) * devicePixelRatio();
+        if (pixel.x < 0 || pixel.y < 0 || pixel.x >= image.width || pixel.y >= image.height) {
+            qWarning() << "Boundary weld" << checkpoint << "expected texture probe within" << image_size(image)
+                       << "actual coordinate" << QPointF(pixel.x, pixel.y);
+            return false;
+        }
+        const int x = static_cast<int>(pixel.x), y = static_cast<int>(pixel.y);
+        const auto expected = rgba(fixture_texture, 1, 0), actual = rgba(image, x, y);
+        if (actual == expected) return true;
+        log_pixel(checkpoint, x, y, expected, actual);
+        return false;
+    };
+    const auto indicator_vertex = mesh_world(*baseline_item, 0);
+    // The designated seam endpoints are vertices b and c in the fixture's vertex order.
+    const auto lower_seam = mesh_world(*baseline_item, 1), upper_seam = mesh_world(*baseline_item, 2);
+    const auto lower_retired = mesh_world(*baseline_item, 3), upper_retired = mesh_world(*baseline_item, 5);
+    const auto seam_center = (lower_seam + upper_seam) * 0.5;
+    const auto seam_low = seam_center - Vector2{4, 1.5}, seam_high = seam_center + Vector2{4, 1.5};
+    // The left arcs at vertex a lie outside the texture and away from the weld markers.
+    const auto unit = 1 / camera_.zoom;
+    const auto indicator_low = indicator_vertex + Vector2{-5, -5} * unit;
+    const auto indicator_high = indicator_vertex + Vector2{-1, 5} * unit;
+    constexpr Vector2 sibling_low{7, 2}, sibling_high{65, 45};
+    const auto indicator_selected = [&] {
+        return mesh_selection_.size() == 1 && mesh_selection_.contains({0, 0, 0});
+    };
+    if (!select_vertex(0)) return false;
+    std::shared_ptr<const render::Image> baseline;
+    {
+        baseline = capture_pixels("baseline");
+        if (!baseline) return false;
+        const auto ordinary = capture_pixels("ordinary weight indicators", false);
+        if (!compare_pixels("ordinary indicator control", baseline, ordinary, indicator_low, indicator_high, true))
+            return false;
+        const auto scale = devicePixelRatio();
+        const auto center = camera_.screen(indicator_vertex) * scale;
+        const auto top = camera_.screen({indicator_low.x, indicator_high.y}) * scale;
+        const auto bottom = camera_.screen({indicator_high.x, indicator_low.y}) * scale;
+        bool influence_visible = false, selection_visible = false;
+        for (int y = static_cast<int>(top.y); y < static_cast<int>(bottom.y); ++y)
+            for (int x = static_cast<int>(top.x); x < static_cast<int>(bottom.x); ++x) {
+                if (rgba(*ordinary, x, y) == rgba(*baseline, x, y)) continue;
+                // The 1 px strokes centered at 2.5 and 4 px leave a gap at 3.25 px.
+                const auto radius = std::hypot(x + 0.5 - center.x, y + 0.5 - center.y) / scale;
+                if (radius < 3.25) influence_visible = true;
+                else selection_visible = true;
+            }
+        if (!expect("ordinary influence ring visible in control only", true, influence_visible) ||
+            !expect("ordinary selection ring visible in control only", true, selection_visible)) return false;
+    }
+    const auto capture_clean_pixels = [&](const char* checkpoint) -> std::shared_ptr<const render::Image> {
+        const auto image = capture_pixels(checkpoint);
+        if (!image) return {};
+        if (!compare_pixels("ordinary indicator region", baseline, image, indicator_low, indicator_high)) {
+            qWarning() << "Boundary weld ordinary indicator check failed in capture" << checkpoint;
+            return {};
+        }
+        return image;
+    };
+    const auto has_seam_coverage = [&](const char* checkpoint, const auto& image) {
+        if (!expect(checkpoint, true, image != nullptr)) return false;
+        // At v = 0.8 both triangle interiors sample the flat bottom row, even with linear filtering.
+        const auto center = lower_seam + (upper_seam - lower_seam) * 0.8;
+        const auto scale = devicePixelRatio();
+        const auto left = camera_.screen(center - Vector2{2, 0}) * scale;
+        const auto seam = camera_.screen(center) * scale;
+        const auto right = camera_.screen(center + Vector2{2, 0}) * scale;
+        if (left.x < 0 || right.x >= image->width || seam.y < 0 || seam.y >= image->height) {
+            qWarning() << "Boundary weld" << checkpoint << "expected seam strip within" << image_size(*image)
+                       << "actual endpoints" << QPointF(left.x, left.y) << QPointF(right.x, right.y);
+            return false;
+        }
+        const int first = static_cast<int>(left.x), last = static_cast<int>(right.x);
+        const int seam_column = static_cast<int>(seam.x), y = static_cast<int>(seam.y);
+        if (first >= seam_column || seam_column >= last) {
+            qWarning() << "Boundary weld" << checkpoint << "expected pixels on both sides of the seam"
+                       << "actual first/seam/last columns" << first << seam_column << last;
+            return false;
+        }
+        const auto expected = rgba(fixture_texture, 0, 1);
+        for (int x = first; x <= last; ++x) {
+            const auto actual = rgba(*image, x, y);
+            if (actual == expected) continue;
+            log_pixel(checkpoint, x, y, expected, actual);
+            return false;
+        }
+        return true;
+    };
+    if (!has_seam_coverage("baseline seam coverage", baseline) ||
+        !has_visible_texture("baseline primary texture", *baseline, primary_texture_point) ||
+        !has_visible_texture("baseline sibling texture", *baseline, sibling_texture_point)) return false;
+    if (!stage("initial master preview") || !unchanged("initial master preview", before)) return false;
+    const auto disclosure = status->toPlainText();
+    for (const auto* expected : {"Weld Master", "Seam Attachment", "Seam Geometry", "Visible Weld Sibling",
+                                 "Inactive Weld Sibling", "Weld Inheritor", "resolving the rig on reopen", "later refresh"}) {
+        if (disclosure.contains(expected)) continue;
+        qWarning() << "Boundary weld disclosure expected to contain" << expected << "actual" << disclosure;
+        return false;
+    }
+    if (!expect("preview capture starts with selected vertex a", true, indicator_selected()) ||
+        !expect("preview capture starts with a ready weld", true, boundary_weld_ready())) return false;
+    const auto staged = capture_clean_pixels("preview");
+    if (!staged || !expect("preview capture retained selected vertex a", true, indicator_selected()) ||
+        !expect("preview capture retained a ready weld", true, boundary_weld_ready()) ||
+        !has_visible_texture("preview primary texture", *staged, primary_texture_point) ||
+        !has_visible_texture("preview sibling texture", *staged, sibling_texture_point) ||
+        !compare_pixels("primary preview", baseline, staged, {-52, 2}, {-35, 45}, true) ||
+        !compare_pixels("unaffected sibling", baseline, staged, sibling_low, sibling_high)) return false;
+    const auto has_marker = [&](const char* checkpoint, Vector2 endpoint, int radius, bool survivor) {
+        // Sample the right arc of each ring, away from the turquoise connector.
+        const auto center = (camera_.screen(endpoint) + Vector2{static_cast<double>(radius), 0}) * devicePixelRatio();
+        if (center.x < 0 || center.x >= staged->width || center.y < 0 || center.y >= staged->height) {
+            qWarning() << "Boundary weld" << checkpoint << "expected marker probe within"
+                       << image_size(*staged) << "actual coordinate" << QPointF(center.x, center.y);
+            return false;
+        }
+        const int x = static_cast<int>(center.x), y = static_cast<int>(center.y);
+        const auto pixel = rgba(*staged, x, y), rest = rgba(*baseline, x, y);
+        const auto [red, green, blue, alpha] = pixel;
+        // Channel ordering survives the conversion from linear render colors to sRGB capture bytes.
+        const bool color = survivor ? green > blue && blue > red : red == 255 && red > green && green > blue;
+        if (pixel != rest && color && alpha == 255) return true;
+        qWarning() << "Boundary weld" << checkpoint << "expected changed opaque" << (survivor ? "turquoise" : "amber")
+                   << "marker at" << QPoint(x, y) << "baseline RGBA" << rest[0] << rest[1] << rest[2] << rest[3]
+                   << "actual preview RGBA" << red << green << blue << alpha;
+        return false;
+    };
+    if (!has_marker("lower survivor marker", lower_seam, 5, true) ||
+        !has_marker("upper survivor marker", upper_seam, 5, true) ||
+        !has_marker("lower retired marker", lower_retired, 9, false) ||
+        !has_marker("upper retired marker", upper_retired, 9, false)) return false;
+
+    cancel->click();
+    if (!cleared("Cancel button") || !unchanged("Cancel button document", before) ||
+        !compare_pixels("cancelled preview", baseline, capture_clean_pixels("cancelled"), {-52, 2}, {-35, 45}) ||
+        !stage("restage after Cancel")) return false;
+    QFocusEvent lost(QEvent::FocusOut, Qt::OtherFocusReason);
+    QCoreApplication::sendEvent(this, &lost);
+    if (!cleared("focus loss") || !unchanged("focus loss document", before) || !stage("restage after focus loss"))
+        return false;
+    mapping->setFocus();
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(mapping, &escape);
+    if (!cleared("dock Escape") || !unchanged("dock Escape document", before) || !stage("restage after dock Escape"))
+        return false;
+    preview_character(ids[11]);
+    if (!cleared("preview owner switch") || !unchanged("owner switch document", before) ||
+        !activate("activate linked owner", ids[11]) || !stage("linked owner Preview denied", false) ||
+        !activate("return to master owner", {}) || !stage("restage after owner switch")) return false;
+    const auto apply_rejected = [&](const char* checkpoint) {
+        if (!invoke("mesh.apply_boundary_weld")) return true;
+        qWarning() << "Boundary weld" << checkpoint << "expected Apply rejection, actual action dispatched"
+                   << "status" << status->toPlainText();
+        return false;
+    };
+    if (!succeeded("rename weld inheritor", document().execute(RenameObject{ids[11], "Changed Weld Inheritor"})))
+        return false;
+    const auto changed = state();
+    if (!apply_rejected("stale inheritor Apply") || !cleared("stale inheritor") ||
+        !unchanged("stale inheritor rejection document", changed) ||
+        !expect("open master after stale inheritor rejection", true, open_project(master_path)) ||
+        !activate("activate master after stale inheritor rejection", {}) || !stage("restage after stale inheritor"))
+        return false;
+    if (!expect("enter Animate action dispatched", true, invoke("animation.mode")) ||
+        !expect("Animate Preview denied", false, invoke("mesh.preview_boundary_weld")) ||
+        !apply_rejected("Animate Apply") ||
+        !expect("Animate has staged weld", false, boundary_weld_.has_value()) ||
+        !unchanged("Animate rejection document", before) ||
+        !expect("return to Setup action dispatched", true, invoke("animation.mode")) ||
+        !activate("activate master after Animate", {}) || !stage("restage after Animate")) return false;
+    if (!succeeded("split weld mesh edge", document().execute(SplitMeshEdge{ids[2], 0, a, b}))) return false;
+    const auto split = state();
+    if (!apply_rejected("stale topology Apply") || !cleared("stale topology") ||
+        !unchanged("stale topology rejection document", split) ||
+        !expect("open master after stale topology rejection", true, open_project(master_path)) ||
+        !activate("activate master after stale topology rejection", {}) || !stage("restage after stale topology") ||
+        !expect("replace master during Preview", true, open_project(master_path)) || !cleared("document replacement") ||
+        !activate("activate replacement master", {}) || !select_vertex(0) || !stage("stage with first vertex selected"))
+        return false;
+    if (!select_vertex(4) || !cleared("vertex selection change") || !unchanged("selection change document", before) ||
+        !stage("restage after selection change")) return false;
+
+    const auto serialized_record = [&](const QByteArray& bytes, ObjectId id) -> QJsonValue {
+        const auto records = QJsonDocument::fromJson(bytes).object().value("objects").toArray();
+        for (const auto record : records)
+            if (record.toObject().value("id").toString() == display_id(id)) return record;
+        return QJsonValue::Undefined;
+    };
+    const auto report_difference = [](const auto& recurse, const char* checkpoint, const QString& path,
+                                      const QJsonValue& expected, const QJsonValue& actual) -> bool {
+        if (expected == actual) return false;
+        if (expected.isObject() && actual.isObject()) {
+            const auto left = expected.toObject(), right = actual.toObject();
+            for (auto field = left.constBegin(); field != left.constEnd(); ++field)
+                if (recurse(recurse, checkpoint, path + '/' + field.key(), field.value(), right.value(field.key())))
+                    return true;
+            for (auto field = right.constBegin(); field != right.constEnd(); ++field)
+                if (recurse(recurse, checkpoint, path + '/' + field.key(), left.value(field.key()), field.value()))
+                    return true;
+        }
+        if (expected.isArray() && actual.isArray()) {
+            const auto left = expected.toArray(), right = actual.toArray();
+            for (qsizetype i = 0; i < std::max(left.size(), right.size()); ++i)
+                if (recurse(recurse, checkpoint, path + '/' + QString::number(i), left.at(i), right.at(i))) return true;
+        }
+        qWarning() << "Boundary weld" << checkpoint << "first differing field" << path
+                   << "expected" << expected << "actual" << actual;
+        return true;
+    };
+    const auto record_matches = [&](const char* checkpoint, const auto& expected, const QJsonValue& reference) {
+        const auto actual = document().object(expected->id);
+        if (actual == expected) return true;
+        const auto bytes = ProjectFormat::encode(document());
+        if (succeeded("encode document for record mismatch", bytes) &&
+            !report_difference(report_difference, checkpoint, display_id(expected->id), reference,
+                               serialized_record(QByteArray::fromStdString(*bytes), expected->id))) {
+            qWarning() << "Boundary weld" << checkpoint << "expected exact record" << display_id(expected->id)
+                       << "actual record differs despite identical serialized fields";
+        }
+        return false;
+    };
+    if (!expect("original master mesh exists", true, original_mesh.has_value())) return false;
+    if (!expect("original inheritor exists", true, inheritor.has_value())) return false;
+    auto expected = original_mesh;
+    auto& expected_geometry = std::get<MeshDefinition>(expected->rig);
+    expected_geometry.vertices.erase(expected_geometry.vertices.begin() + 5);
+    expected_geometry.vertices.erase(expected_geometry.vertices.begin() + 3);
+    expected_geometry.triangles[1].vertices = {b, e, c};
+    expected_geometry.topology_revision = master.revision() + 1;
+    // Mirror the expected topology in the diagnostic reference. Record equality remains the assertion.
+    const auto original_mesh_json = serialized_record(original_bytes, ids[2]);
+    auto welded_mesh_json = original_mesh_json.toObject();
+    auto rig_json = welded_mesh_json.value("rig").toObject();
+    auto vertices_json = rig_json.value("vertices").toArray();
+    auto triangles_json = rig_json.value("triangles").toArray();
+    vertices_json.removeAt(5);
+    vertices_json.removeAt(3);
+    auto face_json = triangles_json.at(1).toObject();
+    QJsonArray corners;
+    for (const auto id : expected_geometry.triangles[1].vertices) corners.append(display_id(id));
+    face_json["vertices"] = corners;
+    triangles_json.replace(1, face_json);
+    rig_json["vertices"] = vertices_json;
+    rig_json["triangles"] = triangles_json;
+    rig_json["topology_revision"] = static_cast<qint64>(expected_geometry.topology_revision);
+    welded_mesh_json["rig"] = rig_json;
+    apply->click();
+    const auto welded = document().object(ids[2]);
+    if (!expect("Apply status", QStringLiteral("Boundary weld applied."), status->toPlainText())) return false;
+    if (!record_matches("Apply mesh", expected, welded_mesh_json) ||
+        !record_matches("Apply inheritor", inheritor, serialized_record(original_bytes, ids[11]))) return false;
+    if (!expect("Apply undo entries", std::size_t{1}, document().history_usage().undo_entries) ||
+        !expect("Apply selection size", std::size_t{0}, mesh_selection_.size()) || !cleared("Apply")) return false;
+    if (!has_fixture_texture("applied fixture texture")) return false;
+    const auto applied = capture_clean_pixels("applied");
+    if (!has_seam_coverage("applied seam coverage", applied) ||
+        !compare_pixels("applied seam", baseline, applied, seam_low, seam_high) ||
+        !compare_pixels("applied interior", baseline, applied, {-40, 13}, {-32, 16}) ||
+        !compare_pixels("applied sibling", baseline, applied, sibling_low, sibling_high)) return false;
+    if (!expect("Undo action dispatched", true, invoke("history.undo")) ||
+        !record_matches("Undo mesh", original_mesh, original_mesh_json)) return false;
+    const auto undone = capture_clean_pixels("undone");
+    if (!has_seam_coverage("Undo seam coverage", undone) ||
+        !compare_pixels("Undo seam", baseline, undone, seam_low, seam_high) ||
+        !compare_pixels("Undo primary attachment", baseline, undone, {-52, 2}, {-35, 45}) ||
+        !compare_pixels("Undo sibling", baseline, undone, sibling_low, sibling_high)) return false;
+    if (!expect("Redo action dispatched", true, invoke("history.redo")) ||
+        !record_matches("Redo mesh", welded, welded_mesh_json)) return false;
+    const auto redone = capture_clean_pixels("redone");
+    if (!has_seam_coverage("Redo seam coverage", redone) ||
+        !compare_pixels("Redo seam", baseline, redone, seam_low, seam_high) ||
+        !compare_pixels("Redo interior", baseline, redone, {-40, 13}, {-32, 16}) ||
+        !compare_pixels("Redo sibling", baseline, redone, sibling_low, sibling_high) ||
+        !expect("save welded master", true, save_project(master_path))) return false;
+    const auto saved = read(master_path);
+    if (!expect("saved welded master is nonempty", true, !saved.isEmpty()) ||
+        !expect("reopen welded master", true, open_project(master_path)) ||
+        !activate("activate reopened welded master", {}) ||
+        !record_matches("reopened mesh", welded, welded_mesh_json)) return false;
+    const auto reopened_bytes = ProjectFormat::encode(document());
+    if (!succeeded("encode reopened master", reopened_bytes) ||
+        !same_bytes("reopened master file", saved.toStdString(), *reopened_bytes) ||
+        !expect("reopened master dirty", false, document().dirty()) ||
+        !has_fixture_texture("reopened fixture texture")) return false;
+    const auto reopened_frame = capture_clean_pixels("reopened");
+    if (!has_seam_coverage("reopened seam coverage", reopened_frame) ||
+        !compare_pixels("reopened seam", baseline, reopened_frame, seam_low, seam_high) ||
+        !compare_pixels("reopened sibling", baseline, reopened_frame, sibling_low, sibling_high) ||
+        !compare_pixels("reopened attachments", applied, reopened_frame, {-72, 2}, {65, 45})) return false;
+    const auto reopened = ProjectFormat::load(native_path(consumer_path));
+    if (!succeeded("reopen pinned consumer", reopened)) return false;
+    const auto pinned_bytes = ProjectFormat::encode(**reopened);
+    if (!succeeded("encode pinned consumer before resolution", pinned_bytes)) return false;
+    const auto old_pin = ProjectFormat::load_rig_dependency(**reopened, pin_id, directory);
+    const auto refresh = ProjectFormat::refresh_rig_dependency(**reopened, sparse_id, directory);
+    const auto outcome = [](const auto& result) {
+        return result ? QStringLiteral("<success>") : QString::fromStdString(result.error().detail);
+    };
+    if (!expect("old external pin resolution", QStringLiteral("Missing or incompatible external rig snapshot"),
+                outcome(old_pin))) return false;
+    if (refresh || refresh.error().detail.find("topology revision") == std::string::npos) {
+        qWarning() << "Boundary weld sparse pin refresh expected error containing topology revision, actual" << outcome(refresh);
+        return false;
+    }
+    const auto after_pin = ProjectFormat::encode(**reopened);
+    if (!succeeded("encode pinned consumer after refresh rejection", after_pin) ||
+        !same_bytes("rejected pin refresh document", *pinned_bytes, *after_pin) ||
+        !expect("pinned consumer dirty", false, (*reopened)->dirty()) ||
+        !expect("pinned consumer undo entries", std::size_t{0}, (*reopened)->history_usage().undo_entries) ||
+        !expect("pinned consumer redo entries", std::size_t{0}, (*reopened)->history_usage().redo_entries)) return false;
+    toggle->setChecked(false);
+    dock->close();
+    if (!expect("restore original project after fixture", true, open_project(original_path))) return false;
+    preview_character(original_owner);
+    scene_.prepare();
+    qInfo("Native boundary weld dock markers cancellation history reopen and external pins verified");
+    return true;
+#else
+    static_cast<void>(window);
     return false;
 #endif
 }

@@ -11,6 +11,250 @@
 
 namespace foundation {
 namespace {
+struct BoundaryWeldFixture {
+    Project project;
+    std::vector<ObjectId> ids;
+    const std::vector<MeshWeldPair> pairs{{{2, 2}, {2, 4}}, {{2, 3}, {2, 6}}};
+
+    ProjectResult<EditReceipt> create() {
+        const auto image = project.execute(RegisterAsset{"seam.png", {}});
+        if (!image) return std::unexpected(image.error());
+        const auto rig = rig_transaction_ref(0), bone = rig_transaction_ref(1), mesh = rig_transaction_ref(2);
+        const auto slot = rig_transaction_ref(3), attachment = rig_transaction_ref(4);
+        MeshDefinition geometry;
+        geometry.bones = {{bone, {}}};
+        for (const auto point : std::array<Vector2, 6>{{{0, 0}, {1, 0}, {1, 1}, {1, 0}, {2, 0}, {1, 1}}})
+            geometry.vertices.push_back({{2, geometry.vertices.size() + 1}, point, {point.x / 2, point.y}, {{bone, 1}}});
+        geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}, {{3, 2}, {{{2, 4}, {2, 5}, {2, 6}}}}};
+        const auto result = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Seam rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Bone", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Seam mesh", rig, {}, {}, geometry},
+            CreateObject{"Slot", bone, {}, {}, SlotDefinition{0, "seam"}},
+            CreateObject{"Seam attachment", slot, {}, image->created_assets.front(), MeshAttachmentDefinition{mesh}},
+            CreateObject{"Skin", rig, {}, {}, SkinDefinition{true, {{slot, "seam", attachment}}}},
+            CreateObject{"Embedded character", {}, {}, {}, CharacterDefinition{.skeleton = rig}}});
+        if (result) ids = result->created_objects;
+        return result;
+    }
+
+    WeldMeshBoundary command() const {
+        return {ids[0], ids[2], std::get<MeshDefinition>(project.object(ids[2])->rig).topology_revision, pairs};
+    }
+};
+
+TEST(RigFormat, BoundaryWeldHistoryInheritanceAndExternalPinsAcrossInMemoryReopen) {
+    BoundaryWeldFixture fixture;
+    const auto created = fixture.create();
+    ASSERT_TRUE(created) << created.error().detail;
+    auto& project = fixture.project;
+    const auto& ids = fixture.ids;
+    const auto command = fixture.command();
+    const auto initial = ProjectFormat::encode(project);
+    ASSERT_TRUE(initial);
+    const auto original = ProjectFormat::decode(*initial);
+    ASSERT_TRUE(original);
+    const auto original_mesh = project.object(ids[2]);
+    const auto attachment = project.object(ids[4]);
+    const auto embedded = project.object(ids[6]);
+
+    Project consumer;
+    const auto asset = consumer.execute(RegisterAsset{"master.dynamo", {}});
+    ASSERT_TRUE(asset);
+    CharacterDefinition external{.skeleton = ids[0], .external = ExternalRigPin{project.id(), project.revision()}};
+    auto sparse = external;
+    sparse.mesh_weights[ids[2]] = {command.topology_revision, {{{2, 1}, {{ids[1], 1}}}}};
+    const auto linked = consumer.execute(std::vector<ProjectCommand>{
+        CreateObject{"Pinned", {}, {}, asset->created_assets.front(), external},
+        CreateObject{"Pinned with sparse row", {}, {}, asset->created_assets.front(), sparse}});
+    ASSERT_TRUE(linked);
+    const auto pin = linked->created_objects[0], sparse_pin = linked->created_objects[1];
+    CharacterRigCache cache;
+    ASSERT_TRUE(cache.resolve(consumer, pin, original->get()));
+    ASSERT_TRUE(cache.resolve(consumer, sparse_pin, original->get()));
+    const auto consumer_bytes = ProjectFormat::encode(consumer);
+    ASSERT_TRUE(consumer_bytes);
+
+    const EditContext context{project.id(), project.revision()};
+    const auto undo_depth = project.history_usage().undo_entries;
+    ASSERT_TRUE(project.preview_mesh_weld(command, context));
+    EXPECT_EQ(ProjectFormat::encode(project).value(), *initial);
+    EXPECT_EQ(project.history_usage().undo_entries, undo_depth);
+    ASSERT_TRUE(project.execute(command, context));
+    EXPECT_EQ(project.revision(), *context.revision + 1);
+    EXPECT_EQ(project.history_usage().undo_entries, undo_depth + 1);
+    EXPECT_EQ(project.object(ids[4]), attachment);
+    EXPECT_EQ(project.object(ids[6]), embedded);
+    const auto welded = project.object(ids[2]);
+    auto expected = *original_mesh;
+    auto& expected_mesh = std::get<MeshDefinition>(expected.rig);
+    expected_mesh.topology_revision = project.revision();
+    expected_mesh.vertices.erase(expected_mesh.vertices.begin() + 5);
+    expected_mesh.vertices.erase(expected_mesh.vertices.begin() + 3);
+    expected_mesh.triangles[1].vertices = {{{2, 2}, {2, 5}, {2, 3}}};
+    EXPECT_EQ(welded, expected);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.object(ids[2]), original_mesh);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.object(ids[2]), welded);
+    const auto encoded = ProjectFormat::encode(project);
+    ASSERT_TRUE(encoded);
+    const auto reopened = ProjectFormat::decode(*encoded);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), *encoded);
+    EXPECT_EQ((*reopened)->object(ids[2]), welded);
+    const auto inherited = cache.resolve(**reopened, ids[6]);
+    ASSERT_TRUE(inherited);
+    RigPose pose(inherited->definition);
+    ASSERT_TRUE(pose.override_bone(ids[1], {{}, {0, 2}}));
+    pose.evaluate();
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), std::array<Vector2, 4>{{{0, 2}, {1, 2}, {1, 3}, {2, 2}}}));
+    const auto stale = cache.resolve(consumer, pin, reopened->get());
+    ASSERT_FALSE(stale);
+    EXPECT_NE(stale.error().detail.find("external rig snapshot"), std::string::npos);
+    ASSERT_FALSE(cache.resolve(consumer, pin));
+
+    // Reproduce the refresh compatibility check in memory with a proposed new pin.
+    const auto trial = ProjectFormat::decode(*consumer_bytes);
+    ASSERT_TRUE(trial);
+    sparse.external->revision = (*reopened)->revision();
+    ASSERT_TRUE((*trial)->execute(UpdateRig{sparse_pin, sparse}));
+    const auto incompatible = cache.resolve(**trial, sparse_pin, reopened->get());
+    ASSERT_FALSE(incompatible);
+    EXPECT_NE(incompatible.error().detail.find("topology revision"), std::string::npos);
+    EXPECT_EQ(ProjectFormat::encode(consumer).value(), *consumer_bytes);
+    EXPECT_EQ(consumer.history_usage().undo_entries, 2U);
+    EXPECT_EQ(consumer.history_usage().redo_entries, 0U);
+}
+
+TEST(RigFormat, BoundaryWeldRejectsEitherEndpointFfdEvenAtZeroSetupOffset) {
+    for (const auto endpoint : {MeshVertexId{2, 2}, MeshVertexId{2, 4}}) {
+        SCOPED_TRACE(endpoint.sequence);
+        BoundaryWeldFixture fixture;
+        const auto created = fixture.create();
+        ASSERT_TRUE(created) << created.error().detail;
+        auto& project = fixture.project;
+        const auto& ids = fixture.ids;
+        const auto new_records = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Seam FFD", ids[2], {}, {}, FfdVertexDefinition{endpoint, {}}},
+            CreateObject{"Non-bind sample", {}, {}, {}, AnimationDefinition{ids[0], 24, 24, {}, {
+                {rig_transaction_ref(0), AnimationChannel::ffd_x, {{1, 0, 0.0}, {2, 24, 0.25}}}}}}});
+        ASSERT_TRUE(new_records) << new_records.error().detail;
+        const auto compiled = compile_rig(project, ids[0]);
+        const auto clip = compile_animation(project, new_records->created_objects[1]);
+        ASSERT_TRUE(compiled && clip);
+        RigPose pose(*compiled);
+        ASSERT_EQ(pose.mesh_positions(ids[4]).size(), 6U);
+        EXPECT_EQ(pose.mesh_positions(ids[4])[1], (Vector2{1, 0}));
+        EXPECT_EQ(pose.mesh_positions(ids[4])[3], (Vector2{1, 0}));
+        ASSERT_TRUE(pose.override_bone(ids[1], {{}, {0, 2}}));
+        AnimationMixer mixer;
+        ASSERT_TRUE(mixer.sample(pose, std::array{AnimationLayer{clip->get(), 24}}));
+        EXPECT_EQ(pose.mesh_positions(ids[4])[1], (Vector2{endpoint.sequence == 2 ? 1.25 : 1.0, 2}));
+        EXPECT_EQ(pose.mesh_positions(ids[4])[3], (Vector2{endpoint.sequence == 4 ? 1.25 : 1.0, 2}));
+
+        // Start from a clean decoded document to detect any unexpected dirty transition.
+        const auto before = ProjectFormat::encode(project);
+        ASSERT_TRUE(before);
+        const auto clean = ProjectFormat::decode(*before);
+        ASSERT_TRUE(clean);
+        const auto context = EditContext{(*clean)->id(), (*clean)->revision()};
+        const auto preview = (*clean)->preview_mesh_weld(fixture.command(), context);
+        const auto commit = (*clean)->execute(fixture.command(), context);
+        ASSERT_FALSE(preview);
+        ASSERT_FALSE(commit);
+        EXPECT_EQ(preview.error().detail, "A weld endpoint has an FFD binding");
+        EXPECT_EQ(commit.error().detail, preview.error().detail);
+        EXPECT_EQ(ProjectFormat::encode(**clean).value(), *before);
+        EXPECT_EQ((*clean)->revision(), context.revision);
+        EXPECT_FALSE((*clean)->dirty());
+        EXPECT_EQ((*clean)->history_usage().undo_entries, 0U);
+        EXPECT_EQ((*clean)->history_usage().redo_entries, 0U);
+    }
+}
+
+TEST(RigFormat, BoundaryWeldKeepsPointwiseWarpAndAffineDeformation) {
+    BoundaryWeldFixture fixture;
+    const auto created = fixture.create();
+    ASSERT_TRUE(created) << created.error().detail;
+    auto& project = fixture.project;
+    const auto& ids = fixture.ids;
+    auto geometry = std::get<MeshDefinition>(project.object(ids[2])->rig);
+    geometry.stack = {{1, DeformerKind::warp, true, 1, {}},
+                      {2, DeformerKind::affine, true, 1, {{2, 0.5, 0, 1}, {1, 0}}},
+                      {3, DeformerKind::skinning, true, 1, {}}};
+    const auto warp = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Seam warp", ids[2], {}, {}, WarpDefinition{{{0, 0}, {2, 1}, 2, 2}}},
+        CreateObject{"Warp control", rig_transaction_ref(0), {}, {}, WarpPointDefinition{1, 1, {0.5, 1}}},
+        UpdateRig{ids[2], geometry}});
+    ASSERT_TRUE(warp) << warp.error().detail;
+    const auto evaluate = [&]() -> std::vector<Vector2> {
+        const auto rig = compile_rig(project, ids[0]);
+        if (!rig) return {};
+        RigPose pose(*rig);
+        if (!pose.override_bone(ids[1], {{}, {0, 2}})) return {};
+        pose.evaluate();
+        const auto positions = pose.mesh_positions(ids[4]);
+        return {positions.begin(), positions.end()};
+    };
+    const auto before = evaluate();
+    ASSERT_EQ(before.size(), 6U);
+    EXPECT_EQ(before[1], before[3]);
+    EXPECT_EQ(before[2], before[5]);
+    EXPECT_EQ(before[2], (Vector2{4.25, 3.5}));
+    ASSERT_TRUE(project.preview_mesh_weld(fixture.command()));
+    ASSERT_TRUE(project.execute(fixture.command()));
+    EXPECT_EQ(evaluate(), (std::vector{before[0], before[1], before[2], before[4]}));
+}
+
+TEST(RigFormat, BoundaryWeldRejectsSparseOverridesCharacterOwnersAndForeignMeshes) {
+    BoundaryWeldFixture fixture;
+    const auto created = fixture.create();
+    ASSERT_TRUE(created) << created.error().detail;
+    auto& project = fixture.project;
+    const auto& ids = fixture.ids;
+    const auto command = fixture.command();
+    auto character = std::get<CharacterDefinition>(project.object(ids[6])->rig);
+    // Even a row on an untouched vertex pins the entire mesh topology.
+    character.mesh_weights[ids[2]] = {command.topology_revision, {{{2, 1}, {{ids[1], 1}}}}};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[6], character}));
+    ASSERT_TRUE(project.execute(RenameObject{ids[6], "Temporary name"}));
+    ASSERT_TRUE(project.undo());
+    const auto before = ProjectFormat::encode(project);
+    ASSERT_TRUE(before);
+    const auto revision = project.revision();
+    const auto dirty = project.dirty();
+    const auto history = project.history_usage();
+    const auto blocked = project.preview_mesh_weld(command);
+    ASSERT_FALSE(blocked);
+    EXPECT_NE(blocked.error().detail.find("sparse weights"), std::string::npos);
+    EXPECT_FALSE(project.execute(command));
+    auto character_write = command;
+    character_write.owner = ids[6];
+    EXPECT_FALSE(project.preview_mesh_weld(character_write));
+    EXPECT_FALSE(project.execute(character_write));
+    EXPECT_EQ(ProjectFormat::encode(project).value(), *before);
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_EQ(project.dirty(), dirty);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+    EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+
+    Project consumer;
+    const auto asset = consumer.execute(RegisterAsset{"master.dynamo", {}});
+    ASSERT_TRUE(asset);
+    character.external = ExternalRigPin{project.id(), revision};
+    const auto pinned = consumer.execute(CreateObject{"Pinned", {}, {}, asset->created_assets.front(), character});
+    ASSERT_TRUE(pinned);
+    const auto consumer_before = ProjectFormat::encode(consumer);
+    ASSERT_TRUE(consumer_before);
+    EXPECT_FALSE(consumer.preview_mesh_weld(command));
+    EXPECT_FALSE(consumer.execute(command));
+    character_write.owner = pinned->created_objects.front();
+    EXPECT_FALSE(consumer.execute(character_write));
+    EXPECT_EQ(ProjectFormat::encode(consumer).value(), *consumer_before);
+    EXPECT_EQ(ProjectFormat::encode(project).value(), *before);
+}
+
 TEST(RigFormat, WeightCopyMasterHistoryPersistenceAndOldExternalPin) {
     Project project;
     const auto rig = rig_transaction_ref(0);

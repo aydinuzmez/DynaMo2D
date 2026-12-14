@@ -433,6 +433,18 @@ struct RemoveMeshElements {
     std::vector<MeshVertexId> vertices;
     std::vector<MeshFaceId> faces;
 };
+/// A coincident boundary pair in chain order. Faces keep their IDs and use the survivor.
+struct MeshWeldPair {
+    MeshVertexId survivor, retired;
+    bool operator==(const MeshWeldPair&) const = default;
+};
+/// Join two oppositely traversed open chains in the same writable master mesh.
+/// The owner must be the mesh's local skeleton. No vertex attributes are remapped.
+struct WeldMeshBoundary {
+    ObjectId owner, mesh;
+    Revision topology_revision;
+    std::vector<MeshWeldPair> pairs;
+};
 struct TriangulateMesh {
     ObjectId mesh;
     Revision topology_revision;
@@ -468,7 +480,7 @@ struct DuplicateBone { ObjectId id; std::string name; };
 struct AssignAsset { ObjectId id; AssetId asset; }; // An empty asset clears the link.
 
 using ProjectCommand = std::variant<CreateObject, DeleteObject, RenameObject, UpdateTransform, ReparentObject,
-                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh>;
+                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary>;
 
 /// Optimistic concurrency guard. Empty fields use the explicitly selected session and current revision.
 struct EditContext {
@@ -574,6 +586,10 @@ public:
     [[nodiscard]] ProjectResult<void> validate() const;
     /// Inspect relative references. Missing files are reported as IDs, filesystem errors as errors.
     [[nodiscard]] ProjectResult<std::vector<AssetId>> missing_assets(const std::filesystem::path& root) const;
+
+    /// Check a single weld against the same staged rig validation used by execute.
+    /// This creates no document changes, history entries, or notifications.
+    [[nodiscard]] ProjectResult<void> preview_mesh_weld(const WeldMeshBoundary& command, EditContext context = {}) const;
 
     /// Atomically execute one command or an ordered command group.
     [[nodiscard]] ProjectResult<EditReceipt> execute(const ProjectCommand& command, EditContext context = {});

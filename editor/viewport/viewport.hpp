@@ -193,6 +193,7 @@ class Viewport final : public QWindow {
                                               bool replace_document = false);
     [[nodiscard]] bool exercise_pinned_weight_dock(QWidget& window);
     [[nodiscard]] bool exercise_weight_copy_dock(QWidget& window, bool pinned, bool projection = false);
+    [[nodiscard]] bool exercise_boundary_weld_dock(QWidget& window);
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
     [[nodiscard]] QString sample() const;
@@ -239,9 +240,16 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString apply_weight_copy();
     [[nodiscard]] bool weight_copy_ready() const;
     void cancel_weight_copy();
+    /// Describe current boundary IDs and stage a master weld without changing the document.
+    [[nodiscard]] QString boundary_weld_vertex_ids() const;
+    [[nodiscard]] QString stage_boundary_weld(std::vector<MeshWeldPair> pairs);
+    [[nodiscard]] QString apply_boundary_weld();
+    [[nodiscard]] bool boundary_weld_ready() const;
+    void cancel_boundary_weld();
     void clear_weight_preview() {
         weight_cleanup_.reset();
         weight_copy_.reset();
+        boundary_weld_.reset();
         scene_.clear_weight_preview();
         schedule_draw();
     }
@@ -307,6 +315,7 @@ class Viewport final : public QWindow {
     AnimationPanel* deformation_animation_{};
     ObjectId mesh_attachment_{};
     std::set<std::array<std::uint32_t, 3>> mesh_selection_;
+    bool hide_weight_indicators_for_weld_capture_ = false;
     Revision mesh_selection_topology_{};
     void synchronize_mesh_selection(std::span<const ObjectId> selection);
     std::optional<MeshGesture> mesh_gesture_;
@@ -360,6 +369,22 @@ class Viewport final : public QWindow {
         [[nodiscard]] bool endpoints_match(const Project& source) const;
     };
     std::optional<WeightCopyPreview> weight_copy_;
+    struct BoundaryWeldScope {
+        std::vector<ObjectId> attachments, dependents;
+        bool operator==(const BoundaryWeldScope&) const = default;
+    };
+    struct BoundaryWeldPreview {
+        WeldMeshBoundary command;
+        EditContext context;
+        std::uint64_t session, epoch;
+        ObjectRecord attachment, mesh;
+        decltype(mesh_selection_) selection;
+        Revision selection_topology;
+        BoundaryWeldScope scope;
+        std::vector<std::array<std::uint32_t, 2>> markers;
+    };
+    std::optional<BoundaryWeldPreview> boundary_weld_;
+    [[nodiscard]] BoundaryWeldScope boundary_weld_scope(const WeldMeshBoundary& command) const;
     ObjectId paint_bone_;
     WeightBrush weight_brush_;
     bool weight_vertex_selection_ = false;

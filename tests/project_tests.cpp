@@ -126,5 +126,44 @@ TEST(Project, AssetValidationAndHistoryBudget) {
     EXPECT_TRUE(project.validate());
 }
 
+TEST(Project, BoundaryWeldRollsBackWithLaterFailureAndBranchesAtFreshTopology) {
+    Project project;
+    const MeshVertexId a{2, 1}, b{2, 2}, c{2, 3}, d{2, 4}, e{2, 5}, f{2, 6};
+    MeshDefinition geometry;
+    geometry.vertices = {{a, {0, 0}, {}, {}}, {b, {1, 0}, {}, {}}, {c, {1, 1}, {}, {}},
+                         {d, {1, 0}, {}, {}}, {e, {2, 0}, {}, {}}, {f, {1, 1}, {}, {}}};
+    geometry.triangles = {{{3, 1}, {a, b, c}}, {{3, 2}, {d, e, f}}};
+    const auto created = project.execute(std::array<ProjectCommand, 2>{
+        CreateObject{"Master", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Mesh", rig_transaction_ref(0), {}, {}, geometry}});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto rig = created->created_objects[0], mesh = created->created_objects[1];
+    const auto record = project.object(mesh);
+    const auto context = EditContext{project.id(), project.revision()};
+    const auto dirty = project.dirty();
+    const auto history = project.history_usage();
+    const WeldMeshBoundary weld{rig, mesh, 0, {{b, d}, {c, f}}};
+    const auto rolled_back = project.execute(std::array<ProjectCommand, 2>{weld, weld}, context);
+    ASSERT_FALSE(rolled_back);
+    EXPECT_EQ(rolled_back.error().command_index, 1U);
+    EXPECT_EQ(rolled_back.error().code, ProjectErrorCode::stale_revision);
+    EXPECT_EQ(project.object(mesh), record);
+    EXPECT_EQ(project.revision(), context.revision);
+    EXPECT_EQ(project.dirty(), dirty);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+    EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+
+    ASSERT_TRUE(project.execute(weld, context));
+    const auto first = std::get<MeshDefinition>(project.object(mesh)->rig).topology_revision;
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.object(mesh), record);
+    EXPECT_FALSE(project.preview_mesh_weld(weld, context));
+    EXPECT_FALSE(project.execute(weld, context));
+    EXPECT_EQ(project.history_usage().redo_entries, 1U);
+    ASSERT_TRUE(project.execute(weld, {project.id(), project.revision()}));
+    EXPECT_GT(std::get<MeshDefinition>(project.object(mesh)->rig).topology_revision, first);
+    EXPECT_EQ(project.history_usage().redo_entries, 0U);
+}
+
 } // namespace
 } // namespace foundation

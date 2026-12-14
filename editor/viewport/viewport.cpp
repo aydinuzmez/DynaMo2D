@@ -217,6 +217,7 @@ void Viewport::draw() {
     elapsed.start();
     if (weight_cleanup_ && !weight_cleanup_ready()) cancel_weight_cleanup();
     if (weight_copy_ && !weight_copy_ready()) cancel_weight_copy();
+    if (boundary_weld_ && !boundary_weld_ready()) cancel_boundary_weld();
     scene_.prepare();
     const bool revision_changed = selection_revision_ != document().revision();
     prune_object_selection();
@@ -452,9 +453,13 @@ void Viewport::draw() {
             const auto png = render::encode_png(image);
             QSaveFile file(path);
             const auto size = static_cast<qint64>(png.size());
-            const bool saved = !png.empty() && file.open(QIODevice::WriteOnly) &&
-                               file.write(reinterpret_cast<const char*>(png.data()), size) == size &&
-                               file.commit();
+            bool saved = false;
+            if (!png.empty() && file.open(QIODevice::WriteOnly)) {
+                const auto written = file.write(reinterpret_cast<const char*>(png.data()), size);
+                if (written == size) saved = file.commit();
+                else qWarning() << "Capture PNG write" << (written < 0 ? "failed" : "was short") << capture_id
+                                << "expected bytes" << size << "actual bytes" << written << file.errorString();
+            }
             if (trace) qInfo() << "Capture PNG publication" << capture_id << saved << size
                                << "elapsed ms" << timer.elapsed();
             if (finished)
@@ -1631,6 +1636,7 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
         cancel_input();
     ++mesh_edit_context_epoch_;
     cancel_weight_copy();
+    cancel_boundary_weld();
     synchronize_mesh_selection(selection);
     if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
@@ -1709,6 +1715,7 @@ void Viewport::select_tool(char tool) {
 void Viewport::enter_animate_mode() {
     ++mesh_edit_context_epoch_;
     cancel_weight_copy();
+    cancel_boundary_weld();
     if (mode_ == 'n') select_tool('g');
     if (last_tool_ == 'n') last_tool_ = 'g';
     if (mesh_tool_ == MeshTool::weights) mesh_tool_ = MeshTool::none;
@@ -1716,6 +1723,7 @@ void Viewport::enter_animate_mode() {
 void Viewport::cancel_input() {
     cancel_weight_cleanup();
     cancel_weight_copy();
+    cancel_boundary_weld();
     gesture_scope_.clear();
     outline_pointer_.reset();
     bone_creation_.reset();

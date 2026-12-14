@@ -18,6 +18,161 @@ MeshGeometry triangle() {
             {{{4, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}}};
 }
 
+const std::array weld_pairs{MeshWeldPair{{2, 2}, {2, 4}}, MeshWeldPair{{2, 3}, {2, 6}}};
+
+MeshDefinition weld_geometry() {
+    MeshDefinition mesh;
+    mesh.topology_revision = 7;
+    mesh.bones = {{{3, 1}, {}}, {{3, 2}, {}}};
+    const std::array<Vector2, 6> points{{{0, 0}, {1, 0}, {1, 1}, {1, 0}, {2, 0}, {1, 1}}};
+    for (const auto p : points)
+        mesh.vertices.push_back({{2, mesh.vertices.size() + 1}, p, {p.x / 2, p.y}, {{{3, 1}, 1}, {{3, 2}, 0}}});
+    const auto& v = mesh.vertices;
+    mesh.triangles = {{{4, 7}, {v[0].id, v[1].id, v[2].id}}, {{4, 2}, {v[3].id, v[4].id, v[5].id}}};
+    return mesh;
+}
+
+TEST(Deformation, BoundaryWeldKeepsFaceCornersWithExactUvAndNonBindSkinning) {
+    const ObjectId mesh_id{1, 1};
+    auto source = weld_geometry();
+    std::ranges::reverse(source.vertices[3].influences);
+    const auto welded = weld_mesh_boundary(mesh_id, source, weld_pairs);
+    ASSERT_TRUE(welded) << welded.error().detail;
+    const auto& v = source.vertices;
+    EXPECT_EQ(welded->vertices, (std::vector{v[0], v[1], v[2], v[4]}));
+    EXPECT_EQ(welded->triangles, (std::vector{source.triangles[0], MeshTriangle{{4, 2}, {v[1].id, v[4].id, v[2].id}}}));
+    EXPECT_EQ(welded->topology_revision, source.topology_revision);
+
+    const auto compile = [&](const MeshDefinition& mesh) {
+        return compile_mesh({mesh_id, mesh.topology_revision, mesh.vertices, mesh.triangles}, mesh.mesh_to_bind, mesh.bones);
+    };
+    const auto before = compile(source), after = compile(*welded);
+    ASSERT_TRUE(before && after);
+    const std::array palette{Transform2D{{2, 1, 0, 0.5}, {0, 2}}, Transform2D{{}, {42, 0}}};
+    std::array<Vector2, 6> before_pose{};
+    std::array<Vector2, 4> after_pose{};
+    ASSERT_TRUE((*before)->skin(palette, before_pose));
+    ASSERT_TRUE((*after)->skin(palette, after_pose));
+    const auto src = (*before)->indices(), dst = (*after)->indices();
+    ASSERT_EQ(src.size(), dst.size());
+    for (std::size_t i = 0; i < src.size(); ++i) {
+        EXPECT_EQ(before_pose[src[i]], after_pose[dst[i]]);
+        EXPECT_EQ((*before)->vertices()[src[i]].uv, (*after)->vertices()[dst[i]].uv);
+    }
+    EXPECT_EQ(after_pose[1], (Vector2{2, 2}));
+    EXPECT_EQ(after_pose[2], (Vector2{3, 2.5}));
+    // A linear texture ramp sampled at the seam midpoint agrees from either face.
+    const auto sample = [&](std::size_t a, std::size_t b) {
+        const auto uv = ((*after)->vertices()[dst[a]].uv + (*after)->vertices()[dst[b]].uv) * 0.5;
+        return uv.x + 2 * uv.y;
+    };
+    EXPECT_EQ(sample(1, 2), 1.5);
+    EXPECT_EQ(sample(5, 3), 1.5);
+}
+
+TEST(Deformation, BoundaryWeldAcceptsDisjointFacesWithRoundedEdgeDifferences) {
+    auto mesh = weld_geometry();
+    for (auto& vertex : mesh.vertices) vertex.position.x += 4;
+
+    // These unrelated faces lie on opposite sides of y=x. Subtracting the
+    // diagonal endpoint from other coordinates can round away the separation.
+    constexpr double d = 0x1p-54;
+    mesh.vertices.insert(mesh.vertices.end(), {{{2, 7}, {d, d}, {}, {}}, {{2, 8}, {1, 1}, {}, {}},
+        {{2, 9}, {0, 1}, {}, {}}, {{2, 10}, {0.75, std::nextafter(0.75, 0.0)}, {}, {}},
+        {{2, 11}, {2 * d, d}, {}, {}}, {{2, 12}, {1, 0}, {}, {}}});
+    mesh.triangles.push_back({{4, 3}, {{{2, 7}, {2, 8}, {2, 9}}}});
+    mesh.triangles.push_back({{4, 4}, {{{2, 10}, {2, 11}, {2, 12}}}});
+    const auto welded = weld_mesh_boundary({1, 1}, mesh, weld_pairs);
+    ASSERT_TRUE(welded) << welded.error().detail;
+    EXPECT_EQ(welded->vertices.size(), 10U);
+    ASSERT_EQ(welded->triangles.size(), 4U);
+    EXPECT_EQ(welded->triangles[2], mesh.triangles[2]);
+    EXPECT_EQ(welded->triangles[3], mesh.triangles[3]);
+}
+
+TEST(Deformation, BoundaryWeldRejectsInvalidPairsAndWholeMeshGeometry) {
+    const ObjectId id{1, 1};
+    auto mesh = weld_geometry();
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, std::span(weld_pairs).first(1)));
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, std::array{weld_pairs[0], weld_pairs[0]}));
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, std::array{weld_pairs[0], MeshWeldPair{{2, 3}, {2, 5}}}));
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, std::array{weld_pairs[0], MeshWeldPair{{2, 3}, {2, 99}}}));
+    mesh.vertices[3].position.x = std::nextafter(1.0, 2.0);
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, weld_pairs));
+    mesh = weld_geometry();
+    mesh.vertices[3].uv.x = std::nextafter(0.5, 1.0);
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, weld_pairs));
+    mesh = weld_geometry();
+    mesh.vertices[3].influences.pop_back();
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, weld_pairs));
+    mesh = weld_geometry();
+    std::ranges::reverse(mesh.triangles[1].vertices);
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, weld_pairs));
+    mesh = weld_geometry();
+    mesh.vertices.push_back({{2, 7}, {1, 0}, {0.5, 0}, {}});
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, weld_pairs));
+
+    mesh = weld_geometry();
+    mesh.vertices.insert(mesh.vertices.end(), {{{2, 7}, {-1, 0}, {}, {}}, {{2, 8}, {0, -1}, {}, {}}});
+    mesh.triangles.push_back({{4, 3}, {{{2, 1}, {2, 7}, {2, 8}}}});
+    const auto fan = weld_mesh_boundary(id, mesh, weld_pairs);
+    ASSERT_FALSE(fan);
+    EXPECT_NE(fan.error().detail.find("fan"), std::string::npos);
+
+    mesh = weld_geometry();
+    mesh.vertices.push_back({{2, 7}, {1.5, 0.5}, {}, {}});
+    mesh.vertices[4].position = {2, -1};
+    mesh.triangles.push_back({{4, 3}, {{{2, 3}, {2, 2}, {2, 7}}}});
+    // The seam's survivor edge already has two incident faces, so it cannot be welded.
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, weld_pairs));
+
+    mesh = weld_geometry();
+    mesh.vertices.insert(mesh.vertices.end(), {{{2, 7}, {10, 0}, {}, {}}, {{2, 8}, {12, 0}, {}, {}},
+        {{2, 9}, {12, 2}, {}, {}}, {{2, 10}, {11, std::nextafter(1.0, 0.0)}, {}, {}},
+        {{2, 11}, {12, 2}, {}, {}}, {{2, 12}, {10, 2}, {}, {}}});
+    mesh.triangles.push_back({{4, 3}, {{{2, 7}, {2, 8}, {2, 9}}}});
+    mesh.triangles.push_back({{4, 4}, {{{2, 10}, {2, 11}, {2, 12}}}});
+    ASSERT_TRUE(compile_mesh({id, mesh.topology_revision, mesh.vertices, mesh.triangles}, mesh.mesh_to_bind, mesh.bones));
+    const auto overlap = weld_mesh_boundary(id, mesh, weld_pairs);
+    ASSERT_FALSE(overlap);
+    EXPECT_NE(overlap.error().detail.find("overlapping"), std::string::npos);
+}
+
+TEST(Deformation, BoundaryWeldRequiresContinuousOrderedChainsAndPairsBothSeamEdges) {
+    const MeshVertexId a{2, 1}, b{2, 2}, c{2, 3}, d{2, 4}, e{2, 5};
+    const MeshVertexId f{2, 6}, g{2, 7}, h{2, 8}, i{2, 9}, j{2, 10};
+    MeshDefinition mesh;
+    mesh.vertices = {{a, {0, 0}, {}, {}}, {b, {1, 0}, {}, {}}, {c, {1, 1}, {}, {}},
+                     {d, {1, 2}, {}, {}}, {e, {0, 2}, {}, {}}, {f, {1, 0}, {}, {}},
+                     {g, {2, 0}, {}, {}}, {h, {2, 2}, {}, {}}, {i, {1, 2}, {}, {}}, {j, {1, 1}, {}, {}}};
+    mesh.triangles = {{{4, 1}, {a, b, c}}, {{4, 2}, {a, c, e}}, {{4, 3}, {e, c, d}},
+                      {{4, 4}, {f, g, j}}, {{4, 5}, {j, g, h}}, {{4, 6}, {j, h, i}}};
+    const ObjectId id{1, 1};
+    const std::array ordered{MeshWeldPair{b, f}, MeshWeldPair{c, j}, MeshWeldPair{d, i}};
+    const auto welded = weld_mesh_boundary(id, mesh, ordered);
+    ASSERT_TRUE(welded) << welded.error().detail;
+    EXPECT_EQ(welded->vertices.size(), 7U);
+    EXPECT_EQ(welded->triangles.size(), mesh.triangles.size());
+    EXPECT_EQ(welded->triangles[3].vertices, (std::array{b, g, c}));
+    EXPECT_EQ(welded->triangles[5].vertices, (std::array{c, h, d}));
+    const auto count = [&](MeshVertexId from, MeshVertexId to) {
+        return std::ranges::count_if(welded->triangles, [&](const auto& face) {
+            const auto corner = std::ranges::find(face.vertices, from);
+            return corner != face.vertices.end() && face.vertices[static_cast<std::size_t>(corner - face.vertices.begin() + 1) % 3] == to;
+        });
+    };
+    EXPECT_EQ(count(b, c), 1);
+    EXPECT_EQ(count(c, b), 1);
+    EXPECT_EQ(count(c, d), 1);
+    EXPECT_EQ(count(d, c), 1);
+    EXPECT_EQ(count(a, b), 1);
+    EXPECT_EQ(count(b, a), 0);
+    const auto reversed = weld_mesh_boundary(id, mesh, std::array{ordered[2], ordered[1], ordered[0]});
+    ASSERT_TRUE(reversed);
+    EXPECT_EQ(*reversed, *welded);
+    EXPECT_FALSE(weld_mesh_boundary(id, mesh, std::array{ordered[0], ordered[2], ordered[1]}));
+}
+
 TEST(Deformation, ConstrainedContoursRetainHoleIslandVertexAndEdge) {
     MeshGeometry geometry;
     geometry.id = {1, 1};

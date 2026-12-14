@@ -2344,6 +2344,129 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             const auto target = viewport.weight_target();
             refresh_copy(target ? &*target : nullptr);
         });
+    auto* weld_toggle = new QCheckBox(QStringLiteral("Boundary welding"), controls);
+    weld_toggle->setObjectName(QStringLiteral("weights.weld"));
+    weights_form->addRow(weld_toggle);
+    auto* weld_panel = new QWidget(controls);
+    auto* weld_form = new QFormLayout(weld_panel);
+    weld_form->setContentsMargins(0, 0, 0, 0);
+    weights_form->addRow(weld_panel);
+    weld_panel->hide();
+    const auto weld_text = [weld_panel](const QString& id, bool read_only, int lines) {
+        auto* field = new QPlainTextEdit(weld_panel);
+        field->setObjectName(id);
+        field->setReadOnly(read_only);
+        field->setFixedHeight(lines * field->fontMetrics().lineSpacing() + 12);
+        return field;
+    };
+    auto* weld_ids = weld_text(QStringLiteral("weights.weld.ids"), true, 2);
+    weld_ids->setLineWrapMode(QPlainTextEdit::NoWrap);
+    weld_form->addRow(QStringLiteral("Boundary IDs"), weld_ids);
+    auto* weld_pairs = weld_text(QStringLiteral("weights.weld.pairs"), false, 3);
+    weld_pairs->setPlaceholderText(QStringLiteral("One survivor ID = retired ID per line, in chain order"));
+    weld_pairs->setLineWrapMode(QPlainTextEdit::NoWrap);
+    weld_form->addRow(QStringLiteral("Ordered pairs"), weld_pairs);
+    auto* weld_status = weld_text(QStringLiteral("weights.weld.status"), true, 5);
+    weld_form->addRow(weld_status);
+    auto* weld_buttons = new QWidget(weld_panel);
+    auto* weld_buttons_layout = new QHBoxLayout(weld_buttons);
+    weld_buttons_layout->setContentsMargins(0, 0, 0, 0);
+    const auto weld_button = [&](const QString& id, const QString& label) {
+        auto* button = new QPushButton(label, weld_buttons);
+        button->setObjectName(id);
+        weld_buttons_layout->addWidget(button);
+        return button;
+    };
+    auto* preview_weld = weld_button(QStringLiteral("weights.weld.preview"), QStringLiteral("Preview Weld"));
+    auto* apply_weld = weld_button(QStringLiteral("weights.weld.apply"), QStringLiteral("Apply Weld"));
+    auto* cancel_weld = weld_button(QStringLiteral("weights.weld.cancel"), QStringLiteral("Cancel"));
+    weld_form->addRow(weld_buttons);
+    const auto invalidate_weld = [&viewport, weld_status, apply_weld, cancel_weld] {
+        viewport.cancel_boundary_weld();
+        weld_status->clear();
+        apply_weld->setEnabled(false);
+        cancel_weld->setEnabled(false);
+    };
+    invalidate_weld();
+    registry.add({"mesh.preview_boundary_weld", "Preview Boundary Weld", "Mesh", {},
+        input::InputContext::global, false, false,
+        [&viewport, weld_pairs, weld_status, apply_weld, cancel_weld, invalidate_weld](input::Trigger) {
+            invalidate_weld();
+            std::vector<MeshWeldPair> pairs;
+            for (const auto& line : weld_pairs->toPlainText().split(u'\n')) {
+                if (line.trimmed().isEmpty()) continue;
+                const auto fields = line.split(u'=');
+                MeshWeldPair pair;
+                if (fields.size() == 2) {
+                    const auto survivor = parse_object_id(fields[0].trimmed().toStdString());
+                    const auto retired = parse_object_id(fields[1].trimmed().toStdString());
+                    pair = {{survivor.scope, survivor.sequence}, {retired.scope, retired.sequence}};
+                }
+                if (!pair.survivor || !pair.retired) {
+                    weld_status->setPlainText(QStringLiteral("Enter one survivor ID = retired ID per line, in chain order."));
+                    return;
+                }
+                pairs.push_back(pair);
+            }
+            weld_status->setPlainText(viewport.stage_boundary_weld(std::move(pairs)));
+            apply_weld->setEnabled(viewport.boundary_weld_ready());
+            cancel_weld->setEnabled(viewport.boundary_weld_ready());
+        }, [&viewport, weld_panel] { return weld_panel->isVisible() && viewport.weight_tool_active(); },
+        input::EditorMode::setup});
+    const auto weld_ready = [&viewport, weld_panel] { return weld_panel->isVisible() && viewport.boundary_weld_ready(); };
+    registry.add({"mesh.apply_boundary_weld", "Apply Boundary Weld", "Mesh", {},
+        input::InputContext::global, false, false,
+        [&viewport, weld_status, apply_weld, cancel_weld](input::Trigger) {
+            const auto error = viewport.apply_boundary_weld();
+            weld_status->setPlainText(error.isEmpty() ? QStringLiteral("Boundary weld applied.") : error);
+            apply_weld->setEnabled(false);
+            cancel_weld->setEnabled(false);
+        }, weld_ready, input::EditorMode::setup});
+    registry.add({"mesh.cancel_boundary_weld", "Cancel Boundary Weld", "Mesh", {},
+        input::InputContext::global, false, false, [invalidate_weld](input::Trigger) { invalidate_weld(); },
+        weld_ready, input::EditorMode::setup});
+    for (const auto& [button, action_id] : std::array{
+             std::pair{preview_weld, "mesh.preview_boundary_weld"}, std::pair{apply_weld, "mesh.apply_boundary_weld"},
+             std::pair{cancel_weld, "mesh.cancel_boundary_weld"}})
+        QObject::connect(button, &QPushButton::clicked, weld_panel, [&registry, action_id] {
+            static_cast<void>(registry.invoke(action_id));
+        });
+    QObject::connect(weld_pairs, &QPlainTextEdit::textChanged, weld_panel, invalidate_weld);
+    QObject::connect(qApp, &QApplication::focusChanged, weights_dock,
+        [weights_dock, &viewport](QWidget* old, QWidget* now) {
+            if (old && weights_dock->isAncestorOf(old) && (!now || !weights_dock->isAncestorOf(now)))
+                viewport.cancel_boundary_weld();
+        });
+    using WeldContext = std::tuple<std::uint64_t, ObjectId, ObjectId, Revision>;
+    auto weld_context = std::make_shared<std::optional<WeldContext>>();
+    auto weld_revision = std::make_shared<Revision>();
+    const auto refresh_weld = [&viewport, weld_panel, weld_ids, weld_pairs, weld_status, apply_weld, cancel_weld,
+                               weld_context, weld_revision](const Viewport::WeightTarget* target) {
+        if (!weld_panel->isVisible()) return;
+        if (apply_weld->isEnabled() && !viewport.boundary_weld_ready()) {
+            apply_weld->setEnabled(false);
+            cancel_weld->setEnabled(false);
+            weld_status->setPlainText(QStringLiteral("Boundary weld context changed. Preview again."));
+        }
+        const WeldContext context{viewport.project_session(), target ? target->attachment : ObjectId{},
+                                 target ? target->character : ObjectId{}, target ? target->geometry.topology_revision : 0};
+        const auto revision = viewport.document().revision();
+        if (*weld_context != context || *weld_revision != revision)
+            weld_ids->setPlainText(target ? viewport.boundary_weld_vertex_ids() : QString{});
+        if (*weld_context != context) {
+            const QSignalBlocker blocked(weld_pairs);
+            weld_pairs->clear();
+        }
+        *weld_context = context;
+        *weld_revision = revision;
+    };
+    QObject::connect(weld_toggle, &QCheckBox::toggled, weld_panel,
+        [&viewport, weld_panel, refresh_weld, invalidate_weld](bool shown) {
+            weld_panel->setVisible(shown);
+            invalidate_weld();
+            const auto target = viewport.weight_target();
+            refresh_weld(target && viewport.weight_tool_active() ? &*target : nullptr);
+        });
     auto ids = std::make_shared<std::vector<ObjectId>>();
     const auto apply_brush = [&viewport, ids, influence_list, brush_mode, radius, strength, falloff](bool lock) {
         const auto index = influence_list->currentIndex();
@@ -2378,10 +2501,12 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         viewport.select_weight_vertices(enabled);
     });
     const auto refresh_weights = [&viewport, &registry, controls, ids, influence_list, brush_mode, lock_influence,
-                                  picking, inspected, assign, automatic, inherit, limit, apply_cleanup, status, refresh_copy] {
+                                  picking, inspected, assign, automatic, inherit, limit, apply_cleanup, status, refresh_copy,
+                                  refresh_weld] {
         const auto target = viewport.weight_target();
         const bool active = target && viewport.weight_tool_active() && registry.mode() == input::EditorMode::setup;
         refresh_copy(active ? &*target : nullptr);
+        refresh_weld(active ? &*target : nullptr);
         controls->setEnabled(active);
         if (apply_cleanup->isEnabled() && !viewport.weight_cleanup_ready()) {
             apply_cleanup->setEnabled(false);
@@ -2417,7 +2542,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     refresh_timer->setInterval(150);
     QObject::connect(refresh_timer, &QTimer::timeout, controls, refresh_weights);
     QObject::connect(weights_dock, &QDockWidget::visibilityChanged, controls,
-        [refresh_timer, refresh_weights, invalidate_cleanup, invalidate_copy](bool shown) {
+        [refresh_timer, refresh_weights, invalidate_cleanup, invalidate_copy, invalidate_weld](bool shown) {
         if (shown) {
             refresh_weights();
             refresh_timer->start();
@@ -2425,6 +2550,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             refresh_timer->stop();
             invalidate_cleanup();
             invalidate_copy();
+            invalidate_weld();
         }
     });
     registry.menu(*menu, {"mesh.show_weights", "Weights", "Views", "Weights View",

@@ -6,6 +6,7 @@
 - Added skeletal rigging, shared master rigs and linked character overrides, centralized shortcut routing and shared animation clips.
 - Added weighted meshes, FFD, nested warp deformers, driven controls and representative Metal GPU deformation with a CPU reference path.
 - Added version 6 hierarchy order, workspaces, recovery, shortcut profiles and verified macOS transform, hierarchy, Inspector, constraint, attachment and slot authoring.
+- Added explicit boundary-chain welding for compatible seams in one writable master mesh, with staged preview, dependency disclosure and single-command history. Verified on macOS ARM64 Release.
 - Added barycentric weight projection between compatible meshes with different tessellations. Verified on macOS ARM64 Release.
 - Added explicit stable-ID weight copy between compatible mesh attachments with a preview and affected-owner disclosure. Verified on macOS ARM64 Release.
 - Added opt-in selected-vertex weight cleanup with lock-aware normalization, threshold pruning and influence limits.

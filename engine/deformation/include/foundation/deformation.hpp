@@ -63,6 +63,11 @@ class CompiledMesh {
 [[nodiscard]] ProjectResult<std::shared_ptr<const CompiledMesh>> compile_mesh(
     const MeshGeometry& geometry, Transform2D mesh_to_bind, std::span<const MeshBindBone> bones);
 
+/// Build a welded mesh with its original revision and face IDs. Pair order defines both
+/// chains. The caller must check rig dependencies and assign a fresh revision on commit.
+[[nodiscard]] ProjectResult<MeshDefinition> weld_mesh_boundary(
+    ObjectId mesh, const MeshDefinition& geometry, std::span<const MeshWeldPair> pairs);
+
 /// Triangulate a simple, ordered polygon and optionally insert interior points.
 [[nodiscard]] ProjectResult<std::vector<std::array<MeshVertexId, 3>>> triangulate_mesh_boundary(
     std::span<const MeshVertex> vertices, std::span<const MeshVertexId> boundary);
