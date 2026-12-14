@@ -760,7 +760,10 @@ void ViewportScene::evaluate_rigs() {
             }
             const auto positions = rig.pose->mesh_positions(attachment.id);
             const auto* brush = weight_preview_ && weight_preview_->mesh == attachment.definition->id() &&
-                weight_preview_->topology == attachment.definition->topology_revision() ? &*weight_preview_ : nullptr;
+                weight_preview_->topology == attachment.definition->topology_revision() &&
+                (!weight_preview_->scope ||
+                    (weight_preview_->scope->attachment == attachment.id && weight_preview_->scope->owner == id))
+                ? &*weight_preview_ : nullptr;
             const auto active_bone = brush ? std::ranges::find(rig.definition->bones(), brush->bone, &CompiledRig::Bone::id)
                                            : rig.definition->bones().end();
             for (std::size_t i = 0; i < positions.size(); ++i) {
@@ -820,8 +823,8 @@ void ViewportScene::evaluate_rigs() {
     }
 }
 void ViewportScene::preview_weights(ObjectId requested, Revision topology, ObjectId bone, Vector2 center,
-                                    double radius, BrushWeights weights) {
-    weight_preview_ = WeightPreview{requested, topology, bone, center, radius, std::move(weights)};
+                                    double radius, BrushWeights weights, std::optional<WeightPreviewScope> scope) {
+    weight_preview_ = WeightPreview{requested, topology, bone, center, radius, std::move(weights), scope};
     if (dirty_)
         prepare();
     else
@@ -1178,18 +1181,23 @@ std::optional<Vector2> ViewportScene::active_transform_pivot() const {
 std::optional<ObjectRecord> ViewportScene::external_inspector_record(ObjectId id) const {
     return pose_mode_ ? pinned_source_record(id) : std::nullopt;
 }
-std::optional<ObjectRecord> ViewportScene::pinned_source_record(ObjectId id) const {
+const Project* ViewportScene::pinned_source() const {
     if (!inspector_source_ || inspector_source_character_ != character_ ||
-        !active_configuration_ || !active_configuration_->external) return std::nullopt;
+        !active_configuration_ || !active_configuration_->external) return nullptr;
     const auto owner = project_->object(character_);
     const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
     if (!link || link->external != active_configuration_->external ||
-        link->skeleton != active_configuration_->skeleton) return std::nullopt;
-    const auto record = inspector_source_->object(id);
+        link->skeleton != active_configuration_->skeleton) return nullptr;
+    return inspector_source_.get();
+}
+std::optional<ObjectRecord> ViewportScene::pinned_source_record(ObjectId id) const {
+    const auto* source = pinned_source();
+    if (!source) return {};
+    const auto record = source->object(id);
     auto ancestor = record;
     while (ancestor && ancestor->parent)
-        ancestor = inspector_source_->object(ancestor->parent);
-    return ancestor && ancestor->id == link->skeleton ? record : std::nullopt;
+        ancestor = source->object(ancestor->parent);
+    return ancestor && ancestor->id == active_configuration_->skeleton ? record : std::nullopt;
 }
 std::optional<Transform2D> ViewportScene::authoring_transform(ObjectId id) const {
     if ((!animation_ && !pose_mode_) || !owners_.contains(id)) return std::nullopt;

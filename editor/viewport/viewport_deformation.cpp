@@ -25,6 +25,7 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QMainWindow>
+#include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QListWidget>
 #include <QDir>
@@ -733,15 +734,18 @@ bool Viewport::weight_tool_active() const {
 
 std::optional<Viewport::WeightTarget> Viewport::weight_target() const {
     const auto* item = mesh_tool_ == MeshTool::weights ? mesh_item() : mesh_tool_target(MeshTool::weights);
-    if (!item) return {};
-    const auto attachment = weight_source_record(item->id);
+    return item ? weight_target(item->id) : std::nullopt;
+}
+
+std::optional<Viewport::WeightTarget> Viewport::weight_target(ObjectId attachment_id) const {
+    const auto attachment = weight_source_record(attachment_id);
     const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
     const auto mesh = binding ? weight_source_record(binding->mesh) : std::nullopt;
     const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
     const auto owner = scene_.document()->object(previewed_character());
     const auto* character = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
     if (!geometry || (character && character->skeleton != mesh->parent)) return {};
-    WeightTarget target{item->id, mesh->id, character ? owner->id : ObjectId{}, *geometry};
+    WeightTarget target{attachment_id, mesh->id, character ? owner->id : ObjectId{}, *geometry};
     if (character) {
         const auto rows = character->mesh_weights.find(mesh->id);
         if (rows != character->mesh_weights.end()) {
@@ -756,7 +760,10 @@ std::optional<Viewport::WeightTarget> Viewport::weight_target() const {
 }
 
 void Viewport::configure_weight_brush(WeightBrush brush, ObjectId bone) {
-    if (weight_brush_.locked != brush.locked || paint_bone_ != bone) cancel_weight_cleanup();
+    if (weight_brush_.locked != brush.locked || paint_bone_ != bone) {
+        cancel_weight_cleanup();
+        cancel_weight_copy();
+    }
     if (paint_gesture_ && paint_gesture_->bone != bone) cancel_input();
     weight_brush_ = std::move(brush);
     paint_bone_ = bone;
@@ -765,6 +772,7 @@ void Viewport::configure_weight_brush(WeightBrush brush, ObjectId bone) {
 
 void Viewport::select_weight_vertices(bool enabled) {
     cancel_weight_cleanup();
+    cancel_weight_copy();
     if (paint_gesture_) cancel_input();
     weight_vertex_selection_ = enabled;
     schedule_draw();
@@ -795,8 +803,19 @@ bool Viewport::weight_stroke_current(const PaintGesture& stroke) const {
         geometry->topology_revision == stroke.geometry.topology_revision;
 }
 
+ProjectResult<std::unique_ptr<Project>> Viewport::load_weight_pin(ObjectId character) const {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto directory = QFileInfo(project_path()).absolutePath().toUtf8();
+    return ProjectFormat::load_rig_dependency(*scene_.document(), character,
+        std::filesystem::path(std::u8string(directory.cbegin(), directory.cend())));
+#else
+    static_cast<void>(character);
+    return std::unexpected(ProjectError{ProjectErrorCode::invalid_reference, "Pinned weight sources require project format support"});
+#endif
+}
+
 QString Viewport::commit_weight_rows(const WeightTarget& target, ViewportScene::BrushWeights rows,
-                                     EditContext context) {
+                                     EditContext context, const Project* fresh_pin) {
     if (rows.empty()) return {};
     EditMeshVertices edits{target.mesh, target.geometry.topology_revision, {}};
     if (!target.character) {
@@ -811,18 +830,19 @@ QString Viewport::commit_weight_rows(const WeightTarget& target, ViewportScene::
     const auto* inherited = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
     if (!link || !inherited || inherited->topology_revision != edits.topology_revision)
         return QStringLiteral("Weight ownership or topology changed.");
-#ifdef FOUNDATION_VIEWPORT_FORMAT
     if (link->external) {
-        const auto directory = QFileInfo(project_path()).absolutePath().toUtf8();
-        const auto source = ProjectFormat::load_rig_dependency(document(), target.character,
-            std::filesystem::path(std::u8string(directory.cbegin(), directory.cend())));
-        if (!source)
-            return QStringLiteral("Pinned weight source changed: %1").arg(QString::fromStdString(source.error().detail));
-        const auto current = (*source)->object(target.mesh);
-        if (current != mesh)
+        std::unique_ptr<Project> loaded;
+        if (!fresh_pin) {
+            auto source = load_weight_pin(target.character);
+            if (!source)
+                return QStringLiteral("Pinned weight source changed: %1").arg(QString::fromStdString(source.error().detail));
+            loaded = std::move(*source);
+            fresh_pin = loaded.get();
+        }
+        if (ExternalRigPin{fresh_pin->id(), fresh_pin->revision()} != *link->external ||
+            fresh_pin->object(target.mesh) != mesh)
             return QStringLiteral("Pinned weight source geometry changed.");
     }
-#endif
     auto updated = *link;
     auto& weights = updated.mesh_weights[target.mesh];
     weights.topology_revision = edits.topology_revision;
@@ -855,6 +875,7 @@ bool Viewport::weight_cleanup_ready() const {
 
 QString Viewport::stage_weight_cleanup(WeightCleanupOptions options) {
     cancel_weight_cleanup();
+    cancel_weight_copy();
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
         return QStringLiteral("Weight cleanup requires an idle Setup Weights tool.");
     if (mesh_selection_.empty()) return QStringLiteral("Select vertices before previewing weight cleanup.");
@@ -919,8 +940,192 @@ QString Viewport::apply_weight_cleanup() {
     return commit_weight_rows(staged->target, std::move(staged->rows), staged->context);
 }
 
+const Project* Viewport::weight_copy_project() const {
+    const auto owner = scene_.document()->object(previewed_character());
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    return link && link->external ? scene_.pinned_source() : scene_.document();
+}
+
+std::vector<std::pair<ObjectId, QString>> Viewport::weight_copy_sources() const {
+    std::vector<std::pair<ObjectId, QString>> choices;
+    const auto* item = mesh_item();
+    const auto* source = weight_copy_project();
+    if (!item || !source) return choices;
+    const auto target = source->object(item->id);
+    const auto* binding = target ? std::get_if<MeshAttachmentDefinition>(&target->rig) : nullptr;
+    const auto mesh = binding ? source->object(binding->mesh) : std::nullopt;
+    if (!mesh) return choices;
+    for (const auto id : source->traversal()) {
+        const auto attachment = source->object(id);
+        const auto* other = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        if (!other || other->mesh == mesh->id) continue;
+        const auto asset = source->object(other->mesh);
+        if (asset && asset->parent == mesh->parent)
+            choices.emplace_back(id, QStringLiteral("%1 · %2 · %3")
+                .arg(QString::fromStdString(attachment->name), QString::fromStdString(asset->name),
+                     QString::fromStdString(id_string(id))));
+    }
+    return choices;
+}
+
+std::vector<MeshVertexId> Viewport::selected_weight_vertices(const WeightTarget& target) const {
+    std::vector<MeshVertexId> selected;
+    if (mesh_selection_topology_ != target.geometry.topology_revision) return selected;
+    for (const auto& element : mesh_selection_) {
+        const auto index = element[0];
+        if (index >= target.geometry.vertices.size() || index != element[1] || index != element[2]) return {};
+        selected.push_back(target.geometry.vertices[index].id);
+    }
+    return selected;
+}
+
+QString Viewport::weight_copy_vertex_ids(ObjectId source) const {
+    const auto target = source ? weight_target(source) : weight_target();
+    if (!target) return {};
+    const auto ids = source ? std::vector<MeshVertexId>{} : selected_weight_vertices(*target);
+    const std::set<MeshVertexId> selected(ids.begin(), ids.end());
+    QStringList labels;
+    for (const auto& vertex : target->geometry.vertices) {
+        if (source || selected.contains(vertex.id))
+            labels.push_back(QStringLiteral("%1  (%2, %3)")
+                .arg(QString::fromStdString(id_string(ObjectId{vertex.id.scope, vertex.id.sequence})))
+                .arg(vertex.position.x).arg(vertex.position.y));
+    }
+    return labels.join(u'\n');
+}
+
+bool Viewport::WeightCopyPreview::endpoints_match(const Project& source) const {
+    return (!pin || ExternalRigPin{source.id(), source.revision()} == *pin) &&
+        source.object(source_attachment.id) == source_attachment && source.object(source_mesh.id) == source_mesh &&
+        source.object(target_attachment.id) == target_attachment && source.object(target_mesh.id) == target_mesh;
+}
+
+Viewport::WeightCopyScope Viewport::weight_copy_scope(const WeightCopyPreview& staged, const Project& source) const {
+    const auto name = [](const ObjectRecord& record) { return QString::fromStdString(record.name); };
+    WeightCopyScope scope;
+    for (const auto id : source.traversal()) {
+        const auto attachment = source.object(id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        if (binding && id != staged.target.attachment && binding->mesh == staged.target.mesh)
+            scope.siblings.push_back(QStringLiteral("%1 (%2)").arg(name(*attachment), QString::fromStdString(id_string(id))));
+    }
+    if (!staged.target.character) {
+        for (const auto id : source.rig_dependents(staged.target_mesh.parent)) {
+            const auto record = source.object(id);
+            const auto& link = std::get<CharacterDefinition>(record->rig);
+            const auto overrides = link.mesh_weights.find(staged.target.mesh);
+            const auto inherited = std::ranges::count_if(staged.rows, [&](const auto& row) {
+                return overrides == link.mesh_weights.end() || !overrides->second.vertices.contains(row.first);
+            });
+            scope.dependents.push_back(QStringLiteral("%1 (%2 inherited rows)")
+                .arg(name(*record)).arg(inherited));
+        }
+    }
+    return scope;
+}
+
+QString Viewport::weight_copy_disclosure(const WeightCopyPreview& staged) const {
+    const auto owner = staged.target.character ? staged.target.character : staged.target_mesh.parent;
+    auto description = QStringLiteral("%1 changed vertices on %2 (%3) · %4")
+        .arg(staged.rows.size()).arg(QString::fromStdString(staged.target_attachment.name),
+            QString::fromStdString(staged.target_mesh.name), write_scope(owner));
+    if (!staged.scope.siblings.empty())
+        description += QStringLiteral("\nAlso uses these rows: %1").arg(staged.scope.siblings.join(", "));
+    if (!staged.scope.dependents.empty())
+        description += QStringLiteral("\nLinked characters: %1").arg(staged.scope.dependents.join(", "));
+    if (!staged.target.character)
+        description += QStringLiteral("\nSaving this master revision can invalidate external consumers’ existing revision pins.");
+    return description;
+}
+
+void Viewport::cancel_weight_copy() {
+    if (weight_copy_) clear_weight_preview();
+}
+
+bool Viewport::weight_copy_ready() const {
+    if (!weight_copy_ || !input_actions_ || input_actions_->mode() != input::EditorMode::setup ||
+        paint_gesture_ || !weight_tool_active()) return false;
+    const auto& staged = *weight_copy_;
+    return project_session() == staged.session && mesh_edit_context_epoch_ == staged.epoch &&
+        scene_.document()->id() == staged.context.document && scene_.document()->revision() == staged.context.revision &&
+        mesh_attachment_ == staged.target.attachment && previewed_character() == staged.target.character &&
+        weight_brush_.locked == staged.locks && selected_weight_vertices(staged.target) == staged.selection;
+}
+
+QString Viewport::stage_weight_copy(ObjectId source_id, std::span<const WeightCopyPair> pairs) {
+    cancel_weight_copy();
+    cancel_weight_cleanup();
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
+        return QStringLiteral("Weight copy requires an idle Setup Weights tool.");
+    auto target = weight_target();
+    const auto source = weight_target(source_id);
+    if (!target || !source || target->geometry.bones.empty())
+        return QStringLiteral("Choose a source attachment and select the target vertices of a bound mesh.");
+    auto selection = selected_weight_vertices(*target);
+    if (selection.empty()) return QStringLiteral("Select current target vertices before previewing weight copy.");
+    const auto source_attachment = weight_source_record(source->attachment);
+    const auto source_mesh = weight_source_record(source->mesh);
+    const auto target_attachment = weight_source_record(target->attachment);
+    const auto target_mesh = weight_source_record(target->mesh);
+    if (!source_attachment || !source_mesh || !target_attachment || !target_mesh)
+        return QStringLiteral("A weight copy endpoint is unavailable.");
+    const auto owner = document().object(target->character);
+    const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    const auto pin = link ? link->external : std::nullopt;
+    auto edits = plan_weight_copy({source_mesh->parent, source->attachment, source->mesh, source->geometry},
+        {target_mesh->parent, target->attachment, target->mesh, target->geometry}, selection, pairs, weight_brush_.locked);
+    if (!edits) return QString::fromStdString(edits.error().detail);
+    ViewportScene::BrushWeights rows;
+    for (auto& edit : edits->edits) rows.emplace(edit.vertex, std::move(*edit.influences));
+    WeightCopyPreview staged{std::move(*target), {document().id(), document().revision()}, project_session(),
+        mesh_edit_context_epoch_, weight_brush_.locked, std::move(selection), pin,
+        *source_attachment, *source_mesh, *target_attachment, *target_mesh, std::move(rows), {}};
+    std::unique_ptr<Project> fresh;
+    if (pin) {
+        auto loaded = load_weight_pin(staged.target.character);
+        if (!loaded) return QStringLiteral("Pinned weight source changed: %1").arg(QString::fromStdString(loaded.error().detail));
+        fresh = std::move(*loaded);
+    }
+    const auto& project = fresh ? *fresh : document();
+    if (!staged.endpoints_match(project)) return QStringLiteral("Weight copy endpoints changed. Reopen the context and preview again.");
+    if (staged.rows.empty()) return QStringLiteral("Selected weights already match the source.");
+    staged.scope = weight_copy_scope(staged, project);
+    weight_copy_ = std::move(staged);
+    const auto& pending = *weight_copy_;
+    const auto& geometry = pending.target.geometry;
+    const auto bone = std::ranges::find(geometry.bones, paint_bone_, &MeshBindBone::id) != geometry.bones.end()
+        ? paint_bone_ : geometry.bones.front().id;
+    scene_.preview_weights(pending.target.mesh, geometry.topology_revision, bone, {}, 1, pending.rows,
+        ViewportScene::WeightPreviewScope{pending.target.attachment,
+            pending.target.character ? pending.target.character : pending.target_mesh.parent});
+    schedule_draw();
+    return weight_copy_disclosure(pending);
+}
+
+QString Viewport::apply_weight_copy() {
+    if (!weight_copy_ready()) {
+        cancel_weight_copy();
+        return QStringLiteral("Weight copy context changed. Preview again before applying.");
+    }
+    auto staged = std::exchange(weight_copy_, {});
+    clear_weight_preview();
+    std::unique_ptr<Project> fresh;
+    if (staged->pin) {
+        auto loaded = load_weight_pin(staged->target.character);
+        if (!loaded) return QStringLiteral("Pinned weight source changed: %1").arg(QString::fromStdString(loaded.error().detail));
+        fresh = std::move(*loaded);
+    }
+    const auto& source = fresh ? *fresh : document();
+    if (!staged->endpoints_match(source))
+        return QStringLiteral("Weight copy endpoints changed. Preview again before applying.");
+    if (weight_copy_scope(*staged, source) != staged->scope)
+        return QStringLiteral("Weight copy affected scope changed. Preview again before applying.");
+    return commit_weight_rows(staged->target, std::move(staged->rows), staged->context, fresh.get());
+}
+
 QString Viewport::assign_viewport_weights(WeightAssignment operation, double value) {
     cancel_weight_cleanup();
+    cancel_weight_copy();
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_)
         return QStringLiteral("Weight assignment requires an idle Setup viewport.");
     const auto target = weight_target();
@@ -1132,8 +1337,14 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         }))
         select_object(item->id);
     if (mesh_tool_ == MeshTool::weights) {
+        // Clearing the preview rebuilds the scene, so pick against the mesh the user clicked.
+        const auto hit = weight_vertex_selection_
+            ? mesh_element_at(*item, camera_, screen, mesh_elements(*item->mesh, false, false), false)
+            : std::nullopt;
         cancel_weight_cleanup();
-        if ((deformation_animation_ && deformation_animation_->is_animating()) || authored->bones.empty())
+        cancel_weight_copy();
+        item = mesh_item();
+        if (!item || (deformation_animation_ && deformation_animation_->is_animating()) || authored->bones.empty())
             return true;
         const auto affine = item->transform * authored->mesh_to_bind * record->local;
         const auto inverse = affine.inverse();
@@ -1141,7 +1352,6 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         if (std::ranges::find(authored->bones, paint_bone_, &MeshBindBone::id) == authored->bones.end())
             paint_bone_ = authored->bones.front().id;
         if (weight_vertex_selection_) {
-            const auto hit = mesh_element_at(*item, camera_, screen, mesh_elements(*item->mesh, false, false), false);
             if (!additive) mesh_selection_.clear();
             if (hit) {
                 if (subtractive) mesh_selection_.erase(*hit);
@@ -1506,6 +1716,12 @@ void Viewport::draw_mesh_edit() {
         for (const auto& element : mesh_selection_)
             if (element[0] < edited.mesh->vertices.size())
                 geometry_.circle(mesh_world(edited, element[0]), 4 * unit, unit, {1, 0.75f, 0.25f, 1});
+        if (weight_copy_ready()) {
+            const auto& staged = *weight_copy_;
+            for (std::uint32_t i = 0; i < staged.target.geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i)
+                if (staged.rows.contains(staged.target.geometry.vertices[i].id))
+                    geometry_.circle(mesh_world(edited, i), 6 * unit, unit, {0.25f, 0.9f, 0.85f, 1});
+        }
         if (weight_cleanup_ready()) {
             const auto& staged = *weight_cleanup_;
             for (std::uint32_t i = 0; i < staged.target.geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i)
@@ -4425,6 +4641,534 @@ bool Viewport::exercise_pinned_weight_dock() {
     qInfo("Native pinned Weights dock numeric auto reset history and deterministic reopen verified");
     return true;
 #else
+    return false;
+#endif
+}
+
+bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto fail = [pinned](int line) {
+        qWarning() << "Native explicit weight copy failed" << (pinned ? "pinned" : "embedded") << "at line" << line;
+        return false;
+    };
+    const auto original_path = project_path();
+    const auto original_owner = previewed_character();
+    QTemporaryDir files(QFileInfo(original_path).absoluteDir().filePath("weight-copy-XXXXXX"));
+    if (!files.isValid() || !input_actions_) return fail(__LINE__);
+    if (input_actions_->mode() != input::EditorMode::setup && !input_actions_->invoke("animation.mode"))
+        return fail(__LINE__);
+    const auto native_path = [](const QString& file) {
+        const auto bytes = file.toUtf8();
+        return std::filesystem::path(std::u8string(bytes.cbegin(), bytes.cend()));
+    };
+    const auto source_path = files.filePath("master.dynamo");
+    const auto consumer_path = files.filePath("consumer.dynamo");
+    const auto topology_path = files.filePath("topology.dynamo");
+    const auto write = [](const QString& file, const auto& bytes) {
+        QSaveFile output(file);
+        const auto size = static_cast<qint64>(bytes.size());
+        return output.open(QIODevice::WriteOnly) &&
+            output.write(reinterpret_cast<const char*>(bytes.data()), size) == size &&
+            output.commit();
+    };
+    const auto read = [](const QString& file) {
+        QFile input(file);
+        return input.open(QIODevice::ReadOnly) ? input.readAll() : QByteArray{};
+    };
+    const auto png = render::encode_png({2, 2, {240, 165, 72, 255, 112, 178, 234, 255,
+                                                86, 135, 210, 255, 227, 110, 107, 255}});
+    if (png.empty() || !write(files.filePath("texture.png"), png)) return fail(__LINE__);
+    Project master;
+    const auto artwork = master.execute(RegisterAsset{"texture.png", {}});
+    if (!artwork) return fail(__LINE__);
+    const auto image = artwork->created_assets.front();
+    const auto rig_ref = rig_transaction_ref(0);
+    const auto a_ref = rig_transaction_ref(1), b_ref = rig_transaction_ref(2), c_ref = rig_transaction_ref(3);
+    const MeshVertexId s1{71, 12}, s2{71, 3}, s3{71, 8}, t1{82, 6}, t2{82, 9}, t3{82, 1};
+    MeshDefinition source, target;
+    source.bones = target.bones = {{a_ref, {}}, {b_ref, {}}, {c_ref, {}}};
+    source.vertices = {{s2, {40, 0}, {1, 1}, {{b_ref, 1}, {c_ref, 0}}},
+                       {s3, {0, 40}, {0, 0}, {{a_ref, 0.875}, {c_ref, 0.125}}},
+                       {s1, {}, {0, 1}, {{a_ref, 0.25}, {b_ref, 0.625}, {c_ref, 0.125}}}};
+    target.vertices = {{t3, {0, 40}, {0, 0}, {{a_ref, 0.5}, {b_ref, 0.5}}},
+                       {t1, {}, {0, 1}, {{a_ref, 0.875}, {c_ref, 0.125}}},
+                       {t2, {40, 0}, {1, 1}, {{a_ref, 1}, {c_ref, 0}}}};
+    source.triangles = {{{71, 1}, {s1, s2, s3}}};
+    target.triangles = {{{82, 1}, {t1, t2, t3}}};
+    const auto created = master.execute(std::vector<ProjectCommand>{
+        CreateObject{"Copy Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Fixed", rig_ref, {}, {}, BoneDefinition{.length = 8}},
+        CreateObject{"Shifted", rig_ref, {{}, {24, 0}}, {}, BoneDefinition{.length = 8}},
+        CreateObject{"Locked", rig_ref, {}, {}, BoneDefinition{.length = 8}},
+        CreateObject{"Source Geometry", rig_ref, {}, {}, source},
+        CreateObject{"Destination Geometry", rig_ref, {}, {}, target},
+        CreateObject{"Source Slot", a_ref, {}, {}, SlotDefinition{0, "source"}},
+        CreateObject{"Destination Slot", a_ref, {}, {}, SlotDefinition{1, "target"}},
+        CreateObject{"Sibling Slot", a_ref, {}, {}, SlotDefinition{2, "sibling"}},
+        CreateObject{"Inactive Slot", a_ref, {}, {}, SlotDefinition{3, "inactive"}},
+        CreateObject{"Copy Source", rig_transaction_ref(6), {{}, {-60, -48}}, image,
+                     MeshAttachmentDefinition{rig_transaction_ref(4)}},
+        CreateObject{"Copy Destination", rig_transaction_ref(7), {{}, {-70, 12}}, image,
+                     MeshAttachmentDefinition{rig_transaction_ref(5)}},
+        CreateObject{"Visible Copy Sibling", rig_transaction_ref(8), {{}, {15, 12}}, image,
+                     MeshAttachmentDefinition{rig_transaction_ref(5)}},
+        CreateObject{"Inactive Copy Sibling", rig_transaction_ref(9), {{}, {15, -48}}, image,
+                     MeshAttachmentDefinition{rig_transaction_ref(5)}},
+        CreateObject{"Default Copy Skin", rig_ref, {}, {}, SkinDefinition{true, {
+            {rig_transaction_ref(6), "source", rig_transaction_ref(10)},
+            {rig_transaction_ref(7), "target", rig_transaction_ref(11)},
+            {rig_transaction_ref(8), "sibling", rig_transaction_ref(12)}}}},
+        CreateObject{"Alternate Copy Skin", rig_ref, {}, {}, SkinDefinition{false, {
+            {rig_transaction_ref(9), "inactive", rig_transaction_ref(13)}}}}});
+    if (!created) {
+        qWarning().noquote() << QString::fromStdString(created.error().detail);
+        return fail(__LINE__);
+    }
+    const auto& ids = created->created_objects;
+    const auto rig = ids[0], a = ids[1], b = ids[2], c = ids[3];
+    const auto source_mesh = ids[4], target_mesh = ids[5];
+    const auto from = ids[10], to = ids[11], sibling = ids[12], inactive = ids[13], alternate = ids[15];
+    const auto source_record = master.object(source_mesh);
+    const auto target_record = master.object(target_mesh);
+    const std::vector<MeshInfluence> first{{a, 0.25}, {b, 0.625}, {c, 0.125}};
+    const std::vector<MeshInfluence> second{{b, 1}, {c, 0}};
+    const std::vector<MeshInfluence> effective_second{{a, 0.125}, {b, 0.875}, {c, 0}};
+    CharacterDefinition active{.skeleton = rig};
+    active.mesh_weights[source_mesh] = {0, {{s2, effective_second}}};
+    CharacterDefinition other{.skeleton = rig};
+    other.mesh_weights[target_mesh] = {0, {{t1, {{a, 0.875}, {c, 0.125}}}, {t2, {{a, 1}, {c, 0}}},
+                                               {t3, {{a, 1}}}}};
+    if (!ProjectFormat::save(master, native_path(topology_path))) return fail(__LINE__);
+    const std::vector<ProjectCommand> embedded_characters{
+        CreateObject{"Copy Actor", {}, {}, {}, active}, CreateObject{"Copy Peer", {}, {}, {}, other}};
+    const auto embedded = master.execute(embedded_characters);
+    if (!embedded || !ProjectFormat::save(master, native_path(source_path))) return fail(__LINE__);
+    const auto source_bytes = read(source_path);
+    if (source_bytes.isEmpty()) return fail(__LINE__);
+    Project consumer;
+    const auto dependency = consumer.execute(RegisterAsset{"master.dynamo", {}});
+    if (!dependency) return fail(__LINE__);
+    const auto asset = dependency->created_assets.front();
+    active.external = other.external = ExternalRigPin{master.id(), master.revision()};
+    const auto linked = consumer.execute(std::vector<ProjectCommand>{
+        CreateObject{"Copy Actor", {}, {}, asset, active}, CreateObject{"Copy Peer", {}, {}, asset, other},
+        CreateObject{"Copy Inheritor", {}, {}, asset, CharacterDefinition{.skeleton = rig, .external = active.external}}});
+    if (!linked || !ProjectFormat::save(consumer, native_path(consumer_path))) return fail(__LINE__);
+    const auto inheritor = linked->created_objects[2];
+    const auto inheritor_record = consumer.object(inheritor);
+    const auto fixture = pinned ? consumer_path : source_path;
+    const auto& characters = (pinned ? linked : embedded)->created_objects;
+    const auto actor = characters[0], peer = characters[1];
+    const auto actor_record = (pinned ? consumer : master).object(actor);
+    const auto peer_record = (pinned ? consumer : master).object(peer);
+    const auto id_text = [](auto id) { return QString::fromStdString(id_string(ObjectId{id.scope, id.sequence})); };
+    const auto pair = [&](MeshVertexId src, MeshVertexId dst) { return id_text(src) + " = " + id_text(dst); };
+    const auto pairs = pair(s2, t2) + '\n' + pair(s1, t1);
+    auto* dock = window.findChild<QDockWidget*>("dynamo.viewport-weights");
+    if (!dock) return fail(__LINE__);
+    auto* toggle = dock->findChild<QCheckBox*>("weights.copy");
+    auto* pick = dock->findChild<QCheckBox*>("weights.select_vertices");
+    auto* lock = dock->findChild<QCheckBox*>("weights.lock");
+    auto* bone = dock->findChild<QComboBox*>("weights.influence");
+    auto* choice = dock->findChild<QComboBox*>("weights.copy.source");
+    auto* source_ids = dock->findChild<QPlainTextEdit*>("weights.copy.source_ids");
+    auto* target_ids = dock->findChild<QPlainTextEdit*>("weights.copy.target_ids");
+    auto* mapping = dock->findChild<QPlainTextEdit*>("weights.copy.pairs");
+    auto* status = dock->findChild<QPlainTextEdit*>("weights.copy.status");
+    auto* preview = dock->findChild<QPushButton*>("weights.copy.preview");
+    auto* apply = dock->findChild<QPushButton*>("weights.copy.apply");
+    if (!toggle || !pick || !lock || !bone || !choice || !source_ids || !target_ids || !mapping ||
+        !status || !preview || !apply || !open_project(fixture)) return fail(__LINE__);
+    const auto invoke = [&](const char* action) { return input_actions_->invoke(action); };
+    const auto wait_for = [](auto condition) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (!condition() && elapsed.elapsed() < 500)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        return condition();
+    };
+    const auto select_target = [&] {
+        scene_.prepare();
+        select_object(to);
+        if (!invoke("mesh.show_weights") || !weight_tool_active() || mesh_attachment_ != to) return false;
+        toggle->setChecked(true);
+        return wait_for([&] { return preview->isEnabled() && bone->count() == 3 && choice->findData(id_text(from)) >= 0; });
+    };
+    const auto edit_target = [&](ObjectId owner) {
+        dock->close();
+        if (previewed_character() != owner) preview_character(owner);
+        return select_target();
+    };
+    const auto frame_copy_meshes = [&] {
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        camera_.frame({{-84, -58}, {85, 65}});
+        framed_ = true;
+    };
+    const auto select_vertices = [&](bool both = true) {
+        pick->setChecked(true);
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!item) return false;
+        frame_copy_meshes();
+        const auto point = [&](std::uint32_t i) {
+            const auto at = camera_.screen(mesh_world(*item, i));
+            return QPointF(at.x, at.y);
+        };
+        const auto first_point = point(1), second_point = point(2);
+        const auto click = [&](QPointF at, Qt::KeyboardModifiers modifiers) {
+            QMouseEvent down(QEvent::MouseButtonPress, at, at, Qt::LeftButton, Qt::LeftButton, modifiers);
+            QMouseEvent up(QEvent::MouseButtonRelease, at, at, Qt::LeftButton, {}, modifiers);
+            QCoreApplication::sendEvent(this, &down);
+            QCoreApplication::sendEvent(this, &up);
+        };
+        click(first_point, {});
+        if (both) click(second_point, input::primary_modifier());
+        return mesh_selection_.size() == (both ? 2U : 1U) && mesh_selection_.contains({1, 1, 1}) &&
+            (!both || mesh_selection_.contains({2, 2, 2}));
+    };
+    const auto configure = [&](bool both = true) {
+        if (!select_vertices(both)) return false;
+        choice->setCurrentIndex(choice->findData(id_text(from)));
+        bone->setCurrentIndex(2);
+        lock->setChecked(true);
+        mapping->setPlainText(both ? pairs : pair(s3, t1));
+        return wait_for([&] { return source_ids->toPlainText().contains(id_text(s2)) &&
+            target_ids->toPlainText().contains(id_text(t1)) &&
+            target_ids->toPlainText().contains(id_text(t2)) == both; });
+    };
+    const auto stage = [&] {
+        preview->setFocus();
+        preview->click();
+        return weight_copy_ready() && apply->isEnabled() && weight_copy_->rows.size() == 2;
+    };
+    const auto state = [&] {
+        const auto history = document().history_usage();
+        return std::tuple{ProjectFormat::encode(document()).value(), document().dirty(),
+                          history.undo_entries, history.redo_entries};
+    };
+    const auto positions = [&](ObjectId attachment) {
+        scene_.prepare();
+        std::vector<Vector2> result;
+        const auto item = std::ranges::find(scene_.items, attachment, &render::Item::id);
+        if (item != scene_.items.end() && item->visible && item->mesh && item->texture && scene_.images.contains(item->texture))
+            for (std::uint32_t i = 0; i < item->mesh->vertices.size(); ++i) result.push_back(mesh_world(*item, i));
+        return result;
+    };
+    const auto capture_pixels = [&]() -> std::shared_ptr<const render::Image> {
+        const auto file = files.filePath("viewport.png");
+        QEventLoop loop;
+        auto completed = std::make_shared<bool>(false);
+        capture(file, [guard = QPointer(&loop), completed](bool ok) {
+            *completed = ok;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        if (!*completed) loop.exec();
+        const auto bytes = read(file);
+        return *completed ? render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.data()),
+                                                static_cast<std::size_t>(bytes.size())}) : nullptr;
+    };
+    const auto pixel_delta = [&](const auto& left, const auto& right, double x) -> std::optional<std::size_t> {
+        if (!left || !right || left->width != right->width || left->height != right->height) return {};
+        const auto top = camera_.screen({x - 4, 58}) * devicePixelRatio();
+        const auto bottom = camera_.screen({x + 69, 7}) * devicePixelRatio();
+        if (top.x < 0 || top.y < 0 || bottom.x >= left->width || bottom.y >= left->height) return {};
+        std::size_t different = 0;
+        for (int y = static_cast<int>(top.y); y < static_cast<int>(bottom.y); ++y)
+            for (int i = static_cast<int>(top.x); i < static_cast<int>(bottom.x); ++i) {
+                const auto offset = (static_cast<std::size_t>(y) * left->width + static_cast<std::size_t>(i)) * 4;
+                if (!std::equal(left->rgba.data() + offset, left->rgba.data() + offset + 4, right->rgba.data() + offset))
+                    ++different;
+            }
+        return different;
+    };
+    const auto same_regions = [&](const auto& left, const auto& right) {
+        return pixel_delta(left, right, -70) == 0 && pixel_delta(left, right, 15) == 0;
+    };
+    if (!pinned) {
+        for (const auto& split : {SplitMeshEdge{source_mesh, 0, s1, s2}, SplitMeshEdge{target_mesh, 0, t1, t2}}) {
+            if (!open_project(topology_path) || !edit_target({}) || !configure() || !stage() ||
+                !document().execute(split)) return fail(__LINE__);
+            const auto changed = state();
+            apply->click();
+            if (weight_copy_ready() || invoke("mesh.apply_weight_copy") || state() != changed ||
+                !wait_for([&] { return !apply->isEnabled() && scene_.previewed_weight_vertices() == 0; }))
+                return fail(__LINE__);
+        }
+        if (!open_project(fixture) || !edit_target({}) || !configure() || !stage()) return fail(__LINE__);
+        const auto disclosure = status->toPlainText();
+        if (!disclosure.contains("Copy Destination (Destination Geometry)") ||
+            !disclosure.contains("Master rig: Copy Rig · 2 linked characters") ||
+            !disclosure.contains("Visible Copy Sibling") || !disclosure.contains("Inactive Copy Sibling") ||
+            !disclosure.contains("Copy Actor (2 inherited rows)") ||
+            !disclosure.contains("Copy Peer (0 inherited rows)") ||
+            !disclosure.contains("invalidate external consumers’ existing revision pins") ||
+            !ProjectFormat::load_rig_dependency(consumer, inheritor, native_path(files.path())))
+            return fail(__LINE__);
+        const auto revision = document().revision();
+        const auto history = document().history_usage();
+        apply->click();
+        auto expected = *target_record;
+        auto& mesh = std::get<MeshDefinition>(expected.rig);
+        mesh.vertices[1].influences = first;
+        mesh.vertices[2].influences = second;
+        if (status->toPlainText() != "Weight copy applied." || document().object(target_mesh) != expected ||
+            document().revision() != revision + 1 || document().history_usage().undo_entries != history.undo_entries + 1 ||
+            document().object(source_mesh) != source_record || document().object(actor) != actor_record ||
+            document().object(peer) != peer_record || !save_project(source_path)) return fail(__LINE__);
+        const auto cold_consumer = ProjectFormat::load(native_path(consumer_path));
+        if (!cold_consumer) return fail(__LINE__);
+        const auto cold_inheritor = (*cold_consumer)->object(inheritor);
+        if (!cold_inheritor || cold_inheritor != inheritor_record ||
+            !std::get<CharacterDefinition>(cold_inheritor->rig).mesh_weights.empty()) return fail(__LINE__);
+        const auto expired = ProjectFormat::load_rig_dependency(**cold_consumer, inheritor, native_path(files.path()));
+        if (expired || expired.error().detail != "Missing or incompatible external rig snapshot" ||
+            !write(source_path, source_bytes) || !open_project(fixture))
+            return fail(__LINE__);
+        qInfo("Native explicit weight copy master disclosure and old external pin without overrides verified");
+    }
+    if (!edit_target(actor) || !configure()) return fail(__LINE__);
+    const auto before = state();
+    const auto rejected = [&] {
+        apply->click();
+        return !weight_copy_ready() && scene_.previewed_weight_vertices() == 0 && state() == before;
+    };
+    mapping->setPlainText(pair(s1, t1));
+    preview->click();
+    if (apply->isEnabled() || !status->toPlainText().contains("every selected") || !rejected()) return fail(__LINE__);
+    mapping->setPlainText(pair(s2, t2) + '\n' + pair(s2, t1));
+    preview->click();
+    if (apply->isEnabled() || !status->toPlainText().contains("unique existing") || !rejected()) return fail(__LINE__);
+    mapping->setPlainText(pair(s1, t2) + '\n' + pair(s2, t1));
+    preview->click();
+    if (apply->isEnabled() || !status->toPlainText().contains("locked influence") || !rejected()) return fail(__LINE__);
+    mapping->setPlainText(pairs);
+    const auto cancellation_cleared = [&] {
+        return !weight_copy_ready() && scene_.previewed_weight_vertices() == 0 &&
+            !input_actions_->available("mesh.apply_weight_copy") && state() == before;
+    };
+    const auto selected_pixels = capture_pixels();
+    if (!selected_pixels || !stage()) return fail(__LINE__);
+    const auto focus_preview = capture_pixels();
+    if (pixel_delta(selected_pixels, focus_preview, -70).value_or(0) == 0 ||
+        pixel_delta(selected_pixels, focus_preview, 15) != 0) return fail(__LINE__);
+    QFocusEvent focus_out(QEvent::FocusOut, Qt::OtherFocusReason);
+    QCoreApplication::sendEvent(this, &focus_out);
+    if (!cancellation_cleared() || !same_regions(selected_pixels, capture_pixels()) ||
+        !wait_for([&] { return !apply->isEnabled(); })) return fail(__LINE__);
+
+    // Keep the ordinary viewport Deselect check after focus loss clears the preview.
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+    QCoreApplication::sendEvent(this, &escape);
+    if (!mesh_selection_.empty()) return fail(__LINE__);
+    qInfo("Native explicit weight copy focus loss restored both framebuffer regions and viewport Escape deselected");
+    if (!edit_target(actor) || !configure() || !stage()) return fail(__LINE__);
+    if (!select_vertices(false) || !rejected() || !configure() || !stage()) return fail(__LINE__);
+    if (!invoke("animation.mode") || input_actions_->mode() != input::EditorMode::animate ||
+        invoke("mesh.preview_weight_copy") || !rejected() || !invoke("animation.mode")) return fail(__LINE__);
+    if (!edit_target(actor) || !configure() || !stage() || !open_project(fixture) ||
+        !rejected() || !wait_for([&] { return !apply->isEnabled(); }) ||
+        !edit_target(actor) || !configure()) return fail(__LINE__);
+    qInfo("Native explicit weight copy stable IDs locks and stale contexts verified");
+    if (pinned) {
+        if (!stage()) return fail(__LINE__);
+        const auto expanded_source = ProjectFormat::load(native_path(topology_path));
+        auto expanded_commands = embedded_characters;
+        expanded_commands.emplace_back(CreateObject{"New Copy Sibling", ids[9], {}, image,
+                                                     MeshAttachmentDefinition{target_mesh}});
+        if (!expanded_source || !(*expanded_source)->execute(expanded_commands) ||
+            !weight_copy_->endpoints_match(**expanded_source) ||
+            !ProjectFormat::save(**expanded_source, native_path(source_path))) return fail(__LINE__);
+        const auto expanded_bytes = read(source_path);
+        const auto expanded_pin = load_weight_pin(actor);
+        if (!expanded_pin || !weight_copy_->endpoints_match(**expanded_pin) || expanded_bytes == source_bytes)
+            return fail(__LINE__);
+        apply->click();
+        if (!status->toPlainText().contains("affected scope changed") || apply->isEnabled() || !rejected() ||
+            read(source_path) != expanded_bytes || !write(source_path, source_bytes)) return fail(__LINE__);
+        qInfo("Native explicit weight copy rejected same-pin attachment scope change");
+        if (!stage()) return fail(__LINE__);
+        auto replacement = source_bytes;
+        replacement.replace("\"name\": \"Copy Source\"", "\"name\": \"Replacement Copy Source\"");
+        if (replacement == source_bytes || !write(source_path, replacement)) return fail(__LINE__);
+        const auto same_pin = load_weight_pin(actor);
+        if (!same_pin || (*same_pin)->object(from) == master.object(from)) return fail(__LINE__);
+        apply->click();
+        if (!status->toPlainText().contains("endpoints changed") || !rejected() ||
+            !write(source_path, source_bytes) || !stage()) return fail(__LINE__);
+        const auto changed_source = ProjectFormat::load(native_path(source_path));
+        if (!changed_source || !(*changed_source)->execute(RenameObject{from, "Changed Copy Source"}) ||
+            !ProjectFormat::save(**changed_source, native_path(source_path))) return fail(__LINE__);
+        apply->click();
+        if (!status->toPlainText().contains("Pinned weight source changed") || !rejected() ||
+            !write(source_path, source_bytes) || !stage()) return fail(__LINE__);
+        const auto backup = files.filePath("master-backup.dynamo");
+        if (!QFile::rename(source_path, backup)) return fail(__LINE__);
+        apply->click();
+        if (!status->toPlainText().contains("Pinned weight source changed") || !rejected() ||
+            !QFile::rename(backup, source_path) || read(source_path) != source_bytes) return fail(__LINE__);
+        qInfo("Native explicit weight copy changed endpoints stale and missing pins preserved history and source bytes");
+    }
+    std::vector<Vector2> peer_baseline, peer_sibling_baseline;
+    std::shared_ptr<const render::Image> peer_baseline_pixels, actor_switch_baseline_pixels;
+    if (!pinned) {
+        preview_character(peer);
+        frame_copy_meshes();
+        peer_baseline = positions(to);
+        peer_sibling_baseline = positions(sibling);
+        peer_baseline_pixels = capture_pixels();
+        preview_character(actor);
+        frame_copy_meshes();
+        actor_switch_baseline_pixels = capture_pixels();
+        if (!peer_baseline_pixels || !actor_switch_baseline_pixels ||
+            !edit_target(actor) || !configure()) return fail(__LINE__);
+    }
+    const auto baseline = positions(to), sibling_baseline = positions(sibling);
+    const auto baseline_pixels = capture_pixels();
+    if (baseline.size() != 3 || sibling_baseline.size() != 3 || !positions(inactive).empty() ||
+        !stage() || weight_copy_->rows != ViewportScene::BrushWeights{{t1, first}, {t2, effective_second}} ||
+        !status->toPlainText().contains("Copy Destination (Destination Geometry)") ||
+        !status->toPlainText().contains("Linked character: Copy Actor") ||
+        !status->toPlainText().contains("Visible Copy Sibling") ||
+        !status->toPlainText().contains("Inactive Copy Sibling")) return fail(__LINE__);
+    const auto staged = positions(to);
+    const auto exact_displacement = [](const auto& before, const auto& after) {
+        return after.size() == 3 && before.size() == 3 && after[0] == before[0] &&
+            after[1] - before[1] == Vector2{15, 0} && after[2] - before[2] == Vector2{21, 0};
+    };
+    if (!exact_displacement(baseline, staged) || positions(sibling) != sibling_baseline ||
+        scene_.previewed_weight_vertices() != 2 || state() != before) return fail(__LINE__);
+    const auto staged_pixels = capture_pixels();
+    if (pixel_delta(baseline_pixels, staged_pixels, -70).value_or(0) == 0 ||
+        pixel_delta(baseline_pixels, staged_pixels, 15) != 0) return fail(__LINE__);
+    if (!pinned) {
+        const auto switch_cleared = [&] {
+            return cancellation_cleared() && wait_for([&] { return !apply->isEnabled(); }) && dock->isVisible();
+        };
+        preview_character(peer);
+        frame_copy_meshes();
+        if (!cancellation_cleared() || peer_baseline == baseline || positions(to) != peer_baseline ||
+            positions(sibling) != peer_sibling_baseline || !same_regions(peer_baseline_pixels, capture_pixels()) ||
+            !switch_cleared()) return fail(__LINE__);
+        preview_character(actor);
+        frame_copy_meshes();
+        if (!cancellation_cleared() || positions(to) != baseline || positions(sibling) != sibling_baseline ||
+            !same_regions(actor_switch_baseline_pixels, capture_pixels()) || !switch_cleared())
+            return fail(__LINE__);
+        if (!select_target() || !configure() || !stage()) return fail(__LINE__);
+        qInfo("Native explicit weight copy owner switch cleared framebuffer and disabled Apply with dock open");
+    }
+    select_object(sibling);
+    select_object(to);
+    if (!stage()) return fail(__LINE__);
+    const auto history_revision = document().revision();
+    const auto navigate = [&](const char* action, ObjectId destination) {
+        if (!invoke(action) || selected_object() != destination || weight_copy_ ||
+            !cancellation_cleared() || document().revision() != history_revision ||
+            !wait_for([&] { return !apply->isEnabled(); })) return false;
+        // Object selection keeps the brush attachment until the user activates Weights.
+        if (!invoke("tool.weights") || mesh_attachment_ != destination ||
+            !wait_for([&] { return target_ids->toPlainText().isEmpty(); })) return false;
+        return configure() && stage() && weight_copy_->target.attachment == destination &&
+            state() == before && document().revision() == history_revision;
+    };
+    if (!navigate("selection.previous", sibling) || !navigate("selection.next", to)) return fail(__LINE__);
+    qInfo("Native explicit weight copy Previous and Next Selection cleared preview and disabled Apply");
+    const auto before_escape_revision = document().revision();
+    const auto selection_before_escape = mesh_selection_;
+    for (auto* control : std::array<QWidget*, 3>{preview, mapping, status}) {
+        control->setFocus();
+        if (!wait_for([&] { return QApplication::focusWidget() == control; }) ||
+            !weight_copy_ready() || !apply->isEnabled()) return fail(__LINE__);
+        auto* const focused = QApplication::focusWidget();
+        QKeyEvent dock_escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(focused, &dock_escape);
+        if (weight_copy_ || !cancellation_cleared() || document().revision() != before_escape_revision ||
+            mesh_selection_ != selection_before_escape || positions(to) != baseline ||
+            positions(sibling) != sibling_baseline || !same_regions(baseline_pixels, capture_pixels()) ||
+            !wait_for([&] { return !apply->isEnabled(); }) || !stage()) return fail(__LINE__);
+    }
+    const auto revision = document().revision();
+    apply->click();
+    auto expected = *actor_record;
+    auto& expected_link = std::get<CharacterDefinition>(expected.rig);
+    expected_link.mesh_weights[target_mesh] = {0, {{t1, first}, {t2, effective_second}}};
+    const auto geometry = weight_target();
+    auto expected_geometry = std::get<MeshDefinition>(target_record->rig);
+    expected_geometry.vertices[1].influences = first;
+    expected_geometry.vertices[2].influences = effective_second;
+    const auto isolated = [&] {
+        return document().object(peer) == peer_record && weight_source_record(source_mesh) == source_record &&
+            weight_source_record(target_mesh) == target_record && (!pinned || read(source_path) == source_bytes);
+    };
+    const auto committed = [&] {
+        return document().object(actor) == expected && isolated() && positions(to) == staged &&
+            exact_displacement(sibling_baseline, positions(sibling));
+    };
+    if (status->toPlainText() != "Weight copy applied." || !geometry || geometry->geometry != expected_geometry ||
+        document().revision() != revision + 1 || document().history_usage().undo_entries != std::get<2>(before) + 1 ||
+        document().history_usage().redo_entries != 0 || !document().dirty() || !committed() ||
+        scene_.previewed_weight_vertices() != 0) return fail(__LINE__);
+    qInfo("Native explicit weight copy dock Escape preserved authored state and a fresh Preview and Apply succeeded");
+    const auto applied_pixels = capture_pixels();
+    if (pixel_delta(baseline_pixels, applied_pixels, -70).value_or(0) == 0 ||
+        pixel_delta(baseline_pixels, applied_pixels, 15).value_or(0) == 0) return fail(__LINE__);
+    if (pinned) {
+        if (selected_weight_vertices(*geometry) != std::vector{t1, t2}) return fail(__LINE__);
+        qInfo("Native pinned explicit weight copy retained stable vertex IDs after Apply and framebuffer capture");
+    }
+    if (!pinned) {
+        choose_skin(alternate, actor);
+        const auto hidden_geometry = weight_target(inactive);
+        const auto hidden_positions = positions(inactive), visible_positions = positions(sibling);
+        if (!hidden_geometry || hidden_geometry->geometry != expected_geometry || hidden_positions.size() != 3 ||
+            visible_positions.size() != 3) return fail(__LINE__);
+        for (std::size_t i = 0; i < hidden_positions.size(); ++i)
+            if (hidden_positions[i] - visible_positions[i] != Vector2{0, -60}) return fail(__LINE__);
+        choose_skin({}, actor);
+        if (!positions(inactive).empty() || !committed()) return fail(__LINE__);
+        qInfo("Native explicit weight copy scoped framebuffer and shared attachments verified");
+    }
+    if (!invoke("history.undo") || document().object(actor) != actor_record || !isolated() ||
+        positions(to) != baseline || positions(sibling) != sibling_baseline ||
+        document().history_usage().undo_entries != std::get<2>(before) ||
+        document().history_usage().redo_entries != 1)
+        return fail(__LINE__);
+    const auto undone_pixels = capture_pixels();
+    if (!same_regions(baseline_pixels, undone_pixels) ||
+        !invoke("history.redo") || !committed() || document().history_usage().redo_entries != 0 ||
+        document().history_usage().undo_entries != std::get<2>(before) + 1 || !save_project(fixture))
+        return fail(__LINE__);
+    const auto saved = read(fixture);
+    if (saved.isEmpty() || !open_project(fixture) || !edit_target(actor) || !committed() ||
+        !weight_target() || weight_target()->geometry != expected_geometry || document().dirty() ||
+        document().history_usage().undo_entries || document().history_usage().redo_entries ||
+        QByteArray::fromStdString(ProjectFormat::encode(document()).value()) != saved) return fail(__LINE__);
+    if (!configure()) return fail(__LINE__);
+    const auto reopened_pixels = capture_pixels();
+    if (!same_regions(applied_pixels, reopened_pixels)) return fail(__LINE__);
+    preview->click();
+    if (apply->isEnabled() ||
+        !status->toPlainText().contains("already match") || document().dirty() ||
+        document().history_usage().undo_entries || !configure(false)) return fail(__LINE__);
+    preview->click();
+    if (!apply->isEnabled()) return fail(__LINE__);
+    apply->click();
+    expected_link.mesh_weights.at(target_mesh).vertices.erase(t1);
+    if (status->toPlainText() != "Weight copy applied." || document().object(actor) != expected ||
+        !isolated() || document().history_usage().undo_entries != 1) return fail(__LINE__);
+    toggle->setChecked(false);
+    lock->setChecked(false);
+    pick->setChecked(false);
+    dock->close();
+    if (!open_project(original_path)) return fail(__LINE__);
+    preview_character(original_owner);
+    scene_.prepare();
+    qInfo("Native explicit weight copy character isolation exact history and reopen verified");
+    return true;
+#else
+    static_cast<void>(window);
+    static_cast<void>(pinned);
     return false;
 #endif
 }

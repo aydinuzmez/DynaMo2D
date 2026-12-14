@@ -108,6 +108,25 @@ struct WeightCleanupOptions {
     ObjectId mesh, const MeshDefinition& geometry, std::span<const MeshVertexId> selection,
     WeightCleanupOptions options, std::span<const ObjectId> locked = {});
 
+/// Identity and effective geometry of an attachment resolved in the current edit context.
+struct WeightCopyEndpoint {
+    ObjectId rig, attachment, mesh;
+    const MeshDefinition& geometry;
+};
+
+struct WeightCopyPair {
+    MeshVertexId source, target;
+};
+
+/// Plan exact authored-row replacements for the entire target selection. Both endpoints must
+/// belong to the same rig. Paired edges and faces must agree, as must saved bind palettes and
+/// locked entries. Nonempty source rows must already sum to one within binary64 roundoff.
+/// Failure returns no batch. Empty edits mean no change. Callers must guard the snapshots
+/// against edits before submitting the returned batch or equivalent character overrides.
+[[nodiscard]] ProjectResult<EditMeshVertices> plan_weight_copy(
+    WeightCopyEndpoint source, WeightCopyEndpoint target, std::span<const MeshVertexId> selection,
+    std::span<const WeightCopyPair> pairs, std::span<const ObjectId> locked = {});
+
 class CompiledWarp {
   public:
     /// Apply row-major control offsets to the mapped rest points. Strength must be in [0, 1].

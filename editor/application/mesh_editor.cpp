@@ -30,7 +30,9 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <QTableWidget>
@@ -2177,6 +2179,136 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     QObject::connect(apply_cleanup, &QPushButton::clicked, cleanup_panel, [&registry] {
         static_cast<void>(registry.invoke("mesh.apply_weight_cleanup"));
     });
+    auto* copy_toggle = new QCheckBox(QStringLiteral("Explicit weight copy"), controls);
+    copy_toggle->setObjectName(QStringLiteral("weights.copy"));
+    weights_form->addRow(copy_toggle);
+    auto* copy_panel = new QWidget(controls);
+    auto* copy_form = new QFormLayout(copy_panel);
+    copy_form->setContentsMargins(0, 0, 0, 0);
+    weights_form->addRow(copy_panel);
+    copy_panel->hide();
+    auto* copy_source = new QComboBox(copy_panel);
+    copy_source->setObjectName(QStringLiteral("weights.copy.source"));
+    copy_source->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    copy_form->addRow(QStringLiteral("Source attachment"), copy_source);
+    const auto copy_text = [copy_panel](const QString& label, bool read_only, int lines) {
+        auto* field = new QPlainTextEdit(copy_panel);
+        field->setObjectName(label);
+        field->setReadOnly(read_only);
+        field->setLineWrapMode(QPlainTextEdit::NoWrap);
+        field->setFixedHeight(lines * field->fontMetrics().lineSpacing() + 12);
+        return field;
+    };
+    auto* source_ids = copy_text(QStringLiteral("weights.copy.source_ids"), true, 2);
+    auto* target_ids = copy_text(QStringLiteral("weights.copy.target_ids"), true, 2);
+    copy_form->addRow(QStringLiteral("Source vertex IDs"), source_ids);
+    copy_form->addRow(QStringLiteral("Selected target IDs"), target_ids);
+    auto* mapping = copy_text(QStringLiteral("weights.copy.pairs"), false, 3);
+    mapping->setPlaceholderText(QStringLiteral("One source ID = target ID per line"));
+    copy_form->addRow(QStringLiteral("Vertex pairs"), mapping);
+    auto* copy_status = copy_text(QStringLiteral("weights.copy.status"), true, 4);
+    copy_status->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    copy_form->addRow(copy_status);
+    auto* preview_copy = new QPushButton(QStringLiteral("Preview Copy"), copy_panel);
+    preview_copy->setObjectName(QStringLiteral("weights.copy.preview"));
+    auto* apply_copy = new QPushButton(QStringLiteral("Apply Copy"), copy_panel);
+    apply_copy->setObjectName(QStringLiteral("weights.copy.apply"));
+    apply_copy->setEnabled(false);
+    copy_form->addRow(preview_copy, apply_copy);
+    const auto source_id = [copy_source] {
+        return parse_object_id(copy_source->currentData().toString().toStdString());
+    };
+    const auto invalidate_copy = [&viewport, apply_copy, copy_status] {
+        viewport.cancel_weight_copy();
+        apply_copy->setEnabled(false);
+        copy_status->clear();
+    };
+    QObject::connect(mapping, &QPlainTextEdit::textChanged, copy_panel, invalidate_copy);
+    QObject::connect(copy_source, &QComboBox::currentIndexChanged, copy_panel,
+        [&viewport, source_id, source_ids, invalidate_copy] {
+            invalidate_copy();
+            const auto id = source_id();
+            source_ids->setPlainText(id ? viewport.weight_copy_vertex_ids(id) : QString{});
+        });
+    registry.add({"mesh.preview_weight_copy", "Preview Explicit Weight Copy", "Mesh", {},
+        input::InputContext::global, false, false,
+        [&viewport, source_id, mapping, copy_status, apply_copy, invalidate_copy](input::Trigger) {
+            invalidate_copy();
+            std::vector<WeightCopyPair> pairs;
+            for (const auto& line : mapping->toPlainText().split(u'\n')) {
+                if (line.trimmed().isEmpty()) continue;
+                const auto fields = line.split(u'=');
+                const auto read = [](const QString& field) {
+                    const auto id = parse_object_id(field.trimmed().toStdString());
+                    return MeshVertexId{id.scope, id.sequence};
+                };
+                if (fields.size() != 2 || !read(fields[0]) || !read(fields[1])) {
+                    copy_status->setPlainText(QStringLiteral("Enter one source ID = target ID per line."));
+                    return;
+                }
+                pairs.push_back({read(fields[0]), read(fields[1])});
+            }
+            copy_status->setPlainText(viewport.stage_weight_copy(source_id(), pairs));
+            apply_copy->setEnabled(viewport.weight_copy_ready());
+        }, [&viewport, copy_panel] { return copy_panel->isVisible() && viewport.weight_tool_active(); },
+        input::EditorMode::setup});
+    registry.add({"mesh.apply_weight_copy", "Apply Explicit Weight Copy", "Mesh", {},
+        input::InputContext::global, false, false,
+        [&viewport, copy_status, apply_copy](input::Trigger) {
+            const auto error = viewport.apply_weight_copy();
+            copy_status->setPlainText(error.isEmpty() ? QStringLiteral("Weight copy applied.") : error);
+            apply_copy->setEnabled(false);
+        }, [&viewport, copy_panel] { return copy_panel->isVisible() && viewport.weight_copy_ready(); },
+        input::EditorMode::setup});
+    QObject::connect(preview_copy, &QPushButton::clicked, copy_panel, [&registry] {
+        static_cast<void>(registry.invoke("mesh.preview_weight_copy"));
+    });
+    QObject::connect(apply_copy, &QPushButton::clicked, copy_panel, [&registry] {
+        static_cast<void>(registry.invoke("mesh.apply_weight_copy"));
+    });
+    using CopyContext = std::tuple<std::uint64_t, Revision, ObjectId, ObjectId>;
+    auto copy_context = std::make_shared<std::optional<CopyContext>>();
+    const auto refresh_copy = [&viewport, copy_panel, source_id, copy_source, source_ids, target_ids,
+                               mapping, copy_context, apply_copy, copy_status](const Viewport::WeightTarget* target) {
+        if (!copy_panel->isVisible()) return;
+        const bool ready = viewport.weight_copy_ready();
+        if (!ready && apply_copy->isEnabled()) {
+            apply_copy->setEnabled(false);
+            copy_status->setPlainText(QStringLiteral("Weight copy context changed. Preview again."));
+        }
+        if (!target) {
+            apply_copy->setEnabled(false);
+            return;
+        }
+        const CopyContext context{viewport.project_session(), viewport.document().revision(),
+                                  target->attachment, target->character};
+        if (*copy_context != context) {
+            const auto previous_id = source_id();
+            const QSignalBlocker blocker(copy_source);
+            copy_source->clear();
+            copy_source->addItem(QStringLiteral("Choose an attachment"));
+            for (const auto& [id, label] : viewport.weight_copy_sources()) {
+                copy_source->addItem(label, QString::fromStdString(id_string(id)));
+                if (id == previous_id) copy_source->setCurrentIndex(copy_source->count() - 1);
+            }
+            const auto id = source_id();
+            source_ids->setPlainText(id ? viewport.weight_copy_vertex_ids(id) : QString{});
+            if (!*copy_context || std::get<0>(**copy_context) != std::get<0>(context) ||
+                std::get<2>(**copy_context) != target->attachment ||
+                std::get<3>(**copy_context) != target->character || id != previous_id)
+                mapping->clear();
+            *copy_context = context;
+        }
+        const auto text = viewport.weight_copy_vertex_ids();
+        if (target_ids->toPlainText() != text) target_ids->setPlainText(text);
+    };
+    QObject::connect(copy_toggle, &QCheckBox::toggled, copy_panel,
+        [&viewport, copy_panel, refresh_copy, invalidate_copy](bool enabled) {
+            copy_panel->setVisible(enabled);
+            invalidate_copy();
+            const auto target = viewport.weight_target();
+            refresh_copy(target ? &*target : nullptr);
+        });
     auto ids = std::make_shared<std::vector<ObjectId>>();
     const auto apply_brush = [&viewport, ids, influence_list, brush_mode, radius, strength, falloff](bool lock) {
         const auto index = influence_list->currentIndex();
@@ -2211,9 +2343,10 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         viewport.select_weight_vertices(enabled);
     });
     const auto refresh_weights = [&viewport, &registry, controls, ids, influence_list, brush_mode, lock_influence,
-                                  picking, inspected, assign, automatic, inherit, limit, apply_cleanup, status] {
+                                  picking, inspected, assign, automatic, inherit, limit, apply_cleanup, status, refresh_copy] {
         const auto target = viewport.weight_target();
         const bool active = target && viewport.weight_tool_active() && registry.mode() == input::EditorMode::setup;
+        refresh_copy(active ? &*target : nullptr);
         controls->setEnabled(active);
         if (apply_cleanup->isEnabled() && !viewport.weight_cleanup_ready()) {
             apply_cleanup->setEnabled(false);
@@ -2248,13 +2381,15 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     auto* refresh_timer = new QTimer(weights_dock);
     refresh_timer->setInterval(150);
     QObject::connect(refresh_timer, &QTimer::timeout, controls, refresh_weights);
-    QObject::connect(weights_dock, &QDockWidget::visibilityChanged, controls, [refresh_timer, refresh_weights, invalidate_cleanup](bool shown) {
+    QObject::connect(weights_dock, &QDockWidget::visibilityChanged, controls,
+        [refresh_timer, refresh_weights, invalidate_cleanup, invalidate_copy](bool shown) {
         if (shown) {
             refresh_weights();
             refresh_timer->start();
         } else {
             refresh_timer->stop();
             invalidate_cleanup();
+            invalidate_copy();
         }
     });
     registry.menu(*menu, {"mesh.show_weights", "Weights", "Views", "Weights View",

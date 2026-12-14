@@ -19,8 +19,11 @@ class ViewportScene {
                       std::span<const AnimationPreviewValue> preview = {});
     void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);
     using BrushWeights = std::map<MeshVertexId, std::vector<MeshInfluence>>;
+    struct WeightPreviewScope {
+        ObjectId attachment, owner;
+    };
     void preview_weights(ObjectId mesh, Revision topology, ObjectId bone, Vector2 center, double radius,
-                         BrushWeights weights);
+                         BrushWeights weights, std::optional<WeightPreviewScope> scope = {});
     void clear_weight_preview();
     struct InspectorPreview {
         RigPose::StackPreview stack;
@@ -47,6 +50,7 @@ class ViewportScene {
     [[nodiscard]] std::optional<Transform2D> authoring_transform(ObjectId id) const;
     [[nodiscard]] std::optional<ObjectRecord> external_inspector_record(ObjectId id) const;
     [[nodiscard]] std::optional<ObjectRecord> pinned_source_record(ObjectId id) const;
+    [[nodiscard]] const Project* pinned_source() const;
     [[nodiscard]] AnimationTick authoring_tick() const noexcept { return animation_time_; }
     [[nodiscard]] bool authoring_pose() const noexcept { return pose_mode_; }
     bool begin_numeric_transform(std::span<const UpdateTransform> values);
@@ -153,6 +157,7 @@ class ViewportScene {
         Vector2 center;
         double radius;
         BrushWeights weights;
+        std::optional<WeightPreviewScope> scope;
     };
     std::optional<WeightPreview> weight_preview_;
     std::map<ObjectId, Vector2> warp_preview_, ffd_preview_;

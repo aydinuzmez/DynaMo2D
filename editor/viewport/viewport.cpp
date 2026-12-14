@@ -216,6 +216,7 @@ void Viewport::draw() {
     QElapsedTimer elapsed;
     elapsed.start();
     if (weight_cleanup_ && !weight_cleanup_ready()) cancel_weight_cleanup();
+    if (weight_copy_ && !weight_copy_ready()) cancel_weight_copy();
     scene_.prepare();
     const bool revision_changed = selection_revision_ != document().revision();
     prune_object_selection();
@@ -1623,32 +1624,38 @@ void Viewport::wheelEvent(QWheelEvent* event) {
     camera_.zoom_at(point(event->position()), std::exp(delta / 600));
     schedule_draw();
 }
-void Viewport::change_selection(std::vector<ObjectId> selection) {
+void Viewport::change_selection(std::vector<ObjectId> selection, bool record_history) {
     if (selection == selected_)
         return;
     if (scene_.dragging() || scene_.dragging_target() || bone_creation_ || paint_gesture_ || mesh_gesture_)
         cancel_input();
     ++mesh_edit_context_epoch_;
+    cancel_weight_copy();
     synchronize_mesh_selection(selection);
     if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
     selected_ = std::move(selection);
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
-    selections_.resize(selection_index_ + 1);
-    if (selections_.size() == 128)
-        selections_.erase(selections_.begin());
-    selections_.push_back(selected_);
-    selection_index_ = selections_.size() - 1;
+    if (record_history) {
+        selections_.resize(selection_index_ + 1);
+        if (selections_.size() == 128)
+            selections_.erase(selections_.begin());
+        selections_.push_back(selected_);
+        selection_index_ = selections_.size() - 1;
+    }
     schedule_draw();
 }
 void Viewport::prune_object_selection() {
     if (selection_revision_ == document().revision()) return;
     selection_revision_ = document().revision();
     if (mesh_attachment_ && !mesh_selection_.empty()) {
-        const auto attachment = document().object(mesh_attachment_);
+        const auto record = [this](ObjectId id) {
+            return mesh_tool_ == MeshTool::weights ? weight_source_record(id) : document().object(id);
+        };
+        const auto attachment = record(mesh_attachment_);
         const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
-        const auto mesh = binding ? document().object(binding->mesh) : std::nullopt;
+        const auto mesh = binding ? record(binding->mesh) : std::nullopt;
         const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
         if (!geometry || geometry->topology_revision != mesh_selection_topology_) mesh_selection_.clear();
     }
@@ -1669,17 +1676,13 @@ void Viewport::selection_history(bool next) {
         ++selection_index_;
     else if (!next && selection_index_ > 0)
         --selection_index_;
-    synchronize_mesh_selection(selections_[selection_index_]);
-    if (stack_selection_ && std::ranges::find(selections_[selection_index_], stack_selection_->mesh) == selections_[selection_index_].end())
-        stack_selection_.reset();
-    selected_ = selections_[selection_index_];
-    availability_dirty_ = true;
-    std::erase_if(selected_, [&](ObjectId id) {
+    auto selection = selections_[selection_index_];
+    std::erase_if(selection, [&](ObjectId id) {
         return !scene_.document()->object(id) && !scene_.external_inspector_record(id) &&
                std::ranges::find(scene_.items, id, &render::Item::id) == scene_.items.end() &&
                std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id) == scene_.bones.end();
     });
-    schedule_draw();
+    change_selection(std::move(selection), false);
 }
 bool Viewport::can_create_bone() const {
     if (mesh_tool_ != MeshTool::none || selected_.size() != 1 || !scene_.document()->object(selected_object()))
@@ -1705,12 +1708,14 @@ void Viewport::select_tool(char tool) {
 }
 void Viewport::enter_animate_mode() {
     ++mesh_edit_context_epoch_;
+    cancel_weight_copy();
     if (mode_ == 'n') select_tool('g');
     if (last_tool_ == 'n') last_tool_ = 'g';
     if (mesh_tool_ == MeshTool::weights) mesh_tool_ = MeshTool::none;
 }
 void Viewport::cancel_input() {
     cancel_weight_cleanup();
+    cancel_weight_copy();
     gesture_scope_.clear();
     outline_pointer_.reset();
     bone_creation_.reset();

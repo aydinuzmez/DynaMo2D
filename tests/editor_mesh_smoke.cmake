@@ -86,7 +86,14 @@ foreach(path IN ITEMS production cpu)
                               "Native Weights dock controlled exposure loss rejected late release"
                               "Native Weights dock attachment selection rejected late release"
                               "Native Weights dock character switch rejected late release"
-                              "Native Weights dock document replacement rejected late release and recovered editing")
+                              "Native Weights dock document replacement rejected late release and recovered editing"
+                              "Native explicit weight copy master disclosure and old external pin without overrides verified"
+                              "Native explicit weight copy stable IDs locks and stale contexts verified"
+                              "Native explicit weight copy focus loss restored both framebuffer regions and viewport Escape deselected"
+                              "Native explicit weight copy dock Escape preserved authored state and a fresh Preview and Apply succeeded"
+                              "Native explicit weight copy owner switch cleared framebuffer and disabled Apply with dock open"
+                              "Native explicit weight copy scoped framebuffer and shared attachments verified"
+                              "Native explicit weight copy character isolation exact history and reopen verified")
         if(NOT run MATCHES "${boundary}")
             message(FATAL_ERROR "Missing native weight boundary (${path}): ${boundary}\n${run}")
         endif()
@@ -125,7 +132,15 @@ endif()
 foreach(boundary IN ITEMS "Native pinned locked weight stroke matrix and impossible edit verified"
                           "Native pinned weight stroke rejected changed source revision and preserved history"
                           "Native pinned weight stroke rejected replacement with changed topology"
-                          "Native pinned weight stroke rejected different source identity at the same revision")
+                          "Native pinned weight stroke rejected different source identity at the same revision"
+                          "Native explicit weight copy stable IDs locks and stale contexts verified"
+                          "Native explicit weight copy focus loss restored both framebuffer regions and viewport Escape deselected"
+                          "Native explicit weight copy Previous and Next Selection cleared preview and disabled Apply"
+                          "Native explicit weight copy dock Escape preserved authored state and a fresh Preview and Apply succeeded"
+                          "Native explicit weight copy rejected same-pin attachment scope change"
+                          "Native explicit weight copy changed endpoints stale and missing pins preserved history and source bytes"
+                          "Native pinned explicit weight copy retained stable vertex IDs after Apply and framebuffer capture"
+                          "Native explicit weight copy character isolation exact history and reopen verified")
     if(NOT external_diagnostics MATCHES "${boundary}")
         message(FATAL_ERROR "Missing pinned weight boundary: ${boundary}\n${external_diagnostics}")
     endif()

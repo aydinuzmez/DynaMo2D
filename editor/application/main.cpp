@@ -650,7 +650,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                         }
                         if (external_weight_smoke) {
                             const bool ok = viewport->exercise_pinned_weight_dock() &&
-                                foundation::exercise_mesh_editor(window, *viewport, {});
+                                foundation::exercise_mesh_editor(window, *viewport, {}) &&
+                                viewport->exercise_weight_copy_dock(window, true);
                             qInfo() << "External character weights numeric paint reset undo redo" << ok;
                             app.exit(ok ? 0 : 1);
                             return;
@@ -676,7 +677,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             animation_panel && animation_panel->exercise_deformation([&](foundation::ObjectId clip) {
                                 return viewport->exercise_viewport_auto_key(
                                     clip, capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());
-                            });
+                            }) && viewport->exercise_weight_copy_dock(window, false);
                         qInfo() << "Mesh weight stroke cancellation undo redo" << ok;
                         app.exit(ok ? 0 : 1);
                     });
@@ -973,9 +974,14 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             shortcuts->use_profile(std::move(*custom));
         for (const auto& conflict : shortcuts->conflicts())
             qWarning().noquote() << "Shortcut conflict" << conflict;
+        const auto* weights_dock = window.findChild<QDockWidget*>(QStringLiteral("dynamo.viewport-weights"));
         router = std::make_unique<foundation::input::InputRouter>(
             actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
-            [viewport](QEvent& event) { return viewport->route_pointer(event); });
+            [viewport](QEvent& event) { return viewport->route_pointer(event); },
+            [viewport, weights_dock](QObject* target) {
+                const auto* widget = qobject_cast<QWidget*>(target);
+                return weights_dock && widget && weights_dock->isAncestorOf(widget) && viewport->weight_copy_ready();
+            });
     }
     window.setCentralWidget(QWidget::createWindowContainer(viewport, &window));
     if ((!development_run || workspace_smoke || workspace_capture) && rig_controls) {

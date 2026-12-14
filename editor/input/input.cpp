@@ -336,9 +336,9 @@ const Action* ShortcutManager::match(const QKeyEvent& event, InputContext contex
 
 InputRouter::InputRouter(const ActionRegistry& registry, const ShortcutManager& shortcuts, QObject& root,
                          QObject& viewport, std::function<void()> cancel,
-                         std::function<bool(QEvent&)> pointer)
+                         std::function<bool(QEvent&)> pointer, std::function<bool(QObject*)> cancel_on_escape)
     : registry_(registry), shortcuts_(shortcuts), root_(root), viewport_(viewport),
-      cancel_(std::move(cancel)), pointer_(std::move(pointer)) {
+      cancel_(std::move(cancel)), pointer_(std::move(pointer)), cancel_on_escape_(std::move(cancel_on_escape)) {
     qApp->installEventFilter(this);
 }
 void InputRouter::interrupt() {
@@ -385,6 +385,12 @@ bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     for (auto* parent = target; !owned && parent; parent = parent->parent())
         owned = parent == &root_;
     if (!owned || QApplication::activeModalWidget()) return false;
+    if (key.key() == Qt::Key_Escape && key.modifiers() == Qt::NoModifier &&
+        cancel_on_escape_ && cancel_on_escape_(target)) {
+        if (type == QEvent::ShortcutOverride) event->accept();
+        else if (!key.isAutoRepeat()) interrupt();
+        return true;
+    }
     const bool hierarchy_search = target == QApplication::focusWidget() &&
         target->objectName() == QStringLiteral("dynamo.hierarchy.search");
     if (!hierarchy_search && (protected_input(target) || protected_input(QApplication::focusWidget())))

@@ -1849,3 +1849,16 @@ Criterion 16 remains Testing / PARTIAL and professional coverage remains 16/87. 
 **PRO-042 Stage 1: PASS in the tested macOS ARM64 scope.** Native mesh smoke passed 1/1 in Debug (27.25 s), Release (7.54 s) and ASan/UBSan (30.36 s). Desktop background passed 67/67 in each configuration, and standalone headless passed 66/66 each in Debug, Release, RelWithDebInfo and ASan/UBSan. The native command was `DYNAMO_TRACE_CAPTURE=1 ctest --preset mac-arm64-editor-<configuration>-native -R '^editor[.]gpu-mesh-smoke$' -V`. Earlier integrated runs reached the pinned fixture but clicked before the dock re-enabled after mode restoration. The final test observes the dock's enabled state before sending input. It retains the same native deadlines and assertions.
 
 Baseline [Foundation 49183174826](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49183174826) passed all four jobs. PRO-041 Stage 1 remains PASS. PRO-043 is outside this checkpoint.
+
+### PRO-043 explicit weight copy
+
+**PASS for explicit weight copy on macOS ARM64 Release.** PRO-043 remains Partial / PARTIAL. Projection and boundary welding remain open. Criterion 16 remains Testing / PARTIAL and professional coverage remains 16/87.
+
+The Setup Weights dock stages explicit stable-ID pairs and discloses the master or character write owner, affected attachments including inactive skins, linked dependents and the external-pin warning before Apply. The copy planner validates one-to-one correspondence, paired adjacency, saved bind compatibility and exact locked entries. Apply revalidates the captured context and pinned endpoints and scope before submitting one authoritative edit.
+
+- Independent Release headless verification passed 17/17 focused tests and 70/70 non-GPU background CTest. Weight-copy oracles cover reordering, exact rows, ambiguous or missing pairs, incompatible bind and adjacency, lock conflicts, atomic rejection, master history and deterministic project round-trip.
+- Owner-operated macOS 26.6.1 ARM64 Release CTest passed 3/3 in 20.12 seconds. `editor.gpu-deformation` completed on Apple M4 Pro, `editor.gpu-mesh-smoke` exercised textured Metal and CPU fallback paths and a pinned character, and `editor.input` passed. Verification matched the reviewed source against before/after manifests and recomputed four executable hashes.
+- Native fixture markers confirm named master and attachment disclosure, stale endpoints and pins without writes, character and sibling isolation, immediate preview cleanup through selection history, owner changes and dock-focused Escape, a successful fresh Preview and Apply, exact history, and deterministic reopen. The sandbox-only GPU attempt reported no supported adapter and remains a separate result.
+- This checkpoint records macOS ARM64 Release native evidence. Hosted build/test and Windows D3D12 presentation are separate. D3D12 runtime remains NOT VERIFIED.
+
+[Readiness and acceptance rules](../design/PRO_043_READINESS.md) · [Issue #195](https://github.com/aydinuzmez/DynaMo2D/issues/195)

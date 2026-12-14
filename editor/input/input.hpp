@@ -115,8 +115,10 @@ class ShortcutManager {
 
 class InputRouter final : public QObject {
   public:
+    /// cancel_on_escape opts an owned event receiver into plain Escape interruption, including in protected fields.
     InputRouter(const ActionRegistry& registry, const ShortcutManager& shortcuts, QObject& root,
-                QObject& viewport, std::function<void()> cancel, std::function<bool(QEvent&)> pointer = {});
+                QObject& viewport, std::function<void()> cancel, std::function<bool(QEvent&)> pointer = {},
+                std::function<bool(QObject*)> cancel_on_escape = {});
     bool eventFilter(QObject* target, QEvent* event) override;
     void interrupt();
 
@@ -127,6 +129,7 @@ class InputRouter final : public QObject {
     QObject& viewport_;
     std::function<void()> cancel_;
     std::function<bool(QEvent&)> pointer_;
+    std::function<bool(QObject*)> cancel_on_escape_;
     std::map<int, QString> held_;
 };
 

@@ -203,6 +203,124 @@ TEST(Deformation, RejectsRestIntersectionsAndAllowsAnimatedOverlap) {
     EXPECT_TRUE(compile_mesh(data, {}, {}));
 }
 
+struct WeightCopyFixture {
+    const ObjectId rig{1, 1}, source_mesh{1, 2}, target_mesh{1, 3}, source_attachment{1, 4}, target_attachment{1, 5};
+    const ObjectId a{1, 6}, b{1, 7}, c{1, 8};
+    const MeshVertexId s1{2, 1}, s2{2, 2}, s3{2, 3}, t1{3, 1}, t2{3, 2}, t3{3, 3};
+    const std::array<MeshVertexId, 2> selection{t2, t1};
+    const std::array<WeightCopyPair, 2> pairs{{{s2, t2}, {s1, t1}}};
+    MeshDefinition source, target;
+
+    WeightCopyFixture() {
+        source.topology_revision = 5;
+        target.topology_revision = 11;
+        source.bones = {{a, {}}, {b, {{}, {4, 0}}}, {c, {}}};
+        target.bones = {source.bones[2], source.bones[0], source.bones[1]};
+        target.mesh_to_bind = {{2, 1, 0, 1}, {-2, 8}};
+        source.vertices = {{s2, {2, 0}, {1, 0}, {{b, 1}}}, {s3, {0, 2}, {0, 1}, {}},
+                           {s1, {0, 0}, {}, {{a, 0.25}, {c, 0}, {b, 0.75}}}};
+        target.vertices = {{t3, {0, 1}, {0.1, 0.5}, {{b, 0.5}, {a, 0.5}}},
+                           {t1, {0, 0}, {0.1, 0.2}, {{a, 1}, {c, 0}}},
+                           {t2, {1, 0}, {0.4, 0.2}, {{a, 1}}}};
+        source.triangles = {{{4, 1}, {s1, s2, s3}}};
+        target.triangles = {{{5, 9}, {t2, t3, t1}}};
+    }
+
+    [[nodiscard]] WeightCopyEndpoint from() const { return {rig, source_attachment, source_mesh, source}; }
+    [[nodiscard]] WeightCopyEndpoint to() const { return {rig, target_attachment, target_mesh, target}; }
+    [[nodiscard]] ProjectResult<EditMeshVertices> plan(std::span<const ObjectId> locks = {}) const {
+        return plan_weight_copy(from(), to(), selection, pairs, locks);
+    }
+};
+
+TEST(Deformation, WeightCopyExactRowsByStableIdAndNoOp) {
+    WeightCopyFixture f;
+    const auto before_source = f.source;
+    const auto before_target = f.target;
+    const std::array locks{f.c};
+    const auto planned = f.plan(locks);
+    ASSERT_TRUE(planned) << planned.error().detail;
+    EXPECT_EQ(planned->mesh, f.target_mesh);
+    EXPECT_EQ(planned->topology_revision, 11U);
+    ASSERT_EQ(planned->edits.size(), 2U);
+    const std::vector<MeshInfluence> first{{f.a, 0.25}, {f.c, 0}, {f.b, 0.75}}, second{{f.b, 1}};
+    EXPECT_EQ(planned->edits[0].vertex, f.t1);
+    EXPECT_EQ(planned->edits[0].influences, first);
+    EXPECT_EQ(planned->edits[1].vertex, f.t2);
+    EXPECT_EQ(planned->edits[1].influences, second);
+    for (const auto& edit : planned->edits) {
+        EXPECT_FALSE(edit.position);
+        EXPECT_FALSE(edit.uv);
+    }
+    EXPECT_EQ(f.source, before_source);
+    EXPECT_EQ(f.target, before_target);
+    f.target.vertices[1].influences = first;
+    f.target.vertices[2].influences = second;
+    const auto no_op = f.plan(locks);
+    ASSERT_TRUE(no_op);
+    EXPECT_TRUE(no_op->edits.empty());
+    const std::array rigid_pair{WeightCopyPair{f.s3, f.t3}};
+    const std::array rigid_selection{f.t3};
+    const auto rigid = plan_weight_copy(f.from(), f.to(), rigid_selection, rigid_pair, locks);
+    ASSERT_TRUE(rigid);
+    ASSERT_EQ(rigid->edits.size(), 1U);
+    ASSERT_TRUE(rigid->edits.front().influences);
+    EXPECT_TRUE(rigid->edits.front().influences->empty());
+}
+
+TEST(Deformation, WeightCopyRejectsAmbiguousOrIncompletePairsAndIncompatibleEndpoints) {
+    WeightCopyFixture f;
+    const std::array duplicate_source{WeightCopyPair{f.s1, f.t1}, WeightCopyPair{f.s1, f.t2}};
+    const std::array duplicate_target{WeightCopyPair{f.s1, f.t1}, WeightCopyPair{f.s2, f.t1}};
+    const std::array wrong_selection{f.t1, f.t3};
+    const std::array missing_source{WeightCopyPair{f.s1, f.t1}, WeightCopyPair{{99, 1}, f.t2}};
+    EXPECT_FALSE(plan_weight_copy(f.from(), f.to(), f.selection, duplicate_source));
+    EXPECT_FALSE(plan_weight_copy(f.from(), f.to(), f.selection, duplicate_target));
+    EXPECT_FALSE(plan_weight_copy(f.from(), f.to(), f.selection, missing_source));
+    EXPECT_FALSE(plan_weight_copy(f.from(), f.to(), wrong_selection, f.pairs));
+    EXPECT_FALSE(plan_weight_copy(f.from(), f.to(), f.selection, std::span(f.pairs).first(1)));
+    auto other = f.to();
+    other.mesh = f.source_mesh;
+    EXPECT_FALSE(plan_weight_copy(f.from(), other, f.selection, f.pairs));
+    auto same_attachment = f.to();
+    same_attachment.attachment = f.source_attachment;
+    EXPECT_FALSE(plan_weight_copy(f.from(), same_attachment, f.selection, f.pairs));
+    auto different_rig = f.to();
+    different_rig.rig = {9, 8};
+    EXPECT_FALSE(plan_weight_copy(f.from(), different_rig, f.selection, f.pairs));
+    f.target.bones.front().world.translation.x = 1;
+    EXPECT_FALSE(f.plan());
+    f.target.bones.front().world.translation.x = 0;
+    f.target.bones.pop_back();
+    EXPECT_FALSE(f.plan());
+}
+
+TEST(Deformation, WeightCopyRejectsMissingPairedEdgeAndInvalidLateRowAtomically) {
+    WeightCopyFixture f;
+    f.target.vertices.push_back({{3, 4}, {1, 1}, {1, 1}, {{f.a, 1}}});
+    f.target.triangles.front().vertices = {f.t2, {3, 4}, f.t3};
+    EXPECT_FALSE(f.plan());
+    f.target.triangles.front().vertices = {f.t2, f.t3, f.t1};
+    ASSERT_TRUE(f.plan());
+    const std::array locks{f.c};
+    f.target.vertices[2].influences.push_back({f.c, 0});
+    const auto before = f.target;
+    const auto absent_source = f.plan(locks);
+    ASSERT_FALSE(absent_source);
+    EXPECT_NE(absent_source.error().detail.find("locked"), std::string::npos);
+    EXPECT_EQ(f.target, before);
+    f.target.vertices[2].influences.pop_back();
+    f.target.vertices[1].influences.pop_back();
+    EXPECT_FALSE(f.plan(locks));
+    f.target.vertices[1].influences.push_back({f.c, 0});
+    f.source.vertices[0].influences = {{f.b, 0.75}, {f.c, 0.25}};
+    f.target.vertices[2].influences = {{f.a, 0.875}, {f.c, 0.125}};
+    EXPECT_FALSE(f.plan(locks));
+    f.target.vertices[2].influences = {{f.a, 1}};
+    f.source.vertices[0].influences = {{f.b, 0.75}};
+    EXPECT_FALSE(f.plan());
+}
+
 TEST(Deformation, WeightCleanupUsesNormalizedThresholdAndStableBoneTie) {
     const ObjectId locked{3, 1}, lower{3, 2}, higher{3, 3}, removed{3, 4};
     MeshDefinition mesh;

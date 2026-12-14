@@ -788,6 +788,112 @@ ProjectResult<EditMeshVertices> clean_mesh_weights(ObjectId mesh, const MeshDefi
     return edit;
 }
 
+ProjectResult<EditMeshVertices> plan_weight_copy(
+    WeightCopyEndpoint source, WeightCopyEndpoint target, std::span<const MeshVertexId> selection,
+    std::span<const WeightCopyPair> pairs, std::span<const ObjectId> locked) {
+    if (!source.rig || source.rig != target.rig || !source.attachment || !target.attachment ||
+        source.attachment == target.attachment || !source.mesh || !target.mesh || source.mesh == target.mesh)
+        return invalid(ProjectErrorCode::invalid_reference, "Weight copy requires distinct attachments and meshes in one rig");
+    const auto invertible = [](Transform2D transform) {
+        const auto inverse = transform.inverse();
+        return finite(transform) && inverse && finite(*inverse);
+    };
+    using Palette = std::map<ObjectId, Transform2D>;
+    using Vertices = std::map<MeshVertexId, const MeshVertex*>;
+    const auto index = [&](const MeshDefinition& mesh, Palette& palette, Vertices& vertices) {
+        if (!invertible(mesh.mesh_to_bind)) return false;
+        for (const auto& bone : mesh.bones)
+            if (!bone.id || !invertible(bone.world) || !palette.emplace(bone.id, bone.world).second)
+                return false;
+        for (const auto& vertex : mesh.vertices)
+            if (!vertex.id || !vertices.emplace(vertex.id, &vertex).second) return false;
+        return true;
+    };
+    Palette source_palette, target_palette;
+    Vertices source_vertices, target_vertices;
+    if (!index(source.geometry, source_palette, source_vertices) ||
+        !index(target.geometry, target_palette, target_vertices) || source_palette != target_palette)
+        return invalid(ProjectErrorCode::malformed, "Weight copy requires valid vertex IDs and matching saved bind palettes");
+
+    std::set<MeshVertexId> remaining(selection.begin(), selection.end());
+    if (remaining.empty() || remaining.size() != selection.size() || pairs.size() != selection.size())
+        return invalid(ProjectErrorCode::malformed, "Provide one explicit weight pair for every selected target vertex");
+    std::map<MeshVertexId, MeshVertexId> source_to_target, target_to_source;
+    for (const auto& pair : pairs) {
+        if (!source_vertices.contains(pair.source) || !target_vertices.contains(pair.target) ||
+            !remaining.erase(pair.target) || !source_to_target.emplace(pair.source, pair.target).second)
+            return invalid(ProjectErrorCode::invalid_reference, "Weight copy pairs must map unique existing vertices to the selection");
+        target_to_source.emplace(pair.target, pair.source);
+    }
+
+    // Compare the induced edges and faces in source IDs, independent of ordering and winding.
+    using Edge = std::array<MeshVertexId, 2>;
+    using Face = std::array<MeshVertexId, 3>;
+    const auto adjacency = [](const MeshDefinition& mesh, const Vertices& vertices, auto mapped)
+        -> std::optional<std::pair<std::set<Edge>, std::set<Face>>> {
+        std::pair<std::set<Edge>, std::set<Face>> result;
+        for (const auto& triangle : mesh.triangles) {
+            Face face;
+            for (std::size_t i = 0; i < face.size(); ++i) {
+                if (!vertices.contains(triangle.vertices[i])) return {};
+                face[i] = mapped(triangle.vertices[i]);
+            }
+            for (std::size_t i = 0; i < face.size(); ++i) {
+                const auto [a, b] = std::minmax(face[i], face[(i + 1) % face.size()]);
+                if (a && b) result.first.insert({a, b});
+            }
+            if (std::ranges::all_of(face, [](MeshVertexId id) { return bool(id); })) {
+                std::ranges::sort(face);
+                if (!result.second.insert(face).second) return {};
+            }
+        }
+        return result;
+    };
+    const auto source_adjacency = adjacency(source.geometry, source_vertices, [&](MeshVertexId id) {
+        return source_to_target.contains(id) ? id : MeshVertexId{};
+    });
+    const auto target_adjacency = adjacency(target.geometry, target_vertices, [&](MeshVertexId id) {
+        const auto entry = target_to_source.find(id);
+        return entry == target_to_source.end() ? MeshVertexId{} : entry->second;
+    });
+    if (!source_adjacency || !target_adjacency || source_adjacency != target_adjacency)
+        return invalid(ProjectErrorCode::malformed, "Weight copy pairs have incompatible adjacency");
+
+    using Entries = std::map<ObjectId, double>;
+    const auto read_row = [&](const std::vector<MeshInfluence>& row, bool normalized) -> std::optional<Entries> {
+        Entries entries;
+        for (const auto& [bone, weight] : row)
+            if (!source_palette.contains(bone) || !std::isfinite(weight) || weight < 0 ||
+                !entries.emplace(bone, weight).second)
+                return {};
+        long double total = 0;
+        for (const auto& [bone, weight] : entries) total += weight;
+        constexpr auto tolerance = 8 * std::numeric_limits<double>::epsilon();
+        if (!entries.empty() && (!std::isfinite(static_cast<double>(total)) || total <= 0 ||
+                                (normalized && std::abs(total - 1) > tolerance)))
+            return {};
+        return entries;
+    };
+    const auto entry = [](const Entries& row, ObjectId bone) -> std::optional<double> {
+        const auto found = row.find(bone);
+        return found == row.end() ? std::nullopt : std::optional{found->second};
+    };
+    EditMeshVertices edits{target.mesh, target.geometry.topology_revision, {}};
+    for (const auto& [target_id, source_id] : target_to_source) {
+        const auto& incoming = source_vertices.at(source_id)->influences;
+        const auto& existing = target_vertices.at(target_id)->influences;
+        const auto source_row = read_row(incoming, true);
+        const auto target_row = read_row(existing, false);
+        if (!source_row || !target_row)
+            return invalid(ProjectErrorCode::malformed, "Weight copy requires valid rows and normalized source weights");
+        for (const auto bone : locked)
+            if (entry(*source_row, bone) != entry(*target_row, bone))
+                return invalid(ProjectErrorCode::malformed, "Weight copy would change a locked influence entry");
+        if (incoming != existing) edits.edits.push_back({target_id, {}, {}, incoming});
+    }
+    return edits;
+}
+
 ProjectResult<CompiledWarp> compile_warp(WarpGrid grid, std::span<const Vector2> rest) {
     const auto extent = grid.maximum - grid.minimum;
     if (!finite(grid.minimum) || !finite(grid.maximum) || !finite(extent) || extent.x <= 0 || extent.y <= 0 ||

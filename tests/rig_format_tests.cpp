@@ -9,6 +9,120 @@
 
 namespace foundation {
 namespace {
+TEST(RigFormat, WeightCopyMasterHistoryPersistenceAndOldExternalPin) {
+    Project project;
+    const auto rig = rig_transaction_ref(0);
+    const auto a = rig_transaction_ref(1);
+    const auto b = rig_transaction_ref(2);
+    const MeshVertexId s1{2, 1}, s2{2, 2}, s3{2, 3}, t1{3, 1}, t2{3, 2}, t3{3, 3};
+    MeshDefinition source, target;
+    source.bones = {{a, {}}, {b, {}}};
+    target.bones = source.bones;
+    source.vertices = {{s2, {2, 0}, {1, 0}, {{b, 1}}}, {s3, {0, 2}, {0, 1}, {}},
+                       {s1, {0, 0}, {}, {{a, 0.25}, {b, 0.75}}}};
+    target.vertices = {{t3, {0, 2}, {0, 1}, {{a, 0.5}, {b, 0.5}}},
+                       {t1, {0, 0}, {}, {{a, 1}}}, {t2, {2, 0}, {1, 0}, {{a, 1}}}};
+    source.triangles = {{{5, 1}, {s1, s2, s3}}};
+    target.triangles = {{{5, 9}, {t1, t2, t3}}};
+    const auto image = project.execute(RegisterAsset{"parts/weights.png", {}})->created_assets.front();
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"A", rig, {}, {}, BoneDefinition{}},
+        CreateObject{"B", rig, {{}, {4, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Source Mesh", rig, {}, {}, source},
+        CreateObject{"Target Mesh", rig, {}, {}, target},
+        CreateObject{"Source Slot", a, {}, {}, SlotDefinition{0, "source"}},
+        CreateObject{"Target Slot", a, {}, {}, SlotDefinition{1, "target"}},
+        CreateObject{"Source Attachment", rig_transaction_ref(5), {}, image, MeshAttachmentDefinition{rig_transaction_ref(3)}},
+        CreateObject{"Target Attachment", rig_transaction_ref(6), {}, image, MeshAttachmentDefinition{rig_transaction_ref(4)}},
+        CreateObject{"Skin", rig, {}, {}, SkinDefinition{true, {
+            {rig_transaction_ref(5), "source", rig_transaction_ref(7)},
+            {rig_transaction_ref(6), "target", rig_transaction_ref(8)}}}},
+        CreateObject{"Inheriting Character", {}, {}, {}, CharacterDefinition{rig, {}, {}}},
+        CreateObject{"Overriding Character", {}, {}, {}, CharacterDefinition{rig, {}, {}}}});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto& ids = created->created_objects;
+    auto overriding = std::get<CharacterDefinition>(project.object(ids[11])->rig);
+    overriding.mesh_weights[ids[4]] = {0, {{t1, {{ids[1], 1}}}, {t2, {{ids[1], 1}}}}};
+    ASSERT_TRUE(project.execute(UpdateRig{ids[11], overriding}));
+    const auto inherited_record = project.object(ids[10]);
+    const auto overriding_record = project.object(ids[11]);
+    const auto source_record = project.object(ids[3]);
+    const auto target_record = project.object(ids[4]);
+    const auto& from = std::get<MeshDefinition>(source_record->rig);
+    const auto& to = std::get<MeshDefinition>(target_record->rig);
+    const auto initial_bytes = ProjectFormat::encode(project);
+    ASSERT_TRUE(initial_bytes);
+    const auto initial_source = ProjectFormat::decode(*initial_bytes);
+    ASSERT_TRUE(initial_source);
+    Project consumer;
+    const auto external = CharacterDefinition{.skeleton = ids[0], .external = ExternalRigPin{project.id(), project.revision()}};
+    const auto reference = consumer.execute(RegisterAsset{"master.dynamo", {}});
+    ASSERT_TRUE(reference);
+    const auto link = consumer.execute(CreateObject{"Pinned", {}, {}, reference->created_assets.front(), external});
+    ASSERT_TRUE(link);
+    const auto pinned = link->created_objects.front();
+    CharacterRigCache cache;
+    ASSERT_TRUE(cache.resolve(consumer, pinned, initial_source->get()));
+
+    const auto revision = project.revision();
+    const EditContext context{project.id(), revision};
+    const auto undo = project.history_usage().undo_entries;
+    const std::array selection{t1, t2};
+    const std::array pairs{WeightCopyPair{s2, t2}, WeightCopyPair{s1, t1}};
+    const auto planned = plan_weight_copy({ids[0], ids[7], ids[3], from}, {ids[0], ids[8], ids[4], to}, selection, pairs);
+    ASSERT_TRUE(planned) << planned.error().detail;
+    ASSERT_TRUE(project.execute(*planned, context));
+    auto expected = *target_record;
+    auto& expected_mesh = std::get<MeshDefinition>(expected.rig);
+    expected_mesh.vertices[1].influences = {{ids[1], 0.25}, {ids[2], 0.75}};
+    expected_mesh.vertices[2].influences = {{ids[2], 1}};
+    EXPECT_EQ(project.revision(), revision + 1);
+    EXPECT_EQ(project.history_usage().undo_entries, undo + 1);
+    EXPECT_EQ(project.object(ids[4]), expected);
+    EXPECT_EQ(project.object(ids[3]), source_record);
+    EXPECT_EQ(project.object(ids[10]), inherited_record);
+    EXPECT_EQ(project.object(ids[11]), overriding_record);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.object(ids[4]), target_record);
+    const auto after_undo = project.revision();
+    const auto dirty_after_undo = project.dirty();
+    const auto history_after_undo = project.history_usage();
+    EXPECT_FALSE(project.execute(*planned, context));
+    auto stale_topology = *planned;
+    ++stale_topology.topology_revision;
+    EXPECT_FALSE(project.execute(stale_topology, {project.id(), after_undo}));
+    EXPECT_EQ(project.revision(), after_undo);
+    EXPECT_EQ(project.dirty(), dirty_after_undo);
+    EXPECT_EQ(project.history_usage().undo_entries, history_after_undo.undo_entries);
+    EXPECT_EQ(project.history_usage().redo_entries, history_after_undo.redo_entries);
+    EXPECT_EQ(project.object(ids[4]), target_record);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.object(ids[4]), expected);
+
+    const auto encoded = ProjectFormat::encode(project);
+    ASSERT_TRUE(encoded);
+    const auto reopened = ProjectFormat::decode(*encoded);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), *encoded);
+    EXPECT_EQ((*reopened)->object(ids[4]), expected);
+    EXPECT_EQ((*reopened)->object(ids[3]), source_record);
+    EXPECT_FALSE(cache.resolve(consumer, pinned, reopened->get()));
+    const auto inherits = cache.resolve(**reopened, ids[10]);
+    const auto replaces = cache.resolve(**reopened, ids[11]);
+    ASSERT_TRUE(inherits && replaces);
+    RigPose inherited(inherits->definition);
+    RigPose overridden(replaces->definition, replaces->skin, replaces->regions, replaces->controls, replaces->mesh_weights);
+    const auto inherited_positions = inherited.mesh_positions(ids[8]);
+    const auto overridden_positions = overridden.mesh_positions(ids[8]);
+    ASSERT_EQ(inherited_positions.size(), 3U);
+    ASSERT_EQ(overridden_positions.size(), 3U);
+    EXPECT_EQ(inherited_positions[1], (Vector2{3, 0}));
+    EXPECT_EQ(inherited_positions[2], (Vector2{6, 0}));
+    EXPECT_EQ(overridden_positions[1], (Vector2{0, 0}));
+    EXPECT_EQ(overridden_positions[2], (Vector2{2, 0}));
+}
+
 TEST(RigFormat, CharacterWeightsKeepSharedGeometryAndBakeWhenMadeUnique) {
     Project project;
     const auto image = project.execute(RegisterAsset{"parts/weights.png", {}})->created_assets.front();

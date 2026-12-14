@@ -5,6 +5,7 @@
 #include "foundation/deformation.hpp"
 #include "renderer/attachment_outline.hpp"
 #include <QElapsedTimer>
+#include <QStringList>
 #include <QWindow>
 #include <functional>
 #include <memory>
@@ -191,6 +192,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
     [[nodiscard]] bool exercise_pinned_weight_dock();
+    [[nodiscard]] bool exercise_weight_copy_dock(QWidget& window, bool pinned);
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
     [[nodiscard]] QString sample() const;
@@ -228,8 +230,17 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString apply_weight_cleanup();
     [[nodiscard]] bool weight_cleanup_ready() const;
     void cancel_weight_cleanup();
+    /// List distinct attachments in the target rig and describe stable IDs for the explicit mapping.
+    [[nodiscard]] std::vector<std::pair<ObjectId, QString>> weight_copy_sources() const;
+    [[nodiscard]] QString weight_copy_vertex_ids(ObjectId source = {}) const;
+    /// Stage or commit one exact Setup Weights batch using the captured authoring context.
+    [[nodiscard]] QString stage_weight_copy(ObjectId source, std::span<const WeightCopyPair> pairs);
+    [[nodiscard]] QString apply_weight_copy();
+    [[nodiscard]] bool weight_copy_ready() const;
+    void cancel_weight_copy();
     void clear_weight_preview() {
         weight_cleanup_.reset();
+        weight_copy_.reset();
         scene_.clear_weight_preview();
         schedule_draw();
     }
@@ -330,12 +341,35 @@ class Viewport final : public QWindow {
         ViewportScene::BrushWeights rows;
     };
     std::optional<WeightCleanupPreview> weight_cleanup_;
+    struct WeightCopyScope {
+        QStringList siblings, dependents;
+        bool operator==(const WeightCopyScope&) const = default;
+    };
+    struct WeightCopyPreview {
+        WeightTarget target;
+        EditContext context;
+        std::uint64_t session, epoch;
+        std::vector<ObjectId> locks;
+        std::vector<MeshVertexId> selection;
+        std::optional<ExternalRigPin> pin;
+        ObjectRecord source_attachment, source_mesh, target_attachment, target_mesh;
+        ViewportScene::BrushWeights rows;
+        WeightCopyScope scope;
+        [[nodiscard]] bool endpoints_match(const Project& source) const;
+    };
+    std::optional<WeightCopyPreview> weight_copy_;
     ObjectId paint_bone_;
     WeightBrush weight_brush_;
     bool weight_vertex_selection_ = false;
     [[nodiscard]] bool weight_stroke_current(const PaintGesture& stroke) const;
     [[nodiscard]] QString commit_weight_rows(const WeightTarget& target, ViewportScene::BrushWeights rows,
-                                            EditContext context);
+                                            EditContext context, const Project* fresh_pin = nullptr);
+    [[nodiscard]] std::optional<WeightTarget> weight_target(ObjectId attachment) const;
+    [[nodiscard]] std::vector<MeshVertexId> selected_weight_vertices(const WeightTarget& target) const;
+    [[nodiscard]] const Project* weight_copy_project() const;
+    [[nodiscard]] WeightCopyScope weight_copy_scope(const WeightCopyPreview& staged, const Project& source) const;
+    [[nodiscard]] QString weight_copy_disclosure(const WeightCopyPreview& staged) const;
+    [[nodiscard]] ProjectResult<std::unique_ptr<Project>> load_weight_pin(ObjectId character) const;
     [[nodiscard]] std::optional<ObjectRecord> weight_source_record(ObjectId id) const;
     void dab_mesh_weights(Vector2 screen);
     void finish_mesh_weights();
@@ -382,7 +416,7 @@ class Viewport final : public QWindow {
     struct TransformGizmo { Vector2 center, x, y, uniform; };
     [[nodiscard]] std::optional<TransformGizmo> transform_gizmo() const;
     ViewportScene::TransformAxis pressed_axis_ = ViewportScene::TransformAxis::free;
-    void change_selection(std::vector<ObjectId> selection);
+    void change_selection(std::vector<ObjectId> selection, bool record_history = true);
     void selection_history(bool next);
     void select_tool(char tool);
     [[nodiscard]] bool can_create_bone() const;
