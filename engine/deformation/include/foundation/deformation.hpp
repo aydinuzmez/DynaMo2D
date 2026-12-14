@@ -97,6 +97,17 @@ struct WeightDab {
     ObjectId mesh, const MeshDefinition& geometry, ObjectId bone, WeightPaintMode mode,
     std::span<const WeightDab> dabs, std::span<const ObjectId> locked = {});
 
+struct WeightCleanupOptions {
+    std::optional<double> threshold;
+    // Zero disables the cap; otherwise the maximum is the mesh bind palette size.
+    std::size_t maximum_influences = 0;
+};
+
+/// Plan one selected-vertex edit batch. Failure returns no partial batch.
+[[nodiscard]] ProjectResult<EditMeshVertices> clean_mesh_weights(
+    ObjectId mesh, const MeshDefinition& geometry, std::span<const MeshVertexId> selection,
+    WeightCleanupOptions options, std::span<const ObjectId> locked = {});
+
 class CompiledWarp {
   public:
     /// Apply row-major control offsets to the mapped rest points. Strength must be in [0, 1].

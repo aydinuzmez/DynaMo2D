@@ -215,6 +215,7 @@ void Viewport::draw() {
     }
     QElapsedTimer elapsed;
     elapsed.start();
+    if (weight_cleanup_ && !weight_cleanup_ready()) cancel_weight_cleanup();
     scene_.prepare();
     const bool revision_changed = selection_revision_ != document().revision();
     prune_object_selection();
@@ -1709,6 +1710,7 @@ void Viewport::enter_animate_mode() {
     if (mesh_tool_ == MeshTool::weights) mesh_tool_ = MeshTool::none;
 }
 void Viewport::cancel_input() {
+    cancel_weight_cleanup();
     gesture_scope_.clear();
     outline_pointer_.reset();
     bone_creation_.reset();

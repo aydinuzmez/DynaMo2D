@@ -756,6 +756,7 @@ std::optional<Viewport::WeightTarget> Viewport::weight_target() const {
 }
 
 void Viewport::configure_weight_brush(WeightBrush brush, ObjectId bone) {
+    if (weight_brush_.locked != brush.locked || paint_bone_ != bone) cancel_weight_cleanup();
     if (paint_gesture_ && paint_gesture_->bone != bone) cancel_input();
     weight_brush_ = std::move(brush);
     paint_bone_ = bone;
@@ -763,6 +764,7 @@ void Viewport::configure_weight_brush(WeightBrush brush, ObjectId bone) {
 }
 
 void Viewport::select_weight_vertices(bool enabled) {
+    cancel_weight_cleanup();
     if (paint_gesture_) cancel_input();
     weight_vertex_selection_ = enabled;
     schedule_draw();
@@ -836,7 +838,89 @@ QString Viewport::commit_weight_rows(const WeightTarget& target, ViewportScene::
     return result ? QString{} : QString::fromStdString(result.error().detail);
 }
 
+void Viewport::cancel_weight_cleanup() {
+    if (weight_cleanup_) clear_weight_preview();
+}
+
+bool Viewport::weight_cleanup_ready() const {
+    if (!weight_cleanup_ || !input_actions_ || input_actions_->mode() != input::EditorMode::setup ||
+        paint_gesture_ || !weight_tool_active())
+        return false;
+    const auto& staged = *weight_cleanup_;
+    return project_session() == staged.session && mesh_edit_context_epoch_ == staged.epoch &&
+        scene_.document()->id() == staged.context.document && scene_.document()->revision() == staged.context.revision &&
+        mesh_attachment_ == staged.target.attachment &&
+        previewed_character() == staged.target.character && weight_brush_.locked == staged.locks;
+}
+
+QString Viewport::stage_weight_cleanup(WeightCleanupOptions options) {
+    cancel_weight_cleanup();
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
+        return QStringLiteral("Weight cleanup requires an idle Setup Weights tool.");
+    if (mesh_selection_.empty()) return QStringLiteral("Select vertices before previewing weight cleanup.");
+    auto target = weight_target();
+    if (!target) return QStringLiteral("The selected weight source is unavailable.");
+    if (mesh_selection_topology_ != target->geometry.topology_revision)
+        return QStringLiteral("The selected vertices belong to an older mesh topology.");
+    std::vector<MeshVertexId> selected;
+    for (const auto& element : mesh_selection_) {
+        if (element[0] >= target->geometry.vertices.size() || element[0] != element[1] || element[0] != element[2])
+            return QStringLiteral("Weight cleanup requires a current vertex selection.");
+        selected.push_back(target->geometry.vertices[element[0]].id);
+    }
+    auto edits = clean_mesh_weights(target->mesh, target->geometry, selected, options, weight_brush_.locked);
+    if (!edits) return QString::fromStdString(edits.error().detail);
+    if (edits->edits.empty()) return QStringLiteral("Selected weights are already clean.");
+    ViewportScene::BrushWeights rows;
+    for (auto& edit : edits->edits) rows.emplace(edit.vertex, std::move(*edit.influences));
+    weight_cleanup_ = WeightCleanupPreview{std::move(*target), {document().id(), document().revision()},
+        project_session(), mesh_edit_context_epoch_, weight_brush_.locked, std::move(rows)};
+    const auto& staged = *weight_cleanup_;
+    preview_weights(staged.target.mesh, staged.target.geometry.topology_revision, paint_bone_, {}, 1, staged.rows);
+    const auto owner = staged.target.character ? staged.target.character : staged.target.mesh;
+    return QStringLiteral("%1 affected vertices · %2").arg(staged.rows.size()).arg(write_scope(owner));
+}
+
+QString Viewport::apply_weight_cleanup() {
+    if (!weight_cleanup_ready()) {
+        cancel_weight_cleanup();
+        return QStringLiteral("Weight cleanup context changed. Preview again before applying.");
+    }
+    auto staged = std::exchange(weight_cleanup_, {});
+    clear_weight_preview();
+    if (staged->target.character) {
+        // Compare effective weights independently of authored ordering and unlocked zeros.
+        // Locked entries must still match in authored presence and value.
+        const auto source = weight_source_record(staged->target.mesh);
+        const auto* inherited = source ? std::get_if<MeshDefinition>(&source->rig) : nullptr;
+        if (!inherited) return QStringLiteral("The inherited weight source is unavailable.");
+        const auto normalized = [](const auto& influences) {
+            std::map<ObjectId, double> masses;
+            for (const auto& value : influences)
+                if (value.weight > 0) masses.emplace(value.bone, value.weight);
+            double total = 0;
+            for (const auto& [bone, weight] : masses) total += weight;
+            for (auto& [bone, weight] : masses) weight /= total;
+            return masses;
+        };
+        for (auto& [id, row] : staged->rows) {
+            const auto original = std::ranges::find(inherited->vertices, id, &MeshVertex::id);
+            if (original == inherited->vertices.end()) return QStringLiteral("A weight vertex is stale.");
+            const auto locked_entry = [](const auto& values, ObjectId bone) -> std::optional<double> {
+                const auto found = std::ranges::find(values, bone, &MeshInfluence::bone);
+                return found == values.end() ? std::nullopt : std::optional{found->weight};
+            };
+            if (std::ranges::all_of(staged->locks, [&](ObjectId bone) {
+                    return locked_entry(row, bone) == locked_entry(original->influences, bone);
+                }) && normalized(row) == normalized(original->influences))
+                row = original->influences;
+        }
+    }
+    return commit_weight_rows(staged->target, std::move(staged->rows), staged->context);
+}
+
 QString Viewport::assign_viewport_weights(WeightAssignment operation, double value) {
+    cancel_weight_cleanup();
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_)
         return QStringLiteral("Weight assignment requires an idle Setup viewport.");
     const auto target = weight_target();
@@ -1048,6 +1132,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         }))
         select_object(item->id);
     if (mesh_tool_ == MeshTool::weights) {
+        cancel_weight_cleanup();
         if ((deformation_animation_ && deformation_animation_->is_animating()) || authored->bones.empty())
             return true;
         const auto affine = item->transform * authored->mesh_to_bind * record->local;
@@ -1421,6 +1506,12 @@ void Viewport::draw_mesh_edit() {
         for (const auto& element : mesh_selection_)
             if (element[0] < edited.mesh->vertices.size())
                 geometry_.circle(mesh_world(edited, element[0]), 4 * unit, unit, {1, 0.75f, 0.25f, 1});
+        if (weight_cleanup_ready()) {
+            const auto& staged = *weight_cleanup_;
+            for (std::uint32_t i = 0; i < staged.target.geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i)
+                if (staged.rows.contains(staged.target.geometry.vertices[i].id))
+                    geometry_.circle(mesh_world(edited, i), 6 * unit, unit, {0.25f, 0.9f, 0.85f, 1});
+        }
         if (outline_pointer_ && !weight_vertex_selection_) {
             const auto radius = paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
             geometry_.circle(camera_.world(*outline_pointer_), radius * unit, unit, {1, 0.75f, 0.25f, 1});
@@ -4183,6 +4274,150 @@ bool Viewport::exercise_pinned_weight_dock() {
     const auto restored_error = check_marker(QStringLiteral("setup-weights-restored.png"), mark_location[vertex], mark_weight);
     if (restored_error > 8) return fail(__LINE__);
     qInfo() << "Pinned Weights rendered Animate and restored Setup marker errors" << animate_error << restored_error;
+    auto* cleanup = dock->findChild<QCheckBox*>("weights.cleanup");
+    auto* prune = dock->findChild<QCheckBox*>("weights.cleanup.prune");
+    auto* threshold = dock->findChild<QDoubleSpinBox*>("weights.cleanup.threshold");
+    auto* cleanup_status = dock->findChild<QLabel*>("weights.status");
+    auto* limit = dock->findChild<QSpinBox*>("weights.cleanup.limit");
+    auto* preview = dock->findChild<QPushButton*>("weights.cleanup.preview");
+    auto* apply = dock->findChild<QPushButton*>("weights.cleanup.apply");
+    if (!cleanup || !prune || !threshold || !cleanup_status || !limit || !preview || !apply ||
+        cleanup->isChecked() || prune->isChecked() || threshold->isEnabled())
+        return fail(__LINE__);
+    QElapsedTimer dock_refresh;
+    dock_refresh.start();
+    while (!cleanup->isEnabled() && dock_refresh.elapsed() < 500)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    if (!cleanup->isEnabled()) return fail(__LINE__);
+    cleanup->click();
+    const auto cleanup_before = document().revision();
+    const auto cleanup_history = document().history_usage();
+    preview->click();
+    if (weight_cleanup_ready() || apply->isEnabled() || !cleanup_status->text().contains("Select vertices") ||
+        document().revision() != cleanup_before ||
+        document().history_usage().undo_entries != cleanup_history.undo_entries) {
+        qWarning() << "Native cleanup empty-selection feedback" << cleanup_status->text() << mesh_selection_.size();
+        return fail(__LINE__);
+    }
+    bones->setCurrentIndex(locked_index);
+    lock->setChecked(true);
+    bones->setCurrentIndex(active_index);
+    pick->setChecked(true);
+    scene_.prepare();
+    const auto* cleanup_mesh = mesh_item();
+    if (!cleanup_mesh || limit->maximum() != 3) return fail(__LINE__);
+    const auto cleanup_screen = camera_.screen(mesh_world(*cleanup_mesh, vertex));
+    const QPointF cleanup_point(cleanup_screen.x, cleanup_screen.y);
+    QMouseEvent cleanup_press(QEvent::MouseButtonPress, cleanup_point, cleanup_point,
+                              Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent cleanup_release(QEvent::MouseButtonRelease, cleanup_point, cleanup_point,
+                                Qt::LeftButton, Qt::NoButton, {});
+    QCoreApplication::sendEvent(this, &cleanup_press);
+    QCoreApplication::sendEvent(this, &cleanup_release);
+    if (!mesh_selection_.contains({vertex, vertex, vertex})) return fail(__LINE__);
+    prune->click();
+    threshold->setValue(1);
+    preview->click();
+    if (!threshold->isEnabled() || apply->isEnabled() || weight_cleanup_ready() ||
+        document().revision() != cleanup_before || !cleanup_status->text().contains("positive unlocked survivor"))
+        return fail(__LINE__);
+    threshold->setValue(0.01);
+    limit->setValue(2);
+    preview->click();
+    if (!weight_cleanup_ready() || !apply->isEnabled() || scene_.previewed_weight_vertices() != 1 ||
+        document().revision() != cleanup_before || document().object(owner) != painted)
+        return fail(__LINE__);
+    const auto preview_rows = weight_cleanup_->rows;
+    const auto& previous_row = reopened->geometry.vertices[vertex].influences;
+    const auto& reduced = preview_rows.at(reopened->geometry.vertices[vertex].id);
+    const auto strongest = std::ranges::min_element(previous_row, [locked_bone](const auto& left, const auto& right) {
+        if (left.bone == locked_bone || right.bone == locked_bone)
+            return left.bone != locked_bone && right.bone == locked_bone;
+        return left.weight == right.weight ? left.bone < right.bone : left.weight > right.weight;
+    });
+    const auto preserved = amount(previous_row, locked_bone);
+    if (reduced.size() != 2 || amount(reduced, locked_bone) != preserved ||
+        amount(reduced, strongest->bone) != 1 - preserved)
+        return fail(__LINE__);
+    // Invalidate the pin between preview and Apply without touching the consuming document.
+    const auto changed_bytes = ProjectFormat::encode(**changed_source);
+    if (!changed_bytes || !write_source(QByteArray::fromStdString(*changed_bytes))) return fail(__LINE__);
+    apply->click();
+    QFile cleanup_source(source_file);
+    const bool preserved_on_disk = cleanup_source.open(QIODevice::ReadOnly) &&
+        cleanup_source.readAll() == QByteArray::fromStdString(*changed_bytes);
+    cleanup_source.close();
+    if (!write_source(exact_source) || !preserved_on_disk || !cleanup_status->text().contains("Pinned weight source changed") ||
+        document().revision() != cleanup_before ||
+        document().object(owner) != painted || !same_sources() ||
+        document().history_usage().undo_entries != cleanup_history.undo_entries ||
+        document().history_usage().redo_entries != cleanup_history.redo_entries)
+        return fail(__LINE__);
+    preview->click();
+    if (!apply->isEnabled()) return fail(__LINE__);
+    apply->click();
+    const auto cleaned_owner = document().object(owner);
+    const auto cleaned = weight_target();
+    if (!cleaned || !same_sources() || document().revision() != cleanup_before + 1 ||
+        document().history_usage().undo_entries != cleanup_history.undo_entries + 1 ||
+        scene_.previewed_weight_vertices() != 0)
+        return fail(__LINE__);
+    for (std::size_t i = 0; i < cleaned->geometry.vertices.size(); ++i) {
+        const auto& expected = i == vertex ? reduced : reopened->geometry.vertices[i].influences;
+        if (cleaned->geometry.vertices[i].influences != expected) return fail(__LINE__);
+    }
+    if (!document().undo() || document().object(owner) != painted ||
+        !document().redo() || document().object(owner) != cleaned_owner || !same_sources())
+        return fail(__LINE__);
+    const auto cleaned_state = ProjectFormat::encode(document());
+    if (!cleaned_state || !ProjectFormat::save(document(), path(copy_path)) || !open_project(copy_path))
+        return fail(__LINE__);
+    preview_character(owner);
+    scene_.prepare();
+    select_object(attachment);
+    if (!input_actions_->invoke("mesh.show_weights")) return fail(__LINE__);
+    const auto persisted = weight_target();
+    const auto persisted_state = ProjectFormat::encode(document());
+    if (!persisted || !persisted_state || *persisted_state != *cleaned_state || document().object(owner) != cleaned_owner ||
+        persisted->geometry.vertices != cleaned->geometry.vertices || !same_sources() ||
+        document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0)
+        return fail(__LINE__);
+    const auto inherited_mesh = std::get_if<MeshDefinition>(&master->rig);
+    if (!inherited_mesh) return fail(__LINE__);
+    auto equivalent = std::get<CharacterDefinition>(cleaned_owner->rig);
+    auto inherited_row = inherited_mesh->vertices[vertex].influences;
+    std::ranges::reverse(inherited_row);
+    for (auto& influence : inherited_row) influence.weight *= 0.5;
+    equivalent.mesh_weights[mesh].vertices.insert_or_assign(inherited_mesh->vertices[vertex].id, inherited_row);
+    if (!document().execute(UpdateRig{owner, std::move(equivalent)})) return fail(__LINE__);
+    bones->setCurrentIndex(locked_index);
+    lock->setChecked(false);
+    bones->setCurrentIndex(active_index);
+    prune->setChecked(false);
+    limit->setValue(0);
+    pick->setChecked(true);
+    scene_.prepare();
+    const auto* equivalent_item = mesh_item();
+    if (!equivalent_item) return fail(__LINE__);
+    const auto sample = camera_.screen(mesh_world(*equivalent_item, vertex));
+    const QPointF equivalent_point(sample.x, sample.y);
+    QMouseEvent equivalent_press(QEvent::MouseButtonPress, equivalent_point, equivalent_point,
+                                 Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent equivalent_release(QEvent::MouseButtonRelease, equivalent_point, equivalent_point,
+                                   Qt::LeftButton, Qt::NoButton, {});
+    QCoreApplication::sendEvent(this, &equivalent_press);
+    QCoreApplication::sendEvent(this, &equivalent_release);
+    preview->click();
+    if (!apply->isEnabled()) return fail(__LINE__);
+    apply->click();
+    const auto elided = document().object(owner);
+    if (!elided || !same_sources()) return fail(__LINE__);
+    const auto& sparse = std::get<CharacterDefinition>(elided->rig).mesh_weights;
+    if (const auto rows = sparse.find(mesh); rows != sparse.end() && rows->second.vertices.contains(inherited_mesh->vertices[vertex].id))
+        return fail(__LINE__);
+    qInfo("Native pinned Weights cleanup selected preview apply stale pin and exact history verified");
+    qInfo("Native pinned Weights cleanup deterministic reopen and inherited row elision verified");
+    cleanup->click();
     dock->close();
     if (!open_project(original_path)) return fail(__LINE__);
     preview_character(owner);

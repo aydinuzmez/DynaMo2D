@@ -115,7 +115,9 @@ endforeach()
 
 if(NOT external_result STREQUAL "0" OR
     NOT "${external_output}${external_diagnostics}" MATCHES "External character weights numeric paint reset undo redo true" OR
-    NOT "${external_output}${external_diagnostics}" MATCHES "Native pinned Weights dock numeric auto reset history and deterministic reopen verified")
+    NOT "${external_output}${external_diagnostics}" MATCHES "Native pinned Weights dock numeric auto reset history and deterministic reopen verified" OR
+    NOT "${external_output}${external_diagnostics}" MATCHES "Native pinned Weights cleanup selected preview apply stale pin and exact history verified" OR
+    NOT "${external_output}${external_diagnostics}" MATCHES "Native pinned Weights cleanup deterministic reopen and inherited row elision verified")
     message(FATAL_ERROR "External character weights smoke failed (${external_result}):
 ${external_output}${external_diagnostics}")
 endif()
@@ -171,3 +173,6 @@ foreach(measurement IN LISTS feedback)
 endforeach()
 message(STATUS "Native pinned Weights dock numeric auto reset history and deterministic reopen verified")
 message(STATUS "External character weights numeric paint reset undo redo true")
+
+message(STATUS "Native pinned Weights cleanup selected preview apply stale pin and exact history verified")
+message(STATUS "Native pinned Weights cleanup deterministic reopen and inherited row elision verified")

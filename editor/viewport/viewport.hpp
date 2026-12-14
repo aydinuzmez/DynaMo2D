@@ -224,7 +224,12 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString inspect_weight_selection() const;
     enum class WeightAssignment { numeric, automatic, inherit };
     [[nodiscard]] QString assign_viewport_weights(WeightAssignment operation, double value = 0);
+    [[nodiscard]] QString stage_weight_cleanup(WeightCleanupOptions options);
+    [[nodiscard]] QString apply_weight_cleanup();
+    [[nodiscard]] bool weight_cleanup_ready() const;
+    void cancel_weight_cleanup();
     void clear_weight_preview() {
+        weight_cleanup_.reset();
         scene_.clear_weight_preview();
         schedule_draw();
     }
@@ -317,6 +322,14 @@ class Viewport final : public QWindow {
         QString scope;
     };
     std::optional<PaintGesture> paint_gesture_;
+    struct WeightCleanupPreview {
+        WeightTarget target;
+        EditContext context;
+        std::uint64_t session, epoch;
+        std::vector<ObjectId> locks;
+        ViewportScene::BrushWeights rows;
+    };
+    std::optional<WeightCleanupPreview> weight_cleanup_;
     ObjectId paint_bone_;
     WeightBrush weight_brush_;
     bool weight_vertex_selection_ = false;

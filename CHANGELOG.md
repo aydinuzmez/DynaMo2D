@@ -6,6 +6,7 @@
 - Added skeletal rigging, shared master rigs and linked character overrides, centralized shortcut routing and shared animation clips.
 - Added weighted meshes, FFD, nested warp deformers, driven controls and representative Metal GPU deformation with a CPU reference path.
 - Added version 6 hierarchy order, workspaces, recovery, shortcut profiles and verified macOS transform, hierarchy, Inspector, constraint, attachment and slot authoring.
+- Added opt-in selected-vertex weight cleanup with lock-aware normalization, threshold pruning and influence limits.
 - Verified Stage 1 viewport weight authoring on macOS ARM64, including locked painting, pinned-rig persistence and rendered feedback.
 - Integrated the approved DynaMo application icon. The Stage A publication audit records remaining distribution and platform decisions.
 

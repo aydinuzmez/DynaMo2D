@@ -713,6 +713,81 @@ ProjectResult<EditMeshVertices> paint_mesh_weights(ObjectId mesh, const MeshDefi
     return edit;
 }
 
+ProjectResult<EditMeshVertices> clean_mesh_weights(ObjectId mesh, const MeshDefinition& geometry,
+                                                   std::span<const MeshVertexId> selection,
+                                                   WeightCleanupOptions options, std::span<const ObjectId> locked) {
+    if (!mesh || options.maximum_influences > geometry.bones.size() ||
+        (options.threshold && (!std::isfinite(*options.threshold) || *options.threshold < 0 || *options.threshold > 1)))
+        return invalid(ProjectErrorCode::malformed, "Invalid weight cleanup options");
+    EditMeshVertices edit{mesh, geometry.topology_revision, {}};
+    std::map<MeshVertexId, const MeshVertex*> vertices;
+    for (const auto& vertex : geometry.vertices)
+        vertices.emplace(vertex.id, &vertex);
+    const std::set<ObjectId> locks(locked.begin(), locked.end());
+    std::set<ObjectId> bound;
+    for (const auto& bone : geometry.bones) bound.insert(bone.id);
+    const std::set<MeshVertexId> selected(selection.begin(), selection.end());
+    for (const auto id : selected) {
+        const auto vertex = vertices.find(id);
+        if (!id || vertex == vertices.end())
+            return invalid(ProjectErrorCode::invalid_reference, "Weight cleanup vertex is missing");
+        const auto& original = vertex->second->influences;
+        if (original.empty()) continue;
+        std::map<ObjectId, double> ordered;
+        for (const auto& influence : original) {
+            if (!bound.contains(influence.bone) || !std::isfinite(influence.weight) || influence.weight < 0 ||
+                !ordered.emplace(influence.bone, influence.weight).second)
+                return invalid(ProjectErrorCode::malformed, "Invalid influence in weight cleanup");
+        }
+        double total = 0, locked_mass = 0;
+        std::size_t locked_positive = 0;
+        for (const auto& [bone, weight] : ordered) {
+            total += weight;
+            if (locks.contains(bone)) {
+                locked_mass += weight;
+                if (weight > 0) ++locked_positive;
+            }
+        }
+        if (!std::isfinite(total) || total <= 0 || locked_mass > 1)
+            return invalid(ProjectErrorCode::malformed, "Weight cleanup requires valid total and locked mass");
+        const auto cap = options.maximum_influences;
+        if (cap && locked_positive > cap)
+            return invalid(ProjectErrorCode::malformed, "Locked influences exceed the requested limit");
+        std::vector<MeshInfluence> survivors;
+        for (const auto& [bone, weight] : ordered)
+            if (!locks.contains(bone) && weight > 0 && (!options.threshold || weight / total >= *options.threshold))
+                survivors.push_back({bone, weight});
+        std::ranges::sort(survivors, [](const auto& left, const auto& right) {
+            return left.weight == right.weight ? left.bone < right.bone : left.weight > right.weight;
+        });
+        if (cap && survivors.size() > cap - locked_positive) survivors.resize(cap - locked_positive);
+        double surviving_mass = 0;
+        for (const auto& value : survivors) surviving_mass += value.weight;
+        const double available = 1 - locked_mass;
+        if (available > 0 && surviving_mass == 0)
+            return invalid(ProjectErrorCode::malformed, "No positive unlocked survivor can receive the remaining weight");
+        std::map<ObjectId, double> result;
+        for (const auto& [bone, weight] : ordered)
+            if (locks.contains(bone) || (weight == 0 && (!options.threshold || *options.threshold == 0)))
+                result.emplace(bone, weight);
+        for (const auto& value : survivors) {
+            const double normalized = surviving_mass == available ? value.weight :
+                (value.weight / surviving_mass) * available;
+            if (available > 0 && normalized == 0)
+                return invalid(ProjectErrorCode::malformed, "Weight cleanup normalization underflows");
+            result.emplace(value.bone, normalized);
+        }
+        if (result == ordered) continue;
+        std::vector<MeshInfluence> rows;
+        // Retain authored order for surviving entries so unchanged legacy rows remain exact.
+        for (const auto& value : original)
+            if (const auto entry = result.find(value.bone); entry != result.end())
+                rows.push_back({entry->first, entry->second});
+        edit.edits.push_back({id, {}, {}, std::move(rows)});
+    }
+    return edit;
+}
+
 ProjectResult<CompiledWarp> compile_warp(WarpGrid grid, std::span<const Vector2> rest) {
     const auto extent = grid.maximum - grid.minimum;
     if (!finite(grid.minimum) || !finite(grid.maximum) || !finite(extent) || extent.x <= 0 || extent.y <= 0 ||

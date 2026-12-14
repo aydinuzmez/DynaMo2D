@@ -2090,6 +2090,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     auto* numeric = number(QStringLiteral("Set selected weight"), 0, 1, 1);
     numeric->setObjectName(QStringLiteral("weights.numeric"));
     auto* status = new QLabel(controls);
+    status->setObjectName(QStringLiteral("weights.status"));
     status->setWordWrap(true);
     const auto command_button = [&](const QString& text, Viewport::WeightAssignment operation) {
         auto* button = new QPushButton(text, controls);
@@ -2107,6 +2108,75 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     auto* inherit = command_button(QStringLiteral("Reset to Inherited"), Viewport::WeightAssignment::inherit);
     inherit->setObjectName(QStringLiteral("weights.inherit"));
     weights_form->addRow(status);
+    auto* cleanup_toggle = new QCheckBox(QStringLiteral("Weight cleanup"), controls);
+    cleanup_toggle->setObjectName(QStringLiteral("weights.cleanup"));
+    weights_form->addRow(cleanup_toggle);
+    auto* cleanup_panel = new QWidget(controls);
+    auto* cleanup_form = new QFormLayout(cleanup_panel);
+    cleanup_form->setContentsMargins(0, 0, 0, 0);
+    weights_form->addRow(cleanup_panel);
+    cleanup_panel->hide();
+    auto* prune_enabled = new QCheckBox(QStringLiteral("Prune small influences"), cleanup_panel);
+    prune_enabled->setObjectName(QStringLiteral("weights.cleanup.prune"));
+    cleanup_form->addRow(prune_enabled);
+    auto* threshold = new QDoubleSpinBox(cleanup_panel);
+    threshold->setRange(0, 1);
+    threshold->setDecimals(6);
+    threshold->setSingleStep(0.01);
+    threshold->setEnabled(false);
+    threshold->setObjectName(QStringLiteral("weights.cleanup.threshold"));
+    cleanup_form->addRow(QStringLiteral("Normalized threshold"), threshold);
+    auto* limit = new QSpinBox(cleanup_panel);
+    limit->setSpecialValueText(QStringLiteral("Unlimited"));
+    limit->setRange(0, 0);
+    limit->setObjectName(QStringLiteral("weights.cleanup.limit"));
+    cleanup_form->addRow(QStringLiteral("Maximum influences"), limit);
+    auto* preview_cleanup = new QPushButton(QStringLiteral("Preview Selected"), cleanup_panel);
+    preview_cleanup->setObjectName(QStringLiteral("weights.cleanup.preview"));
+    auto* apply_cleanup = new QPushButton(QStringLiteral("Apply"), cleanup_panel);
+    apply_cleanup->setObjectName(QStringLiteral("weights.cleanup.apply"));
+    apply_cleanup->setEnabled(false);
+    cleanup_form->addRow(preview_cleanup, apply_cleanup);
+    const auto invalidate_cleanup = [&viewport, apply_cleanup, status] {
+        viewport.cancel_weight_cleanup();
+        apply_cleanup->setEnabled(false);
+        status->clear();
+    };
+    QObject::connect(cleanup_toggle, &QCheckBox::toggled, cleanup_panel,
+        [cleanup_panel, invalidate_cleanup](bool enabled) {
+            cleanup_panel->setVisible(enabled);
+            invalidate_cleanup();
+        });
+    QObject::connect(prune_enabled, &QCheckBox::toggled, cleanup_panel, [threshold, invalidate_cleanup](bool enabled) {
+        threshold->setEnabled(enabled);
+        invalidate_cleanup();
+    });
+    QObject::connect(threshold, &QDoubleSpinBox::valueChanged, cleanup_panel, invalidate_cleanup);
+    QObject::connect(limit, &QSpinBox::valueChanged, cleanup_panel, invalidate_cleanup);
+    registry.add({"mesh.preview_weight_cleanup", "Preview Selected Weight Cleanup", "Mesh", {},
+        input::InputContext::global, false, false,
+        [&viewport, status, prune_enabled, threshold, limit, apply_cleanup](input::Trigger) {
+            WeightCleanupOptions options;
+            if (prune_enabled->isChecked()) options.threshold = threshold->value();
+            options.maximum_influences = static_cast<std::size_t>(limit->value());
+            status->setText(viewport.stage_weight_cleanup(options));
+            apply_cleanup->setEnabled(viewport.weight_cleanup_ready());
+        }, [&viewport, cleanup_panel] { return cleanup_panel->isVisible() && viewport.weight_tool_active(); },
+        input::EditorMode::setup});
+    registry.add({"mesh.apply_weight_cleanup", "Apply Weight Cleanup", "Mesh", {},
+        input::InputContext::global, false, false,
+        [&viewport, status, apply_cleanup](input::Trigger) {
+            const auto error = viewport.apply_weight_cleanup();
+            status->setText(error.isEmpty() ? QStringLiteral("Weight cleanup applied.") : error);
+            apply_cleanup->setEnabled(false);
+        }, [&viewport, cleanup_panel] { return cleanup_panel->isVisible() && viewport.weight_cleanup_ready(); },
+        input::EditorMode::setup});
+    QObject::connect(preview_cleanup, &QPushButton::clicked, cleanup_panel, [&registry] {
+        static_cast<void>(registry.invoke("mesh.preview_weight_cleanup"));
+    });
+    QObject::connect(apply_cleanup, &QPushButton::clicked, cleanup_panel, [&registry] {
+        static_cast<void>(registry.invoke("mesh.apply_weight_cleanup"));
+    });
     auto ids = std::make_shared<std::vector<ObjectId>>();
     const auto apply_brush = [&viewport, ids, influence_list, brush_mode, radius, strength, falloff](bool lock) {
         const auto index = influence_list->currentIndex();
@@ -2141,11 +2211,17 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         viewport.select_weight_vertices(enabled);
     });
     const auto refresh_weights = [&viewport, &registry, controls, ids, influence_list, brush_mode, lock_influence,
-                                  picking, inspected, assign, automatic, inherit] {
+                                  picking, inspected, assign, automatic, inherit, limit, apply_cleanup, status] {
         const auto target = viewport.weight_target();
         const bool active = target && viewport.weight_tool_active() && registry.mode() == input::EditorMode::setup;
         controls->setEnabled(active);
+        if (apply_cleanup->isEnabled() && !viewport.weight_cleanup_ready()) {
+            apply_cleanup->setEnabled(false);
+            status->setText(QStringLiteral("Weight cleanup context changed. Preview again."));
+        }
         if (!active) return;
+        limit->setMaximum(static_cast<int>(std::min<std::size_t>(target->geometry.bones.size(),
+                                                                std::numeric_limits<int>::max())));
         std::vector<ObjectId> bones;
         for (const auto& bind : target->geometry.bones) bones.push_back(bind.id);
         const QSignalBlocker influence_blocker(influence_list), mode_blocker(brush_mode),
@@ -2172,12 +2248,13 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     auto* refresh_timer = new QTimer(weights_dock);
     refresh_timer->setInterval(150);
     QObject::connect(refresh_timer, &QTimer::timeout, controls, refresh_weights);
-    QObject::connect(weights_dock, &QDockWidget::visibilityChanged, controls, [refresh_timer, refresh_weights](bool shown) {
+    QObject::connect(weights_dock, &QDockWidget::visibilityChanged, controls, [refresh_timer, refresh_weights, invalidate_cleanup](bool shown) {
         if (shown) {
             refresh_weights();
             refresh_timer->start();
         } else {
             refresh_timer->stop();
+            invalidate_cleanup();
         }
     });
     registry.menu(*menu, {"mesh.show_weights", "Weights", "Views", "Weights View",

@@ -203,6 +203,81 @@ TEST(Deformation, RejectsRestIntersectionsAndAllowsAnimatedOverlap) {
     EXPECT_TRUE(compile_mesh(data, {}, {}));
 }
 
+TEST(Deformation, WeightCleanupUsesNormalizedThresholdAndStableBoneTie) {
+    const ObjectId locked{3, 1}, lower{3, 2}, higher{3, 3}, removed{3, 4};
+    MeshDefinition mesh;
+    mesh.topology_revision = 7;
+    mesh.bones = {{locked, {}}, {lower, {}}, {higher, {}}, {removed, {}}};
+    mesh.vertices = {{{2, 1}, {}, {}, {{locked, 0.25}, {higher, 0.3125}, {lower, 0.3125}, {removed, 0.125}}},
+                     {{2, 2}, {}, {}, {{lower, 2}, {higher, 2}}}};
+    const std::array selected{MeshVertexId{2, 1}};
+    const std::array locks{locked};
+    const auto boundary = clean_mesh_weights({1, 1}, mesh, selected, {0.125, 0}, locks);
+    ASSERT_TRUE(boundary);
+    EXPECT_TRUE(boundary->edits.empty());
+    const auto threshold_only = clean_mesh_weights({1, 1}, mesh, selected, {0.126, 0}, locks);
+    ASSERT_TRUE(threshold_only);
+    ASSERT_EQ(threshold_only->edits.size(), 1u);
+    EXPECT_EQ(*threshold_only->edits.front().influences,
+              (std::vector<MeshInfluence>{{locked, 0.25}, {higher, 0.375}, {lower, 0.375}}));
+    const auto capped = clean_mesh_weights({1, 1}, mesh, selected, {0.125, 2}, locks);
+    ASSERT_TRUE(capped);
+    ASSERT_EQ(capped->edits.size(), 1u);
+    EXPECT_EQ(capped->topology_revision, 7u);
+    EXPECT_EQ(capped->edits.front().vertex, selected.front());
+    EXPECT_EQ(*capped->edits.front().influences, (std::vector<MeshInfluence>{{locked, 0.25}, {lower, 0.75}}));
+    std::ranges::reverse(mesh.vertices.front().influences);
+    const auto reversed = clean_mesh_weights({1, 1}, mesh, selected, {0.125, 2}, locks);
+    ASSERT_TRUE(reversed);
+    EXPECT_EQ(*reversed->edits.front().influences, (std::vector<MeshInfluence>{{lower, 0.75}, {locked, 0.25}}));
+    const std::array unnormalized{MeshVertexId{2, 2}};
+    const auto normalized = clean_mesh_weights({1, 1}, mesh, unnormalized, {0.5, 0});
+    ASSERT_TRUE(normalized);
+    EXPECT_EQ(*normalized->edits.front().influences, (std::vector<MeshInfluence>{{lower, 0.5}, {higher, 0.5}}));
+}
+
+TEST(Deformation, WeightCleanupRejectsTheWholeBatchAndPreservesLockedAndEmptyRows) {
+    const ObjectId a{3, 1}, b{3, 2};
+    MeshDefinition mesh;
+    mesh.bones = {{a, {}}, {b, {}}};
+    mesh.vertices = {{{2, 1}, {}, {}, {{a, 2}}},
+                     {{2, 2}, {}, {}, {{a, 0.5}, {b, 0.5}}},
+                     {{2, 3}, {}, {}, {}},
+                     {{2, 4}, {}, {}, {{a, 1}, {b, 0}}}};
+    const auto before = mesh;
+    const std::array selected{MeshVertexId{2, 1}, MeshVertexId{2, 2}};
+    const std::array locks{a, b};
+    const std::array locked_row{MeshVertexId{2, 2}};
+    const auto unchanged = clean_mesh_weights({1, 1}, mesh, locked_row, {1, 2}, locks);
+    ASSERT_TRUE(unchanged);
+    EXPECT_TRUE(unchanged->edits.empty());
+    EXPECT_FALSE(clean_mesh_weights({1, 1}, mesh, locked_row, {{}, 1}, locks));
+    EXPECT_FALSE(clean_mesh_weights({1, 1}, mesh, selected, {0.75, 0}));
+    EXPECT_FALSE(clean_mesh_weights({1, 1}, mesh, selected, {{}, 0}, locks));
+    EXPECT_FALSE(clean_mesh_weights({1, 1}, mesh, selected, {{}, 3}));
+    EXPECT_FALSE(clean_mesh_weights({1, 1}, mesh, selected, {-0.1, 0}));
+    EXPECT_EQ(mesh, before);
+    const std::array zero_and_empty{MeshVertexId{2, 3}, MeshVertexId{2, 4}};
+    const auto normalize_only = clean_mesh_weights({1, 1}, mesh, zero_and_empty, {});
+    ASSERT_TRUE(normalize_only);
+    EXPECT_TRUE(normalize_only->edits.empty());
+    const auto zero_boundary = clean_mesh_weights({1, 1}, mesh, zero_and_empty, {0, 0});
+    ASSERT_TRUE(zero_boundary);
+    EXPECT_TRUE(zero_boundary->edits.empty());
+    const auto cleanup = clean_mesh_weights({1, 1}, mesh, zero_and_empty, {0.01, 0});
+    ASSERT_TRUE(cleanup);
+    ASSERT_EQ(cleanup->edits.size(), 1u);
+    EXPECT_EQ(*cleanup->edits.front().influences, (std::vector<MeshInfluence>{{a, 1}}));
+    const auto locked_zero = clean_mesh_weights({1, 1}, mesh, zero_and_empty, {{}, 1}, locks);
+    ASSERT_TRUE(locked_zero);
+    EXPECT_TRUE(locked_zero->edits.empty());
+    mesh.vertices[1].influences[0].weight = 0;
+    mesh.vertices[1].influences[1].weight = 0;
+    EXPECT_FALSE(clean_mesh_weights({1, 1}, mesh, selected, {}));
+    mesh.vertices[1].influences[0].weight = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(clean_mesh_weights({1, 1}, mesh, selected, {}));
+}
+
 TEST(Deformation, WeightPreviewPreservesLockedValuesAndSupportsCancellation) {
     MeshDefinition geometry;
     geometry.vertices = triangle().vertices;
