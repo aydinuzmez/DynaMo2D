@@ -1,0 +1,54 @@
+# DynaMo checkpoint orchestration
+
+The primary session acts as Lead. The project roles live in `.codex/agents/`. Load the checkout in a trusted local Codex session. Start autonomous execution only when an owner-approved operating budget is in force. The Lead may select an eligible approved roadmap item and prepare its checkpoint brief. Existing acceptance and phase gates apply even when the roadmap lists a later item.
+
+## One checkpoint
+
+1. **Lead** reads AGENTS.md, checks branch and remote, reviews owner-owned edits, and reads the approved issue, requirements and acceptance record. Write a bounded brief with the base SHA, allowed paths, acceptance checks, stop condition and publication authorization.
+2. **Developer** is the sole source writer. It implements the brief and runs focused background tests. The Lead freezes the candidate for independent review and records its identity.
+3. **Reviewer** checks scope, architecture, correctness, ownership and regression risk. **Verification** records commands, environment, first failures, reruns, evidence and the acceptance result. Read-only checks may run concurrently. Build profiles with shared output and foreground GUI tests run serially. Only one agent may control the graphical session, and only with explicit authorization.
+4. The Lead returns actionable findings to the Developer, then requests fresh independent review or verification for affected changes. Use at most two implementation correction cycles per checkpoint. Preserve logs and escalate the precise blocker when progress stalls.
+5. The Lead checks exact staged paths, diff, author and committer identity and authenticated publication account. Publish only authorized verified changes from the primary checkout, without rewriting history. Confirm hosted results and synchronize the checkpoint per AGENTS.md. After hosted CI and website reconciliation succeed, continue to the next eligible approved item within the remaining budget. Stop on unexpected remote movement, publication failure, or unresolved CI failure.
+
+## State and recovery
+
+Use the [roadmap](ROADMAP.md), [verification report](PHASE_07_VERIFICATION.md), professional registry, development inventory and [roadmap data contract](../design/ROADMAP_DATA_CONTRACT.md) as sources of truth. Git and issue evidence carry accepted decisions. Keep a short private run ledger outside tracked files with the issue, owner decision and scope, base and candidate identity, agent reports, test log locations, CI and deployment URLs, and next action. Record blockers and unresolved incidents by issue. Avoid duplicating the inventory or checking in private notes, local paths or raw logs.
+
+After interruption, resume the Codex session if available. Re-read the ledger and compare the current branch, remote, index and working tree against the recorded candidate. Re-run any unconfirmed gate. Check publication on the remote before attempting it again. Restart an interrupted child from the frozen brief when necessary.
+
+## Permissions and budget
+
+Custom role instructions constrain behavior. Native children inherit the session sandbox, approval mode and tool access. Use a read-only parent for a review-only run, or a separate read-only CLI session for an independently enforced review boundary. Verification may write build output and evidence in approved locations. Do not override managed controls or broaden permissions to avoid an approval gate.
+
+Escalate material product behavior, security, licensing, architecture, API/runtime and file-format changes, out-of-scope work, destructive Git operations, paid commitments and releases. Ordinary implementation decisions remain with the Lead. Preserve independent acceptance, verification and release status.
+
+The project caps concurrent child threads at two. The Lead delegates a bounded brief, keeps model selection inherited, avoids duplicate scans and reports, and stops repeated attempts that produce no new evidence. Scheduling and paid usage require an explicitly approved finite operating budget. A roadmap item with unresolved material decisions stays at planning.
+
+## Activation
+
+After owner approval, open the primary checkout in Codex and submit:
+
+> Enable the DynaMo checkpoint workflow for the following explicitly approved work item: [issue, scope, native-test authorization, publication authorization]. Act as Lead. Load docs/development/AGENT_WORKFLOW.md, use the Dynamo project roles, and complete the checkpoint within the approved scope. Stop at material owner gates and before any unapproved item.
+
+Use the [operator guide](LOCAL_CODEX_SUPERVISOR.md) for foreground execution, verified resume and the private checkpoint ledger. Keep scheduled execution disabled until the owner approves its time, usage and spending limits.
+
+## Infrastructure validation
+
+The local read-only demo completed with Codex CLI 0.177.3. The coordinator spawned the configured Developer to draft a checkpoint note in its response, then spawned the configured Reviewer to verify the note against Git HEAD and the read-only brief. Git verified the published PRO-042 checkpoint. The demo wrote no project files and did not invoke the GUI, publish, or perform feature implementation. Native test execution and publication from an orchestrated feature run remain to be validated after activation.
+
+Reproduce from the primary checkout with:
+
+```sh
+codex -s read-only -a on-request exec --json \
+  'Read-only workflow demonstration. Spawn dynamo_developer to draft a two-line checkpoint note in chat only. Then spawn dynamo_reviewer to check the note independently against Git HEAD and scope. No file edits, GUI, external writes, commits or pushes.'
+```
+
+## Controlled development authority
+
+The Lead owns routine roadmap selection, delegation, technical decisions and publication of independently verified checkpoints. Eligibility requires approved requirements, satisfied dependencies, a bounded allowlist, available verification and no unresolved material owner gate. An existing task restriction overrides general roadmap eligibility. PRO-043 currently permits readiness review and implementation planning. Proceed to implementation only if its actual requirements are approved and no material decision remains.
+
+Before a routine push, compare the full candidate and staged diffs, reconcile the exact remote baseline, and check for duplicate publication. Preserve unrelated owner changes and use a normal push to develop. Reconcile hosted CI and website synchronization before admitting the next checkpoint. A failed publication, unexpected remote state, unresolved hosted failure or unavailable required graphical session stops the checkpoint. Releases, destructive operations, force pushes, spending changes, permission expansion and work outside approved scope require separate approval.
+
+## Routine workflow context
+
+Track the workflow and operator guide with the role definitions and launcher. The Lead should use the tracked guide from the approved baseline and resolve ordinary implementation choices within the brief. When required evidence is absent from that baseline, preflight resolves it through the brief's explicitly approved evidence sources. Record and verify the source SHA-256, supply the minimum required text read-only, and keep the evidence outside the editable candidate paths. Never treat evidence as new authorization or use it to widen permissions. Stop for an owner decision when the missing source changes the approved scope or cannot be verified.

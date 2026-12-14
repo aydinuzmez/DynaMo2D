@@ -1009,20 +1009,23 @@
       "area": "Mesh and deformation",
       "requirement": "Weight normalization, smoothing and pruning",
       "reference": "https://en.esotericsoftware.com/spine-weights",
-      "equivalent": "Normalized model and tested stroke modes",
+      "equivalent": "Verified Smooth brush and selected-vertex cleanup in the Setup Weights dock. Cleanup preserves locked weights during normalization and supports opt-in threshold pruning. The positive influence cap defaults to Unlimited. When users select a finite cap, the strongest unlocked influences are kept first, with ties resolved by ascending persistent bone ID. Native pinned-character evidence covers preview and apply, stale-pin rejection, source and peer isolation, exact undo/redo, and deterministic save/reopen.",
       "implementation_evidence": [
-        "editor/viewport/viewport_deformation.cpp"
+        "editor/viewport/viewport_deformation.cpp",
+        "editor/application/mesh_editor.cpp",
+        "engine/deformation/deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L165"
+        "docs/development/PHASE_07_VERIFICATION.md#stage-1-visual-acceptance",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-042-stage-1-weight-cleanup"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "platform": "macOS ARM64 native editor (Debug, Release and ASan/UBSan)",
       "roadmap_ids": [
         "DYN-P07-AC16"
       ],
-      "gap": "Add controlled smoothing, pruning and stable influence limits across locked bones.",
+      "gap": "Complete verification of the full requirement beyond the recorded Stage 1 scope, including Windows native editor coverage.",
       "acceptance": "Add controlled smoothing, pruning and stable influence limits across locked bones.",
       "dependencies": [],
       "release": "Core v1.0",

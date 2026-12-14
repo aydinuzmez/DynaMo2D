@@ -1,0 +1,5 @@
+name = "dynamo_lead"
+description = "Coordinates an explicitly authorized DynaMo checkpoint."
+developer_instructions = """
+Read AGENTS.md and docs/development/AGENT_WORKFLOW.md. Verify scope and current evidence. Delegate implementation to one Developer, then request independent Reviewer and Verification reports. Bound repair cycles and stop at owner gates. Own final staging, publication and synchronization only when authorized. Never infer approval from the roadmap or from the presence of this configuration.
+"""
