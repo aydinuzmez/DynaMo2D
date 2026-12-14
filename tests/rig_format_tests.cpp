@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <random>
 #include <fstream>
 #include "foundation/project_format.hpp"
@@ -121,6 +123,516 @@ TEST(RigFormat, WeightCopyMasterHistoryPersistenceAndOldExternalPin) {
     EXPECT_EQ(inherited_positions[2], (Vector2{6, 0}));
     EXPECT_EQ(overridden_positions[1], (Vector2{0, 0}));
     EXPECT_EQ(overridden_positions[2], (Vector2{2, 0}));
+}
+
+struct WeightProjectionProject {
+    Project project;
+    const MeshVertexId s1{2, 1}, s2{2, 2}, s3{2, 3}, t1{3, 1}, t2{3, 2}, t3{3, 3};
+    std::vector<ObjectId> ids;
+
+    ProjectResult<EditReceipt> create() {
+        return create([](MeshDefinition&, MeshDefinition&) {});
+    }
+
+    ProjectResult<EditReceipt> create(auto configure_geometry) {
+        const auto skeleton = rig_transaction_ref(0);
+        const auto a = rig_transaction_ref(1), b = rig_transaction_ref(2);
+        MeshDefinition source, target;
+        source.bones = {{a, {}}, {b, {}}};
+        target.bones = source.bones;
+        source.vertices = {{s1, {}, {}, {{a, 1}}}, {s2, {2, 0}, {1, 0}, {{b, 1}}},
+                           {s3, {0, 2}, {0, 1}, {{a, 1}}}};
+        target.vertices = {{t1, {}, {}, {{b, 1}}}, {t2, {1, 0}, {1, 0}, {{a, 1}}},
+                           {t3, {0, 1}, {0, 1}, {{a, 1}}}};
+        source.triangles = {{{4, 1}, {s1, s2, s3}}};
+        target.triangles = {{{4, 2}, {t1, t2, t3}}};
+        target.mesh_to_bind = {{2, 0, 0, 1}, {0.5, 0.5}};
+        configure_geometry(source, target);
+        const auto asset = project.execute(RegisterAsset{"texture.png", {}});
+        if (!asset) return std::unexpected(asset.error());
+        const auto image = asset->created_assets.front();
+        auto result = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"A", skeleton, {}, {}, BoneDefinition{}},
+            CreateObject{"B", skeleton, {{}, {4, 0}}, {}, BoneDefinition{}},
+            CreateObject{"Source", skeleton, {}, {}, source},
+            CreateObject{"Destination", skeleton, {}, {}, target},
+            CreateObject{"Source slot", a, {}, {}, SlotDefinition{0, "source"}},
+            CreateObject{"Target slot", a, {}, {}, SlotDefinition{1, "target"}},
+            CreateObject{"Sibling slot", a, {}, {}, SlotDefinition{2, "sibling"}},
+            CreateObject{"Source attachment", rig_transaction_ref(5), {}, image, MeshAttachmentDefinition{rig_transaction_ref(3)}},
+            CreateObject{"Target attachment", rig_transaction_ref(6), {{}, {0.125, 0}}, image, MeshAttachmentDefinition{rig_transaction_ref(4)}},
+            CreateObject{"Sibling attachment", rig_transaction_ref(7), {{}, {3, 0}}, image, MeshAttachmentDefinition{rig_transaction_ref(4)}},
+            CreateObject{"Skin", skeleton, {}, {}, SkinDefinition{true, {
+                {rig_transaction_ref(5), "source", rig_transaction_ref(8)},
+                {rig_transaction_ref(6), "target", rig_transaction_ref(9)},
+                {rig_transaction_ref(7), "sibling", rig_transaction_ref(10)}}}},
+            CreateObject{"Actor", {}, {}, {}, CharacterDefinition{.skeleton = skeleton}},
+            CreateObject{"Peer", {}, {}, {}, CharacterDefinition{.skeleton = skeleton}}});
+        if (result) ids = result->created_objects;
+        return result;
+    }
+
+    [[nodiscard]] auto plan(const MeshDefinition& source, const MeshDefinition& target,
+                            WeightProjectionPlacement destination, WeightProjectionPlacement origin = {}) const {
+        return plan_weight_projection({ids[0], ids[8], ids[3], source}, origin,
+            {ids[0], ids[9], ids[4], target}, destination, std::array{t1});
+    }
+};
+
+TEST(RigFormat, WeightProjectionMasterTransactionRollsBackAndReopensDeterministically) {
+    WeightProjectionProject f;
+    const auto created = f.create();
+    ASSERT_TRUE(created) << created.error().detail;
+    auto& project = f.project;
+    const auto& ids = f.ids;
+    const auto source = project.object(ids[3]), target = project.object(ids[4]);
+    const auto actor = project.object(ids[12]), peer = project.object(ids[13]);
+    const auto& from = std::get<MeshDefinition>(source->rig);
+    const auto& to = std::get<MeshDefinition>(target->rig);
+    const auto baseline = ProjectFormat::encode(project);
+    ASSERT_TRUE(baseline);
+    const auto old = ProjectFormat::decode(*baseline);
+    ASSERT_TRUE(old);
+    Project consumer;
+    const auto asset = consumer.execute(RegisterAsset{"external.dynamo", {}});
+    ASSERT_TRUE(asset);
+    const auto external = consumer.execute(CreateObject{"Pinned", {}, {}, asset->created_assets.front(),
+        CharacterDefinition{.skeleton = ids[0], .external = ExternalRigPin{project.id(), project.revision()}}});
+    ASSERT_TRUE(external);
+    const auto pinned = external->created_objects.front();
+    CharacterRigCache cache;
+    ASSERT_TRUE(cache.resolve(consumer, pinned, old->get()));
+
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    const auto dirty = project.dirty();
+    const auto unchanged = [&] {
+        EXPECT_EQ(ProjectFormat::encode(project).value(), *baseline);
+        EXPECT_EQ(project.revision(), revision);
+        EXPECT_EQ(project.dirty(), dirty);
+        EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+        EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+    };
+    const auto plan = f.plan(from, to, {project.object(ids[9])->local, {}});
+    ASSERT_TRUE(plan) << plan.error().detail;
+    ASSERT_EQ(plan->edits.size(), 1U);
+    const std::vector<MeshInfluence> row{{ids[1], 0.625}, {ids[2], 0.375}};
+    EXPECT_EQ(*plan->edits.front().influences, row);
+    unchanged();
+    auto stale = *plan;
+    ++stale.topology_revision;
+    const EditContext guard{project.id(), revision};
+    EXPECT_FALSE(project.execute(stale, guard));
+    auto invalid = *plan;
+    invalid.edits.push_back({{7, 7}, {}, {}, row});
+    EXPECT_FALSE(project.execute(invalid, guard));
+    unchanged();
+    ASSERT_TRUE(project.execute(*plan, guard));
+    auto committed = *target;
+    std::get<MeshDefinition>(committed.rig).vertices[0].influences = row;
+    EXPECT_EQ(project.object(ids[4]), committed);
+    EXPECT_EQ(project.object(ids[3]), source);
+    EXPECT_EQ(project.object(ids[12]), actor);
+    EXPECT_EQ(project.object(ids[13]), peer);
+    EXPECT_EQ(project.revision(), revision + 1);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries + 1);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.object(ids[4]), target);
+    EXPECT_EQ(project.history_usage().redo_entries, 1U);
+    const auto undone = ProjectFormat::encode(project).value();
+    EXPECT_FALSE(project.execute(*plan, guard));
+    EXPECT_EQ(ProjectFormat::encode(project).value(), undone);
+    EXPECT_EQ(project.history_usage().redo_entries, 1U);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.object(ids[4]), committed);
+    const auto bytes = ProjectFormat::encode(project);
+    ASSERT_TRUE(bytes);
+    const auto reopened = ProjectFormat::decode(*bytes);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), *bytes);
+    EXPECT_EQ((*reopened)->object(ids[4]), committed);
+    EXPECT_FALSE(cache.resolve(consumer, pinned, reopened->get()));
+    EXPECT_TRUE(cache.resolve(consumer, pinned, old->get()));
+}
+
+TEST(RigFormat, WeightProjectionInvalidEndpointRecordsLeaveProjectAndHistoryExact) {
+    for (const bool collapse : {false, true}) {
+        for (const bool source_fails : {false, true}) {
+            SCOPED_TRACE(testing::Message() << "collapse=" << collapse << " source=" << source_fails);
+            WeightProjectionProject f;
+            const double d = std::ldexp(1.0, -30), shift = std::ldexp(1.0, 54);
+            const Transform2D local = collapse ? Transform2D{} : Transform2D{{1, 1, 0, d}, {}};
+            ASSERT_TRUE(f.create([&](MeshDefinition& source, MeshDefinition& target) {
+                source.vertices[1].position = {1, 0};
+                source.vertices[2].position = {0, 1};
+                source.mesh_to_bind = target.mesh_to_bind = collapse
+                    ? Transform2D{{8, 0, 0, 8}, {shift, 0}} : Transform2D{};
+                (source_fails ? source : target).mesh_to_bind = collapse
+                    ? Transform2D{{}, {shift, 0}} : Transform2D{{1, 1, 1, 1 + d}, {}};
+            }));
+            auto& project = f.project;
+            const auto& ids = f.ids;
+            ASSERT_TRUE(project.execute(std::vector<ProjectCommand>{
+                UpdateTransform{ids[8], source_fails ? local : Transform2D{}},
+                UpdateTransform{ids[9], source_fails ? Transform2D{} : local}}));
+            ASSERT_TRUE(project.execute(UpdateTransform{ids[10], {{}, {4, 0}}}));
+            ASSERT_TRUE(project.undo());
+            const auto source = project.object(ids[3]), target = project.object(ids[4]);
+            const auto baseline = ProjectFormat::encode(project).value();
+            const auto history = project.history_usage();
+            const auto revision = project.revision();
+            const auto dirty = project.dirty();
+            ASSERT_GT(history.redo_entries, 0U);
+            const auto rejected = f.plan(std::get<MeshDefinition>(source->rig), std::get<MeshDefinition>(target->rig),
+                                         {project.object(ids[9])->local, {}}, {project.object(ids[8])->local, {}});
+            ASSERT_FALSE(rejected);
+            EXPECT_NE(rejected.error().detail.find(collapse ? "collapsed" : "composed transform"), std::string::npos);
+            EXPECT_EQ(ProjectFormat::encode(project).value(), baseline);
+            EXPECT_EQ(project.revision(), revision);
+            EXPECT_EQ(project.dirty(), dirty);
+            EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+            EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+        }
+    }
+}
+
+TEST(RigFormat, WeightProjectionLooseVertexIncidenceRejectsWithoutWrites) {
+    const double shift = std::ldexp(1.0, 54);
+    for (const bool on_source : {false, true}) {
+        for (const double y : {7.0, 8.0}) {
+            SCOPED_TRACE(testing::Message() << "source=" << on_source << " y=" << y);
+            WeightProjectionProject f;
+            ASSERT_TRUE(f.create([&](MeshDefinition& source, MeshDefinition& target) {
+                source.vertices[1].position = target.vertices[1].position = {8, 0};
+                source.vertices[2].position = target.vertices[2].position = {0, 8};
+                source.mesh_to_bind = target.mesh_to_bind = {};
+                (on_source ? source : target).vertices.push_back({{6, 1}, {1, y}, {}, {}});
+            }));
+            auto& project = f.project;
+            const auto& ids = f.ids;
+            const Transform2D translation{{}, {shift, 0}};
+            ASSERT_TRUE(project.execute(std::vector<ProjectCommand>{
+                UpdateTransform{ids[8], translation}, UpdateTransform{ids[9], translation}}));
+            ASSERT_TRUE(project.execute(UpdateTransform{ids[10], {{}, {4, 0}}}));
+            ASSERT_TRUE(project.undo());
+            const auto source = project.object(ids[3]), target = project.object(ids[4]);
+            const auto baseline = ProjectFormat::encode(project).value();
+            const auto history = project.history_usage();
+            const auto revision = project.revision();
+            const auto dirty = project.dirty();
+            ASSERT_GT(history.undo_entries, 0U);
+            ASSERT_GT(history.redo_entries, 0U);
+            const auto rejected = f.plan(std::get<MeshDefinition>(source->rig), std::get<MeshDefinition>(target->rig),
+                                         {project.object(ids[9])->local, {}}, {project.object(ids[8])->local, {}});
+            ASSERT_FALSE(rejected);
+            EXPECT_NE(rejected.error().detail.find("overlap or incidence"), std::string::npos);
+            EXPECT_EQ(project.object(ids[3]), source);
+            EXPECT_EQ(project.object(ids[4]), target);
+            EXPECT_EQ(ProjectFormat::encode(project).value(), baseline);
+            EXPECT_EQ(project.revision(), revision);
+            EXPECT_EQ(project.dirty(), dirty);
+            EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+            EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+        }
+    }
+}
+
+TEST(RigFormat, WeightProjectionMinimumSubnormalCommitsAndReopensExactly) {
+    WeightProjectionProject f;
+    const double q = std::numeric_limits<double>::denorm_min();
+    ASSERT_TRUE(f.create([&](MeshDefinition& source, MeshDefinition& target) {
+        const auto a = rig_transaction_ref(1), b = rig_transaction_ref(2);
+        source.vertices[1].influences = {{a, 1}, {b, q}};
+        source.vertices[2].position = {-1, 2};
+        target.vertices[0].position = {1, 4 * q};
+        target.vertices[1].position = {2, 0};
+        target.mesh_to_bind = {};
+    }));
+    auto& project = f.project;
+    const auto& ids = f.ids;
+    ASSERT_TRUE(project.execute(UpdateTransform{ids[9], {}}));
+    const auto source = project.object(ids[3]), target = project.object(ids[4]);
+    const auto baseline = ProjectFormat::encode(project).value();
+    const auto history = project.history_usage();
+    const auto revision = project.revision();
+    const auto dirty = project.dirty();
+    const auto plan = f.plan(std::get<MeshDefinition>(source->rig), std::get<MeshDefinition>(target->rig),
+                             {project.object(ids[9])->local, {}});
+    ASSERT_TRUE(plan) << plan.error().detail;
+    ASSERT_EQ(plan->edits.size(), 1U);
+    const std::vector<MeshInfluence> row{{ids[1], 1}, {ids[2], q}};
+    EXPECT_EQ(plan->edits.front().influences, row);
+    EXPECT_EQ(ProjectFormat::encode(project).value(), baseline);
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_EQ(project.dirty(), dirty);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+    EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+    ASSERT_TRUE(project.execute(*plan, EditContext{project.id(), revision}));
+    auto committed = *target;
+    std::get<MeshDefinition>(committed.rig).vertices[0].influences = row;
+    EXPECT_EQ(project.object(ids[4]), committed);
+    EXPECT_EQ(project.object(ids[3]), source);
+    EXPECT_EQ(project.revision(), revision + 1);
+    EXPECT_TRUE(project.dirty());
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries + 1);
+    EXPECT_EQ(project.history_usage().redo_entries, 0U);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.object(ids[4]), target);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+    EXPECT_EQ(project.history_usage().redo_entries, 1U);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.object(ids[4]), committed);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries + 1);
+    EXPECT_EQ(project.history_usage().redo_entries, 0U);
+    const auto encoded = ProjectFormat::encode(project);
+    ASSERT_TRUE(encoded);
+    const auto reopened = ProjectFormat::decode(*encoded);
+    ASSERT_TRUE(reopened) << reopened.error().detail;
+    EXPECT_EQ((*reopened)->object(ids[3]), source);
+    EXPECT_EQ((*reopened)->object(ids[4]), committed);
+    EXPECT_EQ(ProjectFormat::encode(**reopened).value(), *encoded);
+}
+
+TEST(RigFormat, WeightProjectionSubdivisionPersistsAndHoleRejectsWithoutWritesAtAllScales) {
+    for (const int exponent : {-20, 0, 20}) {
+        for (const bool hole : {false, true}) {
+            SCOPED_TRACE(testing::Message() << "scale exponent=" << exponent << " hole=" << hole);
+            WeightProjectionProject f;
+            const double scale = std::ldexp(1.0, exponent), outer = (hole ? 4 : 2) * scale;
+            const MeshVertexId h1{2, 4}, h2{2, 5}, h3{2, 6}, middle{3, 4};
+            ASSERT_TRUE(f.create([&](MeshDefinition& source, MeshDefinition& target) {
+                source.vertices[1].position = target.vertices[1].position = {outer, 0};
+                source.vertices[2].position = target.vertices[2].position = {0, outer};
+                target.mesh_to_bind = {};
+                for (auto& vertex : target.vertices) vertex.influences.clear();
+                if (hole) {
+                    const auto a = source.bones.front().id;
+                    source.vertices.insert(source.vertices.end(), {
+                        {h1, {scale, scale}, {}, {{a, 1}}}, {h2, {2 * scale, scale}, {}, {{a, 1}}},
+                        {h3, {scale, 2 * scale}, {}, {{a, 1}}}});
+                    source.triangles = {{{4, 1}, {f.s1, f.s2, h2}}, {{4, 2}, {f.s1, h2, h1}},
+                                        {{4, 3}, {f.s2, f.s3, h3}}, {{4, 4}, {f.s2, h3, h2}},
+                                        {{4, 5}, {f.s3, f.s1, h1}}, {{4, 6}, {f.s3, h1, h3}}};
+                } else {
+                    target.vertices.push_back({middle, {0.5 * scale, 0.5 * scale}, {}, {}});
+                    target.triangles = {{{5, 1}, {f.t1, f.t2, middle}}, {{5, 2}, {f.t2, f.t3, middle}},
+                                        {{5, 3}, {f.t3, f.t1, middle}}};
+                }
+            }));
+            auto& project = f.project;
+            const auto& ids = f.ids;
+            ASSERT_TRUE(project.execute(UpdateTransform{ids[9], {}}));
+            const auto source = project.object(ids[3]), target = project.object(ids[4]);
+            const auto& from = std::get<MeshDefinition>(source->rig);
+            const auto& to = std::get<MeshDefinition>(target->rig);
+            std::vector<MeshVertexId> selection{f.t1, f.t2, f.t3};
+            if (!hole) selection.push_back(middle);
+            const auto baseline = ProjectFormat::encode(project).value();
+            const auto revision = project.revision();
+            const auto history = project.history_usage();
+            const auto dirty = project.dirty();
+            const auto plan = plan_weight_projection({ids[0], ids[8], ids[3], from}, {},
+                {ids[0], ids[9], ids[4], to}, {}, selection);
+            EXPECT_EQ(ProjectFormat::encode(project).value(), baseline);
+            EXPECT_EQ(project.revision(), revision);
+            EXPECT_EQ(project.dirty(), dirty);
+            EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+            EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+            if (hole) {
+                ASSERT_FALSE(plan);
+                EXPECT_NE(plan.error().detail.find("selected face"), std::string::npos);
+                continue;
+            }
+            ASSERT_TRUE(plan) << plan.error().detail;
+            const auto a = ids[1], b = ids[2];
+            auto expected = *target;
+            auto& vertices = std::get<MeshDefinition>(expected.rig).vertices;
+            vertices[0].influences = {{a, 1}};
+            vertices[1].influences = {{b, 1}};
+            vertices[2].influences = {{a, 1}};
+            vertices[3].influences = {{a, 0.75}, {b, 0.25}};
+            ASSERT_TRUE(project.execute(*plan, {project.id(), revision}));
+            EXPECT_EQ(project.object(ids[4]), expected);
+            EXPECT_EQ(project.object(ids[3]), source);
+            EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries + 1);
+            ASSERT_TRUE(project.undo());
+            EXPECT_EQ(project.object(ids[4]), target);
+            ASSERT_TRUE(project.redo());
+            EXPECT_EQ(project.object(ids[4]), expected);
+            const auto bytes = ProjectFormat::encode(project).value();
+            const auto reopened = ProjectFormat::decode(bytes);
+            ASSERT_TRUE(reopened);
+            EXPECT_EQ(ProjectFormat::encode(**reopened).value(), bytes);
+            EXPECT_EQ((*reopened)->object(ids[4]), expected);
+        }
+    }
+}
+
+TEST(RigFormat, WeightProjectionRoundedBoundaryPlansAndAppliesExactlyInBothVariants) {
+    const double d = std::ldexp(1.0, -27);
+    for (const bool composed : {false, true}) {
+        SCOPED_TRACE(composed);
+        WeightProjectionProject f;
+        const auto created = f.create();
+        ASSERT_TRUE(created) << created.error().detail;
+        auto& project = f.project;
+        const auto& ids = f.ids;
+        auto from = std::get<MeshDefinition>(project.object(ids[3])->rig);
+        auto to = std::get<MeshDefinition>(project.object(ids[4])->rig);
+        from.vertices[1].position = {4, 0};
+        from.vertices[2].position = {0, 4};
+        from.vertices[1].influences = {{ids[1], 1}};
+        to.mesh_to_bind = {{1 - d, 0, 0, 1}, {-1, 0}};
+        to.vertices[0].position = {composed ? 0 : 1 + d, 0};
+        to.vertices[1].position = {composed ? 1.0 : 2.0, 0};
+        to.vertices[2].position = {composed ? 1.0 : 2.0, 1};
+        const Transform2D local{{}, {composed ? 1 + d : 0, 0}};
+        ASSERT_TRUE(project.execute(std::vector<ProjectCommand>{
+            UpdateRig{ids[3], from}, UpdateRig{ids[4], to}, UpdateTransform{ids[9], local}}));
+        const auto source_before = project.object(ids[3]);
+        const auto target_before = project.object(ids[4]);
+        const auto baseline = ProjectFormat::encode(project).value();
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        const auto planned = f.plan(from, to, {local, {}});
+        ASSERT_TRUE(planned) << planned.error().detail;
+        ASSERT_EQ(planned->edits.size(), 1U);
+        const std::vector<MeshInfluence> row{{ids[1], 1}};
+        EXPECT_EQ(planned->edits[0].vertex, f.t1);
+        EXPECT_EQ(*planned->edits[0].influences, row);
+        EXPECT_EQ(ProjectFormat::encode(project).value(), baseline);
+        EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+        ASSERT_TRUE(project.execute(*planned, {project.id(), revision}));
+        to.vertices[0].influences = row;
+        auto expected = *target_before;
+        expected.rig = to;
+        EXPECT_EQ(project.object(ids[4]), expected);
+        EXPECT_EQ(project.object(ids[3]), source_before);
+        EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries + 1);
+        const auto bytes = ProjectFormat::encode(project).value();
+        const auto reopen = ProjectFormat::decode(bytes);
+        ASSERT_TRUE(reopen);
+        EXPECT_EQ((*reopen)->object(ids[4]), expected);
+        EXPECT_EQ(ProjectFormat::encode(**reopen).value(), bytes);
+    }
+}
+
+TEST(RigFormat, WeightProjectionCharacterAlignmentPreviewIsolationAndSparsePersistence) {
+    for (const bool pinned : {false, true}) {
+        SCOPED_TRACE(pinned);
+        WeightProjectionProject f;
+        const auto created = f.create();
+        ASSERT_TRUE(created) << created.error().detail;
+        const auto& ids = f.ids;
+        Project consumer;
+        auto& project = pinned ? consumer : f.project;
+        auto actor = ids[12], peer = ids[13];
+        CharacterDefinition link{.skeleton = ids[0]};
+        link.regions[ids[9]].offset = Transform2D{{}, {0.125, 0}};
+        if (pinned) {
+            const auto asset = consumer.execute(RegisterAsset{"external.dynamo", {}});
+            ASSERT_TRUE(asset);
+            link.external = ExternalRigPin{f.project.id(), f.project.revision()};
+            const auto owners = consumer.execute(std::vector<ProjectCommand>{
+                CreateObject{"Actor", {}, {}, asset->created_assets.front(), link},
+                CreateObject{"Peer", {}, {}, asset->created_assets.front(), link}});
+            ASSERT_TRUE(owners) << owners.error().detail;
+            actor = owners->created_objects[0];
+            peer = owners->created_objects[1];
+        } else {
+            ASSERT_TRUE(project.execute(UpdateRig{actor, link}));
+        }
+
+        const auto source_bytes = ProjectFormat::encode(f.project).value();
+        const auto actor_before = project.object(actor), peer_before = project.object(peer);
+        const auto source = f.project.object(ids[3]), destination = f.project.object(ids[4]);
+        const auto& original = std::get<MeshDefinition>(destination->rig);
+        const auto& from = std::get<MeshDefinition>(source->rig);
+        const auto local = f.project.object(ids[9])->local;
+        const auto plan = f.plan(from, original, {local, link.regions.at(ids[9]).offset});
+        ASSERT_TRUE(plan) << plan.error().detail;
+        ASSERT_EQ(plan->edits.size(), 1U);
+        const std::vector<MeshInfluence> row{{ids[1], 0.5}, {ids[2], 0.5}};
+        EXPECT_EQ(*plan->edits[0].influences, row);
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        const auto before = ProjectFormat::encode(project).value();
+        const EditContext guard{project.id(), revision};
+
+        CharacterRigCache cache;
+        const auto resolved = cache.resolve(project, actor, pinned ? &f.project : nullptr);
+        ASSERT_TRUE(resolved) << resolved.error().detail;
+        RigPose pose(resolved->definition, resolved->skin, resolved->regions, resolved->controls, resolved->mesh_weights);
+        const auto attachments = pose.meshes();
+        const auto attachment = std::ranges::find(attachments, ids[9], &EvaluatedMesh::id);
+        ASSERT_NE(attachment, attachments.end());
+        const auto preview = pose.sample_mesh_weight_preview(*attachment, 0, row);
+        ASSERT_TRUE(preview);
+        EXPECT_EQ(*preview, (Vector2{3, 0.5}));
+        EXPECT_EQ(pose.mesh_positions(ids[9])[0], (Vector2{5, 0.5}));
+        EXPECT_EQ(pose.mesh_positions(ids[10])[0], (Vector2{10.5, 0.5}));
+        ASSERT_TRUE(pose.override_bone(ids[2], {{}, {12, 0}}));
+        pose.evaluate();
+        const auto posed = std::ranges::find(pose.meshes(), ids[9], &EvaluatedMesh::id);
+        ASSERT_NE(posed, pose.meshes().end());
+        EXPECT_EQ(pose.sample_mesh_weight_preview(*posed, 0, row), (Vector2{7, 0.5}));
+        const auto posed_plan = f.plan(from, original, {local, link.regions.at(ids[9]).offset});
+        ASSERT_TRUE(posed_plan && posed_plan->edits.size() == 1);
+        EXPECT_EQ(*posed_plan->edits[0].influences, row);
+        EXPECT_EQ(ProjectFormat::encode(project).value(), before);
+
+        auto replacement = link;
+        auto& override = replacement.mesh_weights[ids[4]];
+        override = {plan->topology_revision, {{f.t1, *plan->edits[0].influences}}};
+        auto invalid = replacement;
+        ++invalid.mesh_weights.at(ids[4]).topology_revision;
+        // For pinned writes the authoring client verifies source topology before UpdateRig.
+        if (!pinned) EXPECT_FALSE(project.execute(UpdateRig{actor, invalid}, guard));
+        EXPECT_EQ(ProjectFormat::encode(project).value(), before);
+        EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+        ASSERT_TRUE(project.execute(UpdateRig{actor, replacement}, guard));
+        auto expected = *actor_before;
+        expected.rig = replacement;
+        EXPECT_EQ(project.object(actor), expected);
+        EXPECT_EQ(project.object(peer), peer_before);
+        EXPECT_EQ(f.project.object(ids[3]), source);
+        EXPECT_EQ(f.project.object(ids[4]), destination);
+        EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries + 1);
+        if (pinned) EXPECT_EQ(ProjectFormat::encode(f.project).value(), source_bytes);
+
+        const auto committed = cache.resolve(project, actor, pinned ? &f.project : nullptr);
+        ASSERT_TRUE(committed) << committed.error().detail;
+        RigPose after(committed->definition, committed->skin, committed->regions, committed->controls, committed->mesh_weights);
+        EXPECT_EQ(after.mesh_positions(ids[9])[0], *preview);
+        EXPECT_EQ(after.mesh_positions(ids[10])[0], (Vector2{8.5, 0.5}));
+        ASSERT_TRUE(project.undo());
+        EXPECT_EQ(project.object(actor), actor_before);
+        EXPECT_EQ(project.object(peer), peer_before);
+        const auto undone = ProjectFormat::encode(project).value();
+        EXPECT_FALSE(project.execute(UpdateRig{actor, replacement}, guard));
+        EXPECT_EQ(ProjectFormat::encode(project).value(), undone);
+        EXPECT_EQ(project.history_usage().redo_entries, 1U);
+        ASSERT_TRUE(project.redo());
+        EXPECT_EQ(project.object(actor), expected);
+        const auto bytes = ProjectFormat::encode(project).value();
+        const auto reopened = ProjectFormat::decode(bytes);
+        ASSERT_TRUE(reopened);
+        EXPECT_EQ(ProjectFormat::encode(**reopened).value(), bytes);
+        EXPECT_EQ((*reopened)->object(actor), expected);
+        EXPECT_EQ((*reopened)->object(peer), peer_before);
+        const auto cold = cache.resolve(**reopened, actor, pinned ? &f.project : nullptr);
+        ASSERT_TRUE(cold) << cold.error().detail;
+        EXPECT_EQ(cold->mesh_weights.at(ids[4]).vertices.at(f.t1), row);
+
+        auto effective = original;
+        effective.vertices[0].influences = row;
+        std::ranges::reverse(effective.vertices[0].influences);
+        const auto no_op = f.plan(from, effective, {local, link.regions.at(ids[9]).offset});
+        ASSERT_TRUE(no_op);
+        EXPECT_TRUE(no_op->edits.empty());
+        EXPECT_EQ(ProjectFormat::encode(project).value(), bytes);
+    }
 }
 
 TEST(RigFormat, CharacterWeightsKeepSharedGeometryAndBakeWhenMadeUnique) {

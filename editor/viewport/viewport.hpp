@@ -191,8 +191,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_viewport_topology(QWidget& window, const QString& capture_directory);
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
-    [[nodiscard]] bool exercise_pinned_weight_dock();
-    [[nodiscard]] bool exercise_weight_copy_dock(QWidget& window, bool pinned);
+    [[nodiscard]] bool exercise_pinned_weight_dock(QWidget& window);
+    [[nodiscard]] bool exercise_weight_copy_dock(QWidget& window, bool pinned, bool projection = false);
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
     [[nodiscard]] QString sample() const;
@@ -235,6 +235,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString weight_copy_vertex_ids(ObjectId source = {}) const;
     /// Stage or commit one exact Setup Weights batch using the captured authoring context.
     [[nodiscard]] QString stage_weight_copy(ObjectId source, std::span<const WeightCopyPair> pairs);
+    [[nodiscard]] QString stage_weight_projection(ObjectId source);
     [[nodiscard]] QString apply_weight_copy();
     [[nodiscard]] bool weight_copy_ready() const;
     void cancel_weight_copy();
@@ -355,6 +356,7 @@ class Viewport final : public QWindow {
         ObjectRecord source_attachment, source_mesh, target_attachment, target_mesh;
         ViewportScene::BrushWeights rows;
         WeightCopyScope scope;
+        std::optional<std::array<Transform2D, 2>> projection;
         [[nodiscard]] bool endpoints_match(const Project& source) const;
     };
     std::optional<WeightCopyPreview> weight_copy_;
@@ -366,6 +368,7 @@ class Viewport final : public QWindow {
                                             EditContext context, const Project* fresh_pin = nullptr);
     [[nodiscard]] std::optional<WeightTarget> weight_target(ObjectId attachment) const;
     [[nodiscard]] std::vector<MeshVertexId> selected_weight_vertices(const WeightTarget& target) const;
+    [[nodiscard]] QString stage_weight_transfer(ObjectId source, std::optional<std::span<const WeightCopyPair>> pairs);
     [[nodiscard]] const Project* weight_copy_project() const;
     [[nodiscard]] WeightCopyScope weight_copy_scope(const WeightCopyPreview& staged, const Project& source) const;
     [[nodiscard]] QString weight_copy_disclosure(const WeightCopyPreview& staged) const;

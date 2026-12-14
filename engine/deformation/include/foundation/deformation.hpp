@@ -127,6 +127,26 @@ struct WeightCopyPair {
     WeightCopyEndpoint source, WeightCopyEndpoint target, std::span<const MeshVertexId> selection,
     std::span<const WeightCopyPair> pairs, std::span<const ObjectId> locked = {});
 
+/// Authored attachment placement and optional character artwork offset in Setup order.
+struct WeightProjectionPlacement {
+    Transform2D attachment;
+    std::optional<Transform2D> artwork_offset;
+    bool operator==(const WeightProjectionPlacement&) const = default;
+};
+
+/// Resolve the binary64 map from rest to common bind space and reject a nonfinite or
+/// ill-conditioned composition. Mesh geometry itself is validated by the planner.
+[[nodiscard]] ProjectResult<Transform2D> weight_projection_bind_transform(
+    Transform2D mesh_to_bind, WeightProjectionPlacement placement);
+
+/// Plan one weight-only edit for the entire selected submesh in common bind space.
+/// Both endpoints contain effective rows. Failure returns no partial batch. Callers must
+/// revalidate document, owner, placement and mesh snapshots before committing the result.
+[[nodiscard]] ProjectResult<EditMeshVertices> plan_weight_projection(
+    WeightCopyEndpoint source, WeightProjectionPlacement source_placement,
+    WeightCopyEndpoint target, WeightProjectionPlacement target_placement,
+    std::span<const MeshVertexId> selection, std::span<const ObjectId> locked = {});
+
 class CompiledWarp {
   public:
     /// Apply row-major control offsets to the mapped rest points. Strength must be in [0, 1].

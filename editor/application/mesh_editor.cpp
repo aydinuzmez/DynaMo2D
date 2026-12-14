@@ -2179,7 +2179,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     QObject::connect(apply_cleanup, &QPushButton::clicked, cleanup_panel, [&registry] {
         static_cast<void>(registry.invoke("mesh.apply_weight_cleanup"));
     });
-    auto* copy_toggle = new QCheckBox(QStringLiteral("Explicit weight copy"), controls);
+    auto* copy_toggle = new QCheckBox(QStringLiteral("Weight transfer"), controls);
     copy_toggle->setObjectName(QStringLiteral("weights.copy"));
     weights_form->addRow(copy_toggle);
     auto* copy_panel = new QWidget(controls);
@@ -2187,6 +2187,11 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     copy_form->setContentsMargins(0, 0, 0, 0);
     weights_form->addRow(copy_panel);
     copy_panel->hide();
+    auto* transfer = new QComboBox(copy_panel);
+    transfer->setObjectName(QStringLiteral("weights.transfer.method"));
+    transfer->addItems({QStringLiteral("Explicit Copy"), QStringLiteral("Projection")});
+    copy_form->addRow(QStringLiteral("Method"), transfer);
+    const auto projecting = [transfer] { return transfer->currentIndex() == 1; };
     auto* copy_source = new QComboBox(copy_panel);
     copy_source->setObjectName(QStringLiteral("weights.copy.source"));
     copy_source->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -2223,7 +2228,18 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         apply_copy->setEnabled(false);
         copy_status->clear();
     };
-    QObject::connect(mapping, &QPlainTextEdit::textChanged, copy_panel, invalidate_copy);
+    QObject::connect(mapping, &QPlainTextEdit::textChanged, copy_panel, [projecting, invalidate_copy] {
+        if (!projecting()) invalidate_copy();
+    });
+    QObject::connect(transfer, &QComboBox::currentIndexChanged, copy_panel,
+        [copy_form, source_ids, mapping, preview_copy, apply_copy, projecting, invalidate_copy] {
+            const bool project = projecting();
+            copy_form->setRowVisible(source_ids, !project);
+            copy_form->setRowVisible(mapping, !project);
+            preview_copy->setText(project ? QStringLiteral("Preview Projection") : QStringLiteral("Preview Copy"));
+            apply_copy->setText(project ? QStringLiteral("Apply Projection") : QStringLiteral("Apply Copy"));
+            invalidate_copy();
+        });
     QObject::connect(copy_source, &QComboBox::currentIndexChanged, copy_panel,
         [&viewport, source_id, source_ids, invalidate_copy] {
             invalidate_copy();
@@ -2250,31 +2266,50 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             }
             copy_status->setPlainText(viewport.stage_weight_copy(source_id(), pairs));
             apply_copy->setEnabled(viewport.weight_copy_ready());
-        }, [&viewport, copy_panel] { return copy_panel->isVisible() && viewport.weight_tool_active(); },
-        input::EditorMode::setup});
-    registry.add({"mesh.apply_weight_copy", "Apply Explicit Weight Copy", "Mesh", {},
+        }, [&viewport, copy_panel, projecting] {
+            return copy_panel->isVisible() && !projecting() && viewport.weight_tool_active();
+        }, input::EditorMode::setup});
+    registry.add({"mesh.preview_weight_projection", "Preview Weight Projection", "Mesh", {},
         input::InputContext::global, false, false,
-        [&viewport, copy_status, apply_copy](input::Trigger) {
-            const auto error = viewport.apply_weight_copy();
-            copy_status->setPlainText(error.isEmpty() ? QStringLiteral("Weight copy applied.") : error);
-            apply_copy->setEnabled(false);
-        }, [&viewport, copy_panel] { return copy_panel->isVisible() && viewport.weight_copy_ready(); },
-        input::EditorMode::setup});
-    QObject::connect(preview_copy, &QPushButton::clicked, copy_panel, [&registry] {
-        static_cast<void>(registry.invoke("mesh.preview_weight_copy"));
+        [&viewport, source_id, copy_status, apply_copy, invalidate_copy](input::Trigger) {
+            invalidate_copy();
+            copy_status->setPlainText(viewport.stage_weight_projection(source_id()));
+            apply_copy->setEnabled(viewport.weight_copy_ready());
+        }, [&viewport, copy_panel, projecting] {
+            return copy_panel->isVisible() && projecting() && viewport.weight_tool_active();
+        }, input::EditorMode::setup});
+    const auto apply_transfer = [&viewport, copy_status, apply_copy, projecting](input::Trigger) {
+        const auto error = viewport.apply_weight_copy();
+        const auto success = projecting() ? QStringLiteral("Weight projection applied.") : QStringLiteral("Weight copy applied.");
+        copy_status->setPlainText(error.isEmpty() ? success : error);
+        apply_copy->setEnabled(false);
+    };
+    registry.add({"mesh.apply_weight_copy", "Apply Explicit Weight Copy", "Mesh", {},
+        input::InputContext::global, false, false, apply_transfer,
+        [&viewport, copy_panel, projecting] {
+            return copy_panel->isVisible() && !projecting() && viewport.weight_copy_ready();
+        }, input::EditorMode::setup});
+    registry.add({"mesh.apply_weight_projection", "Apply Weight Projection", "Mesh", {},
+        input::InputContext::global, false, false, apply_transfer,
+        [&viewport, copy_panel, projecting] {
+            return copy_panel->isVisible() && projecting() && viewport.weight_copy_ready();
+        }, input::EditorMode::setup});
+    QObject::connect(preview_copy, &QPushButton::clicked, copy_panel, [&registry, projecting] {
+        static_cast<void>(registry.invoke(projecting() ? "mesh.preview_weight_projection" : "mesh.preview_weight_copy"));
     });
-    QObject::connect(apply_copy, &QPushButton::clicked, copy_panel, [&registry] {
-        static_cast<void>(registry.invoke("mesh.apply_weight_copy"));
+    QObject::connect(apply_copy, &QPushButton::clicked, copy_panel, [&registry, projecting] {
+        static_cast<void>(registry.invoke(projecting() ? "mesh.apply_weight_projection" : "mesh.apply_weight_copy"));
     });
     using CopyContext = std::tuple<std::uint64_t, Revision, ObjectId, ObjectId>;
     auto copy_context = std::make_shared<std::optional<CopyContext>>();
     const auto refresh_copy = [&viewport, copy_panel, source_id, copy_source, source_ids, target_ids,
-                               mapping, copy_context, apply_copy, copy_status](const Viewport::WeightTarget* target) {
+                               mapping, copy_context, apply_copy, copy_status, projecting](const Viewport::WeightTarget* target) {
         if (!copy_panel->isVisible()) return;
         const bool ready = viewport.weight_copy_ready();
         if (!ready && apply_copy->isEnabled()) {
             apply_copy->setEnabled(false);
-            copy_status->setPlainText(QStringLiteral("Weight copy context changed. Preview again."));
+            copy_status->setPlainText(projecting() ? QStringLiteral("Weight projection context changed. Preview again.")
+                                                   : QStringLiteral("Weight copy context changed. Preview again."));
         }
         if (!target) {
             apply_copy->setEnabled(false);

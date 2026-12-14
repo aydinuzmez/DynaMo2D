@@ -36,13 +36,20 @@ endif()
 project(SpineProject VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/ProjectTarget.cmake)
 
-add_library(foundation_core STATIC engine/core/core.cpp engine/math/math.cpp engine/scene/project.cpp engine/skeleton/skeleton.cpp engine/animation/animation.cpp engine/deformation/deformation.cpp)
+add_library(foundation_core STATIC engine/core/core.cpp engine/math/math.cpp engine/scene/project.cpp engine/skeleton/skeleton.cpp engine/animation/animation.cpp engine/deformation/deformation.cpp
+    engine/deformation/weight_projection.cpp)
 target_include_directories(foundation_core PUBLIC engine/core/include engine/math/include engine/scene/include engine/skeleton/include engine/animation/include engine/deformation/include)
 target_compile_definitions(foundation_core PRIVATE
     FOUNDATION_VERSION="${PROJECT_VERSION}"
     FOUNDATION_BUILD_CONFIG="$<CONFIG>"
     FOUNDATION_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 foundation_target(foundation_core)
+if(MSVC)
+    set_source_files_properties(engine/deformation/weight_projection.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    set_source_files_properties(engine/deformation/weight_projection.cpp PROPERTIES
+        COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off;-frounding-math")
+endif()
 
 if(FOUNDATION_PROJECT_FORMAT)
     find_package(nlohmann_json 3.12 CONFIG REQUIRED)

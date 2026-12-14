@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <cmath>
+#include <cfenv>
 
 namespace foundation {
 namespace {
@@ -232,6 +234,418 @@ struct WeightCopyFixture {
         return plan_weight_copy(from(), to(), selection, pairs, locks);
     }
 };
+
+struct WeightProjectionFixture {
+    ObjectId a{1, 6}, b{1, 7};
+    MeshDefinition source, target;
+    MeshVertexId s1{2, 1}, s2{2, 2}, s3{2, 3};
+    MeshVertexId t1{3, 1}, t2{3, 2}, t3{3, 3};
+    WeightProjectionPlacement source_placement{}, target_placement{};
+
+    WeightProjectionFixture() {
+        source.bones = {{a, {}}, {b, {}}};
+        target.bones = {source.bones[1], source.bones[0]};
+        source.vertices = {{s1, {0, 0}, {}, {{a, 1}}}, {s2, {2, 0}, {}, {{b, 1}}},
+                           {s3, {0, 2}, {}, {{a, 1}}}};
+        target.vertices = {{t1, {0, 0}, {}, {{b, 1}}}, {t2, {1, 0}, {}, {{b, 1}}},
+                           {t3, {0, 1}, {}, {{b, 1}}}};
+        source.triangles = {{{4, 1}, {s1, s2, s3}}};
+        target.triangles = {{{5, 1}, {t1, t2, t3}}};
+        target.topology_revision = 9;
+    }
+
+    [[nodiscard]] ProjectResult<EditMeshVertices> plan(std::span<const MeshVertexId> selection,
+            std::span<const ObjectId> locks = {}) const {
+        return plan_weight_projection({{1, 1}, {1, 2}, {1, 3}, source}, source_placement,
+                                      {{1, 1}, {1, 4}, {1, 5}, target}, target_placement, selection, locks);
+    }
+};
+
+TEST(Deformation, WeightProjectionBarycentricsAlignmentReflectionAndExactLocks) {
+    WeightProjectionFixture f;
+    const std::array selection{f.t1};
+    f.target.mesh_to_bind.translation = {0.5, 0.5};
+    auto result = f.plan(selection);
+    ASSERT_TRUE(result) << result.error().detail;
+    ASSERT_EQ(result->edits.size(), 1U);
+    EXPECT_EQ(result->topology_revision, 9U);
+    EXPECT_EQ(result->edits[0].vertex, f.t1);
+    EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.75}, {f.b, 0.25}}));
+
+    const std::array lock{f.b};
+    f.target.vertices[0].influences = {{f.a, 0.875}, {f.b, 0.125}};
+    result = f.plan(selection, lock);
+    ASSERT_TRUE(result) << result.error().detail;
+    EXPECT_TRUE(result->edits.empty());
+    f.target.vertices[0].influences = {{f.a, 0.5}, {f.b, 0.125}};
+    result = f.plan(selection, lock);
+    ASSERT_TRUE(result && result->edits.size() == 1);
+    EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.875}, {f.b, 0.125}}));
+
+    f.target.mesh_to_bind.linear = {2, 0, 0, 1};
+    f.target_placement = {{{}, {0.125, 0}}, Transform2D{{}, {0.125, 0}}};
+    result = f.plan(selection);
+    ASSERT_TRUE(result && result->edits.size() == 1);
+    EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.5}, {f.b, 0.5}}));
+    f.target_placement = {};
+    f.target.mesh_to_bind.linear = {-1, 0.25, 0, 1};
+    result = f.plan(selection);
+    ASSERT_TRUE(result && result->edits.size() == 1);
+    EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.75}, {f.b, 0.25}}));
+
+    f.target.vertices[0].influences = {{f.a, 1}, {f.b, 0}};
+    result = f.plan(selection, lock);
+    ASSERT_TRUE(result) << result.error().detail;
+    EXPECT_TRUE(result->edits.empty());
+    f.target.vertices[0].influences = {{f.a, 0.5}};
+    result = f.plan(selection, lock);
+    ASSERT_TRUE(result && result->edits.size() == 1);
+    EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 1}}));
+    f.target.vertices[0].influences = {{f.a, 1}, {f.b, 1.125}};
+    EXPECT_FALSE(f.plan(selection, lock));
+    f.target.bones[0].world.translation = {1, 0};
+    EXPECT_FALSE(f.plan(selection));
+}
+
+TEST(Deformation, WeightProjectionPreservesSubnormalMassUntilLockNormalization) {
+    WeightProjectionFixture f;
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    f.source.vertices[0].influences = {{f.a, 1}, {f.b, tiny}};
+    f.source.vertices[1].influences = {{f.b, tiny}, {f.a, 1}};
+    f.target.mesh_to_bind.translation = {1, 0};
+    const std::array selection{f.t1};
+    const auto unlocked = f.plan(selection);
+    ASSERT_TRUE(unlocked) << unlocked.error().detail;
+    ASSERT_EQ(unlocked->edits.size(), 1U);
+    EXPECT_EQ(*unlocked->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 1}, {f.b, tiny}}));
+
+    f.source.vertices[0].influences = {{f.a, 2}, {f.b, tiny}};
+    f.target.mesh_to_bind.translation = {};
+    f.target.vertices[0].influences = {{f.b, 0.5}, {f.a, 0.125}};
+    const std::array locks{f.a};
+    const auto locked = f.plan(selection, locks);
+    ASSERT_TRUE(locked) << locked.error().detail;
+    ASSERT_EQ(locked->edits.size(), 1U);
+    EXPECT_EQ(*locked->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.125}, {f.b, 0.875}}));
+}
+
+TEST(Deformation, WeightProjectionAcceptsPositiveBarycentricBelowBinary64Range) {
+    WeightProjectionFixture f;
+    f.source.vertices[1].position = {4, 0};
+    f.source.vertices[2].position = {0, 4};
+    f.source.vertices[1].influences = {{f.a, 1}};
+    f.target.mesh_to_bind.translation = {std::numeric_limits<double>::denorm_min(), 0};
+    const auto covered = f.plan(std::array{f.t1});
+    ASSERT_TRUE(covered) << covered.error().detail;
+    ASSERT_EQ(covered->edits.size(), 1U);
+    EXPECT_EQ(*covered->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 1}}));
+
+    f.source.vertices[1].influences.clear();
+    const auto mixed = f.plan(std::array{f.t1});
+    ASSERT_FALSE(mixed);
+    EXPECT_NE(mixed.error().detail.find("mixes rigid and weighted"), std::string::npos);
+}
+
+TEST(Deformation, WeightProjectionRoundsFinalQuotientFromExactRemainder) {
+    WeightProjectionFixture f;
+    const double q = std::numeric_limits<double>::denorm_min();
+    f.source.vertices[1].influences = {{f.a, 1}, {f.b, q}};
+    f.source.vertices[2].position = {-1, 2};
+    f.target.vertices[0].position = {1, 4 * q};
+    f.target.vertices[1].position = {2, 0};
+    const std::array selection{f.t1};
+    const std::vector<MeshInfluence> minimum{{f.a, 1}, {f.b, q}};
+    for (const int mode : {FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
+        SCOPED_TRACE(mode);
+        const int original = std::fegetround();
+        ASSERT_EQ(std::fesetround(mode), 0);
+        const auto result = f.plan(selection);
+        const int restored = std::fegetround();
+        ASSERT_EQ(std::fesetround(original), 0);
+        EXPECT_EQ(restored, mode);
+        ASSERT_TRUE(result) << result.error().detail;
+        ASSERT_EQ(result->edits.size(), 1U);
+        EXPECT_EQ(*result->edits[0].influences, minimum);
+    }
+
+    f.target.vertices[0].position = {1, 0}; // B is strictly below q/2 after source normalization.
+    const auto below_midpoint = f.plan(selection);
+    ASSERT_FALSE(below_midpoint);
+    EXPECT_NE(below_midpoint.error().detail.find("unlocked mass"), std::string::npos);
+    f.target.vertices[0].influences = {{f.a, 0.125}, {f.b, 0.5}};
+    const auto redistributed = f.plan(selection, std::array{f.a});
+    ASSERT_TRUE(redistributed && redistributed->edits.size() == 1);
+    EXPECT_EQ(*redistributed->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.125}, {f.b, 0.875}}));
+
+    f.source.vertices[1].influences = {{f.b, 1}};
+    for (const auto [x, expected] : std::array{
+             std::pair{0.0, 0.0}, std::pair{3 * q, 2 * q}, std::pair{5 * q, 2 * q}}) {
+        SCOPED_TRACE(x);
+        f.target.vertices[0].position = {x, 0};
+        auto row = std::vector<MeshInfluence>{{f.a, 1}};
+        if (expected > 0) row.push_back({f.b, expected});
+        const auto result = f.plan(selection);
+        ASSERT_TRUE(result && result->edits.size() == 1);
+        EXPECT_EQ(*result->edits[0].influences, row);
+    }
+    f.target.vertices[0].position = {q, 0}; // The exact q/2 tie rounds to even zero.
+    const auto tie_to_zero = f.plan(selection);
+    ASSERT_FALSE(tie_to_zero);
+    EXPECT_NE(tie_to_zero.error().detail.find("unlocked mass"), std::string::npos);
+
+    f.source.vertices[1].position = {3, 0};
+    f.target.vertices[0].position = {1, 0};
+    const auto thirds = f.plan(selection);
+    ASSERT_TRUE(thirds && thirds->edits.size() == 1);
+    EXPECT_EQ(*thirds->edits[0].influences,
+              (std::vector<MeshInfluence>{{f.a, 0x1.5555555555555p-1}, {f.b, 0x1.5555555555555p-2}}));
+}
+
+TEST(Deformation, WeightProjectionExactNoOpIgnoresOrderAndPreservesLockedZero) {
+    WeightProjectionFixture f;
+    const ObjectId c{1, 8};
+    f.source.bones.push_back({c, {}});
+    f.target.bones.push_back({c, {}});
+    f.target.mesh_to_bind.translation = {0.5, 0.5};
+    f.target.vertices[0].influences = {{c, 0}, {f.b, 0.25}, {f.a, 0.75}};
+    const std::array selection{f.t1};
+    const std::array locks{c};
+    const auto no_op = f.plan(selection, locks);
+    ASSERT_TRUE(no_op) << no_op.error().detail;
+    EXPECT_TRUE(no_op->edits.empty());
+
+    const auto unlocked = f.plan(selection);
+    ASSERT_TRUE(unlocked) << unlocked.error().detail;
+    ASSERT_EQ(unlocked->edits.size(), 1U);
+    EXPECT_EQ(*unlocked->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.75}, {f.b, 0.25}}));
+}
+
+TEST(Deformation, WeightProjectionRejectsSingularCompositionAndRoundedCollapseOnEitherEndpoint) {
+    const double d = std::ldexp(1.0, -30);
+    const double shift = std::ldexp(1.0, 54);
+    for (const bool source_fails : {false, true}) {
+        WeightProjectionFixture f;
+        auto& mesh = source_fails ? f.source : f.target;
+        auto& placement = source_fails ? f.source_placement : f.target_placement;
+        const std::array selection{f.t1};
+        placement.attachment.linear = {1, 1, 0, d};
+        mesh.mesh_to_bind.linear = {1, 1, 1, 1 + d};
+        ASSERT_TRUE(placement.attachment.inverse() && mesh.mesh_to_bind.inverse());
+        const auto singular = f.plan(selection);
+        ASSERT_FALSE(singular);
+        EXPECT_NE(singular.error().detail.find("composed transform"), std::string::npos);
+
+        placement = {};
+        f.source.vertices[1].position = {1, 0};
+        f.source.vertices[2].position = {0, 1};
+        mesh.mesh_to_bind = {{}, {shift, 0}};
+        auto& valid = source_fails ? f.target : f.source;
+        valid.mesh_to_bind = {{8, 0, 0, 8}, {shift, 0}};
+        const auto collapsed = f.plan(selection);
+        ASSERT_FALSE(collapsed);
+        EXPECT_NE(collapsed.error().detail.find("collapsed"), std::string::npos);
+    }
+}
+
+TEST(Deformation, WeightProjectionRoundsProductsBeforeTranslationsAndRestoresRoundingMode) {
+    const double d = std::ldexp(1.0, -27);
+    ASSERT_EQ(std::fma(1 - d, 1 + d, -1), -std::ldexp(1.0, -54));
+    for (const bool composed : {false, true}) {
+        WeightProjectionFixture f;
+        f.source.vertices[1].position = {4, 0};
+        f.source.vertices[2].position = {0, 4};
+        f.source.vertices[1].influences = {{f.a, 1}};
+        f.target.mesh_to_bind = {{1 - d, 0, 0, 1}, {-1, 0}};
+        f.target.vertices[0].position = {composed ? 0 : 1 + d, 0};
+        f.target.vertices[1].position = {composed ? 1.0 : 2.0, 0};
+        f.target.vertices[2].position = {composed ? 1.0 : 2.0, 1};
+        if (composed) f.target_placement.attachment.translation = {1 + d, 0};
+        const std::array selection{f.t1};
+        const int rounding = std::fegetround();
+        ASSERT_EQ(std::fesetround(FE_DOWNWARD), 0);
+        const auto result = f.plan(selection);
+        const int restored = std::fegetround();
+        ASSERT_EQ(std::fesetround(rounding), 0);
+        EXPECT_EQ(restored, FE_DOWNWARD);
+        ASSERT_TRUE(result) << result.error().detail;
+        ASSERT_EQ(result->edits.size(), 1U);
+        EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 1}}));
+    }
+}
+
+TEST(Deformation, WeightProjectionCoversSubdivisionAndRejectsHoleAtAllScales) {
+    for (const int exponent : {-20, 0, 20}) {
+        const double scale = std::ldexp(1.0, exponent);
+        WeightProjectionFixture f;
+        const MeshVertexId middle{3, 4};
+        for (auto& vertex : f.source.vertices) vertex.position = vertex.position * scale;
+        f.target.vertices[0].position = {};
+        f.target.vertices[0].influences = {};
+        f.target.vertices[1].position = {2 * scale, 0};
+        f.target.vertices[1].influences = {};
+        f.target.vertices[2].position = {0, 2 * scale};
+        f.target.vertices[2].influences = {};
+        f.target.vertices.push_back({middle, {0.5 * scale, 0.5 * scale}, {}, {}});
+        f.target.triangles = {{{5, 1}, {f.t1, f.t2, middle}}, {{5, 2}, {f.t2, f.t3, middle}},
+                              {{5, 3}, {f.t3, f.t1, middle}}};
+        const auto result = f.plan(std::array{middle, f.t3, f.t2, f.t1});
+        ASSERT_TRUE(result) << result.error().detail;
+        ASSERT_EQ(result->edits.size(), 4U);
+        EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 1}}));
+        EXPECT_EQ(*result->edits[1].influences, (std::vector<MeshInfluence>{{f.b, 1}}));
+        EXPECT_EQ(*result->edits[2].influences, (std::vector<MeshInfluence>{{f.a, 1}}));
+        EXPECT_EQ(*result->edits[3].influences, (std::vector<MeshInfluence>{{f.a, 0.75}, {f.b, 0.25}}));
+
+        const MeshVertexId h1{2, 4}, h2{2, 5}, h3{2, 6};
+        f.source.vertices[1].position = {4 * scale, 0};
+        f.source.vertices[2].position = {0, 4 * scale};
+        for (auto& vertex : f.source.vertices) vertex.influences = {{f.a, 1}};
+        f.source.vertices.insert(f.source.vertices.end(), {
+            {h1, {scale, scale}, {}, {{f.a, 1}}}, {h2, {2 * scale, scale}, {}, {{f.a, 1}}},
+            {h3, {scale, 2 * scale}, {}, {{f.a, 1}}}});
+        f.source.triangles = {{{4, 1}, {f.s1, f.s2, h2}}, {{4, 2}, {f.s1, h2, h1}},
+                              {{4, 3}, {f.s2, f.s3, h3}}, {{4, 4}, {f.s2, h3, h2}},
+                              {{4, 5}, {f.s3, f.s1, h1}}, {{4, 6}, {f.s3, h1, h3}}};
+        f.target.vertices[1].position = {4 * scale, 0};
+        f.target.vertices[2].position = {0, 4 * scale};
+        f.target.triangles = {{{5, 1}, {f.t1, f.t2, f.t3}}};
+        for (const auto vertex : {f.t1, f.t2, f.t3}) EXPECT_TRUE(f.plan(std::array{vertex}));
+        const auto hole = f.plan(std::array{f.t1, f.t2, f.t3});
+        ASSERT_FALSE(hole);
+        EXPECT_NE(hole.error().detail.find("selected face"), std::string::npos);
+        f.target.vertices.back().position = {1.25 * scale, 1.25 * scale};
+        EXPECT_FALSE(f.plan(std::array{f.t1, middle}));
+    }
+}
+
+TEST(Deformation, WeightProjectionExactBoundaryGapAmbiguityAndRigidClassification) {
+    WeightProjectionFixture f;
+    const MeshVertexId u{2, 4}, v{2, 5}, w{2, 6};
+    const std::array selection{f.t1};
+    const std::array edge_selection{f.t1, f.t2};
+    f.source.vertices = {{f.s1, {}, {}, {{f.a, 1}}}, {f.s2, {1, 0}, {}, {{f.a, 1}}},
+                         {f.s3, {0, 1}, {}, {{f.a, 1}}},
+                         {u, {std::nextafter(1.0, 2.0), 0}, {}, {{f.a, 1}}},
+                         {v, {2, 0}, {}, {{f.a, 1}}}, {w, {2, 1}, {}, {{f.a, 1}}}};
+    f.source.triangles = {{{4, 8}, {f.s1, f.s2, f.s3}}, {{4, 1}, {u, v, w}}};
+    f.target.vertices[1].position = {2, 0};
+    ASSERT_TRUE(f.plan(selection));
+    ASSERT_TRUE(f.plan(std::array{f.t2}));
+    const auto gap = f.plan(edge_selection);
+    ASSERT_FALSE(gap);
+    EXPECT_NE(gap.error().detail.find("selected edge"), std::string::npos);
+    f.source.vertices[3].position = {1, 0};
+    ASSERT_TRUE(f.plan(edge_selection));
+
+    const double small = std::ldexp(1.0, -42);
+    f.source.vertices[3].influences = {{f.a, 1 - small}, {f.b, small}};
+    f.target.vertices[0].position = {1, 0};
+    auto tie = f.plan(selection);
+    ASSERT_TRUE(tie && tie->edits.size() == 1);
+    EXPECT_EQ(*tie->edits[0].influences, f.source.vertices[3].influences);
+    std::ranges::reverse(f.source.triangles);
+    tie = f.plan(selection);
+    ASSERT_TRUE(tie && tie->edits.size() == 1);
+    EXPECT_EQ(*tie->edits[0].influences, f.source.vertices[3].influences);
+    f.source.vertices[3].influences = {{f.b, 1}};
+    EXPECT_FALSE(f.plan(selection));
+    f.source.vertices[3].influences.clear();
+    EXPECT_FALSE(f.plan(selection));
+    f.source.vertices[1].influences.clear();
+    auto rigid = f.plan(selection);
+    ASSERT_TRUE(rigid && rigid->edits.size() == 1);
+    EXPECT_TRUE(rigid->edits[0].influences->empty());
+    EXPECT_FALSE(f.plan(selection, std::array{f.b}));
+    f.target.vertices[0].position = {0.5, 0};
+    EXPECT_FALSE(f.plan(selection));
+    f.target.vertices[0].position = {0, 1};
+    f.target.vertices[2].position = {0, 2};
+    EXPECT_TRUE(f.plan(selection)); // The rigid, zero-barycentric corner is excluded.
+    f.target.vertices[0].position = {std::numeric_limits<double>::denorm_min() * -1, 1};
+    EXPECT_FALSE(f.plan(selection));
+}
+
+TEST(Deformation, WeightProjectionSharedEdgeAndSubnormalMappedAreas) {
+    WeightProjectionFixture f;
+    const MeshVertexId far{2, 4};
+    f.source.vertices.push_back({far, {2, 2}, {}, {{f.b, 1}}});
+    f.source.triangles.push_back({{4, 2}, {f.s2, far, f.s3}});
+    f.target.vertices[0].position = {1, 1};
+    f.target.vertices[1].position = {2, 0};
+    const std::array selection{f.t1, f.t2};
+    const auto seam = f.plan(selection);
+    ASSERT_TRUE(seam) << seam.error().detail;
+    ASSERT_EQ(seam->edits.size(), 1U);
+    EXPECT_EQ(*seam->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 0.5}, {f.b, 0.5}}));
+
+    // The selected triangle spans two source faces with a geometrically shared seam
+    // whose endpoints have separate vertex IDs.
+    auto split_b = f.source.vertices[1], split_a = f.source.vertices[2];
+    split_b.id = {2, 5};
+    split_a.id = {2, 6};
+    f.source.vertices.push_back(split_b);
+    f.source.vertices.push_back(split_a);
+    f.source.triangles[1].vertices = {split_b.id, far, split_a.id};
+    f.target.vertices[0].position = {};
+    f.target.vertices[2].position = {2, 2};
+    const auto across = f.plan(std::array{f.t1, f.t2, f.t3});
+    ASSERT_TRUE(across) << across.error().detail;
+    ASSERT_EQ(across->edits.size(), 1U);
+    EXPECT_EQ(*across->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 1}}));
+
+    const double scale = std::ldexp(1.0, -1050);
+    WeightProjectionFixture tiny;
+    tiny.source_placement.attachment.linear = {scale, 0, 0, scale};
+    tiny.target_placement.attachment = {{scale, 0, 0, scale}, {scale / 2, scale / 2}};
+    const auto result = tiny.plan(std::array{tiny.t1});
+    ASSERT_TRUE(result) << result.error().detail;
+    ASSERT_EQ(result->edits.size(), 1U);
+    EXPECT_EQ(*result->edits[0].influences, (std::vector<MeshInfluence>{{tiny.a, 0.75}, {tiny.b, 0.25}}));
+}
+
+TEST(Deformation, WeightProjectionRejectsMappedOverlapAndLostTJunctionIncidence) {
+    for (const double x : {6.0, 10.0}) {
+        WeightProjectionFixture f;
+        const double y = 16 - x;
+        const MeshVertexId u{2, 4}, v{2, 5}, w{2, 6};
+        f.source.vertices[1].position = {16, 0};
+        f.source.vertices[2].position = {0, 16};
+        f.source.vertices.insert(f.source.vertices.end(), {
+            {u, {x, y}, {}, {{f.a, 1}}}, {v, {x + 8, y}, {}, {{f.a, 1}}},
+            {w, {x, y + 8}, {}, {{f.a, 1}}}});
+        f.source.triangles.push_back({{4, 2}, {u, v, w}});
+        ASSERT_TRUE(f.plan(std::array{f.t1}));
+        f.target.mesh_to_bind = {{8, 0, 0, 8}, {std::ldexp(1.0, 54), 0}};
+        f.source.mesh_to_bind.translation = f.target.mesh_to_bind.translation;
+        const auto result = f.plan(std::array{f.t1});
+        ASSERT_FALSE(result);
+        EXPECT_NE(result.error().detail.find("overlap or incidence"), std::string::npos);
+    }
+}
+
+TEST(Deformation, WeightProjectionChecksLooseVertexEdgeIncidenceOnEitherEndpoint) {
+    const double shift = std::ldexp(1.0, 54);
+    for (const bool source_fails : {false, true}) {
+        for (const double y : {7.0, 8.0}) {
+            SCOPED_TRACE(testing::Message() << "source=" << source_fails << " y=" << y);
+            WeightProjectionFixture f;
+            f.source.vertices[1].position = f.target.vertices[1].position = {8, 0};
+            f.source.vertices[2].position = f.target.vertices[2].position = {0, 8};
+            auto& mesh = source_fails ? f.source : f.target;
+            mesh.vertices.push_back({{6, 1}, {1, y}, {}, {}});
+            ASSERT_TRUE(f.plan(std::array{f.t1}));
+            f.source_placement.attachment.translation = f.target_placement.attachment.translation = {shift, 0};
+            const auto result = f.plan(std::array{f.t1});
+            ASSERT_FALSE(result);
+            EXPECT_NE(result.error().detail.find("overlap or incidence"), std::string::npos);
+
+            mesh.vertices.back().position = {4, 4}; // This contact survives the translation.
+            const auto preserved = f.plan(std::array{f.t1});
+            ASSERT_TRUE(preserved && preserved->edits.size() == 1);
+            EXPECT_EQ(*preserved->edits[0].influences, (std::vector<MeshInfluence>{{f.a, 1}}));
+        }
+    }
+}
 
 TEST(Deformation, WeightCopyExactRowsByStableIdAndNoOp) {
     WeightCopyFixture f;

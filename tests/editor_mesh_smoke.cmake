@@ -93,7 +93,17 @@ foreach(path IN ITEMS production cpu)
                               "Native explicit weight copy dock Escape preserved authored state and a fresh Preview and Apply succeeded"
                               "Native explicit weight copy owner switch cleared framebuffer and disabled Apply with dock open"
                               "Native explicit weight copy scoped framebuffer and shared attachments verified"
-                              "Native explicit weight copy character isolation exact history and reopen verified")
+                              "Native explicit weight copy character isolation exact history and reopen verified"
+                              "Native weight projection rounded mapped point through dock Preview and Apply"
+                              "Native weight projection rounded composed translation through dock Preview and Apply"
+                              "Native weight projection Preview and Apply matched authored placement and character offset"
+                              "Native weight projection invalidated preview after either endpoint alignment changed"
+                              "Native weight projection master disclosure and old external pin verified"
+                              "Native weight projection owner switch cleared framebuffer and disabled Apply"
+                              "Native weight projection scoped framebuffer and shared attachments verified"
+                              "Native weight projection focus loss restored both framebuffer regions"
+                              "Native weight projection dock Escape preserved state and fresh Preview and Apply succeeded"
+                              "Native weight projection isolation history reopen and sparse elision verified")
         if(NOT run MATCHES "${boundary}")
             message(FATAL_ERROR "Missing native weight boundary (${path}): ${boundary}\n${run}")
         endif()
@@ -140,7 +150,11 @@ foreach(boundary IN ITEMS "Native pinned locked weight stroke matrix and impossi
                           "Native explicit weight copy rejected same-pin attachment scope change"
                           "Native explicit weight copy changed endpoints stale and missing pins preserved history and source bytes"
                           "Native pinned explicit weight copy retained stable vertex IDs after Apply and framebuffer capture"
-                          "Native explicit weight copy character isolation exact history and reopen verified")
+                          "Native explicit weight copy character isolation exact history and reopen verified"
+                          "Native weight projection rejected same-pin attachment scope change"
+                          "Native weight projection stale and missing pins preserved history and source bytes"
+                          "Native pinned weight projection retained stable vertex IDs after Apply"
+                          "Native weight projection isolation history reopen and sparse elision verified")
     if(NOT external_diagnostics MATCHES "${boundary}")
         message(FATAL_ERROR "Missing pinned weight boundary: ${boundary}\n${external_diagnostics}")
     endif()

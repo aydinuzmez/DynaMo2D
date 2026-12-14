@@ -1862,3 +1862,15 @@ The Setup Weights dock stages explicit stable-ID pairs and discloses the master 
 - This checkpoint records macOS ARM64 Release native evidence. Hosted build/test and Windows D3D12 presentation are separate. D3D12 runtime remains NOT VERIFIED.
 
 [Readiness and acceptance rules](../design/PRO_043_READINESS.md) · [Issue #195](https://github.com/aydinuzmez/DynaMo2D/issues/195)
+
+### PRO-043 weight projection
+
+**PASS for weight projection on macOS ARM64 Release.** PRO-043 remains Partial / PARTIAL with boundary welding open. Criterion 16 remains Testing / PARTIAL and coverage remains 16/87.
+
+The Setup Weights dock projects through effective attachment placement in common bind space and validates coverage of the selected submesh before sampling. The numerical oracles cover binary64 affine rounding, minimum subnormal weights, singular transforms, collapsed geometry, and gained or lost vertex–edge incidence on both endpoints. Rejection preserves project records, revision, dirty state and undo/redo history.
+
+Independent review passed. Read-only CPU Verification passed 35/35 Release tests. Developer regression separately passed 89/89 non-GPU Release and 35/35 focused Debug tests. The reviewed candidate SHA-256 is `05e0c7b17dda084c924de1951548baa585040eb3864dfa474158d641f98c3ce6`.
+
+Owner-operated macOS 26.6.1 ARM64 Release tests passed 3/3 in 30.52 seconds. Metal GPU deformation ran on Apple M4 Pro. Native mesh smoke and input passed. All 29 required copy and projection marker entries were present, covering dock alignment and rounding, shared attachment scope, preview cancellation, pinned source rejection, exact history, isolation and reopen. The native source manifests and all four executable hashes matched. Final Lead accepted the checkpoint. Windows D3D12 runtime remains NOT VERIFIED.
+
+[Readiness and acceptance rules](../design/PRO_043_READINESS.md) · [Issue #195](https://github.com/aydinuzmez/DynaMo2D/issues/195)
