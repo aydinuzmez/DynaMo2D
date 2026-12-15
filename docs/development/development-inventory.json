@@ -3278,7 +3278,7 @@
               "verification": "PARTIAL",
               "evidence": [
                 "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-1-viewport-ffd-and-keying",
-                "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-3a-soft-selection-translate",
+                "https://github.com/aydinuzmez/DynaMo2D/commit/ab75f7b6119b656ac882221cc2170cdc4b476f6b",
                 "docs/phases/PHASE_07.md#20-ffd-editing-experience"
               ],
               "subtasks": [],
