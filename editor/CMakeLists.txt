@@ -102,6 +102,12 @@ if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headl
                 "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_deformation_demo.py" -DWEIGHT_BINDING_ONLY=ON
                 -P "${PROJECT_SOURCE_DIR}/tests/editor_mesh_smoke.cmake")
         set_tests_properties(editor.gpu-weight-binding-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 50)
+        add_test(NAME editor.gpu-weight-cleanup-smoke
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_deformation_demo.py" -DWEIGHT_CLEANUP_ONLY=ON
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_mesh_smoke.cmake")
+        set_tests_properties(editor.gpu-weight-cleanup-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 50)
         if(APPLE)
             add_test(NAME editor.gpu-first-frame-recovery
                 COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"

@@ -352,7 +352,7 @@ class Supervisor:
                             output = item.get("aggregated_output")
                             if isinstance(output, str):
                                 output = "\n".join(line for line in output.splitlines()
-                                                   if not re.fullmatch(r"(?:git|xcrun): error: couldn't create cache file '/(?:private/)?tmp/xcrun_db-[A-Za-z0-9]+' \(errno=Operation not permitted\)", line))
+                                                   if not re.fullmatch(r"(?:git|xcrun|c\+\+): error: couldn't create cache file '/(?:private/)?tmp/xcrun_db-[A-Za-z0-9]+' \(errno=Operation not permitted\)", line))
                             if ("role" in state and item["exit_code"] != 0 and isinstance(output, str) and
                                     re.search(r"sandbox.{0,40}denied|operation not permitted|permission denied",
                                               output, re.IGNORECASE)):

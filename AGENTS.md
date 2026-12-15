@@ -92,9 +92,13 @@ Preserve private snapshot commits and tool-managed refs. Push only the explicitl
 
 Keep public repository content free of private operational instructions, account-specific configuration, credentials, personal filesystem paths, and internal administrative details. Store environment-specific configuration locally.
 
-### Public website synchronization
+### Checkpoint documentation and website synchronization
 
-Keep GitHub Issues and Projects authoritative for live task and subtask status. Reconcile stable IDs in the development inventory and GitHub mapping after approved hierarchy changes. Keep technical requirements and evidence in their Markdown sources. Trigger the Website workflow or allow its scheduled refresh after GitHub updates. Review failed snapshots, retain the last valid deployment and preserve the decision history. Treat the website as derived read-only output.
+At every completed checkpoint, across all phases and criteria, review the root README, public website, roadmap, changelog, relevant GitHub issues and Project fields, and applicable acceptance matrix for consistency. Update affected content whenever implementation or verification status changes. Cite the verification evidence and distinguish planned work, implemented work awaiting verification, partially verified work, and fully verified work within its tested scope. Reserve production-ready claims for features with the applicable verification and release evidence. Keep Windows D3D12 runtime marked NOT VERIFIED until direct native D3D12 runtime evidence is recorded.
+
+Keep GitHub Issues and Projects authoritative for live task and subtask status. Reconcile stable IDs in the development inventory and GitHub mapping after approved hierarchy changes. Keep technical requirements and evidence in their Markdown sources. Trigger the Website workflow or allow its scheduled refresh after GitHub updates. Verify that the published site reflects the affected status and evidence. Review failed snapshots, retain the last valid deployment and preserve the decision history. Treat the website snapshot as derived output. Preserve the existing site design, branding and unrelated local changes.
+
+Include a documentation and website synchronization summary in every checkpoint report. Record the sources reviewed, updates made, and the published website verification result. Identify any pending refresh, failed deployment or remaining discrepancy and its cause where known.
 
 ### Public README maintenance
 

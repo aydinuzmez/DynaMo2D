@@ -5750,6 +5750,469 @@ bool Viewport::exercise_weight_binding_dock(QWidget& window) {
 #endif
 }
 
+bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto fail = [](int line) {
+        qWarning() << "Native weight cleanup failed at line" << line;
+        return false;
+    };
+    const auto original = project_path();
+    const auto original_owner = previewed_character();
+    QTemporaryDir files(QFileInfo(original).absoluteDir().filePath("weight-cleanup-XXXXXX"));
+    if (!files.isValid()) return fail(__LINE__);
+    const auto path = [](const QString& file) {
+        const auto bytes = file.toUtf8();
+        return std::filesystem::path(std::u8string(bytes.cbegin(), bytes.cend()));
+    };
+    const auto fixture = files.filePath("cleanup.dynamo");
+    const auto png = render::encode_png({2, 2, {240, 120, 60, 255, 70, 180, 210, 255,
+                                                90, 140, 200, 255, 210, 80, 100, 255}});
+    QSaveFile texture(files.filePath("binding.png"));
+    if (png.empty() || !texture.open(QIODevice::WriteOnly) ||
+        texture.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+            static_cast<qint64>(png.size()) || !texture.commit())
+        return fail(__LINE__);
+
+    Project project;
+    const auto image = project.execute(RegisterAsset{"binding.png", {}});
+    if (!image) return fail(__LINE__);
+    const auto rig = rig_transaction_ref(0);
+    const auto left = rig_transaction_ref(1), right = rig_transaction_ref(2), locked = rig_transaction_ref(3);
+    const auto mesh = rig_transaction_ref(4), slot = rig_transaction_ref(5), attachment = rig_transaction_ref(6);
+    const auto sibling_slot = rig_transaction_ref(7), sibling = rig_transaction_ref(8);
+    const MeshVertexId tie{84, 3}, rigid{84, 7}, lock_nearest{84, 5};
+    MeshDefinition geometry;
+    geometry.bones = {{right, {{}, {18, 0}}}, {left, {{}, {-18, 0}}}, {locked, {{}, {0, 36}}}};
+    geometry.vertices = {{tie, {0, 0}, {0, 0}, {{right, 0.375}, {left, 0.375}, {locked, 0.25}}},
+                         {rigid, {36, 0}, {1, 0}, {{right, 0.25}, {left, 0.25}, {locked, 0.25}}},
+                         {lock_nearest, {0, 36}, {0, 1}, {{right, 1}, {locked, 0}}}};
+    geometry.triangles = {{{84, 1}, {tie, rigid, lock_nearest}}};
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Binding Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Left Tie Winner", rig, {{}, {-18, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Right Nearest", rig, {{}, {18, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Locked Nearest", rig, {{}, {0, 36}}, {}, BoneDefinition{}},
+        CreateObject{"Binding Mesh", rig, {}, {}, geometry},
+        CreateObject{"Binding Slot", left, {}, {}, SlotDefinition{0, "binding"}},
+        CreateObject{"Binding Attachment", slot, {}, image->created_assets.front(), MeshAttachmentDefinition{mesh}},
+        CreateObject{"Cleanup Sibling Slot", left, {}, {}, SlotDefinition{1, "sibling"}},
+        CreateObject{"Visible Cleanup Sibling", sibling_slot, {{}, {84, 0}},
+                     image->created_assets.front(), MeshAttachmentDefinition{mesh}},
+        CreateObject{"Binding Skin", rig, {}, {},
+                     SkinDefinition{true, {{slot, "binding", attachment}, {sibling_slot, "sibling", sibling}}}}});
+    if (!created) return fail(__LINE__);
+    const auto& ids = created->created_objects;
+    const auto mesh_id = ids[4], attachment_id = ids[6];
+    const auto sibling_id = ids[8];
+    if (!(ids[1] < ids[2])) return fail(__LINE__);
+    CharacterDefinition actor{.skeleton = ids[0]};
+    const auto characters = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Binding Actor", {}, {}, {}, actor},
+        CreateObject{"Binding Peer", {}, {}, {}, CharacterDefinition{.skeleton = ids[0]}}});
+    if (!characters) return fail(__LINE__);
+    const auto owner = characters->created_objects[0], peer = characters->created_objects[1];
+    const auto mesh_before = project.object(mesh_id), owner_before = project.object(owner), peer_before = project.object(peer);
+    if (!mesh_before || !owner_before || !peer_before ||
+        !ProjectFormat::save(project, path(fixture)) || !open_project(fixture))
+        return fail(__LINE__);
+    const auto read_fixture = [&] {
+        QFile source(fixture);
+        return source.open(QIODevice::ReadOnly) ? source.readAll() : QByteArray{};
+    };
+    const auto fixture_bytes = read_fixture();
+    if (fixture_bytes.isEmpty()) return fail(__LINE__);
+    auto* dock = window.findChild<QDockWidget*>("dynamo.viewport-weights");
+    auto* cleanup = dock ? dock->findChild<QCheckBox*>("weights.cleanup") : nullptr;
+    auto* prune = dock ? dock->findChild<QCheckBox*>("weights.cleanup.prune") : nullptr;
+    auto* threshold = dock ? dock->findChild<QDoubleSpinBox*>("weights.cleanup.threshold") : nullptr;
+    auto* limit = dock ? dock->findChild<QSpinBox*>("weights.cleanup.limit") : nullptr;
+    auto* preview = dock ? dock->findChild<QPushButton*>("weights.cleanup.preview") : nullptr;
+    auto* apply = dock ? dock->findChild<QPushButton*>("weights.cleanup.apply") : nullptr;
+    auto* pick = dock ? dock->findChild<QCheckBox*>("weights.select_vertices") : nullptr;
+    auto* bones = dock ? dock->findChild<QComboBox*>("weights.influence") : nullptr;
+    auto* lock = dock ? dock->findChild<QCheckBox*>("weights.lock") : nullptr;
+    auto* status = dock ? dock->findChild<QLabel*>("weights.status") : nullptr;
+    if (!cleanup || !prune || !threshold || !limit || !preview || !apply || !pick || !bones || !lock || !status || !input_actions_) return fail(__LINE__);
+    const auto open_dock = [&](ObjectId character) {
+        preview_character(character);
+        scene_.prepare();
+        select_object(attachment_id);
+        if (!input_actions_->invoke("mesh.show_weights")) return false;
+        QElapsedTimer ready;
+        ready.start();
+        while ((!cleanup->isEnabled() || bones->count() != 3) && ready.elapsed() < 500)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        const auto target = weight_target();
+        return target && target->character == character && target->mesh == mesh_id &&
+            cleanup->isEnabled() && bones->count() == 3;
+    };
+    const auto set_lock = [&](bool enabled) {
+        const auto at = bones->findText(weight_influence_name(ids[3]));
+        if (at < 0) return false;
+        bones->setCurrentIndex(at);
+        lock->setChecked(enabled);
+        return (std::ranges::find(weight_brush_.locked, ids[3]) != weight_brush_.locked.end()) == enabled;
+    };
+    const auto click_vertex = [&](std::uint32_t index, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        pick->setChecked(true);
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!item || item->mesh->vertices.size() != 3) return false;
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        const auto from = mesh_world(*item, 0), to = mesh_world(*item, 2);
+        camera_.frame({{from.x - 20, from.y - 20}, {from.x + 140, to.y + 20}});
+        framed_ = true;
+        const auto screen = camera_.screen(mesh_world(*item, index));
+        const QPointF point(screen.x, screen.y);
+        QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, modifiers);
+        QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, modifiers);
+        QCoreApplication::sendEvent(this, &press);
+        QCoreApplication::sendEvent(this, &release);
+        return mesh_selection_.contains({index, index, index});
+    };
+    const auto effective = [&](const MeshDefinition& expected) {
+        const auto target = weight_target();
+        return target && target->geometry == expected;
+    };
+    const auto transact = [&](QPushButton& button, ObjectId changed, const MeshDefinition& expected,
+                              ObjectId untouched, const std::optional<ObjectRecord>& unchanged) {
+        const auto prior = document().object(changed);
+        const auto history = document().history_usage();
+        const auto revision = document().revision();
+        button.click();
+        const auto next = document().object(changed);
+        return next && prior != next && status->text() == QStringLiteral("Weight cleanup applied.") &&
+            document().revision() == revision + 1 && document().history_usage().undo_entries == history.undo_entries + 1 &&
+            document().history_usage().redo_entries == 0 && effective(expected) &&
+            document().object(untouched) == unchanged && document().object(peer) == peer_before &&
+            document().undo() && document().object(changed) == prior &&
+            document().redo() && document().object(changed) == next && effective(expected);
+    };
+    const auto state = [&] {
+        const auto history = document().history_usage();
+        const auto encoded = ProjectFormat::encode(document());
+        return std::tuple{encoded ? std::optional{*encoded} : std::nullopt, document().revision(), document().dirty(),
+                          history.undo_entries, history.redo_entries};
+    };
+    const auto reopen = [&](const QString& file, ObjectId character, const MeshDefinition& expected) {
+        const auto before = ProjectFormat::encode(document());
+        dock->close();
+        if (!before || !ProjectFormat::save(document(), path(file)) || !open_project(file) || !open_dock(character))
+            return false;
+        const auto after = ProjectFormat::encode(document());
+        const auto history = document().history_usage();
+        return after && *before == *after && effective(expected) && !document().dirty() &&
+            history.undo_entries == 0 && history.redo_entries == 0 && document().object(peer) == peer_before;
+    };
+
+
+    const auto inherited = std::get<MeshDefinition>(mesh_before->rig);
+    auto normalized = inherited;
+    normalized.vertices[1].influences = {{ids[2], 0.375}, {ids[1], 0.375}, {ids[3], 0.25}};
+    auto capped = inherited;
+    for (auto index : {0u, 1u})
+        capped.vertices[index].influences = {{ids[1], 0.75}, {ids[3], 0.25}};
+    const auto select_batch = [&] {
+        return click_vertex(0) && click_vertex(1, input::primary_modifier()) && mesh_selection_.size() == 2;
+    };
+    const auto preview_attachment = [&](ObjectId object, const ViewportScene::BrushWeights& rows) {
+        const auto item = std::ranges::find(scene_.items, object, &render::Item::id);
+        if (item == scene_.items.end() || !item->visible || !item->mesh || !item->texture ||
+            item->mesh->vertices.size() != inherited.vertices.size()) return false;
+        for (std::size_t i = 0; i < inherited.vertices.size(); ++i) {
+            const auto screen = camera_.screen(mesh_world(*item, static_cast<std::uint32_t>(i)));
+            if (screen.x < 0 || screen.y < 0 || screen.x >= width() || screen.y >= height()) return false;
+            const auto row = rows.find(inherited.vertices[i].id);
+            if (row == rows.end()) continue;
+            const auto left_weight = std::ranges::find(row->second, ids[1], &MeshInfluence::bone);
+            if (left_weight == row->second.end()) return false;
+            const auto expected_red = static_cast<float>(0.18 + 0.82 * left_weight->weight);
+            if (std::abs(item->mesh->vertices[i].color[0] - expected_red) > 1e-6f) return false;
+        }
+        return true;
+    };
+    const auto pending = [&](const ViewportScene::BrushWeights& rows) {
+        const auto influence = bones->findText(weight_influence_name(ids[1]));
+        if (influence < 0) return false;
+        bones->setCurrentIndex(influence);
+        preview->click();
+        scene_.prepare();
+        return apply->isEnabled() && weight_cleanup_ready() && weight_cleanup_->rows == rows &&
+            preview_attachment(attachment_id, rows) && preview_attachment(sibling_id, rows) &&
+            scene_.previewed_weight_vertices() == 2 * rows.size();
+    };
+    if (!open_dock({}) || !set_lock(true) || !select_batch() || cleanup->isChecked() ||
+        prune->isChecked() || limit->value() != 0) return fail(__LINE__);
+    cleanup->click();
+    // At 0.375 the first row is feasible and the cap would reduce it.
+    // The next row has normalized unlocked weights 1/3 and is infeasible.
+    prune->setChecked(true);
+    threshold->setValue(0.375);
+    limit->setValue(2);
+    const auto mixed_batch = state();
+    preview->click();
+    if (apply->isEnabled() || weight_cleanup_ready() || state() != mixed_batch ||
+        !status->text().contains("survivor", Qt::CaseInsensitive)) return fail(__LINE__);
+    prune->setChecked(false);
+    limit->setValue(0);
+    const auto baseline = state();
+    if (!std::get<0>(baseline) || !pending({{rigid, normalized.vertices[1].influences}}) ||
+        state() != baseline || !transact(*apply, mesh_id, normalized, owner, owner_before))
+        return fail(__LINE__);
+
+    if (!select_batch()) return fail(__LINE__);
+    prune->setChecked(true);
+    threshold->setValue(0.375);
+    limit->setValue(1);
+    const auto rejected = state();
+    preview->click();
+    if (apply->isEnabled() || weight_cleanup_ready() || state() != rejected ||
+        !status->text().contains("survivor", Qt::CaseInsensitive)) return fail(__LINE__);
+    limit->setValue(2);
+    const ViewportScene::BrushWeights capped_rows{{tie, capped.vertices[0].influences},
+                                                 {rigid, capped.vertices[1].influences}};
+    if (!pending(capped_rows) || !click_vertex(2) || weight_cleanup_ready() || state() != rejected)
+        return fail(__LINE__);
+    if (!select_batch() || !pending(capped_rows) ||
+        !input_actions_->invoke("tool.translate") || weight_cleanup_ready() || state() != rejected)
+        return fail(__LINE__);
+    if (!open_dock({}) || !select_batch() || !pending(capped_rows) ||
+        !transact(*apply, mesh_id, capped, owner, owner_before) ||
+        !reopen(files.filePath("cleanup-master.dynamo"), {}, capped)) return fail(__LINE__);
+
+    dock->close();
+    if (!open_project(fixture) || !open_dock(owner) || !set_lock(true) || !select_batch())
+        return fail(__LINE__);
+    cleanup->setChecked(true);
+    prune->setChecked(true);
+    threshold->setValue(0.25);
+    limit->setValue(2);
+    if (!pending(capped_rows)) return fail(__LINE__);
+    const auto old_session = project_session();
+    if (!open_project(fixture) || project_session() == old_session || weight_cleanup_ready() ||
+        input_actions_->available("mesh.apply_weight_cleanup") || document().dirty() ||
+        document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0 ||
+        document().object(mesh_id) != mesh_before || document().object(owner) != owner_before ||
+        document().object(peer) != peer_before || !open_dock(owner) || !set_lock(true) || !select_batch())
+        return fail(__LINE__);
+    cleanup->setChecked(true);
+    prune->setChecked(true);
+    threshold->setValue(0.25);
+    limit->setValue(2);
+    if (!pending(capped_rows)) return fail(__LINE__);
+    const auto local_before = state();
+    if (!open_dock(peer) || weight_cleanup_ready() || state() != local_before ||
+        !open_dock(owner) || !select_batch() || !pending(capped_rows) ||
+        !transact(*apply, owner, capped, mesh_id, mesh_before))
+        return fail(__LINE__);
+    const auto local = document().object(owner);
+    if (!local || std::get<CharacterDefinition>(local->rig).mesh_weights.at(mesh_id).vertices != capped_rows ||
+        !reopen(files.filePath("cleanup-linked.dynamo"), owner, capped)) return fail(__LINE__);
+    cleanup->setChecked(true);
+    prune->setChecked(false);
+    limit->setValue(0);
+    if (!select_batch()) return fail(__LINE__);
+    const auto already_clean = state();
+    status->setText(QStringLiteral("Awaiting cleanup preview."));
+    preview->click();
+    if (!status->text().contains("already clean") || apply->isEnabled() ||
+        state() != already_clean || read_fixture() != fixture_bytes) return fail(__LINE__);
+
+    auto* mode = dock->findChild<QComboBox*>("weights.mode");
+    auto* radius = dock->findChild<QDoubleSpinBox*>("weights.radius");
+    auto* strength = dock->findChild<QDoubleSpinBox*>("weights.strength");
+    if (!mode || !radius || !strength || !set_lock(true)) return fail(__LINE__);
+    const auto left_index = bones->findText(weight_influence_name(ids[1]));
+    if (left_index < 0) return fail(__LINE__);
+    bones->setCurrentIndex(left_index);
+    mode->setCurrentIndex(static_cast<int>(WeightPaintMode::smooth));
+    radius->setValue(1);
+    strength->setValue(1);
+    pick->setChecked(false);
+    scene_.prepare();
+    const auto* smooth_item = mesh_item();
+    if (!smooth_item) return fail(__LINE__);
+    const auto where = camera_.screen(mesh_world(*smooth_item, 2));
+    const QPointF center(where.x, where.y);
+    QMouseEvent smooth_press(QEvent::MouseButtonPress, center, center, Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent smooth_release(QEvent::MouseButtonRelease, center, center, Qt::LeftButton, Qt::NoButton, {});
+    // Both neighbors have left weight 3/4. A full-strength centered dab gives
+    // the third vertex left 3/4 and right 1/4 while keeping its locked zero.
+    const std::vector<MeshInfluence> smooth_row{{ids[1], 0.75}, {ids[2], 0.25}, {ids[3], 0}};
+    const auto smooth_prior = document().object(owner);
+    const auto smooth_revision = document().revision();
+    const auto smooth_history = document().history_usage();
+    QCoreApplication::sendEvent(this, &smooth_press);
+    if (!paint_gesture_ || paint_gesture_->changes.size() != 1 ||
+        !paint_gesture_->changes.contains(lock_nearest) || state() != already_clean) return fail(__LINE__);
+    const auto smooth_preview = paint_gesture_->changes.at(lock_nearest);
+    if (smooth_preview.size() != smooth_row.size() || smooth_preview[2] != smooth_row[2]) return fail(__LINE__);
+    // Screen-to-rest inversion may round at the brush center. Keep the
+    // expected row independent, then require exact preview/commit agreement.
+    for (std::size_t i = 0; i < 2; ++i)
+        if (smooth_preview[i].bone != smooth_row[i].bone ||
+            std::abs(smooth_preview[i].weight - smooth_row[i].weight) > 1e-12) return fail(__LINE__);
+    QCoreApplication::sendEvent(this, &smooth_release);
+    auto smoothed = capped;
+    smoothed.vertices[2].influences = smooth_preview;
+    const auto smooth_owner = document().object(owner);
+    if (!effective(smoothed) || document().revision() != smooth_revision + 1 ||
+        document().history_usage().undo_entries != smooth_history.undo_entries + 1 ||
+        document().object(mesh_id) != mesh_before || document().object(peer) != peer_before ||
+        !document().undo() || document().object(owner) != smooth_prior ||
+        !document().redo() || document().object(owner) != smooth_owner || !effective(smoothed))
+        return fail(__LINE__);
+
+    // Smooth a second vertex with the right influence. Its neighbors now
+    // have right weights 0 and 1/4, so smoothing gives right 1/8.
+    const auto right_index = bones->findText(weight_influence_name(ids[2]));
+    if (right_index < 0) return fail(__LINE__);
+    bones->setCurrentIndex(right_index);
+    scene_.prepare();
+    const auto* second_item = mesh_item();
+    if (!second_item) return fail(__LINE__);
+    const auto second_screen = camera_.screen(mesh_world(*second_item, 0));
+    const QPointF second_center(second_screen.x, second_screen.y);
+    QMouseEvent second_press(QEvent::MouseButtonPress, second_center, second_center, Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent second_release(QEvent::MouseButtonRelease, second_center, second_center, Qt::LeftButton, Qt::NoButton, {});
+    const auto second_prior = state();
+    QCoreApplication::sendEvent(this, &second_press);
+    if (!paint_gesture_ || paint_gesture_->changes.size() != 1 ||
+        !paint_gesture_->changes.contains(tie) || state() != second_prior) return fail(__LINE__);
+    const auto second_preview = paint_gesture_->changes.at(tie);
+    if (second_preview.size() != 3 || second_preview[2] != MeshInfluence{ids[3], 0.25} ||
+        second_preview[0].bone != ids[1] || second_preview[1].bone != ids[2] ||
+        std::abs(second_preview[0].weight - 0.625) > 1e-12 ||
+        std::abs(second_preview[1].weight - 0.125) > 1e-12) return fail(__LINE__);
+    QCoreApplication::sendEvent(this, &second_release);
+    smoothed.vertices[0].influences = second_preview;
+    if (!effective(smoothed) || document().revision() != std::get<1>(second_prior) + 1 ||
+        document().history_usage().undo_entries != std::get<3>(second_prior) + 1 ||
+        document().object(mesh_id) != mesh_before || document().object(peer) != peer_before)
+        return fail(__LINE__);
+
+    dock->close();
+    if (!open_project(fixture) || !open_dock(owner) || !set_lock(true)) return fail(__LINE__);
+    const auto original_actor = document().object(owner);
+    if (!original_actor) return fail(__LINE__);
+    auto equivalent = std::get<CharacterDefinition>(original_actor->rig);
+    equivalent.mesh_weights[mesh_id] = {inherited.topology_revision, {{tie,
+        {{ids[2], 0.125}, {ids[1], 0.125}, {ids[3], 0.25}}}}};
+    if (!document().execute(UpdateRig{owner, std::move(equivalent)}) || !click_vertex(0))
+        return fail(__LINE__);
+    cleanup->setChecked(true);
+    prune->setChecked(false);
+    limit->setValue(0);
+    if (!pending({{tie, inherited.vertices[0].influences}}) ||
+        !transact(*apply, owner, inherited, mesh_id, mesh_before) ||
+        document().object(owner) != original_actor) return fail(__LINE__);
+
+    Project consumer;
+    const auto dependency = consumer.execute(RegisterAsset{"cleanup.dynamo", {}});
+    if (!dependency) return fail(__LINE__);
+    const auto pin_asset = dependency->created_assets.front();
+    const CharacterDefinition pin{.skeleton = ids[0], .external = ExternalRigPin{project.id(), project.revision()}};
+    const auto linked = consumer.execute(std::vector<ProjectCommand>{
+        CreateObject{"Pinned Cleanup Actor", {}, {}, pin_asset, pin},
+        CreateObject{"Pinned Cleanup Peer", {}, {}, pin_asset, pin}});
+    if (!linked) return fail(__LINE__);
+    const auto pin_owner = linked->created_objects.front(), pin_peer = linked->created_objects.back();
+    const auto consumer_path = files.filePath("cleanup-consumer.dynamo");
+    const auto open_pinned_batch = [&] {
+        if (!open_dock(pin_owner) || !set_lock(true) || !select_batch()) return false;
+        cleanup->setChecked(true);
+        prune->setChecked(true);
+        threshold->setValue(0.25);
+        limit->setValue(2);
+        return pending(capped_rows);
+    };
+    dock->close();
+    if (!ProjectFormat::save(consumer, path(consumer_path)) || !open_project(consumer_path) ||
+        !open_pinned_batch()) return fail(__LINE__);
+    const auto changed_source = ProjectFormat::load(path(fixture));
+    const auto topology_source = ProjectFormat::load(path(fixture));
+    if (!changed_source || !topology_source ||
+        !(*changed_source)->execute(RenameObject{mesh_id, "Changed Cleanup Pin"}) ||
+        !(*topology_source)->execute(SplitMeshEdge{mesh_id, inherited.topology_revision, tie, rigid}))
+        return fail(__LINE__);
+    const auto replace_source = [&](const QByteArray& bytes) {
+        QSaveFile file(fixture);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    };
+    const auto changed_revision = ProjectFormat::encode(**changed_source);
+    auto changed_topology = ProjectFormat::encode(**topology_source);
+    if (!changed_revision || !changed_topology) return fail(__LINE__);
+    // Keep the saved pin identity and document revision while retaining the
+    // alternate mesh's authored topology and topology revision.
+    const auto restore_stamp = [&](std::string_view prefix, auto value) {
+        const auto key = changed_topology->find(prefix);
+        if (key == std::string::npos) return false;
+        const auto begin = key + prefix.size();
+        const auto end = changed_topology->find_first_not_of("0123456789", begin);
+        if (end == begin || end == std::string::npos) return false;
+        changed_topology->replace(begin, end - begin, std::to_string(value));
+        return true;
+    };
+    const auto original_rig_stamp = project.rig_revision(ids[0]);
+    if (!original_rig_stamp || !restore_stamp("\n  \"revision\": ", project.revision()) ||
+        !restore_stamp("\n      \"rig_revision\": ", *original_rig_stamp)) return fail(__LINE__);
+    const auto same_pin_topology = ProjectFormat::decode(*changed_topology);
+    const auto alternate_mesh = same_pin_topology ? (*same_pin_topology)->object(mesh_id) : std::nullopt;
+    if (!same_pin_topology || (*same_pin_topology)->id() != project.id() ||
+        (*same_pin_topology)->revision() != project.revision() || !alternate_mesh ||
+        std::get<MeshDefinition>(alternate_mesh->rig).topology_revision == inherited.topology_revision)
+        return fail(__LINE__);
+    const std::array<std::pair<const std::string*, QString>, 2> replacements{{
+        {&*changed_revision, QStringLiteral("Pinned weight source changed")},
+        {&*changed_topology, QStringLiteral("Pinned weight source geometry changed")}}};
+    for (const auto& [encoded, diagnostic] : replacements) {
+        if (!replace_source(QByteArray::fromStdString(*encoded))) return fail(__LINE__);
+        const auto changed_bytes = read_fixture();
+        const auto prior = state();
+        status->setText(QStringLiteral("Awaiting pinned cleanup result."));
+        apply->click();
+        const auto rejected_pin = state() == prior && !weight_cleanup_ready() &&
+            !apply->isEnabled() && status->text().contains(diagnostic) &&
+            read_fixture() == changed_bytes && document().object(pin_owner) == consumer.object(pin_owner) &&
+            document().object(pin_peer) == consumer.object(pin_peer);
+        if (!replace_source(fixture_bytes) || !rejected_pin || !pending(capped_rows)) return fail(__LINE__);
+    }
+    const auto pinned_revision = document().revision();
+    const auto pinned_history = document().history_usage();
+    apply->click();
+    const auto pinned_edited = document().object(pin_owner);
+    if (!pinned_edited || !effective(capped) ||
+        std::get<CharacterDefinition>(pinned_edited->rig).mesh_weights.at(mesh_id).vertices != capped_rows ||
+        read_fixture() != fixture_bytes || document().object(mesh_id) ||
+        document().object(pin_peer) != consumer.object(pin_peer) || document().revision() != pinned_revision + 1 ||
+        document().history_usage().undo_entries != pinned_history.undo_entries + 1 ||
+        !document().undo() || document().object(pin_owner) != consumer.object(pin_owner) ||
+        !document().redo() || document().object(pin_owner) != pinned_edited || !effective(capped))
+        return fail(__LINE__);
+
+    const auto persisted = ProjectFormat::encode(document());
+    if (!persisted || !ProjectFormat::save(document(), path(consumer_path))) return fail(__LINE__);
+    dock->close();
+    if (!open_project(consumer_path) || !open_dock(pin_owner) || !effective(capped) ||
+        document().object(pin_owner) != pinned_edited || document().object(pin_peer) != consumer.object(pin_peer) ||
+        read_fixture() != fixture_bytes || document().dirty() ||
+        document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0)
+        return fail(__LINE__);
+    const auto reopened_bytes = ProjectFormat::encode(document());
+    if (!reopened_bytes || *reopened_bytes != *persisted) return fail(__LINE__);
+
+    dock->close();
+    if (!open_project(original)) return fail(__LINE__);
+    preview_character(original_owner);
+    scene_.prepare();
+    qInfo("Native PRO-042 multi-row cleanup ownership preview and history verified");
+    return true;
+#else
+    static_cast<void>(window);
+    return false;
+#endif
+}
+
 bool Viewport::exercise_boundary_weld_dock(QWidget& window) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     const auto expect = [](const char* condition, const auto& expected, const auto& actual) {

@@ -431,11 +431,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
     const bool direct_mesh_smoke = arguments.contains(QStringLiteral("--gpu-direct-mesh-smoke"));
+    const bool weight_cleanup_smoke = arguments.contains(QStringLiteral("--gpu-weight-cleanup-smoke"));
     const bool weight_binding_smoke = arguments.contains(QStringLiteral("--gpu-weight-binding-smoke"));
     const bool topology_smoke = arguments.contains(QStringLiteral("--gpu-viewport-topology-smoke"));
     const bool first_frame_recovery = arguments.contains(QStringLiteral("--gpu-first-frame-recovery-smoke"));
     const bool hide_container = arguments.contains(QStringLiteral("--first-frame-hide-container"));
-    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || weight_binding_smoke || topology_smoke || first_frame_recovery ||
+    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || weight_binding_smoke || weight_cleanup_smoke || topology_smoke || first_frame_recovery ||
                            arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
     const bool outline_smoke = arguments.contains(QStringLiteral("--gpu-outline-smoke"));
     const auto outline_benchmark = qEnvironmentVariable("DYNAMO_OUTLINE_BENCHMARK");
@@ -658,6 +659,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             return;
                         }
                         const bool production_path = (viewport->gpu_deformed_vertices() == 0) == cpu_deformation;
+                        if (weight_cleanup_smoke) {
+                            const bool ok = production_path && viewport->exercise_weight_cleanup_dock(window);
+                            app.exit(ok ? 0 : 1);
+                            return;
+                        }
                         if (weight_binding_smoke) {
                             const bool ok = production_path && viewport->exercise_weight_binding_dock(window);
                             app.exit(ok ? 0 : 1);

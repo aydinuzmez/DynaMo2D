@@ -70,8 +70,13 @@ if role == 'reviewer':
     if mode == 'gate':
         verdict = 'GATE publication'
 if role == 'verification':
+    build_failure = mode in {'compiler-warning', 'compiler-permission'}
+    output = ("c++: error: couldn't create cache file '/tmp/xcrun_db-example' (errno=Operation not permitted)"
+              "\ntests.cpp:285: error: assignment operator is implicitly deleted") if build_failure else ''
+    if mode == 'compiler-permission':
+        output += '\nclang: error: cannot write output: Permission denied'
     emit(type='item.completed', item={'type':'command_execution','command':'python3 -V',
-         'exit_code':0 if mode != 'bad-test' else 1})
+         'exit_code':1 if build_failure or mode == 'bad-test' else 0, 'aggregated_output':output})
 if role == 'final' and mode == 'review-changed':
     pathlib.Path('data').write_text('tampered')
 emit(type='item.completed', item={'type':'agent_message','text':verdict})
@@ -243,6 +248,17 @@ class WriteCheckpointTests(unittest.TestCase):
 
     def test_xcrun_cache_warning_is_not_a_denied_git_command(self):
         self.assertEqual(self.run_mock("cache-warning"), "complete")
+
+    def test_compiler_error_retains_exit_code_despite_xcrun_warning(self):
+        self.assertEqual(self.run_mock("compiler-warning"), "blocked")
+        state = self.supervisor.state()
+        self.assertIn("correction budget exhausted", state["reason"])
+        outcomes = [row for row in state["handoffs"] if row["role"] == "verification"]
+        self.assertEqual([row["test_exit_codes"] for row in outcomes], [[1], [1], [1]])
+
+    def test_compiler_cache_warning_does_not_mask_other_denials(self):
+        self.assertEqual(self.run_mock("compiler-permission"), "blocked")
+        self.assertIn("permission denial", self.supervisor.state()["reason"])
 
     def test_stop_records_partial_candidate_and_resumes_same_session(self):
         args = [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
