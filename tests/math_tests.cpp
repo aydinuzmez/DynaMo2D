@@ -6,6 +6,41 @@
 namespace foundation {
 namespace {
 
+TEST(Math, FfdSoftSelectionUsesEditableSeedsWithinTriangleComponents) {
+    const std::array vertices{
+        FfdInfluenceVertex{{0, 0}, true, true}, FfdInfluenceVertex{{1, 0}, false, true},
+        FfdInfluenceVertex{{2, 0}, false, false}, FfdInfluenceVertex{{2, 0}, false, true},
+        FfdInfluenceVertex{{4, 0}, true, true}, FfdInfluenceVertex{{1, 0}, false, true},
+        FfdInfluenceVertex{{0, 0}, false, true}, FfdInfluenceVertex{{0, 0}, false, true},
+        FfdInfluenceVertex{{7, 0}, false, true}, FfdInfluenceVertex{{7, 0}, true, false}};
+    const std::array triangles{std::array<std::size_t, 3>{0, 1, 2},
+        std::array<std::size_t, 3>{2, 3, 4}, std::array<std::size_t, 3>{0, 2, 6},
+        std::array<std::size_t, 3>{4, 8, 9}};
+    for (const auto [exponent, half] : {std::pair{0.1, 0.9330329915368074}, std::pair{1., 0.5},
+                                      std::pair{2., 0.25}, std::pair{10., 0.0009765625}}) {
+        const auto weights = ffd_soft_weights(vertices, triangles, 2, exponent);
+        ASSERT_TRUE(weights);
+        const std::array expected{1., half, 0., 0., 1., 0., 1., 0., 0., 0.};
+        ASSERT_EQ(weights->size(), expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            EXPECT_NEAR((*weights)[i], expected[i], 1e-15) << "vertex " << i;
+        auto reordered = vertices;
+        std::ranges::reverse(reordered);
+        auto remapped = triangles;
+        for (auto& face : remapped)
+            for (auto& index : face) index = vertices.size() - 1 - index;
+        std::ranges::reverse(remapped);
+        auto reversed = ffd_soft_weights(reordered, remapped, 2, exponent);
+        ASSERT_TRUE(reversed);
+        std::ranges::reverse(*reversed);
+        EXPECT_EQ(*weights, *reversed);
+    }
+    EXPECT_EQ(ffd_soft_weights(vertices, triangles, 0, 1), (std::vector<double>{1, 0, 0, 0, 1, 0, 0, 0, 0, 0}));
+    EXPECT_FALSE(ffd_soft_weights(vertices, triangles, -1, 1));
+    EXPECT_FALSE(ffd_soft_weights(vertices, triangles, 2, 10.1));
+    EXPECT_FALSE(ffd_soft_weights(vertices, triangles, std::numeric_limits<double>::infinity(), 1));
+}
+
 TEST(Math, FfdPointerTransformsUseWorldAxes) {
     const auto rotate = ffd_transform_matrix(FfdTransform::rotate, {2, 0}, {0, 2}, 0.1);
     ASSERT_TRUE(rotate);

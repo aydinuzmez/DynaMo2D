@@ -1646,6 +1646,39 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                 mesh_edit_message_ = QStringLiteral("The current animation cannot edit the selected FFD bindings");
                 return true;
             }
+            if (gesture.transform == FfdTransform::translate && ffd_soft_selection_ && ffd_soft_radius_ > 0) {
+                gesture.soft = true;
+                std::map<MeshVertexId, std::size_t> topology_indices;
+                std::vector<FfdInfluenceVertex> sources;
+                for (std::size_t index = 0; index < authored->vertices.size(); ++index) {
+                    const auto& vertex = authored->vertices[index];
+                    topology_indices.emplace(vertex.id, index);
+                    const auto binding = channels.find(vertex.id);
+                    const bool editable = binding != channels.end() &&
+                        deformation_animation_->can_edit_inspector_channel(binding->second.first, AnimationChannel::ffd_x) &&
+                        deformation_animation_->can_edit_inspector_channel(binding->second.first, AnimationChannel::ffd_y);
+                    sources.push_back({vertex.position, indices.contains(static_cast<std::uint32_t>(index)), editable});
+                }
+                std::vector<std::array<std::size_t, 3>> triangles;
+                for (const auto& face : authored->triangles) {
+                    std::array<std::size_t, 3> triangle;
+                    for (std::size_t corner = 0; corner < triangle.size(); ++corner)
+                        triangle[corner] = topology_indices.at(face.vertices[corner]);
+                    triangles.push_back(triangle);
+                }
+                const auto weights = ffd_soft_weights(sources, triangles, ffd_soft_radius_, ffd_soft_exponent_);
+                gesture.vertices.clear();
+                if (!weights) {
+                    mesh_edit_message_ = QStringLiteral("Invalid FFD soft-selection parameters");
+                    return true;
+                }
+                for (std::uint32_t index = 0; index < weights->size(); ++index) {
+                    if ((*weights)[index] <= 0) continue;
+                    const auto id = authored->vertices[index].id;
+                    const auto& [binding, input] = channels.at(id);
+                    gesture.vertices.push_back({id, index, input, mesh_world(*item, index), binding, (*weights)[index]});
+                }
+            }
             gesture.pointer_start = camera_.world(screen);
             for (const auto& vertex : gesture.vertices)
                 gesture.pivot = gesture.pivot + vertex.world;
@@ -1689,6 +1722,12 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
             scene_.preview_mesh_rest(input.empty() ? ObjectId{} : gesture.mesh, input);
         }
     };
+    if (gesture.soft && (!std::isfinite(gesture.delta.x) || !std::isfinite(gesture.delta.y))) {
+        gesture.staged_positions.clear();
+        display({});
+        mesh_edit_message_ = QStringLiteral("Invalid FFD soft-selection displacement");
+        return;
+    }
     if (gesture.delta == Vector2{}) {
         gesture.staged_positions.clear();
         gesture.solved_delta = {};
@@ -1700,7 +1739,7 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
     targets.reserve(gesture.vertices.size());
     if (gesture.transform == FfdTransform::translate) {
         for (const auto& vertex : gesture.vertices)
-            targets.push_back(vertex.world + gesture.delta);
+            targets.push_back(vertex.world + gesture.delta * vertex.influence);
     } else {
         const auto start = gesture.pointer_start - gesture.pivot;
         // One logical pixel is the minimum stable pointer lever arm.
@@ -1724,6 +1763,11 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
             return;
         }
     }
+    const bool trace_soft = gesture.soft && qEnvironmentVariableIsSet("DYNAMO_TRACE_FFD_RELEASE");
+    if (trace_soft)
+        for (std::size_t index = 0; index < targets.size(); ++index)
+            qInfo() << "FFD solve target" << gesture.vertices[index].id.scope
+                    << gesture.vertices[index].id.sequence << targets[index].x << targets[index].y;
     RigPose::RestPositions candidate = gesture.staged_positions;
     if (candidate.empty())
         for (const auto& vertex : gesture.vertices)
@@ -1781,6 +1825,9 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
             const int sign = determinant > 0 ? 1 : -1;
             if (!inverse || std::abs(determinant) <= 1e-6 * scale * scale ||
                 (orientation[i] && orientation[i] != sign)) {
+                if (trace_soft)
+                    qInfo() << "FFD solve Jacobian rejected" << iteration << i << determinant << scale
+                            << "inverse" << bool(inverse) << "orientation" << orientation[i] << sign;
                 valid = false;
                 break;
             }
@@ -1797,6 +1844,7 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
         if (!valid)
             break;
         if (converged) {
+            if (trace_soft) qInfo() << "FFD solve converged" << iteration;
             if (!gesture.animate) {
                 auto vertices = authored->vertices;
                 for (auto& vertex : vertices)
@@ -1817,6 +1865,11 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
         }
     }
     mesh_edit_message_ = diagnostic;
+    if (trace_soft) qInfo() << "FFD solve failed" << mesh_edit_message_;
+    if (gesture.soft) {
+        gesture.staged_positions.clear();
+        gesture.solved_delta = {};
+    }
     if (gesture.staged_positions.empty())
         display({});
     else
@@ -1825,13 +1878,17 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
 
 void Viewport::finish_mesh_gesture(Vector2 screen) {
     availability_dirty_ = true;
+    if (mesh_gesture_ && mesh_gesture_->soft && qEnvironmentVariableIsSet("DYNAMO_TRACE_FFD_RELEASE"))
+        qInfo() << "FFD finish entered" << screen.x << screen.y << "moved" << moved_
+                << "captured/current revision" << mesh_gesture_->context.revision << document().revision()
+                << "topology" << mesh_gesture_->topology << "rows" << mesh_gesture_->staged_positions.size();
     if (mesh_tool_ == MeshTool::warp && mesh_gesture_ && !mesh_gesture_->marquee) {
         apply_lattice_gesture(mesh_gesture_->delta, true);
         scene_.preview_warp_points({});
         mesh_gesture_.reset();
         return;
     }
-    if (moved_ && mesh_gesture_ && mesh_gesture_->transform != FfdTransform::translate) {
+    if (moved_ && mesh_gesture_ && (mesh_gesture_->soft || mesh_gesture_->transform != FfdTransform::translate)) {
         auto& current = *mesh_gesture_;
         current.delta = camera_.world(screen) - current.pointer_start;
         preview_mesh_gesture(current);
@@ -1894,7 +1951,7 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
                     values.push_back({vertex.ffd, AnimationChannel::ffd_y, next->second.y});
             }
         if (!values.empty())
-            deformation_animation_->stage_deformation(values, gesture->transform != FfdTransform::translate);
+            deformation_animation_->stage_deformation(values, gesture->soft || gesture->transform != FfdTransform::translate);
         return;
     }
     EditMeshVertices edit{gesture->mesh, gesture->topology, {}};
@@ -1933,6 +1990,14 @@ void Viewport::draw_mesh_edit() {
             geometry_.line(pivot - axis, pivot + axis, unit, {1, 0.75f, 0.25f, 1});
         else if (pointer != pivot)
             geometry_.line(pivot, pointer, unit, {1, 0.75f, 0.25f, 1});
+    }
+    if (mesh_gesture_ && mesh_gesture_->soft) {
+        for (const auto& vertex : mesh_gesture_->vertices) {
+            if (vertex.index >= active->mesh->vertices.size() ||
+                mesh_selection_.contains({vertex.index, vertex.index, vertex.index})) continue;
+            geometry_.circle(mesh_world(*active, vertex.index), (3 + 3 * vertex.influence) * unit, unit,
+                             {0.25f, 0.8f, 1, static_cast<float>(0.35 + 0.65 * vertex.influence)});
+        }
     }
     if (mesh_bind_overlay_) {
         const auto record = viewport_mesh_record();
@@ -2146,6 +2211,10 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
     std::vector<ObjectId> ids;
     const auto path = cold ? artifact : files.filePath("ffd.dynamo");
     const auto bytes = path.toUtf8();
+    const auto fixture_path = [](const QString& file) {
+        const auto utf8 = file.toUtf8();
+        return std::filesystem::path(std::u8string(utf8.constBegin(), utf8.constEnd()));
+    };
     if (cold) {
         if (project_path() != path) return fail(__LINE__);
         for (const std::string_view name : {"FFD Rig", "Bone", "Slot", "Mesh", "Attachment", "Skin",
@@ -2349,6 +2418,7 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
             saved.readAll() != QByteArray::fromStdString(*snapshot) || document().dirty() ||
             document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0)
             return fail(__LINE__);
+        const bool soft_artifact = QFileInfo(path).fileName() == QStringLiteral("ffd-soft.dynamo");
         preview_character(ids[10]);
         if (previewed_character() != ids[10]) return fail(__LINE__);
         scene_.prepare();
@@ -2357,10 +2427,31 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
             !deformation_animation_->exercise_ffd_reopened_clip(ids[8], 24000) ||
             !evaluate({Vector2{5, 0}, Vector2{3, -1}}) ||
             !deformation_animation_->exercise_ffd_reopened_clip(ids[8], 36000) ||
-            !evaluate({Vector2{6, -0.5}, Vector2{4, -1.5}}) ||
+            !evaluate(soft_artifact ? std::array{Vector2{5, -5.0 / 6}, Vector2{3.5, -5.0 / 3}}
+                                    : std::array{Vector2{6, -0.5}, Vector2{4, -1.5}}) ||
             !deformation_animation_->exercise_ffd_reopened_clip(ids[8]) ||
-            !evaluate({Vector2{7, -1}, Vector2{5, -2}}))
+            !evaluate(soft_artifact ? std::array{Vector2{5, -5.0 / 3}, Vector2{4, -7.0 / 3}}
+                                    : std::array{Vector2{7, -1}, Vector2{5, -2}}))
             return fail(__LINE__);
+        if (soft_artifact) {
+            const auto hard_source = ProjectFormat::load(fixture_path(QFileInfo(path).absoluteDir().filePath("ffd.dynamo")));
+            if (!hard_source || (*hard_source)->traversal() != document().traversal()) return fail(__LINE__);
+            for (const auto id : document().traversal())
+                if (id != ids[8] && (*hard_source)->object(id) != document().object(id)) return fail(__LINE__);
+            const auto* item = mesh_item();
+            if (!item) return fail(__LINE__);
+            if (gpu_deformation_) {
+                constexpr std::array expected{Vector2{0, 15}, Vector2{-14, 13}, Vector2{10, 44}};
+                const auto gpu = renderer_ ? renderer_->verify_skin_positions(*item) : std::nullopt;
+                if (!gpu || gpu->size() != expected.size()) return fail(__LINE__);
+                for (std::size_t index = 0; index < expected.size(); ++index) {
+                    const auto error = (*gpu)[index] - expected[index];
+                    if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
+                }
+            }
+            qInfo() << "FFD soft cold reopen verified PID" << QCoreApplication::applicationPid();
+            return true;
+        }
         const auto report_state = [&](const char* phase) {
             const auto history = document().history_usage();
             qInfo() << "FFD cold document" << phase << "revision" << document().revision()
@@ -2900,6 +2991,375 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
     qInfo("Native FFD hard-selection registered Undo/Redo, identity, pivot and unstable stack rejection verified");
     if (!input_actions_->invoke("ffd.translate")) return fail(__LINE__);
     qInfo("Native FFD hard-selection world targets and invalid release verified");
+    // Rest-space distance between the two bound vertices is 8. With radius
+    // 16 and linear falloff only the second bound vertex gets half influence.
+    enum class SoftRelease { regular, identity, rank_one_neighbor, sheared_stack };
+    const auto soft_translate = [&](bool manual, const std::function<bool()>& interrupt = {},
+                                    SoftRelease release = SoftRelease::regular, bool replace_context = false,
+                                    bool preserve_pending_context = true, double zoom = 26) {
+        if (((release == SoftRelease::regular || release == SoftRelease::identity) && !restore_transform_context()) ||
+            !input_actions_->invoke("ffd.translate")) return false;
+        const auto singular = release == SoftRelease::rank_one_neighbor;
+        const auto sheared = release == SoftRelease::sheared_stack;
+        const bool test_pending = !interrupt;
+        if (test_pending) {
+            if (!input_actions_->invoke("animation.auto_key")) return false;
+            deformation_animation_->stage_inspector_values(pending_bone);
+            if (!unrelated_pending() || (!manual && !input_actions_->invoke("animation.auto_key"))) return false;
+        }
+        const auto prior_pending = deformation_animation_->exercise_pending_snapshot();
+        const auto previous_radius = std::exchange(ffd_soft_radius_, 16);
+        const auto previous_exponent = std::exchange(ffd_soft_exponent_, 1);
+        const auto clip_before = document().object(ids[8]);
+        const auto history_before = document().history_usage();
+        const auto rev = document().revision();
+        const auto original_bytes = ProjectFormat::encode(document());
+        const auto original_dirty = document().dirty();
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        camera_.zoom = zoom;
+        camera_.center = {-5, 16};
+        framed_ = true;
+        const auto send = [&](QEvent::Type event_type, Vector2 world, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const auto local = camera_.screen(world);
+            if (local.x < 1 || local.y < 1 || local.x >= width() || local.y >= height()) return false;
+            const QPointF point{local.x, local.y};
+            QMouseEvent event(event_type, point, point, button, buttons, {});
+            QCoreApplication::sendEvent(this, &event);
+            return true;
+        };
+        const Vector2 start = sheared ? Vector2{-4.5, 17} : Vector2{-4, 17};
+        const Vector2 target = sheared ? Vector2{-6.5, 17} : Vector2{0, 15};
+        const auto margin = 12 / camera_.zoom;
+        const auto first_corner = start + Vector2{-margin, margin};
+        const auto last_corner = start + Vector2{margin, -margin};
+        if (!send(QEvent::MouseButtonPress, first_corner, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseMove, last_corner, Qt::NoButton, Qt::LeftButton) ||
+            !send(QEvent::MouseButtonRelease, last_corner, Qt::LeftButton, Qt::NoButton) ||
+            mesh_selection_.size() != 1) return false;
+        if (singular) {
+            if (!send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, target, Qt::NoButton, Qt::LeftButton) ||
+                !mesh_gesture_ || mesh_gesture_->vertices.size() != 1 ||
+                mesh_gesture_->staged_positions.size() != 1 || !scene_.has_mesh_preview()) return false;
+            const auto* hard = mesh_item();
+            if (!hard || std::hypot(mesh_world(*hard, 0).x - target.x, mesh_world(*hard, 0).y - target.y) > 0.002)
+                return false;
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QCoreApplication::sendEvent(this, &escape);
+            if (mesh_gesture_ || scene_.has_mesh_preview() ||
+                !send(QEvent::MouseButtonRelease, target, Qt::LeftButton, Qt::NoButton)) return false;
+        }
+        if (!input_actions_->invoke("ffd.soft.toggle") ||
+            !send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseMove, target, Qt::NoButton, Qt::LeftButton) ||
+            !mesh_gesture_ || !mesh_gesture_->soft || mesh_gesture_->vertices.size() != 2 ||
+            mesh_selection_.size() != 1 || mesh_gesture_->vertices[0].influence != 1 ||
+            mesh_gesture_->vertices[1].influence != 0.5 || document().revision() != rev)
+            return false;
+        if (sheared) {
+                constexpr std::array expected{Vector2{-6.5, 17}, Vector2{-18, 14}, Vector2{14, 44}};
+                const auto* preview = mesh_item();
+                if (!preview || mesh_gesture_->staged_positions.size() != 2 || !scene_.has_mesh_preview())
+                    return fail(__LINE__);
+                for (std::uint32_t index = 0; index < expected.size(); ++index) {
+                    const auto error = mesh_world(*preview, index) - expected[index];
+                    if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
+                }
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QCoreApplication::sendEvent(this, &escape);
+        }
+        if (singular || sheared || release == SoftRelease::identity) {
+            if (singular && (!mesh_gesture_->staged_positions.empty() || scene_.has_mesh_preview())) {
+                return fail(__LINE__);
+            }
+            if (release == SoftRelease::identity &&
+                (mesh_gesture_->staged_positions.size() != 2 || !scene_.has_mesh_preview()))
+                return fail(__LINE__);
+            const Vector2 destination = release == SoftRelease::identity ? start : target;
+            const auto screen = camera_.screen(destination);
+            qInfo() << "FFD rejection release expected world" << destination.x << destination.y
+                    << "screen" << screen.x << screen.y << "viewport" << width() << height();
+            if (!send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, Qt::NoButton))
+                return fail(__LINE__);
+            const auto after = ProjectFormat::encode(document());
+            const auto history = document().history_usage();
+            qInfo() << "FFD after release" << mesh_edit_message_ << "gesture" << bool(mesh_gesture_)
+                    << "preview" << scene_.has_mesh_preview() << "revision" << rev << document().revision()
+                    << "dirty" << original_dirty << document().dirty()
+                    << "undo" << history_before.undo_entries << history.undo_entries
+                    << "redo" << history_before.redo_entries << history.redo_entries
+                    << "bytes equal" << (original_bytes && after && *original_bytes == *after);
+            if (singular && mesh_edit_message_ != QStringLiteral("Mesh drag stopped at the last stable deformation solution"))
+                return fail(__LINE__);
+            ffd_soft_radius_ = previous_radius;
+            ffd_soft_exponent_ = previous_exponent;
+            return original_bytes && after && *original_bytes == *after && !mesh_gesture_ && !scene_.has_mesh_preview() &&
+                document().revision() == rev && document().dirty() == original_dirty &&
+                deformation_animation_->exercise_pending_snapshot() == prior_pending &&
+                history.undo_entries == history_before.undo_entries && history.redo_entries == history_before.redo_entries &&
+                input_actions_->invoke("ffd.soft.toggle");
+        }
+        constexpr std::array positions{Vector2{0, 15}, Vector2{-14, 13}, Vector2{10, 44}};
+        const auto matches = [&] {
+            scene_.prepare();
+            const auto* item = mesh_item();
+            if (!item || item->mesh->vertices.size() != positions.size()) return false;
+            for (std::uint32_t index = 0; index < positions.size(); ++index) {
+                const auto error = mesh_world(*item, index) - positions[index];
+                if (std::hypot(error.x, error.y) > 0.002) return false;
+            }
+            if (gpu_deformation_ && !interrupt) {
+                const auto gpu = renderer_ ? renderer_->verify_skin_positions(*item) : std::nullopt;
+                if (!gpu || gpu->size() != positions.size()) return false;
+                for (std::size_t index = 0; index < positions.size(); ++index) {
+                    const auto error = (*gpu)[index] - positions[index];
+                    if (std::hypot(error.x, error.y) > 0.002) return false;
+                }
+            }
+            return true;
+        };
+        const auto influence_overlay = [&](bool expected) {
+            auto frame = std::exchange(geometry_, {});
+            draw_mesh_edit();
+            constexpr render::Color marker{0.25f, 0.8f, 1, 0.675f};
+            std::size_t count = 0;
+            for (const auto& vertex : geometry_.vertices) {
+                if (vertex.color != marker) continue;
+                const auto distance = std::hypot(vertex.x - positions[1].x, vertex.y - positions[1].y);
+                if (distance < 3.4 / camera_.zoom || distance > 5.6 / camera_.zoom) {
+                    geometry_ = std::move(frame);
+                    return false;
+                }
+                ++count;
+            }
+            geometry_ = std::move(frame);
+            return (count != 0) == expected;
+        };
+        const auto capture_influence = [&](const QString& file) {
+            QEventLoop loop;
+            auto delivered = std::make_shared<bool>(false);
+            capture(file, [guard = QPointer(&loop), delivered](bool success) {
+                *delivered = success;
+                if (guard) guard->quit();
+            });
+            QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+            loop.exec();
+            QFile png(file);
+            if (!*delivered || !png.open(QIODevice::ReadOnly))
+                return std::shared_ptr<const render::Image>{};
+            const auto pixels = png.readAll();
+            return render::decode_png({reinterpret_cast<const std::uint8_t*>(pixels.constData()),
+                                       static_cast<std::size_t>(pixels.size())});
+        };
+        if (!matches() || !influence_overlay(true)) return false;
+        if (interrupt) {
+            const auto pending_before_interrupt = deformation_animation_->exercise_pending_snapshot();
+            if (!interrupt()) return false;
+            const auto pending_before_release = deformation_animation_->exercise_pending_snapshot();
+            if (preserve_pending_context && !replace_context && pending_before_interrupt != pending_before_release)
+                return false;
+            const auto bytes_before = ProjectFormat::encode(document());
+            const auto dirty_before = document().dirty();
+            const auto revision_before = document().revision();
+            const auto history_before_release = document().history_usage();
+            if (!replace_context && (!original_bytes || !bytes_before || *original_bytes != *bytes_before ||
+                dirty_before != original_dirty || revision_before != rev ||
+                history_before_release.undo_entries != history_before.undo_entries ||
+                history_before_release.redo_entries != history_before.redo_entries)) return false;
+            if (!send(QEvent::MouseButtonRelease, target, Qt::LeftButton, Qt::NoButton)) return false;
+            const auto after = ProjectFormat::encode(document());
+            const auto history = document().history_usage();
+            ffd_soft_radius_ = previous_radius;
+            ffd_soft_exponent_ = previous_exponent;
+            return bytes_before && after && *bytes_before == *after && !mesh_gesture_ &&
+                !scene_.has_mesh_preview() && influence_overlay(false) &&
+                deformation_animation_->exercise_pending_snapshot() == pending_before_release &&
+                document().revision() == revision_before &&
+                document().dirty() == dirty_before && history.undo_entries == history_before_release.undo_entries &&
+                history.redo_entries == history_before_release.redo_entries;
+        }
+        const auto overlay_path = artifact.isEmpty() ? QDir(files.path()) : QFileInfo(artifact).absoluteDir();
+        const auto preview_frame = manual ? nullptr :
+            capture_influence(overlay_path.filePath("ffd-soft-preview.png"));
+        if (!manual && !preview_frame) return false;
+        if (!send(QEvent::MouseButtonRelease, target, Qt::LeftButton, Qt::NoButton) ||
+            mesh_gesture_ || !unrelated_pending()) return false;
+        if (manual) {
+            if (document().revision() != rev || document().object(ids[8]) != clip_before ||
+                document().history_usage().undo_entries != history_before.undo_entries ||
+                document().history_usage().redo_entries != history_before.redo_entries ||
+                !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_x, 5) ||
+                !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_y, -5.0 / 3) ||
+                !deformation_animation_->exercise_ffd_pending(ids[7], AnimationChannel::ffd_x, 4) ||
+                !deformation_animation_->exercise_ffd_pending(ids[7], AnimationChannel::ffd_y, -7.0 / 3) ||
+                !input_actions_->invoke("animation.key_edited") || unrelated_pending()) return false;
+        }
+        if (document().revision() != rev + 1 ||
+            document().history_usage().undo_entries != history_before.undo_entries + 1 ||
+            document().history_usage().redo_entries != 0 ||
+            document().object(ids[3]) != original_mesh || document().object(ids[6]) != original_binding ||
+            document().object(ids[7]) != other_binding || document().object(ids[9]) != unrelated ||
+            document().object(ids[10]) != actor || document().object(ids[11]) != peer ||
+            !deformation_animation_->exercise_wait_for_document_revision() || !matches()) return false;
+        if (!manual) {
+            const auto committed_frame = capture_influence(overlay_path.filePath("ffd-soft-committed.png"));
+            if (!committed_frame || committed_frame->width != preview_frame->width ||
+                committed_frame->height != preview_frame->height) return false;
+            const auto center = camera_.screen(positions[1]);
+            const auto scale = devicePixelRatio();
+            const auto left = static_cast<int>(std::floor((center.x - 5.5) * scale));
+            const auto right = static_cast<int>(std::ceil((center.x - 3.5) * scale));
+            const auto top = static_cast<int>(std::floor((center.y - 2) * scale));
+            const auto bottom = static_cast<int>(std::ceil((center.y + 2) * scale));
+            if (left < 0 || top < 0 || right >= static_cast<int>(committed_frame->width) ||
+                bottom >= static_cast<int>(committed_frame->height)) return false;
+            int cyan_gain = 0;
+            for (int y = top; y <= bottom; ++y) {
+                for (int x = left; x <= right; ++x) {
+                    const auto pixel = 4 * (static_cast<std::size_t>(y) * committed_frame->width +
+                                            static_cast<std::size_t>(x));
+                    const auto cyan = [pixel](const render::Image& frame) {
+                        return std::min(frame.rgba[pixel + 1], frame.rgba[pixel + 2]) - frame.rgba[pixel];
+                    };
+                    cyan_gain = std::max(cyan_gain, cyan(*preview_frame) - cyan(*committed_frame));
+                }
+            }
+            qInfo() << "FFD soft evaluated influence framebuffer cyan gain" << cyan_gain;
+            if (cyan_gain < 20 || !influence_overlay(false)) return false;
+        }
+        if (!manual && !artifact.isEmpty() &&
+            !ProjectFormat::save(document(), fixture_path(QFileInfo(artifact).absoluteDir().filePath("ffd-soft.dynamo"))))
+            return false;
+        const auto committed_clip = document().object(ids[8]);
+        if (!input_actions_->invoke("history.undo") || document().object(ids[8]) != clip_before ||
+            !deformation_animation_->exercise_wait_for_document_revision() ||
+            !input_actions_->invoke("history.redo") || document().object(ids[8]) != committed_clip ||
+            !deformation_animation_->exercise_wait_for_document_revision() || !matches() ||
+            !input_actions_->invoke("history.undo") || document().object(ids[8]) != clip_before ||
+            !deformation_animation_->exercise_wait_for_document_revision() ||
+            !input_actions_->invoke("ffd.soft.toggle") ||
+            (manual && !input_actions_->invoke("animation.auto_key"))) return false;
+        ffd_soft_radius_ = previous_radius;
+        ffd_soft_exponent_ = previous_exponent;
+        return restore_transform_context();
+    };
+    for (std::size_t index = 0; index < changes.size(); ++index) {
+        constexpr std::array labels{"soft Escape", "soft selection", "soft actor", "soft tool", "soft mode",
+                                    "soft playhead", "soft clip", "soft topology", "soft session", "soft FocusOut"};
+        const bool same_pending_context = index != 2 && index != 4 && index != 5 && index != 6;
+        if (!check_step(soft_translate(false, changes[index], SoftRelease::regular, index == 7 || index == 8,
+                                      same_pending_context), labels[index]) ||
+            (index == 7 && !input_actions_->invoke("history.undo")) ||
+            !restore_transform_context() || !input_actions_->invoke("ffd.translate") ||
+            !input_actions_->invoke("ffd.soft.toggle")) return fail(__LINE__);
+    }
+    const auto settings_change = [&](const char* action, double Viewport::*field, double value) {
+        bool accepted = false;
+        QTimer dialog_delivery;
+        dialog_delivery.setSingleShot(true);
+        connect(&dialog_delivery, &QTimer::timeout, this, [&] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setDoubleValue(value);
+                dialog->accept();
+                accepted = true;
+            }
+        });
+        dialog_delivery.start(0);
+        return input_actions_->invoke(action) && accepted && this->*field == value && !mesh_gesture_;
+    };
+    if (!check_step(soft_translate(false, [&] { return input_actions_->invoke("ffd.soft.toggle"); }),
+                    "soft toggle cancels captured gesture") ||
+        !check_step(soft_translate(false, [&] { return settings_change("ffd.soft.radius", &Viewport::ffd_soft_radius_, 20); }),
+                    "soft radius cancels captured gesture") ||
+        !input_actions_->invoke("ffd.soft.toggle") ||
+        !check_step(soft_translate(false, [&] { return settings_change("ffd.soft.exponent", &Viewport::ffd_soft_exponent_, 2); }),
+                    "soft exponent cancels captured gesture") ||
+        !input_actions_->invoke("ffd.soft.toggle")) return fail(__LINE__);
+    Project consumer;
+    const auto dependency = consumer.execute(RegisterAsset{"ffd.dynamo", {}});
+    if (!dependency) return fail(__LINE__);
+    // Pin the saved source revision, which excludes the preceding fixture history transactions.
+    const auto pinned_source = ProjectFormat::load(fixture_path(path));
+    if (!pinned_source) return fail(__LINE__);
+    const CharacterDefinition saved_pin{.skeleton = ids[0],
+        .external = ExternalRigPin{(*pinned_source)->id(), (*pinned_source)->revision()}};
+    const auto linked = consumer.execute(CreateObject{"Pinned FFD Actor", {}, {},
+        dependency->created_assets.front(), saved_pin});
+    if (!linked) return fail(__LINE__);
+    const auto consumer_path = files.filePath("consumer.dynamo");
+    if (!ProjectFormat::save(consumer, fixture_path(consumer_path))) return fail(__LINE__);
+    const auto open_pinned = [&] {
+        if (!open_project(consumer_path)) return false;
+        preview_character(linked->created_objects.front());
+        scene_.prepare();
+        return weight_source_record(ids[4]).has_value() &&
+            std::ranges::any_of(scene_.items, [&](const auto& item) { return item.id == ids[4] && item.visible; });
+    };
+    if (!check_step(soft_translate(false, open_pinned, SoftRelease::regular, true),
+                    "soft translate late release after switching to a pinned source") ||
+        !open_project(path) || !restore_transform_context() ||
+        !input_actions_->invoke("ffd.translate") || !input_actions_->invoke("ffd.soft.toggle"))
+        return fail(__LINE__);
+    const auto attachment_record = document().object(ids[4]);
+    if (!attachment_record) return fail(__LINE__);
+    const auto sibling_attachment = document().execute(CreateObject{"Soft sibling attachment",
+        attachment_record->parent, attachment_record->local, attachment_record->asset, attachment_record->rig});
+    if (!sibling_attachment || !deformation_animation_->exercise_wait_for_document_revision())
+        return fail(__LINE__);
+    const auto sibling_id = sibling_attachment->created_objects.front();
+    if (!check_step(soft_translate(false, [&] {
+            select_object(sibling_id);
+            return selected_object() == sibling_id && mesh_attachment_ != ids[4] &&
+                !mesh_gesture_ && !scene_.has_mesh_preview();
+        }), "soft translate attachment selection interruption") ||
+        !open_project(path) || !restore_transform_context() ||
+        !input_actions_->invoke("ffd.translate") || !input_actions_->invoke("ffd.soft.toggle"))
+        return fail(__LINE__);
+    for (const double zoom : {13., 26.}) {
+        if (!check_step(soft_translate(false, changes[0], SoftRelease::regular, false, true, zoom),
+                        "soft translate unchanged world targets and overlay across zoom") ||
+            !input_actions_->invoke("ffd.soft.toggle")) return fail(__LINE__);
+    }
+    if (!check_step(soft_translate(false, {}, SoftRelease::identity), "soft translate exact identity") ||
+        !check_step(soft_translate(false), "soft translate weighted viewport Auto Key and Undo") ||
+        !check_step(soft_translate(true), "soft translate manual pending channels and Key Edited") ||
+        !open_project(path) || !restore_transform_context()) return fail(__LINE__);
+    // The seed uses identity skinning. The neighbor mixes identity and
+    // reflection equally, eliminating only its world-space Y displacement.
+    const auto reflection = document().execute(CreateObject{
+        "Rank-one neighbor reflection", ids[0], {{1, 0, 0, -1}, {}}, {}, BoneDefinition{}});
+    if (!reflection) return fail(__LINE__);
+    const auto second_bone = reflection->created_objects.front();
+    auto neighbor_mesh = std::get<MeshDefinition>(original_mesh->rig);
+    neighbor_mesh.bones.push_back({second_bone, {}});
+    neighbor_mesh.vertices[1].influences = {{ids[1], 0.5}, {second_bone, 0.5}};
+    if (!document().execute(UpdateRig{ids[3], neighbor_mesh}) ||
+        !deformation_animation_->exercise_wait_for_document_revision()) return fail(__LINE__);
+    scene_.prepare();
+    const auto* rank_one_mesh = mesh_item();
+    if (!rank_one_mesh ||
+        std::hypot(mesh_world(*rank_one_mesh, 0).x + 4, mesh_world(*rank_one_mesh, 0).y - 17) > 0.002 ||
+        std::hypot(mesh_world(*rank_one_mesh, 1).x + 16, mesh_world(*rank_one_mesh, 1).y) > 0.002 ||
+        !check_step(soft_translate(false, {}, SoftRelease::rank_one_neighbor), "soft translate atomic rank-one neighbor rejection") ||
+        !open_project(path) || !restore_transform_context()) return fail(__LINE__);
+    // Warp sampling uses authored rest positions. Its fixed contribution is
+    // combined with FFD before the reflected, sheared affine.
+    auto plateau_mesh = std::get<MeshDefinition>(original_mesh->rig);
+    plateau_mesh.stack[1].affine.linear.m01 = 0.5;
+    plateau_mesh.stack.insert(plateau_mesh.stack.begin() + 1, {4, DeformerKind::warp, true, 1, {}});
+    const std::vector<ProjectCommand> plateau_commands{
+        CreateObject{"Soft fixture Warp plateau", ids[3], {}, {}, WarpDefinition{{{14, -8}, {18, 8}, 2, 2}}},
+        CreateObject{"Plateau lower right", rig_transaction_ref(0), {}, {}, WarpPointDefinition{1, 0, {-4, 0}}},
+        CreateObject{"Plateau upper right", rig_transaction_ref(0), {}, {}, WarpPointDefinition{1, 1, {-4, 0}}},
+        UpdateRig{ids[3], plateau_mesh}};
+    if (!document().execute(plateau_commands) || !deformation_animation_->exercise_wait_for_document_revision())
+        return fail(__LINE__);
+    scene_.prepare();
+    if (!check_step(soft_translate(false, {}, SoftRelease::sheared_stack),
+                    "soft translate sheared stack preview and Escape") ||
+        !open_project(path) || !restore_transform_context() ||
+        !input_actions_->invoke("ffd.translate")) return fail(__LINE__);
+    qInfo("Native FFD soft translate weighted viewport and Auto Key verified");
     const auto pre_recovery_clip = document().object(ids[8]);
     const auto pre_recovery_revision = document().revision();
     if (!drag({-4, -3}, false) || document().object(ids[8]) == pre_recovery_clip ||
@@ -2907,33 +3367,33 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
         document().history_usage().undo_entries != 1 ||
         !evaluate({Vector2{9, -2}, Vector2{7, -3}}) || !document().undo() ||
         document().object(ids[8]) != pre_recovery_clip || !open_project(path)) return fail(__LINE__);
-    Project consumer;
-    const auto dependency = consumer.execute(RegisterAsset{"ffd.dynamo", {}});
-    if (!dependency) return fail(__LINE__);
-    const CharacterDefinition pin{.skeleton = ids[0], .external = ExternalRigPin{document().id(), document().revision()}};
-    const auto linked = consumer.execute(CreateObject{"Pinned FFD Actor", {}, {},
-        dependency->created_assets.front(), pin});
-    if (!linked) return fail(__LINE__);
-    const auto consumer_path = files.filePath("consumer.dynamo");
-    const auto consumer_bytes = consumer_path.toUtf8();
-    if (!ProjectFormat::save(consumer,
-            std::filesystem::path(std::u8string(consumer_bytes.constBegin(), consumer_bytes.constEnd()))) ||
-        !open_project(consumer_path)) return fail(__LINE__);
-    preview_character(linked->created_objects.front());
-    scene_.prepare();
-    if (!weight_source_record(ids[4]) ||
-        std::ranges::none_of(scene_.items, [&](const auto& item) { return item.id == ids[4] && item.visible; })) return fail(__LINE__);
+    if (!open_pinned()) return fail(__LINE__);
     select_object(ids[4]);
     const auto pinned_before = ProjectFormat::encode(document());
     const auto pinned_revision = document().revision();
     const auto pinned_history = document().history_usage();
-    if (input_actions_->invoke(QStringLiteral("mesh.viewport_vertices")) || mesh_gesture_) return fail(__LINE__);
+    const auto pinned_pending = deformation_animation_->exercise_pending_snapshot();
+    const auto pinned_dirty = document().dirty();
+    if (input_actions_->invoke(QStringLiteral("mesh.viewport_vertices")) || mesh_gesture_ ||
+        scene_.has_mesh_preview()) return fail(__LINE__);
+    const auto pinned_item = std::ranges::find(scene_.items, ids[4], &render::Item::id);
+    if (pinned_item == scene_.items.end() || !pinned_item->visible || !pinned_item->mesh ||
+        pinned_item->mesh->vertices.size() != 3 || !weight_source_record(ids[4])) return fail(__LINE__);
+    const auto interior = (mesh_world(*pinned_item, 0) + mesh_world(*pinned_item, 1) +
+                           mesh_world(*pinned_item, 2)) * (1.0 / 3.0);
+    camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+    camera_.center = interior;
+    const auto pinned_pointer = camera_.screen(interior);
+    if (render::pick(scene_.items, camera_.world(pinned_pointer)) != ids[4] ||
+        begin_mesh_gesture(pinned_pointer, false, false) || mesh_gesture_ || scene_.has_mesh_preview())
+        return fail(__LINE__);
     const auto pinned_after = ProjectFormat::encode(document());
     QFile source(path);
     if (!source.open(QIODevice::ReadOnly)) return fail(__LINE__);
     const auto saved_source = source.readAll();
     const bool verified = pinned_before && pinned_after && *pinned_before == *pinned_after &&
-        saved_source == QByteArray::fromStdString(*serialized) && !document().dirty() &&
+        saved_source == QByteArray::fromStdString(*serialized) && !pinned_dirty &&
+        document().dirty() == pinned_dirty && deformation_animation_->exercise_pending_snapshot() == pinned_pending &&
         document().revision() == pinned_revision &&
         document().history_usage().undo_entries == pinned_history.undo_entries &&
         document().history_usage().redo_entries == pinned_history.redo_entries;

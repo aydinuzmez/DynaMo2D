@@ -268,6 +268,8 @@ class Viewport final : public QWindow {
     enum class MeshTool { none, vertex, edge, face, warp, weights };
     [[nodiscard]] bool ffd_transform_available() const;
     FfdTransform ffd_transform_ = FfdTransform::translate;
+    bool ffd_soft_selection_ = false;
+    double ffd_soft_radius_ = 10, ffd_soft_exponent_ = 1;
     struct MeshGesture {
         ObjectId attachment;
         ObjectId mesh;
@@ -284,12 +286,14 @@ class Viewport final : public QWindow {
             std::uint32_t index;
             Vector2 input, world;
             ObjectId ffd;
+            double influence = 1;
         };
         std::vector<DragVertex> vertices{};
         RigPose::RestPositions staged_positions{};
         Vector2 solved_delta{};
         FfdTransform transform = FfdTransform::translate;
         Vector2 pivot{}, pointer_start{};
+        bool soft = false;
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
     void finish_mesh_gesture(Vector2 screen);

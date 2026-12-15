@@ -1916,3 +1916,27 @@ Integrated rotation, scaling, soft selection, clipboard workflows and evaluated 
 PRO-044 Stage 2 hard-selection viewport FFD rotation and scaling passed on macOS ARM64. Integrated soft selection and the remaining Criterion 17 workflows remain open.
 
 Independent Release background passed 100/100. Focused native Debug, Release and ASan/UBSan each passed 1/1 with normal GPU and forced CPU Metal presentation, actual GPU vertex readback, interruption and cold reopen. Registered Undo/Redo, no-op and invalid gestures, and rank-one stack rejection passed. The first closure run failed before solver dispatch because the pointer was outside the viewport. The corrected fixture sends an in-bounds 30-degree rotation, which demands a Y displacement the stack cannot produce. Thresholds and deadlines are unchanged. Coverage remains 18/87. Windows D3D12 remains NOT VERIFIED.
+
+### PRO-044 Stage 3A soft-selection Translate
+
+**PASS in the verified macOS ARM64 scope.** PRO-044 remains Partial / PARTIAL. Criterion 17 and Issue #196 remain Testing / PARTIAL. Coverage remains 18/87.
+
+The reviewed Stage 3A source and test patch SHA-256 was `035e7ed08a4d6803346cb49aae18ad548b7fd9869ed497d746b76199b01d6d4c` against `6036461b4a80fcdfa135104f19f078bc613e74de`. Independent Release non-GPU background verification passed 101/101. Focused `editor.gpu-ffd-stage-one-smoke` passed in each configuration.
+
+| macOS ARM64 configuration | Result | Time |
+| --- | --- | ---: |
+| Release | 1/1 PASS | 5.37 s |
+| Debug | 1/1 PASS | 16.38 s |
+| ASan/UBSan | 1/1 PASS | 28.58 s |
+
+Each run required native Metal presentation for both normal GPU and forced CPU deformation, successful workflow callbacks and Stage 1, Stage 2 and Stage 3A completion markers. The GPU path read back actual vertex coordinates and checked independent world targets at 0.002 project units. The forced CPU path checked those targets and reported zero GPU-deformed vertices. Localized framebuffer checks measured a cyan gain of 72 in each mode. Independent processes reopened the exact saved artifacts after the producers exited. Source, executable, configuration and artifact verification passed.
+
+| Gate | Disposition |
+| --- | --- |
+| Influence planning and rendering | PASS. Full influence rows for four exponents, topology isolation, radius boundary and exterior, reordering and ineligible seeds. Both native zoom settings produced the same expected world targets and overlay. |
+| Editing, ownership and transaction | PASS. Identity no-op, attachment switching, interruption and late release, unrelated pending edits, manual Key Edited, isolated Auto Key and registered Undo/Redo. Authored records, peer records, revision, dirty state and history checked where applicable. |
+| Solver under owner-approved interpretation | PASS for the separate sheared Warp preview and Escape, genuine rank-one batch rejection, stale-preview and late-release safety, and recovery. The original combined valid-preview-to-solver-invalid-release scenario was **not demonstrated**. Warp samples authored rest positions. Pointer motion does not change the fixed affine Jacobian, and the strict solver rejects rank-one Jacobians even for reachable targets. Numerical guards remain in force. No separate reproducible final-target failure from supported finite input was established. |
+| External pinned ownership under owner-approved interpretation | PASS for registered tool denial, direct gesture-start guard rejection at a verified pinned attachment pick, local-to-pinned cancellation, late release and exact source-byte, pending-state and history preservation. An editable pinned stroke undergoing a source revision change is unreachable under the supported ownership model. Session replacement does not demonstrate a source revision change. |
+| Regression and persistence | PASS for the focused Stage 1 and Stage 2 regressions, Stage 3A deterministic serialization and separate-process cold reopen. Historical failed fixtures and full mesh-smoke results remain separate evidence. |
+
+Soft Rotate and Scale, transferable deform keys and the remaining Criterion 17 workflows are outside this acceptance. Windows native and D3D12 runtime remain NOT VERIFIED. The PRO-042 Windows native blocker and Issue #309 remain separate.

@@ -4,6 +4,7 @@
 #include "surface.hpp"
 #include <QApplication>
 #include <QMenu>
+#include <QInputDialog>
 #include <QPainter>
 #include <limits>
 #include <ranges>
@@ -1984,7 +1985,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         const auto displacement = now - mesh_gesture_->start;
         if (moved_ || std::abs(displacement.x) + std::abs(displacement.y) >= QApplication::startDragDistance()) {
             moved_ = true;
-            mesh_gesture_->delta = camera_.world(now) - (mesh_gesture_->transform == FfdTransform::translate
+            mesh_gesture_->delta = camera_.world(now) - (mesh_gesture_->transform == FfdTransform::translate && !mesh_gesture_->soft
                 ? camera_.world(mesh_gesture_->start) : mesh_gesture_->pointer_start);
             if (mesh_tool_ == MeshTool::warp && !mesh_gesture_->marquee)
                 apply_lattice_gesture(mesh_gesture_->delta, false);
@@ -2028,6 +2029,9 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     schedule_draw();
 }
 void Viewport::mouseReleaseEvent(QMouseEvent* event) {
+    if (mesh_gesture_ && mesh_gesture_->soft && qEnvironmentVariableIsSet("DYNAMO_TRACE_FFD_RELEASE"))
+        qInfo() << "FFD release delivered" << event->position() << "button" << event->button()
+                << "pressed" << pressed_button_ << "mesh pointer" << mesh_pointer_;
     if (event->button() != pressed_button_)
         return;
     mouseMoveEvent(event);
@@ -2173,6 +2177,29 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         }, InputContext::viewport, EditorMode::animate,
         [this, transform] { return transform == FfdTransform::translate ? mesh_tool_ == MeshTool::vertex :
             ffd_transform_available(); });
+    }
+    const auto soft_context = [this] {
+        return mesh_tool_ == MeshTool::vertex && ffd_transform_ == FfdTransform::translate;
+    };
+    add("ffd.soft.toggle", "Toggle FFD Soft Selection", {}, {}, [this] {
+        cancel_input();
+        ffd_soft_selection_ = !ffd_soft_selection_;
+        mesh_edit_message_ = ffd_soft_selection_ ? QStringLiteral("FFD Soft Selection enabled")
+                                                 : QStringLiteral("FFD Soft Selection disabled");
+        schedule_draw();
+    }, InputContext::viewport, EditorMode::animate, soft_context);
+    for (const auto& [id, label, field, minimum, maximum] : std::array{
+             std::tuple{"ffd.soft.radius", "FFD Soft Selection Radius…", &Viewport::ffd_soft_radius_, 0., 1.e9},
+             std::tuple{"ffd.soft.exponent", "FFD Soft Selection Falloff…", &Viewport::ffd_soft_exponent_, 0.1, 10.}}) {
+        add(id, label, {}, {}, [this, label, field, minimum, maximum] {
+            cancel_input();
+            bool accepted = false;
+            const auto value = QInputDialog::getDouble(QApplication::activeWindow(), QString::fromUtf8(label),
+                QString::fromUtf8(label), this->*field, minimum, maximum, 3, &accepted);
+            if (accepted && std::isfinite(value) && value >= minimum && value <= maximum)
+                this->*field = value;
+            schedule_draw();
+        }, InputContext::viewport, EditorMode::animate, soft_context);
     }
     for (const auto& [id, label, operation] : std::array{
              std::tuple{"mesh.viewport_insert", "Insert Mesh Vertex…", MeshEdit::insert},
