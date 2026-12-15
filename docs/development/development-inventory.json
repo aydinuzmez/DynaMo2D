@@ -3274,15 +3274,15 @@
             {
               "id": "DYN-P07-AC17",
               "title": "Integrated FFD",
-              "workflow": "Backlog",
+              "workflow": "Testing",
               "verification": "PARTIAL",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L166",
+                "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-1-viewport-ffd-and-keying",
                 "docs/phases/PHASE_07.md#20-ffd-editing-experience"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native main viewport FFD and Auto Key remain tested. Soft selection and the full copy, paste, rotate and scale workflow remain open.",
+              "acceptance_evidence": "Native Stage 1 viewport FFD translation, keying and independent cold reopen passed on macOS ARM64. Soft selection and the full copy, paste, rotate and scale workflow remain open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

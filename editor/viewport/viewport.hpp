@@ -35,6 +35,7 @@ class Viewport final : public QWindow {
     void register_input(input::ActionRegistry& registry, QMenu& view_menu);
     void use_animation_panel(AnimationPanel& panel) noexcept { deformation_animation_ = &panel; }
     void cancel_input();
+    void cancel_ffd_gesture();
     void enter_animate_mode();
     [[nodiscard]] bool route_pointer(QEvent& event);
     [[nodiscard]] QString status() const;
@@ -196,6 +197,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_weight_binding_dock(QWidget& window);
     [[nodiscard]] bool exercise_weight_cleanup_dock(QWidget& window);
     [[nodiscard]] bool exercise_boundary_weld_dock(QWidget& window);
+    [[nodiscard]] bool exercise_ffd_stage_one(const QString& artifact, bool cold);
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
     [[nodiscard]] QString sample() const;

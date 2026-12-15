@@ -432,11 +432,14 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
     const bool direct_mesh_smoke = arguments.contains(QStringLiteral("--gpu-direct-mesh-smoke"));
     const bool weight_cleanup_smoke = arguments.contains(QStringLiteral("--gpu-weight-cleanup-smoke"));
+    const auto ffd_export = arguments.indexOf(QStringLiteral("--ffd-export"));
+    const bool ffd_cold = arguments.contains(QStringLiteral("--ffd-cold-reopen"));
+    const bool ffd_stage_one_smoke = arguments.contains(QStringLiteral("--gpu-ffd-stage-one-smoke"));
     const bool weight_binding_smoke = arguments.contains(QStringLiteral("--gpu-weight-binding-smoke"));
     const bool topology_smoke = arguments.contains(QStringLiteral("--gpu-viewport-topology-smoke"));
     const bool first_frame_recovery = arguments.contains(QStringLiteral("--gpu-first-frame-recovery-smoke"));
     const bool hide_container = arguments.contains(QStringLiteral("--first-frame-hide-container"));
-    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || weight_binding_smoke || weight_cleanup_smoke || topology_smoke || first_frame_recovery ||
+    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || ffd_stage_one_smoke || weight_binding_smoke || weight_cleanup_smoke || topology_smoke || first_frame_recovery ||
                            arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
     const bool outline_smoke = arguments.contains(QStringLiteral("--gpu-outline-smoke"));
     const auto outline_benchmark = qEnvironmentVariable("DYNAMO_OUTLINE_BENCHMARK");
@@ -661,6 +664,19 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                         const bool production_path = (viewport->gpu_deformed_vertices() == 0) == cpu_deformation;
                         if (weight_cleanup_smoke) {
                             const bool ok = production_path && viewport->exercise_weight_cleanup_dock(window);
+                            app.exit(ok ? 0 : 1);
+                            return;
+                        }
+                        if (ffd_stage_one_smoke) {
+                            qInfo() << "FFD Stage 1 startup backend guard" << production_path
+                                    << "GPU-deformed vertices" << viewport->gpu_deformed_vertices()
+                                    << "forced CPU deformation" << cpu_deformation;
+                            const auto artifact = ffd_cold ? arguments.value(2)
+                                : ffd_export < 0 ? QString{} : arguments.value(ffd_export + 1);
+                            const bool ok = production_path &&
+                                viewport->exercise_ffd_stage_one(artifact, ffd_cold);
+                            if (!ok) qWarning() << "FFD Stage 1 did not complete; backend guard passed" << production_path;
+                            if (ok && !ffd_cold) qInfo("Native FFD Stage 1 reflected viewport translation and manual/auto key history verified");
                             app.exit(ok ? 0 : 1);
                             return;
                         }

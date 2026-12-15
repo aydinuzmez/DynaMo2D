@@ -1700,3 +1700,81 @@ TEST(AnimationFormat, VersionFourRoundTrips) {
 }
 } // namespace
 } // namespace foundation
+
+namespace foundation {
+namespace {
+
+TEST(RigFormat, FfdReflectedStackIndependentOracle) {
+    Project project;
+    const auto asset = project.execute(RegisterAsset{"parts/ffd.png", {}});
+    ASSERT_TRUE(asset);
+    const auto bone = rig_transaction_ref(1);
+    MeshDefinition mesh;
+    mesh.vertices = {{{2, 1}, {0, 0}, {0, 0}, {{bone, 1}}},
+                     {{2, 2}, {8, 0}, {1, 0}, {{bone, 1}}},
+                     {{2, 3}, {0, 8}, {0, 1}, {{bone, 1}}}};
+    mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+    mesh.bones = {{bone, {}}};
+    mesh.stack = {{1, DeformerKind::ffd, true, 1, {}},
+                  {2, DeformerKind::affine, true, 1, {{-2, 0, 0, 3}, {10, 20}}},
+                  {3, DeformerKind::skinning, true, 1, {}}};
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"FFD Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Slot", bone, {}, {}, SlotDefinition{0, "mesh"}},
+        CreateObject{"Mesh", rig_transaction_ref(0), {}, {}, mesh},
+        CreateObject{"Attachment", rig_transaction_ref(2), {}, asset->created_assets.front(),
+                     MeshAttachmentDefinition{rig_transaction_ref(3)}},
+        CreateObject{"Skin", rig_transaction_ref(0), {}, {},
+                     SkinDefinition{true, {{rig_transaction_ref(2), "mesh", rig_transaction_ref(4)}}}},
+        CreateObject{"First FFD", rig_transaction_ref(3), {}, {}, FfdVertexDefinition{{2, 1}, {1, 2}}},
+        CreateObject{"Second FFD", rig_transaction_ref(3), {}, {}, FfdVertexDefinition{{2, 2}, {-1, 1}}},
+        CreateObject{"FFD Clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 48, 24, {},
+            {{rig_transaction_ref(6), AnimationChannel::ffd_x, {{1, 0, 1.0}, {2, 48, 3.0}}},
+             {rig_transaction_ref(6), AnimationChannel::ffd_y, {{3, 0, 2.0}, {4, 48, 1.0}}},
+             {rig_transaction_ref(7), AnimationChannel::ffd_x, {{5, 0, -1.0}, {6, 48, 1.0}}},
+             {rig_transaction_ref(7), AnimationChannel::ffd_y, {{7, 0, 1.0}, {8, 48, 0.0}}}}}}});
+    ASSERT_TRUE(created) << created.error().detail;
+    const auto& ids = created->created_objects;
+    const auto definition = compile_rig(project, ids[0]);
+    ASSERT_TRUE(definition);
+    RigPose pose(*definition);
+    const auto before = ProjectFormat::encode(project);
+    ASSERT_TRUE(before);
+    const auto stages = pose.inspect_mesh_stages(ids[4]);
+    ASSERT_TRUE(stages);
+    ASSERT_EQ(stages->size(), 3U);
+    const std::array offset_positions{Vector2{1, 2}, Vector2{7, 1}, Vector2{0, 8}};
+    const std::array final_positions{Vector2{8, 26}, Vector2{-4, 23}, Vector2{10, 44}};
+    EXPECT_TRUE(std::ranges::equal(stages->at(0).positions, offset_positions));
+    EXPECT_TRUE(std::ranges::equal(stages->at(1).positions, final_positions));
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), final_positions));
+
+    // An offset delta (2, -1) contributes (-4, -3) before identity skinning.
+    pose.preview_ffd_points({{ids[6], {3, 1}}, {ids[7], {1, 0}}});
+    pose.evaluate();
+    const std::array preview_positions{Vector2{4, 23}, Vector2{-8, 20}, Vector2{10, 44}};
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), preview_positions));
+    pose.preview_ffd_points({});
+    pose.evaluate();
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), final_positions));
+    const auto restored = ProjectFormat::decode(*before);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(ProjectFormat::encode(**restored).value(), *before);
+    const auto clip = compile_animation(**restored, ids[8]);
+    ASSERT_TRUE(clip);
+    AnimationMixer mixer;
+    ASSERT_TRUE(mixer.sample(pose, std::array{AnimationLayer{clip->get(), 0}}));
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), final_positions));
+    ASSERT_TRUE(mixer.sample(pose, std::array{AnimationLayer{clip->get(), 24}}));
+    const std::array midpoint{Vector2{6, 24.5}, Vector2{-6, 21.5}, Vector2{10, 44}};
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), midpoint));
+    ASSERT_TRUE(mixer.sample(pose, std::array{AnimationLayer{clip->get(), 48}}));
+    EXPECT_TRUE(std::ranges::equal(pose.mesh_positions(ids[4]), preview_positions));
+    const auto after = ProjectFormat::encode(project);
+    ASSERT_TRUE(after);
+    EXPECT_EQ(*after, *before);
+}
+
+} // namespace
+} // namespace foundation

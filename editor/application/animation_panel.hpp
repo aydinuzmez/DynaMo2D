@@ -26,6 +26,12 @@ class AnimationPanel final : public QDockWidget {
     void stage_inspector_values(std::span<const AnimationPreviewValue> values);
     [[nodiscard]] bool is_animating() const noexcept;
     [[nodiscard]] bool exercise();
+    void trace_ffd_cold_state(const char* phase) const;
+    [[nodiscard]] bool exercise_ffd_reopened_clip(ObjectId clip, std::int64_t time = 48000);
+    [[nodiscard]] bool exercise_ffd_keys(ObjectId clip, const std::array<ObjectId, 2>& bindings,
+        const std::function<bool(Vector2, bool)>& drag,
+        const std::function<bool(const std::function<bool()>&)>& interrupt_drag,
+        const std::function<bool(const std::array<Vector2, 2>&)>& evaluate);
     [[nodiscard]] bool exercise_deformation(const std::function<bool(ObjectId)>& direct_edit = {});
     void measure_timeline();
 

@@ -1,5 +1,7 @@
 # Roadmap
 
+Native macOS ARM64 verification covers integrated FFD translation and keying, including independent-process cold reopen. Criterion 17 remains Testing / PARTIAL.
+
 ## Release scope
 
 **Core v1.0** delivers a stable, professional, AI-native skeletal animation editor. It includes the Phase 01–06 foundations, essential Phase 07 authoring, Phase 08 embedded Python and transactional scripting, Phase 09 provider-agnostic MCP and basic extensible skills, Phase 10 standard Unity and Unreal skeletal runtimes and export, and Phase 11 stability and distribution. Release gates include testing, security, source and asset licensing, project integrity, packaging, macOS ARM64 with Metal, and Windows x64 with Direct3D 12. DynaMo Default, configurable shortcuts and supported authoring interactions are Core.

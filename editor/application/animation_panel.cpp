@@ -515,8 +515,18 @@ struct AnimationPanel::State {
         if (index >= 0)
             channels->setCurrentIndex(index);
     }
+    void change_playhead(auto action) {
+        const auto previous = playback.time();
+        action();
+        if (playback.time() != previous)
+            viewport.cancel_ffd_gesture();
+    }
+    void seek(AnimationTick target) {
+        change_playhead([&] { playback.seek(target); });
+    }
     void choose(ObjectId next) {
         if (id != next) {
+            viewport.cancel_ffd_gesture();
             collapsed.clear();
             pending.clear();
             selected_keys.clear();
@@ -577,9 +587,9 @@ struct AnimationPanel::State {
             return;
         }
         if (!reverse && playback.time() == compiled->clip().duration)
-            playback.seek(0);
+            seek(0);
         if (reverse && playback.time() == 0)
-            playback.seek(compiled->clip().duration);
+            seek(compiled->clip().duration);
         playback.play(reverse);
         clock.restart();
         clock_ticks = 0;
@@ -1124,7 +1134,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     add("animation.stop", "Stop", "Playback", "Stop", [&s] {
         s.timer.stop();
-        s.playback.stop();
+        s.change_playhead([&] { s.playback.stop(); });
         s.incoming.reset();
         s.draw();
     });
@@ -1138,49 +1148,49 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     add("animation.first_key", "First Key", "Playback", "First Key", [&s] {
         if (s.animating() && s.compiled && !s.compiled->key_times().empty()) {
-            s.playback.seek(s.compiled->key_times().front());
+            s.seek(s.compiled->key_times().front());
             s.draw();
         }
     });
     add("animation.last_key", "Last Key", "Playback", "Last Key", [&s] {
         if (s.animating() && s.compiled && !s.compiled->key_times().empty()) {
-            s.playback.seek(s.compiled->key_times().back());
+            s.seek(s.compiled->key_times().back());
             s.draw();
         }
     });
     add("animation.next_key", "Next Key", "Playback", "Next Key", [&s] {
         if (s.animating()) {
-            s.playback.step_key(true);
+            s.change_playhead([&] { s.playback.step_key(true); });
             s.draw();
         }
     });
     add("animation.previous_key", "Previous Key", "Playback", "Previous Key", [&s] {
         if (s.animating()) {
-            s.playback.step_key(false);
+            s.change_playhead([&] { s.playback.step_key(false); });
             s.draw();
         }
     });
     add("animation.next_frame", "Next Frame", "Playback", "Next Frame", [&s] {
         if (s.animating()) {
-            s.playback.step_frames(1);
+            s.change_playhead([&] { s.playback.step_frames(1); });
             s.draw();
         }
     });
     add("animation.previous_frame", "Previous Frame", "Playback", "Previous Frame", [&s] {
         if (s.animating()) {
-            s.playback.step_frames(-1);
+            s.change_playhead([&] { s.playback.step_frames(-1); });
             s.draw();
         }
     });
     add("animation.forward_10", "Next Frame (10)", "Playback", "Next Frame (10)", [&s] {
         if (s.animating()) {
-            s.playback.step_frames(10);
+            s.change_playhead([&] { s.playback.step_frames(10); });
             s.draw();
         }
     });
     add("animation.back_10", "Previous Frame (10)", "Playback", "Previous Frame (10)", [&s] {
         if (s.animating()) {
-            s.playback.step_frames(-10);
+            s.change_playhead([&] { s.playback.step_frames(-10); });
             s.draw();
         }
     });
@@ -1284,7 +1294,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     button("Stop", "animation.stop");
     for (auto* canvas : {s.timeline, s.curve}) {
         canvas->seek = [&s](AnimationTick at) {
-            s.playback.seek(at);
+            s.seek(at);
             s.draw();
         };
         canvas->setFocusPolicy(Qt::ClickFocus);
@@ -1319,6 +1329,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.clock_ticks = ticks;
         const auto before = s.playback.time();
         static_cast<void>(s.playback.advance(delta, s.events));
+        if (s.playback.time() != before)
+            s.viewport.cancel_ffd_gesture();
         if (s.incoming) {
             std::vector<AnimationEvent> transition_events;
             static_cast<void>(s.incoming_clock.advance(delta, transition_events));
@@ -1329,7 +1341,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                 const auto found = std::ranges::find(s.ids, destination);
                 if (found != s.ids.end())
                     s.clips->setCurrentIndex(static_cast<int>(found - s.ids.begin()));
-                s.playback.seek(target_time);
+                s.seek(target_time);
                 s.playback.play();
                 s.clock.restart();
                 s.clock_ticks = 0;
@@ -1526,6 +1538,298 @@ void AnimationPanel::refresh() {
     }
     s.clips->setCurrentIndex(s.ids.empty() ? -1 : selected);
     s.choose(s.ids.empty() ? ObjectId{} : s.ids[static_cast<std::size_t>(selected)]);
+}
+
+void AnimationPanel::trace_ffd_cold_state(const char* phase) const {
+    const auto& s = *state_;
+    const auto describe = [](ObjectId id) {
+        return QStringLiteral("%1:%2").arg(id.scope).arg(id.sequence);
+    };
+    qInfo() << "FFD cold panel" << phase << "clip" << describe(s.id)
+            << "tick" << s.playback.time() << "auto key" << s.auto_key
+            << "auto key available" << s.actions.available("animation.auto_key")
+            << "panel revision" << s.revision << "document revision" << s.viewport.document().revision()
+            << "pending tick" << s.pending_time << "pending count" << s.pending.size();
+    for (const auto& [binding, value] : s.pending) {
+        const auto* numeric = std::get_if<double>(&value);
+        qInfo() << "FFD cold pending" << describe(binding.first) << static_cast<int>(binding.second)
+                << "numeric" << bool(numeric) << "value" << (numeric ? *numeric : 0.0);
+    }
+}
+
+bool AnimationPanel::exercise_ffd_reopened_clip(ObjectId clip, std::int64_t time) {
+    auto& s = *state_;
+    const auto fail = [](int line) {
+        qWarning() << "FFD Stage 1 animation assertion failed at line" << line;
+        return false;
+    };
+    refresh();
+    const auto found = std::ranges::find(s.ids, clip);
+    if (found == s.ids.end()) return fail(__LINE__);
+    s.clips->setCurrentIndex(static_cast<int>(found - s.ids.begin()));
+    if (s.id != clip || !s.data) return fail(__LINE__);
+    if (!s.animating() && !s.actions.invoke("animation.mode")) return fail(__LINE__);
+    s.playback.seek(time);
+    s.draw();
+    return s.playback.time() == time;
+}
+
+bool AnimationPanel::exercise_ffd_keys(ObjectId clip, const std::array<ObjectId, 2>& bindings,
+        const std::function<bool(Vector2, bool)>& drag,
+        const std::function<bool(const std::function<bool()>&)>& interrupt_drag,
+        const std::function<bool(const std::array<Vector2, 2>&)>& evaluate) {
+    auto& s = *state_;
+    const auto fail = [](int line) {
+        qWarning() << "FFD Stage 1 animation assertion failed at line" << line;
+        return false;
+    };
+    auto& project = s.viewport.document();
+    s.choose(clip);
+    refresh();
+    if (!s.data || s.id != clip) return fail(__LINE__);
+    if (!s.animating()) s.mode();
+    s.playback.seek(24000);
+    s.draw();
+    const auto original = project.object(clip);
+    if (!original) return fail(__LINE__);
+    const auto same_pending = [&](const std::array<Vector2, 2>& expected) {
+        if (s.pending.size() != 4 || s.pending_time != 24000) return fail(__LINE__);
+        for (std::size_t i = 0; i < bindings.size(); ++i) {
+            for (const auto& [channel, value] : {std::pair{AnimationChannel::ffd_x, expected[i].x},
+                                                std::pair{AnimationChannel::ffd_y, expected[i].y}}) {
+                const auto found = s.pending.find({bindings[i], channel});
+                if (found == s.pending.end() || !std::holds_alternative<double>(found->second) ||
+                    std::abs(std::get<double>(found->second) - value) > 0.001) return fail(__LINE__);
+            }
+        }
+        return true;
+    };
+    const auto wait_for_panel = [&] {
+        QEventLoop loop;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &loop, [&] {
+            if (s.revision == project.revision()) loop.quit();
+        });
+        if (s.revision != project.revision()) {
+            poll.start(10);
+            QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        return s.revision == project.revision();
+    };
+    const auto canvas_matches = [&](const AnimationDefinition& expected) {
+        if (!wait_for_panel()) return fail(__LINE__);
+        for (const auto binding : bindings)
+          for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y}) {
+            const auto track = std::ranges::find_if(expected.tracks, [&](const auto& row) {
+                return row.target == binding && row.channel == channel;
+            });
+            const auto lane = std::ranges::find_if(s.timeline->lanes, [&](const auto& row) {
+                return row.track && row.track->target == binding && row.track->channel == channel;
+            });
+            if (track == expected.tracks.end()) {
+                if (lane != s.timeline->lanes.end()) return fail(__LINE__);
+                continue;
+            }
+            if (lane == s.timeline->lanes.end() || *lane->track != *track) return fail(__LINE__);
+            const auto index = std::ranges::find_if(s.data->tracks, [&](const auto& row) {
+                return row.target == binding && row.channel == channel;
+            });
+            if (index == s.data->tracks.end()) return fail(__LINE__);
+            const auto combo = s.channels->findData(static_cast<int>(index - s.data->tracks.begin()));
+            if (combo < 0) return fail(__LINE__);
+            s.channels->setCurrentIndex(combo);
+            if (!s.curve->track || *s.curve->track != *track) return fail(__LINE__);
+        }
+        return true;
+    };
+    const auto check_commit = [&](const ObjectRecord& before, const std::array<Vector2, 2>& expected,
+                                  std::uint64_t revision, std::size_t depth) {
+        const auto current = project.object(clip);
+        if (!current || !s.pending.empty() || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != depth + 1) return fail(__LINE__);
+        auto other_tracks = std::get<AnimationDefinition>(current->rig);
+        const auto& previous = std::get<AnimationDefinition>(before.rig);
+        for (std::size_t i = 0; i < bindings.size(); ++i) {
+            for (const auto& [channel, value] : {std::pair{AnimationChannel::ffd_x, expected[i].x},
+                                                std::pair{AnimationChannel::ffd_y, expected[i].y}}) {
+                const auto match = [&](const AnimationTrack& track) {
+                    return track.target == bindings[i] && track.channel == channel;
+                };
+                const auto track = std::ranges::find_if(other_tracks.tracks, match);
+                if (track == other_tracks.tracks.end() ||
+                    std::ranges::count(track->keys, s.playback.time(), &AnimationKey::time) != 1) return fail(__LINE__);
+                const auto key = std::ranges::find(track->keys, s.playback.time(), &AnimationKey::time);
+                const auto prior = std::ranges::find_if(previous.tracks, match);
+                if (std::abs(std::get<double>(key->value) - value) > 0.001) return fail(__LINE__);
+                auto other_keys = track->keys;
+                const auto at_playhead = [&](const AnimationKey& entry) { return entry.time == s.playback.time(); };
+                std::erase_if(other_keys, at_playhead);
+                if (prior == previous.tracks.end()) {
+                    if (!other_keys.empty()) return fail(__LINE__);
+                } else {
+                    const auto old_key = std::ranges::find(prior->keys, s.playback.time(), &AnimationKey::time);
+                    if (old_key != prior->keys.end()) {
+                        auto unchanged = *key;
+                        unchanged.value = old_key->value;
+                        if (unchanged != *old_key) return fail(__LINE__);
+                    }
+                    auto prior_other_keys = prior->keys;
+                    std::erase_if(prior_other_keys, at_playhead);
+                    if (prior_other_keys != other_keys) return fail(__LINE__);
+                }
+            }
+        }
+        const auto affected = [&](const AnimationTrack& track) {
+            return std::ranges::find(bindings, track.target) != bindings.end() &&
+                (track.channel == AnimationChannel::ffd_x || track.channel == AnimationChannel::ffd_y);
+        };
+        auto previous_other = previous;
+        std::erase_if(other_tracks.tracks, affected);
+        std::erase_if(previous_other.tracks, affected);
+        other_tracks.last_identity = previous_other.last_identity;
+        const auto& authored = std::get<AnimationDefinition>(current->rig);
+        if (other_tracks != previous_other) {
+            qWarning() << "FFD key diagnostic: unrelated animation data changed";
+            return false;
+        }
+        if (!canvas_matches(authored)) {
+            qWarning() << "FFD key diagnostic: canvas failed after commit";
+            return false;
+        }
+        if (!s.actions.invoke("history.undo") || project.object(clip) != before || !canvas_matches(previous)) {
+            qWarning() << "FFD key diagnostic: undo record or canvas mismatch";
+            return false;
+        }
+        if (!s.actions.invoke("history.redo") || project.object(clip) != current || !canvas_matches(authored)) {
+            qWarning() << "FFD key diagnostic: redo record or canvas mismatch";
+            return false;
+        }
+        return true;
+    };
+    s.auto_key = false;
+    auto revision = project.revision();
+    auto history = project.history_usage();
+    const auto dirty = project.dirty();
+    if (!drag({-4, -3}, true) || project.object(clip) != original || project.revision() != revision ||
+        project.dirty() != dirty || project.history_usage().undo_entries != history.undo_entries ||
+        project.history_usage().redo_entries != history.redo_entries || !s.pending.empty()) return fail(__LINE__);
+    const auto verify_interrupt = [&](const std::function<bool()>& change, const char* label) {
+        if (!interrupt_drag(change) || !s.pending.empty() || project.object(clip) != original ||
+            project.revision() != revision || project.dirty() != dirty ||
+            project.history_usage().undo_entries != history.undo_entries ||
+            project.history_usage().redo_entries != history.redo_entries) {
+            qWarning() << "FFD gesture survived change of" << label;
+            return fail(__LINE__);
+        }
+        return true;
+    };
+    const int active = s.clips->currentIndex();
+    const int other = active == 0 ? 1 : 0;
+    if (s.clips->count() < 2) return fail(__LINE__);
+    const bool clip_safe = verify_interrupt([&] {
+            s.clips->setCurrentIndex(other);
+            return s.id != clip;
+        }, "active clip");
+    s.clips->setCurrentIndex(active);
+    s.playback.seek(24000);
+    s.draw();
+    const bool playhead_safe = verify_interrupt([&] {
+            const QPointF point{static_cast<double>(s.timeline->x(0)), 8};
+            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, point, Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+                QCoreApplication::sendEvent(s.timeline, &event);
+            }
+            return s.playback.time() == 0;
+        }, "playhead");
+    if (!clip_safe || !playhead_safe) return fail(__LINE__);
+    for (const auto* action : {"animation.next_key", "animation.previous_key", "animation.next_frame",
+                               "animation.previous_frame", "animation.forward_10", "animation.back_10",
+                               "animation.stop"}) {
+        s.playback.seek(24000);
+        s.draw();
+        if (!verify_interrupt([&] {
+                return s.actions.invoke(action) && s.playback.time() != 24000;
+            }, action)) return fail(__LINE__);
+    }
+    s.playback.seek(24000);
+    s.draw();
+    const std::array manual{Vector2{3, 1}, Vector2{1, 0}};
+    if (!drag({-4, -3}, false)) {
+        qWarning() << "FFD manual key diagnostic: drag failed";
+        return fail(__LINE__);
+    }
+    if (project.object(clip) != original || project.revision() != revision) {
+        qWarning() << "FFD manual key diagnostic: drag authored before keying";
+        return fail(__LINE__);
+    }
+    if (!same_pending(manual)) {
+        qWarning() << "FFD manual key diagnostic: pending rows/time" << s.pending.size() << s.pending_time
+                   << "active playhead" << s.playback.time();
+        for (const auto& [target, value] : s.pending)
+            qWarning() << "FFD manual key diagnostic: pending target/channel/value"
+                       << target.first.scope << target.first.sequence << static_cast<int>(target.second)
+                       << (std::holds_alternative<double>(value) ? std::get<double>(value) : 0.0);
+        return fail(__LINE__);
+    }
+    const bool invoked = s.actions.invoke("animation.key_edited");
+    qInfo() << "FFD manual key diagnostic: Key Edited invoked" << invoked << "pending" << s.pending.size()
+            << "revision delta" << (project.revision() - revision)
+            << "undo before/after" << history.undo_entries << project.history_usage().undo_entries
+            << "redo before/after" << history.redo_entries << project.history_usage().redo_entries
+            << "status" << s.status->text();
+    if (!invoked || !check_commit(*original, manual, revision, history.undo_entries)) return fail(__LINE__);
+    refresh();
+    const auto keyed = project.object(clip);
+    if (!keyed) return fail(__LINE__);
+    s.auto_key = true;
+    revision = project.revision();
+    history = project.history_usage();
+    const std::array updated{Vector2{5, 0}, Vector2{3, -1}};
+    if (!drag({-4, -3}, false) || !check_commit(*keyed, updated, revision, history.undo_entries)) return fail(__LINE__);
+    refresh();
+    s.playback.seek(48000);
+    s.draw();
+    const auto before_create = project.object(clip);
+    revision = project.revision();
+    history = project.history_usage();
+    const std::array created{Vector2{7, -1}, Vector2{5, -2}};
+    if (!before_create || !drag({-4, -3}, false) ||
+        !check_commit(*before_create, created, revision, history.undo_entries)) return fail(__LINE__);
+
+    const auto final = project.object(clip);
+    const auto final_revision = project.revision();
+    const auto sample = [&] {
+        const double ratio = std::clamp((static_cast<double>(s.playback.time()) - 24000) / 24000, 0.0, 1.0);
+        return evaluate({Vector2{5 + 2 * ratio, -ratio}, Vector2{3 + 2 * ratio, -1 - ratio}});
+    };
+    if (!sample()) return fail(__LINE__);
+    const bool original_snap = s.snap;
+    s.snap = false;
+    const QPointF middle{s.timeline->x(36000), 8};
+    for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        QMouseEvent event(type, middle, middle, Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+        QCoreApplication::sendEvent(s.timeline, &event);
+    }
+    s.snap = original_snap;
+    if (s.playback.time() <= 24000 || s.playback.time() >= 48000 || !sample()) return fail(__LINE__);
+    QEventLoop loop;
+    bool delivered = false;
+    const auto start = s.playback.time();
+    s.viewport.observe_outline_frames([&] {
+        if (s.playback.time() != start) {
+            delivered = sample();
+            loop.quit();
+        }
+    });
+    const bool playing = s.actions.invoke("animation.play_forward");
+    QTimer::singleShot(1500, &loop, &QEventLoop::quit);
+    if (playing) loop.exec();
+    s.viewport.observe_outline_frames({});
+    pause_deformation_playback();
+    return playing && delivered && project.object(clip) == final && project.revision() == final_revision;
 }
 
 bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& direct_edit) {
