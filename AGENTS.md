@@ -31,6 +31,8 @@ Build a high-performance, AI-native 2D skeletal animation editor with feature pa
 
 ## Agent Workflow
 
+At the start of every new development session, read the [canonical project handoff](docs/development/PROJECT_HANDOFF.md) and reconcile it with GitHub and the local checkout. Update the handoff at every checkpoint, including failed, interrupted and blocked checkpoints. Preserve status and coverage until the applicable acceptance gates pass. Keep approved private checkpoint records in the private verification repository and keep sensitive evidence out of public files.
+
 - Read architecture documentation before implementation.
 - Plan before modifying code.
 - Implement one feature at a time.
