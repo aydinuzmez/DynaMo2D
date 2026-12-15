@@ -10,7 +10,7 @@
 - Added barycentric weight projection between compatible meshes with different tessellations. Verified on macOS ARM64 Release.
 - Added explicit stable-ID weight copy between compatible mesh attachments with a preview and affected-owner disclosure. Verified on macOS ARM64 Release.
 - Added opt-in selected-vertex weight cleanup with lock-aware normalization, threshold pruning and influence limits.
-- Verified Stage 1 viewport weight authoring on macOS ARM64, including locked painting, pinned-rig persistence and rendered feedback.
+- Verified viewport weight binding and painting on macOS ARM64, including exact Auto Weights, Reset to Inherited, locked painting, pinned-rig persistence and rendered feedback.
 - Integrated the approved DynaMo application icon. The Stage A publication audit records remaining distribution and platform decisions.
 
 This list describes development milestones. Verification evidence and known limits live in the [roadmap](docs/development/ROADMAP.md) and [acceptance report](docs/development/PHASE_07_VERIFICATION.md).

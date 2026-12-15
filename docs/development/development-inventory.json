@@ -3260,11 +3260,12 @@
               "evidence": [
                 "https://github.com/aydinuzmez/DynaMo2D/issues/195",
                 "docs/phases/PHASE_07.md#19-weight-painting-experience",
+                "docs/development/PHASE_07_VERIFICATION.md#pro-041-weight-binding-and-painting-acceptance",
                 "docs/development/PHASE_07_VERIFICATION.md#pro-043-boundary-welding"
               ],
               "subtasks": [],
-              "verification_scope": "PRO-041 and PRO-042 Stage 1 and PRO-043 passed in the documented macOS ARM64 scopes.",
-              "acceptance_evidence": "PRO-041 Stage 1 passed native macOS ARM64 verification for dock controls, locked strokes, rendered falloff and history, and pinned-source persistence. PRO-042 Stage 1 passed native selected-vertex cleanup and pinned persistence checks. PRO-043 passed native stable-ID copy, projection and explicit boundary welding on macOS ARM64 Release. Criterion 16 remains Testing / PARTIAL.",
+              "verification_scope": "PRO-041, PRO-042 Stage 1 and PRO-043 passed in the documented macOS ARM64 scopes.",
+              "acceptance_evidence": "PRO-041 passed native macOS ARM64 verification for exact Auto Weights and inherited reset, locked painting, rendered falloff, history and persistence. PRO-042 Stage 1 passed native selected-vertex cleanup and pinned persistence checks. PRO-043 passed native stable-ID copy, projection and explicit boundary welding on macOS ARM64 Release. Criterion 16 remains Testing / PARTIAL.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

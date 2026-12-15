@@ -4,6 +4,30 @@ set(ENV{QT_FORCE_STDERR_LOGGING} "1")
 set(ENV{PYTHONDONTWRITEBYTECODE} "1")
 execute_process(COMMAND "${PYTHON}" "${GENERATOR}" "${HEADLESS}" "${fixture}" --external-weights
     RESULT_VARIABLE generated OUTPUT_VARIABLE generation ERROR_VARIABLE errors TIMEOUT 20)
+if(WEIGHT_BINDING_ONLY)
+    if(NOT generated STREQUAL "0")
+        file(REMOVE_RECURSE "${fixture}")
+        message(FATAL_ERROR "Could not generate the deformation demo:\n${generation}${errors}")
+    endif()
+    foreach(backend IN ITEMS metal cpu)
+        set(options)
+        if(backend STREQUAL "cpu")
+            list(APPEND options --cpu-deformation)
+        endif()
+        execute_process(COMMAND "${PROGRAM}" --project "${fixture}/deformation/DynaMo Deformation.dynamo"
+            --character Beacon --gpu-weight-binding-smoke ${options}
+            RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE diagnostics TIMEOUT 20)
+        set(log "${output}${diagnostics}")
+        if(NOT result STREQUAL "0" OR NOT log MATCHES
+            "(^|\n)Native Auto Weights exact ownership rows and Reset to Inherited atomic history verified(\n|$)")
+            file(REMOVE_RECURSE "${fixture}")
+            message(FATAL_ERROR "Weight binding fixture failed or did not complete (${backend}, ${result}):\n${log}")
+        endif()
+        message(STATUS "${backend}: ${log}")
+    endforeach()
+    file(REMOVE_RECURSE "${fixture}")
+    return()
+endif()
 if(FIRST_FRAME_ONLY)
     if(NOT generated STREQUAL "0")
         message(FATAL_ERROR "Could not generate the deformation demo:\n${generation}${errors}")
@@ -104,7 +128,8 @@ foreach(path IN ITEMS production cpu)
                               "Native weight projection focus loss restored both framebuffer regions"
                               "Native weight projection dock Escape preserved state and fresh Preview and Apply succeeded"
                               "Native weight projection isolation history reopen and sparse elision verified"
-                              "Native boundary weld dock markers cancellation history reopen and external pins verified")
+                              "Native boundary weld dock markers cancellation history reopen and external pins verified"
+                              "Native Auto Weights exact ownership rows and Reset to Inherited atomic history verified")
         if(NOT run MATCHES "${boundary}")
             message(FATAL_ERROR "Missing native weight boundary (${path}): ${boundary}\n${run}")
         endif()

@@ -985,20 +985,20 @@
       "area": "Mesh and deformation",
       "requirement": "Weight binding and painting",
       "reference": "https://en.esotericsoftware.com/spine-weights",
-      "equivalent": "Direct viewport strokes and mesh influences",
+      "equivalent": "Setup viewport Auto Weights, brush modes, locked influences, numeric assignment, and inherited reset",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L165"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-041-weight-binding-and-painting-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Debug, Release and ASan/UBSan",
       "roadmap_ids": [
         "DYN-P07-AC16"
       ],
-      "gap": "Verify automatic binding, brush modes, bone locks and assignment in the textured viewport.",
+      "gap": "Covered in the stated platform scope",
       "acceptance": "Verify automatic binding, brush modes, bone locks and assignment in the textured viewport.",
       "dependencies": [],
       "release": "Core v1.0",

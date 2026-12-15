@@ -29,7 +29,7 @@ Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline
 
 Native main-viewport topology editing is verified on macOS ARM64. The broader mesh acceptance remains Testing / PARTIAL while overlay and advanced UV workflows are open. [Main viewport mesh status](https://github.com/aydinuzmez/DynaMo2D/issues/194)
 
-Viewport weight authoring passed its Stage 1 checks on macOS ARM64, including locked strokes, rendered falloff feedback, and pinned-rig persistence. The selected-vertex normalization and pruning workflow also passed its macOS ARM64 checkpoint. Explicit weight copy between compatible mesh attachments passed native macOS ARM64 Release verification. Barycentric weight projection also passed on macOS ARM64 Release. Explicit coincident boundary welding also passed on macOS ARM64 Release. The broader professional weight painting criterion remains Testing / PARTIAL. [Professional weight painting status](https://github.com/aydinuzmez/DynaMo2D/issues/195)
+Weight binding and painting passed native macOS ARM64 acceptance, including exact Auto Weights, Reset to Inherited, locked strokes, rendered falloff feedback, and pinned-rig persistence. The selected-vertex normalization and pruning workflow also passed its macOS ARM64 checkpoint. Explicit weight copy between compatible mesh attachments passed native macOS ARM64 Release verification. Barycentric weight projection also passed on macOS ARM64 Release. Explicit coincident boundary welding also passed on macOS ARM64 Release. The broader professional weight painting criterion remains Testing / PARTIAL. [Professional weight painting status](https://github.com/aydinuzmez/DynaMo2D/issues/195)
 
 ## Planned
 

@@ -5525,6 +5525,231 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
 #endif
 }
 
+bool Viewport::exercise_weight_binding_dock(QWidget& window) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto fail = [](int line) {
+        qWarning() << "Native Auto Weights / Reset to Inherited failed at line" << line;
+        return false;
+    };
+    const auto original = project_path();
+    const auto original_owner = previewed_character();
+    QTemporaryDir files(QFileInfo(original).absoluteDir().filePath("weight-binding-XXXXXX"));
+    if (!files.isValid()) return fail(__LINE__);
+    const auto path = [](const QString& file) {
+        const auto bytes = file.toUtf8();
+        return std::filesystem::path(std::u8string(bytes.cbegin(), bytes.cend()));
+    };
+    const auto fixture = files.filePath("binding.dynamo");
+    const auto png = render::encode_png({2, 2, {240, 120, 60, 255, 70, 180, 210, 255,
+                                                90, 140, 200, 255, 210, 80, 100, 255}});
+    QSaveFile texture(files.filePath("binding.png"));
+    if (png.empty() || !texture.open(QIODevice::WriteOnly) ||
+        texture.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+            static_cast<qint64>(png.size()) || !texture.commit())
+        return fail(__LINE__);
+
+    Project project;
+    const auto image = project.execute(RegisterAsset{"binding.png", {}});
+    if (!image) return fail(__LINE__);
+    const auto rig = rig_transaction_ref(0);
+    const auto left = rig_transaction_ref(1), right = rig_transaction_ref(2), locked = rig_transaction_ref(3);
+    const auto mesh = rig_transaction_ref(4), slot = rig_transaction_ref(5), attachment = rig_transaction_ref(6);
+    const MeshVertexId tie{84, 7}, rigid{84, 3}, lock_nearest{84, 5};
+    MeshDefinition geometry;
+    // Palette order opposes the tie outcome. The first point is equidistant from
+    // the two unlocked bones. The third coincides with the locked bone.
+    geometry.bones = {{right, {{}, {18, 0}}}, {left, {{}, {-18, 0}}}, {locked, {{}, {0, 36}}}};
+    geometry.vertices = {{tie, {0, 0}, {0, 0}, {{right, 0.75}, {locked, 0.25}}},
+                         {rigid, {36, 0}, {1, 0}, {}},
+                         {lock_nearest, {0, 36}, {0, 1}, {{right, 1}, {locked, 0}}}};
+    geometry.triangles = {{{84, 1}, {tie, rigid, lock_nearest}}};
+    const auto created = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Binding Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Left Tie Winner", rig, {{}, {-18, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Right Nearest", rig, {{}, {18, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Locked Nearest", rig, {{}, {0, 36}}, {}, BoneDefinition{}},
+        CreateObject{"Binding Mesh", rig, {}, {}, geometry},
+        CreateObject{"Binding Slot", left, {}, {}, SlotDefinition{0, "binding"}},
+        CreateObject{"Binding Attachment", slot, {}, image->created_assets.front(), MeshAttachmentDefinition{mesh}},
+        CreateObject{"Binding Skin", rig, {}, {}, SkinDefinition{true, {{slot, "binding", attachment}}}}});
+    if (!created) return fail(__LINE__);
+    const auto& ids = created->created_objects;
+    const auto mesh_id = ids[4], attachment_id = ids[6];
+    if (!(ids[1] < ids[2])) return fail(__LINE__);
+    const std::vector<MeshInfluence> selected_row{{ids[1], 0.75}, {ids[3], 0.25}};
+    const std::vector<MeshInfluence> rigid_row{{ids[2], 1}};
+    const std::vector<MeshInfluence> excluded_lock_row{{ids[1], 1}, {ids[3], 0}};
+    const std::vector<MeshInfluence> actor_initial_row{{ids[2], 0.5}, {ids[3], 0.5}};
+    const std::vector<MeshInfluence> actor_auto_row{{ids[1], 0.5}, {ids[3], 0.5}};
+    CharacterDefinition actor{.skeleton = ids[0]};
+    actor.mesh_weights[mesh_id] = {0, {{lock_nearest, actor_initial_row}}};
+    const auto characters = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Binding Actor", {}, {}, {}, actor},
+        CreateObject{"Binding Peer", {}, {}, {}, CharacterDefinition{.skeleton = ids[0]}}});
+    if (!characters) return fail(__LINE__);
+    const auto owner = characters->created_objects[0], peer = characters->created_objects[1];
+    const auto mesh_before = project.object(mesh_id), owner_before = project.object(owner), peer_before = project.object(peer);
+    if (!mesh_before || !owner_before || !peer_before ||
+        !ProjectFormat::save(project, path(fixture)) || !open_project(fixture))
+        return fail(__LINE__);
+    const auto read_fixture = [&] {
+        QFile source(fixture);
+        return source.open(QIODevice::ReadOnly) ? source.readAll() : QByteArray{};
+    };
+    const auto fixture_bytes = read_fixture();
+    if (fixture_bytes.isEmpty()) return fail(__LINE__);
+    auto* dock = window.findChild<QDockWidget*>("dynamo.viewport-weights");
+    auto* automatic = dock ? dock->findChild<QPushButton*>("weights.automatic") : nullptr;
+    auto* reset = dock ? dock->findChild<QPushButton*>("weights.inherit") : nullptr;
+    auto* pick = dock ? dock->findChild<QCheckBox*>("weights.select_vertices") : nullptr;
+    auto* bones = dock ? dock->findChild<QComboBox*>("weights.influence") : nullptr;
+    auto* lock = dock ? dock->findChild<QCheckBox*>("weights.lock") : nullptr;
+    auto* status = dock ? dock->findChild<QLabel*>("weights.status") : nullptr;
+    if (!automatic || !reset || !pick || !bones || !lock || !status || !input_actions_) return fail(__LINE__);
+    const auto open_dock = [&](ObjectId character) {
+        preview_character(character);
+        scene_.prepare();
+        select_object(attachment_id);
+        if (!input_actions_->invoke("mesh.show_weights")) return false;
+        QElapsedTimer ready;
+        ready.start();
+        while ((!automatic->isEnabled() || bones->count() != 3) && ready.elapsed() < 500)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        const auto target = weight_target();
+        return target && target->character == character && target->mesh == mesh_id &&
+            automatic->isEnabled() && bones->count() == 3;
+    };
+    const auto set_lock = [&](bool enabled) {
+        const auto at = bones->findText(weight_influence_name(ids[3]));
+        if (at < 0) return false;
+        bones->setCurrentIndex(at);
+        lock->setChecked(enabled);
+        return (std::ranges::find(weight_brush_.locked, ids[3]) != weight_brush_.locked.end()) == enabled;
+    };
+    const auto click_vertex = [&](std::uint32_t index) {
+        pick->setChecked(true);
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!item || item->mesh->vertices.size() != 3) return false;
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        const auto from = mesh_world(*item, 0), to = mesh_world(*item, 2);
+        camera_.frame({{from.x - 20, from.y - 20}, {from.x + 56, to.y + 20}});
+        framed_ = true;
+        const auto screen = camera_.screen(mesh_world(*item, index));
+        const QPointF point(screen.x, screen.y);
+        QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, {});
+        QCoreApplication::sendEvent(this, &press);
+        QCoreApplication::sendEvent(this, &release);
+        return mesh_selection_.size() == 1 && mesh_selection_.contains({index, index, index});
+    };
+    const auto clear_vertices = [&] {
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(this, &escape);
+        pick->setChecked(false);
+        return mesh_selection_.empty();
+    };
+    const auto effective = [&](const MeshDefinition& expected) {
+        const auto target = weight_target();
+        return target && target->geometry == expected;
+    };
+    const auto transact = [&](QPushButton& button, ObjectId changed, const MeshDefinition& expected,
+                              ObjectId untouched, const std::optional<ObjectRecord>& unchanged) {
+        const auto prior = document().object(changed);
+        const auto history = document().history_usage();
+        const auto revision = document().revision();
+        button.click();
+        const auto next = document().object(changed);
+        return next && prior != next && status->text() == QStringLiteral("Weights updated.") &&
+            document().revision() == revision + 1 && document().history_usage().undo_entries == history.undo_entries + 1 &&
+            document().history_usage().redo_entries == 0 && effective(expected) &&
+            document().object(untouched) == unchanged && document().object(peer) == peer_before &&
+            document().undo() && document().object(changed) == prior &&
+            document().redo() && document().object(changed) == next && effective(expected);
+    };
+    const auto state = [&] {
+        const auto history = document().history_usage();
+        const auto encoded = ProjectFormat::encode(document());
+        return std::tuple{encoded ? std::optional{*encoded} : std::nullopt, document().revision(), document().dirty(),
+                          history.undo_entries, history.redo_entries};
+    };
+    const auto reopen = [&](const QString& file, ObjectId character, const MeshDefinition& expected) {
+        const auto before = ProjectFormat::encode(document());
+        dock->close();
+        if (!before || !ProjectFormat::save(document(), path(file)) || !open_project(file) || !open_dock(character))
+            return false;
+        const auto after = ProjectFormat::encode(document());
+        const auto history = document().history_usage();
+        return after && *before == *after && effective(expected) && !document().dirty() &&
+            history.undo_entries == 0 && history.redo_entries == 0 && document().object(peer) == peer_before;
+    };
+
+    const auto inherited = std::get<MeshDefinition>(mesh_before->rig);
+    auto master_selected = inherited;
+    master_selected.vertices[0].influences = selected_row;
+    auto master_all = master_selected;
+    master_all.vertices[1].influences = rigid_row;
+    master_all.vertices[2].influences = excluded_lock_row;
+    if (!open_dock({}) || !set_lock(true) || !click_vertex(0) ||
+        !transact(*automatic, mesh_id, master_selected, owner, owner_before) || !clear_vertices() ||
+        !transact(*automatic, mesh_id, master_all, owner, owner_before) ||
+        !reopen(files.filePath("master-reopen.dynamo"), {}, master_all))
+        return fail(__LINE__);
+    dock->close();
+    if (!open_project(fixture) || !open_dock(owner) || !set_lock(true) || !click_vertex(1))
+        return fail(__LINE__);
+    auto actor_selected = inherited;
+    actor_selected.vertices[2].influences = actor_initial_row;
+    actor_selected.vertices[1].influences = rigid_row;
+    auto actor_all = master_all;
+    actor_all.vertices[2].influences = actor_auto_row;
+    if (!transact(*automatic, owner, actor_selected, mesh_id, mesh_before) || !clear_vertices() ||
+        !transact(*automatic, owner, actor_all, mesh_id, mesh_before) ||
+        !reopen(files.filePath("actor-reopen.dynamo"), owner, actor_all) || !set_lock(true) || !click_vertex(1))
+        return fail(__LINE__);
+    auto reset_selected = actor_all;
+    reset_selected.vertices[1] = inherited.vertices[1];
+    if (!transact(*reset, owner, reset_selected, mesh_id, mesh_before)) return fail(__LINE__);
+    const auto selected_owner = document().object(owner);
+    if (!selected_owner || std::get<CharacterDefinition>(selected_owner->rig).mesh_weights.at(mesh_id).vertices.contains(rigid) ||
+        !clear_vertices() || !document().undo())
+        return fail(__LINE__);
+    const auto rejected = state();
+    if (!std::get<0>(rejected) || std::get<4>(rejected) == 0) return fail(__LINE__);
+    // The two preceding rows are eligible. A locked conflict at the final
+    // vertex must reject the complete operation, including those earlier rows.
+    reset->click();
+    if (state() != rejected || !status->text().contains("locked influence") || !document().redo() ||
+        !set_lock(false) || !transact(*reset, owner, inherited, mesh_id, mesh_before))
+        return fail(__LINE__);
+    const auto reset_record = document().object(owner);
+    if (!reset_record || !std::get<CharacterDefinition>(reset_record->rig).mesh_weights.empty() ||
+        !reopen(files.filePath("reset-reopen.dynamo"), owner, inherited))
+        return fail(__LINE__);
+    QElapsedTimer reset_ready;
+    reset_ready.start();
+    while (!reset->isEnabled() && reset_ready.elapsed() < 500)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    const auto no_op = state();
+    if (!reset->isEnabled() || !std::get<0>(no_op) || std::get<2>(no_op) || !mesh_selection_.empty())
+        return fail(__LINE__);
+    status->setText(QStringLiteral("Waiting for inherited reset result."));
+    reset->click();
+    if (status->text() != QStringLiteral("Weights updated.") || state() != no_op || read_fixture() != fixture_bytes ||
+        document().object(mesh_id) != mesh_before || document().object(owner) != reset_record)
+        return fail(__LINE__);
+    dock->close();
+    if (!open_project(original)) return fail(__LINE__);
+    preview_character(original_owner);
+    scene_.prepare();
+    qInfo("Native Auto Weights exact ownership rows and Reset to Inherited atomic history verified");
+    return true;
+#else
+    static_cast<void>(window);
+    return false;
+#endif
+}
+
 bool Viewport::exercise_boundary_weld_dock(QWidget& window) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     const auto expect = [](const char* condition, const auto& expected, const auto& actual) {

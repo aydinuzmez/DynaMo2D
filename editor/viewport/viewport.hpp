@@ -193,6 +193,7 @@ class Viewport final : public QWindow {
                                               bool replace_document = false);
     [[nodiscard]] bool exercise_pinned_weight_dock(QWidget& window);
     [[nodiscard]] bool exercise_weight_copy_dock(QWidget& window, bool pinned, bool projection = false);
+    [[nodiscard]] bool exercise_weight_binding_dock(QWidget& window);
     [[nodiscard]] bool exercise_boundary_weld_dock(QWidget& window);
     [[nodiscard]] bool exercise_viewport_auto_key(ObjectId clip, const QString& capture_directory);
     void show_wireframe() noexcept { wire_ = true; }
