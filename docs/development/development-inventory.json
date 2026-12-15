@@ -3282,7 +3282,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native Stage 1 viewport FFD translation, keying and independent cold reopen passed on macOS ARM64. Soft selection and the full copy, paste, rotate and scale workflow remain open.",
+              "acceptance_evidence": "Native Stage 1 viewport FFD translation, keying and independent cold reopen passed on macOS ARM64. Native hard-selection rotation and scaling passed on macOS ARM64. Soft selection and the full copy and paste workflow remain open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

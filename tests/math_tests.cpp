@@ -1,9 +1,29 @@
 #include "foundation/math.hpp"
+#include "../editor/viewport/ffd_transform.hpp"
 #include <gtest/gtest.h>
 #include <random>
 
 namespace foundation {
 namespace {
+
+TEST(Math, FfdPointerTransformsUseWorldAxes) {
+    const auto rotate = ffd_transform_matrix(FfdTransform::rotate, {2, 0}, {0, 2}, 0.1);
+    ASSERT_TRUE(rotate);
+    const auto rotated = *rotate * Vector2{-1, 0};
+    EXPECT_NEAR(rotated.x, 0, 1e-12);
+    EXPECT_NEAR(rotated.y, -1, 1e-12);
+    const auto uniform = ffd_transform_matrix(FfdTransform::uniform, {1, 1}, {2, 2}, 0.1);
+    const auto world_x = ffd_transform_matrix(FfdTransform::world_x, {-1, 1}, {-2, 3}, 0.1);
+    const auto world_y = ffd_transform_matrix(FfdTransform::world_y, {1, -1}, {3, -2}, 0.1);
+    ASSERT_TRUE(uniform && world_x && world_y);
+    EXPECT_EQ((*uniform * Vector2{-1, -1}), (Vector2{-2, -2}));
+    EXPECT_EQ((*world_x * Vector2{-1, -1}), (Vector2{-2, -1}));
+    EXPECT_EQ((*world_y * Vector2{-1, -1}), (Vector2{-1, -2}));
+    EXPECT_FALSE(ffd_transform_matrix(FfdTransform::rotate, {}, {0, 2}, 0.1));
+    EXPECT_FALSE(ffd_transform_matrix(FfdTransform::world_x, {-1, 1}, {2, 1}, 0.1));
+    EXPECT_FALSE(ffd_transform_matrix(FfdTransform::world_y, {1, 1}, {2, 0}, 0.1));
+    EXPECT_FALSE(ffd_transform_matrix(FfdTransform::uniform, {1, 0}, {1e8, 0}, 0.1));
+}
 
 TEST(Math, ReflectedShearAndComposition) {
     const auto local = Transform2D::from_components({5, 6}, 0, {-2, 3}, {0.5, 0.25});

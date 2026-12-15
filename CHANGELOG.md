@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- PRO-044 Stage 2 hard-selection viewport FFD rotation and scaling passed on macOS ARM64. Integrated soft selection and the remaining Criterion 17 workflows remain open.
+
 - Native macOS ARM64 verification covers integrated FFD translation and keying, including independent-process cold reopen. Criterion 17 remains Testing / PARTIAL.
 - Established the native C++23 core, transactional project editing, headless workflows, Qt editor and native Metal viewport.
 - Added skeletal rigging, shared master rigs and linked character overrides, centralized shortcut routing and shared animation clips.

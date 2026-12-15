@@ -149,6 +149,10 @@ bool Viewport::event(QEvent* event) {
             retry_window_.invalidate();
         }
         break;
+    case QEvent::FocusOut:
+        if (mesh_gesture_ && mesh_gesture_->transform != FfdTransform::translate)
+            cancel_input();
+        break;
     case QEvent::Leave:
         if (outline_pointer_) {
             outline_pointer_.reset();
@@ -1980,7 +1984,8 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         const auto displacement = now - mesh_gesture_->start;
         if (moved_ || std::abs(displacement.x) + std::abs(displacement.y) >= QApplication::startDragDistance()) {
             moved_ = true;
-            mesh_gesture_->delta = camera_.world(now) - camera_.world(mesh_gesture_->start);
+            mesh_gesture_->delta = camera_.world(now) - (mesh_gesture_->transform == FfdTransform::translate
+                ? camera_.world(mesh_gesture_->start) : mesh_gesture_->pointer_start);
             if (mesh_tool_ == MeshTool::warp && !mesh_gesture_->marquee)
                 apply_lattice_gesture(mesh_gesture_->delta, false);
             else if (!mesh_gesture_->marquee)
@@ -2154,6 +2159,20 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_warp", "Edit Selected Warp in Viewport", MeshTool::warp}}) {
         add(id, label, {}, {}, [activate_mesh_tool, tool] { activate_mesh_tool(tool); },
             InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; });
+    }
+    for (const auto& [id, label, transform] : std::array{
+             std::tuple{"ffd.translate", "FFD Translate", FfdTransform::translate},
+             std::tuple{"ffd.rotate", "FFD Rotate", FfdTransform::rotate},
+             std::tuple{"ffd.scale", "FFD Uniform Scale", FfdTransform::uniform},
+             std::tuple{"ffd.scale_x", "FFD Scale World X", FfdTransform::world_x},
+             std::tuple{"ffd.scale_y", "FFD Scale World Y", FfdTransform::world_y}}) {
+        add(id, label, {}, {}, [this, transform] {
+            cancel_input();
+            ffd_transform_ = transform;
+            schedule_draw();
+        }, InputContext::viewport, EditorMode::animate,
+        [this, transform] { return transform == FfdTransform::translate ? mesh_tool_ == MeshTool::vertex :
+            ffd_transform_available(); });
     }
     for (const auto& [id, label, operation] : std::array{
              std::tuple{"mesh.viewport_insert", "Insert Mesh Vertex…", MeshEdit::insert},

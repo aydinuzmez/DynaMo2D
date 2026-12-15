@@ -2,6 +2,7 @@
 
 #include "../input/input.hpp"
 #include "viewport_scene.hpp"
+#include "ffd_transform.hpp"
 #include "foundation/deformation.hpp"
 #include "renderer/attachment_outline.hpp"
 #include <QElapsedTimer>
@@ -265,6 +266,8 @@ class Viewport final : public QWindow {
     void draw();
     void reset_project_tools();
     enum class MeshTool { none, vertex, edge, face, warp, weights };
+    [[nodiscard]] bool ffd_transform_available() const;
+    FfdTransform ffd_transform_ = FfdTransform::translate;
     struct MeshGesture {
         ObjectId attachment;
         ObjectId mesh;
@@ -285,6 +288,8 @@ class Viewport final : public QWindow {
         std::vector<DragVertex> vertices{};
         RigPose::RestPositions staged_positions{};
         Vector2 solved_delta{};
+        FfdTransform transform = FfdTransform::translate;
+        Vector2 pivot{}, pointer_start{};
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
     void finish_mesh_gesture(Vector2 screen);

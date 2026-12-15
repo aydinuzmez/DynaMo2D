@@ -1910,3 +1910,9 @@ The focused native fixture verifies reflected viewport translation, Setup rest e
 A separate Release cold-reopen extension passed 1/1 in 3.05 seconds. Both producers exited before independent cold editor processes loaded their exact saved files. Cold sessions verified exact serialization, authored and interpolated positions, clean history, bindings, a fresh Auto Key commit and Undo. The first cold attempt failed after Undo because the fixture expected the old persisted revision. The diagnostic identified the changed revision field. The final fixture explicitly checks the expected monotonic revision and every remaining serialized byte. Original failures are retained separately. Backend counts show exercised GPU and CPU paths. Per-vertex CPU/GPU numerical parity and Windows native D3D12 remain unverified.
 
 Integrated rotation, scaling, soft selection, clipboard workflows and evaluated foldover diagnostics remain open.
+
+### PRO-044 Stage 2 hard-selection transforms
+
+PRO-044 Stage 2 hard-selection viewport FFD rotation and scaling passed on macOS ARM64. Integrated soft selection and the remaining Criterion 17 workflows remain open.
+
+Independent Release background passed 100/100. Focused native Debug, Release and ASan/UBSan each passed 1/1 with normal GPU and forced CPU Metal presentation, actual GPU vertex readback, interruption and cold reopen. Registered Undo/Redo, no-op and invalid gestures, and rank-one stack rejection passed. The first closure run failed before solver dispatch because the pointer was outside the viewport. The corrected fixture sends an in-bounds 30-degree rotation, which demands a Y displacement the stack cannot produce. Thresholds and deadlines are unchanged. Coverage remains 18/87. Windows D3D12 remains NOT VERIFIED.

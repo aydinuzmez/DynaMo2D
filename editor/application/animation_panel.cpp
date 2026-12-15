@@ -675,15 +675,18 @@ struct AnimationPanel::State {
         key.value = value;
         key_edit(std::move(key));
     }
-    void key_pending() {
+    bool key_pending(std::span<const AnimationPreviewValue> only = {}) {
         if (!animating() || !data || pending.empty())
-            return;
+            return false;
         EditAnimationKeys edits{id, {}};
         auto watermark = viewport.document().animation_key_watermark(id);
         if (pending.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
-            return;
+            return false;
         for (const auto& [target, value] : pending) {
             const auto [bone, channel] = target;
+            if (!only.empty() && !std::ranges::any_of(only, [&](const auto& entry) {
+                    return entry.target == bone && entry.channel == channel;
+                })) continue;
             const auto track = std::ranges::find_if(
                 data->tracks, [&](const auto& row) { return row.target == bone && row.channel == channel; });
             const auto existing = track == data->tracks.end() ? nullptr : [&]() -> const AnimationKey* {
@@ -707,11 +710,13 @@ struct AnimationPanel::State {
         const auto result = project.execute(edits, {project.id(), project.revision()});
         if (!result) {
             status->setText(QString::fromStdString(result.error().detail));
-            return;
+            return false;
         }
-        pending.clear();
+        if (only.empty()) pending.clear();
+        else for (const auto& value : only) pending.erase({value.target, value.channel});
         viewport.clear_animation_edits();
         panel.refresh();
+        return true;
     }
     bool bone_edit(std::span<const ViewportScene::BoneTransformEdit> edits) {
         if (!animating() || !data) return false;
@@ -1452,33 +1457,55 @@ void AnimationPanel::pause_deformation_playback() {
     state_->timer.stop();
 }
 
-void AnimationPanel::stage_deformation(std::span<const AnimationPreviewValue> values) {
+void AnimationPanel::stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key) {
     if (std::ranges::any_of(values, [](const auto& value) { return value.channel < AnimationChannel::ffd_x; }))
         return;
-    stage_inspector_values(values);
+    stage_authoring_values(values, isolate_auto_key);
 }
 
 void AnimationPanel::stage_inspector_values(std::span<const AnimationPreviewValue> values) {
+    stage_authoring_values(values, false);
+}
+
+bool AnimationPanel::exercise_ffd_pending(ObjectId target, AnimationChannel channel, double value) const {
+    const auto found = state_->pending.find({target, channel});
+    if (found == state_->pending.end() || state_->pending_time != state_->playback.time()) return false;
+    const auto* number = std::get_if<double>(&found->second);
+    return number && std::abs(*number - value) <= 0.002;
+}
+
+std::pair<AnimationTick, std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>>>
+AnimationPanel::exercise_pending_snapshot() const {
+    return {state_->pending_time, state_->pending};
+}
+
+void AnimationPanel::stage_authoring_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key) {
     auto& s = *state_;
     if (!s.animating() || !s.data)
         return;
-    if (s.pending_time != s.playback.time())
-        s.pending.clear();
-    s.pending_time = s.playback.time();
     for (const auto& value : values) {
         if (!can_edit_inspector_channel(value.target, value.channel) || !std::isfinite(value.value) ||
             (value.channel == AnimationChannel::attachment) != value.attachment.has_value())
             return;
     }
+    auto prior_pending = isolate_auto_key && s.auto_key ? s.pending : decltype(s.pending){};
+    const auto prior_tick = s.pending_time;
+    if (s.pending_time != s.playback.time())
+        s.pending.clear();
+    s.pending_time = s.playback.time();
     for (const auto& value : values) {
         auto& pending = s.pending[{value.target, value.channel}];
         if (value.attachment) pending = *value.attachment;
         else pending = value.value;
     }
-    if (s.auto_key)
-        s.key_pending();
-    else
+    if (s.auto_key && (!isolate_auto_key || !values.empty())) {
+        if (!s.key_pending(isolate_auto_key ? values : std::span<const AnimationPreviewValue>{}) && isolate_auto_key) {
+            s.pending = std::move(prior_pending);
+            s.pending_time = prior_tick;
+        }
+    } else {
         s.draw();
+    }
 }
 
 void AnimationPanel::on_mode_change(std::function<void()> before, std::function<void(bool)> after) {
@@ -1557,6 +1584,22 @@ void AnimationPanel::trace_ffd_cold_state(const char* phase) const {
     }
 }
 
+bool AnimationPanel::exercise_wait_for_document_revision() {
+    const auto& s = *state_;
+    const auto& project = s.viewport.document();
+    QEventLoop loop;
+    QTimer poll;
+    connect(&poll, &QTimer::timeout, &loop, [&] {
+        if (s.revision == project.revision()) loop.quit();
+    });
+    if (s.revision != project.revision()) {
+        poll.start(10);
+        QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    return s.revision == project.revision();
+}
+
 bool AnimationPanel::exercise_ffd_reopened_clip(ObjectId clip, std::int64_t time) {
     auto& s = *state_;
     const auto fail = [](int line) {
@@ -1604,21 +1647,8 @@ bool AnimationPanel::exercise_ffd_keys(ObjectId clip, const std::array<ObjectId,
         }
         return true;
     };
-    const auto wait_for_panel = [&] {
-        QEventLoop loop;
-        QTimer poll;
-        connect(&poll, &QTimer::timeout, &loop, [&] {
-            if (s.revision == project.revision()) loop.quit();
-        });
-        if (s.revision != project.revision()) {
-            poll.start(10);
-            QTimer::singleShot(1000, &loop, &QEventLoop::quit);
-            loop.exec();
-        }
-        return s.revision == project.revision();
-    };
     const auto canvas_matches = [&](const AnimationDefinition& expected) {
-        if (!wait_for_panel()) return fail(__LINE__);
+        if (!exercise_wait_for_document_revision()) return fail(__LINE__);
         for (const auto binding : bindings)
           for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y}) {
             const auto track = std::ranges::find_if(expected.tracks, [&](const auto& row) {

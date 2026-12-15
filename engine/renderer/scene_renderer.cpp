@@ -125,6 +125,45 @@ void SceneRenderer::capture(Capture callback, std::uint64_t trace_id) {
 bool SceneRenderer::capture_pending() const noexcept {
     return initialization_->capture || initialization_->capture_inflight;
 }
+std::optional<std::vector<Vector2>> SceneRenderer::verify_skin_positions(const render::Item& item) {
+    if (!ready_ || !gpu_deformation_) return {};
+    render::Geometry geometry;
+    geometry.append(std::span(&item, 1));
+    if (geometry.skin_ranges.size() != 1 || geometry.vertices.empty()) return {};
+    wgpu::BufferDescriptor descriptor{};
+    descriptor.size = geometry.vertices.size() * sizeof(render::Vertex);
+    descriptor.usage = wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Storage |
+        wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::CopySrc;
+    const auto draw = device_.CreateBuffer(&descriptor);
+    descriptor.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
+    const auto readback = device_.CreateBuffer(&descriptor);
+    const auto queue = device_.GetQueue();
+    queue.WriteBuffer(draw, 0, geometry.vertices.data(), descriptor.size);
+    const auto encoder = device_.CreateCommandEncoder();
+    render::ViewportSkinning skinning(device_);
+    if (skinning.encode(encoder, geometry, draw) != geometry.vertices.size()) return {};
+    encoder.CopyBufferToBuffer(draw, 0, readback, 0, descriptor.size);
+    const auto commands = encoder.Finish();
+    queue.Submit(1, &commands);
+    auto status = std::make_shared<std::optional<bool>>();
+    readback.MapAsync(wgpu::MapMode::Read, 0, descriptor.size, wgpu::CallbackMode::AllowProcessEvents,
+        [status](wgpu::MapAsyncStatus result, wgpu::StringView) {
+            *status = result == wgpu::MapAsyncStatus::Success;
+        });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (!status->has_value() && std::chrono::steady_clock::now() < deadline)
+        instance_.ProcessEvents();
+    if (!status->value_or(false)) return {};
+    const auto* mapped = static_cast<const render::Vertex*>(readback.GetConstMappedRange(0, descriptor.size));
+    if (!mapped) return {};
+    std::vector<Vector2> result;
+    result.reserve(geometry.vertices.size());
+    for (std::size_t i = 0; i < geometry.vertices.size(); ++i)
+        result.push_back({mapped[i].x, mapped[i].y});
+    readback.Unmap();
+    return result;
+}
+
 bool SceneRenderer::poll_capture() {
     if (initialization_->capture_inflight)
         instance_.ProcessEvents();

@@ -30,6 +30,9 @@ class SceneRenderer {
     /// A nonzero trace ID correlates capture diagnostics across submission and mapping.
     void capture(Capture callback, std::uint64_t trace_id = 0);
     [[nodiscard]] bool capture_pending() const noexcept;
+    /// Test-only independent compute dispatch of an actual viewport skin input.
+    [[nodiscard]] std::optional<std::vector<Vector2>> verify_skin_positions(const render::Item& item);
+
     /// Deliver callbacks for an already submitted readback without acquiring a drawable.
     /// Returns true while the readback still needs event polling.
     [[nodiscard]] bool poll_capture();

@@ -2042,6 +2042,13 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         input::InputContext::global, false, false, [&registry](input::Trigger) {
             static_cast<void>(registry.invoke(QStringLiteral("mesh.viewport_vertices")));
         }, [&registry] { return registry.available(QStringLiteral("mesh.viewport_vertices")); }});
+    for (const auto& [id, label] : std::array{
+             std::pair{"ffd.translate", "FFD Translate"}, std::pair{"ffd.rotate", "FFD Rotate"},
+             std::pair{"ffd.scale", "FFD Uniform Scale"}, std::pair{"ffd.scale_x", "FFD Scale World X"},
+             std::pair{"ffd.scale_y", "FFD Scale World Y"}}) {
+        auto* ffd_item = menu->addAction(QString::fromUtf8(label));
+        registry.bind(*ffd_item, QString::fromUtf8(id));
+    }
     const auto mesh_selected = [&viewport] {
         const auto row = viewport.document().object(viewport.selected_object());
         return row && (std::holds_alternative<MeshDefinition>(row->rig) ||

@@ -1,5 +1,6 @@
 #include "viewport.hpp"
 #include "renderer/png.hpp"
+#include "renderer/scene_renderer.hpp"
 #include "../application/animation_panel.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include <foundation/project_format.hpp>
@@ -1633,11 +1634,44 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
             const auto binding = mesh_gesture_->animate ? channel->second.first : ObjectId{};
             mesh_gesture_->vertices.push_back({vertex.id, index, input, mesh_world(*item, index), binding});
         }
+        if (mesh_gesture_->animate && mesh_tool_ == MeshTool::vertex && !mesh_gesture_->vertices.empty()) {
+            auto& gesture = *mesh_gesture_;
+            gesture.transform = ffd_transform_;
+            if (gesture.transform != FfdTransform::translate &&
+                !std::ranges::all_of(gesture.vertices, [&](const auto& vertex) {
+                    return deformation_animation_->can_edit_inspector_channel(vertex.ffd, AnimationChannel::ffd_x) &&
+                        deformation_animation_->can_edit_inspector_channel(vertex.ffd, AnimationChannel::ffd_y);
+                })) {
+                gesture.vertices.clear();
+                mesh_edit_message_ = QStringLiteral("The current animation cannot edit the selected FFD bindings");
+                return true;
+            }
+            gesture.pointer_start = camera_.world(screen);
+            for (const auto& vertex : gesture.vertices)
+                gesture.pivot = gesture.pivot + vertex.world;
+            gesture.pivot = gesture.pivot * (1.0 / static_cast<double>(gesture.vertices.size()));
+        }
         if (mesh_gesture_->animate && mesh_gesture_->vertices.empty())
             mesh_edit_message_ = QStringLiteral("The selection has no FFD bindings");
     }
     schedule_draw();
     return true;
+}
+
+bool Viewport::ffd_transform_available() const {
+    if (mesh_tool_ != MeshTool::vertex || mesh_selection_.empty() || !deformation_animation_ ||
+        !deformation_animation_->is_animating() || !mesh_tool_target(MeshTool::vertex)) return false;
+    const auto record = viewport_mesh_record();
+    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    if (!mesh) return false;
+    return std::ranges::any_of(scene_.document()->children(record->id), [&](ObjectId binding_id) {
+        const auto binding_record = scene_.document()->object(binding_id);
+        const auto* binding = binding_record ? std::get_if<FfdVertexDefinition>(&binding_record->rig) : nullptr;
+        return binding && std::ranges::any_of(mesh_selection_, [&](const auto& selected) {
+            return selected[0] < mesh->vertices.size() && mesh->vertices[selected[0]].id == binding->vertex;
+        }) && deformation_animation_->can_edit_inspector_channel(binding_id, AnimationChannel::ffd_x) &&
+            deformation_animation_->can_edit_inspector_channel(binding_id, AnimationChannel::ffd_y);
+    });
 }
 
 void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
@@ -1661,6 +1695,34 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
         mesh_edit_message_.clear();
         display({});
         return;
+    }
+    std::vector<Vector2> targets;
+    targets.reserve(gesture.vertices.size());
+    if (gesture.transform == FfdTransform::translate) {
+        for (const auto& vertex : gesture.vertices)
+            targets.push_back(vertex.world + gesture.delta);
+    } else {
+        const auto start = gesture.pointer_start - gesture.pivot;
+        // One logical pixel is the minimum stable pointer lever arm.
+        const auto matrix = ffd_transform_matrix(gesture.transform, start, start + gesture.delta, 1 / camera_.zoom);
+        if (!matrix) {
+            gesture.staged_positions.clear();
+            gesture.solved_delta = {};
+            display({});
+            mesh_edit_message_ = QStringLiteral("FFD transform has an unstable pointer position");
+            return;
+        }
+        for (const auto& vertex : gesture.vertices)
+            targets.push_back(gesture.pivot + *matrix * (vertex.world - gesture.pivot));
+        if (std::ranges::equal(gesture.vertices, targets, [](const auto& vertex, Vector2 target) {
+                const auto d = target - vertex.world;
+                return std::hypot(d.x, d.y) <= 1e-9;
+            })) {
+            gesture.staged_positions.clear();
+            gesture.solved_delta = gesture.delta;
+            display({});
+            return;
+        }
     }
     RigPose::RestPositions candidate = gesture.staged_positions;
     if (candidate.empty())
@@ -1689,7 +1751,7 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
             break;
         const auto within_tolerance = [&] {
             for (std::size_t i = 0; i < value.size(); ++i) {
-                const auto error = gesture.vertices[i].world + gesture.delta - value[i];
+                const auto error = targets[i] - value[i];
                 if (std::hypot(error.x, error.y) > tolerance)
                     return false;
             }
@@ -1724,7 +1786,7 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
             }
             orientation[i] = sign;
             if (!converged) {
-                const auto change = *inverse * (gesture.vertices[i].world + gesture.delta - value[i]);
+                const auto change = *inverse * (targets[i] - value[i]);
                 if (!std::isfinite(change.x) || !std::isfinite(change.y)) {
                     valid = false;
                     break;
@@ -1768,6 +1830,13 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
         scene_.preview_warp_points({});
         mesh_gesture_.reset();
         return;
+    }
+    if (moved_ && mesh_gesture_ && mesh_gesture_->transform != FfdTransform::translate) {
+        auto& current = *mesh_gesture_;
+        current.delta = camera_.world(screen) - current.pointer_start;
+        preview_mesh_gesture(current);
+        if (current.delta != current.solved_delta)
+            current.staged_positions.clear();
     }
     const auto gesture = std::exchange(mesh_gesture_, {});
     scene_.preview_ffd_points({});
@@ -1825,7 +1894,7 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
                     values.push_back({vertex.ffd, AnimationChannel::ffd_y, next->second.y});
             }
         if (!values.empty())
-            deformation_animation_->stage_deformation(values);
+            deformation_animation_->stage_deformation(values, gesture->transform != FfdTransform::translate);
         return;
     }
     EditMeshVertices edit{gesture->mesh, gesture->topology, {}};
@@ -1853,6 +1922,18 @@ void Viewport::draw_mesh_edit() {
     geometry_.append(std::span(&edited, 1));
     geometry_.append(items.subspan(index + 1));
     const auto unit = 1 / camera_.zoom;
+    if (mesh_gesture_ && mesh_gesture_->transform != FfdTransform::translate) {
+        const auto& gesture = *mesh_gesture_;
+        const auto pivot = gesture.pivot;
+        const auto pointer = gesture.pointer_start + gesture.delta;
+        const auto axis = gesture.transform == FfdTransform::world_x ? Vector2{32 * unit, 0} :
+            gesture.transform == FfdTransform::world_y ? Vector2{0, 32 * unit} : Vector2{};
+        geometry_.circle(pivot, 7 * unit, 2 * unit, {1, 0.75f, 0.25f, 1});
+        if (axis != Vector2{})
+            geometry_.line(pivot - axis, pivot + axis, unit, {1, 0.75f, 0.25f, 1});
+        else if (pointer != pivot)
+            geometry_.line(pivot, pointer, unit, {1, 0.75f, 0.25f, 1});
+    }
     if (mesh_bind_overlay_) {
         const auto record = viewport_mesh_record();
         const auto attachment = document().object(active->id);
@@ -2140,9 +2221,24 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
         const auto* item = mesh_item();
         if (!item || item->id != ids[4] || item->mesh->vertices.size() != 3 ||
             !scene_.images.contains(item->texture)) return fail(__LINE__);
-        camera_.frame({{-17, 10}, {22, 52}});
-        framed_ = true;
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
         const std::array before{mesh_world(*item, 0), mesh_world(*item, 1), mesh_world(*item, 2)};
+        // 26 px/world keeps the existing 0.05-pixel solver budget under 0.002 world units.
+        BoundingBox2D pointer_bounds;
+        pointer_bounds.expand(before[0]);
+        pointer_bounds.expand(before[1]);
+        pointer_bounds.expand(before[0] + delta);
+        camera_.center = (pointer_bounds.minimum + pointer_bounds.maximum) * 0.5;
+        camera_.zoom = 26;
+        const auto lower = camera_.screen(pointer_bounds.minimum);
+        const auto upper = camera_.screen(pointer_bounds.maximum);
+        if (lower.x < 12 || upper.x > camera_.viewport.x - 12 ||
+            upper.y < 12 || lower.y > camera_.viewport.y - 12) {
+            qWarning() << "FFD Stage 1 viewport cannot contain fixed-scale pointer fixture"
+                       << width() << height();
+            return fail(__LINE__);
+        }
+        framed_ = true;
         const auto first = camera_.screen(before[0]), second = camera_.screen(before[1]);
         const auto send = [&](QEvent::Type type, Vector2 point, Qt::MouseButton button, Qt::MouseButtons held) {
             const QPointF at(point.x, point.y);
@@ -2183,8 +2279,14 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
             if (!prepared || prepared->mesh->vertices.size() != before.size()) return fail(__LINE__);
             for (std::uint32_t vertex = 0; vertex < before.size(); ++vertex) {
                 const auto expected = before[vertex] + (moved && vertex < 2 ? delta : Vector2{});
-                const auto error = mesh_world(*prepared, vertex) - expected;
-                if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
+                const auto actual = mesh_world(*prepared, vertex);
+                const auto error = actual - expected;
+                if (std::hypot(error.x, error.y) > 0.002) {
+                    qWarning() << "FFD Stage 1 position mismatch" << "vertex" << vertex << "moved" << moved
+                               << "expected" << expected.x << expected.y << "actual" << actual.x << actual.y
+                               << "error" << error.x << error.y;
+                    return fail(__LINE__);
+                }
             }
             return true;
         };
@@ -2231,7 +2333,12 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
                 qInfo() << "FFD cold pose vertex" << i << "actual" << actual.x << actual.y
                         << "expected" << expected[i].x << expected[i].y;
             const auto error = actual - expected[i];
-            if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
+            if (std::hypot(error.x, error.y) > 0.002) {
+                qWarning() << "FFD evaluated pose mismatch at vertex" << i
+                           << "expected" << expected[i].x << expected[i].y << "actual" << actual.x << actual.y;
+                deformation_animation_->trace_ffd_cold_state("evaluated pose mismatch");
+                return fail(__LINE__);
+            }
         }
         return true;
     };
@@ -2395,6 +2502,404 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
     const auto verified_reopen = ProjectFormat::encode(document());
     if (!verified_reopen || *verified_reopen != *serialized) return fail(__LINE__);
     interrupt = {};
+    // Fixed oracle from this fixture's reflected affine at the reopened key:
+    // (-4,17), (-16,14), and (10,44), with selected centroid (-10,15.5).
+    const auto transform_action = [&](const char* action, Vector2 pointer,
+                                      const std::array<Vector2, 2>& expected, bool reject_release, bool manual = false,
+                                      bool lose_focus = false, const std::function<bool()>& change_context = {}) {
+        scene_.prepare();
+        const auto before = ProjectFormat::encode(document());
+        const auto prior_clip = document().object(ids[8]);
+        const auto revision = document().revision();
+        const auto dirty = document().dirty();
+        const auto history = document().history_usage();
+        const auto send = [&](QEvent::Type type, Vector2 world, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const auto at = camera_.screen(world);
+            const QPointF point(at.x, at.y);
+            QMouseEvent event(type, point, point, button, buttons, {});
+            QCoreApplication::sendEvent(this, &event);
+        };
+        constexpr Vector2 first{-4, 17};
+        constexpr Vector2 second{-16, 14};
+        // Frame the gesture, since the full mesh framing makes the solver's
+        // 0.05 logical-pixel budget larger than the fixture's world tolerance.
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        camera_.zoom = 26;
+        const auto margin = 12 / camera_.zoom;
+        const Vector2 corner{second.x - margin, first.y + margin};
+        const Vector2 end{first.x + margin, second.y - margin};
+        BoundingBox2D pointer_bounds;
+        pointer_bounds.expand(corner);
+        pointer_bounds.expand(end);
+        pointer_bounds.expand(pointer);
+        camera_.center = (pointer_bounds.minimum + pointer_bounds.maximum) * 0.5;
+        const auto lower = camera_.screen(pointer_bounds.minimum);
+        const auto upper = camera_.screen(pointer_bounds.maximum);
+        if (lower.x < 1 || upper.x > camera_.viewport.x - 1 ||
+            upper.y < 1 || lower.y > camera_.viewport.y - 1) {
+            qWarning() << "FFD Stage 2 viewport cannot contain fixed-scale pointer fixture"
+                       << width() << height() << "pointer" << pointer.x << pointer.y;
+            return fail(__LINE__);
+        }
+        framed_ = true;
+        send(QEvent::MouseButtonPress, corner, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {});
+        if (!input_actions_->invoke(QString::fromUtf8(action))) return fail(__LINE__);
+        send(QEvent::MouseButtonPress, first, Qt::LeftButton, Qt::LeftButton);
+        if (!mesh_gesture_ || mesh_gesture_->vertices.size() != 2 ||
+            mesh_gesture_->vertices[0].id != MeshVertexId{2, 1} ||
+            mesh_gesture_->vertices[1].id != MeshVertexId{2, 2}) return fail(__LINE__);
+        send(QEvent::MouseMove, pointer, Qt::NoButton, Qt::LeftButton);
+        const auto check_positions = [&] {
+            scene_.prepare();
+            const auto* item = mesh_item();
+            if (!item || item->mesh->vertices.size() != 3) {
+                qWarning() << action << "FFD transformed mesh missing or wrong size";
+                return false;
+            }
+            for (std::uint32_t index = 0; index < 3; ++index) {
+                const auto target = index < 2 ? expected[index] : Vector2{10, 44};
+                const auto delta = mesh_world(*item, index) - target;
+                if (std::hypot(delta.x, delta.y) > 0.002) {
+                    qWarning() << action << "FFD CPU vertex mismatch" << index << "expected" << target.x << target.y
+                               << "actual" << target.x + delta.x << target.y + delta.y << "zoom" << camera_.zoom
+                               << "staged rows" << (mesh_gesture_ ? mesh_gesture_->staged_positions.size() : 0)
+                               << "edit message" << mesh_edit_message_;
+                    return false;
+                }
+            }
+            if (gpu_deformation_) {
+                const auto gpu = renderer_ ? renderer_->verify_skin_positions(*item) : std::nullopt;
+                if (!gpu || gpu->size() != 3) {
+                    qWarning() << action << "FFD GPU readback missing or wrong size";
+                    return false;
+                }
+                for (std::uint32_t index = 0; index < 3; ++index) {
+                    const auto target = index < 2 ? expected[index] : Vector2{10, 44};
+                    const auto delta = (*gpu)[index] - target;
+                    if (std::hypot(delta.x, delta.y) > 0.002) {
+                        qWarning() << action << "FFD GPU vertex mismatch" << index << "expected" << target.x << target.y
+                                   << "actual" << (*gpu)[index].x << (*gpu)[index].y;
+                        return false;
+                    }
+                }
+                qInfo("FFD hard-selection GPU dispatch and evaluated position readback verified");
+            }
+            return true;
+        };
+        if (!check_positions()) return fail(__LINE__);
+        if (document().revision() != revision) {
+            qWarning() << action << "FFD preview revision changed" << revision << document().revision();
+            return fail(__LINE__);
+        }
+        if (lose_focus) {
+            QFocusEvent focus(QEvent::FocusOut);
+            QCoreApplication::sendEvent(this, &focus);
+            if (mesh_gesture_) return fail(__LINE__);
+        }
+        if (change_context) {
+            if (!change_context()) return fail(__LINE__);
+            const auto context_before = ProjectFormat::encode(document());
+            const auto context_revision = document().revision();
+            const auto context_history = document().history_usage();
+            const auto context_dirty = document().dirty();
+            send(QEvent::MouseButtonRelease, pointer, Qt::LeftButton, {});
+            const auto after = ProjectFormat::encode(document());
+            return context_before && after && *context_before == *after && !mesh_gesture_ &&
+                document().revision() == context_revision && document().dirty() == context_dirty &&
+                document().history_usage().undo_entries == context_history.undo_entries &&
+                document().history_usage().redo_entries == context_history.redo_entries;
+        }
+        const auto release = reject_release && mesh_gesture_ ? mesh_gesture_->pivot : pointer;
+        if (reject_release && mesh_gesture_) {
+            const auto& gesture = *mesh_gesture_;
+            const auto roundtrip = camera_.world(camera_.screen(release));
+            qInfo() << "FFD invalid release diagnostic: pivot" << gesture.pivot.x << gesture.pivot.y
+                    << "start" << gesture.pointer_start.x << gesture.pointer_start.y
+                    << "release" << roundtrip.x << roundtrip.y
+                    << "pixels per world unit" << camera_.zoom
+                    << "staged rows" << gesture.staged_positions.size();
+        }
+        send(QEvent::MouseButtonRelease, release, Qt::LeftButton, {});
+        if (reject_release || lose_focus) {
+            const auto after = ProjectFormat::encode(document());
+            const auto actual_history = document().history_usage();
+            const bool same_bytes = before && after && *before == *after;
+            if (!same_bytes || mesh_gesture_ || document().revision() != revision || document().dirty() != dirty ||
+                actual_history.undo_entries != history.undo_entries ||
+                actual_history.redo_entries != history.redo_entries) {
+                qWarning() << "FFD rejected release mismatch" << "same bytes" << same_bytes
+                           << "gesture active" << bool(mesh_gesture_) << "revision expected/actual" << revision
+                           << document().revision() << "dirty expected/actual" << dirty << document().dirty()
+                           << "undo expected/actual" << history.undo_entries << actual_history.undo_entries
+                           << "redo expected/actual" << history.redo_entries << actual_history.redo_entries
+                           << "edit message" << mesh_edit_message_;
+                return fail(__LINE__);
+            }
+            return true;
+        }
+        const std::array offsets{Vector2{(10 - expected[0].x) / 2, (expected[0].y - 20) / 3},
+                                 Vector2{(-6 - expected[1].x) / 2, (expected[1].y - 20) / 3}};
+        const std::array prior_offsets{Vector2{7, -1}, Vector2{5, -2}};
+        if (manual) {
+            if (document().revision() != revision || document().object(ids[8]) != prior_clip) return fail(__LINE__);
+            for (std::size_t k = 0; k < offsets.size(); ++k) {
+                if (offsets[k].x != prior_offsets[k].x &&
+                    !deformation_animation_->exercise_ffd_pending(ids[k + 6], AnimationChannel::ffd_x, offsets[k].x))
+                    return fail(__LINE__);
+                if (offsets[k].y != prior_offsets[k].y &&
+                    !deformation_animation_->exercise_ffd_pending(ids[k + 6], AnimationChannel::ffd_y, offsets[k].y))
+                    return fail(__LINE__);
+            }
+            if (!input_actions_->invoke(QStringLiteral("animation.key_edited"))) return fail(__LINE__);
+        }
+        const auto keyed = document().object(ids[8]);
+        if (!prior_clip || !keyed) return fail(__LINE__);
+        const auto& old_animation = std::get<AnimationDefinition>(prior_clip->rig);
+        auto expected_animation = std::get<AnimationDefinition>(keyed->rig);
+        for (std::size_t k = 0; k < offsets.size(); ++k) {
+            for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y}) {
+                const auto is_track = [&](const auto& track) { return track.target == ids[k + 6] && track.channel == channel; };
+                const auto old_track = std::ranges::find_if(old_animation.tracks, is_track);
+                const auto track = std::ranges::find_if(expected_animation.tracks, is_track);
+                if (old_track == old_animation.tracks.end() || track == expected_animation.tracks.end())
+                    return fail(__LINE__);
+                const auto key = std::ranges::find(track->keys, 48000, &AnimationKey::time);
+                const auto old_key = std::ranges::find(old_track->keys, 48000, &AnimationKey::time);
+                const auto value = channel == AnimationChannel::ffd_x ? offsets[k].x : offsets[k].y;
+                if (key == track->keys.end() || old_key == old_track->keys.end() ||
+                    std::abs(std::get<double>(key->value) - value) > 0.002) return fail(__LINE__);
+                key->value = old_key->value;
+            }
+        }
+        if (expected_animation != old_animation) return fail(__LINE__);
+        const auto check_history_state = [&](bool applied, std::uint64_t step) {
+            const auto actual_history = document().history_usage();
+            const auto panel_clip = deformation_animation_->hierarchy_clip();
+            if (mesh_gesture_ || scene_.has_mesh_preview() || document().revision() != revision + step ||
+                document().dirty() != (applied || dirty) ||
+                actual_history.undo_entries != history.undo_entries + (applied ? 1 : 0) ||
+                actual_history.redo_entries != (applied ? 0 : 1) ||
+                document().object(ids[8]) != (applied ? keyed : prior_clip) ||
+                document().object(ids[3]) != original_mesh || document().object(ids[6]) != original_binding ||
+                document().object(ids[7]) != other_binding || document().object(ids[9]) != unrelated ||
+                document().object(ids[10]) != actor || document().object(ids[11]) != peer ||
+                !panel_clip || panel_clip->clip().tracks !=
+                    std::get<AnimationDefinition>((applied ? keyed : prior_clip)->rig).tracks) {
+                qWarning() << action << "FFD history state mismatch at step" << step
+                           << "revision" << document().revision() << "expected" << revision + step
+                           << "dirty" << document().dirty() << "expected" << (applied || dirty)
+                           << "undo/redo" << actual_history.undo_entries << actual_history.redo_entries;
+                return fail(__LINE__);
+            }
+            return applied ? check_positions() : evaluate(prior_offsets);
+        };
+        const auto replay = [&](const char* history_action, bool applied, std::uint64_t step) {
+            return input_actions_->invoke(history_action) &&
+                deformation_animation_->exercise_wait_for_document_revision() && check_history_state(applied, step);
+        };
+        return deformation_animation_->exercise_wait_for_document_revision() && check_history_state(true, 1) &&
+            replay("history.undo", false, 2) && replay("history.redo", true, 3) &&
+            replay("history.undo", false, 4);
+    };
+    if (!input_actions_->invoke(QStringLiteral("animation.auto_key"))) return fail(__LINE__);
+    const std::array pending_bone{AnimationPreviewValue{ids[1], AnimationChannel::translation_x, 0}};
+    deformation_animation_->stage_inspector_values(pending_bone);
+    const auto unrelated_pending = [&] {
+        return deformation_animation_->exercise_ffd_pending(ids[1], AnimationChannel::translation_x, 0);
+    };
+    const auto check_step = [&](bool passed, const char* label) {
+        if (!passed) qWarning() << "FFD Stage 2 failed step:" << label;
+        return passed;
+    };
+    if (!check_step(unrelated_pending(), "initial unrelated pending edit")) return fail(__LINE__);
+    if (!check_step(input_actions_->invoke("animation.auto_key"), "enable Auto Key")) return fail(__LINE__);
+    enum class FfdRejection { single, identity, pivot, stack };
+    const auto unchanged_transform = [&](const char* action, FfdRejection kind) {
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!item || item->mesh->vertices.size() != 3) return fail(__LINE__);
+        const std::array pose{mesh_world(*item, 0), mesh_world(*item, 1), mesh_world(*item, 2)};
+        const bool single = kind == FfdRejection::single || kind == FfdRejection::pivot;
+        const auto before = ProjectFormat::encode(document());
+        const auto pending = deformation_animation_->exercise_pending_snapshot();
+        const auto revision = document().revision();
+        const auto history = document().history_usage();
+        const auto dirty = document().dirty();
+        camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        camera_.zoom = 26;
+        camera_.center = (pose[0] + pose[1]) * 0.5;
+        framed_ = true;
+        const auto send = [&](QEvent::Type type, Vector2 world, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            const auto screen = camera_.screen(world);
+            if (screen.x < 1 || screen.x >= width() || screen.y < 1 || screen.y >= height()) return false;
+            const QPointF point(screen.x, screen.y);
+            QMouseEvent event(type, point, point, button, buttons, {});
+            QCoreApplication::sendEvent(this, &event);
+            return true;
+        };
+        const auto margin = 12 / camera_.zoom;
+        const auto second = single ? pose[0] : pose[1];
+        const Vector2 corner{std::min(pose[0].x, second.x) - margin, std::max(pose[0].y, second.y) + margin};
+        const Vector2 end{std::max(pose[0].x, second.x) + margin, std::min(pose[0].y, second.y) - margin};
+        if (!send(QEvent::MouseButtonPress, corner, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton) ||
+            !send(QEvent::MouseButtonRelease, end, Qt::LeftButton, {}) ||
+            !input_actions_->invoke(action)) return fail(__LINE__);
+        const auto start = kind == FfdRejection::single ? pose[0] + Vector2{3 / camera_.zoom, 0} : pose[0];
+        if (!send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton) || !mesh_gesture_ ||
+            mesh_gesture_->vertices.size() != (single ? 1 : 2) ||
+            mesh_gesture_->vertices[0].id != MeshVertexId{2, 1} ||
+            (!single && mesh_gesture_->vertices[1].id != MeshVertexId{2, 2})) return fail(__LINE__);
+        const auto pivot = mesh_gesture_->pivot;
+        const auto arm = mesh_gesture_->pointer_start - pivot;
+        auto destination = pivot + Vector2{-arm.y, arm.x};
+        if (kind == FfdRejection::stack) {
+            // Rotate by 30 degrees to keep the pointer inside the short Animate viewport.
+            // Its nonzero Y displacement still cannot be reached by the rank-one stack.
+            constexpr double cosine = 0.8660254037844386;
+            destination = pivot + Vector2{cosine * arm.x - 0.5 * arm.y, 0.5 * arm.x + cosine * arm.y};
+        } else if (kind == FfdRejection::pivot || kind == FfdRejection::single)
+            destination = pose[0] + Vector2{0, 1};
+        else if (kind == FfdRejection::identity && mesh_gesture_->transform == FfdTransform::rotate)
+            destination = pivot + arm * 1.25;
+        else if (kind == FfdRejection::identity)
+            destination = pivot - arm;
+        if (!send(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton) || !moved_ || !mesh_gesture_ ||
+            !mesh_gesture_->staged_positions.empty() || scene_.has_mesh_preview()) return fail(__LINE__);
+        QString expected_message;
+        if (kind == FfdRejection::pivot)
+            expected_message = QStringLiteral("FFD transform has an unstable pointer position");
+        else if (kind == FfdRejection::stack)
+            expected_message = QStringLiteral("Mesh drag stopped at the last stable deformation solution");
+        if (mesh_edit_message_ != expected_message) {
+            qWarning() << action << "FFD rejection diagnostic expected" << expected_message
+                       << "actual" << mesh_edit_message_;
+            return fail(__LINE__);
+        }
+        const bool solved_no_op = mesh_gesture_->solved_delta == mesh_gesture_->delta;
+        if (solved_no_op != expected_message.isEmpty()) return fail(__LINE__);
+        if (!send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, {}) ||
+            !send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, {})) return fail(__LINE__);
+        const auto after = ProjectFormat::encode(document());
+        if (!before || !after || *before != *after || mesh_gesture_ || scene_.has_mesh_preview() ||
+            deformation_animation_->exercise_pending_snapshot() != pending || document().revision() != revision ||
+            document().dirty() != dirty || document().history_usage().undo_entries != history.undo_entries ||
+            document().history_usage().redo_entries != history.redo_entries) return fail(__LINE__);
+        scene_.prepare();
+        const auto* restored = mesh_item();
+        if (!restored || restored->mesh->vertices.size() != pose.size()) return fail(__LINE__);
+        for (std::uint32_t i = 0; i < pose.size(); ++i) {
+            const auto error = mesh_world(*restored, i) - pose[i];
+            if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
+        }
+        return true;
+    };
+    for (const auto* action : {"ffd.rotate", "ffd.scale"}) {
+        if (!check_step(unchanged_transform(action, FfdRejection::single), "single-vertex transform") ||
+            !check_step(unchanged_transform(action, FfdRejection::identity), "identity transform") ||
+            !check_step(unchanged_transform(action, FfdRejection::pivot), "pivot-start rejection")) return fail(__LINE__);
+    }
+    if (!check_step(transform_action("ffd.scale", {2, 18.5}, {Vector2{2, 18.5}, Vector2{-22, 12.5}}, true),
+                    "uniform scale with invalid release")) return fail(__LINE__);
+    if (!check_step(unrelated_pending(), "unrelated pending after invalid release")) return fail(__LINE__);
+    if (!check_step(transform_action("ffd.scale", {2, 18.5}, {Vector2{2, 18.5}, Vector2{-22, 12.5}},
+                                     false, false, true),
+                    "uniform scale with FocusOut")) return fail(__LINE__);
+    if (!check_step(unrelated_pending(), "unrelated pending after FocusOut")) return fail(__LINE__);
+    if (!check_step(transform_action("ffd.rotate", {-11.5, 21.5}, {Vector2{-11.5, 21.5}, Vector2{-8.5, 9.5}}, false),
+                    "rotation Auto Key and Undo")) return fail(__LINE__);
+    if (!check_step(unrelated_pending(), "unrelated pending after rotation")) return fail(__LINE__);
+    if (!check_step(transform_action("ffd.scale", {2, 18.5}, {Vector2{2, 18.5}, Vector2{-22, 12.5}}, false),
+                    "uniform scale Auto Key and Undo")) return fail(__LINE__);
+    if (!check_step(transform_action("ffd.scale_x", {2, 17}, {Vector2{2, 17}, Vector2{-22, 14}}, false),
+                    "world X scale Auto Key and Undo")) return fail(__LINE__);
+    if (!check_step(deformation_animation_->exercise_ffd_reopened_clip(ids[8], 24000), "seek to 24000"))
+        return fail(__LINE__);
+    if (!check_step(deformation_animation_->exercise_ffd_reopened_clip(ids[8]), "seek to 48000"))
+        return fail(__LINE__);
+    if (!check_step(input_actions_->invoke("animation.auto_key"), "disable Auto Key")) return fail(__LINE__);
+    if (!check_step(transform_action("ffd.scale_y", {-4, 18.5}, {Vector2{-4, 18.5}, Vector2{-16, 12.5}}, false, true),
+                    "world Y scale Key Edited and Undo")) return fail(__LINE__);
+    if (!check_step(input_actions_->invoke("animation.auto_key"), "restore Auto Key")) return fail(__LINE__);
+    if (!check_step(input_actions_->invoke("ffd.translate"), "restore FFD Translate")) return fail(__LINE__);
+    const auto restore_transform_context = [&] {
+        preview_character(ids[10]);
+        scene_.prepare();
+        select_object(ids[4]);
+        // Selecting the character clears the old attachment even when the
+        // vertex tool remains active. Rebind through the registered action.
+        if ((mesh_tool_ != MeshTool::vertex || mesh_attachment_ != ids[4]) &&
+            !input_actions_->invoke("mesh.viewport_vertices")) return fail(__LINE__);
+        if (mesh_tool_ != MeshTool::vertex || mesh_attachment_ != ids[4]) return fail(__LINE__);
+        return deformation_animation_->exercise_ffd_reopened_clip(ids[8]) &&
+            evaluate({Vector2{7, -1}, Vector2{5, -2}});
+    };
+    const std::array<std::function<bool()>, 10> changes{
+        [&] {
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QCoreApplication::sendEvent(this, &escape);
+            return !mesh_gesture_;
+        },
+        [&] { select_object(ids[2]); return selected_object() == ids[2]; },
+        [&] { preview_character(ids[11]); return previewed_character() == ids[11]; },
+        [&] { return input_actions_->invoke("tool.translate"); },
+        [&] { return input_actions_->invoke("animation.mode") && !deformation_animation_->is_animating(); },
+        [&] { return input_actions_->invoke("animation.previous_frame"); },
+        [&] { return deformation_animation_->exercise_ffd_reopened_clip(ids[9]); },
+        [&] {
+            const auto record = document().object(ids[3]);
+            const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+            return mesh && document().execute(SplitMeshEdge{ids[3], mesh->topology_revision, {2, 2}, {2, 3}}).has_value();
+        },
+        [&] {
+            const auto session = project_session();
+            return open_project(path) && project_session() != session;
+        },
+        [&] {
+            QFocusEvent focus(QEvent::FocusOut);
+            QCoreApplication::sendEvent(this, &focus);
+            return !mesh_gesture_;
+        }};
+    for (std::size_t index = 0; index < changes.size(); ++index) {
+        constexpr std::array labels{"Escape", "selection", "actor", "tool", "mode",
+                                    "playhead", "clip", "topology", "session", "FocusOut"};
+        if (!check_step(transform_action("ffd.scale", {2, 18.5}, {Vector2{2, 18.5}, Vector2{-22, 12.5}},
+                                         false, false, false, changes[index]), labels[index]))
+            return fail(__LINE__);
+        if ((index == 7 && !input_actions_->invoke("history.undo")) || !restore_transform_context()) {
+            qWarning() << "FFD Stage 2 failed context recovery after" << labels[index];
+            return fail(__LINE__);
+        }
+    }
+    // At full strength this affine maps every FFD input to y=20. Rotation
+    // around the two selected vertices' centroid requires different y values,
+    // so the stack Jacobian has rank one and cannot reach either target.
+    auto singular_mesh = std::get<MeshDefinition>(original_mesh->rig);
+    singular_mesh.stack[1].affine.linear.m11 = 0;
+    if (!document().execute(UpdateRig{ids[3], singular_mesh}) ||
+        !deformation_animation_->exercise_wait_for_document_revision()) return fail(__LINE__);
+    scene_.prepare();
+    const auto* singular_item = mesh_item();
+    if (!singular_item || singular_item->mesh->vertices.size() != 3) return fail(__LINE__);
+    const std::array singular_expected{Vector2{-4, 20}, Vector2{-16, 20}, Vector2{10, 20}};
+    for (std::uint32_t i = 0; i < singular_expected.size(); ++i) {
+        const auto error = mesh_world(*singular_item, i) - singular_expected[i];
+        if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
+    }
+    if (!input_actions_->invoke("animation.auto_key")) return fail(__LINE__);
+    deformation_animation_->stage_inspector_values(pending_bone);
+    if (!unrelated_pending() || !input_actions_->invoke("animation.auto_key") ||
+        !check_step(unchanged_transform("ffd.rotate", FfdRejection::stack), "rank-one stack rejection"))
+        return fail(__LINE__);
+    QFile preserved_source(path);
+    if (!preserved_source.open(QIODevice::ReadOnly) ||
+        preserved_source.readAll() != QByteArray::fromStdString(*serialized) || !open_project(path) ||
+        !restore_transform_context()) return fail(__LINE__);
+    qInfo("Native FFD hard-selection registered Undo/Redo, identity, pivot and unstable stack rejection verified");
+    if (!input_actions_->invoke("ffd.translate")) return fail(__LINE__);
+    qInfo("Native FFD hard-selection world targets and invalid release verified");
     const auto pre_recovery_clip = document().object(ids[8]);
     const auto pre_recovery_revision = document().revision();
     if (!drag({-4, -3}, false) || document().object(ids[8]) == pre_recovery_clip ||

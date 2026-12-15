@@ -43,9 +43,11 @@ if(WEIGHT_BINDING_ONLY OR WEIGHT_CLEANUP_ONLY OR FFD_STAGE_ONE_ONLY)
             file(REMOVE_RECURSE "${fixture}")
             message(FATAL_ERROR "Standalone mesh fixture failed or did not complete (${backend}, ${result}):\n${log}")
         endif()
-        if(FFD_STAGE_ONE_ONLY AND NOT log MATCHES "Mesh smoke workflow callback delivered true")
+        if(FFD_STAGE_ONE_ONLY AND (NOT log MATCHES "Mesh smoke workflow callback delivered true" OR
+           NOT log MATCHES "Native FFD hard-selection world targets and invalid release verified" OR
+           NOT log MATCHES "Native FFD hard-selection registered Undo/Redo, identity, pivot and unstable stack rejection verified"))
             file(REMOVE_RECURSE "${fixture}")
-            message(FATAL_ERROR "FFD viewport workflow callback was not delivered after first presentation (${backend}):\n${log}")
+            message(FATAL_ERROR "FFD viewport workflow callback or acceptance marker missing (${backend}):\n${log}")
         endif()
         message(STATUS "${backend}: ${log}")
         if(FFD_STAGE_ONE_ONLY)

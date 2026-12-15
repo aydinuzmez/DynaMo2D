@@ -22,8 +22,13 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] std::string inspector_attachment(ObjectId target, std::string setup) const;
     [[nodiscard]] bool keyed_here(ObjectId target, AnimationChannel channel) const;
     void pause_deformation_playback();
-    void stage_deformation(std::span<const AnimationPreviewValue> values);
+    void stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
     void stage_inspector_values(std::span<const AnimationPreviewValue> values);
+    [[nodiscard]] bool exercise_ffd_pending(ObjectId target, AnimationChannel channel, double value) const;
+    [[nodiscard]] std::pair<AnimationTick,
+        std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>>>
+        exercise_pending_snapshot() const;
+    [[nodiscard]] bool exercise_wait_for_document_revision();
     [[nodiscard]] bool is_animating() const noexcept;
     [[nodiscard]] bool exercise();
     void trace_ffd_cold_state(const char* phase) const;
@@ -36,6 +41,7 @@ class AnimationPanel final : public QDockWidget {
     void measure_timeline();
 
   private:
+    void stage_authoring_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key);
     struct State;
     std::unique_ptr<State> state_;
 };

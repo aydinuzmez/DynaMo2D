@@ -1,5 +1,7 @@
 # Roadmap
 
+PRO-044 Stage 2 hard-selection viewport FFD rotation and scaling passed on macOS ARM64. Integrated soft selection and the remaining Criterion 17 workflows remain open.
+
 Native macOS ARM64 verification covers integrated FFD translation and keying, including independent-process cold reopen. Criterion 17 remains Testing / PARTIAL.
 
 ## Release scope

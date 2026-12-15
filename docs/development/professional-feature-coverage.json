@@ -1056,12 +1056,13 @@
       "area": "Mesh and deformation",
       "requirement": "FFD and deform keys",
       "reference": "https://en.esotericsoftware.com/spine-meshes",
-      "equivalent": "Native Stage 1 viewport translation, manual and Auto Key, and independent cold reopen",
+      "equivalent": "Native Stage 1 viewport translation, manual and Auto Key, independent cold reopen, and native hard-selection rotation and scaling",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-1-viewport-ffd-and-keying"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-1-viewport-ffd-and-keying",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-2-hard-selection-transforms"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",

@@ -25,6 +25,8 @@ DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in
 
 ## In development
 
+PRO-044 Stage 2 hard-selection viewport FFD rotation and scaling passed on macOS ARM64. Integrated soft selection and the remaining Criterion 17 workflows remain open.
+
 Native macOS ARM64 verification covers integrated FFD translation and keying, including independent-process cold reopen. Criterion 17 remains Testing / PARTIAL.
 
 Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline is **15 PASS, 23 PARTIAL, 2 NOT VERIFIED**. Shared rig and linked character authoring passed on macOS ARM64, including external override authoring, read-only linked clip preview and guarded refresh. Attachment hover and selection outlines passed all 12 task checks on macOS ARM64. Metal evidence covers alpha-aware region silhouettes and evaluated mesh boundaries during forward and reverse playback and timeline scrubbing. [Phase 07 verification](docs/development/PHASE_07_VERIFICATION.md) · [Attachment outlines issue](https://github.com/aydinuzmez/DynaMo2D/issues/220)
