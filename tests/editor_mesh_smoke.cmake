@@ -49,6 +49,7 @@ if(WEIGHT_BINDING_ONLY OR WEIGHT_CLEANUP_ONLY OR FFD_STAGE_ONE_ONLY)
            NOT log MATCHES "Native FFD soft translate weighted viewport and Auto Key verified" OR
            NOT log MATCHES "Native FFD soft rotate and uniform scale weighted targets and history verified" OR
            NOT log MATCHES "Native FFD foldover diagnostics distinguished reflection, inversion and collapse" OR
+           NOT log MATCHES "Native selected FFD Setup Clear and Animate Reset keying and history verified" OR
            NOT log MATCHES "FFD hidden viewport singular mesh edit synchronized panel revision" OR
            NOT log MATCHES "Native FFD Scale hidden viewport Undo panel revision verified" OR
            NOT log MATCHES "Native FFD pose clipboard and cross-clip deform key transfer verified"))
@@ -120,31 +121,34 @@ ${cold_log}")
                 list(APPEND reopen_pids "${soft_pid}")
                 message(STATUS "${backend} soft artifact SHA-256 ${soft_hash}; cold PID ${soft_pid} exited ${soft_result}: ${soft_log}")
             endforeach()
-            set(transfer_artifact "${artifact_dir}/ffd-transfer.dynamo")
-            file(SHA256 "${transfer_artifact}" transfer_hash)
-            execute_process(COMMAND "${PROGRAM}" --project "${transfer_artifact}" ${mode}
-                --ffd-cold-reopen ${cold_options}
-                RESULT_VARIABLE transfer_result OUTPUT_VARIABLE transfer_output
-                ERROR_VARIABLE transfer_diagnostics TIMEOUT 20)
-            set(transfer_log "${transfer_output}${transfer_diagnostics}")
-            file(WRITE "${artifact_dir}/transfer-cold.log" "${transfer_log}")
-            if(NOT transfer_result STREQUAL "0" OR
-               NOT transfer_log MATCHES "Mesh smoke workflow callback delivered true" OR
-               NOT transfer_log MATCHES "FFD transfer cold reopen verified PID ([0-9]+)")
-                message(FATAL_ERROR "Cold FFD transfer reopen failed (${backend}, ${transfer_result}):
+            foreach(variant IN ITEMS transfer reset)
+                set(transfer_artifact "${artifact_dir}/ffd-${variant}.dynamo")
+                file(SHA256 "${transfer_artifact}" transfer_hash)
+                execute_process(COMMAND "${PROGRAM}" --project "${transfer_artifact}" ${mode}
+                    --ffd-cold-reopen ${cold_options}
+                    RESULT_VARIABLE transfer_result OUTPUT_VARIABLE transfer_output
+                    ERROR_VARIABLE transfer_diagnostics TIMEOUT 20)
+                set(transfer_log "${transfer_output}${transfer_diagnostics}")
+                file(WRITE "${artifact_dir}/${variant}-cold.log" "${transfer_log}")
+                if(NOT transfer_result STREQUAL "0" OR
+                   NOT transfer_log MATCHES "Mesh smoke workflow callback delivered true" OR
+                   NOT transfer_log MATCHES "FFD ${variant} cold reopen verified PID ([0-9]+)")
+                    message(FATAL_ERROR "Cold FFD ${variant} reopen failed (${backend}, ${transfer_result}):
 ${transfer_log}")
-            endif()
-            set(transfer_pid "${CMAKE_MATCH_1}")
-            list(FIND reopen_pids "${transfer_pid}" prior_transfer_pid)
-            file(SHA256 "${transfer_artifact}" reopened_transfer_hash)
-            file(SHA256 "${PROGRAM}" transfer_executable)
-            file(SHA256 "${artifact_dir}/ffd.png" transfer_texture)
-            if(NOT prior_transfer_pid EQUAL -1 OR NOT transfer_hash STREQUAL reopened_transfer_hash OR
-               NOT transfer_executable STREQUAL executable_hash OR NOT transfer_texture STREQUAL texture_hash)
-                message(FATAL_ERROR "Cold FFD transfer artifact provenance mismatch:
+                endif()
+                set(transfer_pid "${CMAKE_MATCH_1}")
+                list(FIND reopen_pids "${transfer_pid}" prior_transfer_pid)
+                file(SHA256 "${transfer_artifact}" reopened_transfer_hash)
+                file(SHA256 "${PROGRAM}" transfer_executable)
+                file(SHA256 "${artifact_dir}/ffd.png" transfer_texture)
+                if(NOT prior_transfer_pid EQUAL -1 OR NOT transfer_hash STREQUAL reopened_transfer_hash OR
+                   NOT transfer_executable STREQUAL executable_hash OR NOT transfer_texture STREQUAL texture_hash)
+                    message(FATAL_ERROR "Cold FFD ${variant} artifact provenance mismatch:
 ${transfer_log}")
-            endif()
-            message(STATUS "${backend} transfer artifact SHA-256 ${transfer_hash}; cold PID ${transfer_pid} exited ${transfer_result}: ${transfer_log}")
+                endif()
+                message(STATUS "${backend} ${variant} artifact SHA-256 ${transfer_hash}; cold PID ${transfer_pid} exited ${transfer_result}: ${transfer_log}")
+                list(APPEND reopen_pids "${transfer_pid}")
+            endforeach()
         endif()
     endforeach()
     file(REMOVE_RECURSE "${fixture}")

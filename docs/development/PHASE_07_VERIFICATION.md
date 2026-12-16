@@ -1966,3 +1966,9 @@ Earlier fixtures failed on an incorrect key ID expectation and an unbound mesh t
 Both Metal GPU and forced CPU modes distinguished local inversion and collapse from shared reflection. Each mode measured 197 inversion and 160 collapse pixels in localized framebuffer checks. Actual GPU readback and independent world-coordinate oracles, authored FFD, explicit playhead changes, Undo/Redo and attachment or session cleanup passed. The overlay preserves document and animation state. Continuous playback and arbitrary heterogeneous skinning reflection are outside the evidence scope.
 
 Historical exposure failures remain open. FFD Reset remains open. PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL, and coverage remains 18/87. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+### PRO-044 integrated FFD Reset
+
+**PASS within the verified macOS ARM64 scope.** Independent review accepted candidate `04104c5edb31268ab8bca93efdf72c3a43a0f08e2f37f4dc6b037ea3f173e9e7`. Release background passed 103/103. Focused native passed 1/1 in Release (9.72 s), Debug (29.43 s) and ASan/UBSan (49.95 s) with the unchanged 50-second limit. Both Metal GPU and forced CPU deformation verified Setup Clear to zero, Animate Reset to authored Setup offsets, manual Key Edited, isolated Auto Key, exact history, and separate-process reopen. Source, executable and configuration fingerprints matched.
+
+Earlier failures include a fixture that left Auto Key disabled before the Stage 4 regression and separate spontaneous exposure losses before native capture or a visibility precondition. The fixture restores Auto Key through its registered action. The exposure incidents remain unresolved. PRO-044 remains Partial / PARTIAL and Criterion 17 remains Testing / PARTIAL. Coverage remains 18/87. Windows native and D3D12 runtime remain NOT VERIFIED.

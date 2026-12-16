@@ -1778,6 +1778,56 @@ void Viewport::paste_ffd_pose() {
     schedule_draw();
 }
 
+void Viewport::reset_selected_ffd(bool animate) {
+    const auto mesh_record = viewport_mesh_record();
+    const auto* mesh = mesh_record ? std::get_if<MeshDefinition>(&mesh_record->rig) : nullptr;
+    const auto* target = mesh_tool_target(MeshTool::vertex);
+    const auto reject = [this] {
+        mesh_edit_message_ = QStringLiteral("Select editable FFD vertices on the active mesh.");
+        schedule_draw();
+    };
+    if (!mesh || !target || target->id != mesh_attachment_ || mesh_tool_ != MeshTool::vertex ||
+        mesh_gesture_ || mesh_selection_.empty() || mesh_selection_topology_ != mesh->topology_revision ||
+        !deformation_animation_ || animate != deformation_animation_->is_animating())
+        return reject();
+
+    auto& project = document();
+    const EditContext context{project.id(), project.revision()};
+    std::set<MeshVertexId> selected;
+    for (const auto& row : mesh_selection_) {
+        if (row.front() >= mesh->vertices.size()) return reject();
+        selected.insert(mesh->vertices[row.front()].id);
+    }
+    std::vector<ProjectCommand> setup_edits;
+    std::vector<AnimationPreviewValue> animation_edits;
+    for (const auto id : project.children(mesh_record->id)) {
+        const auto record = project.object(id);
+        const auto* binding = record ? std::get_if<FfdVertexDefinition>(&record->rig) : nullptr;
+        if (!binding || !selected.contains(binding->vertex)) continue;
+        if (!animate) {
+            if (binding->offset != Vector2{})
+                setup_edits.emplace_back(UpdateRig{id, FfdVertexDefinition{binding->vertex, {}}});
+            continue;
+        }
+        for (const auto& [channel, setup] : {std::pair{AnimationChannel::ffd_x, binding->offset.x},
+                                             std::pair{AnimationChannel::ffd_y, binding->offset.y}}) {
+            if (!deformation_animation_->can_edit_inspector_channel(id, channel)) return reject();
+            if (deformation_animation_->deformation_value(id, channel, setup) != setup)
+                animation_edits.push_back({id, channel, setup});
+        }
+    }
+    mesh_edit_message_ = QStringLiteral("FFD reset target · %1").arg(ffd_rig_scope(mesh_record->parent));
+    if (!setup_edits.empty()) {
+        if (const auto result = project.execute(setup_edits, context); !result)
+            mesh_edit_message_ = QString::fromStdString(result.error().detail);
+    } else if (!animation_edits.empty()) {
+        deformation_animation_->stage_deformation(animation_edits, true);
+    } else {
+        mesh_edit_message_ = QStringLiteral("Selected FFD offsets already match or have no editable bindings.");
+    }
+    schedule_draw();
+}
+
 bool Viewport::ffd_transform_available() const {
     if (mesh_tool_ != MeshTool::vertex || mesh_selection_.empty() || !deformation_animation_ ||
         !deformation_animation_->is_animating() || !mesh_tool_target(MeshTool::vertex)) return false;
@@ -2535,6 +2585,37 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
             document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0)
             return fail(__LINE__);
         const auto filename = QFileInfo(path).fileName();
+        if (filename == QStringLiteral("ffd-reset.dynamo")) {
+            preview_character(ids[10]);
+            scene_.prepare();
+            select_object(ids[4]);
+            if (!input_actions_->invoke("mesh.viewport_vertices") ||
+                !deformation_animation_->exercise_ffd_reopened_clip(ids[8]) ||
+                !evaluate({Vector2{1, 2}, Vector2{-1, 1}})) return fail(__LINE__);
+            const auto source = document().object(ids[8]);
+            const auto* clip = source ? std::get_if<AnimationDefinition>(&source->rig) : nullptr;
+            if (!clip || clip->last_identity != 42) return fail(__LINE__);
+            for (const auto& [binding, channel, value] : {
+                     std::tuple{ids[6], AnimationChannel::ffd_x, 1.},
+                     std::tuple{ids[6], AnimationChannel::ffd_y, 2.},
+                     std::tuple{ids[7], AnimationChannel::ffd_x, -1.},
+                     std::tuple{ids[7], AnimationChannel::ffd_y, 1.}}) {
+                const auto track = std::ranges::find_if(clip->tracks, [&](const auto& row) {
+                    return row.target == binding && row.channel == channel;
+                });
+                if (track == clip->tracks.end() || track->keys.empty() ||
+                    track->keys.back().time != clip->duration ||
+                    track->keys.back().value != std::variant<double, std::string>{value}) return fail(__LINE__);
+                const auto& key = track->keys.back();
+                if (binding == ids[6] && channel == AnimationChannel::ffd_x &&
+                    (key.interpolation != Interpolation::bezier ||
+                     key.handles != std::array{0.2, 0.1, 0.8, 0.9})) return fail(__LINE__);
+                if (binding == ids[7] && channel == AnimationChannel::ffd_y &&
+                    key != AnimationKey{42, 48000, 1.}) return fail(__LINE__);
+            }
+            qInfo() << "FFD reset cold reopen verified PID" << QCoreApplication::applicationPid();
+            return true;
+        }
         if (filename == QStringLiteral("ffd-transfer.dynamo")) {
             const auto source = document().object(ids[8]);
             const auto* clip = source ? std::get_if<AnimationDefinition>(&source->rig) : nullptr;
@@ -3944,22 +4025,207 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
         !input_actions_->invoke("ffd.translate")) return fail(__LINE__);
     qInfo("Native FFD soft rotate and uniform scale weighted targets and history verified");
 
+    const auto exercise_reset = [&] {
+        const auto original = document().object(ids[8]);
+        if (!original) return fail(__LINE__);
+        auto fixture = std::get<AnimationDefinition>(original->rig);
+        const auto find_track = [&](auto& clip, ObjectId target, AnimationChannel channel) {
+            return std::ranges::find_if(clip.tracks, [&](const auto& row) {
+                return row.target == target && row.channel == channel;
+            });
+        };
+        const auto existing = find_track(fixture, ids[6], AnimationChannel::ffd_x);
+        const auto missing = find_track(fixture, ids[7], AnimationChannel::ffd_y);
+        if (existing == fixture.tracks.end() || missing == fixture.tracks.end() ||
+            existing->keys.empty() || missing->keys.empty() ||
+            existing->keys.back().time != 48000 || missing->keys.back().time != 48000)
+            return fail(__LINE__);
+        existing->keys.back().interpolation = Interpolation::bezier;
+        existing->keys.back().handles = {0.2, 0.1, 0.8, 0.9};
+        missing->keys.back().time = 47000;
+        fixture.last_identity = 40;
+        if (!document().execute(UpdateRig{ids[8], fixture}) ||
+            !deformation_animation_->exercise_wait_for_document_revision() ||
+            !deformation_animation_->exercise_ffd_reopened_clip(ids[8])) return fail(__LINE__);
+        const auto baseline_clip = document().object(ids[8]);
+        if (!baseline_clip) return fail(__LINE__);
+        const auto expected_clip = [&](std::uint64_t fresh_id) {
+            auto expected = std::get<AnimationDefinition>(baseline_clip->rig);
+            for (const auto& [binding, channel, value] : {
+                     std::tuple{ids[6], AnimationChannel::ffd_x, 1.},
+                     std::tuple{ids[6], AnimationChannel::ffd_y, 2.},
+                     std::tuple{ids[7], AnimationChannel::ffd_x, -1.},
+                     std::tuple{ids[7], AnimationChannel::ffd_y, 1.}}) {
+                auto row = find_track(expected, binding, channel);
+                if (row == expected.tracks.end() || row->keys.empty()) return std::optional<AnimationDefinition>{};
+                if (row->keys.back().time == 48000) row->keys.back().value = value;
+                else if (binding == ids[7] && channel == AnimationChannel::ffd_y)
+                    row->keys.push_back(AnimationKey{fresh_id, 48000, value});
+                else return std::optional<AnimationDefinition>{};
+            }
+            expected.last_identity = fresh_id;
+            return std::optional{expected};
+        };
+        const auto matches_clip = [&](const std::optional<AnimationDefinition>& expected) {
+            const auto actual = document().object(ids[8]);
+            return expected && actual && std::get<AnimationDefinition>(actual->rig) == *expected;
+        };
+        const auto manual_expected = expected_clip(41);
+        const auto baseline_revision = document().revision();
+        const auto baseline_history = document().history_usage();
+        const auto baseline_dirty = document().dirty();
+        const auto baseline_bytes = ProjectFormat::encode(document());
+        const auto unchanged = [&] {
+            const auto history = document().history_usage();
+            const auto current_bytes = ProjectFormat::encode(document());
+            return baseline_bytes && current_bytes && *current_bytes == *baseline_bytes &&
+                document().revision() == baseline_revision && document().dirty() == baseline_dirty &&
+                history.undo_entries == baseline_history.undo_entries && history.redo_entries == baseline_history.redo_entries;
+        };
+        constexpr std::array setup{Vector2{1, 2}, Vector2{-1, 1}};
+        const auto baseline_pending = deformation_animation_->exercise_pending_snapshot();
+        if (!mesh_selection_.empty() || !input_actions_->invoke("ffd.reset_to_setup") || !unchanged() ||
+            deformation_animation_->exercise_pending_snapshot() != baseline_pending)
+            return fail(__LINE__);
+        if (!drag({-4, -3}, true) || !status().contains(QStringLiteral("FFD Actor")) ||
+            !status().contains(QStringLiteral("FFD Peer")) || !input_actions_->invoke("animation.auto_key"))
+            return fail(__LINE__);
+        deformation_animation_->stage_inspector_values(pending_bone);
+        const auto pending = deformation_animation_->exercise_pending_snapshot();
+        if (!input_actions_->invoke("ffd.reset_to_setup") || !unchanged() ||
+            !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_x, 1) ||
+            !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_y, 2) ||
+            !deformation_animation_->exercise_ffd_pending(ids[7], AnimationChannel::ffd_x, -1) ||
+            !deformation_animation_->exercise_ffd_pending(ids[7], AnimationChannel::ffd_y, 1) ||
+            !deformation_animation_->exercise_ffd_pending(ids[1], AnimationChannel::translation_x, 0) ||
+            !evaluate(setup) || !input_actions_->invoke("animation.key_edited") ||
+            document().revision() != baseline_revision + 1 ||
+            document().history_usage().undo_entries != baseline_history.undo_entries + 1 ||
+            !evaluate(setup)) return fail(__LINE__);
+        const auto keyed = document().object(ids[8]);
+        if (!matches_clip(manual_expected) || !input_actions_->invoke("history.undo") ||
+            document().object(ids[8]) != baseline_clip || !input_actions_->invoke("history.redo") ||
+            document().object(ids[8]) != keyed || !evaluate(setup) ||
+            !input_actions_->invoke("history.undo") || document().object(ids[8]) != baseline_clip)
+            return fail(__LINE__);
+        deformation_animation_->stage_inspector_values(pending_bone);
+        if (deformation_animation_->exercise_pending_snapshot() != pending ||
+            !input_actions_->invoke("animation.auto_key")) return fail(__LINE__);
+        const auto revision = document().revision();
+        const auto auto_expected = expected_clip(42);
+        const auto before_auto_history = document().history_usage();
+        if (!input_actions_->invoke("ffd.reset_to_setup") || document().revision() != revision + 1 ||
+            document().history_usage().undo_entries != before_auto_history.undo_entries + 1 ||
+            document().history_usage().redo_entries != 0 ||
+            deformation_animation_->exercise_pending_snapshot() != pending ||
+            !matches_clip(auto_expected) || !evaluate(setup)) return fail(__LINE__);
+        const auto auto_bytes = ProjectFormat::encode(document());
+        const auto auto_dirty = document().dirty();
+        const auto auto_history = document().history_usage();
+        if (!input_actions_->invoke("ffd.reset_to_setup")) return fail(__LINE__);
+        const auto noop_bytes = ProjectFormat::encode(document());
+        if (!auto_bytes || !noop_bytes || *auto_bytes != *noop_bytes ||
+            document().revision() != revision + 1 || document().dirty() != auto_dirty ||
+            document().history_usage().undo_entries != auto_history.undo_entries ||
+            document().history_usage().redo_entries != auto_history.redo_entries ||
+            deformation_animation_->exercise_pending_snapshot() != pending) return fail(__LINE__);
+        if (gpu_deformation_) {
+            const auto* item = mesh_item();
+            const auto gpu = item && renderer_ ? renderer_->verify_skin_positions(*item) : std::nullopt;
+            constexpr std::array expected{Vector2{8, 26}, Vector2{-4, 23}, Vector2{10, 44}};
+            if (!gpu || gpu->size() != expected.size()) return fail(__LINE__);
+            for (std::size_t index = 0; index < expected.size(); ++index) {
+                const auto error = (*gpu)[index] - expected[index];
+                if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
+            }
+        }
+        if (!artifact.isEmpty() && !ProjectFormat::save(document(), fixture_path(
+                QFileInfo(artifact).absoluteDir().filePath("ffd-reset.dynamo")))) return fail(__LINE__);
+        if (!input_actions_->invoke("animation.auto_key")) return fail(__LINE__);
+        const std::array one_axis{AnimationPreviewValue{ids[6], AnimationChannel::ffd_x, 3}};
+        deformation_animation_->stage_deformation(one_axis, true);
+        if (!input_actions_->invoke("ffd.reset_to_setup") || document().revision() != revision + 1 ||
+            !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_x, 1) ||
+            deformation_animation_->exercise_pending_snapshot().second.size() != pending.second.size() + 1)
+            return fail(__LINE__);
+        if (!input_actions_->invoke("history.undo") || document().object(ids[8]) != baseline_clip ||
+            document().history_usage().undo_entries != before_auto_history.undo_entries ||
+            document().history_usage().redo_entries != 1 ||
+            !deformation_animation_->exercise_wait_for_document_revision() ||
+            !input_actions_->invoke("history.redo") || !matches_clip(auto_expected) ||
+            document().history_usage().undo_entries != before_auto_history.undo_entries + 1 ||
+            document().history_usage().redo_entries != 0 ||
+            !deformation_animation_->exercise_wait_for_document_revision() || !evaluate(setup))
+            return fail(__LINE__);
+        // Restore the Auto Key state expected by the following pose paste fixture.
+        if (!input_actions_->invoke("animation.auto_key") ||
+            !open_project(path) || !restore_transform_context() || !input_actions_->invoke("animation.mode") ||
+            deformation_animation_->is_animating() || !drag({-1, -1}, true)) return fail(__LINE__);
+        const auto first = document().object(ids[6]);
+        const auto second = document().object(ids[7]);
+        const auto clip = document().object(ids[8]);
+        const auto setup_revision = document().revision();
+        const auto setup_history = document().history_usage();
+        if (!input_actions_->invoke("ffd.clear_offsets") || document().revision() != setup_revision + 1 ||
+            document().history_usage().undo_entries != setup_history.undo_entries + 1 ||
+            document().object(ids[8]) != clip || document().object(ids[3]) != original_mesh ||
+            !evaluate({Vector2{}, Vector2{}})) return fail(__LINE__);
+        const auto cleared_first = document().object(ids[6]);
+        const auto cleared_second = document().object(ids[7]);
+        if (!cleared_first || !cleared_second ||
+            std::get<FfdVertexDefinition>(cleared_first->rig).offset != Vector2{} ||
+            std::get<FfdVertexDefinition>(cleared_second->rig).offset != Vector2{}) return fail(__LINE__);
+        const auto cleared_bytes = ProjectFormat::encode(document());
+        const auto cleared_pending = deformation_animation_->exercise_pending_snapshot();
+        const auto cleared_dirty = document().dirty();
+        const auto cleared_history = document().history_usage();
+        if (!input_actions_->invoke("ffd.clear_offsets")) return fail(__LINE__);
+        const auto cleared_noop = ProjectFormat::encode(document());
+        if (!cleared_bytes || !cleared_noop || *cleared_bytes != *cleared_noop ||
+            document().revision() != setup_revision + 1 || document().dirty() != cleared_dirty ||
+            deformation_animation_->exercise_pending_snapshot() != cleared_pending ||
+            document().history_usage().undo_entries != cleared_history.undo_entries ||
+            document().history_usage().redo_entries != cleared_history.redo_entries ||
+            !input_actions_->invoke("history.undo") || document().object(ids[6]) != first ||
+            document().object(ids[7]) != second || !input_actions_->invoke("history.redo") ||
+            document().object(ids[6]) != cleared_first || document().object(ids[7]) != cleared_second)
+            return fail(__LINE__);
+        return open_project(path) && restore_transform_context() && input_actions_->invoke("ffd.translate");
+    };
+    if (!check_step(exercise_reset(), "selected FFD Setup Clear and Animate Reset"))
+        return fail(__LINE__);
+    qInfo("Native selected FFD Setup Clear and Animate Reset keying and history verified");
+
     const auto pre_recovery_clip = document().object(ids[8]);
     const auto pre_recovery_revision = document().revision();
-    if (!drag({-4, -3}, false) || document().object(ids[8]) == pre_recovery_clip ||
-        document().revision() != pre_recovery_revision + 1 ||
-        document().history_usage().undo_entries != 1 ||
-        !evaluate({Vector2{9, -2}, Vector2{7, -3}}) ||
-        !input_actions_->invoke("ffd.copy_pose") || !ffd_pose_clipboard_ ||
-        ffd_pose_clipboard_->rows.size() != 2 || !status().contains(QStringLiteral("Master rig: FFD Rig")) ||
-        !status().contains(QStringLiteral("FFD Actor")) || !status().contains(QStringLiteral("FFD Peer")) ||
-        !input_actions_->invoke("history.undo") ||
-        document().object(ids[8]) != pre_recovery_clip ||
-        !deformation_animation_->exercise_wait_for_document_revision() ||
-        !input_actions_->invoke("ffd.paste_pose") ||
-        document().revision() != pre_recovery_revision + 3 ||
-        document().history_usage().undo_entries != 1 ||
-        !evaluate({Vector2{9, -2}, Vector2{7, -3}})) return fail(__LINE__);
+    const auto pose_check = [&](const char* check, bool passed) {
+        if (!passed)
+            qWarning() << "Stage 4 pose after Reset failed" << check
+                       << "revision before/current" << pre_recovery_revision << document().revision()
+                       << "undo/redo" << document().history_usage().undo_entries
+                       << document().history_usage().redo_entries
+                       << "pending count" << deformation_animation_->exercise_pending_snapshot().second.size()
+                       << "status" << status();
+        return passed;
+    };
+    if (!pose_check("drag delivery and evaluation", drag({-4, -3}, false)) ||
+        !pose_check("drag changed clip", document().object(ids[8]) != pre_recovery_clip) ||
+        !pose_check("drag revision", document().revision() == pre_recovery_revision + 1) ||
+        !pose_check("drag undo depth", document().history_usage().undo_entries == 1) ||
+        !pose_check("drag evaluated pose", evaluate({Vector2{9, -2}, Vector2{7, -3}})) ||
+        !pose_check("Copy Pose action", input_actions_->invoke("ffd.copy_pose")) ||
+        !pose_check("clipboard exists", ffd_pose_clipboard_.has_value()) ||
+        !pose_check("clipboard row count", ffd_pose_clipboard_->rows.size() == 2) ||
+        !pose_check("master scope", status().contains(QStringLiteral("Master rig: FFD Rig"))) ||
+        !pose_check("actor scope", status().contains(QStringLiteral("FFD Actor"))) ||
+        !pose_check("peer scope", status().contains(QStringLiteral("FFD Peer"))) ||
+        !pose_check("Undo action", input_actions_->invoke("history.undo")) ||
+        !pose_check("Undo restored clip", document().object(ids[8]) == pre_recovery_clip) ||
+        !pose_check("Undo panel revision", deformation_animation_->exercise_wait_for_document_revision()) ||
+        !pose_check("Paste Pose action", input_actions_->invoke("ffd.paste_pose")) ||
+        !pose_check("paste revision", document().revision() == pre_recovery_revision + 3) ||
+        !pose_check("paste undo depth", document().history_usage().undo_entries == 1) ||
+        !pose_check("paste evaluated pose", evaluate({Vector2{9, -2}, Vector2{7, -3}}))) return fail(__LINE__);
     const auto pose_revision = document().revision();
     if (!input_actions_->invoke("ffd.paste_pose") || document().revision() != pose_revision ||
         !input_actions_->invoke("history.undo") ||
@@ -4060,7 +4326,8 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
     const auto pinned_pending = deformation_animation_->exercise_pending_snapshot();
     const auto pinned_dirty = document().dirty();
     if (input_actions_->invoke(QStringLiteral("mesh.viewport_vertices")) || mesh_gesture_ ||
-        scene_.has_mesh_preview() || !check_step(rejects_pose(false), "pinned FFD pose")) return fail(__LINE__);
+        scene_.has_mesh_preview() || input_actions_->invoke("ffd.clear_offsets") ||
+        input_actions_->invoke("ffd.reset_to_setup") || !check_step(rejects_pose(false), "pinned FFD pose")) return fail(__LINE__);
     const auto pinned_item = std::ranges::find(scene_.items, ids[4], &render::Item::id);
     if (pinned_item == scene_.items.end() || !pinned_item->visible || !pinned_item->mesh ||
         pinned_item->mesh->vertices.size() != 3 || !weight_source_record(ids[4])) return fail(__LINE__);

@@ -1071,7 +1071,7 @@
       "roadmap_ids": [
         "DYN-P07-AC17"
       ],
-      "gap": "Integrated FFD Reset and direct Windows native verification.",
+      "gap": "Direct Windows native verification and full Criterion 17 acceptance remain open.",
       "acceptance": "Complete multi-vertex editing, falloff and transferable deform keys.",
       "dependencies": [],
       "release": "Core v1.0",

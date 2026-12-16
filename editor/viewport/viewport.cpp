@@ -1600,7 +1600,7 @@ void Viewport::capture_transform_scope(ObjectId target) {
 QString Viewport::status() const {
     const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope
         : gesture_scope_.isEmpty() ? edit_scope_status_ : gesture_scope_;
-    const auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
+    auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
     if (ffd_pose_clipboard_ && ffd_pose_clipboard_->session == project_session() && input_actions_ &&
         input_actions_->mode() == input::EditorMode::animate && mesh_tool_ == MeshTool::vertex) {
         const auto target = viewport_mesh_record();
@@ -1608,6 +1608,10 @@ QString Viewport::status() const {
             std::get<MeshDefinition>(target->rig).topology_revision == ffd_pose_clipboard_->topology)
             return scope + QStringLiteral("FFD pose target · %1").arg(ffd_rig_scope(target->parent)) +
                 (mesh_edit_message_.isEmpty() ? QString{} : QStringLiteral("  •  ") + mesh_edit_message_);
+    }
+    if (mesh_tool_ == MeshTool::vertex && !mesh_selection_.empty()) {
+        if (const auto target = viewport_mesh_record())
+            scope += QStringLiteral("FFD edit target · %1  •  ").arg(ffd_rig_scope(target->parent));
     }
     if (!mesh_edit_message_.isEmpty())
         return scope + mesh_edit_message_;
@@ -2222,6 +2226,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     add("ffd.copy_pose", "Copy FFD Pose", {}, {}, [this] { copy_ffd_pose(); },
         InputContext::viewport, EditorMode::animate, pose_clipboard_context);
     add("ffd.paste_pose", "Paste FFD Pose", {}, {}, [this] { paste_ffd_pose(); },
+        InputContext::viewport, EditorMode::animate, pose_clipboard_context);
+    add("ffd.clear_offsets", "Clear Selected FFD Offsets", {}, {}, [this] { reset_selected_ffd(false); },
+        InputContext::viewport, EditorMode::setup, pose_clipboard_context);
+    add("ffd.reset_to_setup", "Reset Selected FFD to Setup", {}, {}, [this] { reset_selected_ffd(true); },
         InputContext::viewport, EditorMode::animate, pose_clipboard_context);
     const auto soft_context = [this] {
         return mesh_tool_ == MeshTool::vertex && ffd_supports_soft(ffd_transform_);
