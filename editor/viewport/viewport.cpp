@@ -1600,6 +1600,14 @@ QString Viewport::status() const {
     const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope
         : gesture_scope_.isEmpty() ? edit_scope_status_ : gesture_scope_;
     const auto scope = edit_scope.isEmpty() ? QString{} : edit_scope + QStringLiteral("  •  ");
+    if (ffd_pose_clipboard_ && ffd_pose_clipboard_->session == project_session() && input_actions_ &&
+        input_actions_->mode() == input::EditorMode::animate && mesh_tool_ == MeshTool::vertex) {
+        const auto target = viewport_mesh_record();
+        if (target && target->id == ffd_pose_clipboard_->mesh &&
+            std::get<MeshDefinition>(target->rig).topology_revision == ffd_pose_clipboard_->topology)
+            return scope + QStringLiteral("FFD pose target · %1").arg(ffd_rig_scope(target->parent)) +
+                (mesh_edit_message_.isEmpty() ? QString{} : QStringLiteral("  •  ") + mesh_edit_message_);
+    }
     if (!mesh_edit_message_.isEmpty())
         return scope + mesh_edit_message_;
     if (!scene_.message().isEmpty())
@@ -2207,6 +2215,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         [this, transform] { return transform == FfdTransform::translate ? mesh_tool_ == MeshTool::vertex :
             ffd_transform_available(); });
     }
+    const auto pose_clipboard_context = [this] {
+        return mesh_tool_ == MeshTool::vertex && !mesh_gesture_ && viewport_mesh_record().has_value();
+    };
+    add("ffd.copy_pose", "Copy FFD Pose", {}, {}, [this] { copy_ffd_pose(); },
+        InputContext::viewport, EditorMode::animate, pose_clipboard_context);
+    add("ffd.paste_pose", "Paste FFD Pose", {}, {}, [this] { paste_ffd_pose(); },
+        InputContext::viewport, EditorMode::animate, pose_clipboard_context);
     const auto soft_context = [this] {
         return mesh_tool_ == MeshTool::vertex && ffd_supports_soft(ffd_transform_);
     };

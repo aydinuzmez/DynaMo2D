@@ -40,6 +40,7 @@ class Viewport final : public QWindow {
     void enter_animate_mode();
     [[nodiscard]] bool route_pointer(QEvent& event);
     [[nodiscard]] QString status() const;
+    [[nodiscard]] QString ffd_rig_scope(ObjectId rig) const;
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }
     [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const {
@@ -269,6 +270,15 @@ class Viewport final : public QWindow {
     enum class MeshTool { none, vertex, edge, face, warp, weights };
     [[nodiscard]] bool ffd_transform_available() const;
     FfdTransform ffd_transform_ = FfdTransform::translate;
+    struct FfdPoseClipboard {
+        std::uint64_t session;
+        ObjectId mesh;
+        Revision topology;
+        std::map<MeshVertexId, std::pair<ObjectId, Vector2>> rows;
+    };
+    std::optional<FfdPoseClipboard> ffd_pose_clipboard_;
+    void copy_ffd_pose();
+    void paste_ffd_pose();
     bool ffd_soft_selection_ = false;
     double ffd_soft_radius_ = 10, ffd_soft_exponent_ = 1;
     struct MeshGesture {

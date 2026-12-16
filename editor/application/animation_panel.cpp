@@ -1,6 +1,9 @@
 #include <QEventLoop>
 #include <QFile>
 #include "animation_panel.hpp"
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include <foundation/project_format.hpp>
+#endif
 #include "../transform_components.hpp"
 #include "renderer/png.hpp"
 
@@ -404,6 +407,24 @@ struct AnimationPanel::State {
     std::vector<AnimationEvent> events;
     std::vector<AnimationKeyEdit> clipboard;
     ObjectId clipboard_rig;
+    struct FfdKeySource {
+        ObjectId mesh;
+        MeshVertexId vertex;
+        Revision topology;
+    };
+    std::map<ObjectId, FfdKeySource> clipboard_ffd_sources;
+    std::uint64_t clipboard_session{};
+
+    std::optional<FfdKeySource> ffd_key_source(ObjectId target) const {
+        const auto& project = viewport.document();
+        const auto record = project.object(target);
+        const auto* binding = record ? std::get_if<FfdVertexDefinition>(&record->rig) : nullptr;
+        const auto owner = binding ? project.object(record->parent) : std::nullopt;
+        const auto* mesh = owner ? std::get_if<MeshDefinition>(&owner->rig) : nullptr;
+        if (!mesh || !panel.can_edit_inspector_channel(target, AnimationChannel::ffd_x))
+            return {};
+        return FfdKeySource{owner->id, binding->vertex, mesh->topology_revision};
+    }
 
     State(AnimationPanel& owner, Viewport& target, input::ActionRegistry& registry)
         : panel(owner), viewport(target), actions(registry) {}
@@ -415,6 +436,18 @@ struct AnimationPanel::State {
             status->setText(QString::fromStdString(result.error().detail));
         else
             panel.refresh();
+    }
+    QString ffd_key_scope() const {
+        if (!animating() || !data || clipboard_ffd_sources.empty() ||
+            clipboard_session != viewport.project_session() || clipboard_rig != data->rig)
+            return {};
+        return QStringLiteral("Deform key target · %1").arg(viewport.ffd_rig_scope(data->rig));
+    }
+    void show_ffd_key_scope() {
+        const auto scope = ffd_key_scope();
+        status->setToolTip(scope);
+        if (!scope.isEmpty())
+            status->setText(status->text() + QStringLiteral("   FFD clipboard"));
     }
     void draw() {
         if (pending_time != playback.time())
@@ -436,6 +469,7 @@ struct AnimationPanel::State {
             QStringLiteral("   %1 s").arg(static_cast<double>(playback.time()) / 48000, 0, 'f', 3) +
             (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
+        show_ffd_key_scope();
         const auto* track = active_track();
         for (auto* canvas : {timeline, curve}) {
             canvas->track = track;
@@ -920,29 +954,63 @@ struct AnimationPanel::State {
     void copy_keys() {
         if (!animating() || !data)
             return;
+        const bool had_ffd = !clipboard_ffd_sources.empty();
         clipboard.clear();
+        clipboard_ffd_sources.clear();
         clipboard_rig = data->rig;
+        clipboard_session = viewport.project_session();
         for (const auto& row : data->tracks)
             for (const auto& key : row.keys)
-                if (selection().contains(key.id))
+                if (selection().contains(key.id)) {
                     clipboard.push_back({row.target, row.channel, key.id, key});
+                    if (row.channel == AnimationChannel::ffd_x || row.channel == AnimationChannel::ffd_y)
+                        if (const auto source = ffd_key_source(row.target))
+                            clipboard_ffd_sources.try_emplace(row.target, *source);
+                }
         std::ranges::stable_sort(clipboard, {}, [](const auto& item) { return item.value->time; });
+        if (had_ffd || !clipboard_ffd_sources.empty()) draw();
     }
     void paste_keys() {
         if (!animating() || !data || clipboard.empty() || clipboard_rig != data->rig)
             return;
+        const auto reject = [this] { status->setText(QStringLiteral("The copied keys do not fit the current animation or FFD bindings.")); };
+        const auto actor = viewport.document().object(viewport.previewed_character());
+        const auto* character = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
+        const auto start = playback.time();
+        const auto origin = clipboard.front().value->time;
+        if (start < 0 || start > data->duration || origin < 0)
+            return reject();
+        for (const auto& item : clipboard) {
+            const auto relative = item.value->time - origin;
+            if (relative < 0 || relative > data->duration - start)
+                return reject();
+            if (item.channel == AnimationChannel::ffd_x || item.channel == AnimationChannel::ffd_y) {
+                const auto captured = clipboard_ffd_sources.find(item.target);
+                const auto current = ffd_key_source(item.target);
+                if (clipboard_session != viewport.project_session() ||
+                    (character && (character->external || character->skeleton != data->rig)) ||
+                    captured == clipboard_ffd_sources.end() || !current || current->mesh != captured->second.mesh ||
+                    current->vertex != captured->second.vertex || current->topology != captured->second.topology)
+                    return reject();
+            }
+        }
         auto watermark = viewport.document().animation_key_watermark(id);
         if (clipboard.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
             return;
         EditAnimationKeys edits{id, {}};
-        const auto offset = playback.time() - clipboard.front().value->time;
         for (auto item : clipboard) {
             item.id = ++watermark;
             item.value->id = item.id;
-            item.value->time += offset;
+            item.value->time = start + (item.value->time - origin);
             edits.edits.push_back(std::move(item));
         }
+        const auto write_revision = viewport.document().revision();
+        const auto scope = clipboard_ffd_sources.empty() ? QString{} :
+            QStringLiteral("Deform key target · %1").arg(viewport.ffd_rig_scope(data->rig));
+        if (!scope.isEmpty()) status->setText(scope);
         edit(std::move(edits));
+        if (!scope.isEmpty() && viewport.document().revision() != write_revision)
+            status->setText(scope);
     }
     void delete_keys() {
         if (!animating() || !data)
@@ -1598,6 +1666,100 @@ bool AnimationPanel::exercise_wait_for_document_revision() {
         loop.exec();
     }
     return s.revision == project.revision();
+}
+
+bool AnimationPanel::exercise_ffd_key_transfer(ObjectId clip, ObjectId binding) {
+    const auto diagnostic = [](int line) { qWarning() << "FFD key transfer assertion failed" << line; return false; };
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    if (!exercise_ffd_reopened_clip(clip) || !s.data) return diagnostic(__LINE__);
+    const auto source_record = project.object(clip);
+    const auto track = std::ranges::find_if(s.data->tracks, [binding](const AnimationTrack& row) {
+        return row.target == binding && row.channel == AnimationChannel::ffd_x;
+    });
+    if (track == s.data->tracks.end() || track->keys.size() < 2) return diagnostic(__LINE__);
+    auto expected = track->keys;
+    const auto origin = expected.front().time;
+    s.selected_keys.clear();
+    for (const auto& key : expected)
+        s.selected_keys.insert(key.id);
+    if (!s.actions.invoke("animation.copy_keys")) return diagnostic(__LINE__);
+    AnimationDefinition destination = *s.data;
+    destination.tracks.clear();
+    // An empty track list can still carry previously issued key identities.
+    constexpr std::uint64_t prior_key_id = 40;
+    destination.last_identity = prior_key_id;
+    const auto created = project.execute(CreateObject{"FFD Transfer Target", {}, {}, {}, destination});
+    if (!created) return diagnostic(__LINE__);
+    const auto target = created->created_objects.front();
+    if (!exercise_ffd_reopened_clip(target, 0) ||
+        !s.status->toolTip().contains(QStringLiteral("Master rig: FFD Rig")) ||
+        !s.status->toolTip().contains(QStringLiteral("FFD Actor")) ||
+        !s.status->toolTip().contains(QStringLiteral("FFD Peer"))) return diagnostic(__LINE__);
+    const auto revision = project.revision();
+    const auto undo = project.history_usage().undo_entries;
+    if (!s.actions.invoke("animation.paste_keys") || project.revision() != revision + 1 ||
+        project.history_usage().undo_entries != undo + 1 || project.object(clip) != source_record)
+        return diagnostic(__LINE__);
+    const auto committed = project.object(target);
+    if (!committed) return diagnostic(__LINE__);
+    const auto& result = std::get<AnimationDefinition>(committed->rig);
+    if (result.tracks.size() != 1 || result.tracks.front().target != binding ||
+        result.tracks.front().channel != AnimationChannel::ffd_x ||
+        result.tracks.front().keys.size() != expected.size()) return diagnostic(__LINE__);
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+        expected[index].id = prior_key_id + index + 1;
+        expected[index].time -= origin;
+        const auto& actual = result.tracks.front().keys[index];
+        if (actual != expected[index]) {
+            qWarning() << "FFD key transfer mismatch" << index << "expected" << expected[index].id
+                       << expected[index].time << std::get<double>(expected[index].value)
+                       << int(expected[index].interpolation) << "actual" << actual.id << actual.time
+                       << std::get<double>(actual.value) << int(actual.interpolation)
+                       << "same handles" << (actual.handles == expected[index].handles);
+            return diagnostic(__LINE__);
+        }
+    }
+    if (!exercise_ffd_key_paste_rejected(target, false)) return diagnostic(__LINE__);
+    // The first copied key fits exactly at the clip end, but the next would
+    // extend past it. Reject the whole group before writing the first key.
+    if (!exercise_ffd_key_paste_rejected(target, true, destination.duration)) return diagnostic(__LINE__);
+    // Valid clips cap ticks at max_animation_tick. Exercise defensive
+    // validation using a malformed clipboard tick that would overflow if
+    // added to a positive playhead before the bounds check.
+    auto& last_tick = s.clipboard.back().value->time;
+    const auto original_tick = std::exchange(last_tick, std::numeric_limits<AnimationTick>::max());
+    const bool overflow_rejected = exercise_ffd_key_paste_rejected(target, true, origin + 1);
+    last_tick = original_tick;
+    if (!overflow_rejected) return diagnostic(__LINE__);
+    return s.actions.invoke("history.undo") && project.object(target) &&
+        std::get<AnimationDefinition>(project.object(target)->rig) == destination &&
+        s.actions.invoke("history.redo") && project.object(target) == committed && project.object(clip) == source_record;
+}
+
+bool AnimationPanel::exercise_ffd_key_paste_rejected(ObjectId clip, bool incompatible, AnimationTick time) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    if (!exercise_ffd_reopened_clip(clip, time)) return false;
+    const auto before = ProjectFormat::encode(project);
+    const auto history = project.history_usage();
+    const auto revision = project.revision();
+    const auto dirty = project.dirty();
+    const auto pending = exercise_pending_snapshot();
+    if (!s.actions.invoke("animation.paste_keys")) return false;
+    const auto after = ProjectFormat::encode(project);
+    return before && after && *before == *after && history.undo_entries == project.history_usage().undo_entries &&
+        history.redo_entries == project.history_usage().redo_entries &&
+        revision == project.revision() && dirty == project.dirty() && pending == exercise_pending_snapshot() &&
+        (!incompatible || s.status->text() ==
+            QStringLiteral("The copied keys do not fit the current animation or FFD bindings."));
+#else
+    static_cast<void>(clip);
+    static_cast<void>(incompatible);
+    static_cast<void>(time);
+    return false;
+#endif
 }
 
 bool AnimationPanel::exercise_ffd_reopened_clip(ObjectId clip, std::int64_t time) {

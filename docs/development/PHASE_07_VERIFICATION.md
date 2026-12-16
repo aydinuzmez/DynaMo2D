@@ -1950,3 +1950,11 @@ Both Metal GPU and forced CPU deformation modes verified weighted displacement a
 The fixture corrections anchored short pointer arms to the independently checked pivot and reserved window width before the animation dock expanded. Pixel checks, tolerances and deadlines were retained. Earlier Debug forced CPU and ASan/UBSan Metal runs stopped at Rotate capture while unexposed. Exposure withdrawal remains unresolved. Passing confirmations establish functional evidence and do not close the historical failures or Issue #309.
 
 PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL and professional coverage remains 18/87. Stage 4 requires separate approval. Windows native and D3D12 runtime remain NOT VERIFIED. The PRO-042 Windows-native blocker remains separate.
+
+### PRO-044 Stage 4 FFD pose paste and key transfer
+
+**PASS within the verified macOS ARM64 scope.** Independent review accepted source/test patch SHA-256 `608ee8d4845ca90a74beaad0c39747e07d182b1c23b8cd856575659bed25f431` against `d5dd93e921605425d38ca979da4a26ab984182c8`. Release background passed 102/102. Focused native passed 1/1 in Release (9.75 s), Debug (26.24 s), and ASan/UBSan (42.53 s). Both deformation modes completed pose paste, key transfer, rejection checks and separate-process cold reopen. Candidate and binary and configuration checks matched.
+
+Acceptance covers same-mesh Animate pose paste, manual Key Edited and isolated Auto Key, same-rig cross-clip deform keys, named write scope, atomic collision, stale context, pinned ownership, clip boundary and defensive tick-overflow rejection. The fixture verifies the transferred destination pose after reopening and exact history and state preservation where applicable.
+
+Earlier fixtures failed on an incorrect key ID expectation and an unbound mesh tool after returning from character preview. The diagnosed mesh remained visible with three vertices. The fixture now selects the source attachment and invokes the registered vertex tool before evaluating it. Historical exposure failures remain open and separate from these fixture corrections. PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL and coverage remains 18/87. Windows native and D3D12 runtime remain NOT VERIFIED.
