@@ -2359,7 +2359,7 @@ bool Viewport::outline_matches_prepared_mesh(const render::Item& item) {
     return offset > 0 && offset == geometry_.vertices.size();
 }
 
-bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
+bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool playback_only) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     const auto fail = [](int line) {
         qWarning() << "FFD Stage 1 viewport assertion failed at line" << line;
@@ -3326,6 +3326,89 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
         !input_actions_->invoke("history.undo") || document().object(ids[8]) != fold_clip ||
         !fold_at(48000, false) ||
         !input_actions_->invoke("history.redo") || !fold_at(48000, true)) return fail(__LINE__);
+    const auto playback_foldover = [&] {
+        auto clip = authored_fold;
+        const auto tick = animation_ticks_per_second;
+        clip.duration = tick * 2;
+        clip.loop.reset();
+        clip.events.clear();
+        clip.tracks = {
+            {ids[6], AnimationChannel::ffd_x, {{1, 0, 7., Interpolation::stepped},
+                                             {2, tick * 3 / 4, 13., Interpolation::stepped}}},
+            {ids[6], AnimationChannel::ffd_y, {{3, 0, -1., Interpolation::stepped},
+                                             {4, tick * 3 / 8, 14., Interpolation::stepped},
+                                             {5, tick * 3 / 4, -2., Interpolation::stepped}}},
+            {ids[7], AnimationChannel::ffd_x, {{6, 0, 5., Interpolation::stepped}}},
+            {ids[7], AnimationChannel::ffd_y, {{7, 0, -2., Interpolation::stepped}}}};
+        clip.last_identity = 7;
+        const auto created = document().execute(CreateObject{"FFD diagnostic playback", {}, {}, {}, clip});
+        if (!created || !deformation_animation_->exercise_wait_for_document_revision() ||
+            !deformation_animation_->exercise_ffd_reopened_clip(created->created_objects.front(), 0))
+            return false;
+        const auto before = ProjectFormat::encode(document());
+        const auto pending = deformation_animation_->exercise_pending_snapshot();
+        const auto history = document().history_usage();
+        const auto dirty = document().dirty();
+        const auto revision = document().revision();
+        constexpr std::array normal{Vector2{-4, 17}, Vector2{-16, 14}, Vector2{10, 44}};
+        constexpr std::array collapsed{Vector2{-16, 14}, Vector2{-16, 14}, Vector2{10, 44}};
+        const std::array expected{normal, folded_expected, collapsed};
+        bool sampled = false;
+        bool trace_capture_frame = false;
+        std::size_t presented_frame = 0;
+        std::size_t state = 0;
+        QEventLoop loop;
+        observe_outline_frames([&] {
+            ++presented_frame;
+            if (trace_capture_frame) {
+                qInfo() << "FFD foldover playback capture presentation" << "state" << state
+                        << "frame" << presented_frame << "tick" << scene_.authoring_tick();
+                trace_capture_frame = false;
+            }
+            if (sampled || !fold_positions(expected[state])) return;
+            const auto marks = foldover_marks();
+            if ((marks[0] != 0) != (state == 1) || (marks[1] != 0) != (state == 2)) return;
+            qInfo() << "FFD foldover playback observed" << "state" << state
+                    << "frame" << presented_frame << "tick" << scene_.authoring_tick();
+            sampled = true;
+            loop.quit();
+        });
+        const bool started = input_actions_->invoke("animation.play_forward");
+        bool verified = started;
+        for (; verified && state < expected.size(); ++state) {
+            sampled = false;
+            QTimer budget;
+            budget.setSingleShot(true);
+            connect(&budget, &QTimer::timeout, &loop, &QEventLoop::quit);
+            budget.start(1500);
+            loop.exec();
+            verified = sampled;
+            if (verified && state == 1)
+                verified = fold_capture(QStringLiteral("ffd-playback-inverted.png"), {-10.0 / 3, 40}, false);
+            if (verified && state == 2) {
+                qInfo() << "FFD foldover collapse capture requested" << "after frame" << presented_frame
+                        << "tick" << scene_.authoring_tick();
+                trace_capture_frame = true;
+                // The literal collapsed triangle has two coincident vertices at (-16, 14)
+                // and one at (10, 44). Its marker is at the centroid, not the edge midpoint.
+                verified = fold_capture(QStringLiteral("ffd-playback-collapsed.png"), {-22.0 / 3, 24}, true);
+                qInfo() << "FFD foldover collapse capture completed" << "after frame" << presented_frame
+                        << "tick" << scene_.authoring_tick() << "verified" << verified;
+            }
+        }
+        observe_outline_frames({});
+        deformation_animation_->pause_deformation_playback();
+        if (!verified) qWarning() << "FFD foldover playback stopped at diagnostic state" << state;
+        const auto after = ProjectFormat::encode(document());
+        return verified && before && after && *after == *before &&
+            deformation_animation_->exercise_pending_snapshot() == pending &&
+            document().revision() == revision && document().dirty() == dirty &&
+            document().history_usage().undo_entries == history.undo_entries &&
+            document().history_usage().redo_entries == history.redo_entries &&
+            input_actions_->invoke("history.undo") && fold_at(48000, true);
+    };
+    if (playback_only && !check_step(playback_foldover(), "foldover during presented Animate playback"))
+        return fail(__LINE__);
     select_object(ids[1]);
     if (foldover_marks() != std::array<std::size_t, 2>{}) return fail(__LINE__);
     select_object(ids[4]);
@@ -3333,6 +3416,10 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
         !input_actions_->invoke("history.undo") || document().object(ids[8]) != fold_clip ||
         !open_project(path) || ffd_foldover_overlay_ || !restore_transform_context() ||
         !input_actions_->invoke("ffd.foldover_overlay")) return fail(__LINE__);
+    if (playback_only) {
+        qInfo("Native FFD foldover playback presented normal, inverted and collapsed states");
+        return true;
+    }
     // At full strength this affine maps every FFD input to y=20. Rotation
     // around the two selected vertices' centroid requires different y values,
     // so the stack Jacobian has rank one and cannot reach either target.

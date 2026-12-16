@@ -434,7 +434,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool weight_cleanup_smoke = arguments.contains(QStringLiteral("--gpu-weight-cleanup-smoke"));
     const auto ffd_export = arguments.indexOf(QStringLiteral("--ffd-export"));
     const bool ffd_cold = arguments.contains(QStringLiteral("--ffd-cold-reopen"));
-    const bool ffd_stage_one_smoke = arguments.contains(QStringLiteral("--gpu-ffd-stage-one-smoke"));
+    const bool ffd_playback_smoke = arguments.contains(QStringLiteral("--gpu-ffd-foldover-playback-smoke"));
+    const bool ffd_stage_one_smoke = ffd_playback_smoke ||
+        arguments.contains(QStringLiteral("--gpu-ffd-stage-one-smoke"));
     const bool weight_binding_smoke = arguments.contains(QStringLiteral("--gpu-weight-binding-smoke"));
     const bool topology_smoke = arguments.contains(QStringLiteral("--gpu-viewport-topology-smoke"));
     const bool first_frame_recovery = arguments.contains(QStringLiteral("--gpu-first-frame-recovery-smoke"));
@@ -676,9 +678,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             const auto artifact = ffd_cold ? arguments.value(2)
                                 : ffd_export < 0 ? QString{} : arguments.value(ffd_export + 1);
                             const bool ok = production_path &&
-                                viewport->exercise_ffd_stage_one(artifact, ffd_cold);
+                                viewport->exercise_ffd_stage_one(artifact, ffd_cold, ffd_playback_smoke);
                             if (!ok) qWarning() << "FFD Stage 1 did not complete; backend guard passed" << production_path;
-                            if (ok && !ffd_cold) qInfo("Native FFD Stage 1 reflected viewport translation and manual/auto key history verified");
+                            if (ok && !ffd_cold && !ffd_playback_smoke) qInfo("Native FFD Stage 1 reflected viewport translation and manual/auto key history verified");
                             app.exit(ok ? 0 : 1);
                             return;
                         }
