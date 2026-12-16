@@ -1524,6 +1524,28 @@ bool Viewport::open_recovery(const QString& path) {
     return true;
 }
 
+void Viewport::use_animation_panel(AnimationPanel& panel) {
+    deformation_animation_ = &panel;
+    observe_animation_panel_document();
+}
+
+void Viewport::observe_animation_panel_document() {
+    if (!deformation_animation_) return;
+    const auto session = project_session();
+    const QPointer<AnimationPanel> panel(deformation_animation_);
+    const auto schedule_refresh = [this, session, panel] {
+        // Refresh after the command and its notification have unwound.
+        QMetaObject::invokeMethod(this, [this, session, panel] {
+            if (panel && project_session() == session)
+                panel->refresh();
+        }, Qt::QueuedConnection);
+    };
+    animation_panel_subscription_ = document().subscribe([schedule_refresh](const ProjectChange&) {
+        schedule_refresh();
+    });
+    schedule_refresh();
+}
+
 void Viewport::reset_project_tools() {
     ++project_session_;
     availability_dirty_ = true;
@@ -1542,6 +1564,7 @@ void Viewport::reset_project_tools() {
     selection_index_ = 0;
     groups_ = {};
     framed_ = false;
+    observe_animation_panel_document();
     schedule_draw();
 }
 QString Viewport::write_scope(ObjectId target) const {
@@ -2132,14 +2155,20 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         "history.undo", "Undo", "General", "Undo",
         [this] {
             cancel_input();
+            const auto revision = document().revision();
             scene_.history(false);
+            if (deformation_animation_ && document().revision() != revision)
+                deformation_animation_->refresh();
         },
         InputContext::global);
     add(
         "history.redo", "Redo", "General", "Redo",
         [this] {
             cancel_input();
+            const auto revision = document().revision();
             scene_.history(true);
+            if (deformation_animation_ && document().revision() != revision)
+                deformation_animation_->refresh();
         },
         InputContext::global);
     const auto activate_mesh_tool = [this](MeshTool tool) {
@@ -2179,7 +2208,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             ffd_transform_available(); });
     }
     const auto soft_context = [this] {
-        return mesh_tool_ == MeshTool::vertex && ffd_transform_ == FfdTransform::translate;
+        return mesh_tool_ == MeshTool::vertex && ffd_supports_soft(ffd_transform_);
     };
     add("ffd.soft.toggle", "Toggle FFD Soft Selection", {}, {}, [this] {
         cancel_input();

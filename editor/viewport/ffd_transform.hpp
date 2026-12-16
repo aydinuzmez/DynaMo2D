@@ -13,6 +13,14 @@ namespace foundation {
 
 enum class FfdTransform { translate, rotate, uniform, world_x, world_y };
 
+inline bool ffd_supports_soft(FfdTransform transform) {
+    return transform == FfdTransform::translate || transform == FfdTransform::rotate || transform == FfdTransform::uniform;
+}
+
+inline Vector2 ffd_weighted_target(Vector2 position, Vector2 full, double weight) {
+    return position + (full - position) * weight;
+}
+
 struct FfdInfluenceVertex {
     Vector2 rest;
     bool selected;

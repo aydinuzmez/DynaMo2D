@@ -46,7 +46,10 @@ if(WEIGHT_BINDING_ONLY OR WEIGHT_CLEANUP_ONLY OR FFD_STAGE_ONE_ONLY)
         if(FFD_STAGE_ONE_ONLY AND (NOT log MATCHES "Mesh smoke workflow callback delivered true" OR
            NOT log MATCHES "Native FFD hard-selection world targets and invalid release verified" OR
            NOT log MATCHES "Native FFD hard-selection registered Undo/Redo, identity, pivot and unstable stack rejection verified" OR
-           NOT log MATCHES "Native FFD soft translate weighted viewport and Auto Key verified"))
+           NOT log MATCHES "Native FFD soft translate weighted viewport and Auto Key verified" OR
+           NOT log MATCHES "Native FFD soft rotate and uniform scale weighted targets and history verified" OR
+           NOT log MATCHES "FFD hidden viewport singular mesh edit synchronized panel revision" OR
+           NOT log MATCHES "Native FFD Scale hidden viewport Undo panel revision verified"))
             file(REMOVE_RECURSE "${fixture}")
             message(FATAL_ERROR "FFD viewport workflow callback or acceptance marker missing (${backend}):\n${log}")
         endif()
@@ -86,30 +89,35 @@ ${cold_log}")
 ${cold_log}")
             endif()
             message(STATUS "${backend} cold reopen PID ${consumer_pid} exited ${cold_result}: ${cold_log}")
-            set(soft_artifact "${artifact_dir}/ffd-soft.dynamo")
-            file(SHA256 "${soft_artifact}" soft_hash)
-            execute_process(COMMAND "${PROGRAM}" --project "${soft_artifact}" ${mode}
-                --ffd-cold-reopen ${cold_options}
-                RESULT_VARIABLE soft_result OUTPUT_VARIABLE soft_output ERROR_VARIABLE soft_diagnostics TIMEOUT 20)
-            set(soft_log "${soft_output}${soft_diagnostics}")
-            file(WRITE "${artifact_dir}/soft-cold.log" "${soft_log}")
-            if(NOT soft_result STREQUAL "0" OR
-               NOT soft_log MATCHES "Mesh smoke workflow callback delivered true" OR
-               NOT soft_log MATCHES "FFD soft cold reopen verified PID ([0-9]+)")
-                message(FATAL_ERROR "Cold soft FFD reopen failed (${backend}, ${soft_result}, artifact ${soft_artifact}):
-${soft_log}")
-            endif()
-            set(soft_pid "${CMAKE_MATCH_1}")
-            file(SHA256 "${soft_artifact}" reopened_soft_hash)
-            file(SHA256 "${PROGRAM}" soft_executable)
-            file(SHA256 "${artifact_dir}/ffd.png" soft_texture)
-            if(soft_pid STREQUAL producer_pid OR soft_pid STREQUAL consumer_pid OR
-               NOT soft_hash STREQUAL reopened_soft_hash OR NOT soft_executable STREQUAL executable_hash OR
-               NOT soft_texture STREQUAL texture_hash)
-                message(FATAL_ERROR "Cold soft FFD reopen process or artifact provenance mismatch:
-${soft_log}")
-            endif()
-            message(STATUS "${backend} soft artifact SHA-256 ${soft_hash}; cold PID ${soft_pid} exited ${soft_result}: ${soft_log}")
+            set(reopen_pids "${producer_pid}" "${consumer_pid}")
+            foreach(variant IN ITEMS "" "-rotate" "-scale")
+                set(soft_artifact "${artifact_dir}/ffd-soft${variant}.dynamo")
+                file(SHA256 "${soft_artifact}" soft_hash)
+                execute_process(COMMAND "${PROGRAM}" --project "${soft_artifact}" ${mode}
+                    --ffd-cold-reopen ${cold_options}
+                    RESULT_VARIABLE soft_result OUTPUT_VARIABLE soft_output ERROR_VARIABLE soft_diagnostics TIMEOUT 20)
+                set(soft_log "${soft_output}${soft_diagnostics}")
+                file(WRITE "${artifact_dir}/soft${variant}-cold.log" "${soft_log}")
+                if(NOT soft_result STREQUAL "0" OR
+                   NOT soft_log MATCHES "Mesh smoke workflow callback delivered true" OR
+                   NOT soft_log MATCHES "FFD soft cold reopen verified PID ([0-9]+)")
+                    message(FATAL_ERROR "Cold soft FFD reopen failed (${backend}, ${soft_result}, artifact ${soft_artifact}):
+    ${soft_log}")
+                endif()
+                set(soft_pid "${CMAKE_MATCH_1}")
+                file(SHA256 "${soft_artifact}" reopened_soft_hash)
+                file(SHA256 "${PROGRAM}" soft_executable)
+                file(SHA256 "${artifact_dir}/ffd.png" soft_texture)
+                list(FIND reopen_pids "${soft_pid}" prior_pid)
+                if(NOT prior_pid EQUAL -1 OR
+                   NOT soft_hash STREQUAL reopened_soft_hash OR NOT soft_executable STREQUAL executable_hash OR
+                   NOT soft_texture STREQUAL texture_hash)
+                    message(FATAL_ERROR "Cold soft FFD reopen process or artifact provenance mismatch:
+    ${soft_log}")
+                endif()
+                list(APPEND reopen_pids "${soft_pid}")
+                message(STATUS "${backend} soft artifact SHA-256 ${soft_hash}; cold PID ${soft_pid} exited ${soft_result}: ${soft_log}")
+            endforeach()
         endif()
     endforeach()
     file(REMOVE_RECURSE "${fixture}")

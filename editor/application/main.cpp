@@ -533,7 +533,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     std::unique_ptr<foundation::input::ShortcutManager> shortcuts;
     std::unique_ptr<foundation::input::InputRouter> router;
     window.setWindowTitle(QStringLiteral("DynaMo"));
-    window.resize(850, 560);
+    // The FFD fixture compares pixel regions across animation panel updates. Reserve
+    // room for the dock controls so their size hints do not resize the drawable.
+    window.resize(ffd_stage_one_smoke ? 1000 : 850, 560);
     window.statusBar()->showMessage(QStringLiteral("Initializing GPU viewport…"));
     foundation::Viewport* viewport = nullptr;
     std::unique_ptr<foundation::RigControls> rig_controls;

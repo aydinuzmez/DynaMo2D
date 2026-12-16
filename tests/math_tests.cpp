@@ -2,6 +2,7 @@
 #include "../editor/viewport/ffd_transform.hpp"
 #include <gtest/gtest.h>
 #include <random>
+#include <tuple>
 
 namespace foundation {
 namespace {
@@ -39,6 +40,26 @@ TEST(Math, FfdSoftSelectionUsesEditableSeedsWithinTriangleComponents) {
     EXPECT_FALSE(ffd_soft_weights(vertices, triangles, -1, 1));
     EXPECT_FALSE(ffd_soft_weights(vertices, triangles, 2, 10.1));
     EXPECT_FALSE(ffd_soft_weights(vertices, triangles, std::numeric_limits<double>::infinity(), 1));
+}
+
+TEST(Math, FfdSoftTransformsWeightFullWorldDisplacement) {
+    const Vector2 position{2, 0};
+    for (const auto& [weight, rotated, scaled] : {
+             std::tuple{0., Vector2{2, 0}, Vector2{2, 0}},
+             std::tuple{0.25, Vector2{1.5, 0.5}, Vector2{2.5, 0}},
+             std::tuple{0.5, Vector2{1, 1}, Vector2{3, 0}},
+             std::tuple{1., Vector2{0, 2}, Vector2{4, 0}}}) {
+        EXPECT_EQ(ffd_weighted_target(position, {0, 2}, weight), rotated);
+        EXPECT_EQ(ffd_weighted_target(position, {4, 0}, weight), scaled);
+    }
+    EXPECT_EQ(ffd_weighted_target(position, {0, -2}, 0.5), (Vector2{1, -1}));
+    EXPECT_EQ(ffd_weighted_target(position, {1, 0}, 0.5), (Vector2{1.5, 0}));
+    EXPECT_EQ(ffd_weighted_target(position, position, 0.5), position);
+    constexpr double angle_interpolation = 1.4142135623730951;
+    const auto weighted_rotation = ffd_weighted_target(position, {0, 2}, 0.5);
+    EXPECT_GT(std::hypot(weighted_rotation.x - angle_interpolation, weighted_rotation.y - angle_interpolation), 0.5);
+    EXPECT_FALSE(ffd_supports_soft(FfdTransform::world_x));
+    EXPECT_FALSE(ffd_supports_soft(FfdTransform::world_y));
 }
 
 TEST(Math, FfdPointerTransformsUseWorldAxes) {

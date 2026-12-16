@@ -3283,7 +3283,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native Stage 1 viewport FFD translation, keying and independent cold reopen passed on macOS ARM64. Native hard-selection rotation and scaling passed on macOS ARM64. Stage 3A Animate soft-selection Translate passed on macOS ARM64 in Debug, Release and ASan/UBSan. Soft Rotate and Scale and the full copy and paste workflow remain open.",
+              "acceptance_evidence": "Native Stage 1 viewport FFD translation, keying and independent cold reopen passed on macOS ARM64. Native hard-selection rotation and scaling passed on macOS ARM64. Stage 3A Animate soft-selection Translate passed on macOS ARM64 in Debug, Release and ASan/UBSan. Stage 3B soft Rotate and Uniform Scale passed in macOS ARM64 Debug, Release and ASan/UBSan. Copy and paste remains open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

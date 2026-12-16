@@ -1056,7 +1056,7 @@
       "area": "Mesh and deformation",
       "requirement": "FFD and deform keys",
       "reference": "https://en.esotericsoftware.com/spine-meshes",
-      "equivalent": "Native Stage 1 viewport translation, manual and Auto Key, independent cold reopen, native hard-selection rotation and scaling, and integrated Animate soft-selection Translate",
+      "equivalent": "Native Stage 1 viewport translation, manual and Auto Key, independent cold reopen, native hard-selection rotation and scaling, and integrated Animate soft-selection Translate, Rotate and Uniform Scale",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
@@ -1071,7 +1071,7 @@
       "roadmap_ids": [
         "DYN-P07-AC17"
       ],
-      "gap": "Soft Rotate and Scale, transferable deform keys, remaining Criterion 17 workflows and direct Windows native verification.",
+      "gap": "Transferable deform keys, remaining Criterion 17 workflows and direct Windows native verification.",
       "acceptance": "Complete multi-vertex editing, falloff and transferable deform keys.",
       "dependencies": [],
       "release": "Core v1.0",

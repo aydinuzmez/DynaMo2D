@@ -34,7 +34,7 @@ class Viewport final : public QWindow {
 
   public:
     void register_input(input::ActionRegistry& registry, QMenu& view_menu);
-    void use_animation_panel(AnimationPanel& panel) noexcept { deformation_animation_ = &panel; }
+    void use_animation_panel(AnimationPanel& panel);
     void cancel_input();
     void cancel_ffd_gesture();
     void enter_animate_mode();
@@ -265,6 +265,7 @@ class Viewport final : public QWindow {
     void schedule_draw(int delay_ms = 0);
     void draw();
     void reset_project_tools();
+    void observe_animation_panel_document();
     enum class MeshTool { none, vertex, edge, face, warp, weights };
     [[nodiscard]] bool ffd_transform_available() const;
     FfdTransform ffd_transform_ = FfdTransform::translate;
@@ -326,6 +327,7 @@ class Viewport final : public QWindow {
 
     MeshTool mesh_tool_{};
     AnimationPanel* deformation_animation_{};
+    Project::Subscription animation_panel_subscription_;
     ObjectId mesh_attachment_{};
     std::set<std::array<std::uint32_t, 3>> mesh_selection_;
     bool hide_weight_indicators_for_weld_capture_ = false;

@@ -1940,3 +1940,13 @@ Each run required native Metal presentation for both normal GPU and forced CPU d
 | Regression and persistence | PASS for the focused Stage 1 and Stage 2 regressions, Stage 3A deterministic serialization and separate-process cold reopen. Historical failed fixtures and full mesh-smoke results remain separate evidence. |
 
 Soft Rotate and Scale, transferable deform keys and the remaining Criterion 17 workflows are outside this acceptance. Windows native and D3D12 runtime remain NOT VERIFIED. The PRO-042 Windows native blocker and Issue #309 remain separate.
+
+### PRO-044 Stage 3B soft Rotate and Uniform Scale
+
+**PASS within the verified macOS ARM64 scope.** Independent review approved candidate `a61cc16666970c305548a60951d39c596f5fcbf28c8047b4f563efefede55ad8` against `76bdca8dcf230755ae4518c705b104d4a84a22b7`. Release non-GPU background passed 102/102 at final review. Independent focused native `editor.gpu-ffd-stage-one-smoke` passed 1/1 in Release (6.96 s), Debug (21.36 s) and ASan/UBSan (38.24 s) on that same candidate.
+
+Both Metal GPU and forced CPU deformation modes verified weighted displacement around the explicit-selection pivot, independent world targets at 0.002 project units, GPU coordinate readback in the GPU mode, evaluated overlays, authored keys, history and separate-process cold reopen. Hidden Undo and hidden mesh update synchronized the animation panel revision in both modes. Revision notifications are independent of draw and scoped to the active document session.
+
+The fixture corrections anchored short pointer arms to the independently checked pivot and reserved window width before the animation dock expanded. Pixel checks, tolerances and deadlines were retained. Earlier Debug forced CPU and ASan/UBSan Metal runs stopped at Rotate capture while unexposed. Exposure withdrawal remains unresolved. Passing confirmations establish functional evidence and do not close the historical failures or Issue #309.
+
+PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL and professional coverage remains 18/87. Stage 4 requires separate approval. Windows native and D3D12 runtime remain NOT VERIFIED. The PRO-042 Windows-native blocker remains separate.
