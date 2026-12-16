@@ -279,6 +279,7 @@ class Viewport final : public QWindow {
     std::optional<FfdPoseClipboard> ffd_pose_clipboard_;
     void copy_ffd_pose();
     void paste_ffd_pose();
+    bool ffd_foldover_overlay_ = false;
     bool ffd_soft_selection_ = false;
     double ffd_soft_radius_ = 10, ffd_soft_exponent_ = 1;
     struct MeshGesture {

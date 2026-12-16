@@ -7,6 +7,14 @@
 namespace foundation {
 namespace {
 
+TEST(Math, FfdFaceStateSeparatesReflectionFromLocalFold) {
+    const std::array rest{Vector2{0, 0}, Vector2{-4, 0}, Vector2{1, 3}};
+    EXPECT_EQ(ffd_face_state(rest, {Vector2{2, 1}, Vector2{-2, 1}, Vector2{4, 7}}), FfdFaceState::regular);
+    EXPECT_EQ(ffd_face_state(rest, {Vector2{2, 1}, Vector2{-2, 1}, Vector2{4, -5}}), FfdFaceState::inverted);
+    EXPECT_EQ(ffd_face_state(rest, {Vector2{2, 1}, Vector2{-2, 1}, Vector2{4, 1}}), FfdFaceState::collapsed);
+    EXPECT_EQ(ffd_face_state(rest, {Vector2{2, 1}, Vector2{-2, 1}, Vector2{4, 1.01}}), FfdFaceState::regular);
+}
+
 TEST(Math, FfdSoftSelectionUsesEditableSeedsWithinTriangleComponents) {
     const std::array vertices{
         FfdInfluenceVertex{{0, 0}, true, true}, FfdInfluenceVertex{{1, 0}, false, true},

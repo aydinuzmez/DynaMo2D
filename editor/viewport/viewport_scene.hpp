@@ -97,6 +97,7 @@ class ViewportScene {
     [[nodiscard]] ObjectId previewed_character() const noexcept { return character_; }
     [[nodiscard]] bool refresh_character_source(ObjectId id);
     [[nodiscard]] bool make_external_unique(ObjectId id, std::string name);
+    [[nodiscard]] bool mesh_uniform_reflection(ObjectId attachment) const;
     [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const;
     [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance) const;
     [[nodiscard]] ObjectId pick_target(Vector2 position, double tolerance) const;

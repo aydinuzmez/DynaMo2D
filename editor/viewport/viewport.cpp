@@ -1555,6 +1555,7 @@ void Viewport::reset_project_tools() {
     selection_revision_ = document().revision();
     mesh_tool_ = MeshTool::none;
     mesh_bind_overlay_ = false;
+    ffd_foldover_overlay_ = false;
     mesh_attachment_ = mesh_warp_ = {};
     mesh_selection_.clear();
     warp_selection_.clear();
@@ -2266,6 +2267,12 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
     add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { generate_alpha_mesh(true); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
+    add("ffd.foldover_overlay", "Toggle FFD Foldover Diagnostics", {}, {}, [this] {
+        ffd_foldover_overlay_ = !ffd_foldover_overlay_;
+        schedule_draw();
+    }, InputContext::viewport, {}, [this] {
+        return mesh_tool_ == MeshTool::vertex && viewport_mesh_record().has_value();
+    });
     add("mesh.viewport_bind_overlay", "Toggle Mesh Bind Geometry", {}, {},
         [this] { mesh_bind_overlay_ = !mesh_bind_overlay_; }, InputContext::viewport, {},
         [this] { return viewport_mesh_record().has_value(); });

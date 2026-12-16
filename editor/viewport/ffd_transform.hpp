@@ -11,6 +11,28 @@
 
 namespace foundation {
 
+enum class FfdFaceState { regular, inverted, collapsed };
+
+inline FfdFaceState ffd_face_state(const std::array<Vector2, 3>& reference,
+                                   const std::array<Vector2, 3>& evaluated) {
+    const auto area = [](const auto& points) {
+        const auto a = points[1] - points[0];
+        const auto b = points[2] - points[0];
+        return a.x * b.y - a.y * b.x;
+    };
+    const auto squared = [](Vector2 edge) { return edge.x * edge.x + edge.y * edge.y; };
+    const auto scale = [](const auto& points, auto length_squared) {
+        return std::max({length_squared(points[1] - points[0]),
+                         length_squared(points[2] - points[0]),
+                         length_squared(points[2] - points[1])});
+    };
+    // A dimensionless area tolerance accounts for float render vertex precision.
+    const auto threshold = 1e-6 * std::max(scale(reference, squared), scale(evaluated, squared));
+    const auto before = area(reference), after = area(evaluated);
+    if (std::abs(after) <= threshold) return FfdFaceState::collapsed;
+    return (before < 0) != (after < 0) ? FfdFaceState::inverted : FfdFaceState::regular;
+}
+
 enum class FfdTransform { translate, rotate, uniform, world_x, world_y };
 
 inline bool ffd_supports_soft(FfdTransform transform) {

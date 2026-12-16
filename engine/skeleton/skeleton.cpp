@@ -1249,6 +1249,49 @@ std::span<const Vector2> RigPose::mesh_skin_offsets(ObjectId attachment) const {
     const auto found = mesh_skin_offsets_.find(attachment);
     return found == mesh_skin_offsets_.end() ? std::span<const Vector2>{} : std::span<const Vector2>{found->second};
 }
+double RigPose::mesh_stage_strength(ObjectId mesh, const DeformerOperation& operation) const {
+    const auto at = definition_->stack_index_.find({mesh, operation.id});
+    if (at == definition_->stack_index_.end()) {
+        const auto preview = preview_stack_.find({mesh, operation.id});
+        return preview == preview_stack_.end() ? operation.strength : preview->second;
+    }
+    const auto index = at->second;
+    return !driven_stack_strengths_.empty() ? driven_stack_strengths_[index] :
+        animated_stack_strengths_.empty() ? operation.strength : animated_stack_strengths_[index];
+}
+
+bool RigPose::mesh_uniform_reflection(const EvaluatedMesh& attachment) const {
+    const auto& mesh = *attachment.definition;
+    const auto stack = definition_->mesh_stacks_.find(mesh.id());
+    bool reflected = false;
+    bool skin = stack == definition_->mesh_stacks_.end();
+    if (stack != definition_->mesh_stacks_.end()) {
+        for (const auto& operation : stack->second) {
+            if (!operation.enabled) continue;
+            const auto strength = mesh_stage_strength(mesh.id(), operation);
+            if (operation.kind == DeformerKind::skinning) skin = strength > 0;
+            if (operation.kind != DeformerKind::affine) continue;
+            const auto& m = operation.affine.linear;
+            const Matrix2 affine{std::lerp(1., m.m00, strength), m.m01 * strength,
+                                 m.m10 * strength, std::lerp(1., m.m11, strength)};
+            if (affine.determinant() < 0) reflected = !reflected;
+        }
+    }
+    // A shared skinning transform applies to the entire mesh. Differing maps
+    // can change winding locally and must remain part of the diagnosis.
+    if (!skin || attachment.sparse_weights || mesh.used_bones().empty()) return reflected;
+    const auto transform = [&](std::size_t bone) {
+        return world_[bone] * mesh.mesh_to_bone()[bone];
+    };
+    const auto shared = transform(mesh.used_bones().front());
+    if ((shared.linear.determinant() < 0) == (mesh.mesh_to_bind().linear.determinant() < 0) ||
+        !std::ranges::all_of(mesh.used_bones(), [&](auto bone) { return transform(bone) == shared; }))
+        return reflected;
+    for (std::size_t i = 0; i < mesh.vertices().size(); ++i)
+        if (mesh.influences(i).empty()) return reflected;
+    return !reflected;
+}
+
 MeshDeformationInput RigPose::mesh_deformation(ObjectId attachment) const {
     const auto found = mesh_warp_state_.find(attachment);
     if (found == mesh_warp_state_.end() || found->second.warps.empty())
@@ -1360,14 +1403,7 @@ void RigPose::attachments() {
             };
             const auto stack = definition_->mesh_stacks_.find(attachment.definition.mesh);
             const auto stack_strength_value = [&](const DeformerOperation& operation) {
-                const auto at = definition_->stack_index_.find({attachment.definition.mesh, operation.id});
-                if (at == definition_->stack_index_.end()) {
-                    const auto preview = preview_stack_.find({attachment.definition.mesh, operation.id});
-                    return preview == preview_stack_.end() ? operation.strength : preview->second;
-                }
-                const auto index = at->second;
-                return !driven_stack_strengths_.empty() ? driven_stack_strengths_[index] :
-                    animated_stack_strengths_.empty() ? operation.strength : animated_stack_strengths_[index];
+                return mesh_stage_strength(attachment.definition.mesh, operation);
             };
             const auto enabled = [&](DeformerKind kind) {
                 return stack == definition_->mesh_stacks_.end() ||

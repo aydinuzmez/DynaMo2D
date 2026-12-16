@@ -286,6 +286,8 @@ class RigPose {
     /// Pre-skin offsets for an active attachment, or an empty span for an undeformed rest mesh.
     [[nodiscard]] std::span<const Vector2> mesh_skin_offsets(ObjectId attachment) const;
     /// Inputs used by the viewport compute path. The CPU positions remain available for picking and fallback.
+    /// Orientation parity of uniform stack affines and common skinning, relative to bind geometry.
+    [[nodiscard]] bool mesh_uniform_reflection(const EvaluatedMesh& attachment) const;
     [[nodiscard]] MeshDeformationInput mesh_deformation(ObjectId attachment) const;
     /// Number of active attachments whose geometry was recomputed in the last evaluation.
     [[nodiscard]] std::size_t recomputed_drive_curves() const noexcept { return recomputed_drive_curves_; }
@@ -330,6 +332,8 @@ class RigPose {
 
   private:
     friend class AnimationMixer;
+    [[nodiscard]] double mesh_stage_strength(ObjectId mesh, const DeformerOperation& operation) const;
+
     struct AnimatedSlot {
         std::optional<std::string> key;
         std::array<double, 4> tint;

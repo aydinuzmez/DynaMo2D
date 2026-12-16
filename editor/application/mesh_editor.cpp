@@ -2047,6 +2047,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
              std::pair{"ffd.scale", "FFD Uniform Scale"}, std::pair{"ffd.scale_x", "FFD Scale World X"},
              std::pair{"ffd.scale_y", "FFD Scale World Y"},
              std::pair{"ffd.copy_pose", "Copy FFD Pose"}, std::pair{"ffd.paste_pose", "Paste FFD Pose"},
+             std::pair{"ffd.foldover_overlay", "Toggle FFD Foldover Diagnostics"},
              std::pair{"ffd.soft.toggle", "Toggle FFD Soft Selection"},
              std::pair{"ffd.soft.radius", "FFD Soft Selection Radius…"},
              std::pair{"ffd.soft.exponent", "FFD Soft Selection Falloff…"}}) {

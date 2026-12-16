@@ -873,6 +873,16 @@ void ViewportScene::clear_weight_preview() {
     if (!dirty_)
         evaluate_rigs();
 }
+bool ViewportScene::mesh_uniform_reflection(ObjectId requested) const {
+    for (const auto& [id, rig] : rigs_) {
+        static_cast<void>(id);
+        const auto meshes = rig.pose->meshes();
+        const auto attachment = std::ranges::find(meshes, requested, &EvaluatedMesh::id);
+        if (attachment != meshes.end())
+            return rig.pose->mesh_uniform_reflection(*attachment);
+    }
+    return false;
+}
 ProjectResult<std::vector<MeshStageResult>> ViewportScene::inspect_mesh_stages(ObjectId requested) const {
     for (const auto& [id, rig] : rigs_) {
         static_cast<void>(id);

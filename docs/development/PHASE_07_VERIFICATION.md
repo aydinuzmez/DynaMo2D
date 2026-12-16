@@ -1958,3 +1958,11 @@ PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL and pr
 Acceptance covers same-mesh Animate pose paste, manual Key Edited and isolated Auto Key, same-rig cross-clip deform keys, named write scope, atomic collision, stale context, pinned ownership, clip boundary and defensive tick-overflow rejection. The fixture verifies the transferred destination pose after reopening and exact history and state preservation where applicable.
 
 Earlier fixtures failed on an incorrect key ID expectation and an unbound mesh tool after returning from character preview. The diagnosed mesh remained visible with three vertices. The fixture now selects the source attachment and invokes the registered vertex tool before evaluating it. Historical exposure failures remain open and separate from these fixture corrections. PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL and coverage remains 18/87. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+### PRO-044 evaluated foldover overlay
+
+**PASS within the verified macOS ARM64 scope.** Independent review accepted source/test patch SHA-256 `5c4edc4c8d62a8e2d18e14bf53f070c79ea460f22b4ae410dcb5087ad588954a` against `63417cd95f83e03d5463b7c8cb6b7ceb6c2dfa93`. Independent Release non-GPU background passed 103/103. Focused native `editor.gpu-ffd-stage-one-smoke` passed 1/1 in Release (7.57 s), Debug (24.31 s) and ASan/UBSan (40.63 s).
+
+Both Metal GPU and forced CPU modes distinguished local inversion and collapse from shared reflection. Each mode measured 197 inversion and 160 collapse pixels in localized framebuffer checks. Actual GPU readback and independent world-coordinate oracles, authored FFD, explicit playhead changes, Undo/Redo and attachment or session cleanup passed. The overlay preserves document and animation state. Continuous playback and arbitrary heterogeneous skinning reflection are outside the evidence scope.
+
+Historical exposure failures remain open. FFD Reset remains open. PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL, and coverage remains 18/87. Windows native and D3D12 runtime remain NOT VERIFIED.

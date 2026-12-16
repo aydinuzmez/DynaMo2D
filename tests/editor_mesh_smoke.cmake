@@ -48,6 +48,7 @@ if(WEIGHT_BINDING_ONLY OR WEIGHT_CLEANUP_ONLY OR FFD_STAGE_ONE_ONLY)
            NOT log MATCHES "Native FFD hard-selection registered Undo/Redo, identity, pivot and unstable stack rejection verified" OR
            NOT log MATCHES "Native FFD soft translate weighted viewport and Auto Key verified" OR
            NOT log MATCHES "Native FFD soft rotate and uniform scale weighted targets and history verified" OR
+           NOT log MATCHES "Native FFD foldover diagnostics distinguished reflection, inversion and collapse" OR
            NOT log MATCHES "FFD hidden viewport singular mesh edit synchronized panel revision" OR
            NOT log MATCHES "Native FFD Scale hidden viewport Undo panel revision verified" OR
            NOT log MATCHES "Native FFD pose clipboard and cross-clip deform key transfer verified"))

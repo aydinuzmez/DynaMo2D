@@ -2088,6 +2088,33 @@ void Viewport::draw_mesh_edit() {
                              {0.25f, 0.8f, 1, static_cast<float>(0.35 + 0.65 * vertex.influence)});
         }
     }
+    if (ffd_foldover_overlay_ && mesh_tool_ == MeshTool::vertex) {
+        const auto record = viewport_mesh_record();
+        const auto attachment = document().object(active->id);
+        const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+        if (mesh && attachment && mesh->vertices.size() == active->mesh->vertices.size()) {
+            const auto bind = active->transform * mesh->mesh_to_bind * attachment->local;
+            const bool reflected = scene_.mesh_uniform_reflection(active->id);
+            const auto& indices = active->mesh->indices;
+            for (std::size_t first = 0; first + 2 < indices.size(); first += 3) {
+                std::array<Vector2, 3> reference, evaluated;
+                for (std::size_t corner = 0; corner < 3; ++corner) {
+                    const auto vertex_index = indices[first + corner];
+                    reference[corner] = bind.local_to_world(mesh->vertices[vertex_index].position);
+                    evaluated[corner] = mesh_world(*active, vertex_index);
+                }
+                if (reflected) std::swap(reference[1], reference[2]);
+                const auto state = ffd_face_state(reference, evaluated);
+                if (state == FfdFaceState::regular) continue;
+                const auto color = state == FfdFaceState::collapsed ?
+                    render::Color{1, 0.55f, 0.12f, 1} : render::Color{1, 0.12f, 0.45f, 1};
+                for (std::size_t corner = 0; corner < 3; ++corner)
+                    geometry_.line(evaluated[corner], evaluated[(corner + 1) % 3], 2 * unit, color);
+                geometry_.circle((evaluated[0] + evaluated[1] + evaluated[2]) * (1.0 / 3),
+                                 4 * unit, 2 * unit, color);
+            }
+        }
+    }
     if (mesh_bind_overlay_) {
         const auto record = viewport_mesh_record();
         const auto attachment = document().object(active->id);
@@ -3099,6 +3126,132 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
             return fail(__LINE__);
         }
     }
+    const auto foldover_marks = [&] {
+        auto prior = std::exchange(geometry_, {});
+        draw_mesh_edit();
+        std::array<std::size_t, 2> counts{};
+        for (const auto& vertex : geometry_.vertices) {
+            if (vertex.color == render::Color{1, 0.12f, 0.45f, 1}) ++counts[0];
+            if (vertex.color == render::Color{1, 0.55f, 0.12f, 1}) ++counts[1];
+        }
+        geometry_ = std::move(prior);
+        return counts;
+    };
+    const auto fold_capture = [&](QString name, Vector2 world, bool collapsed) {
+        const auto destination = artifact.isEmpty() ? QDir(files.path()) : QFileInfo(artifact).absoluteDir();
+        const auto file = destination.filePath(name);
+        QEventLoop loop;
+        auto delivered = std::make_shared<bool>(false);
+        capture(file, [guard = QPointer(&loop), delivered](bool success) {
+            *delivered = success;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        loop.exec();
+        QFile png(file);
+        if (!*delivered || !png.open(QIODevice::ReadOnly)) return false;
+        const auto bytes = png.readAll();
+        const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                               static_cast<std::size_t>(bytes.size())});
+        if (!image) return false;
+        const auto at = camera_.screen(world) * devicePixelRatio();
+        const auto x = static_cast<int>(at.x), y = static_cast<int>(at.y);
+        const auto radius = static_cast<int>(std::ceil(7 * devicePixelRatio()));
+        if (x < radius || y < radius || x + radius >= static_cast<int>(image->width) ||
+            y + radius >= static_cast<int>(image->height)) return false;
+        int matches = 0;
+        for (auto row = y - radius; row <= y + radius; ++row)
+            for (auto column = x - radius; column <= x + radius; ++column) {
+                const auto pixel = 4 * (static_cast<std::size_t>(row) * image->width + static_cast<std::size_t>(column));
+                const auto red = image->rgba[pixel], green = image->rgba[pixel + 1], blue = image->rgba[pixel + 2];
+                if (red > 220 && red - green > 25 &&
+                    (collapsed ? green - blue > 35 : blue - green > 35)) ++matches;
+            }
+        qInfo() << "FFD foldover framebuffer diagnostic pixels" << name << matches;
+        return matches > 0;
+    };
+    const auto fold_positions = [&](const std::array<Vector2, 3>& expected) {
+        const auto* item = mesh_item();
+        if (!item || item->mesh->vertices.size() != expected.size()) return false;
+        const auto gpu = gpu_deformation_ && renderer_ ? renderer_->verify_skin_positions(*item) : std::nullopt;
+        if (gpu_deformation_ && (!gpu || gpu->size() != expected.size())) return false;
+        for (std::uint32_t index = 0; index < expected.size(); ++index) {
+            const auto error = mesh_world(*item, index) - expected[index];
+            if (std::hypot(error.x, error.y) > 0.002) return false;
+            if (gpu) {
+                const auto residual = (*gpu)[index] - expected[index];
+                if (std::hypot(residual.x, residual.y) > 0.002) return false;
+            }
+        }
+        return true;
+    };
+    const auto fold_state = ProjectFormat::encode(document());
+    const auto fold_pending = deformation_animation_->exercise_pending_snapshot();
+    const auto fold_history = document().history_usage();
+    const auto fold_dirty = document().dirty();
+    if (ffd_foldover_overlay_ || !input_actions_->invoke("ffd.foldover_overlay") ||
+        foldover_marks() != std::array<std::size_t, 2>{}) return fail(__LINE__);
+    scene_.preview_ffd_points({{ids[6], {7, 14}}});
+    const auto folded_marks = foldover_marks();
+    constexpr std::array folded_expected{Vector2{-4, 62}, Vector2{-16, 14}, Vector2{10, 44}};
+    camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+    camera_.center = {-3, 32};
+    camera_.zoom = 4;
+    framed_ = true;
+    if (!fold_positions(folded_expected) ||
+        !fold_capture(QStringLiteral("ffd-fold-inverted.png"), {-10.0 / 3, 40}, false)) return fail(__LINE__);
+    scene_.preview_ffd_points({});
+    const auto restored_fold_state = ProjectFormat::encode(document());
+    if (!fold_state || !restored_fold_state || folded_marks[0] == 0 || folded_marks[1] != 0 ||
+        foldover_marks() != std::array<std::size_t, 2>{} ||
+        *restored_fold_state != *fold_state ||
+        deformation_animation_->exercise_pending_snapshot() != fold_pending ||
+        document().history_usage().undo_entries != fold_history.undo_entries ||
+        document().history_usage().redo_entries != fold_history.redo_entries ||
+        document().dirty() != fold_dirty) return fail(__LINE__);
+    const auto fold_clip = document().object(ids[8]);
+    if (!fold_clip) return fail(__LINE__);
+    const auto reflection_key = document().animation_key_watermark(ids[8]) + 1;
+    if (!document().execute(EditAnimationKeys{ids[8], {{ids[1], AnimationChannel::scale_x, reflection_key,
+            AnimationKey{reflection_key, 48000, -1.}}}}) ||
+        !deformation_animation_->exercise_wait_for_document_revision() ||
+        !deformation_animation_->exercise_ffd_reopened_clip(ids[8], 48000)) return fail(__LINE__);
+    scene_.prepare();
+    if (!fold_positions({Vector2{4, 17}, Vector2{16, 14}, Vector2{-10, 44}}) ||
+        foldover_marks() != std::array<std::size_t, 2>{}) return fail(__LINE__);
+    scene_.preview_ffd_points({{ids[6], {7, 14}}});
+    if (!fold_positions({Vector2{4, 62}, Vector2{16, 14}, Vector2{-10, 44}}) ||
+        foldover_marks()[0] == 0) return fail(__LINE__);
+    scene_.preview_ffd_points({});
+    if (!input_actions_->invoke("history.undo") || document().object(ids[8]) != fold_clip ||
+        !deformation_animation_->exercise_wait_for_document_revision()) return fail(__LINE__);
+    auto authored_fold = std::get<AnimationDefinition>(fold_clip->rig);
+    const auto fold_track = std::ranges::find_if(authored_fold.tracks, [&](const auto& track) {
+        return track.target == ids[6] && track.channel == AnimationChannel::ffd_y;
+    });
+    if (fold_track == authored_fold.tracks.end()) return fail(__LINE__);
+    const auto fold_key = std::ranges::find(fold_track->keys, 48000, &AnimationKey::time);
+    if (fold_key == fold_track->keys.end()) return fail(__LINE__);
+    fold_key->value = 14.;
+    const auto fold_at = [&](AnimationTick tick, bool inverted) {
+        if (!deformation_animation_->exercise_ffd_reopened_clip(ids[8], tick)) return false;
+        scene_.prepare();
+        const auto marks = foldover_marks();
+        return (marks[0] != 0) == inverted && marks[1] == 0;
+    };
+    if (!document().execute(UpdateRig{ids[8], authored_fold}) ||
+        !deformation_animation_->exercise_wait_for_document_revision() ||
+        !fold_at(24000, false) || !fold_at(48000, true) ||
+        !input_actions_->invoke("history.undo") || document().object(ids[8]) != fold_clip ||
+        !fold_at(48000, false) ||
+        !input_actions_->invoke("history.redo") || !fold_at(48000, true)) return fail(__LINE__);
+    select_object(ids[1]);
+    if (foldover_marks() != std::array<std::size_t, 2>{}) return fail(__LINE__);
+    select_object(ids[4]);
+    if (!input_actions_->invoke("mesh.viewport_vertices") || !fold_at(48000, true) ||
+        !input_actions_->invoke("history.undo") || document().object(ids[8]) != fold_clip ||
+        !open_project(path) || ffd_foldover_overlay_ || !restore_transform_context() ||
+        !input_actions_->invoke("ffd.foldover_overlay")) return fail(__LINE__);
     // At full strength this affine maps every FFD input to y=20. Rotation
     // around the two selected vertices' centroid requires different y values,
     // so the stack Jacobian has rank one and cannot reach either target.
@@ -3148,6 +3301,13 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold) {
         const auto error = mesh_world(*singular_item, i) - singular_expected[i];
         if (std::hypot(error.x, error.y) > 0.002) return fail(__LINE__);
     }
+    const auto collapsed_marks = foldover_marks();
+    if (!fold_positions(singular_expected) ||
+        !fold_capture(QStringLiteral("ffd-fold-collapsed.png"), {-10.0 / 3, 20}, true)) return fail(__LINE__);
+    if (collapsed_marks[0] != 0 || collapsed_marks[1] == 0 ||
+        !input_actions_->invoke("ffd.foldover_overlay") ||
+        foldover_marks() != std::array<std::size_t, 2>{}) return fail(__LINE__);
+    qInfo("Native FFD foldover diagnostics distinguished reflection, inversion and collapse");
     if (!input_actions_->invoke("animation.auto_key")) return fail(__LINE__);
     deformation_animation_->stage_inspector_values(pending_bone);
     if (!unrelated_pending() || !input_actions_->invoke("animation.auto_key") ||
