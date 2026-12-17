@@ -2,6 +2,18 @@
 
 CTest exercises the native lifecycle, duplicate starts, shutdown and restart, log sink failures, platform and build metadata, and the monotonic stopwatch. Headless process checks verify lifecycle output, version-only mode and invalid arguments. The tests require neither Qt nor a GPU. The CI matrix covers headless and desktop compilation in Debug and Release on macOS ARM64 and Windows x64. Hosted CI uses its existing test filters and does not exercise native presentation. See [GitHub's hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 
+## Local-first verification and Foundation CI
+
+On an eligible Mac, start with an affected-target build and focused macOS ARM64 background tests. Use the matrix-equivalent profiles on the final candidate as applicable. Foundation covers Editor Debug and Release and Headless Debug, Release and ASan/UBSan. Keep intermediate commits local and publish the completed checkpoint in one push when possible. When acceptance calls for native behavior, run the relevant fixture in an authorized graphical session and record its result separately.
+
+Foundation's existing PR checks, qualifying develop pushes, tags, and manual dispatch retain their current checks, test filters and configurations. A local result is evidence for the tested SHA. Hosted results still carry the repository's required check and release verification evidence. When an eligible Mac is unavailable, use hosted macOS for the applicable build and background checks and record any native verification still pending.
+
+For the next three published checkpoints, use the existing private checkpoint ledger:
+
+- Start the tally at checkpoint kickoff. Record the checkpoint ID and count each successful publication push to the target branch through checkpoint completion, including corrective pushes. Record the SHA of each push.
+- Record the Foundation run and attempt for each observed SHA. For each macOS job, record its queue time as job start minus run creation for the first attempt. For a rerun, use the attempt start if available and label it separately. Record queued, cancelled before runner assignment, or no run when there is no measurable start. Preserve retries and the original result.
+- Record local test configuration, counts and wall time separately if measured. After checkpoint three, compare the collected push counts and macOS queue times before proposing any CI trigger change.
+
 ## macOS ARM64 test profiles
 
 Use the background preset for routine local development. Configure once per build

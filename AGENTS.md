@@ -81,10 +81,11 @@ Before engineering work, identify the roadmap and feature requirement IDs. Prese
 
 ### Local test execution
 
-Use the macOS ARM64 background CTest preset for routine agent development.
-Run native GUI or full desktop verification only in an explicitly authorized
-graphical session. Record background and native evidence separately. See the
-[testing guide](docs/development/TESTING_GUIDE.md) for the profile commands.
+Use local macOS ARM64 verification as the default when an eligible Mac is available. Build affected targets and run focused background tests during development. Keep intermediate commits local and group the reviewed changes into one publication push per completed checkpoint when possible. Verify the applicable configurations on the final candidate SHA and follow all existing acceptance and release gates.
+
+Run native GUI or full desktop verification only in an explicitly authorized graphical session. Record background, native and hosted evidence separately. Keep Foundation's existing required checks, platform matrix, tag validation and manual runs. Use hosted macOS when the local Mac is unavailable and record any outstanding native acceptance separately.
+
+For the next three published checkpoints, record publication push counts and GitHub Foundation queue times in the existing private checkpoint ledger. See the [testing guide](docs/development/TESTING_GUIDE.md) for test profiles and measurement rules.
 
 ### Primary Git checkout
 
