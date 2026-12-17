@@ -29,7 +29,7 @@ jobs:
           call "%DYNAMO_VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
           if /i not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 1
-          cl /nologo /W4 /EHsc /Fe:"%RUNNER_TEMP%\dynamo-d3d12-probe.exe" .github\diagnostics\windows_d3d12.cpp /link dxgi.lib d3d12.lib user32.lib > "%RUNNER_TEMP%\dynamo-probe-compile.log" 2>&1
+          cl /nologo /W4 /EHsc /Fe:"%RUNNER_TEMP%\dynamo-d3d12-probe.exe" .github\diagnostics\windows_d3d12.cpp /link dxgi.lib dxcore.lib d3d12.lib user32.lib > "%RUNNER_TEMP%\dynamo-probe-compile.log" 2>&1
           set "DYNAMO_EXIT=%ERRORLEVEL%"
           type "%RUNNER_TEMP%\dynamo-probe-compile.log"
           powershell -NoLogo -NoProfile -NonInteractive -File .github\diagnostics\windows_d3d12_annotation.ps1 -LogPath "%RUNNER_TEMP%\dynamo-probe-compile.log" -Title "DXGI probe build"
@@ -72,8 +72,6 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake --build --preset windows-x64-editor-release --target foundation_editor
           if errorlevel 1 exit /b 1
-          set "DYNAMO_TRACE_FIRST_FRAME=1"
-          ctest --preset windows-x64-editor-release --no-tests=error -V -R "^editor[.]gpu-smoke$"
-          set "DYNAMO_EXIT=%ERRORLEVEL%"
-          if exist build\windows-x64-editor-release\Testing\Temporary\LastTest.log powershell -NoLogo -NoProfile -NonInteractive -File .github\diagnostics\windows_d3d12_annotation.ps1 -LogPath build\windows-x64-editor-release\Testing\Temporary\LastTest.log -Title "Editor presentation smoke"
-          exit /b %DYNAMO_EXIT%
+      - name: Run the existing editor smoke with the pinned Windows Qt plugin
+        shell: pwsh
+        run: ./.github/diagnostics/windows_editor_presentation.ps1

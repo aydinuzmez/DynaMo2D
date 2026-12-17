@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $lines = @(Get-Content -LiteralPath $LogPath)
 $relevant = @($lines | Where-Object {
-    $_ -match 'hresult|process_session|open_input_desktop|enumerated|explicit_warp|error|failed|Presented|gpu\.|gpu-smoke|tests passed|Timeout|No tests|shutdown'
+    $_ -match 'hresult|process_session|open_input_desktop|enumerated|explicit_warp|error|failed|Presented|qt[.]|qwindows|platform plugin|gpu\.|gpu-smoke|tests passed|Timeout|No tests|shutdown'
 })
 if ($relevant.Count -eq 0) {
     $relevant = @($lines | Select-Object -Last 12)
