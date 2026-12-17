@@ -35,6 +35,8 @@ Native main-viewport topology editing is verified on macOS ARM64. The broader me
 
 Weight binding and painting passed native macOS ARM64 acceptance, including exact Auto Weights, Reset to Inherited, locked strokes, rendered falloff feedback, and pinned-rig persistence. The selected-vertex normalization and pruning workflow also passed its macOS ARM64 checkpoint. Explicit weight copy between compatible mesh attachments passed native macOS ARM64 Release verification. Barycentric weight projection also passed on macOS ARM64 Release. Explicit coincident boundary welding also passed on macOS ARM64 Release. The broader professional weight painting criterion remains Testing / PARTIAL. [Professional weight painting status](https://github.com/aydinuzmez/DynaMo2D/issues/195)
 
+The project Asset Browser imports project-local PNGs and supports replacing artwork while preserving attachment references. Verified on macOS ARM64 Release. [Asset workflow evidence](docs/development/PHASE_07_VERIFICATION.md#pro-059-png-import-and-replacement-acceptance)
+
 ## Planned
 
 The independent v1.0 goal is comprehensive functional coverage of applicable stable professional 2D animation capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)

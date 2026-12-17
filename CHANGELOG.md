@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Asset Browser imports project-local PNGs, displays image dimensions and reports malformed images during replacement. Resized replacement is verified in the macOS ARM64 Release Metal viewport.
+
 - Added Frame Selection and horizontal viewport flip. Verified rendered overlays, reflected picking and unchanged edit history on macOS ARM64 Release at Retina scale.
 
 - Added a project asset browser for locating missing PNGs and relinking them by file or folder without changing attachment references. Verified portable save and reopen on macOS ARM64 Release.

@@ -1379,20 +1379,22 @@
       "id": "PRO-059",
       "area": "Import and export",
       "requirement": "Image asset import and updates",
-      "equivalent": "Native asset registration and texture decoding",
+      "equivalent": "Project-local PNG import and image replacement",
       "implementation_evidence": [
-        "engine/scene/project_format.cpp"
+        "editor/application/main.cpp",
+        "editor/viewport/viewport_scene.cpp",
+        "engine/scene/project.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L181"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-059-png-import-and-replacement-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC32"
       ],
-      "gap": "Verify supported image formats, image size changes and replacement diagnostics.",
+      "gap": "Verified for project-local PNG and distinct-file replacement. Windows native verification is tracked separately.",
       "acceptance": "Verify supported image formats, image size changes and replacement diagnostics.",
       "dependencies": [],
       "release": "Core v1.0",
