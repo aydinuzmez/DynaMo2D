@@ -13,6 +13,7 @@ struct Camera {
     Vector2 center{};
     Vector2 viewport{1, 1};
     double zoom = 1;
+    bool flipped_x = false;
     [[nodiscard]] Vector2 screen(Vector2 world) const noexcept;
     [[nodiscard]] Vector2 world(Vector2 screen) const noexcept;
     void pan(Vector2 screen_delta) noexcept;

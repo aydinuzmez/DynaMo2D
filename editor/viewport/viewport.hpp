@@ -168,7 +168,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_group_drag(char tool = 'g', const std::function<void()>& interrupt = {});
     [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {}, bool replace_document = false);
     [[nodiscard]] bool exercise_bone_names();
-    [[nodiscard]] bool exercise_input();
+    [[nodiscard]] bool exercise_input(QWidget& host);
     [[nodiscard]] bool exercise_attachment_outlines();
     /// Test one presented animation frame against its evaluated attachment geometry.
     [[nodiscard]] bool exercise_outline_frame();

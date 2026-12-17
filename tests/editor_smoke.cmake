@@ -53,8 +53,9 @@ elseif(MODE STREQUAL "gpu-rig-control-authoring")
 ${log}")
     endif()
 elseif(MODE STREQUAL "gpu-input-smoke")
-    if(NOT log MATCHES "Shortcut dispatch and gesture cancellation true")
-        message(FATAL_ERROR "Input dispatch did not pass:
+    if(NOT log MATCHES "Shortcut dispatch and gesture cancellation true" OR
+       NOT log MATCHES "Native viewport framing, flip, flipped picking and overlays verified at DPR")
+        message(FATAL_ERROR "Input dispatch or viewport navigation did not pass:
 ${log}")
     endif()
 elseif(MODE STREQUAL "gpu-edit-smoke")

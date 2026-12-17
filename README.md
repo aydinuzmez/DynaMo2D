@@ -20,7 +20,7 @@ DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in
 
 - **Rigging and skeletal animation** — bones, IK and transform constraints, shared character rigs, linked instances, character-specific overrides and shared animation clips.
 - **Mesh and deformation** — weighted skinning and weight painting, free-form deformation (FFD), nested warps, non-destructive deformation stacks and driven parameters.
-- **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts.
+- **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts. Frame Selection and horizontal viewport flip are verified on macOS ARM64 Release.
 - **Headless core** — C++23 project operations with stable IDs, undo/redo and project format v6.
 
 ## In development

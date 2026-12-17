@@ -13,12 +13,12 @@ bool triangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c) noexcept {
 }
 } // namespace
 Vector2 Camera::screen(Vector2 p) const noexcept {
-    return {(p.x - center.x) * zoom + viewport.x / 2, (center.y - p.y) * zoom + viewport.y / 2};
+    return {(p.x - center.x) * zoom * (flipped_x ? -1 : 1) + viewport.x / 2, (center.y - p.y) * zoom + viewport.y / 2};
 }
 Vector2 Camera::world(Vector2 p) const noexcept {
-    return {(p.x - viewport.x / 2) / zoom + center.x, (viewport.y / 2 - p.y) / zoom + center.y};
+    return {(p.x - viewport.x / 2) / zoom * (flipped_x ? -1 : 1) + center.x, (viewport.y / 2 - p.y) / zoom + center.y};
 }
-void Camera::pan(Vector2 p) noexcept { center = center + Vector2{-p.x / zoom, p.y / zoom}; }
+void Camera::pan(Vector2 p) noexcept { center = center + Vector2{(flipped_x ? p.x : -p.x) / zoom, p.y / zoom}; }
 void Camera::zoom_at(Vector2 cursor, double factor) noexcept {
     if (!(factor > 0) || !std::isfinite(factor))
         return;

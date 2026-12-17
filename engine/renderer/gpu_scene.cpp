@@ -234,7 +234,7 @@ bool GpuScene::encode(const wgpu::RenderPassEncoder& pass, const Geometry& geome
     }
     const std::array<float, 4> uniform{static_cast<float>(camera.center.x),
                                        static_cast<float>(camera.center.y),
-                                       static_cast<float>(2 * camera.zoom / camera.viewport.x),
+                                       static_cast<float>((camera.flipped_x ? -2 : 2) * camera.zoom / camera.viewport.x),
                                        static_cast<float>(2 * camera.zoom / camera.viewport.y)};
     queue_.WriteBuffer(uniform_, 0, uniform.data(), sizeof(uniform));
     stats_.uploaded += sizeof(uniform);

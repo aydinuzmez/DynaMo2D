@@ -172,20 +172,22 @@
       "id": "PRO-008",
       "area": "Project and authoring",
       "requirement": "Viewport navigation and display options",
-      "equivalent": "Native navigation and scoped inputs",
+      "equivalent": "Viewport framing, horizontal view flip and display overlays",
       "implementation_evidence": [
-        "editor/application/rig_controls.hpp"
+        "editor/viewport/viewport.cpp",
+        "engine/renderer/scene.cpp",
+        "engine/renderer/gpu_scene.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L156"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-008-viewport-navigation-and-display-options-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal at device pixel ratio 2. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC07"
       ],
-      "gap": "Verify view flip, framing, overlays and interaction at high DPI.",
+      "gap": "Windows native verification is separate. The broader viewport navigation criterion remains PARTIAL.",
       "acceptance": "Verify view flip, framing, overlays and interaction at high DPI.",
       "dependencies": [],
       "release": "Core v1.0",

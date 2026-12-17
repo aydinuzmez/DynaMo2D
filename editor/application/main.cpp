@@ -1047,13 +1047,15 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             if (input_smoke) {
                 if (std::exchange(input_smoke_started, true)) return;
-                const bool ok = viewport->exercise_input();
-                qInfo() << "Shortcut dispatch and gesture cancellation" << ok;
-                const auto evidence = qEnvironmentVariable("DYNAMO_GROUP_TRANSFORM_CAPTURE");
-                if (ok && !evidence.isEmpty())
-                    viewport->capture(evidence, [&app](bool captured) { app.exit(captured ? 0 : 1); });
-                else
-                    QTimer::singleShot(0, &app, [&app, ok] { app.exit(ok ? 0 : 1); });
+                QTimer::singleShot(0, &app, [viewport, &app, &window] {
+                    const bool ok = viewport->exercise_input(window);
+                    qInfo() << "Shortcut dispatch and gesture cancellation" << ok;
+                    const auto evidence = qEnvironmentVariable("DYNAMO_GROUP_TRANSFORM_CAPTURE");
+                    if (ok && !evidence.isEmpty())
+                        viewport->capture(evidence, [&app](bool captured) { app.exit(captured ? 0 : 1); });
+                    else
+                        app.exit(ok ? 0 : 1);
+                });
                 return;
             }
             if (rig_smoke) {

@@ -96,7 +96,7 @@ void Viewport::append_bone_names(double unit) {
         const auto column = static_cast<float>(i % static_cast<std::size_t>(columns));
         const auto row = static_cast<float>(i / static_cast<std::size_t>(columns));
         for (auto& vertex : mesh.vertices) {
-            vertex.u = (vertex.u + column) / static_cast<float>(columns);
+            vertex.u = ((camera_.flipped_x ? 1 - vertex.u : vertex.u) + column) / static_cast<float>(columns);
             vertex.v = (vertex.v + row) / static_cast<float>(rows);
         }
         const auto [bone, origin] = origins[i];
@@ -262,7 +262,9 @@ void Viewport::draw() {
     if (animated_)
         scene_.animate();
     geometry_.rebuild({});
-    const auto top_left = camera_.world({0, 0}), bottom_right = camera_.world(camera_.viewport);
+    const auto first_corner = camera_.world({0, 0}), last_corner = camera_.world(camera_.viewport);
+    const Vector2 top_left{std::min(first_corner.x, last_corner.x), first_corner.y};
+    const Vector2 bottom_right{std::max(first_corner.x, last_corner.x), last_corner.y};
     const auto unit = 1 / camera_.zoom;
     if (grid_) {
         const auto step = std::pow(2.0, std::ceil(std::log2(34 * unit)));
@@ -1212,7 +1214,7 @@ bool Viewport::exercise_attachment_outlines() {
     return hovered_id() == target && selected_.size() == 2;
 }
 
-bool Viewport::exercise_input() {
+bool Viewport::exercise_input(QWidget& host) {
     if (scene_.items.empty())
         return false;
     auto send = [&](QEvent::Type type, int key, Qt::KeyboardModifiers mods, const QString& characters) {
@@ -1390,6 +1392,120 @@ bool Viewport::exercise_input() {
         !input_actions_->invoke("editor.tools.world_axes")) return false;
     qInfo("Reflected and sheared local-axis translation verified against authored basis");
     qInfo("Multi-object transform preserved descendants and verified pointer translate, rotate, scale, shear and nudge");
+    const auto navigation_revision = document().revision();
+    const auto navigation_history = document().history_usage();
+    const auto camera_before_navigation = camera_;
+    const auto nav_action = [this](const char* action) { return input_actions_->invoke(QString::fromLatin1(action)); };
+    select_objects({id});
+    const auto nav_fail = [](const char* step) {
+        qWarning() << "Native viewport navigation failed at" << step;
+        return false;
+    };
+    auto bounds = render::bounds(scene_.items.front());
+    const auto child_item = std::ranges::find(scene_.items, child, &render::Item::id);
+    if (child_item == scene_.items.end()) return nav_fail("hierarchy fixture");
+    const auto child_bounds = render::bounds(*child_item);
+    bounds.expand(child_bounds.minimum);
+    bounds.expand(child_bounds.maximum);
+    const auto expected_center = (bounds.minimum + bounds.maximum) * 0.5;
+    if (bounds.empty() || !nav_action("viewport.frame_selection") ||
+        std::hypot(camera_.center.x - expected_center.x, camera_.center.y - expected_center.y) > 1e-8 ||
+        !nav_action("viewport.frame_all") || camera_.center == expected_center)
+        return nav_fail("framing");
+    const auto point_world = scene_.items.front().transform.translation;
+    const auto unflipped = camera_.screen(point_world);
+    QTemporaryDir captures;
+    const auto pixels = [&](const char* name) {
+        const auto path = captures.filePath(QString::fromLatin1(name));
+        if (!isExposed()) {
+            qInfo() << "Activating native test host before capture" << name;
+            host.raise();
+            host.activateWindow();
+        }
+        QEventLoop wait;
+        const auto result = std::make_shared<std::optional<bool>>();
+        capture(path, [guard = QPointer(&wait), result](bool ok) {
+            *result = ok;
+            if (guard) guard->quit();
+        });
+        QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+        if (!result->has_value()) wait.exec();
+        QFile file(path);
+        QByteArray bytes;
+        if (result->value_or(false) && file.open(QIODevice::ReadOnly)) bytes = file.readAll();
+        return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                   static_cast<std::size_t>(bytes.size())});
+    };
+    if (!captures.isValid() || !overlays_ || !nav_action("viewport.overlays")) return false;
+    const auto before_flip = pixels("normal.png");
+    if (!nav_action("viewport.flip_horizontal")) return false;
+    const auto flipped = camera_.screen(point_world);
+    const auto round_trip = camera_.world(flipped) - point_world;
+    if (std::abs(unflipped.x + flipped.x - width()) > 1e-8 ||
+        std::abs(unflipped.y - flipped.y) > 1e-8 || std::hypot(round_trip.x, round_trip.y) > 1e-8)
+        return false;
+    const auto flipped_image = pixels("flipped.png");
+    if (!nav_action("viewport.overlays")) return false;
+    const auto overlay_image = pixels("overlays.png");
+    const auto physical = size() * devicePixelRatio();
+    const auto expected_size = [&](const auto& image) {
+        return image && image->width == static_cast<std::uint32_t>(physical.width()) &&
+            image->height == static_cast<std::uint32_t>(physical.height());
+    };
+    if (!expected_size(before_flip) || !expected_size(flipped_image) || !expected_size(overlay_image)) {
+        qWarning() << "Expected framebuffer size" << physical << "capture availability"
+                   << bool(before_flip) << bool(flipped_image) << bool(overlay_image);
+        return nav_fail("framebuffer size");
+    }
+    const auto difference = [](const auto& a, std::size_t offset_a, const auto& b, std::size_t offset_b) {
+        int max_delta = 0;
+        for (std::size_t channel = 0; channel < 3; ++channel)
+            max_delta = std::max(max_delta, std::abs(int(a.rgba[offset_a + channel]) - int(b.rgba[offset_b + channel])));
+        return max_delta;
+    };
+    std::size_t mirrored_changes = 0, overlay_changes = 0;
+    for (std::size_t y = 0; y < before_flip->height; ++y) {
+        for (std::size_t x = 0; x < before_flip->width; ++x) {
+            const auto offset = (y * before_flip->width + x) * 4;
+            const auto reflected_offset = (y * before_flip->width + (before_flip->width - 1 - x)) * 4;
+            if (difference(*before_flip, offset, *flipped_image, offset) > 16 &&
+                difference(*before_flip, reflected_offset, *flipped_image, offset) <= 3) ++mirrored_changes;
+            if (difference(*flipped_image, offset, *overlay_image, offset) > 16) ++overlay_changes;
+        }
+    }
+    if (mirrored_changes < 64 || overlay_changes < 16) {
+        qWarning() << "Mirrored and overlay pixel changes" << mirrored_changes << overlay_changes;
+        return nav_fail("framebuffer differences");
+    }
+    const auto unflipped_camera = [&] {
+        auto camera = camera_;
+        camera.flipped_x = false;
+        return camera;
+    }();
+    std::optional<QPointF> pick_point;
+    for (int y = 12; y < height() - 12 && !pick_point; y += 8) {
+        for (int x = 12; x < width() - 12; x += 8) {
+            if (render::pick(scene_.items, unflipped_camera.world({double(x), double(y)})) != id) continue;
+            pick_point = QPointF(width() - x, y);
+            break;
+        }
+    }
+    if (!pick_point) return nav_fail("visible fixture pick point");
+    send(QEvent::KeyPress, Qt::Key_Escape, {}, {});
+    pointer(QEvent::MouseButtonPress, *pick_point, Qt::LeftButton, Qt::LeftButton);
+    pointer(QEvent::MouseButtonRelease, *pick_point, Qt::LeftButton, {});
+    if (selected_object() != id) {
+        qWarning() << "Reflected pointer selected a different target at" << *pick_point;
+        return nav_fail("flipped picking");
+    }
+    if (!nav_action("viewport.flip_horizontal") || camera_.flipped_x) return nav_fail("restore view");
+    if (document().revision() != navigation_revision ||
+        document().history_usage().undo_entries != navigation_history.undo_entries ||
+        document().history_usage().redo_entries != navigation_history.redo_entries) return nav_fail("history");
+    camera_ = camera_before_navigation;
+    qInfo() << "Native viewport framing, flip, flipped picking and overlays verified at DPR"
+            << devicePixelRatio() << "physical pixels" << physical << "mirrored and overlay changes"
+            << mirrored_changes << overlay_changes;
     return true;
 }
 bool Viewport::exercise_editing() {
@@ -2409,9 +2525,20 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             selected.push_back(bone.id);
         change_selection(std::move(selected));
     });
-    add("viewport.frame_all", "Zoom To Fit", "General", "Zoom To Fit", [this] {
+    const auto frame = [this](bool selection_only) {
+        const auto included = [this, selection_only](ObjectId id) {
+            if (!selection_only) return true;
+            while (id) {
+                if (std::ranges::find(selected_, id) != selected_.end()) return true;
+                const auto record = document().object(id);
+                if (!record) break;
+                id = record->parent;
+            }
+            return false;
+        };
         BoundingBox2D all;
         for (const auto& item : scene_.items) {
+            if (!included(item.id)) continue;
             const auto b = render::bounds(item);
             if (!b.empty()) {
                 all.expand(b.minimum);
@@ -2419,10 +2546,18 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             }
         }
         for (const auto& bone : scene_.bones) {
+            if (!included(bone.id)) continue;
             all.expand(bone.origin);
             all.expand(bone.tip);
         }
         camera_.frame(all);
+    };
+    add("viewport.frame_all", "Zoom To Fit", "General", "Zoom To Fit", [frame] { frame(false); });
+    add("viewport.frame_selection", "Frame Selection", {}, {}, [frame] { frame(true); },
+        InputContext::global, {}, [this] { return !selected_.empty(); });
+    add("viewport.flip_horizontal", "Flip View Horizontally", {}, {}, [this] {
+        cancel_input();
+        camera_.flipped_x = !camera_.flipped_x;
     });
     add("viewport.zoom_100", "Zoom To 100%", "General", "Zoom To 100%", [this] { camera_.zoom = 1; });
     add("viewport.grid", "Toggle Grid", {}, {}, [this] { grid_ = !grid_; });
