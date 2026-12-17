@@ -514,6 +514,8 @@ class Viewport final : public QWindow {
     bool availability_animate_ = false;
     std::vector<std::vector<ObjectId>> selections_{{}};
     std::size_t selection_index_ = 0;
+    void store_selection_group(std::size_t index);
+    [[nodiscard]] std::vector<ObjectId> selection_group(std::size_t index) const;
     std::array<std::vector<ObjectId>, 10> groups_;
     Vector2 last_, box_start_, press_at_;
     ObjectId pressed_object_{}, pressed_target_{};

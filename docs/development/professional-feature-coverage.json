@@ -197,22 +197,21 @@
       "id": "PRO-009",
       "area": "Project and authoring",
       "requirement": "Selection groups and rapid selection",
-      "equivalent": "Unified typed selection",
+      "equivalent": "Persistent numbered object selection groups with replace and add recall",
       "implementation_evidence": [
-        "editor/application/rig_controls.hpp"
+        "editor/viewport/viewport.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L150",
-        "docs/development/PHASE_07_VERIFICATION.md#L155"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-009-persistent-numbered-selection-groups"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC01",
         "DYN-P07-AC06"
       ],
-      "gap": "Persist and recall named or numbered selection groups across supported tools.",
+      "gap": "Verified for numbered object groups. Component selections retain their existing tool-specific behavior. Windows native verification is separate.",
       "acceptance": "Persist and recall named or numbered selection groups across supported tools.",
       "dependencies": [],
       "release": "Core v1.0",

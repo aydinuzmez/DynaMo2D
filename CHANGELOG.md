@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Numbered object selection groups now persist in saved projects. Storing a group supports Undo/Redo, and recall works across the verified Setup and Animate tools.
+
 - Added File > Welcome with keyboard-accessible recent projects and an editable two-bone rig sample. Verified on macOS ARM64 Release.
 
 - The Diagnostics dock shows project structure counts, last-frame viewport metrics, and geometry and texture costs for the selected attachment. Verified on macOS ARM64 Release.

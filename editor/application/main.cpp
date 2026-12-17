@@ -342,6 +342,67 @@ class EditorWindow final : public QMainWindow {
 #endif
     }
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+    bool exercise_selection_groups(const foundation::input::ActionRegistry& actions) {
+        using namespace foundation;
+        const auto fail = [](const char* step) {
+            qWarning() << "Native selection groups failed at" << step;
+            return false;
+        };
+        QEventLoop first_frame;
+        bool presented = false;
+        viewport->observe_outline_frames([&] {
+            presented = true;
+            QTimer::singleShot(0, &first_frame, &QEventLoop::quit);
+        });
+        QTimer::singleShot(2000, &first_frame, &QEventLoop::quit);
+        viewport->redraw();
+        first_frame.exec();
+        viewport->observe_outline_frames({});
+        if (!presented) return fail("first presentation");
+        if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
+        const auto created = viewport->document().execute(std::array<ProjectCommand, 3>{
+            CreateObject{"First object"}, CreateObject{"Second object"}, CreateObject{"Third object"}
+        });
+        if (!created) return fail("fixture");
+        const auto& ids = created->created_objects;
+        const std::array group{ids[1], ids[0]};
+        auto& project = viewport->document();
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        viewport->select_objects({ids[1], ids[0]});
+        const auto key = [&](int value, Qt::KeyboardModifiers modifiers) {
+            QKeyEvent event(QEvent::KeyPress, value, modifiers, QString(QChar(value)));
+            QCoreApplication::sendEvent(viewport, &event);
+        };
+        key(Qt::Key_1, input::primary_modifier());
+        if (project.revision() != revision + 1 || project.history_usage().undo_entries != history.undo_entries + 1)
+            return fail("keyboard store");
+        if (!actions.invoke("history.undo") || !actions.invoke("selection.set.1") ||
+            !viewport->selected_objects().empty() || !actions.invoke("history.redo"))
+            return fail("undo and redo store");
+        QTemporaryDir directory;
+        const auto path = directory.filePath("Groups.dynamo");
+        if (!directory.isValid() || !viewport->save_project(path) || !actions.invoke("project.new") ||
+            !actions.invoke("selection.set.1") || !viewport->selected_objects().empty() ||
+            !viewport->open_project(path)) return fail("document isolation and reopen");
+        const auto reopened_revision = viewport->document().revision();
+        if (!actions.invoke("tool.rotate")) return fail("rotate tool");
+        if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
+        key(Qt::Key_1, {});
+        if (!std::ranges::equal(viewport->selected_objects(), group)) return fail("ordered keyboard recall");
+        viewport->select_object(ids[2]);
+        if (!actions.invoke("animation.mode") || actions.mode() != input::EditorMode::animate ||
+            !actions.invoke("tool.translate") || !actions.invoke("selection.add.1") ||
+            !std::ranges::equal(viewport->selected_objects(), std::array{ids[2], ids[1], ids[0]}) ||
+            viewport->document().revision() != reopened_revision || viewport->project_dirty() ||
+            viewport->document().history_usage().undo_entries != 0) return fail("additive recall is read-only");
+        if (!actions.invoke("animation.mode") || actions.mode() != input::EditorMode::setup ||
+            !viewport->document().execute(DeleteObject{ids[1]}) || !actions.invoke("selection.set.1") ||
+            !std::ranges::equal(viewport->selected_objects(), std::array{ids[0]})) return fail("deleted member");
+        qInfo("Native numbered selection group persistence, additive recall, history and isolation verified");
+        return true;
+    }
+
     bool exercise_welcome(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         const auto fail = [](const char* step) {
@@ -956,9 +1017,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool rig_control_smoke = arguments.contains(QStringLiteral("--gpu-rig-control-authoring"));
     const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
+    const bool selection_groups_smoke = arguments.contains(QStringLiteral("--selection-groups-smoke"));
     const bool welcome_smoke = arguments.contains(QStringLiteral("--welcome-smoke"));
     const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
-    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke ||
+    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     const auto restart_at = arguments.indexOf(QStringLiteral("--workspace-restart-smoke"));
@@ -1698,6 +1760,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (selection_groups_smoke) {
+                app.exit(fresh && window.exercise_selection_groups(actions) ? 0 : 1);
+                return;
+            }
             if (welcome_smoke) {
                 app.exit(fresh && window.exercise_welcome(actions) ? 0 : 1);
                 return;

@@ -11,6 +11,9 @@
 
 #include "renderer/png.hpp"
 #include "foundation/animation.hpp"
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include "foundation/project_format.hpp"
+#endif
 #include <QDebug>
 #include <QEvent>
 #include <QEventLoop>
@@ -2355,6 +2358,48 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
     cancel_input();
     change_selection({});
 }
+void Viewport::store_selection_group(std::size_t index) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    auto settings = document().settings();
+    const auto key = "editor.selection-group.v1." + std::to_string(index);
+    if (selected_.empty()) {
+        settings.erase(key);
+    } else {
+        std::string encoded;
+        for (const auto id : selected_) {
+            if (!encoded.empty()) encoded += ',';
+            encoded += id_string(id);
+        }
+        settings.insert_or_assign(key, std::move(encoded));
+    }
+    const auto result = document().execute(UpdateSettings{std::move(settings)},
+                                           {document().id(), document().revision()});
+    if (!result) qWarning().noquote() << QString::fromStdString(result.error().detail);
+    schedule_draw();
+#else
+    groups_[index] = selected_;
+#endif
+}
+
+std::vector<ObjectId> Viewport::selection_group(std::size_t index) const {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto settings = scene_.document()->settings();
+    const auto entry = settings.find("editor.selection-group.v1." + std::to_string(index));
+    if (entry == settings.end()) return {};
+    std::vector<ObjectId> group;
+    auto remaining = std::string_view(entry->second);
+    while (!remaining.empty()) {
+        const auto separator = remaining.find(',');
+        if (const auto id = parse_object_id(remaining.substr(0, separator))) group.push_back(id);
+        if (separator == std::string_view::npos) break;
+        remaining.remove_prefix(separator + 1);
+    }
+    return group;
+#else
+    return groups_[index];
+#endif
+}
+
 void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu) {
     input_actions_ = &registry;
     using namespace input;
@@ -2628,13 +2673,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         const auto number = QString::number(index);
         const auto name = "Store Selection " + number;
         registry.add({"selection.store." + number, name, "Selection", name, InputContext::viewport, false,
-                      false, [this, index](Trigger) { groups_[index] = selected_; }});
+                      false, [this, index](Trigger) { store_selection_group(index); }});
         for (const auto append : {false, true}) {
             const auto recall = (append ? "Add Selection " : "Set Selection ") + number;
             registry.add({(append ? "selection.add." : "selection.set.") + number, recall, "Selection",
                           recall, InputContext::viewport, false, false, [this, index, append](Trigger) {
                               auto result = append ? selected_ : std::vector<ObjectId>{};
-                              for (const auto id : groups_[index])
+                              for (const auto id : selection_group(index))
                                   if (scene_.document()->object(id) &&
                                       std::ranges::find(result, id) == result.end())
                                       result.push_back(id);
