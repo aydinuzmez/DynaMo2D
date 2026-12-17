@@ -3,7 +3,7 @@
 
 ## Product Vision
 
-Build a high-performance, AI-native 2D skeletal animation editor with feature parity with Spine, native Python scripting, MCP integration, and Unity and Unreal Engine runtimes.
+Build a high-performance, AI-native 2D skeletal animation editor covering the Core professional animation requirements, native Python scripting, MCP integration, and Unity and Unreal Engine runtimes.
 
 ## Architecture
 
@@ -27,7 +27,7 @@ Build a high-performance, AI-native 2D skeletal animation editor with feature pa
 - Every major feature must include automated tests.
 - Every performance claim must be benchmarked.
 - Never introduce platform-specific code without abstraction.
-- Never copy proprietary Spine source code or assets.
+- Never copy proprietary third-party source code or assets.
 
 ## Agent Workflow
 
@@ -49,11 +49,11 @@ DynaMo maintains an independent, centralized shortcut and input architecture. Dy
 
 Extend that interaction model for DynaMo-specific features and keep normal mesh, weight, FFD, and warp authoring on the textured character in the main viewport. Use the authoritative Command API for persistent edits.
 
-Record verified interaction behavior by version and platform. Treat installed beta builds as separate evidence. Claim historical Spine 4.3.00 parity only where verified, and verify Windows independently.
+Record verified interaction behavior by version and platform. Treat installed beta builds as separate evidence. Claim historical reference editor 4.3.00 parity only where verified, and verify Windows independently.
 
 ## Independent Implementation and Behavioral References
 
-DynaMo is an independently developed 2D skeletal animation editor and runtime. Spine and other professional animation tools may inform user experience, animation workflows, shortcuts, mouse interactions, feature expectations, viewport behavior and usability.
+DynaMo is an independently developed 2D skeletal animation editor and runtime. Professional animation tools may inform user experience, animation workflows, shortcuts, mouse interactions, feature expectations, viewport behavior and usability.
 
 Independently author or appropriately license all DynaMo source code, configuration, visual assets and branding. Keep proprietary source, protected artwork and proprietary reference files out of the project. Credit relevant workflow references without implying affiliation, endorsement or certified compatibility.
 
@@ -88,7 +88,7 @@ graphical session. Record background and native evidence separately. See the
 
 ### Primary Git checkout
 
-Use the existing SpineProject directory containing this file as the primary checkout for development, commits, and pushes. Its upstream is `origin` at `https://github.com/aydinuzmez/DynaMo2D.git`, with local `develop` tracking `origin/develop`. Use this checkout for routine development and publication. Keep historical publication checkouts as local evidence.
+Use the existing checkout containing this file as the primary checkout for development, commits, and pushes. Its upstream is `origin` at `https://github.com/aydinuzmez/DynaMo2D.git`, with local `develop` tracking `origin/develop`. Use this checkout for routine development and publication. Keep historical publication checkouts as local evidence.
 
 Preserve private snapshot commits and tool-managed refs. Push only the explicitly intended public branch. Before committing, review staged paths and diffs for original branding metadata, private reports, credentials, nested repositories, and build artifacts. Inspect `git status --short`, stage each reviewed path with `git add -- <path>`, and check `git diff --cached --name-only` and `git diff --cached` before committing. Preserve unrelated working edits. Use the reviewed public logo and icon variants for publication.
 

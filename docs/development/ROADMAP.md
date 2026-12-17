@@ -10,7 +10,7 @@ Native macOS ARM64 verification covers integrated FFD translation and keying, in
 
 **Windows v1.1** targets the first supported Windows x64 desktop release. Verify native Direct3D 12 presentation, physical keyboard and mouse input, the full professional editor workflows and installer on Windows hardware. Windows Debug and Release builds and applicable hosted tests continue during v1.0 development. [Windows desktop acceptance](https://github.com/aydinuzmez/DynaMo2D/issues/94) · [Physical input acceptance](https://github.com/aydinuzmez/DynaMo2D/issues/109)
 
-**Future Features** are Post-v1.0 and non-blocking. Should Have work covers advanced Python productivity, community skill distribution and dependency tooling, expanded artistic and evaluation skills, BAT/VAT, advanced instancing and baking, comprehensive historical Spine parity, and native Intel Mac desktop support. Good to Have work covers all of Phase 09.1 and optional embedded models or chatbots. The existing feature designs and verification records continue to apply to their stated scopes.
+**Future Features** are Post-v1.0 and non-blocking. Should Have work covers advanced Python productivity, community skill distribution and dependency tooling, expanded artistic and evaluation skills, BAT/VAT, advanced instancing and baking, comprehensive historical reference editor parity, and native Intel Mac desktop support. Good to Have work covers all of Phase 09.1 and optional embedded models or chatbots. The existing feature designs and verification records continue to apply to their stated scopes.
 
 **Research & Development** is non-blocking with no target release. AI-Assisted 2.5D Rotation investigates consistent novel viewpoints from a single illustration or attachment. Gaussian splatting is one candidate alongside mesh-based, neural rendering, image generation and hybrid approaches. Implementation requires explicit owner approval.
 
@@ -20,7 +20,7 @@ The [development inventory](development-inventory.json) is the complete mapping 
 
 ### Professional coverage gate
 
-The independent [professional feature audit](PROFESSIONAL_FEATURE_COVERAGE.md) establishes the Spine Professional 4.3.26 functional benchmark and maps every audited essential workflow to Core work. Path and physics constraints, additional attachments, production mesh and animation workflows, PSD and atlas pipelines, media and batch exports, and standard Unity and Unreal runtime behavior are required. Existing phases and their verification remain historical evidence. The macOS v1.0 readiness gate additionally requires all 87 applicable professional coverage rows to be Implemented and PASS within their required verification scope. The existing non-blocking Future and R&D work remains separate. The audit adds ten Core issue records.
+The independent [professional feature audit](PROFESSIONAL_FEATURE_COVERAGE.md) establishes the professional 2D animation benchmark and maps every audited essential workflow to Core work. Path and physics constraints, additional attachments, production mesh and animation workflows, PSD and atlas pipelines, media and batch exports, and standard Unity and Unreal runtime behavior are required. Existing phases and their verification remain historical evidence. The macOS v1.0 readiness gate additionally requires all 87 applicable professional coverage rows to be Implemented and PASS within their required verification scope. The existing non-blocking Future and R&D work remains separate. The audit adds ten Core issue records.
 
 ## Phase 01
 
@@ -41,7 +41,7 @@ Long-term engineering targets include responsive native interaction, 120 Hz pres
 Phase 04 added skeletal setup, FK and IK, constraints, slots, region attachments, skins and native file workflows. Phase 04.1 adds DynaMo's linked-character model, reusable embedded rigs, pinned external sources and portable Save As. Phase 05 will bind tracks to stable rig and bone IDs. Windows x64 and Direct3D 12 remain pending.
 
 
-The Phase 04.1 input addendum establishes the versioned Spine Compatible baseline and documents current coverage in the [compatibility matrix](../design/SPINE_INPUT_COMPATIBILITY.md). Phase 05 activates animation contexts and actions. Phase 06 adds mesh and weight tool bindings. Phase 07 adds the profile editing interface and complete workflow verification.
+The Phase 04.1 input addendum records the historical input baseline and documents current coverage in the [compatibility matrix](../design/INPUT_COMPATIBILITY.md). Phase 05 activates animation contexts and actions. Phase 06 adds mesh and weight tool bindings. Phase 07 adds the profile editing interface and complete workflow verification.
 
 ## Phase 09 — MCP and extensible skills
 
@@ -55,7 +55,7 @@ The Phase 04.1 input addendum establishes the versioned Spine Compatible baselin
 
 ## Phase 05 — Animation foundations
 
-Phase 05 introduces clip authoring, headless playback and mixing, animation inspection and a native Animation dock. Stable rig and bone binding supports shared Beacon clips on linked characters. Remaining timeline and graph refinements and precise Spine interaction verification are tracked in the Phase 05 verification report and input compatibility matrix.
+Phase 05 introduces clip authoring, headless playback and mixing, animation inspection and a native Animation dock. Stable rig and bone binding supports shared Beacon clips on linked characters. Remaining timeline and graph refinements and precise reference editor interaction verification are tracked in the Phase 05 verification report and input compatibility matrix.
 
 ## Phase 06 — Deformation and rig controls (closed on verified macOS)
 
@@ -109,7 +109,7 @@ Criterion 11 is closed within the verified native macOS scope. The Setup workflo
 
 Criterion 12 is closed within the verified native macOS scope. Slot configuration, same-rig region and mesh attachments, skin mapping, semantic draw order, and linked appearance now have native authoring coverage. Metal pixel checks verify overlapping artwork, blend and skin changes. The v6 reopen test preserves persistent identities and shared geometry.
 
-Historical Spine interaction parity, Windows x64, Direct3D 12 and physical display scanout remain NOT VERIFIED. Phase 08 requires explicit approval.
+Historical reference editor interaction parity, Windows x64, Direct3D 12 and physical display scanout remain NOT VERIFIED. Phase 08 requires explicit approval.
 
 ## Application icon and branding
 

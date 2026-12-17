@@ -33,7 +33,7 @@ if(FOUNDATION_EDITOR AND VCPKG_TARGET_TRIPLET STREQUAL "arm64-osx" AND CMAKE_TOO
     include(cmake/QtArm64Port.cmake)
 endif()
 
-project(SpineProject VERSION 0.1.0 LANGUAGES CXX)
+project(DynaMo2D VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/ProjectTarget.cmake)
 
 add_library(foundation_core STATIC engine/core/core.cpp engine/math/math.cpp engine/scene/project.cpp engine/skeleton/skeleton.cpp engine/animation/animation.cpp engine/deformation/deformation.cpp

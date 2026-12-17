@@ -75,7 +75,7 @@ Reported Apple M4 Pro performance:
 
 Treat these as existing reported baselines, not independently verified guarantees.
 
-Windows x64, Direct3D 12, and exact Spine editor 4.3.00 interaction compatibility remain unverified.
+Windows x64, Direct3D 12, and exact reference editor 4.3.00 interaction compatibility remain unverified.
 
 ## 3. Mandatory Architecture Audit
 
@@ -744,7 +744,7 @@ Do not spend this phase implementing the final professional visual design.
 
 Phase 07 remains responsible for final dock layouts, workspaces, visual polish, and comprehensive interaction refinement.
 
-## 20. Spine-Compatible Input Architecture
+## 20. Professional Input Architecture
 
 Continue using:
 
@@ -752,7 +752,7 @@ Continue using:
 - ShortcutManager.
 - InputRouter.
 
-Use the existing supplied Spine-compatible hotkey baseline.
+Use the existing supplied professional hotkey baseline.
 
 Implement relevant mesh and weight editing bindings where corresponding actions exist.
 
@@ -770,15 +770,15 @@ Preserve:
 
 New Warp Deformer and Custom Rig Control actions may require DynaMo-specific bindings.
 
-Avoid overriding existing Spine-compatible bindings without explicit conflict handling.
+Avoid overriding existing professional bindings without explicit conflict handling.
 
 Update:
 
-`docs/design/SPINE_INPUT_COMPATIBILITY.md`
+`docs/design/INPUT_COMPATIBILITY.md`
 
 Clearly distinguish implemented, partial, deferred, and unverified actions.
 
-Do not claim exact Spine editor 4.3.00 compatibility without evidence.
+Do not claim exact reference editor 4.3.00 compatibility without evidence.
 
 ## 21. Command API and Transaction Requirements
 
@@ -1046,7 +1046,7 @@ Document hardware, viewport resolution, scene complexity, build configuration, a
 
 Extend the existing original Beacon, Ember, Twilight, and Surveyor demonstration assets.
 
-Do not use proprietary Spine or Live2D sample assets.
+Do not use proprietary third-party sample assets.
 
 Create a demonstration showing:
 
@@ -1202,7 +1202,7 @@ Update:
 
 - `docs/development/PERFORMANCE_BASELINE.md`
 - `docs/development/ROADMAP.md`
-- `docs/design/SPINE_INPUT_COMPATIBILITY.md`
+- `docs/design/INPUT_COMPATIBILITY.md`
 - Relevant core API documentation.
 
 Preserve historical verification evidence.

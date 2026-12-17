@@ -70,7 +70,7 @@ Keep the implementation suitable for future mesh, warp, and custom rig control c
 
 Do not implement the final professional editor appearance. That remains Phase 07.
 
-## 5. Spine-Compatible Input
+## 5. Professional Input
 
 Continue using the centralized:
 
@@ -78,7 +78,7 @@ Continue using the centralized:
 - ShortcutManager
 - InputRouter
 
-Use the existing supplied Spine hotkey reference and compatibility matrix.
+Use the supplied reference shortcut profile and compatibility matrix.
 
 Verify implemented animation editing actions, keyboard modifiers, focus handling, temporary tools, and mouse interactions.
 
@@ -86,13 +86,13 @@ Do not introduce independent hardcoded shortcut systems.
 
 Update:
 
-`docs/design/SPINE_INPUT_COMPATIBILITY.md`
+`docs/design/INPUT_COMPATIBILITY.md`
 
 Clearly distinguish implemented, partially implemented, deferred, and unverified interactions.
 
-Full Spine interaction parity remains a Phase 07 requirement.
+Full reference editor interaction parity remains a Phase 07 requirement.
 
-Do not claim exact Spine editor 4.3.00 compatibility without appropriate evidence.
+Do not claim exact reference editor 4.3.00 compatibility without appropriate evidence.
 
 ## 6. Production GPU Playback Profiling
 
@@ -387,7 +387,7 @@ Update:
 
 - `docs/development/PHASE_05_VERIFICATION.md`
 - `docs/development/PERFORMANCE_BASELINE.md`
-- `docs/design/SPINE_INPUT_COMPATIBILITY.md`
+- `docs/design/INPUT_COMPATIBILITY.md`
 - `docs/ROADMAP.md` or the existing canonical roadmap.
 - Relevant architecture and API documentation.
 

@@ -1,7 +1,7 @@
 # DynaMo — Phase 07 Master Specification
 
 > Release scope. The original 40 criteria and historical acceptance tally are preserved. The supplied-action audit and historical compatibility criteria are Future. DynaMo Default, configurable shortcuts and essential production authoring remain Core. See the [release roadmap](../development/ROADMAP.md#release-scope).
-## Professional Editor & Spine-Compatible User Experience
+## Professional Editor and User Experience
 
 ## 1. Phase Authorization
 
@@ -22,8 +22,8 @@ Read and follow:
 - Phase 05 and 05.1 animation documentation.
 - Phase 06 verification report.
 - Performance baseline.
-- Spine input compatibility documentation.
-- Supplied Spine hotkey reference.
+- reference input compatibility documentation.
+- Supplied reference shortcut profile.
 
 Preserve all previously accepted engine functionality.
 
@@ -35,9 +35,9 @@ Do not begin Phase 08 without explicit approval.
 
 DynaMo is an open-source, professional, AI-native 2D skeletal animation editor.
 
-Its interaction model must be familiar to experienced Spine users while supporting DynaMo-specific capabilities.
+Its interaction model must be familiar to experienced 2D animators while supporting DynaMo-specific capabilities.
 
-The default experience must be Spine-compatible for equivalent functionality.
+The default experience must follow the documented professional interaction requirements for equivalent functionality.
 
 This is a mandatory product requirement, not an optional theme or shortcut preset.
 
@@ -199,7 +199,7 @@ Avoid hard-coded visual values scattered across editor widgets.
 
 Use original or appropriately licensed icons and visual assets.
 
-Do not copy proprietary Spine artwork, icons, branding, or source code.
+Do not copy proprietary third-party artwork, icons, branding, or source code.
 
 Interaction compatibility does not require copying proprietary visual assets.
 
@@ -236,7 +236,7 @@ Prepare architectural extension points for future:
 
 Do not implement those future systems during Phase 07.
 
-## 8. Spine Compatibility Audit
+## 8. Reference Workflow Compatibility Audit
 
 Perform a systematic interaction compatibility audit.
 
@@ -246,9 +246,9 @@ The supplied reference is the authoritative binding baseline.
 
 Preserve the distinction between:
 
-- Spine Launcher 4.3.00.
-- Previously inspected Spine Editor 4.3.39-beta.
-- Unverified historical Spine Editor 4.3.00 behavior.
+- reference application launcher 4.3.00.
+- Previously inspected reference editor 4.3.39-beta.
+- Unverified historical reference editor 4.3.00 behavior.
 
 Do not claim exact historical version parity without direct evidence.
 
@@ -307,7 +307,7 @@ Prevent conflicting shortcuts from executing unrelated actions.
 
 Do not distribute independent shortcut implementations across individual widgets.
 
-Preserve the Spine Compatible profile as the default.
+Preserve the DynaMo Default profile as the default.
 
 ## 10. Shortcut Configuration
 
@@ -327,7 +327,7 @@ Support:
 - Creating custom profiles.
 - Importing profiles.
 - Exporting profiles.
-- Restoring the Spine Compatible default.
+- Restoring the DynaMo Default profile.
 
 Preserve case-sensitive bindings, punctuation, alternate bindings, and supported numeric keypad distinctions.
 
@@ -652,7 +652,7 @@ Preserve one undo operation per completed stroke.
 
 Escape must cancel the stroke.
 
-Ensure the workflow is consistent with Spine-compatible interaction expectations for equivalent tools.
+Ensure the workflow is consistent with professional interaction expectations for equivalent tools.
 
 Verify exact locked influences, normalization of unlocked values and deterministic tie handling in opt-in pruning. Validate rig, topology and bind compatibility before weight transfer. Preserve one-step history and character isolation.
 
@@ -711,7 +711,7 @@ Use consistent visual distinctions between active, inactive, parent, and child l
 
 Do not require a separate warp editing window.
 
-DynaMo-specific warp interactions must extend the established Spine-compatible interaction model naturally.
+DynaMo-specific warp interactions must extend the established professional interaction model naturally.
 
 ## 22. Deformer Stack Interface
 
@@ -1015,7 +1015,7 @@ Persist settings safely.
 
 Provide reset-to-default behavior.
 
-The default interaction configuration must remain Spine Compatible.
+The default interaction configuration must remain DynaMo Default.
 
 ## 32. Diagnostics and Error Reporting
 
@@ -1254,7 +1254,7 @@ Execute Phase 07 in controlled milestones.
 
 ### Milestone E — Compatibility and Professional Polish
 
-- Spine compatibility audit.
+- reference workflow compatibility audit.
 - Shortcut configuration.
 - Editor preferences.
 - Diagnostics.
@@ -1325,14 +1325,14 @@ Update:
 
 - Canonical roadmap.
 - Performance baseline.
-- Spine input compatibility matrix.
+- reference input compatibility matrix.
 - Editor architecture documentation.
 - Relevant architecture decision records.
 - User-facing workflow documentation.
 - Shortcut documentation.
 - Workspace documentation.
 
-Preserve the permanent Spine compatibility requirement in AGENTS.md.
+Preserve the permanent reference workflow compatibility requirement in AGENTS.md.
 
 Document all intentional interaction differences and their reasons.
 
@@ -1392,7 +1392,7 @@ Evaluate the following 40 acceptance criteria individually.
 25. Playback and ghosting controls.
 26. Auto Key and keyframe authoring.
 27. Centralized input dispatch.
-28. Spine Compatible default shortcut profile.
+28. DynaMo Default shortcut profile.
 29. Complete audit of all 394 reference actions.
 30. Verified compatible interactions for applicable supported functionality.
 31. Shortcut configuration and conflict management.
@@ -1418,7 +1418,7 @@ Do not mark a criterion PASS merely because an interface exists.
 
 The corresponding workflow must be functional and verified.
 
-Historical Spine version equivalence must remain explicitly unverified where reference evidence is unavailable.
+Historical reference editor version equivalence must remain explicitly unverified where reference evidence is unavailable.
 
 Unsupported platform verification must remain explicitly unverified.
 
@@ -1429,7 +1429,7 @@ At the end of Phase 07, provide:
 - Acceptance summary for all 40 criteria.
 - Milestone completion summary.
 - Implemented editor capabilities.
-- Spine compatibility coverage statistics.
+- reference workflow compatibility coverage statistics.
 - Remaining unsupported reference actions.
 - Known interaction differences.
 - Complete automated test matrix.

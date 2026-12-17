@@ -147,7 +147,7 @@ void edit_shortcuts(QMainWindow& window, const input::ActionRegistry& registry,
         QString source = "--- " + action->category + " ---\n";
         for (const auto& line : typed.split('\n'))
             source += action->name + ": " + line + '\n';
-        auto parsed = input::ShortcutProfile::import_spine(source);
+        auto parsed = input::ShortcutProfile::import_text(source);
         if (!parsed.diagnostics.empty() || parsed.actions.size() != 1) {
             detail->setText(parsed.diagnostics.empty() ? QStringLiteral("Invalid binding.")
                                                       : parsed.diagnostics.front().detail);
@@ -191,7 +191,7 @@ void edit_shortcuts(QMainWindow& window, const input::ActionRegistry& registry,
         }
         const auto data = file.readAll();
         auto profile = data.trimmed().startsWith('{') ? input::ShortcutProfile::deserialize(data)
-            : std::optional{input::ShortcutProfile::import_spine(QString::fromUtf8(data))};
+            : std::optional{input::ShortcutProfile::import_text(QString::fromUtf8(data))};
         if (!profile || profile->actions.empty() || !profile->diagnostics.empty()) {
             detail->setText(QStringLiteral("The profile contains invalid bindings or has no actions."));
             return;

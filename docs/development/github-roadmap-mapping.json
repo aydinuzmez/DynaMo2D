@@ -1300,7 +1300,7 @@
       "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylmc",
       "fields": {
-        "Title": "Spine Compatible default profile",
+        "Title": "Historical default shortcut profile",
         "Status": "Done",
         "Phase": "04.1",
         "Category": "Input & Compatibility",
@@ -1509,7 +1509,7 @@
       "state": "OPEN",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylns",
       "fields": {
-        "Title": "Full Spine 4.3.00 editor behavior",
+        "Title": "Full reference editor 4.3.00 behavior",
         "Status": "Backlog",
         "Phase": "04.1",
         "Category": "Input & Compatibility",
@@ -2131,7 +2131,7 @@
       "state": "OPEN",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylq0",
       "fields": {
-        "Title": "Applicable Spine-compatible shortcuts",
+        "Title": "Applicable professional shortcuts",
         "Status": "Backlog",
         "Phase": "05",
         "Category": "Animation",
@@ -4086,7 +4086,7 @@
       "state": "CLOSED",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylXA",
       "fields": {
-        "Title": "Default Spine Compatible profile",
+        "Title": "DynaMo Default shortcut profile",
         "Status": "Done",
         "Phase": "07",
         "Category": "Editor UI/UX",
@@ -5177,7 +5177,7 @@
       "parent": "DYN-P07-AC31",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQ757U",
       "fields": {
-        "Title": "Comprehensive historical Spine interaction parity",
+        "Title": "Comprehensive historical reference editor interaction parity",
         "Scope": "Future",
         "Feature Priority": "Should Have",
         "Target Release": "Post-v1.0",

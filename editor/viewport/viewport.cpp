@@ -1335,7 +1335,7 @@ bool Viewport::exercise_input() {
         axis_after.translation.y != axis_before.translation.y)
         return false;
     if (!input_actions_) return false;
-    for (const auto* axes_action : {"spine.tools.local_axes", "spine.tools.world_axes"}) {
+    for (const auto* axes_action : {"editor.tools.local_axes", "editor.tools.world_axes"}) {
         if (!input_actions_->invoke(QString::fromLatin1(axes_action))) return false;
         for (const auto& [key, text, required] : std::array{
                 std::tuple{Qt::Key_C, "c", 'r'}, std::tuple{Qt::Key_X, "x", 's'}, std::tuple{Qt::Key_Z, "z", 'h'}}) {
@@ -1373,7 +1373,7 @@ bool Viewport::exercise_input() {
     const auto base = document().object(id)->local;
     const auto reflected = Transform2D::from_components(base.translation, 0.6, {-1.3, 0.9}, {0.25, 0});
     if (!document().execute(UpdateTransform{id, reflected}) || !input_actions_ ||
-        !input_actions_->invoke("spine.tools.local_axes")) return false;
+        !input_actions_->invoke("editor.tools.local_axes")) return false;
     scene_.prepare();
     send(QEvent::KeyPress, Qt::Key_V, {}, QStringLiteral("v"));
     const auto local_axes = transform_gizmo();
@@ -1385,7 +1385,7 @@ bool Viewport::exercise_input() {
         document().object(id)->local.linear != reflected.linear ||
         document().object(child)->local != child_local || !document().undo() ||
         document().object(id)->local != reflected || !document().undo() ||
-        !input_actions_->invoke("spine.tools.world_axes")) return false;
+        !input_actions_->invoke("editor.tools.world_axes")) return false;
     qInfo("Reflected and sheared local-axis translation verified against authored basis");
     qInfo("Multi-object transform preserved descendants and verified pointer translate, rotate, scale, shear and nudge");
     return true;
@@ -2312,7 +2312,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"right", "Nudge Right", Vector2{1, 0}}}) {
         for (const int distance : {1, 10}) {
             const auto suffix = distance == 10 ? QStringLiteral(" (10)") : QString{};
-            auto action_id = QStringLiteral("spine.tools.nudge_") + QString::fromLatin1(id);
+            auto action_id = QStringLiteral("editor.tools.nudge_") + QString::fromLatin1(id);
             if (distance == 10) action_id += "_10";
             const auto action_label = QString::fromLatin1(label) + suffix;
             registry.menu(view_menu, {action_id, action_label, "Tools", action_label, InputContext::viewport,
@@ -2368,16 +2368,16 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     });
     add("viewport.zoom_100", "Zoom To 100%", "General", "Zoom To 100%", [this] { camera_.zoom = 1; });
     add("viewport.grid", "Toggle Grid", {}, {}, [this] { grid_ = !grid_; });
-    add("spine.options.show_bones", "Show Bones", "Options", "Show Bones", [this] { show_bones_ = !show_bones_; });
-    add("spine.options.bone_names", "Bone Names", "Options", "Bone Names", [this] { bone_names_ = !bone_names_; });
+    add("editor.options.show_bones", "Show Bones", "Options", "Show Bones", [this] { show_bones_ = !show_bones_; });
+    add("editor.options.bone_names", "Bone Names", "Options", "Bone Names", [this] { bone_names_ = !bone_names_; });
     add("viewport.overlays", "Toggle Selection Overlays", {}, {}, [this] { overlays_ = !overlays_; });
     add("viewport.wireframe", "Toggle Wireframe", {}, {}, [this] { wire_ = !wire_; });
     add("viewport.filter", "Toggle Texture Filtering", {}, {}, [this] { nearest_ = !nearest_; });
     add("viewport.background", "Toggle Background", {}, {},
         [this] { alternate_background_ = !alternate_background_; });
     add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; });
-    add("spine.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; });
-    add("spine.tools.world_axes", "World Axes", "Tools", "World Axes", [this] { world_axes_ = true; });
+    add("editor.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; });
+    add("editor.tools.world_axes", "World Axes", "Tools", "World Axes", [this] { world_axes_ = true; });
     add("viewport.reload_images", "Reload Images", {}, {}, [this] { scene_.reload_images(); });
     add("viewport.demo", "Toggle Demo Motion", {}, {}, [this] { animated_ = !animated_; });
     registry.add({"viewport.pan_drag", "Pan Drag", "General", "Pan Drag", InputContext::viewport, false, true,

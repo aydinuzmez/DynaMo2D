@@ -470,7 +470,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         if (bytes.trimmed().startsWith('{'))
             custom = foundation::input::ShortcutProfile::deserialize(bytes);
         else
-            custom = foundation::input::ShortcutProfile::import_spine(QString::fromUtf8(bytes));
+            custom = foundation::input::ShortcutProfile::import_text(QString::fromUtf8(bytes));
         if (!custom || !custom->diagnostics.empty() || custom->actions.empty()) {
             if (custom)
                 for (const auto& diagnostic : custom->diagnostics)

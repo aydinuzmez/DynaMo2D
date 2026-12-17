@@ -42,7 +42,7 @@ Verified December 5, 2026 on macOS. Phase 05.1 has **14 PASS and 3 PARTIAL** cri
 | 12 | Deterministic animation events | PASS | Forward and reverse order, loop-boundary deduplication, silent seek and bounded output are covered. |
 | 13 | Timeline and Dopesheet | PASS | Functional parent/child collapse, visibility filters and stable cross-track selection and edits extend the original timeline. |
 | 14 | Graph Editor curve editing | PASS | Curves, value edits, handle visualization and handle dragging share the journal. Metal smoke verifies handle dragging and undo. Advanced graph tools remain open. |
-| 15 | Applicable Spine-compatible shortcuts | PARTIAL | Existing DynaMo dispatch covers r, R, Key Edited and Escape. Exact Spine behavior, native reserved shortcuts and exhaustive modifier and gesture parity remain unverified. |
+| 15 | Applicable professional shortcuts | PARTIAL | Existing DynaMo dispatch covers r, R, Key Edited and Escape. Exact reference editor behavior, native reserved shortcuts and exhaustive modifier and gesture parity remain unverified. |
 | 16 | Authoritative Command API | PASS | Persistent changes use project commands. Rig setup and clip data remain separate. |
 | 17 | Programmatic animation inspection | PASS | Native APIs expose clips, tracks, markers, curves and arbitrary pose samples. The CLI reports sampled world transforms. Higher-level trajectory and velocity reports can build on these samples. |
 | 18 | Serialization and migration | PASS | v4 round-trip and portable Save As verified. Legacy v1–v3 regression tests pass. |
@@ -80,7 +80,7 @@ The [relocated demo project](../../build/phase05/acceptance-demo.unhHFQ/relocate
 - `editor/application/main.cpp` and `editor/viewport/{viewport,viewport_scene}.{cpp,hpp}` expose and run the native workload. Renderer queue submission and animation mixer stage timings are optional instrumentation.
 - `engine/animation/include/foundation/animation.hpp` and `engine/animation/animation.cpp` expose optional sample timing. `engine/renderer/scene_renderer.cpp` and `engine/renderer/scene_renderer.hpp` record host submission separately from GPU timestamps.
 - `benchmarks/animation_benchmarks.cpp` and `tests/animation_tests.cpp` add ownership measurements and duplicate clip isolation coverage. The existing desktop animation self-test contains the multichannel scenario.
-- The [channel readiness audit](../architecture/ANIMATION_CHANNEL_READINESS.md), [animation system](../architecture/ANIMATION_SYSTEM.md), [shortcut matrix](../design/SPINE_INPUT_COMPATIBILITY.md), [performance baseline](PERFORMANCE_BASELINE.md) and [roadmap](ROADMAP.md) document current behavior and approved future work. The [Phase 05.1 specification](../phases/PHASE_05_1.md) is preserved.
+- The [channel readiness audit](../architecture/ANIMATION_CHANNEL_READINESS.md), [animation system](../architecture/ANIMATION_SYSTEM.md), [shortcut matrix](../design/INPUT_COMPATIBILITY.md), [performance baseline](PERFORMANCE_BASELINE.md) and [roadmap](ROADMAP.md) document current behavior and approved future work. The [Phase 05.1 specification](../phases/PHASE_05_1.md) is preserved.
 
 ## Reproduction
 
@@ -113,4 +113,4 @@ done
 
 ## Readiness
 
-Deterministic shared clips, stable property binding, and atomic edits are suitable foundations for Phase 06 design. Structured values and property metadata need their own design before generalized deformation channels are added. The profiling gaps do not establish device-wide frame pacing, and Spine and Windows verification remain limited. Phase 06 requires explicit approval.
+Deterministic shared clips, stable property binding, and atomic edits are suitable foundations for Phase 06 design. Structured values and property metadata need their own design before generalized deformation channels are added. The profiling gaps do not establish device-wide frame pacing, and reference editor and Windows verification remain limited. Phase 06 requires explicit approval.

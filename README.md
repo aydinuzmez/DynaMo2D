@@ -14,7 +14,7 @@ DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in
 
 ## Road to v1.0.0
 
-**v1.0.0 targets the first stable macOS ARM64 release, with all 87 applicable Spine Professional requirements.** Windows x64 desktop support targets v1.1.0. Windows builds and applicable hosted tests continue through v1.0 development. Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. Build the desktop editor from source. Downloadable desktop binaries have yet to be published. [Live progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/roadmap/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
+**v1.0.0 targets the first stable macOS ARM64 release, with all 87 applicable professional 2D animation requirements.** Windows x64 desktop support targets v1.1.0. Windows builds and applicable hosted tests continue through v1.0 development. Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. Build the desktop editor from source. Downloadable desktop binaries have yet to be published. [Live progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/roadmap/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
 
 ## What’s available
 
@@ -37,7 +37,7 @@ Weight binding and painting passed native macOS ARM64 acceptance, including exac
 
 ## Planned
 
-The independent v1.0 goal is comprehensive functional coverage of applicable stable Spine Professional capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)
+The independent v1.0 goal is comprehensive functional coverage of applicable stable professional 2D animation capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)
 
 Core v1.0 includes professional editor workflows, embedded Python, provider-agnostic MCP, basic extensible skills and standard Unity and Unreal skeletal runtimes. Post-v1.0 work includes motion tracking and retargeting, advanced scripting and skills, and BAT/VAT export. AI-Assisted 2.5D Rotation is research. [Interactive roadmap](https://aydinuzmez.github.io/DynaMo2D/roadmap/)
 
@@ -51,7 +51,7 @@ cmake --build --preset mac-arm64-debug
 ctest --preset mac-arm64-debug --output-on-failure
 ```
 
-Use the `mac-arm64-editor-release` preset for the desktop build. Native editor tests require a logged-in graphical session. The desktop editor and Metal are verified on macOS ARM64. macOS x64 headless Debug was exercised through Rosetta. Windows x64 editor Debug and Release builds and hosted tests passed. **Direct3D 12 runtime remains unverified.** Exact historical Spine Editor 4.3.00 behavior also remains unverified. [Build guide](docs/development/BUILD_GUIDE.md) · [Test guide](docs/development/TESTING_GUIDE.md) · [Known limitations](docs/development/KNOWN_LIMITATIONS.md)
+Use the `mac-arm64-editor-release` preset for the desktop build. Native editor tests require a logged-in graphical session. The desktop editor and Metal are verified on macOS ARM64. macOS x64 headless Debug was exercised through Rosetta. Windows x64 editor Debug and Release builds and hosted tests passed. **Direct3D 12 runtime remains unverified.** Exact historical reference editor behavior also remains unverified. [Build guide](docs/development/BUILD_GUIDE.md) · [Test guide](docs/development/TESTING_GUIDE.md) · [Known limitations](docs/development/KNOWN_LIMITATIONS.md)
 
 ## Contributing and licensing
 

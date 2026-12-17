@@ -8,7 +8,7 @@ Register an action with a stable ID, label, reference category/name, context and
 
 DynaMo Default ships as a versioned JSON resource covering registered DynaMo action aliases. The action inventory tracks future workflows separately. The import grammar uses `--- Section ---`, then `Action: chord` rows. Repeat rows add alternatives. Empty values represent unassigned actions. Unknown action names are retained. Malformed rows or bindings report line numbers. Profile JSON v1 uses a name and an array of category/action rows with ordered binding strings. The active profile can be replaced or reset to the immutable baseline. Previously saved v1 settings, profile names and imported rows keep their meaning. A supplied profile controls its own assignments, including omissions. Customizations stay separate from built-in defaults.
 
-Use `--shortcut-profile FILE` with Spine text or profile JSON. Combine it with `--export-shortcuts OUTPUT.json` to convert or export. With no profile flag the editor uses the saved active profile when present and otherwise uses the built-in defaults. Settings → Keyboard Shortcuts… provides assignment, conflict feedback, import/export and reset to DynaMo Default. See [compatibility status](../design/SPINE_INPUT_COMPATIBILITY.md).
+Use `--shortcut-profile FILE` with a plain-text or JSON shortcut profile. Combine it with `--export-shortcuts OUTPUT.json` to convert or export. With no profile flag the editor uses the saved active profile when present and otherwise uses the built-in defaults. Settings → Keyboard Shortcuts… provides assignment, conflict feedback, import/export and reset to DynaMo Default. See [compatibility status](../design/INPUT_COMPATIBILITY.md).
 
 See [ADR 0008](../decisions/0008-editor-input-routing.md).
 

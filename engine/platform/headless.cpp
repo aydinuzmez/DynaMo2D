@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     }
 
     const auto info = foundation::build_info();
-    std::cout << "SpineProject " << info.version << " (" << info.configuration << ", "
+    std::cout << "DynaMo2D " << info.version << " (" << info.configuration << ", "
               << foundation::platform_name(foundation::platform()) << ", " << info.compiler << ")\n";
     if (argc == 2) {
         return 0;

@@ -112,7 +112,7 @@ bool Binding::matches(const QKeyEvent& event) const {
     return mods == modifiers && (text.isEmpty() ? key == actual : text == event.text());
 }
 
-ShortcutProfile ShortcutProfile::import_spine(const QString& text, QString name) {
+ShortcutProfile ShortcutProfile::import_text(const QString& text, QString name) {
     ShortcutProfile profile{std::move(name), {}, {}};
     QString section;
     qsizetype line_no = 0;
@@ -403,9 +403,9 @@ bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     if (target->objectName() == QStringLiteral("dynamo.graph"))
         context = InputContext::graph;
     const auto* action = shortcuts_.match(key, context);
-    if (!action || (hierarchy_search && action->id != QStringLiteral("spine.tree.search_next") &&
-                    action->id != QStringLiteral("spine.tree.search_previous") &&
-                    action->id != QStringLiteral("spine.tree.search_select_all")))
+    if (!action || (hierarchy_search && action->id != QStringLiteral("editor.tree.search_next") &&
+                    action->id != QStringLiteral("editor.tree.search_previous") &&
+                    action->id != QStringLiteral("editor.tree.search_select_all")))
         return false;
     if (type == QEvent::ShortcutOverride) {
         event->accept();

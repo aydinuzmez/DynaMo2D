@@ -11,11 +11,12 @@ const rows = new Map(snapshot.items.map(item => [item.id, item]));
 
 test('coverage IDs, evidence and Core tracking mappings are complete', async () => {
   assert.match(audit.reference_version, /^\d+\.\d+\.\d+$/);
+  assert.match(audit.audit_source, /^https:\/\/github\.com\/aydinuzmez\/DynaMo2D\/blob\/[a-f0-9]{40}\//);
   assert.equal(professionalCoverage(audit.requirements).total, 87);
   assert.equal(new Set(audit.requirements.map(row => row.id)).size, audit.requirements.length);
   for (const row of audit.requirements) {
     assert.match(row.id, /^PRO-\d{3}$/);
-    for (const field of ['requirement', 'reference', 'equivalent', 'acceptance', 'gap', 'platform'])
+    for (const field of ['requirement', 'equivalent', 'acceptance', 'gap', 'platform'])
       assert.ok(row[field], row.id + ' missing ' + field);
     assert.ok(['Implemented', 'Partial', 'Missing', 'Not Applicable'].includes(row.implementation));
     assert.ok(['PASS', 'PARTIAL', 'NOT VERIFIED'].includes(row.verification));

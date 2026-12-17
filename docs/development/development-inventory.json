@@ -1039,7 +1039,7 @@
             },
             {
               "id": "DYN-P04.1-EX08",
-              "title": "Spine Compatible default profile",
+              "title": "Historical default shortcut profile",
               "workflow": "Done",
               "verification": "PASS",
               "evidence": [
@@ -1183,7 +1183,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Tested DynaMo behavior includes right click versus right drag and gesture classification. Hardware trackpad gestures, transform modifiers, scale-tool parity and exact Spine interaction comparison remain open.",
+              "acceptance_evidence": "Tested DynaMo behavior includes right click versus right drag and gesture classification. Hardware trackpad gestures, transform modifiers, scale-tool parity and exact reference editor interaction comparison remain open.",
               "category": "Input & Compatibility",
               "scope": "Core",
               "feature_priority": "Must Have",
@@ -1226,7 +1226,7 @@
             },
             {
               "id": "DYN-P04.1-EX19",
-              "title": "Full Spine 4.3.00 editor behavior",
+              "title": "Full reference editor 4.3.00 behavior",
               "workflow": "Backlog",
               "verification": "NOT VERIFIED",
               "evidence": [
@@ -1742,7 +1742,7 @@
             },
             {
               "id": "DYN-P05-AC15",
-              "title": "Applicable Spine-compatible shortcuts",
+              "title": "Applicable professional shortcuts",
               "workflow": "Backlog",
               "verification": "PARTIAL",
               "evidence": [
@@ -1754,7 +1754,7 @@
                   "title": "Phase 05.1 reassessment",
                   "workflow": "Done",
                   "verification": "PARTIAL",
-                  "acceptance_evidence": "Existing DynaMo dispatch covers r, R, Key Edited and Escape. Exact Spine behavior, native reserved shortcuts and exhaustive modifier and gesture parity remain unverified.",
+                  "acceptance_evidence": "Existing DynaMo dispatch covers r, R, Key Edited and Escape. Exact reference editor behavior, native reserved shortcuts and exhaustive modifier and gesture parity remain unverified.",
                   "evidence": [
                     "docs/development/PHASE_05_1_VERIFICATION.md#L45"
                   ],
@@ -1765,7 +1765,7 @@
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Animation actions are registered centrally. The Metal test covers r, R and Key Edited. Key Active, Key Selected and Key Shown apply to existing channels. Exact Spine behavior and native handling of reserved shortcuts remain unverified.",
+              "acceptance_evidence": "Animation actions are registered centrally. The Metal test covers r, R and Key Edited. Key Active, Key Selected and Key Shown apply to existing channels. Exact reference editor behavior and native handling of reserved shortcuts remain unverified.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -2013,7 +2013,7 @@
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Windows x64 and Direct3D 12 remain unverified. No claim of full Spine parity or complete Phase 05 acceptance.",
+              "acceptance_evidence": "Windows x64 and Direct3D 12 remain unverified. No claim of full reference editor parity or complete Phase 05 acceptance.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -2749,7 +2749,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Setup vertices and edges now evaluate the actual stack with staged rest positions. Setup and Animate FFD use bounded forward sampling of the stack to find a stable local branch. Invalid intersections and singular drags retain the last valid result with a diagnostic. Existing and virtual warp cells use the same pose path. The native reflected and sheared nested-warp fixture checks preview/commit equivalence, cancellation, undo/redo, and Auto Key. Historical Spine parity is tracked separately.",
+              "acceptance_evidence": "Setup vertices and edges now evaluate the actual stack with staged rest positions. Setup and Animate FFD use bounded forward sampling of the stack to find a stable local branch. Invalid intersections and singular drags retain the last valid result with a diagnostic. Existing and virtual warp cells use the same pose path. The native reflected and sheared nested-warp fixture checks preview/commit equivalence, cancellation, undo/redo, and Auto Key. Historical reference editor parity is tracked separately.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -3551,7 +3551,7 @@
             },
             {
               "id": "DYN-P07-AC28",
-              "title": "Default Spine Compatible profile",
+              "title": "DynaMo Default shortcut profile",
               "workflow": "Done",
               "verification": "PASS",
               "evidence": [
@@ -3591,7 +3591,7 @@
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "DynaMo behavior has automated coverage. Exact historical Spine Editor 4.3.00 equivalence is still unavailable and the launcher and inspected beta provide distinct evidence.",
+              "acceptance_evidence": "DynaMo behavior has automated coverage. Exact historical reference editor 4.3.00 equivalence is still unavailable and the launcher and inspected beta provide distinct evidence.",
               "scope": "Future",
               "feature_priority": "Should Have",
               "release": "Post-v1.0",
@@ -3608,7 +3608,7 @@
               "subtasks": [
                 {
                   "id": "DYN-P07-AC31-F01",
-                  "title": "Comprehensive historical Spine interaction parity",
+                  "title": "Comprehensive historical reference editor interaction parity",
                   "workflow": "Backlog",
                   "verification": "NOT VERIFIED",
                   "requirements": [],
@@ -3619,7 +3619,7 @@
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The macOS workspace smoke exercises search, alternative and unassigned bindings, contextual conflict explanations, per-binding reset, file export, Spine text import, future-action preservation, profile switching, persistence and immutable default restoration in the editor. Unit tests cover case, punctuation, keypad and literal/physical key overlaps. Windows and physical keypad input remain unverified.",
+              "acceptance_evidence": "The macOS workspace smoke exercises search, alternative and unassigned bindings, contextual conflict explanations, per-binding reset, file export, plain-text shortcut profile import, future-action preservation, profile switching, persistence and immutable default restoration in the editor. Unit tests cover case, punctuation, keypad and literal/physical key overlaps. Windows and physical keypad input remain unverified.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

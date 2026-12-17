@@ -54,7 +54,7 @@ struct ShortcutProfile {
     QString name;
     std::vector<ReferenceAction> actions;
     std::vector<Diagnostic> diagnostics;
-    [[nodiscard]] static ShortcutProfile import_spine(const QString& text, QString name = "Imported");
+    [[nodiscard]] static ShortcutProfile import_text(const QString& text, QString name = "Imported");
     [[nodiscard]] QByteArray serialize() const;
     [[nodiscard]] static std::optional<ShortcutProfile> deserialize(const QByteArray& json);
 };

@@ -5,7 +5,7 @@
 
 DynaMo is an open-source, AI-native, professional 2D skeletal animation editor.
 
-The long-term objective is professional Spine-class animation functionality, extensible Python scripting, AI/MCP integration and independent Unity and Unreal runtimes.
+The long-term objective is professional skeletal animation functionality, extensible Python scripting, AI/MCP integration and independent Unity and Unreal runtimes.
 
 Existing architecture:
 
@@ -26,7 +26,7 @@ Existing architecture:
 
 Phase 04.1 has passed all original shared-rig acceptance criteria on macOS ARM64.
 
-Windows and exact Spine interaction verification remain open.
+Windows and exact reference editor interaction verification remain open.
 
 Save this specification in:
 
@@ -48,7 +48,7 @@ Implement a production-oriented animation foundation supporting:
 - Shared animation clips.
 - Animation blending and mixing.
 - Timeline, Dopesheet and Graph Editor foundations.
-- Spine-compatible animation input.
+- Professional animation input.
 - Programmatic animation manipulation.
 
 The animation engine must remain independent of Qt and rendering.
@@ -426,7 +426,7 @@ Define extension points for advanced ghosting controls and motion visualization.
 
 Document any deferred functionality.
 
-### 18. Spine-Compatible Input Integration
+### 18. Professional Input Integration
 
 Use the existing centralized ShortcutManager and ActionRegistry.
 
@@ -467,7 +467,7 @@ Do not hardcode shortcuts in animation widgets.
 
 Update:
 
-`docs/design/SPINE_INPUT_COMPATIBILITY.md`
+`docs/design/INPUT_COMPATIBILITY.md`
 
 Mark actions as verified only when their corresponding behavior has been tested.
 
@@ -758,7 +758,7 @@ Phase 05 is complete when:
 12. Animation events have deterministic behavior.
 13. Timeline and Dopesheet are functional.
 14. Graph Editor supports curve editing.
-15. Applicable Spine-compatible shortcuts are integrated.
+15. Applicable professional shortcuts are integrated.
 16. Animation editing uses the authoritative Command API.
 17. Programmatic animation inspection is available.
 18. Serialization and migration are verified.

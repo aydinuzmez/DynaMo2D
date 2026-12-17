@@ -1,6 +1,6 @@
 # Phase 05 verification and acceptance
 
-The C++23 headless animation engine, JSON v4 adapter and Qt Animation dock are implemented. Clips share stable master rig and target IDs. Independent AnimationPlayback clocks and ordered layer sampling feed character-specific poses without persisting playback state. Animation authoring uses the existing journal. See [animation architecture](../architecture/ANIMATION_SYSTEM.md), [ADR 0009](../decisions/0009-animation-assets.md), [Core API](../api/CORE_API.md) and the [input compatibility matrix](../design/SPINE_INPUT_COMPATIBILITY.md).
+The C++23 headless animation engine, JSON v4 adapter and Qt Animation dock are implemented. Clips share stable master rig and target IDs. Independent AnimationPlayback clocks and ordered layer sampling feed character-specific poses without persisting playback state. Animation authoring uses the existing journal. See [animation architecture](../architecture/ANIMATION_SYSTEM.md), [ADR 0009](../decisions/0009-animation-assets.md), [Core API](../api/CORE_API.md) and the [input compatibility matrix](../design/INPUT_COMPATIBILITY.md).
 
 ## Acceptance criteria
 
@@ -20,7 +20,7 @@ The C++23 headless animation engine, JSON v4 adapter and Qt Animation dock are i
 | 12 | Deterministic animation events | PASS | Forward and reverse order, loop-boundary deduplication, silent seek and bounded output are covered. |
 | 13 | Timeline and Dopesheet | PARTIAL | Scrubbing, key editing, snap, zoom, selection, batch retiming and clip/channel selection work. Filtered multi-track lanes use rig hierarchy labels. Cross-track selection and a collapsible hierarchy are open. |
 | 14 | Graph Editor curve editing | PASS | Curves, value edits, handle visualization and handle dragging share the journal. Metal smoke verifies handle dragging and undo. Advanced graph tools remain open. |
-| 15 | Applicable Spine-compatible shortcuts | PARTIAL | Animation actions are registered centrally. The Metal test covers r, R and Key Edited. Key Active, Key Selected and Key Shown apply to existing channels. Exact Spine behavior and native handling of reserved shortcuts remain unverified. |
+| 15 | Applicable professional shortcuts | PARTIAL | Animation actions are registered centrally. The Metal test covers r, R and Key Edited. Key Active, Key Selected and Key Shown apply to existing channels. Exact reference editor behavior and native handling of reserved shortcuts remain unverified. |
 | 16 | Authoritative Command API | PASS | Persistent changes use project commands. Rig setup and clip data remain separate. |
 | 17 | Programmatic animation inspection | PASS | Native APIs expose clips, tracks, markers, curves and arbitrary pose samples. The CLI reports sampled world transforms. Higher-level trajectory and velocity reports can build on these samples. |
 | 18 | Serialization and migration | PASS | v4 round-trip and portable Save As verified. Legacy v1–v3 regression tests pass. |
@@ -28,7 +28,7 @@ The C++23 headless animation engine, JSON v4 adapter and Qt Animation dock are i
 | 20 | Regression and sanitizer verification | PASS | See the matrix below. Windows is tracked separately. |
 | 21 | Performance benchmarks | PARTIAL | Headless compile, lookup, seek, evaluation, mixing, batch edit, serialization and RSS measured. Headless IK playback and Qt Dopesheet raster timing are recorded separately. Production GPU playback profiling and shared versus duplicated clip memory comparison remain open. |
 | 22 | Original demonstration animations | PASS | The Beacon generator produces Idle, Locomotion and Signal. Metal captures verify the four linked appearances, attachment switching, a crossfade sample and bone ghost overlays. |
-| 23 | Platform and feature limitations documented | PASS | Windows x64 and Direct3D 12 remain unverified. No claim of full Spine parity or complete Phase 05 acceptance. |
+| 23 | Platform and feature limitations documented | PASS | Windows x64 and Direct3D 12 remain unverified. No claim of full reference editor parity or complete Phase 05 acceptance. |
 
 ## Build and regression evidence
 

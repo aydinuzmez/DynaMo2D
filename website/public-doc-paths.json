@@ -56,7 +56,7 @@
   "docs/decisions/0009-animation-assets.md",
   "docs/decisions/0010-mesh-deformation.md",
   "docs/decisions/0011-editor-workspaces.md",
-  "docs/design/SPINE_INPUT_COMPATIBILITY.md",
+  "docs/design/INPUT_COMPATIBILITY.md",
   "docs/development/BRANDING_INTEGRATION.md",
   "docs/development/BUILD_GUIDE.md",
   "docs/development/DEPENDENCIES.md",

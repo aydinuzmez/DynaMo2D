@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | Centralized InputRouter, ShortcutManager and ActionRegistry | PASS | Editor router, pre-parsed shortcuts and stable handlers are wired to the native application. Pointer events feed the viewport gesture handler. |
 | Existing actions use stable IDs | PASS | Registered menu and keyboard actions share handlers. Rig edits continue through the project Command API. |
-| Spine Compatible default profile | PASS | The application bundles the supplied macOS baseline. Native tests exercise those defaults. |
+| Historical default shortcut profile | PASS | At this checkpoint the application bundled the supplied macOS baseline. Native tests exercise those defaults. |
 | Entire supplied reference preserved | PASS | The 431-line file is byte-identical to the supplied file. Tests and the matrix cover 394 actions in 15 sections. |
 | Available editor functionality is bound | PASS | Native smoke covers tools, undo/redo, both deselect keys and one selection group. The matrix differentiates verified and unverified bindings among the 56 connected entries. |
 | Multiple, empty, case-sensitive, punctuation and keypad bindings | PASS | Automated parser and matching tests cover the supplied alternatives, empty entries, case, quoted punctuation and keypad distinction. |
@@ -49,17 +49,17 @@
 | Context precedence, conflicts, text and modal isolation | PASS | Tests cover precedence, equal-context conflict suppression, text and modal isolation, repeat suppression and focus interruption. |
 | Future contexts and temporary tools | PARTIAL | Context types are present. Editor tests exercise hold/release, interruption and previous-tool switching. Animation and specialist contexts await their features. |
 | Import, diagnostics, profile export and reset | PASS | Unknown entries are preserved. CLI export and re-import round-trip. Reset restores the immutable default. Professional profile management UI remains Phase 07 scope. |
-| Existing viewport interaction compatibility | PARTIAL | Tested DynaMo behavior includes right click versus right drag and gesture classification. Hardware trackpad gestures, transform modifiers, scale-tool parity and exact Spine interaction comparison remain open. |
+| Existing viewport interaction compatibility | PARTIAL | Tested DynaMo behavior includes right click versus right drag and gesture classification. Hardware trackpad gestures, transform modifiers, scale-tool parity and exact reference editor interaction comparison remain open. |
 | Existing workflows and automated input regression | PASS | Standalone input tests and the Metal input smoke pass alongside the prior editor suites. |
 | Compatibility matrix and future phase tracking | PASS | Every reference action is tracked. Keyboard and pointer evidence are separate. |
-| Full Spine 4.3.00 editor behavior | NOT VERIFIED | The exact editor binary was unavailable. The audit verifies the supplied binding file and tested DynaMo behavior. |
+| Full reference editor 4.3.00 behavior | NOT VERIFIED | The exact editor binary was unavailable. The audit verifies the supplied binding file and tested DynaMo behavior. |
 | Windows shortcut and device compatibility | NOT VERIFIED | Windows input and hardware tests were unavailable. |
 
 ### Reference provenance
 
-The user supplied hotkeys-1.txt from their local Spine settings directory and designated it as the authoritative macOS baseline. The checked-in reference and supplied file share SHA-256 **7230754be818d62f0a119bf14e6a3ddc5d8ac24789581218eabef3e4b981808b**. The file contains no version metadata that establishes the generating editor or factory-default status. The local log identifies **Spine Launcher 4.3.00** and **Spine editor 4.3.39-beta**. The local cache did not contain the exact 4.3.00 editor binary. The 4.3.00 label designates the requested compatibility target.
+The user supplied hotkeys-1.txt from their local reference editor settings directory and designated it as the authoritative macOS baseline. The checked-in reference and supplied file share SHA-256 **7230754be818d62f0a119bf14e6a3ddc5d8ac24789581218eabef3e4b981808b**. The file contains no version metadata that establishes the generating editor or factory-default status. The local log identifies **reference application launcher 4.3.00** and **reference editor 4.3.39-beta**. The local cache did not contain the exact 4.3.00 editor binary. The 4.3.00 label designates the requested compatibility target.
 
-The original reference is now in the private archive. [Compatibility matrix](../design/SPINE_INPUT_COMPATIBILITY.md) · [Input architecture](../architecture/EDITOR_INPUT.md)
+The original reference is now in the private archive. [Compatibility matrix](../design/INPUT_COMPATIBILITY.md) · [Input architecture](../architecture/EDITOR_INPUT.md)
 
 ## Fresh regression and sanitizer matrix
 
@@ -98,4 +98,4 @@ The relocated demo reopened with zero missing assets. Its four master-linked cha
 
 ## Phase 05 readiness
 
-The macOS rig core passes the 16 original acceptance criteria in the tested scope and is ready to serve as the Phase 05 foundation when approved. Input parity remains partial. Exact Spine 4.3.00 interaction comparison, physical trackpad and keyboard-layout testing, and Windows x64 compilation and D3D12 hardware verification remain open. No Phase 05 implementation began.
+The macOS rig core passes the 16 original acceptance criteria in the tested scope and is ready to serve as the Phase 05 foundation when approved. Input parity remains partial. Exact reference editor 4.3.00 interaction comparison, physical trackpad and keyboard-layout testing, and Windows x64 compilation and D3D12 hardware verification remain open. No Phase 05 implementation began.

@@ -67,7 +67,7 @@ Viewport actions are `mesh.viewport_vertices`, `mesh.viewport_edges`, `mesh.view
 | Weights (`tool.weights`) | G, View menu, applicable authoring toolbar | Requires an eligible bound mesh. | Unavailable. |
 | Create (`tool.create`) | N, View menu, authoring toolbar | Requires a single eligible skeleton or bone and an invertible parent frame in the source authoring context. | Unavailable, including Last Tool and viewport gestures. |
 
-Local and World Axes are the menu actions `spine.tools.local_axes` and `spine.tools.world_axes`, with no default keys. Tool selection remains independent of whether the current selection can be dragged. The viewport only starts a transaction for a valid editable target. Transform tool activation exits an active mesh tool and cancels its uncommitted gesture. Contextual transform fields and key indicators continue to use the existing Inspector rules. See [native evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-transform-tools).
+Local and World Axes are the menu actions `editor.tools.local_axes` and `editor.tools.world_axes`, with no default keys. Tool selection remains independent of whether the current selection can be dragged. The viewport only starts a transaction for a valid editable target. Transform tool activation exits an active mesh tool and cancels its uncommitted gesture. Contextual transform fields and key indicators continue to use the existing Inspector rules. See [native evidence](../development/PHASE_07_VERIFICATION.md#mode-aware-transform-tools).
 
 ## Work item 7
 
@@ -101,7 +101,7 @@ The editor opens in Setup after restart. The native two-process macOS test resto
 
 ### Verification boundaries
 
-[DynaMo Default](../../editor/input/dynamo-default.json) is the authoritative baseline. User profiles can change assignments. Legacy action IDs and external workflow names remain identifiers and reference material. The linked fixtures establish DynaMo behavior on macOS ARM64 with generated Qt events and Metal. Windows x64, Direct3D 12, physical input and physical display scanout remain unverified. Historical Spine Editor 4.3.00 parity requires direct version-specific evidence and remains unverified. Evidence from a different version applies to that version only. [Editor input architecture](../architecture/EDITOR_INPUT.md) · [DynaMo input coverage audit](SPINE_INPUT_COMPATIBILITY.md)
+[DynaMo Default](../../editor/input/dynamo-default.json) is the authoritative baseline. User profiles can change assignments. Legacy action IDs and external workflow names remain identifiers and reference material. The linked fixtures establish DynaMo behavior on macOS ARM64 with generated Qt events and Metal. Windows x64, Direct3D 12, physical input and physical display scanout remain unverified. Historical reference editor 4.3.00 parity requires direct version-specific evidence and remains unverified. Evidence from a different version applies to that version only. [Editor input architecture](../architecture/EDITOR_INPUT.md) · [DynaMo input coverage audit](INPUT_COMPATIBILITY.md)
 
 ## Work item 10
 

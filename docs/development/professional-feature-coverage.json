@@ -2,12 +2,12 @@
   "reference_version": "4.3.26",
   "audit_date": "2026-12-12",
   "audited_commit": "398bd19",
+  "audit_source": "https://github.com/aydinuzmez/DynaMo2D/blob/8d67e6a723840146a94d4c876a96a05d16d247b0/docs/development/PROFESSIONAL_FEATURE_COVERAGE.md",
   "requirements": [
     {
       "id": "PRO-001",
       "area": "Project and authoring",
       "requirement": "Skeletons and multi-rig projects",
-      "reference": "https://en.esotericsoftware.com/spine-skeletons",
       "equivalent": "Native skeleton roots and shared-rig fixture",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -31,7 +31,6 @@
       "id": "PRO-002",
       "area": "Project and authoring",
       "requirement": "Asset registry and image relinking",
-      "reference": "https://en.esotericsoftware.com/spine-images",
       "equivalent": "Relative asset registry and PNG-backed viewport",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -55,7 +54,6 @@
       "id": "PRO-003",
       "area": "Project and authoring",
       "requirement": "Setup and Animate",
-      "reference": "https://en.esotericsoftware.com/spine-animating",
       "equivalent": "Verified mode-aware workspace package",
       "implementation_evidence": [
         "tests/editor_workspace_restart.cmake"
@@ -80,7 +78,6 @@
       "id": "PRO-004",
       "area": "Project and authoring",
       "requirement": "Hierarchy, filtering and grouping",
-      "reference": "https://en.esotericsoftware.com/spine-tree",
       "equivalent": "Native reparenting and incremental Tree",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -106,7 +103,6 @@
       "id": "PRO-005",
       "area": "Project and authoring",
       "requirement": "Transform tools and spaces",
-      "reference": "https://en.esotericsoftware.com/spine-tools",
       "equivalent": "Native transform tools",
       "implementation_evidence": [
         "tests/editor_rig_smoke.cmake"
@@ -131,7 +127,6 @@
       "id": "PRO-006",
       "area": "Project and authoring",
       "requirement": "Compensation and inheritance controls",
-      "reference": "https://en.esotericsoftware.com/spine-bones",
       "equivalent": "Affine inheritance in Rig.AffineInheritanceAndSeparatePoses",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -157,7 +152,6 @@
       "id": "PRO-007",
       "area": "Project and authoring",
       "requirement": "Reference images and visual organization",
-      "reference": "https://en.esotericsoftware.com/spine-images",
       "equivalent": "PNG attachment workflow only",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -177,7 +171,6 @@
       "id": "PRO-008",
       "area": "Project and authoring",
       "requirement": "Viewport navigation and display options",
-      "reference": "https://en.esotericsoftware.com/spine-tools",
       "equivalent": "Native navigation and scoped inputs",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -201,7 +194,6 @@
       "id": "PRO-009",
       "area": "Project and authoring",
       "requirement": "Selection groups and rapid selection",
-      "reference": "https://en.esotericsoftware.com/spine-tree",
       "equivalent": "Unified typed selection",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -227,7 +219,6 @@
       "id": "PRO-010",
       "area": "Project and authoring",
       "requirement": "Undo, redo and cancellation",
-      "reference": "https://en.esotericsoftware.com/spine-tools",
       "equivalent": "Transactional Project journal and native gesture tests",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -251,7 +242,6 @@
       "id": "PRO-011",
       "area": "Project and authoring",
       "requirement": "Workspaces and docking",
-      "reference": "https://en.esotericsoftware.com/spine-views",
       "equivalent": "Native workspace cold-restart fixture",
       "implementation_evidence": [
         "tests/editor_workspace_restart.cmake"
@@ -276,7 +266,6 @@
       "id": "PRO-012",
       "area": "Project and authoring",
       "requirement": "Project recovery",
-      "reference": "https://en.esotericsoftware.com/spine-settings",
       "equivalent": "Native recovery fixture",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -301,7 +290,6 @@
       "id": "PRO-013",
       "area": "Project and authoring",
       "requirement": "Editor settings and shortcuts",
-      "reference": "https://en.esotericsoftware.com/spine-settings",
       "equivalent": "Versioned DynaMo Default and shortcut preferences",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -327,7 +315,6 @@
       "id": "PRO-014",
       "area": "Project and authoring",
       "requirement": "Welcome and recent projects",
-      "reference": "https://en.esotericsoftware.com/spine-welcome-screen",
       "equivalent": "Project Open and New actions only",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -347,7 +334,6 @@
       "id": "PRO-015",
       "area": "Project and authoring",
       "requirement": "Attachment visibility and picking feedback",
-      "reference": "https://en.esotericsoftware.com/spine-outline",
       "equivalent": "Issue 220 native Metal outline verification",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
@@ -371,7 +357,6 @@
       "id": "PRO-016",
       "area": "Rigging and constraints",
       "requirement": "Bone creation and hierarchy",
-      "reference": "https://en.esotericsoftware.com/spine-bones",
       "equivalent": "Native Setup authoring and rig dependency checks",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -395,7 +380,6 @@
       "id": "PRO-017",
       "area": "Rigging and constraints",
       "requirement": "Forward kinematics",
-      "reference": "https://en.esotericsoftware.com/spine-bones",
       "equivalent": "Rig.AffineInheritanceAndSeparatePoses",
       "implementation_evidence": [
         "tests/rig_tests.cpp"
@@ -420,7 +404,6 @@
       "id": "PRO-018",
       "area": "Rigging and constraints",
       "requirement": "IK target and bend authoring",
-      "reference": "https://en.esotericsoftware.com/spine-ik-constraints",
       "equivalent": "Analytic two-bone IK and Aim",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -446,7 +429,6 @@
       "id": "PRO-019",
       "area": "Rigging and constraints",
       "requirement": "Transform constraint property mapping",
-      "reference": "https://en.esotericsoftware.com/spine-transform-constraints",
       "equivalent": "Authorable transform offsets and local/world influences",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -472,7 +454,6 @@
       "id": "PRO-020",
       "area": "Rigging and constraints",
       "requirement": "Path attachments",
-      "reference": "https://en.esotericsoftware.com/spine-paths",
       "equivalent": "No spline attachment variant",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -494,7 +475,6 @@
       "id": "PRO-021",
       "area": "Rigging and constraints",
       "requirement": "Path constraint evaluation",
-      "reference": "https://en.esotericsoftware.com/spine-path-constraints",
       "equivalent": "ConstraintKind has Aim, two-bone and transform",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -516,7 +496,6 @@
       "id": "PRO-022",
       "area": "Rigging and constraints",
       "requirement": "Physics constraints and secondary motion",
-      "reference": "https://en.esotericsoftware.com/spine-physics-constraints",
       "equivalent": "No rig physics constraint variant",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -538,7 +517,6 @@
       "id": "PRO-023",
       "area": "Rigging and constraints",
       "requirement": "Constraint ordering and mixing",
-      "reference": "https://en.esotericsoftware.com/spine-constraints",
       "equivalent": "Ordered constraints tested for current types",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -566,7 +544,6 @@
       "id": "PRO-024",
       "area": "Rigging and constraints",
       "requirement": "Keyable constraint properties",
-      "reference": "https://en.esotericsoftware.com/spine-constraints",
       "equivalent": "Existing keyable constraint Inspector fields",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -594,7 +571,6 @@
       "id": "PRO-025",
       "area": "Rigging and constraints",
       "requirement": "Skin-dependent bones and constraints",
-      "reference": "https://en.esotericsoftware.com/spine-skins",
       "equivalent": "Skin entries map slots to attachments",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -616,7 +592,6 @@
       "id": "PRO-026",
       "area": "Rigging and constraints",
       "requirement": "Sliders and reusable animation controls",
-      "reference": "https://en.esotericsoftware.com/spine-sliders",
       "equivalent": "Custom controls and driven properties",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -642,7 +617,6 @@
       "id": "PRO-027",
       "area": "Attachments and appearance",
       "requirement": "Region attachments",
-      "reference": "https://en.esotericsoftware.com/spine-regions",
       "equivalent": "Native Qt attachment authoring and Metal colors",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp"
@@ -666,7 +640,6 @@
       "id": "PRO-028",
       "area": "Attachments and appearance",
       "requirement": "Mesh attachments",
-      "reference": "https://en.esotericsoftware.com/spine-meshes",
       "equivalent": "Native mesh attachment and linked artwork fixture",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp"
@@ -690,7 +663,6 @@
       "id": "PRO-029",
       "area": "Attachments and appearance",
       "requirement": "Linked meshes and inherited deformation",
-      "reference": "https://en.esotericsoftware.com/spine-meshes",
       "equivalent": "MeshAttachmentDefinition can share a geometry ID",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp"
@@ -716,7 +688,6 @@
       "id": "PRO-030",
       "area": "Attachments and appearance",
       "requirement": "Bounding box attachments",
-      "reference": "https://en.esotericsoftware.com/spine-bounding-boxes",
       "equivalent": "No bounding box attachment variant",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -738,7 +709,6 @@
       "id": "PRO-031",
       "area": "Attachments and appearance",
       "requirement": "Clipping attachments",
-      "reference": "https://en.esotericsoftware.com/spine-clipping",
       "equivalent": "No clipping attachment variant",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -760,7 +730,6 @@
       "id": "PRO-032",
       "area": "Attachments and appearance",
       "requirement": "Point attachments",
-      "reference": "https://en.esotericsoftware.com/spine-points",
       "equivalent": "No point attachment variant",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -782,7 +751,6 @@
       "id": "PRO-033",
       "area": "Attachments and appearance",
       "requirement": "Image sequences",
-      "reference": "https://en.esotericsoftware.com/spine-regions",
       "equivalent": "Static asset references",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -804,7 +772,6 @@
       "id": "PRO-034",
       "area": "Attachments and appearance",
       "requirement": "Skins and skin placeholders",
-      "reference": "https://en.esotericsoftware.com/spine-skins",
       "equivalent": "SkinDefinition slot/key entries and fallback",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp"
@@ -828,7 +795,6 @@
       "id": "PRO-035",
       "area": "Attachments and appearance",
       "requirement": "Draw order and grouped sorting",
-      "reference": "https://en.esotericsoftware.com/spine-slots",
       "equivalent": "Native slot reorder and keying",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp"
@@ -854,7 +820,6 @@
       "id": "PRO-036",
       "area": "Attachments and appearance",
       "requirement": "Slot color and blending",
-      "reference": "https://en.esotericsoftware.com/spine-slot-color",
       "equivalent": "Metal tint and additive evidence",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp"
@@ -880,7 +845,6 @@
       "id": "PRO-037",
       "area": "Mesh and deformation",
       "requirement": "Direct mesh topology editing",
-      "reference": "https://en.esotericsoftware.com/spine-meshes",
       "equivalent": "Native textured viewport conversion, vertex, edge and face editing with transactional topology validation",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
@@ -904,7 +868,6 @@
       "id": "PRO-038",
       "area": "Mesh and deformation",
       "requirement": "Manual and automatic triangulation",
-      "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
       "equivalent": "Manual ordered boundary and automatic constrained rebuild from mesh contours",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
@@ -931,7 +894,6 @@
       "id": "PRO-039",
       "area": "Mesh and deformation",
       "requirement": "Hull generation and outline tracing",
-      "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
       "equivalent": "Native sampled alpha tracing and convex hull generation with contour rebuild",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp",
@@ -958,7 +920,6 @@
       "id": "PRO-040",
       "area": "Mesh and deformation",
       "requirement": "UV workflows",
-      "reference": "https://en.esotericsoftware.com/spine-meshes",
       "equivalent": "Main viewport numeric UV editing and attachment-local affine adjustments with atomic undo and redo",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
@@ -984,7 +945,6 @@
       "id": "PRO-041",
       "area": "Mesh and deformation",
       "requirement": "Weight binding and painting",
-      "reference": "https://en.esotericsoftware.com/spine-weights",
       "equivalent": "Setup viewport Auto Weights, brush modes, locked influences, numeric assignment, and inherited reset",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
@@ -1008,7 +968,6 @@
       "id": "PRO-042",
       "area": "Mesh and deformation",
       "requirement": "Weight normalization, smoothing and pruning",
-      "reference": "https://en.esotericsoftware.com/spine-weights",
       "equivalent": "Verified Smooth brush and selected-vertex cleanup in the Setup Weights dock. Cleanup preserves locked weights during normalization and supports opt-in threshold pruning. The positive influence cap defaults to Unlimited. When users select a finite cap, the strongest unlocked influences are kept first, with ties resolved by ascending persistent bone ID. Native pinned-character evidence covers preview and apply, stale-pin rejection, source and peer isolation, exact undo/redo, and deterministic save/reopen.",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp",
@@ -1035,7 +994,6 @@
       "id": "PRO-043",
       "area": "Mesh and deformation",
       "requirement": "Weight transfer and welding",
-      "reference": "https://en.esotericsoftware.com/spine-weights",
       "equivalent": "Explicit stable-ID weight copy, barycentric projection and coincident boundary welding in the Setup Weights dock",
       "implementation_evidence": ["engine/deformation/deformation.cpp", "engine/deformation/weight_projection.cpp", "engine/deformation/boundary_weld.cpp", "editor/application/mesh_editor.cpp", "editor/viewport/viewport_deformation.cpp"],
       "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-043-explicit-weight-copy", "docs/development/PHASE_07_VERIFICATION.md#pro-043-weight-projection", "docs/development/PHASE_07_VERIFICATION.md#pro-043-boundary-welding"],
@@ -1055,7 +1013,6 @@
       "id": "PRO-044",
       "area": "Mesh and deformation",
       "requirement": "FFD and deform keys",
-      "reference": "https://en.esotericsoftware.com/spine-meshes",
       "equivalent": "Native Stage 1 viewport translation, manual and Auto Key, independent cold reopen, native hard-selection rotation and scaling, and integrated Animate soft-selection Translate, Rotate and Uniform Scale, with same-mesh pose paste and same-rig key transfer",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
@@ -1081,7 +1038,6 @@
       "id": "PRO-045",
       "area": "Mesh and deformation",
       "requirement": "Mesh and vertex selection tools",
-      "reference": "https://en.esotericsoftware.com/spine-mesh-tools",
       "equivalent": "Typed vertices, edges and faces",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
@@ -1105,7 +1061,6 @@
       "id": "PRO-046",
       "area": "Animation",
       "requirement": "Animation clips and channel binding",
-      "reference": "https://en.esotericsoftware.com/spine-animations-view",
       "equivalent": "AnimationFormat.VersionFourRoundTrips and animation smoke",
       "implementation_evidence": [
         "tests/rig_format_tests.cpp"
@@ -1130,7 +1085,6 @@
       "id": "PRO-047",
       "area": "Animation",
       "requirement": "Keyframe editing and Auto Key",
-      "reference": "https://en.esotericsoftware.com/spine-keys",
       "equivalent": "Native Auto Key and Key Edited coverage",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1154,7 +1108,6 @@
       "id": "PRO-048",
       "area": "Animation",
       "requirement": "Dopesheet and timeline",
-      "reference": "https://en.esotericsoftware.com/spine-dopesheet",
       "equivalent": "Native typed track and key selection",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1178,7 +1131,6 @@
       "id": "PRO-049",
       "area": "Animation",
       "requirement": "Graph Editor and curve authoring",
-      "reference": "https://en.esotericsoftware.com/spine-graph",
       "equivalent": "CurvesAndFrameConversion and native Graph interactions",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1202,7 +1154,6 @@
       "id": "PRO-050",
       "area": "Animation",
       "requirement": "Pose clipboard and animation reuse",
-      "reference": "https://en.esotericsoftware.com/spine-animating",
       "equivalent": "SharedClipPreservesCharacterSetupAndSupportsLayering",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1230,7 +1181,6 @@
       "id": "PRO-051",
       "area": "Animation",
       "requirement": "Animation mixing and layer controls",
-      "reference": "https://en.esotericsoftware.com/spine-preview",
       "equivalent": "Engine layered clip evaluation",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1254,7 +1204,6 @@
       "id": "PRO-052",
       "area": "Animation",
       "requirement": "Playback, scrubbing and loops",
-      "reference": "https://en.esotericsoftware.com/spine-playback",
       "equivalent": "PlaybackMarkersLoopReverseAndIndependentClocks and native playback smoke",
       "implementation_evidence": [
         "tests/animation_tests.cpp"
@@ -1279,7 +1228,6 @@
       "id": "PRO-053",
       "area": "Animation",
       "requirement": "Event definition and timeline authoring",
-      "reference": "https://en.esotericsoftware.com/spine-events",
       "equivalent": "AnimationEvent and marker delivery in headless playback",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1306,7 +1254,6 @@
       "id": "PRO-054",
       "area": "Animation",
       "requirement": "Audio reference and synchronization",
-      "reference": "https://en.esotericsoftware.com/spine-audio-view",
       "equivalent": "Phase 07 Views report records absence of Audio view",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1328,7 +1275,6 @@
       "id": "PRO-055",
       "area": "Animation",
       "requirement": "Onion skin and ghosting",
-      "reference": "https://en.esotericsoftware.com/spine-ghosting",
       "equivalent": "Ghosting dock and prior native smoke",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1352,7 +1298,6 @@
       "id": "PRO-056",
       "area": "Animation",
       "requirement": "Preview and evaluation tools",
-      "reference": "https://en.esotericsoftware.com/spine-preview",
       "equivalent": "Native viewport preview and runtime scene evaluation",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1378,7 +1323,6 @@
       "id": "PRO-057",
       "area": "Animation",
       "requirement": "Operational metrics and structure diagnostics",
-      "reference": "https://en.esotericsoftware.com/spine-metrics",
       "equivalent": "Metrics view and benchmark suite",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1404,7 +1348,6 @@
       "id": "PRO-058",
       "area": "Animation",
       "requirement": "Timing transforms and key reuse",
-      "reference": "https://en.esotericsoftware.com/spine-keys",
       "equivalent": "Existing key editing, drag and timeline controls",
       "implementation_evidence": [
         "engine/animation/animation.cpp"
@@ -1430,7 +1373,6 @@
       "id": "PRO-059",
       "area": "Import and export",
       "requirement": "Image asset import and updates",
-      "reference": "https://en.esotericsoftware.com/spine-images",
       "equivalent": "Native asset registration and texture decoding",
       "implementation_evidence": [
         "engine/scene/project_format.cpp"
@@ -1454,7 +1396,6 @@
       "id": "PRO-060",
       "area": "Import and export",
       "requirement": "Layered PSD import",
-      "reference": "https://en.esotericsoftware.com/spine-import-psd",
       "equivalent": "No layered artwork importer",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1476,7 +1417,6 @@
       "id": "PRO-061",
       "area": "Import and export",
       "requirement": "Layered artwork reimport",
-      "reference": "https://en.esotericsoftware.com/spine-import-psd",
       "equivalent": "No PSD refresh pipeline",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1498,7 +1438,6 @@
       "id": "PRO-062",
       "area": "Import and export",
       "requirement": "Native project and clip merge",
-      "reference": "https://en.esotericsoftware.com/spine-import",
       "equivalent": "Native format supports open and save",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1521,7 +1460,6 @@
       "id": "PRO-063",
       "area": "Import and export",
       "requirement": "Texture atlas generation",
-      "reference": "https://en.esotericsoftware.com/spine-texture-packer",
       "equivalent": "Standalone texture assets only",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1543,7 +1481,6 @@
       "id": "PRO-064",
       "area": "Import and export",
       "requirement": "Runtime JSON and binary exports",
-      "reference": "https://en.esotericsoftware.com/spine-export",
       "equivalent": "Native authoring JSON only",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1568,7 +1505,6 @@
       "id": "PRO-065",
       "area": "Import and export",
       "requirement": "Still and image sequence export",
-      "reference": "https://en.esotericsoftware.com/spine-export",
       "equivalent": "Native viewport PNG capture",
       "implementation_evidence": [
         "engine/scene/project_format.cpp"
@@ -1595,7 +1531,6 @@
       "id": "PRO-066",
       "area": "Import and export",
       "requirement": "Video and animated image export",
-      "reference": "https://en.esotericsoftware.com/spine-export",
       "equivalent": "PNG capture only",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1618,7 +1553,6 @@
       "id": "PRO-067",
       "area": "Import and export",
       "requirement": "Layered pose or frame export",
-      "reference": "https://en.esotericsoftware.com/spine-export",
       "equivalent": "No layered PSD export",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1641,7 +1575,6 @@
       "id": "PRO-068",
       "area": "Import and export",
       "requirement": "CLI and batch pipeline",
-      "reference": "https://en.esotericsoftware.com/spine-command-line-interface",
       "equivalent": "Project CLI and reproducible headless fixtures",
       "implementation_evidence": [
         "engine/scene/project_format.cpp"
@@ -1669,7 +1602,6 @@
       "id": "PRO-069",
       "area": "Import and export",
       "requirement": "Independent runtime validation preview",
-      "reference": "https://en.esotericsoftware.com/spine-skeleton-viewer",
       "equivalent": "Editor viewport uses authoring data",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1689,7 +1621,6 @@
       "id": "PRO-070",
       "area": "Runtime",
       "requirement": "Unity integration",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes",
       "equivalent": "Planned Phase 10 runtime",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1711,7 +1642,6 @@
       "id": "PRO-071",
       "area": "Runtime",
       "requirement": "Unreal integration",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes",
       "equivalent": "Planned Phase 10 runtime",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1733,7 +1663,6 @@
       "id": "PRO-072",
       "area": "Runtime",
       "requirement": "Runtime playback and procedural pose control",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Headless RigPose and animation evaluator",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -1759,7 +1688,6 @@
       "id": "PRO-073",
       "area": "Runtime",
       "requirement": "Runtime skin and attachment switching",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Native skin switching in editor evaluation",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -1787,7 +1715,6 @@
       "id": "PRO-074",
       "area": "Runtime",
       "requirement": "Runtime blending and mixing",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Core blend evaluator",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -1813,7 +1740,6 @@
       "id": "PRO-075",
       "area": "Runtime",
       "requirement": "Runtime events",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Headless marker evaluation",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -1839,7 +1765,6 @@
       "id": "PRO-076",
       "area": "Runtime",
       "requirement": "Runtime mesh deformation",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Phase 06 CPU/GPU deformation verified in editor",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -1865,7 +1790,6 @@
       "id": "PRO-077",
       "area": "Runtime",
       "requirement": "Runtime constraints and secondary motion",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Existing solver families in native evaluation",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -1894,7 +1818,6 @@
       "id": "PRO-078",
       "area": "Runtime",
       "requirement": "Runtime clipping, tint and rendering",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "No host renderer or clipping attachment",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1918,7 +1841,6 @@
       "id": "PRO-079",
       "area": "Runtime",
       "requirement": "Independent runtime instances",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Core per-instance pose arrays",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
@@ -1944,7 +1866,6 @@
       "id": "PRO-080",
       "area": "Runtime",
       "requirement": "Runtime diagnostics and performance",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes-guide",
       "equivalent": "Native test benchmarks only",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1967,7 +1888,6 @@
       "id": "PRO-081",
       "area": "Runtime",
       "requirement": "Other vendor-specific engine SDKs and web embeds",
-      "reference": "https://en.esotericsoftware.com/spine-runtimes",
       "equivalent": "Independent approved Unity and Unreal distribution targets",
       "implementation_evidence": [],
       "test_evidence": [],
@@ -1987,7 +1907,6 @@
       "id": "PRO-082",
       "area": "Runtime",
       "requirement": "Proprietary project interchange",
-      "reference": "https://en.esotericsoftware.com/spine-import",
       "equivalent": "Independent DynaMo project format",
       "implementation_evidence": [],
       "test_evidence": [],

@@ -34,7 +34,7 @@ TEST(Input, BuiltInProfileAndRoundTrip) {
     const auto copy = ShortcutProfile::deserialize(profile.serialize());
     ASSERT_TRUE(copy);
     EXPECT_EQ(copy->serialize(), profile.serialize());
-    const auto unknown = ShortcutProfile::import_spine("--- Future ---\nFresh: SPACE\nOther: invalid\n");
+    const auto unknown = ShortcutProfile::import_text("--- Future ---\nFresh: SPACE\nOther: invalid\n");
     EXPECT_EQ(unknown.actions.size(), 2U);
     EXPECT_EQ(unknown.diagnostics.size(), 1U);
     EXPECT_EQ(unknown.diagnostics.front().line, 3);
@@ -47,7 +47,7 @@ TEST(Input, CaseQuotedPunctuationAndNumpad) {
     EXPECT_FALSE(find(profile, "Next Frame").bindings.front().matches(upper));
     EXPECT_TRUE(find(profile, "Next Frame (10)").bindings.front().matches(upper));
     const QKeyEvent quote(QEvent::KeyPress, Qt::Key_QuoteDbl, Qt::ShiftModifier, "\"");
-    const auto literal = ShortcutProfile::import_spine("--- Test ---\nQuoted: '\"'\n");
+    const auto literal = ShortcutProfile::import_text("--- Test ---\nQuoted: '\"'\n");
     ASSERT_TRUE(literal.diagnostics.empty());
     ASSERT_EQ(find(literal, "Quoted").bindings.size(), 1U);
     EXPECT_TRUE(find(literal, "Quoted").bindings.front().matches(quote));
@@ -60,7 +60,7 @@ TEST(Input, CaseQuotedPunctuationAndNumpad) {
     EXPECT_TRUE(find(profile, "Search").bindings.back().matches(keypad));
 }
 TEST(Input, CustomRowsAndOverlappingLiteralBindings) {
-    auto profile = ShortcutProfile::import_spine("--- DynaMo ---\nphysical: A\nliteral: 'a'\n");
+    auto profile = ShortcutProfile::import_text("--- DynaMo ---\nphysical: A\nliteral: 'a'\n");
     profile.actions.push_back({"Future", "Unassigned", {}, {}});
     const auto roundtrip = ShortcutProfile::deserialize(profile.serialize());
     ASSERT_TRUE(roundtrip);
@@ -80,7 +80,7 @@ TEST(Input, ExactShiftTakesPrecedenceOverPlusAlias) {
     const auto no_op = [](Trigger) {};
     ASSERT_TRUE(actions.add({"up", "Up", {}, {}, InputContext::viewport, false, false, no_op}));
     ASSERT_TRUE(actions.add({"up5", "Up 5", {}, {}, InputContext::viewport, false, false, no_op}));
-    const auto profile = ShortcutProfile::import_spine("--- DynaMo ---\nup: PLUS\nup5: shift + PLUS\n");
+    const auto profile = ShortcutProfile::import_text("--- DynaMo ---\nup: PLUS\nup5: shift + PLUS\n");
     const ShortcutManager shortcuts(actions, profile);
     const QKeyEvent plain(QEvent::KeyPress, Qt::Key_Plus, {}, "+");
     const QKeyEvent shifted(QEvent::KeyPress, Qt::Key_Plus, Qt::ShiftModifier, "+");
@@ -101,7 +101,7 @@ TEST(Input, ModeAvailabilityAcrossBoundActionsAndShortcuts) {
     actions.bind(toolbar, "setup.create");
     ASSERT_TRUE(actions.add({"animate.key", "Key", {}, {}, InputContext::viewport, false, false,
         [&](Trigger) { ++animate_presses; }, {}, EditorMode::animate}));
-    const auto profile = ShortcutProfile::import_spine("--- DynaMo ---\nsetup.create: A\nanimate.key: A\n");
+    const auto profile = ShortcutProfile::import_text("--- DynaMo ---\nsetup.create: A\nanimate.key: A\n");
     const ShortcutManager shortcuts(actions, profile);
     const QKeyEvent key(QEvent::KeyPress, Qt::Key_A, {}, "a");
     EXPECT_TRUE(shortcuts.conflicts().isEmpty());
@@ -146,12 +146,12 @@ TEST(Input, ContextConflictsAndReset) {
     EXPECT_EQ(shortcuts.conflicts().size(), 1);
     EXPECT_EQ(shortcuts.match(key, InputContext::viewport), nullptr);
     const auto legacy = ShortcutProfile::deserialize(
-        R"({"version":1,"name":"Spine Compatible","actions":[
+        R"({"version":1,"name":"Imported Profile","actions":[
             {"category":"General","action":"Undo","bindings":["cmd + D"]},
             {"category":"Future","action":"Local Extension","bindings":[]}
         ]})");
     ASSERT_TRUE(legacy);
-    EXPECT_EQ(legacy->name, "Spine Compatible");
+    EXPECT_EQ(legacy->name, "Imported Profile");
     EXPECT_EQ(legacy->actions.size(), 2U);
     shortcuts.use_profile(*legacy);
     EXPECT_EQ(shortcuts.match(key, InputContext::global), nullptr);

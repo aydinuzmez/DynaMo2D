@@ -549,7 +549,7 @@ class RigControls {
                  std::tuple{"draw_order_up_5", "Draw Order Up (5)", 5},
                  std::tuple{"draw_order_bottom", "Draw Order Bottom", std::numeric_limits<int>::min()},
                  std::tuple{"draw_order_top", "Draw Order Top", std::numeric_limits<int>::max()}}) {
-            actions_.add({QStringLiteral("spine.selection.") + QString::fromLatin1(id), QString::fromLatin1(name),
+            actions_.add({QStringLiteral("editor.selection.") + QString::fromLatin1(id), QString::fromLatin1(name),
                           "Selection", QString::fromLatin1(name), input::InputContext::viewport, false, false,
                           [this, delta](input::Trigger) { move_draw_order(delta); },
                           {}, input::EditorMode::setup});
@@ -581,7 +581,7 @@ class RigControls {
             [this] { configure_constraint(); }, input::EditorMode::setup, [this, constraint = one_of({6})] {
                 return master_setup() && constraint();
             });
-        add(menu, "spine.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
+        add(menu, "editor.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
             [this] { edit_slot(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.slot_configure", "", "", QStringLiteral("Configure Slot…"),
             [this] { edit_slot(true); });
@@ -591,7 +591,7 @@ class RigControls {
             [this] { edit_attachment(false, true); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.attachment_configure", "", "", QStringLiteral("Configure Attachment…"),
             [this] { edit_attachment(true, false); });
-        add(menu, "spine.new.new_skin", "New", "New Skin", QStringLiteral("New Skin…"),
+        add(menu, "editor.new.new_skin", "New", "New Skin", QStringLiteral("New Skin…"),
             [this] { edit_skin(false); }, input::EditorMode::setup, [this] { return master_setup() && skeleton_owner(viewport_.selected_object()); });
         add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
             [this] { edit_skin(true); });
@@ -619,9 +619,9 @@ class RigControls {
             }});
         add(menu, "rig.skin_default", "", "", QStringLiteral("Default Skin"),
             [this] { viewport_.choose_skin({}); }, {});
-        add(menu, "spine.general.next_skin", "General", "Next Skin", QStringLiteral("Next Skin"),
+        add(menu, "editor.general.next_skin", "General", "Next Skin", QStringLiteral("Next Skin"),
             [this] { cycle_skin(1); }, {});
-        add(menu, "spine.general.previous_skin", "General", "Previous Skin", QStringLiteral("Previous Skin"),
+        add(menu, "editor.general.previous_skin", "General", "Previous Skin", QStringLiteral("Previous Skin"),
             [this] { cycle_skin(-1); }, {});
         menu->addSeparator();
         add(menu, "character.link", "", "", QStringLiteral("Link Character…"), [this] {
@@ -1056,10 +1056,10 @@ class RigControls {
             return fail(__LINE__);
         viewport_.select_object(rig_id);
         if (!projected("tool.create", true) || !projected("rig.bone_create", true) ||
-            !projected("spine.new.new_slot", false))
+            !projected("editor.new.new_slot", false))
             return fail(__LINE__);
         viewport_.select_object(bone_id);
-        if (!projected("spine.new.new_slot", true) || !projected("tool.create", true) || !context_allows_rename())
+        if (!projected("editor.new.new_slot", true) || !projected("tool.create", true) || !context_allows_rename())
             return fail(__LINE__);
         viewport_.preview_character(link);
         if (viewport_.authoring_pose() && !actions_.invoke("character.pose_mode")) return fail(__LINE__);
@@ -2015,7 +2015,7 @@ class RigControls {
         };
         const auto add_slot = [&](const QString& name) {
             viewport_.select_object(ids[1]);
-            return form("spine.new.new_slot", "dynamo.slot-dialog", [&](QDialog& dialog) {
+            return form("editor.new.new_slot", "dynamo.slot-dialog", [&](QDialog& dialog) {
                 return set_label(dialog, name);
             }) ? viewport_.selected_object() : ObjectId{};
         };
@@ -2096,14 +2096,14 @@ class RigControls {
             return mappings->count() > 0;
         };
         viewport_.select_object(ids[0]);
-        if (!form("spine.new.new_skin", "dynamo.skin-dialog", [&](QDialog& dialog) {
+        if (!form("editor.new.new_skin", "dynamo.skin-dialog", [&](QDialog& dialog) {
                 return set_label(dialog, "Default artwork") && map(dialog, "Back slot", "art", "Red image") &&
                     map(dialog, "Front artwork", "art", "Green image") &&
                     map(dialog, "Front artwork", "mesh", "Blue mesh");
             })) return fail(__LINE__);
         const auto default_skin = viewport_.selected_object();
         viewport_.select_object(ids[0]);
-        if (!form("spine.new.new_skin", "dynamo.skin-dialog", [&](QDialog& dialog) {
+        if (!form("editor.new.new_skin", "dynamo.skin-dialog", [&](QDialog& dialog) {
                 return set_label(dialog, "Alternate artwork") && map(dialog, "Front artwork", "art", "Blue mesh");
             })) return fail(__LINE__);
         const auto alternate_skin = viewport_.selected_object();
@@ -2310,12 +2310,12 @@ class RigControls {
             !project.redo() || !order(green, red) || !project.undo()) return fail(__LINE__);
         viewport_.select_object(front);
         if (!viewport_.exercise_attachment_hover(green, true)) return fail(__LINE__);
-        if (!actions_.invoke("spine.general.previous_skin") || viewport_.active_skin(ids[0]) != alternate_skin ||
+        if (!actions_.invoke("editor.general.previous_skin") || viewport_.active_skin(ids[0]) != alternate_skin ||
             !order(red, blue)) return fail(__LINE__);
         if (viewport_.exercise_attachment_hover(green, false) ||
             !viewport_.exercise_attachment_hover(blue, true)) return fail(__LINE__);
         if (!capture_contains("blue-skin.png", 2) ||
-            !actions_.invoke("spine.general.next_skin") || viewport_.active_skin(ids[0]) != default_skin ||
+            !actions_.invoke("editor.general.next_skin") || viewport_.active_skin(ids[0]) != default_skin ||
             !order(red, green)) return fail(__LINE__);
 
         viewport_.select_object(green);
@@ -5872,7 +5872,7 @@ class RigControls {
     }
     void register_tree_navigation() {
         const auto add_action = [this](const char* id, const char* name, auto handler, bool search_navigation = false) {
-            actions_.add({QStringLiteral("spine.tree.") + QString::fromLatin1(id), QString::fromLatin1(name),
+            actions_.add({QStringLiteral("editor.tree.") + QString::fromLatin1(id), QString::fromLatin1(name),
                           "Tree", QString::fromLatin1(name), input::InputContext::tree, false, false,
                           [handler](input::Trigger) { handler(); },
                           [this, search_navigation] { return tree_->hasFocus() || (search_navigation && search_->hasFocus()); }});

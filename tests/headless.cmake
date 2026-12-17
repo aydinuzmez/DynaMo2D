@@ -14,7 +14,7 @@ execute_process(COMMAND "${PROGRAM}" ${arguments} RESULT_VARIABLE result
 if(NOT result STREQUAL "${expected_exit}")
     message(FATAL_ERROR "Exit ${result}, expected ${expected_exit}: ${diagnostics}")
 endif()
-string(FIND "${output}" "SpineProject ${VERSION}" version_position)
+string(FIND "${output}" "DynaMo2D ${VERSION}" version_position)
 if(MODE STREQUAL "run")
     if(version_position LESS 0 OR NOT diagnostics MATCHES "engine.started[^\n]*\n.*engine.stopped")
         message(FATAL_ERROR "Missing version or lifecycle logs: ${output}${diagnostics}")

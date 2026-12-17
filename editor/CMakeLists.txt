@@ -37,7 +37,7 @@ qt_add_resources(foundation_editor dynamo_branding
 
 set_target_properties(foundation_editor PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "DynaMo"
-    MACOSX_BUNDLE_GUI_IDENTIFIER "org.spineproject.foundation"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "org.dynamo2d.editor"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
 if(APPLE)
