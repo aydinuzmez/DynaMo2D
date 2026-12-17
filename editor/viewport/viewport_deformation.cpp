@@ -627,17 +627,17 @@ void Viewport::generate_alpha_mesh(bool convex_hull) {
     select_object(created->created_objects.front());
 }
 
-std::vector<Viewport::LatticePoint> Viewport::lattice_points() const {
+std::vector<Viewport::LatticePoint> Viewport::lattice_points(ObjectId warp_id, bool editable_only) const {
     std::vector<LatticePoint> points;
     auto& project = *scene_.document();
-    const auto warp_record = project.object(mesh_warp_);
+    const auto warp_record = project.object(warp_id);
     const auto* warp = warp_record ? std::get_if<WarpDefinition>(&warp_record->rig) : nullptr;
     if (!warp)
         return points;
     const auto& grid = warp->grid;
     const bool animate = deformation_animation_ && deformation_animation_->is_animating();
     std::map<std::pair<std::uint32_t, std::uint32_t>, LatticePoint> existing;
-    for (const auto id : project.children(mesh_warp_)) {
+    for (const auto id : project.children(warp_id)) {
         const auto record = project.object(id);
         const auto* point = record ? std::get_if<WarpPointDefinition>(&record->rig) : nullptr;
         if (!point) continue;
@@ -651,7 +651,7 @@ std::vector<Viewport::LatticePoint> Viewport::lattice_points() const {
     for (std::uint32_t row = 0; row < grid.rows; ++row)
         for (std::uint32_t column = 0; column < grid.columns; ++column) {
             const auto authored = existing.find({column, row});
-            if (animate && authored == existing.end()) continue;
+            if (editable_only && animate && authored == existing.end()) continue;
             auto point = authored == existing.end() ? LatticePoint{{}, {column, row, {}}, {}} : authored->second;
             point.base = {
                 std::lerp(grid.minimum.x, grid.maximum.x, static_cast<double>(column) / (grid.columns - 1)),
@@ -659,6 +659,58 @@ std::vector<Viewport::LatticePoint> Viewport::lattice_points() const {
             points.push_back(point);
         }
     return points;
+}
+
+std::vector<ObjectRecord> Viewport::mesh_warps(ObjectId mesh) const {
+    std::vector<ObjectRecord> warps;
+    auto children = scene_.document()->ordered_children(mesh);
+    std::ranges::reverse(children);
+    while (!children.empty()) {
+        const auto id = children.back();
+        children.pop_back();
+        const auto record = scene_.document()->object(id);
+        if (!record || !std::holds_alternative<WarpDefinition>(record->rig)) continue;
+        warps.push_back(*record);
+        auto nested = scene_.document()->ordered_children(id);
+        children.insert(children.end(), nested.rbegin(), nested.rend());
+    }
+    return warps;
+}
+
+std::vector<Vector2> Viewport::warp_selector_positions(std::size_t count, Transform2D affine) const {
+    std::vector<Vector2> selectors;
+    if (count < 2) return selectors;
+    std::vector<Vector2> controls;
+    for (const auto& point : lattice_points(mesh_warp_))
+        controls.push_back(camera_.screen(affine.local_to_world(point.base + point.definition.offset)));
+    for (int x = 22; x < width() - 10 && selectors.size() < count; x += 22) {
+        for (int y = 30; y < height() - 10 && selectors.size() < count; y += 22) {
+            const Vector2 center{static_cast<double>(x), static_cast<double>(y)};
+            if (std::ranges::none_of(controls, [&](Vector2 control) {
+                const auto delta = control - center;
+                return std::hypot(delta.x, delta.y) <= 18;
+            }))
+                selectors.push_back(center);
+        }
+    }
+    return selectors;
+}
+
+std::optional<ObjectId> Viewport::hovered_warp_selector() const {
+    const auto* item = mesh_item();
+    if (!outline_pointer_ || !item) return std::nullopt;
+    const auto attachment = scene_.document()->object(item->id);
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    const auto record = binding ? scene_.document()->object(binding->mesh) : std::nullopt;
+    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    if (!mesh) return std::nullopt;
+    const auto warps = mesh_warps(record->id);
+    const auto centers = warp_selector_positions(warps.size(), item->transform * mesh->mesh_to_bind * attachment->local);
+    for (std::size_t index = 0; index < centers.size(); ++index) {
+        const auto delta = centers[index] - *outline_pointer_;
+        if (std::hypot(delta.x, delta.y) < 9) return warps[index].id;
+    }
+    return std::nullopt;
 }
 
 void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
@@ -674,7 +726,7 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
     if (!inverse)
         return;
     const auto local = *inverse * delta;
-    const auto points = lattice_points();
+    const auto points = lattice_points(mesh_warp_);
     std::map<ObjectId, Vector2> preview;
     RigPose::WarpCellPreview cells;
     const auto warp = document().object(mesh_warp_);
@@ -1466,6 +1518,18 @@ void Viewport::synchronize_mesh_selection(std::span<const ObjectId> selection) {
     const auto attachment = document().object(mesh_attachment_);
     const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
     bool inside = false;
+    if (mesh_tool_ == MeshTool::warp && binding && selection.size() == 1) {
+        const auto record = document().object(selection.front());
+        if (record) {
+            const auto warp = std::holds_alternative<WarpPointDefinition>(record->rig)
+                ? record->parent : record->id;
+            if (warp != mesh_warp_) {
+                const auto warps = mesh_warps(binding->mesh);
+                if (std::ranges::find(warps, warp, &ObjectRecord::id) != warps.end())
+                    mesh_warp_ = warp;
+            }
+        }
+    }
     decltype(warp_selection_) points;
     for (const auto id : selection) {
         inside |= id == mesh_attachment_ || id == mesh_warp_ || (binding && id == binding->mesh);
@@ -1565,13 +1629,25 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     double best = 9;
     if (mesh_tool_ == MeshTool::warp) {
         const auto affine = item->transform * authored->mesh_to_bind * record->local;
-        const auto points = lattice_points();
+        const auto points = lattice_points(mesh_warp_);
         for (std::uint32_t i = 0; i < points.size(); ++i) {
             const auto delta = camera_.screen(affine.local_to_world(points[i].base + points[i].definition.offset)) - screen;
             const auto distance = std::hypot(delta.x, delta.y);
             if (distance < best) {
                 best = distance;
                 warp_hit = points[i].selection_key();
+            }
+        }
+        if (!warp_hit && !additive) {
+            const auto warps = mesh_warps(mesh->id);
+            const auto centers = warp_selector_positions(warps.size(), affine);
+            for (std::size_t index = 0; index < centers.size(); ++index) {
+                const auto delta = centers[index] - screen;
+                if (std::hypot(delta.x, delta.y) < 9) {
+                    mesh_edit_message_.clear();
+                    select_object(warps[index].id);
+                    return true;
+                }
             }
         }
     } else {
@@ -2051,7 +2127,7 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
             const auto attachment = document().object(gesture->attachment);
             if (!mesh || !attachment) return;
             const auto affine = item->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
-            const auto points = lattice_points();
+            const auto points = lattice_points(mesh_warp_);
             for (std::uint32_t i = 0; i < points.size(); ++i)
                 if (box.contains(camera_.screen(affine.local_to_world(points[i].base + points[i].definition.offset)))) {
                     if (gesture->subtractive) warp_selection_.erase(points[i].selection_key());
@@ -2188,12 +2264,52 @@ void Viewport::draw_mesh_edit() {
         const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
         if (mesh) {
             const auto affine = active->transform * mesh->mesh_to_bind * attachment->local;
-            const auto points = lattice_points();
-            for (std::uint32_t i = 0; i < points.size(); ++i) {
-                const bool selected = warp_selection_.contains(points[i].selection_key());
-                const auto at = affine.local_to_world(points[i].base + points[i].definition.offset);
-                geometry_.circle(at + (selected ? delta : Vector2{}), (selected ? 5 : 3) * unit, unit,
-                    selected ? render::Color{1, 0.75f, 0.25f, 1} : render::Color{0.4f, 0.84f, 0.98f, 1});
+            const auto warps = mesh_warps(record->id);
+            const auto selectors = warp_selector_positions(warps.size(), affine);
+            const auto lattice_color = [&](const ObjectRecord& warp) {
+                const float alpha = warp.id == mesh_warp_ ? 1.0f : 0.55f;
+                return warp.parent == record->id ? render::Color{0.4f, 0.84f, 0.98f, alpha}
+                                                : render::Color{0.77f, 0.52f, 1, alpha};
+            };
+            // Draw the active lattice last so coincident controls remain legible.
+            for (const bool active_pass : {false, true}) {
+                for (std::size_t warp_index = 0; warp_index < warps.size(); ++warp_index) {
+                    const auto& warp = warps[warp_index];
+                    const bool editing = warp.id == mesh_warp_;
+                    if (editing != active_pass) continue;
+                    const auto color = lattice_color(warp);
+                    const auto& grid = std::get<WarpDefinition>(warp.rig).grid;
+                    const auto points = lattice_points(warp.id, false);
+                    std::vector<Vector2> positions;
+                    positions.reserve(points.size());
+                    for (const auto& point : points) {
+                        const bool selected = editing && warp_selection_.contains(point.selection_key());
+                        positions.push_back(affine.local_to_world(point.base + point.definition.offset) +
+                            (selected ? delta : Vector2{}));
+                    }
+                    for (std::size_t i = 0; i < points.size(); ++i) {
+                        const auto at = positions[i];
+                        const auto line = [&](std::size_t other) {
+                            if (at != positions[other])
+                                geometry_.line(at, positions[other], (editing ? 2 : 1) * unit, color);
+                        };
+                        if (points[i].definition.column > 0) line(i - 1);
+                        if (points[i].definition.row > 0) line(i - grid.columns);
+                        if (editing && (points[i].id || !deformation_animation_ ||
+                            !deformation_animation_->is_animating())) {
+                            const bool selected = warp_selection_.contains(points[i].selection_key());
+                            geometry_.circle(at, (selected ? 5 : 3) * unit, unit,
+                                selected ? render::Color{1, 0.75f, 0.25f, 1} : color);
+                        }
+                    }
+                }
+            }
+            for (std::size_t warp_index = 0; warp_index < selectors.size(); ++warp_index) {
+                const auto& warp = warps[warp_index];
+                const auto center = camera_.world(selectors[warp_index]);
+                const auto color = lattice_color(warp);
+                geometry_.circle(center, 8 * unit, (warp.id == mesh_warp_ ? 3 : 2) * unit, color);
+                if (warp.parent != record->id) geometry_.circle(center, 4 * unit, unit, color);
             }
         }
     } else if (mesh_tool_ == MeshTool::weights) {
@@ -6310,6 +6426,90 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
 #endif
 }
 
+bool Viewport::exercise_nested_warp_viewport() {
+    const auto fail = [](int line) {
+        qWarning() << "Native nested Warp fixture failed at line" << line;
+        return false;
+    };
+    scene_.prepare();
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup) return fail(__LINE__);
+    for (const auto& item : scene_.items) {
+        const auto attachment = document().object(item.id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        if (!item.visible || !item.mesh || !binding) continue;
+        const auto warps = mesh_warps(binding->mesh);
+        if (warps.size() != 2 || warps[0].parent != binding->mesh || warps[1].parent != warps[0].id) continue;
+        const auto mesh = document().object(binding->mesh);
+        const auto send = [this](QEvent::Type type, Vector2 where, Qt::MouseButton changed, Qt::MouseButtons held) {
+            const QPointF position(where.x, where.y);
+            QMouseEvent event(type, position, position, changed, held, {});
+            return route_pointer(event);
+        };
+        const auto pick = [&](std::size_t index) {
+            const auto* active = mesh_item();
+            if (!active) return false;
+            const auto affine = active->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+            const auto centers = warp_selector_positions(warps.size(), affine);
+            if (centers.size() != warps.size()) return false;
+            const auto at = centers[index];
+            outline_pointer_ = at;
+            if (hovered_warp_selector() != warps[index].id ||
+                !status().contains(QString::fromStdString(warps[index].name))) return false;
+            return send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton) &&
+                send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {}) &&
+                mesh_warp_ == warps[index].id && selected_object() == warps[index].id && !mesh_gesture_;
+        };
+        select_object(warps[0].id);
+        if (!mesh || !input_actions_->invoke("mesh.viewport_warp") || !mesh_item()) return fail(__LINE__);
+        for (const std::size_t index : {1U, 0U}) {
+            const auto revision = document().revision();
+            const auto history = document().history_usage();
+            if (!pick(index) || document().revision() != revision ||
+                document().history_usage().undo_entries != history.undo_entries) return fail(__LINE__);
+            const auto points = lattice_points(warps[index].id);
+            const auto point = std::ranges::find_if(points, [](const auto& value) { return bool(value.id); });
+            const auto other_points = lattice_points(warps[1 - index].id);
+            const auto other = std::ranges::find_if(other_points, [](const auto& value) { return bool(value.id); });
+            const auto* active = mesh_item();
+            if (point == points.end() || other == other_points.end() || !active) return fail(__LINE__);
+            const auto affine = active->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+            const auto inverse = affine.linear.inverse();
+            if (!inverse) return fail(__LINE__);
+            geometry_.rebuild({});
+            draw_mesh_edit();
+            const auto colors = [&](const render::Color color) {
+                return std::ranges::any_of(geometry_.vertices, [color](const render::Vertex& vertex) {
+                    return vertex.color == color;
+                });
+            };
+            if (!colors({0.4f, 0.84f, 0.98f, index == 0 ? 1.0f : 0.55f}) ||
+                !colors({0.77f, 0.52f, 1, index == 1 ? 1.0f : 0.55f})) return fail(__LINE__);
+            const auto from = camera_.screen(affine.local_to_world(point->base + point->definition.offset));
+            const auto to = from + Vector2{static_cast<double>(QApplication::startDragDistance() + 2), 1};
+            const auto expected = point->definition.offset + *inverse * (camera_.world(to) - camera_.world(from));
+            const auto original = document().object(point->id);
+            const auto other_original = document().object(other->id);
+            if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) ||
+                document().object(point->id) != original || document().revision() != revision ||
+                !send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {})) return fail(__LINE__);
+            const auto changed = document().object(point->id);
+            const auto* value = changed ? std::get_if<WarpPointDefinition>(&changed->rig) : nullptr;
+            if (!value || std::hypot(value->offset.x - expected.x, value->offset.y - expected.y) > 1e-8 ||
+                document().object(other->id) != other_original || document().object(warps[0].id) != warps[0] ||
+                document().object(warps[1].id) != warps[1] || document().revision() != revision + 1 ||
+                document().history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
+            if (!input_actions_->invoke("history.undo") || document().object(point->id) != original ||
+                !input_actions_->invoke("history.redo") || document().object(point->id) != changed)
+                return fail(__LINE__);
+            scene_.prepare();
+        }
+        qInfo("Native nested Warp parent and child viewport selection, control editing and history verified");
+        return true;
+    }
+    return fail(__LINE__);
+}
+
 bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interrupt_character, bool replace_document) {
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup)
         return false;
@@ -6576,7 +6776,7 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         select_object(warp);
         if (!input_actions_->invoke(QStringLiteral("mesh.viewport_warp")))
             return false;
-        const auto points = lattice_points();
+        const auto points = lattice_points(mesh_warp_);
         item = mesh_item();
         const auto point = std::ranges::find_if(points, [](const auto& candidate) { return bool(candidate.id); });
         if (!item || point == points.end())

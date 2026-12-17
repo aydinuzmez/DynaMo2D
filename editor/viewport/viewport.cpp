@@ -1615,6 +1615,18 @@ QString Viewport::status() const {
     }
     if (!mesh_edit_message_.isEmpty())
         return scope + mesh_edit_message_;
+    if (mesh_tool_ == MeshTool::warp && mesh_item()) {
+        const auto hovered = hovered_warp_selector();
+        const auto warp = scene_.document()->object(hovered.value_or(mesh_warp_));
+        const auto parent = warp ? scene_.document()->object(warp->parent) : std::nullopt;
+        if (warp && parent) {
+            const auto name = QString::fromStdString(warp->name);
+            if (hovered && *hovered != mesh_warp_) scope += QStringLiteral("Select ");
+            return scope + (std::holds_alternative<WarpDefinition>(parent->rig)
+                ? QStringLiteral("Child Warp · %1 (parent: %2)").arg(name, QString::fromStdString(parent->name))
+                : QStringLiteral("Parent Warp · %1").arg(name));
+        }
+    }
     if (!scene_.message().isEmpty())
         return scope + scene_.message();
     if (!mesh_gesture_ && mesh_tool_ == MeshTool::vertex && mesh_selection_.size() == 1) {
@@ -2188,7 +2200,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         const auto* target = mesh_tool_target(tool);
         if (!target) return;
         const auto attachment = target->id;
-        const bool toggling_off = mesh_tool_ == tool && mesh_attachment_ == attachment;
+        const bool toggling_off = mesh_tool_ == tool && mesh_attachment_ == attachment &&
+            (tool != MeshTool::warp || mesh_warp_ == selected_object());
         ++mesh_edit_context_epoch_;
         cancel_input();
         mesh_selection_.clear();
