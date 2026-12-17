@@ -4,7 +4,7 @@
 
 - Set the first stable release to macOS ARM64 with all 87 applicable professional requirements. Target Windows x64 desktop support for v1.1.0, with hosted Windows CI continuing throughout v1.0 development.
 
-- PRO-044 Stage 3A integrated soft-selection Translate passed on macOS ARM64 in Debug, Release and ASan/UBSan, with Metal presentation in both GPU and forced CPU deformation modes. Stage 3B adds verified Animate soft Rotate and Uniform Scale. Stage 4 verifies same-mesh Animate FFD pose paste and same-rig cross-clip deform key transfer on macOS ARM64. The evaluated foldover overlay passed on macOS ARM64. Integrated FFD Reset and continuous foldover playback passed on macOS ARM64 in Debug, Release and ASan/UBSan.
+- PRO-044 Stage 3A integrated soft-selection Translate passed on macOS ARM64 in Debug, Release and ASan/UBSan, with Metal presentation in both GPU and forced CPU deformation modes. Stage 3B adds verified Animate soft Rotate and Uniform Scale. Stage 4 verifies same-mesh Animate FFD pose paste and same-rig cross-clip deform key transfer on macOS ARM64. The evaluated foldover overlay passed on macOS ARM64. Integrated FFD Reset and continuous foldover playback passed on macOS ARM64 in Debug, Release and ASan/UBSan. The Beacon reference workflow passed on macOS ARM64 Release in both deformation modes.
 
 - Native macOS ARM64 verification covers integrated FFD translation and keying, including independent-process cold reopen. Criterion 17 remains Testing / PARTIAL.
 - Established the native C++23 core, transactional project editing, headless workflows, Qt editor and native Metal viewport.

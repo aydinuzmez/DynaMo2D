@@ -438,10 +438,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool ffd_stage_one_smoke = ffd_playback_smoke ||
         arguments.contains(QStringLiteral("--gpu-ffd-stage-one-smoke"));
     const bool weight_binding_smoke = arguments.contains(QStringLiteral("--gpu-weight-binding-smoke"));
+    const bool beacon_reference = arguments.contains(QStringLiteral("--gpu-beacon-reference-smoke"));
     const bool topology_smoke = arguments.contains(QStringLiteral("--gpu-viewport-topology-smoke"));
     const bool first_frame_recovery = arguments.contains(QStringLiteral("--gpu-first-frame-recovery-smoke"));
     const bool hide_container = arguments.contains(QStringLiteral("--first-frame-hide-container"));
-    const bool mesh_smoke = external_weight_smoke || direct_mesh_smoke || ffd_stage_one_smoke || weight_binding_smoke || weight_cleanup_smoke || topology_smoke || first_frame_recovery ||
+    const bool mesh_smoke = beacon_reference || external_weight_smoke || direct_mesh_smoke || ffd_stage_one_smoke || weight_binding_smoke || weight_cleanup_smoke || topology_smoke || first_frame_recovery ||
                            arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
     const bool outline_smoke = arguments.contains(QStringLiteral("--gpu-outline-smoke"));
     const auto outline_benchmark = qEnvironmentVariable("DYNAMO_OUTLINE_BENCHMARK");
@@ -666,6 +667,16 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             return;
                         }
                         const bool production_path = (viewport->gpu_deformed_vertices() == 0) == cpu_deformation;
+                        if (beacon_reference) {
+                            const bool cold = arguments.contains(QStringLiteral("--beacon-cold-reopen"));
+                            const auto artifact = cold ? arguments.value(2) :
+                                (ffd_export < 0 ? QString{} : arguments.value(ffd_export + 1));
+                            qInfo() << "Beacon reference backend guard" << production_path
+                                    << "GPU-deformed vertices" << viewport->gpu_deformed_vertices();
+                            const bool ok = production_path && viewport->exercise_beacon_reference(artifact, cold);
+                            app.exit(ok ? 0 : 1);
+                            return;
+                        }
                         if (weight_cleanup_smoke) {
                             const bool ok = production_path && viewport->exercise_weight_cleanup_dock(window);
                             app.exit(ok ? 0 : 1);

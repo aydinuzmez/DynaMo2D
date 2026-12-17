@@ -1991,3 +1991,11 @@ The delayed log from the preceding timeout confirms that the final forced-CPU Re
 The same candidate passed independent Release and Debug on both CTest entries, with unchanged 50-second limits. Original regression and dedicated playback times were 9.78 s and 3.37 s in Release, and 27.72 s and 9.10 s in Debug. Both deformation modes completed the original Reset cold reopen and measured 196 inversion and 163 collapse pixels in dedicated playback. Source and build fingerprints matched. Historical timeouts and exposure failures remain open.
 
 **Final Lead PASS for the verified macOS ARM64 playback scope.** Both CTest entries passed on the same independently reviewed candidate in Release, Debug and ASan/UBSan. The earlier timed-out and unexposed runs remain open evidence. Criterion 17 remains Testing / PARTIAL and professional coverage remains 18/87.
+
+### Beacon Phase 07 reference workflow
+
+**PASS in the verified macOS ARM64 Release scope.** Independent review accepted the reconciled test patch `8c7bd84d3b7694f102327b500b11dc5739b39eda3e78a9fec915402e59949112` on base `18778d6e46530e664199cdfc63c2788779337d98`. Release non-GPU background passed 103/103. Native `editor.gpu-beacon-reference-smoke` passed 1/1 in 3.83 s within its 50-second deadline.
+
+The same document carried rig ownership, topology and UV editing, a locked master weight stroke, played animation and isolated FFD Auto Key into a separate-process reopen in both Metal GPU and forced CPU modes. The native test checked exact persisted records and clean reopened history. The Metal cold consumer read back actual GPU vertices at the authored and intermediate ticks. The independent FFD delta and interpolation oracle uses pre-edit evaluated skinning as its baseline.
+
+Earlier topology, source-curve, post-commit synchronization and midpoint failures remain in historical evidence. Previous timeout and exposure incidents remain open. Criteria 15–17 remain Testing / PARTIAL, professional coverage remains 18/87, and Windows native D3D12 remains NOT VERIFIED.

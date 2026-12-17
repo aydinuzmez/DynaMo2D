@@ -90,6 +90,12 @@ if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headl
                 "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
                 "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_rig_demo.py"
                 -P "${PROJECT_SOURCE_DIR}/tests/editor_rig_smoke.cmake")
+        add_test(NAME editor.gpu-beacon-reference-smoke
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_deformation_demo.py" -DBEACON_REFERENCE_ONLY=ON
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_mesh_smoke.cmake")
+        set_tests_properties(editor.gpu-beacon-reference-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 50)
         add_test(NAME editor.gpu-mesh-smoke
             COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
                 "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"

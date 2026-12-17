@@ -5796,6 +5796,520 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     return true;
 }
 
+bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    const auto fail = [](int line) {
+        qWarning() << "Beacon reference topology assertion failed" << line;
+        return false;
+    };
+    if (!input_actions_ || !deformation_animation_ || artifact.isEmpty()) return fail(__LINE__);
+    if (cold) {
+        QFile file(artifact);
+        const auto encoded = ProjectFormat::encode(document());
+        if (!file.open(QIODevice::ReadOnly) || !encoded ||
+            file.readAll() != QByteArray::fromStdString(*encoded) || document().dirty() ||
+            document().history_usage().undo_entries != 0 || document().history_usage().redo_entries != 0)
+            return fail(__LINE__);
+        QFile oracle(artifact + ".oracle");
+        if (!oracle.open(QIODevice::ReadOnly)) return fail(__LINE__);
+        QDataStream samples(&oracle);
+        quint64 attachment_scope{}, attachment_sequence{}, clip_scope{}, clip_sequence{};
+        quint32 vertex_index{};
+        samples >> attachment_scope >> attachment_sequence >> clip_scope >> clip_sequence >> vertex_index;
+        const ObjectId attachment_id{attachment_scope, attachment_sequence};
+        const ObjectId clip_id{clip_scope, clip_sequence};
+        select_object(attachment_id);
+        for (const auto tick : {2000, 1000}) {
+            double x{}, y{};
+            samples >> x >> y;
+            if (samples.status() != QDataStream::Ok || !std::isfinite(x) || !std::isfinite(y) ||
+                !deformation_animation_->exercise_ffd_reopened_clip(clip_id, tick) ||
+                !input_actions_->invoke("mesh.viewport_vertices"))
+                return fail(__LINE__);
+            scene_.prepare();
+            const auto* item = mesh_item();
+            if (!item || item->id != attachment_id || !item->mesh || item->mesh->vertices.size() <= vertex_index)
+                return fail(__LINE__);
+            const auto point = mesh_world(*item, vertex_index);
+            if (std::hypot(point.x - x, point.y - y) > 0.025) return fail(__LINE__);
+            if (gpu_deformation_) {
+                const auto positions = renderer_ ? renderer_->verify_skin_positions(*item) : std::nullopt;
+                if (!positions || positions->size() <= vertex_index ||
+                    std::hypot((*positions)[vertex_index].x - x, (*positions)[vertex_index].y - y) > 0.025)
+                    return fail(__LINE__);
+                qInfo() << "Beacon reference cold GPU readback" << tick;
+            }
+            qInfo() << "Beacon reference cold pose" << tick << "expected" << x << y << "actual" << point.x << point.y;
+        }
+        qInfo() << "Beacon reference cold reopen verified PID" << QCoreApplication::applicationPid();
+        return true;
+    }
+    if (input_actions_->mode() != input::EditorMode::setup) return fail(__LINE__);
+    const auto owner = document().object(previewed_character());
+    const auto* character = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+    if (!character || character->external || owner->name != "Beacon") return fail(__LINE__);
+    const auto master = document().object(character->skeleton);
+    std::vector<ObjectRecord> peers;
+    for (const auto object : document().children()) {
+        const auto record = document().object(object);
+        const auto* peer = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        if (peer && !peer->external && record->id != owner->id && peer->skeleton == character->skeleton)
+            peers.push_back(*record);
+    }
+    if (!master || peers.empty()) return fail(__LINE__);
+    scene_.prepare();
+    const auto visible = std::ranges::find_if(scene_.items, [&](const render::Item& item) {
+        const auto record = document().object(item.id);
+        const auto* binding = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
+        return item.visible && item.mesh && binding && record->name == "Weighted Torso";
+    });
+    if (visible == scene_.items.end()) return fail(__LINE__);
+    const auto attachment = document().object(visible->id);
+    const auto mesh_id = std::get<MeshAttachmentDefinition>(attachment->rig).mesh;
+    // The demo seeds sparse weights on linked peers. Prepare a topology-editable
+    // fixture before recording the ownership baseline.
+    std::vector<ProjectCommand> fixture_setup;
+    for (const auto& peer : peers) {
+        auto link = std::get<CharacterDefinition>(peer.rig);
+        if (link.mesh_weights.erase(mesh_id))
+            fixture_setup.emplace_back(UpdateRig{peer.id, std::move(link)});
+    }
+    if (!fixture_setup.empty() && !document().execute(fixture_setup))
+        return fail(__LINE__);
+    for (auto& peer : peers) {
+        const auto record = document().object(peer.id);
+        if (!record) return fail(__LINE__);
+        peer = *record;
+    }
+    scene_.prepare();
+    const auto current_item = std::ranges::find(scene_.items, attachment->id, &render::Item::id);
+    if (current_item == scene_.items.end() || !current_item->visible || !current_item->mesh) return fail(__LINE__);
+    const auto before = document().object(mesh_id);
+    const auto* geometry = before ? std::get_if<MeshDefinition>(&before->rig) : nullptr;
+    if (!geometry || before->parent != master->id || geometry->triangles.empty()) return fail(__LINE__);
+    const auto edge = geometry->triangles.front().vertices;
+    const auto a = std::ranges::find(geometry->vertices, edge[0], &MeshVertex::id);
+    const auto b = std::ranges::find(geometry->vertices, edge[1], &MeshVertex::id);
+    if (a == geometry->vertices.end() || b == geometry->vertices.end() || a->influences != b->influences)
+        return fail(__LINE__);
+    const auto first = mesh_world(*current_item, static_cast<std::uint32_t>(a - geometry->vertices.begin()));
+    const auto second = mesh_world(*current_item, static_cast<std::uint32_t>(b - geometry->vertices.begin()));
+    const auto midpoint = (first + second) * 0.5;
+    camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+    camera_.center = midpoint;
+    framed_ = true;
+    select_object(attachment->id);
+    if (!input_actions_->invoke("mesh.viewport_edges") || mesh_attachment_ != attachment->id)
+        return fail(__LINE__);
+    const auto point = camera_.screen(midpoint);
+    const QPointF screen(point.x, point.y);
+    QMouseEvent press(QEvent::MouseButtonPress, screen, screen, Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent release(QEvent::MouseButtonRelease, screen, screen, Qt::LeftButton, Qt::NoButton, {});
+    const auto revision = document().revision();
+    const auto history = document().history_usage();
+    if (!route_pointer(press) || !route_pointer(release) || !input_actions_->invoke("mesh.viewport_split"))
+        return fail(__LINE__);
+    const auto after = document().object(mesh_id);
+    const auto* edited = after ? std::get_if<MeshDefinition>(&after->rig) : nullptr;
+    if (!edited || edited->topology_revision != std::max(revision, geometry->topology_revision) + 1) {
+        qWarning() << "Beacon topology revision mismatch" << "before" << geometry->topology_revision
+                   << "actual" << (edited ? edited->topology_revision : 0) << "base revision" << revision
+                   << "command diagnostic" << mesh_edit_message_;
+        return fail(__LINE__);
+    }
+    if (edited->vertices.size() != geometry->vertices.size() + 1) {
+        qWarning() << "Beacon topology failed:" << "edited->vertices.size() != geometry->vertices.size() + 1";
+        return fail(__LINE__);
+    }
+    if (!std::ranges::equal(geometry->vertices, std::span(edited->vertices).first(geometry->vertices.size()))) {
+        qWarning() << "Beacon topology failed:" << "!std::ranges::equal(geometry->vertices, std::span(edited->vertices).first(geometry->vertices.size()))";
+        return fail(__LINE__);
+    }
+    if (edited->vertices.back().uv != (a->uv + b->uv) * 0.5) {
+        qWarning() << "Beacon topology failed:" << "edited->vertices.back().uv != (a->uv + b->uv) * 0.5";
+        return fail(__LINE__);
+    }
+    auto expected_midpoint_weights = a->influences;
+    std::ranges::sort(expected_midpoint_weights, {}, &MeshInfluence::bone);
+    double endpoint_mass = 0;
+    for (const auto& influence : a->influences) endpoint_mass += influence.weight;
+    for (auto& influence : expected_midpoint_weights)
+        influence.weight /= endpoint_mass;
+    if (edited->vertices.back().influences != expected_midpoint_weights) {
+        qWarning() << "Beacon topology failed:" << "edited->vertices.back().influences != a->influences";
+        return fail(__LINE__);
+    }
+    if (document().revision() != revision + 1) {
+        qWarning() << "Beacon topology failed:" << "document().revision() != revision + 1";
+        return fail(__LINE__);
+    }
+    if (document().history_usage().undo_entries != history.undo_entries + 1) {
+        qWarning() << "Beacon topology failed:" << "document().history_usage().undo_entries != history.undo_entries + 1";
+        return fail(__LINE__);
+    }
+    if (!input_actions_->invoke("history.undo")) {
+        qWarning() << "Beacon topology failed:" << "!input_actions_->invoke(\"history.undo\")";
+        return fail(__LINE__);
+    }
+    if (document().object(mesh_id) != before) {
+        qWarning() << "Beacon topology failed:" << "document().object(mesh_id) != before";
+        return fail(__LINE__);
+    }
+    if (!input_actions_->invoke("history.redo")) {
+        qWarning() << "Beacon topology failed:" << "!input_actions_->invoke(\"history.redo\")";
+        return fail(__LINE__);
+    }
+    if (document().object(mesh_id) != after) {
+        qWarning() << "Beacon topology failed:" << "document().object(mesh_id) != after";
+        return fail(__LINE__);
+    }
+    if (document().object(attachment->id) != attachment) {
+        qWarning() << "Beacon topology failed:" << "document().object(attachment->id) != attachment";
+        return fail(__LINE__);
+    }
+    if (document().object(owner->id) != owner) {
+        qWarning() << "Beacon topology failed:" << "document().object(owner->id) != owner";
+        return fail(__LINE__);
+    }
+    if (document().object(master->id) != master) {
+        qWarning() << "Beacon topology failed:" << "document().object(master->id) != master";
+        return fail(__LINE__);
+    }
+    if (!std::ranges::all_of(peers, [&](const auto& peer) { return document().object(peer.id) == peer; })) {
+        qWarning() << "Beacon topology failed:" << "!std::ranges::all_of(peers, [&](const auto& peer) { return document().object(peer.id) == peer; })";
+        return fail(__LINE__);
+    }
+    qInfo("Beacon reference rig ownership and topology UV history verified");
+    preview_character({});
+    scene_.skin(character->skin, master->id);
+    select_object(attachment->id);
+    if (!input_actions_->invoke("tool.weights")) return fail(__LINE__);
+    scene_.prepare();
+    const auto weights_before = weight_target();
+    const auto* weight_item = mesh_item();
+    if (!weights_before || !weight_item || weights_before->geometry.bones.size() != 3 ||
+        weights_before->mesh != mesh_id || weights_before->character)
+        return fail(__LINE__);
+    const auto& weight_geometry = weights_before->geometry;
+    const auto locked = weight_geometry.bones.back().id;
+    const auto active = weight_geometry.bones.front().id;
+    const auto mass = [](const MeshVertex& v, ObjectId bone) {
+        const auto influence = std::ranges::find(v.influences, bone, &MeshInfluence::bone);
+        return influence == v.influences.end() ? 0.0 : influence->weight;
+    };
+    std::size_t index = 0;
+    for (; index < weight_geometry.vertices.size(); ++index) {
+        const auto& vertex = weight_geometry.vertices[index];
+        if (mass(vertex, locked) == 0.125 && mass(vertex, active) < 0.6) break;
+    }
+    if (index == weight_geometry.vertices.size()) return fail(__LINE__);
+    const auto& painted = weight_geometry.vertices[index];
+    const auto paint_world = mesh_world(*weight_item, static_cast<std::uint32_t>(index));
+    const auto paint_at = camera_.screen(paint_world);
+    double radius = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < weight_geometry.vertices.size(); ++i) {
+        if (i == index) continue;
+        const auto d = camera_.screen(mesh_world(*weight_item, static_cast<std::uint32_t>(i))) - paint_at;
+        radius = std::min(radius, std::hypot(d.x, d.y) * 0.25);
+    }
+    if (!std::isfinite(radius) || radius < 1) return fail(__LINE__);
+    configure_weight_brush({radius, 0.25, 1, WeightPaintMode::add, {locked}}, active);
+    select_weight_vertices(false);
+    const auto stroke_revision = document().revision();
+    const auto stroke_history = document().history_usage();
+    const QPointF stroke_point(paint_at.x, paint_at.y);
+    QMouseEvent weight_press(QEvent::MouseButtonPress, stroke_point, stroke_point, Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent weight_release(QEvent::MouseButtonRelease, stroke_point, stroke_point, Qt::LeftButton, Qt::NoButton, {});
+    if (!route_pointer(weight_press) || !paint_gesture_ || !route_pointer(weight_release))
+        return fail(__LINE__);
+    const auto weights_after = weight_target();
+    const auto mesh_after_stroke = document().object(mesh_id);
+    if (!weights_after || document().revision() != stroke_revision + 1 ||
+        document().history_usage().undo_entries != stroke_history.undo_entries + 1 ||
+        weights_after->geometry.vertices.size() != weight_geometry.vertices.size() ||
+        !mesh_after_stroke || mesh_after_stroke == after || document().object(owner->id) != owner ||
+        !std::ranges::all_of(peers, [&](const auto& peer) { return document().object(peer.id) == peer; }))
+        return fail(__LINE__);
+    for (std::size_t i = 0; i < weight_geometry.vertices.size(); ++i) {
+        const auto& row = weights_after->geometry.vertices[i];
+        if (i != index) {
+            if (row != weight_geometry.vertices[i]) return fail(__LINE__);
+            continue;
+        }
+        double sum = 0;
+        for (const auto& influence : row.influences) sum += influence.weight;
+        if (row.id != painted.id || row.uv != painted.uv || row.position != painted.position ||
+            mass(row, locked) != 0.125 || std::abs(sum - 1) > 1e-12 ||
+            std::abs(mass(row, active) - (mass(painted, active) + 0.25)) > 1e-12)
+            return fail(__LINE__);
+    }
+    qInfo("Beacon reference locked weight stroke verified");
+
+    preview_character(owner->id);
+    ObjectId clip;
+    for (const auto id : document().children()) {
+        const auto record = document().object(id);
+        const auto* animation = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+        if (animation && animation->rig == master->id && record->name == "Torso Bend") {
+            clip = id;
+            break;
+        }
+    }
+    if (!clip || !deformation_animation_->exercise_ffd_reopened_clip(clip, 2000))
+        return fail(__LINE__);
+    const auto playback_revision = document().revision();
+    bool presented = false;
+    QEventLoop playback_loop;
+    observe_outline_frames([&] {
+        if (scene_.authoring_tick() <= 2000) return;
+        presented = true;
+        qInfo() << "Beacon reference non-bind playback presented tick" << scene_.authoring_tick();
+        playback_loop.quit();
+    });
+    const bool started = input_actions_->invoke("animation.play_forward");
+    if (started) {
+        QTimer::singleShot(2000, &playback_loop, &QEventLoop::quit);
+        playback_loop.exec();
+    }
+    observe_outline_frames({});
+    deformation_animation_->pause_deformation_playback();
+    if (!started || !presented || document().revision() != playback_revision ||
+        !deformation_animation_->exercise_ffd_reopened_clip(clip, 2000))
+        return fail(__LINE__);
+    select_object(attachment->id);
+    if (!input_actions_->invoke("mesh.viewport_vertices") || !input_actions_->invoke("ffd.translate"))
+        return fail(__LINE__);
+    scene_.prepare();
+    const auto* animated = mesh_item();
+    if (!animated || animated->id != attachment->id) return fail(__LINE__);
+    const auto binding_ids = document().children(mesh_id);
+    const auto binding = std::ranges::find_if(binding_ids, [&](ObjectId id) {
+        const auto object = document().object(id);
+        return object && std::holds_alternative<FfdVertexDefinition>(object->rig);
+    });
+    if (binding == binding_ids.end()) return fail(__LINE__);
+    const auto binding_record = document().object(*binding);
+    const auto unrelated = std::ranges::find_if(binding_ids, [&](ObjectId id) {
+        const auto object = document().object(id);
+        return id != *binding && object && std::holds_alternative<FfdVertexDefinition>(object->rig);
+    });
+    if (unrelated == binding_ids.end()) return fail(__LINE__);
+    const auto ffd_vertex = std::get<FfdVertexDefinition>(binding_record->rig).vertex;
+    const auto found = std::ranges::find(weight_geometry.vertices, ffd_vertex, &MeshVertex::id);
+    if (found == weight_geometry.vertices.end()) return fail(__LINE__);
+    const auto ffd_index = static_cast<std::uint32_t>(found - weight_geometry.vertices.begin());
+    const auto sample = [&](AnimationTick tick) -> std::optional<std::pair<Vector2, Matrix2>> {
+        if (!deformation_animation_->exercise_ffd_reopened_clip(clip, tick)) return {};
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!item || item->id != attachment->id || !item->skin.mesh ||
+            item->mesh->vertices.size() <= ffd_index || item->skin.mesh->mesh_to_bone().size() != item->skin.bones.size())
+            return {};
+        // For the fixture's FFD → Warp → Skin stack, Warp samples rest
+        // geometry. Only the weighted skin and placement affect FFD deltas.
+        const auto rows = item->skin.mesh->influences(ffd_index);
+        if (rows.empty()) return {};
+        Matrix2 jacobian{0, 0, 0, 0};
+        for (const auto& influence : rows) {
+            const auto map = item->transform.linear * item->skin.bones[influence.bone].linear *
+                item->skin.mesh->mesh_to_bone()[influence.bone].linear * item->skin.attachment_local.linear;
+            jacobian.m00 += map.m00 * influence.weight;
+            jacobian.m01 += map.m01 * influence.weight;
+            jacobian.m10 += map.m10 * influence.weight;
+            jacobian.m11 += map.m11 * influence.weight;
+        }
+        return std::pair{mesh_world(*item, ffd_index), jacobian};
+    };
+    const auto original_clip = document().object(clip);
+    const auto* source_animation = original_clip ? std::get_if<AnimationDefinition>(&original_clip->rig) : nullptr;
+    if (!source_animation) return fail(__LINE__);
+    const auto x_track = std::ranges::find_if(source_animation->tracks, [&](const AnimationTrack& track) {
+        return track.target == *binding && track.channel == AnimationChannel::ffd_x;
+    });
+    const auto curve_failure = [&](const char* check) {
+        qWarning() << "Beacon reference FFD source curve" << check;
+        for (const auto& track : source_animation->tracks) {
+            if (track.target != *binding) continue;
+            for (const auto& key : track.keys) {
+                const auto* value = std::get_if<double>(&key.value);
+                qWarning() << "Beacon reference binding/key" << binding->sequence
+                           << static_cast<int>(track.channel) << key.id << key.time
+                           << (value ? *value : std::numeric_limits<double>::quiet_NaN())
+                           << static_cast<int>(key.interpolation);
+            }
+        }
+        return fail(__LINE__);
+    };
+    if (x_track == source_animation->tracks.end()) return curve_failure("X track missing");
+    if (x_track->keys.size() < 2) return curve_failure("X track has fewer than two keys");
+    if (x_track->keys[0].time != 0) return curve_failure("first tick expected 0");
+    if (x_track->keys[0].value != std::variant<double, std::string>{0.0})
+        return curve_failure("first value expected 0");
+    if (x_track->keys[0].interpolation != Interpolation::linear)
+        return curve_failure("first interpolation expected linear");
+    if (x_track->keys[1].time != 24000) return curve_failure("second tick expected 24000");
+    if (x_track->keys[1].value != std::variant<double, std::string>{12.0})
+        return curve_failure("second value expected 12");
+    if (std::ranges::any_of(source_animation->tracks, [&](const AnimationTrack& track) {
+            return track.target == *binding && track.channel == AnimationChannel::ffd_y;
+        })) return curve_failure("unexpected Y track");
+    const auto midpoint_source = sample(1000);
+    const auto authored_source = sample(2000);
+    if (!midpoint_source || !authored_source) return fail(__LINE__);
+    const auto base = authored_source->first;
+    const auto inverse = authored_source->second.inverse();
+    if (!inverse) return fail(__LINE__);
+    const auto unrelated_binding = document().object(*unrelated);
+    const auto unrelated_setup = std::get<FfdVertexDefinition>(unrelated_binding->rig).offset.x;
+    const auto unrelated_value = deformation_animation_->deformation_value(*unrelated, AnimationChannel::ffd_x, unrelated_setup);
+    const std::array staged{AnimationPreviewValue{*unrelated, AnimationChannel::ffd_x, unrelated_value}};
+    const auto staging_revision = document().revision();
+    deformation_animation_->stage_deformation(staged);
+    if (document().revision() != staging_revision ||
+        !deformation_animation_->exercise_ffd_pending(*unrelated, AnimationChannel::ffd_x, unrelated_value) ||
+        !input_actions_->invoke("animation.auto_key"))
+        return fail(__LINE__);
+    camera_.center = base;
+    camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+    framed_ = true;
+    ffd_soft_radius_ = 0.001;
+    if (!input_actions_->invoke("ffd.soft.toggle")) return fail(__LINE__);
+    const auto start = camera_.screen(base);
+    const Vector2 pixels{static_cast<double>(QApplication::startDragDistance() + 4), 5};
+    const QPointF begin(start.x, start.y), end(start.x + pixels.x, start.y + pixels.y);
+    QMouseEvent ffd_press(QEvent::MouseButtonPress, begin, begin, Qt::LeftButton, Qt::LeftButton, {});
+    QMouseEvent ffd_move(QEvent::MouseMove, end, end, Qt::NoButton, Qt::LeftButton, {});
+    QMouseEvent ffd_release(QEvent::MouseButtonRelease, end, end, Qt::LeftButton, Qt::NoButton, {});
+    const auto ffd_revision = document().revision();
+    const auto ffd_history = document().history_usage();
+    const auto prior_clip = document().object(clip);
+    const auto pending = deformation_animation_->exercise_pending_snapshot();
+    const Vector2 expected{base.x + pixels.x / camera_.zoom, base.y - pixels.y / camera_.zoom};
+    const auto matches = [&] {
+        const auto* active = mesh_item();
+        if (!active || active->id != attachment->id) return false;
+        const auto world = mesh_world(*active, ffd_index);
+        if (std::hypot(world.x - expected.x, world.y - expected.y) > 0.025) return false;
+        if (!gpu_deformation_) return true;
+        const auto result = renderer_ ? renderer_->verify_skin_positions(*active) : std::nullopt;
+        if (!result || result->size() <= ffd_index) return false;
+        const auto pixel = (*result)[ffd_index];
+        return std::hypot(pixel.x - expected.x, pixel.y - expected.y) <= 0.025;
+    };
+    if (!route_pointer(ffd_press) || !route_pointer(ffd_move) || !mesh_gesture_ ||
+        !mesh_gesture_->soft || mesh_gesture_->vertices.size() != 1 || !matches() ||
+        !mesh_gesture_->staged_positions.contains(ffd_vertex) || document().revision() != ffd_revision)
+        return fail(__LINE__);
+    const auto solved = mesh_gesture_->staged_positions.at(ffd_vertex);
+    const auto expected_offset = Vector2{1, 0} + *inverse * (expected - base);
+    if (std::hypot(solved.x - expected_offset.x, solved.y - expected_offset.y) > 0.025)
+        return fail(__LINE__);
+    auto expected_clip = std::get<AnimationDefinition>(prior_clip->rig);
+    auto last_identity = document().animation_key_watermark(clip);
+    for (const auto channel : {AnimationChannel::ffd_x, AnimationChannel::ffd_y}) {
+        const auto value = channel == AnimationChannel::ffd_x ? solved.x : solved.y;
+        auto track = std::ranges::find_if(expected_clip.tracks, [&](const AnimationTrack& row) {
+            return row.target == *binding && row.channel == channel;
+        });
+        if (track == expected_clip.tracks.end()) {
+            expected_clip.tracks.push_back({*binding, channel, {}});
+            track = std::prev(expected_clip.tracks.end());
+        }
+        const auto key = std::ranges::lower_bound(track->keys, 2000, {}, &AnimationKey::time);
+        if (key != track->keys.end() && key->time == 2000) key->value = value;
+        else track->keys.insert(key, AnimationKey{++last_identity, 2000, value});
+    }
+    expected_clip.last_identity = last_identity;
+    if (!route_pointer(ffd_release)) {
+        qWarning() << "Beacon FFD release pointer routing failed";
+        return fail(__LINE__);
+    }
+    if (document().revision() != ffd_revision + 1) {
+        qWarning() << "Beacon FFD release revision expected" << ffd_revision + 1
+                   << "actual" << document().revision() << "editor message" << mesh_edit_message_;
+        return fail(__LINE__);
+    }
+    if (!deformation_animation_->exercise_wait_for_document_revision()) {
+        qWarning() << "Beacon FFD release panel did not observe revision" << document().revision();
+        return fail(__LINE__);
+    }
+    scene_.prepare();
+    if (!matches()) {
+        const auto* release_item = mesh_item();
+        qWarning() << "Beacon FFD release pose expected" << expected.x << expected.y
+                   << "active attachment" << (release_item ? release_item->id.sequence : 0);
+        if (release_item) {
+            const auto actual = mesh_world(*release_item, ffd_index);
+            qWarning() << "Beacon FFD release CPU pose actual" << actual.x << actual.y;
+        }
+        return fail(__LINE__);
+    }
+    if (document().history_usage().undo_entries != ffd_history.undo_entries + 1) {
+        qWarning() << "Beacon FFD release undo expected" << ffd_history.undo_entries + 1
+                   << "actual" << document().history_usage().undo_entries;
+        return fail(__LINE__);
+    }
+    if (deformation_animation_->exercise_pending_snapshot() != pending) {
+        const auto actual = deformation_animation_->exercise_pending_snapshot();
+        qWarning() << "Beacon FFD release pending expected" << pending.first << pending.second.size()
+                   << "actual" << actual.first << actual.second.size();
+        return fail(__LINE__);
+    }
+    if (document().object(mesh_id) != mesh_after_stroke) {
+        qWarning() << "Beacon FFD release unexpectedly changed the mesh" << mesh_id.sequence;
+        return fail(__LINE__);
+    }
+    if (document().object(*binding) != binding_record) {
+        qWarning() << "Beacon FFD release unexpectedly changed the FFD binding" << binding->sequence;
+        return fail(__LINE__);
+    }
+    const auto committed_clip = document().object(clip);
+    if (!committed_clip || !prior_clip || committed_clip == prior_clip) return fail(__LINE__);
+    if (std::get<AnimationDefinition>(committed_clip->rig) != expected_clip) return fail(__LINE__);
+    if (!input_actions_->invoke("history.undo") || document().object(clip) != prior_clip ||
+        !input_actions_->invoke("history.redo") || document().object(clip) != committed_clip ||
+        !deformation_animation_->exercise_wait_for_document_revision() || !matches())
+        return fail(__LINE__);
+    qInfo("Beacon reference non-bind FFD Auto Key and history verified");
+    // The source keys are linear from (0,0) at tick zero to (12,0)
+    // at tick 24000. Replacing the 2000 endpoint changes the prior
+    // midpoint by half the authored X delta, mapped by skinning at tick 1000.
+    // Y has no source track and its first key is at tick 2000, so it stays
+    // at the Setup offset at tick 1000.
+    if (!deformation_animation_->exercise_ffd_reopened_clip(clip, 1000)) return fail(__LINE__);
+    scene_.prepare();
+    const auto* interpolated_item = mesh_item();
+    if (!interpolated_item || interpolated_item->id != attachment->id) return fail(__LINE__);
+    const auto interpolated = midpoint_source->first +
+        midpoint_source->second * Vector2{(expected_offset.x - 1) * 0.5, 0};
+    const auto actual_midpoint = mesh_world(*interpolated_item, ffd_index);
+    qInfo() << "Beacon midpoint tick" << 1000 << "vertex" << ffd_vertex.scope << ffd_vertex.sequence
+            << "expected" << interpolated.x << interpolated.y << "actual" << actual_midpoint.x << actual_midpoint.y
+            << "pre-edit" << midpoint_source->first.x << midpoint_source->first.y
+            << "keyed offset" << expected_offset.x << expected_offset.y;
+    if (std::hypot(actual_midpoint.x - interpolated.x, actual_midpoint.y - interpolated.y) > 0.025)
+        return fail(__LINE__);
+    QFile oracle(artifact + ".oracle");
+    if (!oracle.open(QIODevice::WriteOnly)) return fail(__LINE__);
+    QDataStream samples(&oracle);
+    samples << quint64(attachment->id.scope) << quint64(attachment->id.sequence)
+            << quint64(clip.scope) << quint64(clip.sequence) << quint32(ffd_index)
+            << expected.x << expected.y << interpolated.x << interpolated.y;
+    if (samples.status() != QDataStream::Ok || !oracle.flush()) return fail(__LINE__);
+    oracle.close();
+    const auto path = artifact.toUtf8();
+    if (!ProjectFormat::save(document(), std::filesystem::path(
+            std::u8string(path.constBegin(), path.constEnd()))))
+        return fail(__LINE__);
+    qInfo() << "Beacon reference workflow saved PID" << QCoreApplication::applicationPid();
+    return true;
+#else
+    static_cast<void>(artifact);
+    static_cast<void>(cold);
+    return false;
+#endif
+}
+
 bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interrupt_character, bool replace_document) {
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup)
         return false;
