@@ -163,8 +163,8 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 14 | External rigs and overrides | PASS | Native macOS Qt and Metal verify pinned source ownership, character-local override and inheritance edits, read-only independent clip preview, compatible refresh, stale-session and topology-conflict rejection, source immutability, and deterministic portable reopen. |
 | 15 | Main viewport mesh editing | PARTIAL | Native macOS Qt and Metal exercise Setup topology actions, alpha-generated contour rebuilds, attachment-local UVs and artwork replacement. Complex contour rejection, combined UV replacement and cold-reopen evidence, and the complete overlay and interruption matrix remain open. |
 | 16 | Professional weight painting | PARTIAL | PRO-041, PRO-042 Stage 1 and PRO-043 passed in their documented macOS ARM64 scopes. The complete criterion remains partial. See [Weight binding and painting](#pro-041-weight-binding-and-painting-acceptance) and [Boundary Welding](#pro-043-boundary-welding). |
-| 17 | Integrated FFD | PARTIAL | macOS ARM64 scoped viewport FFD, hard and soft transforms, pose and key transfer, Reset and explicit-playhead foldover passed. Continuous foldover playback passed on macOS ARM64 in both deformation modes. Windows native verification and exposure reliability remain open. |
-| 18 | Warp and Nested Warp | PARTIAL | Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement. |
+| 17 | Integrated FFD | PARTIAL | macOS ARM64 scoped viewport FFD, key transfer, Reset and continuous-playback foldover passed. See [§20 evidence reconciliation](#pro-044-criterion-17-evidence-reconciliation) for the verified scope and open checks. |
+| 18 | Warp and Nested Warp | PARTIAL | Five published macOS ARM64 Release checkpoints cover viewport selection and editing, Animate keying and playback, Reset, soft selection, and root and nested creation. See [§21 evidence reconciliation](#pro-085-criterion-18-evidence-reconciliation) for the remaining native checks. |
 | 19 | Deformer Stack interface | PARTIAL | Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified. |
 | 20 | Custom Rig Controls | PARTIAL | Existing dialogs and runtime evaluation remain available. The Rig Controls workspace has a selection dock synchronized with the hierarchy and Inspector. Dedicated authoring controls are open. |
 | 21 | Driven Parameters | PARTIAL | Existing validated authoring and response behavior are retained. Interactive graph and detailed diagnostics remain open. |
@@ -1999,3 +1999,38 @@ The same candidate passed independent Release and Debug on both CTest entries, w
 The same document carried rig ownership, topology and UV editing, a locked master weight stroke, played animation and isolated FFD Auto Key into a separate-process reopen in both Metal GPU and forced CPU modes. The native test checked exact persisted records and clean reopened history. The Metal cold consumer read back actual GPU vertices at the authored and intermediate ticks. The independent FFD delta and interpolation oracle uses pre-edit evaluated skinning as its baseline.
 
 Earlier topology, source-curve, post-commit synchronization and midpoint failures remain in historical evidence. Previous timeout and exposure incidents remain open. Criteria 15–17 remain Testing / PARTIAL, professional coverage remains 18/87, and Windows native D3D12 remains NOT VERIFIED.
+
+### PRO-044 Criterion 17 evidence reconciliation
+
+**Testing / PARTIAL.** The [§20 FFD contract](../phases/PHASE_07.md#20-ffd-editing-experience) remains open. The focused checkpoints below passed in Debug, Release and ASan/UBSan on macOS ARM64 with Metal presentation in normal GPU and forced CPU deformation modes.
+
+| §20 acceptance | Published checkpoint and scoped evidence |
+| --- | --- |
+| Reset in Setup and Animate | [6946a40](https://github.com/aydinuzmez/DynaMo2D/commit/6946a408e1d1c226d439d8c66d1eeb79c9d1082d) · [Integrated FFD Reset](#pro-044-integrated-ffd-reset) verifies zero Setup offsets, Animate restoration to authored Setup offsets, Key Edited, isolated Auto Key, exact history and separate-process reopen. |
+| Evaluated deformation visualization during real Animate playback | [2f83a98](https://github.com/aydinuzmez/DynaMo2D/commit/2f83a98eb31ba5922a5c6fca6ab12b4a4266b492) · [Continuous playback foldover](#foldover-during-continuous-animate-playback) verifies normal, locally inverted and collapsed states in presented frames. The existing regression retained its 50-second limit and passed in all three configurations on the final candidate. Whole-character reflection discrimination is recorded in the [evaluated overlay checkpoint](#pro-044-evaluated-foldover-overlay). |
+
+Remaining closure work:
+
+- Reconcile complete §20 coverage against existing evidence for noncommuting stack order, preview-to-commit consistency and reflected-rig CPU/GPU vertex positions. Identify and execute any missing accepted cases. Beacon's Release GPU readback is evidence for its fixture and scope.
+- The combined solver scenario identified in [#196](https://github.com/aydinuzmez/DynaMo2D/issues/196) remains unverified. Preserve the approved ownership interpretation for the unreachable editable pinned-source stroke case.
+- Preserve the earlier 50-second timeouts and spontaneous exposure losses as unresolved historical incidents. [Issue #309](https://github.com/aydinuzmez/DynaMo2D/issues/309) remains separately tracked.
+- Windows native editor and D3D12 runtime remain NOT VERIFIED. Hosted Windows build/test results are recorded separately.
+
+### PRO-085 Criterion 18 evidence reconciliation
+
+**Testing / PARTIAL.** The [§21 Warp contract](../phases/PHASE_07.md#21-warp-and-nested-warp-experience) remains open. These published checkpoints passed the focused macOS ARM64 Release `editor.gpu-nested-warp-smoke` with Metal presentation in normal and forced CPU deformation modes.
+
+| Published checkpoint | Native evidence within the verified scope |
+| --- | --- |
+| [160f0fe](https://github.com/aydinuzmez/DynaMo2D/commit/160f0fe4c950e21a137ea43875753ae3b4e80495) · Nested viewport selection and editing | 1/1, 2.67 s. Distinct parent, child, active and inactive lattice indicators, selection of coincident lattices, control-point drag, unchanged other lattice and hierarchy, and one-command Undo/Redo. The indicator oracle checks submitted geometry colors. |
+| [0047e8d](https://github.com/aydinuzmez/DynaMo2D/commit/0047e8d7c8dc8b38e2248be3f65fa6e336e9c147) · Animate keying and playback | 1/1, 1.66 s. Parent Key Edited, child Auto Key, clip/playhead cancellation and late-release rejection, exact history, and interpolated mesh change observed after frame presentation. |
+| [88d931e](https://github.com/aydinuzmez/DynaMo2D/commit/88d931e2677edc736a540ba4e0e674c5fcabb62c) · Warp Reset | 1/1, 1.70 s. Setup clear to zero and Animate reset to a nonzero Setup offset through Key Edited and Auto Key. Verified no-op, unchanged Setup record during Animate reset, and Undo/Redo in the tested scope. |
+| [a73b588](https://github.com/aydinuzmez/DynaMo2D/commit/a73b58814b9f58e5c08ba7daaeb810b9490f430b) · Warp soft selection | 1/1, 1.66 s. Setup virtual neighbors and Animate authored neighbors move with falloff. Verified half-weight movement, active-lattice isolation, hard selection preservation, stale-drag cancellation and atomic history. |
+| [4979d29](https://github.com/aydinuzmez/DynaMo2D/commit/4979d29f2defa7528cf45def06a2e40576d2c043) · Warp creation from an attachment | 1/1, 2.51 s. Setup creates a root Warp on the selected mesh attachment's master and creates a nested Warp under its parent. Verified lattice resolution, interpolation, strength and enabled state at creation, cancellation and exact Undo/Redo. |
+
+Remaining native checks:
+
+- Assign and remove an additional supported mesh target and verify evaluated viewport behavior and isolation.
+- Multi-select a group of control points and edit them through the production viewport, with exact affected controls and history.
+- Edit lattice resolution, interpolation, strength and enabled state after creation and verify the resulting viewport evaluation and history.
+- Windows native editor and D3D12 runtime remain NOT VERIFIED. The recorded native results are focused macOS Release evidence. Full Criterion 18 acceptance and a coverage increase remain open.
