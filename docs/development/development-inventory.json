@@ -3342,14 +3342,14 @@
             {
               "id": "DYN-P07-AC20",
               "title": "Custom Rig Controls",
-              "workflow": "Backlog",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L169"
+                "docs/development/PHASE_07_VERIFICATION.md#pro-087-macos-acceptance"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing dialogs and runtime evaluation remain available. The Rig Controls workspace has a selection dock synchronized with the hierarchy and Inspector. Dedicated authoring controls are open.",
+              "verification_scope": "macOS ARM64 Release with Metal presentation. Windows native editor and D3D12 runtime remain NOT VERIFIED.",
+              "acceptance_evidence": "Setup creation, editing and grouping; scalar, Boolean, discrete and paired-scalar vector authoring; Animate value, Reset, key indicators, Key Edited and Auto Key; exact Undo/Redo and saved records.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -3358,14 +3358,14 @@
             {
               "id": "DYN-P07-AC21",
               "title": "Driven Parameters",
-              "workflow": "Backlog",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L170"
+                "docs/development/PHASE_07_VERIFICATION.md#pro-087-macos-acceptance"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing validated authoring and response behavior are retained. Interactive graph and detailed diagnostics remain open.",
+              "verification_scope": "macOS ARM64 Release with Metal presentation. Windows native editor and D3D12 runtime remain NOT VERIFIED.",
+              "acceptance_evidence": "Driver and target selection, fan-in and fan-out, response key table and graph, runtime-sampled contribution preview, bypass, removal, cycle and invalid combination diagnostics, numerical evaluation, Undo and reopen.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

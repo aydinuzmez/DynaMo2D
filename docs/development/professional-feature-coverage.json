@@ -2036,22 +2036,21 @@
       "area": "DynaMo Core extensions",
       "requirement": "Custom Rig Controls and Driven Parameters",
       "reference": "docs/development/ROADMAP.md#release-scope",
-      "equivalent": "Phase 06 compiled control dependencies",
+      "equivalent": "Rig Controls dock and Driven Parameters response editor",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L169",
-        "docs/development/PHASE_07_VERIFICATION.md#L170"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-087-macos-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release with Metal presentation. Windows native editor and D3D12 runtime remain NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC20",
         "DYN-P07-AC21"
       ],
-      "gap": "Complete authoring, response editing and production fixtures.",
+      "gap": "Windows native editor verification is tracked separately.",
       "acceptance": "Complete authoring, response editing and production fixtures.",
       "dependencies": [],
       "release": "Core v1.0",

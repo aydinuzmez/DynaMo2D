@@ -8,6 +8,9 @@ namespace foundation {
 /// Filters the parent's linear map using the specified affine inheritance policy.
 [[nodiscard]] Transform2D inherited_transform(Transform2D parent, Inheritance mode) noexcept;
 
+/// Samples the raw response of a nonempty curve with strictly increasing finite input keys.
+[[nodiscard]] double sample_drive_response(const DriveDefinition& binding, double input);
+
 /// Returns structural errors for typed rig nodes in a parent-first document registry.
 [[nodiscard]] ProjectResult<void> validate_rig(std::span<const ObjectRecord> records);
 

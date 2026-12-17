@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verified Rig Controls authoring and animation, including paired scalar X/Y controls, and the Driven Parameters response editor on macOS ARM64 Release. The response editor adds a numeric key table, a curve graph and an input/output probe.
+
 - Verified Nested Warp viewport authoring, keying and playback on macOS ARM64 Release. Coverage includes textured framebuffer indicators and isolated stage toggling in normal and forced CPU deformation modes.
 
 - Set the first stable release to macOS ARM64 with all 87 applicable professional requirements. Target Windows x64 desktop support for v1.1.0, with hosted Windows CI continuing throughout v1.0 development.

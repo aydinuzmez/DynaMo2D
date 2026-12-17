@@ -65,18 +65,6 @@ double control_value_for(const ControlDefinition& definition, double value) {
     return definition.kind == ControlValueKind::discrete ? std::round(value) : value;
 }
 
-double drive_value(const DriveDefinition& binding, double input) {
-    const auto next = std::ranges::upper_bound(binding.response, input, {}, &ResponseKey::input);
-    if (next == binding.response.begin())
-        return binding.response.front().output;
-    const auto& first = *std::prev(next);
-    if (next == binding.response.end() || binding.interpolation == ResponseInterpolation::stepped)
-        return first.output;
-    auto t = (input - first.input) / (next->input - first.input);
-    if (binding.interpolation == ResponseInterpolation::smooth)
-        t = t * t * (3 - 2 * t);
-    return std::lerp(first.output, next->output, t);
-}
 
 bool finite(Vector2 p) { return std::isfinite(p.x) && std::isfinite(p.y); }
 bool finite(Transform2D t) {
@@ -108,6 +96,20 @@ bool similarity(Matrix2 m) {
            std::abs(decomposition->shear / decomposition->sx) < 1e-9;
 }
 } // namespace
+
+double sample_drive_response(const DriveDefinition& binding, double input) {
+    const auto next = std::ranges::upper_bound(binding.response, input, {}, &ResponseKey::input);
+    if (next == binding.response.begin())
+        return binding.response.front().output;
+    const auto& first = *std::prev(next);
+    if (next == binding.response.end() || binding.interpolation == ResponseInterpolation::stepped)
+        return first.output;
+    auto t = (input - first.input) / (next->input - first.input);
+    if (binding.interpolation == ResponseInterpolation::smooth)
+        t = t * t * (3 - 2 * t);
+    return std::lerp(first.output, next->output, t);
+}
+
 
 ProjectResult<Transform2D> character_setup(Transform2D base, const CharacterBoneOverride& value) {
     auto result = value.setup.value_or(base);
@@ -1909,7 +1911,7 @@ void RigPose::evaluate_drives() {
                 const auto preview = drive_preview_.find(drive.id);
                 const auto parameters = preview == drive_preview_.end()
                     ? DriveParameters{binding.scale, binding.offset} : preview->second;
-                cached = std::pair{input, drive_value(binding, input) * parameters.scale + parameters.offset};
+                cached = std::pair{input, sample_drive_response(binding, input) * parameters.scale + parameters.offset};
                 ++recomputed_drive_curves_;
             }
             const auto value = cached->second;
