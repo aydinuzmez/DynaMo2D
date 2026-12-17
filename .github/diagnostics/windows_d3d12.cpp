@@ -2,7 +2,7 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
-#include <cstdio>
+#include <cwchar>
 
 using Microsoft::WRL::ComPtr;
 
