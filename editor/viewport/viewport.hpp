@@ -94,7 +94,12 @@ class Viewport final : public QWindow {
         schedule_draw();
         return accepted;
     }
-    struct StackSelection { ObjectId mesh; std::uint64_t operation; bool operator==(const StackSelection&) const = default; };
+    struct StackSelection {
+        ObjectId mesh;
+        std::uint64_t operation;
+        std::optional<DeformerKind> implicit_kind{};
+        bool operator==(const StackSelection&) const = default;
+    };
     void select_stack_stage(StackSelection value);
     [[nodiscard]] std::optional<StackSelection> selected_stack_stage() const { return stack_selection_; }
     void select_objects(std::vector<ObjectId> ids);

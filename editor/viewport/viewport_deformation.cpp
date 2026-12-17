@@ -105,8 +105,9 @@ void Viewport::edit_stack_viewport_controls() {
     const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
     if (!mesh) return;
     const auto stage = std::ranges::find(mesh->stack, stack_selection_->operation, &DeformerOperation::id);
-    if (stage == mesh->stack.end()) return;
-    if (stage->kind != DeformerKind::ffd && stage->kind != DeformerKind::warp)
+    if (stack_selection_->implicit_kind ? !mesh->stack.empty() : stage == mesh->stack.end()) return;
+    const auto kind = stack_selection_->implicit_kind ? *stack_selection_->implicit_kind : stage->kind;
+    if (kind != DeformerKind::ffd && kind != DeformerKind::warp)
         return reject("This stage has no editable viewport control points");
 
     const auto actor = project.object(previewed_character());
@@ -114,7 +115,7 @@ void Viewport::edit_stack_viewport_controls() {
     if (link && (link->external || link->skeleton != record->parent))
         return reject("The current character cannot edit this mesh's master controls");
 
-    if (stage->kind == DeformerKind::ffd) {
+    if (kind == DeformerKind::ffd) {
         if (!deformation_animation_ || !deformation_animation_->is_animating())
             return reject("Switch to Animate to edit FFD offsets in the viewport");
         const auto controls = project.children(record->id);
@@ -130,7 +131,7 @@ void Viewport::edit_stack_viewport_controls() {
     const bool reuse_active = target->id == mesh_attachment_;
 
     ObjectId warp;
-    if (stage->kind == DeformerKind::warp) {
+    if (kind == DeformerKind::warp) {
         const auto warps = mesh_warps(record->id);
         const auto selected = project.object(selected_object());
         const auto lattice = selected && std::holds_alternative<WarpPointDefinition>(selected->rig)
@@ -198,7 +199,7 @@ void Viewport::toggle_stack_preview() {
         mesh_edit_message_ = QStringLiteral("Select a visible mesh attachment before inspecting this stage");
         return;
     }
-    auto stage = scene_.inspect_viewport_stage(target->id, stack_selection_->operation);
+    auto stage = scene_.inspect_viewport_stage(target->id, stack_selection_->operation, stack_selection_->implicit_kind);
     if (!stage) {
         mesh_edit_message_ = QString::fromStdString(stage.error().detail);
         return;
@@ -7239,17 +7240,43 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         const auto implicit_history = document().history_usage();
         const std::array implicit_rows{"1. FFD · Enabled · 1 · Implicit", "2. Warp · Enabled · 1 · Implicit",
                                        "3. Skinning · Enabled · 1 · Implicit"};
+        constexpr std::array implicit_kinds{DeformerKind::ffd, DeformerKind::warp, DeformerKind::skinning};
         if (rows->count() != static_cast<int>(implicit_rows.size())) return fail(__LINE__);
         for (int row = 0; row < rows->count(); ++row) {
             rows->setCurrentRow(row);
-            if (rows->item(row)->text() != QString::fromUtf8(implicit_rows[static_cast<std::size_t>(row)]) ||
-                controls->isEnabled() || preview->isEnabled() || apply->isEnabled()) return fail(__LINE__);
+            const auto index = static_cast<std::size_t>(row);
+            if (rows->item(row)->text() != QString::fromUtf8(implicit_rows[index]) ||
+                controls->isEnabled() != (implicit_kinds[index] == DeformerKind::warp) ||
+                !preview->isEnabled() || apply->isEnabled() || stack_preview_current()) return fail(__LINE__);
+            preview->click();
+            if (!stack_preview_current() || stack_preview_->stage.kind != implicit_kinds[index] ||
+                stack_preview_->stage.operation != 0 || stack_preview_->attachment != attachment->id ||
+                stack_preview_->stage.posed_space != (implicit_kinds[index] == DeformerKind::skinning) ||
+                stack_preview_->stage.positions.size() != implicit.vertices.size()) return fail(__LINE__);
         }
+        rows->setCurrentRow(1);
+        controls->click();
+        if (mesh_tool_ != MeshTool::warp || mesh_attachment_ != attachment->id || !mesh_item()) return fail(__LINE__);
         if (!arrange->isEnabled() || document().object(mesh->id) != implicit_record ||
             document().revision() != implicit_revision ||
             document().history_usage().undo_entries != implicit_history.undo_entries ||
             document().history_usage().redo_entries != implicit_history.redo_entries) return fail(__LINE__);
-        qInfo("Native Deformer Stack implicit evaluation rows verified without materialization");
+        rows->setCurrentRow(0);
+        const auto implicit_binding = document().object(*setup_binding_id);
+        if (!implicit_binding || !offset_x->isVisible() || !offset_x->isEnabled() || apply_offset->isEnabled())
+            return fail(__LINE__);
+        auto expected_implicit_binding = *implicit_binding;
+        auto& implicit_offset = std::get<FfdVertexDefinition>(expected_implicit_binding.rig).offset;
+        implicit_offset.x += 5;
+        offset_x->setValue(implicit_offset.x);
+        if (!apply_offset->isEnabled()) return fail(__LINE__);
+        apply_offset->click();
+        if (document().object(*setup_binding_id) != expected_implicit_binding ||
+            document().object(mesh->id) != implicit_record || document().revision() != implicit_revision + 1 ||
+            document().history_usage().undo_entries != implicit_history.undo_entries + 1 ||
+            !invoke("history.undo") || document().object(*setup_binding_id) != implicit_binding ||
+            document().object(mesh->id) != implicit_record) return fail(__LINE__);
+        qInfo("Native Deformer Stack implicit stage previews and controls verified without materialization");
 
         const auto slot = document().object(attachment->parent);
         if (!slot || !std::holds_alternative<SlotDefinition>(slot->rig)) return fail(__LINE__);

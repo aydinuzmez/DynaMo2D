@@ -893,7 +893,8 @@ ProjectResult<std::vector<MeshStageResult>> ViewportScene::inspect_mesh_stages(O
     }
     return std::unexpected(ProjectError{ProjectErrorCode::invalid_reference, "Select a visible mesh or attachment"});
 }
-ProjectResult<MeshStageResult> ViewportScene::inspect_viewport_stage(ObjectId id, std::uint64_t operation) const {
+ProjectResult<MeshStageResult> ViewportScene::inspect_viewport_stage(
+    ObjectId id, std::uint64_t operation, std::optional<DeformerKind> implicit_kind) const {
     const auto item = std::ranges::find(items, id, &render::Item::id);
     if (item != items.end() && item->visible && item->mesh_attachment) {
         for (const auto& [owner, rig] : rigs_) {
@@ -903,7 +904,9 @@ ProjectResult<MeshStageResult> ViewportScene::inspect_viewport_stage(ObjectId id
             if (attachment == meshes.end()) continue;
             auto stages = rig.pose->inspect_mesh_stages(id);
             if (!stages) return std::unexpected(stages.error());
-            const auto stage = std::ranges::find(*stages, operation, &MeshStageResult::operation);
+            const auto stage = std::ranges::find_if(*stages, [&](const MeshStageResult& candidate) {
+                return candidate.operation == operation && (!implicit_kind || candidate.kind == *implicit_kind);
+            });
             if (stage == stages->end()) break;
             // Before skinning, display the actual intermediate output in the
             // attachment's bind placement. Posed output already includes skinning.

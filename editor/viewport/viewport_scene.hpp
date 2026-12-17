@@ -100,7 +100,8 @@ class ViewportScene {
     [[nodiscard]] bool mesh_uniform_reflection(ObjectId attachment) const;
     [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const;
     // Return a read-only stage snapshot projected into viewport world space.
-    [[nodiscard]] ProjectResult<MeshStageResult> inspect_viewport_stage(ObjectId attachment, std::uint64_t operation) const;
+    [[nodiscard]] ProjectResult<MeshStageResult> inspect_viewport_stage(
+        ObjectId attachment, std::uint64_t operation, std::optional<DeformerKind> implicit_kind) const;
     [[nodiscard]] std::uint64_t pose_generation() const noexcept { return pose_generation_; }
     [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance) const;
     [[nodiscard]] ObjectId pick_target(Vector2 position, double tolerance) const;

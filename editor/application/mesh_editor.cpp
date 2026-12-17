@@ -1068,12 +1068,12 @@ class DeformerStackDock final : public QDockWidget {
         setWidget(content);
         owner.addDockWidget(Qt::RightDockWidgetArea, this);
         hide();
-        QObject::connect(stages_, &QListWidget::currentRowChanged, this, [this](int row) {
-            if (row < 0 || !record_ || !context_current() || static_cast<std::size_t>(row) >= stack().size())
-                return;
+        QObject::connect(stages_, &QListWidget::currentRowChanged, this, [this] {
+            if (!context_current()) return;
+            const auto selection = row_selection();
+            if (!selection) return;
             status_->clear();
-            const auto& stage = stack()[static_cast<std::size_t>(row)];
-            viewport_.select_stack_stage({record_->id, stage.id});
+            viewport_.select_stack_stage(*selection);
             refresh();
         });
         const auto update_apply = [this] { update_actions(); };
@@ -1126,6 +1126,16 @@ class DeformerStackDock final : public QDockWidget {
         return std::get<MeshDefinition>(record_->rig).stack;
     }
 
+    static constexpr std::array implicit_kinds{DeformerKind::ffd, DeformerKind::warp, DeformerKind::skinning};
+
+    std::optional<Viewport::StackSelection> row_selection() const {
+        const auto row = stages_->currentRow();
+        if (!record_ || row < 0) return {};
+        if (const auto* operation = stage()) return Viewport::StackSelection{record_->id, operation->id};
+        if (!stack().empty() || static_cast<std::size_t>(row) >= implicit_kinds.size()) return {};
+        return Viewport::StackSelection{record_->id, 0, implicit_kinds[static_cast<std::size_t>(row)]};
+    }
+
     const DeformerOperation* stage() const {
         const auto row = stages_->currentRow();
         return record_ && row >= 0 && static_cast<std::size_t>(row) < stack().size()
@@ -1158,11 +1168,12 @@ class DeformerStackDock final : public QDockWidget {
     }
 
     void apply_ffd() {
-        const auto* operation = stage();
+        const auto selection = row_selection();
         const auto* binding = ffd_binding();
-        if (!operation || operation->kind != DeformerKind::ffd || !editable() || !binding ||
-            viewport_.selected_stack_stage() != Viewport::StackSelection{record_->id, operation->id} ||
+        if (!selection || !editable() || !binding || viewport_.selected_stack_stage() != selection ||
             viewport_.document().object(binding->id) != *binding) { refresh(); return; }
+        const auto* operation = stage();
+        if ((operation ? std::optional{operation->kind} : selection->implicit_kind) != DeformerKind::ffd) return;
         auto definition = std::get<FfdVertexDefinition>(binding->rig);
         const auto offset = edited_ffd_offset(definition);
         if (offset == definition.offset) return;
@@ -1182,15 +1193,17 @@ class DeformerStackDock final : public QDockWidget {
         strength_->setEnabled(can_edit);
         apply_->setEnabled(can_edit && (enabled_->isChecked() != operation->enabled || strength_edited));
         arrange_->setEnabled(editable());
-        const bool current = operation && context_current();
-        controls_->setEnabled(current && (operation->kind == DeformerKind::warp ||
-            (operation->kind == DeformerKind::ffd && mode_ == input::EditorMode::animate)));
+        const auto selection = row_selection();
+        const bool current = selection && context_current();
+        const auto kind = operation ? std::optional{operation->kind} : selection ? selection->implicit_kind : std::nullopt;
+        controls_->setEnabled(current && (kind == DeformerKind::warp ||
+            (kind == DeformerKind::ffd && mode_ == input::EditorMode::animate)));
         preview_->setEnabled(current);
         const auto* binding = ffd_binding();
-        const bool setup_ffd = current && mode_ == input::EditorMode::setup && operation->kind == DeformerKind::ffd &&
-            viewport_.selected_stack_stage() == Viewport::StackSelection{record_->id, operation->id};
+        const bool setup_ffd = current && mode_ == input::EditorMode::setup && kind == DeformerKind::ffd &&
+            viewport_.selected_stack_stage() == selection;
         ffd_fields_->setVisible(setup_ffd);
-        const bool edit_offset = setup_ffd && can_edit && binding;
+        const bool edit_offset = setup_ffd && editable() && binding;
         ffd_x_->setEnabled(edit_offset);
         ffd_y_->setEnabled(edit_offset);
         ffd_apply_->setEnabled(edit_offset && [&] {
@@ -1201,9 +1214,9 @@ class DeformerStackDock final : public QDockWidget {
     }
 
     void run_selected(const char* action) {
-        const auto* operation = stage();
-        if (!operation || !context_current()) { refresh(); return; }
-        viewport_.select_stack_stage({record_->id, operation->id});
+        const auto selection = row_selection();
+        if (!selection || !context_current()) { refresh(); return; }
+        viewport_.select_stack_stage(*selection);
         static_cast<void>(actions_.invoke(QString::fromLatin1(action)));
         refresh();
     }
@@ -1262,18 +1275,25 @@ class DeformerStackDock final : public QDockWidget {
                 }
                 if (stack().empty()) {
                     // The evaluator applies FFD, then Warp, then Skinning at full strength.
-                    for (const auto* label : {"1. FFD", "2. Warp", "3. Skinning"})
-                        stages_->addItem(QStringLiteral("%1 · Enabled · 1 · Implicit").arg(QString::fromLatin1(label)));
-                    properties_->setText(QStringLiteral("Implicit stages are read-only. Edit stages to configure an explicit stack."));
+                    for (const auto kind : implicit_kinds) {
+                        stages_->addItem(QStringLiteral("%1. %2 · Enabled · 1 · Implicit").arg(row + 1)
+                            .arg(QString::fromLatin1(names[static_cast<unsigned>(kind)])));
+                        if (selected == Viewport::StackSelection{mesh->id, 0, kind})
+                            stages_->setCurrentRow(row);
+                        ++row;
+                    }
+                    properties_->setText(QStringLiteral("Implicit stage settings are read-only. Edit stages to configure an explicit stack."));
                 }
             }
             const auto* operation = stage();
+            const auto row = row_selection();
+            const auto kind = operation ? std::optional{operation->kind} : row ? row->implicit_kind : std::nullopt;
             const auto* prior_binding = ffd_binding();
             const auto prior_id = prior_binding ? prior_binding->id : ObjectId{};
             const QSignalBlocker binding_signals(ffd_binding_);
             ffd_bindings_.clear();
             ffd_binding_->clear();
-            if (operation && operation->kind == DeformerKind::ffd && mode == input::EditorMode::setup) {
+            if (kind == DeformerKind::ffd && mode == input::EditorMode::setup) {
                 const auto& project = viewport_.document();
                 for (auto id : project.ordered_children(mesh->id)) {
                     const auto child = project.object(id);
@@ -1293,7 +1313,7 @@ class DeformerStackDock final : public QDockWidget {
                 const auto t = operation->affine.translation;
                 properties_->setText(QStringLiteral("Matrix: %1, %2 / %3, %4 · Translation: %5, %6")
                     .arg(m.m00).arg(m.m01).arg(m.m10).arg(m.m11).arg(t.x).arg(t.y));
-            } else if (operation && operation->kind == DeformerKind::warp) {
+            } else if (kind == DeformerKind::warp) {
                 QStringList relationships;
                 const auto& project = viewport_.document();
                 auto pending = project.ordered_children(mesh->id);

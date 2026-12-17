@@ -2060,6 +2060,8 @@ Independent review passed for editor/test diff SHA-256 `a56187454d0bcf05b3d0f054
 
 Scope: [Phase 07 §22](../phases/PHASE_07.md#22-deformer-stack-interface), [Issue #198](https://github.com/aydinuzmez/DynaMo2D/issues/198). Criterion 19 and PRO-086 remain PARTIAL. Verified Core coverage remains 19/87.
 
+Reviewed source snapshot `69eec5d706d46b60071120b54986b0120d57684e`, based on develop `8e6b30149a36128af0a75e3ee3d22142dc2b4f8e`, passed independent review and the complete macOS ARM64 Release `editor.gpu-stack-controls-smoke` once (1/1, 4.73 s). The required markers completed in both normal Metal deformation and forced CPU fallback with Metal presentation. The candidate adds implicit-stage preview selection by kind, viewport Warp controls, and Setup FFD offset editing with exact Undo and without materializing the stack. Candidate source, editor binary and test configuration were verified before and after execution. This is a macOS ARM64 Release functional PASS for §22. Overall Criterion 19 and PRO-086 remain PARTIAL. Windows native editor and D3D12 runtime verification are tracked separately, and this checkpoint does not change verified Core coverage.
+
 | §22 requirement | Scoped evidence |
 | --- | --- |
 | Display Skinning, FFD, Warp and Affine stages, nested relationships, supported parameters, enabled state, strength and order | The production dock and order editor expose explicit stack rows, affine matrix/translation and Warp ancestry. The dock smoke checks stage selection, action linkage and property writes. The native smoke verifies implicit FFD → Warp → Skinning rows at full strength, with no authored stack or history changes. |

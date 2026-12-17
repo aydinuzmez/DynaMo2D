@@ -1492,8 +1492,11 @@ void Viewport::select_stack_stage(StackSelection value) {
     const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
     if (!mesh) return;
     const auto stage = std::ranges::find(mesh->stack, value.operation, &DeformerOperation::id);
-    if (stage == mesh->stack.end()) return;
-    const auto warps = stage->kind == DeformerKind::warp && selected_.size() == 1
+    if (value.implicit_kind ? (!mesh->stack.empty() || value.operation != 0 ||
+                               *value.implicit_kind == DeformerKind::affine) : stage == mesh->stack.end())
+        return;
+    const auto kind = value.implicit_kind ? *value.implicit_kind : stage->kind;
+    const auto warps = kind == DeformerKind::warp && selected_.size() == 1
         ? mesh_warps(value.mesh) : std::vector<ObjectRecord>{};
     const auto selected = document().object(selected_object());
     const auto lattice = selected && std::holds_alternative<WarpPointDefinition>(selected->rig)
@@ -1743,7 +1746,8 @@ void Viewport::prune_object_selection() {
     if (stack_selection_) {
         const auto record = document().object(stack_selection_->mesh);
         const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
-        if (!mesh || std::ranges::find(mesh->stack, stack_selection_->operation, &DeformerOperation::id) == mesh->stack.end())
+        if (!mesh || (stack_selection_->implicit_kind ? !mesh->stack.empty() :
+                std::ranges::find(mesh->stack, stack_selection_->operation, &DeformerOperation::id) == mesh->stack.end()))
             stack_selection_.reset();
     }
     if (std::erase_if(selected_, [this](ObjectId id) {
