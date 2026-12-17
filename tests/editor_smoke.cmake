@@ -33,6 +33,12 @@ elseif(MODE STREQUAL "gpu-outline-smoke")
         message(FATAL_ERROR "Attachment outline smoke failed:
 ${log}")
     endif()
+elseif(MODE STREQUAL "gpu-multiple-skeletons-smoke")
+    if(NOT log MATCHES "Native multiple skeletons, independent origins and hierarchy edits verified" OR
+       NOT log MATCHES "event=gpu.adapter backend=")
+        message(FATAL_ERROR "Multiple Skeletons authoring or first-presentation evidence is missing:
+${log}")
+    endif()
 elseif(MODE STREQUAL "gpu-rig-control-authoring")
     if(NOT log MATCHES "Native Driven Parameters bypass, removal, invalid target diagnostics and persistence verified" OR
        NOT log MATCHES "Native Driven Parameters target selection, fan-out, fan-in, cycle rejection and curve preview verified" OR

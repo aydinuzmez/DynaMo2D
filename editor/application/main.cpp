@@ -412,6 +412,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     else
         QApplication::setWindowIcon(branding_icon);
     const auto arguments = app.arguments();
+    const bool multiple_skeletons_smoke = arguments.contains(QStringLiteral("--gpu-multiple-skeletons-smoke"));
     const bool rig_control_smoke = arguments.contains(QStringLiteral("--gpu-rig-control-authoring"));
     const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
@@ -562,6 +563,15 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             window.report_metrics(viewport->status());
             if (window.viewport)
                 window.refresh_title();
+            if (multiple_skeletons_smoke) {
+                if (stage != Stage::initial) return;
+                stage = Stage::finished;
+                QTimer::singleShot(0, &app, [&] {
+                    const bool ok = viewport->isExposed() && rig_controls && rig_controls->exercise_multiple_skeletons();
+                    app.exit(ok ? 0 : 1);
+                });
+                return;
+            }
             if (rig_control_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
@@ -1172,7 +1182,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||
-        benchmark_rig || animation_bench || input_smoke || mesh_smoke || animation_smoke || rig_control_smoke ||
+        benchmark_rig || animation_bench || input_smoke || mesh_smoke || animation_smoke || rig_control_smoke || multiple_skeletons_smoke ||
         character_pose_smoke || measure_timeline) {
         QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&] { shutdown.start(); });
         QTimer::singleShot(15000, &app, [&app, &stage, &window, viewport, pixel_smoke, capture, trace_mesh_start] {

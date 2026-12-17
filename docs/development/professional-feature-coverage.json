@@ -8,20 +8,20 @@
       "id": "PRO-001",
       "area": "Project and authoring",
       "requirement": "Skeletons and multi-rig projects",
-      "equivalent": "Native skeleton roots and shared-rig fixture",
+      "equivalent": "Native multi-skeleton authoring",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L150"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-001-multi-skeleton-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release with Metal presentation. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC01"
       ],
-      "gap": "Verify independent selection, origin and editing across multiple skeletons in one project.",
+      "gap": "Windows native verification is tracked separately.",
       "acceptance": "Verify independent selection, origin and editing across multiple skeletons in one project.",
       "dependencies": [],
       "release": "Core v1.0",

@@ -1036,6 +1036,82 @@ class RigControls {
         return true;
     }
 
+    bool exercise_multiple_skeletons() {
+        const auto fail = [](int line) { qWarning() << "Multiple Skeletons fixture failed at line" << line; return false; };
+        if (!actions_.invoke("project.new")) return fail(__LINE__);
+        auto& project = viewport_.document();
+        const auto create = [&](const char* action, const char* name) {
+            QObject callbacks;
+            bool delivered = false;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                dialog->setTextValue(QString::fromLatin1(name));
+                delivered = true;
+                dialog->accept();
+            });
+            return actions_.invoke(action) && delivered;
+        };
+        if (!create("rig.create", "First Skeleton")) return fail(__LINE__);
+        const auto a = viewport_.selected_object();
+        if (!create("rig.bone_create", "Root Bone")) return fail(__LINE__);
+        const auto ax = viewport_.selected_object();
+        if (!create("rig.create", "Second Skeleton")) return fail(__LINE__);
+        const auto b = viewport_.selected_object();
+        if (!create("rig.bone_create", "Root Bone")) return fail(__LINE__);
+        const auto bx = viewport_.selected_object();
+        const auto edit_x = [&](ObjectId id, double value) {
+            viewport_.select_object(id);
+            viewport_.prepare_authoring_frame();
+            refresh();
+            const auto* row = tree_->currentItem();
+            if (!row || item_id(*row) != id || !numeric_[0]->isEnabled()) return false;
+            numeric_[0]->setValue(value);
+            return QMetaObject::invokeMethod(numeric_[0], "editingFinished");
+        };
+        const auto placement = [&](ObjectId id, double expected) {
+            viewport_.prepare_authoring_frame();
+            const auto tip = viewport_.inspector_bone_tip(id);
+            constexpr double default_bone_length = 40;
+            if (!tip || std::hypot(tip->x - expected - default_bone_length, tip->y) >= 1e-8) {
+                qWarning() << "Multiple Skeletons world tip expected" << expected + default_bone_length
+                           << "actual" << (tip ? QPointF(tip->x, tip->y) : QPointF{}) << "present" << tip.has_value();
+                return false;
+            }
+            return true;
+        };
+        const auto ax_before = project.object(ax), bx_before = project.object(bx);
+        if (!a || !b || a == b || !ax_before || !bx_before ||
+            ax_before->parent != a || bx_before->parent != b ||
+            !edit_x(a, -24) || !edit_x(b, 31) ||
+            project.object(ax) != ax_before || project.object(bx) != bx_before ||
+            !placement(ax, -24) || !placement(bx, 31)) return fail(__LINE__);
+        const auto a_record = project.object(a), b_record = project.object(b);
+        if (!a_record || !b_record || a_record->local.translation != Vector2{-24, 0} ||
+            b_record->local.translation != Vector2{31, 0}) return fail(__LINE__);
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        if (!edit_x(ax, 7) || !placement(ax, -17) || !placement(bx, 31) ||
+            project.object(a) != a_record || project.object(b) != b_record || project.object(bx) != bx_before ||
+            project.revision() != revision + 1 || project.history_usage().undo_entries != history.undo_entries + 1)
+            return fail(__LINE__);
+        const auto ax_edited = project.object(ax);
+        if (!actions_.invoke("history.undo") || project.object(ax) != ax_before ||
+            !placement(ax, -24) || !placement(bx, 31) ||
+            !actions_.invoke("history.redo") || project.object(ax) != ax_edited ||
+            !placement(ax, -17) || !placement(bx, 31)) return fail(__LINE__);
+        if (!edit_x(bx, -9) || !placement(bx, 22) || !placement(ax, -17) ||
+            project.object(ax) != ax_edited || project.object(a) != a_record || project.object(b) != b_record)
+            return fail(__LINE__);
+        const auto bx_edited = project.object(bx);
+        if (!bx_edited || !actions_.invoke("history.undo") || project.object(bx) != bx_before ||
+            project.object(ax) != ax_edited || !placement(bx, 31) ||
+            !actions_.invoke("history.redo") || project.object(bx) != bx_edited ||
+            project.object(ax) != ax_edited || !placement(bx, 22)) return fail(__LINE__);
+        qInfo("Native multiple skeletons, independent origins and hierarchy edits verified");
+        return true;
+    }
+
     bool exercise_mode_policy() {
         const auto fail = [](int line) { qWarning() << "Mode action policy failed" << line; return false; };
         viewport_.new_project();
