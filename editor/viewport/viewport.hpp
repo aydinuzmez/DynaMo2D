@@ -285,6 +285,7 @@ class Viewport final : public QWindow {
     bool ffd_foldover_overlay_ = false;
     bool ffd_soft_selection_ = false;
     double ffd_soft_radius_ = 10, ffd_soft_exponent_ = 1;
+    using WarpControlKey = std::tuple<ObjectId, std::uint32_t, std::uint32_t>;
     struct MeshGesture {
         ObjectId attachment;
         ObjectId mesh;
@@ -309,6 +310,7 @@ class Viewport final : public QWindow {
         FfdTransform transform = FfdTransform::translate;
         Vector2 pivot{}, pointer_start{};
         bool soft = false;
+        std::map<WarpControlKey, double> warp_influences{};
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
     void finish_mesh_gesture(Vector2 screen);
@@ -331,7 +333,9 @@ class Viewport final : public QWindow {
             return std::tuple{id, id ? 0U : definition.column, id ? 0U : definition.row};
         }
     };
-    std::set<std::tuple<ObjectId, std::uint32_t, std::uint32_t>> warp_selection_;
+    std::set<WarpControlKey> warp_selection_;
+    bool warp_soft_selection_ = false;
+    double warp_soft_radius_ = 64, warp_soft_exponent_ = 1;
     std::optional<StackSelection> stack_selection_;
     void synchronize_warp_objects();
     bool synchronizing_warp_objects_ = false;

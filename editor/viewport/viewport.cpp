@@ -2262,9 +2262,18 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                                                  : QStringLiteral("FFD Soft Selection disabled");
         schedule_draw();
     }, InputContext::viewport, EditorMode::animate, soft_context);
-    for (const auto& [id, label, field, minimum, maximum] : std::array{
-             std::tuple{"ffd.soft.radius", "FFD Soft Selection Radius…", &Viewport::ffd_soft_radius_, 0., 1.e9},
-             std::tuple{"ffd.soft.exponent", "FFD Soft Selection Falloff…", &Viewport::ffd_soft_exponent_, 0.1, 10.}}) {
+    const auto warp_soft_context = [this] { return mesh_tool_ == MeshTool::warp && mesh_item(); };
+    add("warp.soft.toggle", "Toggle Warp Soft Selection", {}, {}, [this] {
+        cancel_input();
+        warp_soft_selection_ = !warp_soft_selection_;
+        mesh_edit_message_ = warp_soft_selection_ ? QStringLiteral("Warp Soft Selection enabled")
+                                                  : QStringLiteral("Warp Soft Selection disabled");
+    }, InputContext::viewport, {}, warp_soft_context);
+    for (const auto& [id, label, field, minimum, maximum, warp] : std::array{
+             std::tuple{"ffd.soft.radius", "FFD Soft Selection Radius…", &Viewport::ffd_soft_radius_, 0., 1.e9, false},
+             std::tuple{"ffd.soft.exponent", "FFD Soft Selection Falloff…", &Viewport::ffd_soft_exponent_, 0.1, 10., false},
+             std::tuple{"warp.soft.radius", "Warp Soft Selection Radius (Lattice Units)…", &Viewport::warp_soft_radius_, 0., 1.e9, true},
+             std::tuple{"warp.soft.exponent", "Warp Soft Selection Falloff…", &Viewport::warp_soft_exponent_, 0.1, 10., true}}) {
         add(id, label, {}, {}, [this, label, field, minimum, maximum] {
             cancel_input();
             bool accepted = false;
@@ -2273,7 +2282,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             if (accepted && std::isfinite(value) && value >= minimum && value <= maximum)
                 this->*field = value;
             schedule_draw();
-        }, InputContext::viewport, EditorMode::animate, soft_context);
+        }, InputContext::viewport, warp ? std::optional<EditorMode>{} : EditorMode::animate,
+        [warp, warp_soft_context, soft_context] { return warp ? warp_soft_context() : soft_context(); });
     }
     for (const auto& [id, label, operation] : std::array{
              std::tuple{"mesh.viewport_insert", "Insert Mesh Vertex…", MeshEdit::insert},

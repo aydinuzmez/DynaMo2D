@@ -744,9 +744,14 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
     std::vector<ProjectCommand> commands;
     std::vector<AnimationPreviewValue> values;
     for (const auto& point : points) {
-        if (!warp_selection_.contains(point.selection_key())) continue;
+        const auto key = point.selection_key();
+        const auto influence = mesh_gesture_->warp_influences.find(key);
+        const auto weight = warp_selection_.contains(key) ? 1.0 :
+            influence == mesh_gesture_->warp_influences.end() ? 0.0 : influence->second;
+        if (weight == 0) continue;
+        const auto displacement = local * weight;
         auto definition = point.definition;
-        definition.offset = definition.offset + local;
+        definition.offset = definition.offset + displacement;
         if (!commit) {
             if (point.id)
                 preview.emplace(point.id, definition.offset);
@@ -754,9 +759,9 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
                 cells.emplace(std::pair{mesh_warp_, static_cast<std::size_t>(definition.row) * grid->grid.columns + definition.column},
                               definition.offset);
         } else if (mesh_gesture_->animate) {
-            if (local.x != 0) values.push_back({point.id, AnimationChannel::warp_point_x, definition.offset.x});
-            if (local.y != 0) values.push_back({point.id, AnimationChannel::warp_point_y, definition.offset.y});
-        } else if (local != Vector2{}) {
+            if (displacement.x != 0) values.push_back({point.id, AnimationChannel::warp_point_x, definition.offset.x});
+            if (displacement.y != 0) values.push_back({point.id, AnimationChannel::warp_point_y, definition.offset.y});
+        } else if (displacement != Vector2{}) {
             if (point.id) commands.emplace_back(UpdateRig{point.id, definition});
             else commands.emplace_back(CreateObject{"Warp Control Point", mesh_warp_, {}, {}, definition});
         }
@@ -770,8 +775,8 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
                 const auto authored = document().object(id);
                 const auto* point = authored ? std::get_if<WarpPointDefinition>(&authored->rig) : nullptr;
                 if (!point) continue;
-                warp_selection_.erase({ObjectId{}, point->column, point->row});
-                warp_selection_.emplace(id, 0, 0);
+                if (warp_selection_.erase({ObjectId{}, point->column, point->row}))
+                    warp_selection_.emplace(id, 0, 0);
             }
             synchronize_warp_objects();
         }
@@ -1745,6 +1750,42 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     if (!mesh_gesture_->animate && !mesh_gesture_->marquee) gesture_scope_ = write_scope(mesh->id);
     if ((hit || warp_hit) && mesh_gesture_->animate)
         deformation_animation_->pause_deformation_playback();
+    if (warp_hit && warp_soft_selection_ && warp_soft_radius_ > 0) {
+        const auto warp = document().object(mesh_warp_);
+        const auto& grid = std::get<WarpDefinition>(warp->rig).grid;
+        const auto points = lattice_points(mesh_warp_);
+        const auto cell = [&](std::size_t row, std::size_t column) { return row * grid.columns + column; };
+        const auto spacing_x = (grid.maximum.x - grid.minimum.x) / (grid.columns - 1);
+        const auto spacing_y = (grid.maximum.y - grid.minimum.y) / (grid.rows - 1);
+        std::vector<double> horizontal(static_cast<std::size_t>(grid.rows) * grid.columns, 1);
+        for (const auto& point : points)
+            if (warp_selection_.contains(point.selection_key()))
+                horizontal[cell(point.definition.row, point.definition.column)] = 0;
+        // First find the nearest seed in each row, then combine with vertical
+        // distance. The cost is bounded by the row count per eligible control.
+        const auto step = spacing_x / warp_soft_radius_;
+        for (std::size_t row = 0; row < grid.rows; ++row) {
+            for (std::size_t col = 1; col < grid.columns; ++col)
+                horizontal[cell(row, col)] = std::min(horizontal[cell(row, col)], horizontal[cell(row, col - 1)] + step);
+            for (std::size_t col = grid.columns - 1; col > 0; --col)
+                horizontal[cell(row, col - 1)] = std::min(horizontal[cell(row, col - 1)], horizontal[cell(row, col)] + step);
+        }
+        for (const auto& point : points) {
+            if (warp_selection_.contains(point.selection_key())) continue;
+            if (mesh_gesture_->animate &&
+                (!deformation_animation_->can_edit_inspector_channel(point.id, AnimationChannel::warp_point_x) ||
+                 !deformation_animation_->can_edit_inspector_channel(point.id, AnimationChannel::warp_point_y))) continue;
+            double nearest_squared = 1;
+            for (std::size_t row = 0; row < grid.rows; ++row) {
+                const auto dx = horizontal[cell(row, point.definition.column)];
+                const auto dy = (static_cast<double>(row) - point.definition.row) * spacing_y / warp_soft_radius_;
+                nearest_squared = std::min(nearest_squared, dx * dx + dy * dy);
+            }
+            if (nearest_squared < 1)
+                mesh_gesture_->warp_influences.emplace(point.selection_key(),
+                    std::pow(1 - std::sqrt(nearest_squared), warp_soft_exponent_));
+        }
+    }
     if (hit && mesh_tool_ != MeshTool::warp) {
         std::set<std::uint32_t> indices;
         for (const auto& element : mesh_selection_)
@@ -2343,8 +2384,12 @@ void Viewport::draw_mesh_edit() {
                     positions.reserve(points.size());
                     for (const auto& point : points) {
                         const bool selected = editing && warp_selection_.contains(point.selection_key());
-                        positions.push_back(affine.local_to_world(point.base + point.definition.offset) +
-                            (selected ? delta : Vector2{}));
+                        double weight = selected ? 1.0 : 0.0;
+                        if (editing && !selected && mesh_gesture_) {
+                            const auto found = mesh_gesture_->warp_influences.find(point.selection_key());
+                            if (found != mesh_gesture_->warp_influences.end()) weight = found->second;
+                        }
+                        positions.push_back(affine.local_to_world(point.base + point.definition.offset) + delta * weight);
                     }
                     for (std::size_t i = 0; i < points.size(); ++i) {
                         const auto at = positions[i];
@@ -2357,8 +2402,13 @@ void Viewport::draw_mesh_edit() {
                         if (editing && (points[i].id || !deformation_animation_ ||
                             !deformation_animation_->is_animating())) {
                             const bool selected = warp_selection_.contains(points[i].selection_key());
-                            geometry_.circle(at, (selected ? 5 : 3) * unit, unit,
-                                selected ? render::Color{1, 0.75f, 0.25f, 1} : color);
+                            auto control_color = selected ? render::Color{1, 0.75f, 0.25f, 1} : color;
+                            if (!selected && mesh_gesture_) {
+                                const auto influenced = mesh_gesture_->warp_influences.find(points[i].selection_key());
+                                if (influenced != mesh_gesture_->warp_influences.end())
+                                    control_color = {1, 0.75f, 0.25f, static_cast<float>(0.25 + 0.75 * influenced->second)};
+                            }
+                            geometry_.circle(at, (selected ? 5 : 3) * unit, unit, control_color);
                         }
                     }
                 }
@@ -6572,7 +6622,8 @@ bool Viewport::exercise_nested_warp_viewport() {
                 {rig_transaction_ref(0), AnimationChannel::warp_point_x, {{1, 0, 0.0}}},
                 {rig_transaction_ref(1), AnimationChannel::warp_point_y, {{2, 0, 0.0}}},
             }}},
-            CreateObject{"Alternate Warp clip", {}, {}, {}, AnimationDefinition{root, 96000, 24, {}, {}}}};
+            CreateObject{"Alternate Warp clip", {}, {}, {}, AnimationDefinition{root, 96000, 24, {}, {}}},
+            CreateObject{"Child soft neighbor", warps[1].id, {}, {}, WarpPointDefinition{1, 0, {}}}};
         const auto created = document().execute(animation_fixture);
         if (!created || !deformation_animation_) return fail(__LINE__);
         const auto& controls = created->created_objects;
@@ -6583,6 +6634,7 @@ bool Viewport::exercise_nested_warp_viewport() {
             scene_.prepare();
             return mesh_item() != nullptr;
         };
+        Vector2 last_local_delta;
         const auto drag = [&](std::size_t index, const std::function<bool()>& interrupt = {}) {
             const auto points = lattice_points(warps[index].id);
             const auto point = std::ranges::find(points, controls[index], &LatticePoint::id);
@@ -6595,6 +6647,9 @@ bool Viewport::exercise_nested_warp_viewport() {
             const auto length = std::hypot(axis.x, axis.y);
             if (length == 0) return false;
             const auto to = camera_.screen(camera_.world(from) + axis * (movement / (length * camera_.zoom)));
+            const auto inverse = affine.linear.inverse();
+            if (!inverse) return false;
+            last_local_delta = *inverse * (camera_.world(to) - camera_.world(from));
             if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
                 !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) ||
                 !mesh_gesture_ || !scene_.has_mesh_preview()) return false;
@@ -6713,6 +6768,75 @@ bool Viewport::exercise_nested_warp_viewport() {
             !invoke("history.undo") || document().object(controls[1]) != setup_record)
             return fail(__LINE__);
         qInfo("Native nested Warp Setup clear and Animate Reset keying verified");
+        if (!seek(clip, 24000) || !pick(1)) return fail(__LINE__);
+        const auto soft_neighbor = document().object(controls[4]);
+        const auto* grid = std::get_if<WarpDefinition>(&warps[1].rig);
+        warp_soft_radius_ = 2 * (grid->grid.maximum.x - grid->grid.minimum.x) / (grid->grid.columns - 1);
+        if (!invoke("warp.soft.toggle") || !invoke("animation.auto_key")) return fail(__LINE__);
+        const auto before_soft = document().object(clip);
+        const auto soft_revision = document().revision();
+        const auto soft_history = document().history_usage();
+        const auto neighbor_y = [&] {
+            return deformation_animation_->deformation_value(controls[4], AnimationChannel::warp_point_y, 0);
+        };
+        if (!drag(1, [&] { return invoke("animation.next_frame"); }) ||
+            document().object(clip) != before_soft || document().revision() != soft_revision ||
+            !seek(clip, 24000)) return fail(__LINE__);
+        const auto before_child_y = child_y();
+        if (!drag(1) || std::abs(last_local_delta.y) <= 1e-6 ||
+            std::abs(child_y() - (before_child_y + last_local_delta.y)) > 1e-8 ||
+            std::abs(neighbor_y() - last_local_delta.y * 0.5) > 1e-8 ||
+            parent_x() != parent_key || document().object(controls[4]) != soft_neighbor ||
+            document().revision() != soft_revision + 1 ||
+            document().history_usage().undo_entries != soft_history.undo_entries + 1) return fail(__LINE__);
+        const auto after_soft = document().object(clip);
+        if (!invoke("history.undo") || document().object(clip) != before_soft || neighbor_y() != 0 ||
+            !invoke("history.redo") || document().object(clip) != after_soft ||
+            std::abs(neighbor_y() - last_local_delta.y * 0.5) > 1e-8) return fail(__LINE__);
+        if (!invoke("animation.mode") || !pick(1)) return fail(__LINE__);
+        const auto& bounds = grid->grid;
+        const double x_step = (bounds.maximum.x - bounds.minimum.x) / (bounds.columns - 1);
+        const double y_step = (bounds.maximum.y - bounds.minimum.y) / (bounds.rows - 1);
+        const auto neighbor_col = x_step <= y_step ? 1U : 2U;
+        const auto neighbor_row = x_step <= y_step ? 1U : 0U;
+        warp_soft_radius_ = 2 * std::min(x_step, y_step);
+        const auto cell_at = [&](std::uint32_t col, std::uint32_t row) {
+            const auto points = lattice_points(warps[1].id);
+            return *std::ranges::find_if(points, [&](const auto& p) {
+                return p.definition.column == col && p.definition.row == row;
+            });
+        };
+        const auto seed = cell_at(2, 1);
+        const auto untouched = document().object(controls[1]);
+        const auto parent_setup = document().object(controls[0]);
+        if (seed.id || cell_at(neighbor_col, neighbor_row).id || !mesh_item()) return fail(__LINE__);
+        const auto affine = mesh_item()->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+        const auto inverse = affine.linear.inverse();
+        if (!inverse) return fail(__LINE__);
+        const auto from = camera_.screen(affine.local_to_world(seed.base));
+        const auto to = from + Vector2{static_cast<double>(QApplication::startDragDistance() + 4), 1};
+        const auto expected = *inverse * (camera_.world(to) - camera_.world(from));
+        const auto setup_revision = document().revision();
+        const auto setup_history = document().history_usage();
+        if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) || !scene_.has_mesh_preview() ||
+            document().revision() != setup_revision || cell_at(neighbor_col, neighbor_row).id ||
+            !send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {})) return fail(__LINE__);
+        const auto cleared_seed = cell_at(2, 1);
+        const auto moved_neighbor = cell_at(neighbor_col, neighbor_row);
+        const auto near = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) <= 1e-8; };
+        if (!cleared_seed.id || !moved_neighbor.id || !near(cleared_seed.definition.offset, expected) ||
+            !near(moved_neighbor.definition.offset, expected * 0.5) ||
+            warp_selection_ != std::set{cleared_seed.selection_key()} ||
+            document().revision() != setup_revision + 1 ||
+            document().history_usage().undo_entries != setup_history.undo_entries + 1 ||
+            document().object(controls[1]) != untouched || document().object(controls[0]) != parent_setup ||
+            !invoke("history.undo") || cell_at(2, 1).id || cell_at(neighbor_col, neighbor_row).id ||
+            !invoke("history.redo") || cell_at(2, 1).id != cleared_seed.id ||
+            cell_at(neighbor_col, neighbor_row).id != moved_neighbor.id ||
+            !near(cell_at(neighbor_col, neighbor_row).definition.offset, expected * 0.5)) return fail(__LINE__);
+        qInfo("Native nested Warp soft selection weighted neighbor, cancellation and history verified");
+
 
 
         return true;
