@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QSpinBox>
 #include <QHBoxLayout>
@@ -1028,23 +1029,44 @@ struct AnimationPanel::State {
             edit(std::move(edits));
     }
     void scale_key_times() {
-        const auto* track = active_track();
-        if (!animating() || !track || selection().empty())
-            return;
-        const auto anchor = std::ranges::find_if(
-            track->keys, [&](const AnimationKey& key) { return selection().contains(key.id); });
-        if (anchor == track->keys.end())
-            return;
+        if (!animating() || !data || selection().empty()) return;
+        const auto session = viewport.project_session();
+        const auto captured_revision = viewport.document().revision();
+        const auto clip = id;
+        const auto keys = selection();
+        AnimationTick anchor = data->duration;
+        EditAnimationKeys edits{clip, {}};
+        for (const auto& track : data->tracks) {
+            for (const auto& key : track.keys) {
+                if (!keys.contains(key.id)) continue;
+                anchor = std::min(anchor, key.time);
+                edits.edits.push_back({track.target, track.channel, key.id, key});
+            }
+        }
+        if (edits.edits.size() < 2) return;
+
         bool ok = false;
-        const auto factor = QInputDialog::getDouble(&panel, "Scale Key Times", "Factor", 1, 0.01, 10, 3, &ok);
-        if (!ok)
+        const auto factor = QInputDialog::getDouble(&panel, "Scale Selected Key Times",
+            "Factor from the earliest selected key", 1, 0.01, 10, 3, &ok);
+        if (!ok) return;
+        if (!animating() || !data || viewport.project_session() != session || viewport.document().revision() != captured_revision ||
+            id != clip || selection() != keys) {
+            status->setText("The selection or animation changed. No keys were moved.");
             return;
-        EditAnimationKeys edits{id, {}};
-        for (auto key : track->keys) {
-            if (!selection().contains(key.id))
-                continue;
-            key.time = anchor->time + std::llround(static_cast<double>(key.time - anchor->time) * factor);
-            edits.edits.push_back({track->target, track->channel, key.id, std::move(key)});
+        }
+        // The dialog uses thousandths. Split the product to avoid overflowing a signed tick.
+        constexpr AnimationTick precision = 1000;
+        const auto units = static_cast<AnimationTick>(std::llround(factor * precision));
+        const auto limit = data->duration - anchor;
+        for (auto& entry : edits.edits) {
+            const auto delta = entry.value->time - anchor;
+            const auto whole = delta / precision;
+            const auto fraction = ((delta % precision) * units + precision / 2) / precision;
+            if (fraction > limit || whole > (limit - fraction) / units) {
+                status->setText("Scaled keys would move outside the animation. No keys were moved.");
+                return;
+            }
+            entry.value->time = anchor + whole * units + fraction;
         }
         edit(std::move(edits));
     }
@@ -2457,6 +2479,71 @@ bool AnimationPanel::exercise_ghosting() {
     s.mode();
     if (!s.viewport.ghost_bones().empty()) return fail("Setup clears ghosts");
     qInfo("Native configurable skeleton ghost sampling verified during playback and pending edits");
+    return true;
+}
+
+bool AnimationPanel::exercise_dopesheet_scale() {
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    const auto fail = [&](const char* step) {
+        qWarning() << "Native Dopesheet scaling failed at" << step << s.status->text();
+        return false;
+    };
+    if (!s.animating()) s.mode();
+    if (!s.data || s.data->tracks.size() != 2 || s.data->duration != 96000) return fail("fixture clip");
+    for (const auto& track : s.data->tracks)
+        if (track.keys.size() != 3 || track.keys[0].time != 0 ||
+            track.keys[1].time != 48000 || track.keys[2].time != 96000)
+            return fail("fixture key times");
+    const auto before = project.object(s.id);
+    if (!before) return fail("fixture clip record");
+    const auto select_keys = [&] {
+        s.selected_keys.clear();
+        for (const auto& track : s.data->tracks) {
+            s.selected_keys.insert(track.keys[0].id);
+            s.selected_keys.insert(track.keys[1].id);
+        }
+    };
+    const auto scale = [&](double factor, bool accept) {
+        bool delivered = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* spin = dialog->findChild<QDoubleSpinBox*>();
+            if (!spin) { dialog->reject(); return; }
+            spin->setValue(factor);
+            delivered = true;
+            if (accept) dialog->accept();
+            else dialog->reject();
+        });
+        return s.actions.invoke("animation.scale_time") && delivered;
+    };
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    const auto dirty = project.dirty();
+    const auto unchanged = [&] {
+        return project.object(s.id) == before && project.revision() == revision && project.dirty() == dirty &&
+            project.history_usage().undo_entries == history.undo_entries &&
+            project.history_usage().redo_entries == history.redo_entries;
+    };
+    select_keys();
+    if (!scale(0.5, false) || !unchanged()) return fail("Cancel");
+    if (!scale(3, true) || !unchanged() || !s.status->text().contains("outside the animation"))
+        return fail("range rejection");
+    if (!scale(2, true) || !unchanged()) return fail("collision rejection");
+    auto expected = *before;
+    for (auto& track : std::get<AnimationDefinition>(expected.rig).tracks) track.keys[1].time = 24000;
+    const auto selected = s.selected_keys;
+    s.filter->setText("No matching animation channel");
+    if (s.channels->count() != 0 || s.selected_keys != selected || !scale(0.5, true) ||
+        project.object(s.id) != expected || project.revision() != revision + 1 ||
+        project.history_usage().undo_entries != history.undo_entries + 1)
+        return fail("cross-channel scale while filtered");
+    s.filter->clear();
+    if (!s.actions.invoke("history.undo") || project.object(s.id) != before ||
+        !s.actions.invoke("history.redo") || project.object(s.id) != expected)
+        return fail("exact Undo and Redo");
+    qInfo("Native Dopesheet multi-channel scale, filtering, atomic rejection and history verified");
     return true;
 }
 

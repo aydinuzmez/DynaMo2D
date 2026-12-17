@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Dopesheet time scaling now retimes all selected channels in one undoable operation, preserving keys when the requested scale would collide or exceed the clip.
+
 - Added Animate controls for skeleton ghost counts, frame spacing, and opacity, verified during native playback and pending edits.
 
 - Numbered object selection groups now persist in saved projects. Storing a group supports Undo/Redo, and recall works across the verified Setup and Animate tools.

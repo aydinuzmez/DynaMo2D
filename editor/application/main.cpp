@@ -1034,7 +1034,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     });
     const bool measure_timeline = arguments.contains(QStringLiteral("--measure-timeline"));
     const bool ghost_smoke = arguments.contains(QStringLiteral("--gpu-ghosting-smoke"));
-    const bool animation_smoke = ghost_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
+    const bool dopesheet_smoke = arguments.contains(QStringLiteral("--gpu-dopesheet-smoke"));
+    const bool animation_smoke = ghost_smoke || dopesheet_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
     const bool cpu_deformation = arguments.contains(QStringLiteral("--cpu-deformation"));
     const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
@@ -1235,6 +1236,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (animation_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
+                if (dopesheet_smoke) {
+                    QTimer::singleShot(0, &app, [&] {
+                        app.exit(animation_panel && animation_panel->exercise_dopesheet_scale() ? 0 : 1);
+                    });
+                    return;
+                }
                 if (ghost_smoke) {
                     QTimer::singleShot(0, &app, [&] {
                         app.exit(animation_panel && animation_panel->exercise_ghosting() ? 0 : 1);

@@ -1117,20 +1117,21 @@
       "id": "PRO-048",
       "area": "Animation",
       "requirement": "Dopesheet and timeline",
-      "equivalent": "Native typed track and key selection",
+      "equivalent": "Native Dopesheet retiming, channel filtering and selected-key operations",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "editor/application/animation_panel.cpp",
+        "engine/scene/project.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L172"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-048-dopesheet-retiming-and-selected-key-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC23"
       ],
-      "gap": "Verify retiming, channel filtering and selected-key operations in production workflows.",
+      "gap": "Broader Criterion 23 workflow acceptance remains PARTIAL. Windows native verification is separate.",
       "acceptance": "Verify retiming, channel filtering and selected-key operations in production workflows.",
       "dependencies": [],
       "release": "Core v1.0",
