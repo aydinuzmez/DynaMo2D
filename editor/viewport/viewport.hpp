@@ -195,7 +195,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
     [[nodiscard]] bool exercise_nested_warp_viewport();
-    [[nodiscard]] bool exercise_stack_viewport_controls();
+    [[nodiscard]] bool exercise_stack_viewport_controls(QWidget& window);
     [[nodiscard]] bool exercise_pinned_weight_dock(QWidget& window);
     [[nodiscard]] bool exercise_weight_copy_dock(QWidget& window, bool pinned, bool projection = false);
     [[nodiscard]] bool exercise_weight_binding_dock(QWidget& window);

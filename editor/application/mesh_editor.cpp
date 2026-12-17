@@ -962,6 +962,240 @@ bool edit_stack(QMainWindow& window, MeshDefinition& mesh, std::uint64_t& select
     return dialog.exec() == QDialog::Accepted;
 }
 
+class DeformerStackDock final : public QDockWidget {
+  public:
+    DeformerStackDock(QMainWindow& owner, Viewport& viewport, input::ActionRegistry& actions)
+        : QDockWidget(QStringLiteral("Deformer Stack"), &owner), viewport_(viewport), actions_(actions) {
+        setObjectName(QStringLiteral("dynamo.deformer-stack"));
+        auto* content = new QWidget(this);
+        auto* layout = new QVBoxLayout(content);
+        mesh_label_ = new QLabel(content);
+        mesh_label_->setTextFormat(Qt::PlainText);
+        layout->addWidget(mesh_label_);
+        stages_ = new QListWidget(content);
+        stages_->setObjectName(QStringLiteral("stack.stages"));
+        stages_->setAccessibleName(QStringLiteral("Deformer stages in evaluation order"));
+        layout->addWidget(stages_);
+        properties_ = new QLabel(content);
+        properties_->setTextFormat(Qt::PlainText);
+        properties_->setWordWrap(true);
+        layout->addWidget(properties_);
+        auto* fields = new QFormLayout;
+        enabled_ = new QCheckBox(content);
+        enabled_->setObjectName(QStringLiteral("stack.enabled"));
+        strength_ = new QDoubleSpinBox(content);
+        strength_->setObjectName(QStringLiteral("stack.strength"));
+        strength_->setRange(0, 1);
+        strength_->setDecimals(6);
+        fields->addRow(QStringLiteral("Enabled"), enabled_);
+        fields->addRow(QStringLiteral("Strength"), strength_);
+        layout->addLayout(fields);
+        apply_ = add_button(*layout, "Apply Stage", "stack.apply", [this] { apply(); });
+        arrange_ = add_button(*layout, "Edit Order, Stages and Parameters…", "stack.arrange", [this] {
+            if (editable()) {
+                viewport_.select_object(record_->id);
+                static_cast<void>(actions_.invoke("mesh.edit_stack"));
+            }
+            refresh();
+        });
+        controls_ = add_button(*layout, "Edit Viewport Controls", "stack.controls", [this] {
+            run_selected("mesh.stack_viewport_controls");
+        });
+        preview_ = add_button(*layout, "Toggle Viewport Result", "stack.preview", [this] {
+            run_selected("mesh.stack_preview");
+        });
+        status_ = new QLabel(content);
+        status_->setWordWrap(true);
+        status_->setObjectName(QStringLiteral("stack.status"));
+        layout->addWidget(status_);
+        setWidget(content);
+        owner.addDockWidget(Qt::RightDockWidgetArea, this);
+        hide();
+        QObject::connect(stages_, &QListWidget::currentRowChanged, this, [this](int row) {
+            if (row < 0 || !record_ || !context_current()) return;
+            status_->clear();
+            const auto& stage = stack()[static_cast<std::size_t>(row)];
+            viewport_.select_stack_stage({record_->id, stage.id});
+            refresh();
+        });
+        const auto update_apply = [this] { update_actions(); };
+        QObject::connect(enabled_, &QCheckBox::toggled, this, update_apply);
+        QObject::connect(strength_, &QDoubleSpinBox::valueChanged, this, update_apply);
+        timer_.setInterval(150);
+        QObject::connect(&timer_, &QTimer::timeout, this, [this] { refresh(); });
+        QObject::connect(this, &QDockWidget::visibilityChanged, this, [this](bool shown) {
+            if (shown) { refresh(); timer_.start(); }
+            else timer_.stop();
+        });
+    }
+
+  private:
+    template<class Callback>
+    QPushButton* add_button(QVBoxLayout& layout, const char* title, const char* name, Callback callback) {
+        auto* button = new QPushButton(QString::fromUtf8(title), this);
+        button->setObjectName(QString::fromLatin1(name));
+        QObject::connect(button, &QPushButton::clicked, this, std::move(callback));
+        layout.addWidget(button);
+        return button;
+    }
+
+    std::optional<ObjectRecord> selected_mesh() const {
+        const auto& project = viewport_.document();
+        if (viewport_.selected_objects().size() != 1) return {};
+        auto record = project.object(viewport_.selected_object());
+        if (const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr)
+            record = project.object(attachment->mesh);
+        while (record && (std::holds_alternative<WarpDefinition>(record->rig) ||
+                          std::holds_alternative<WarpPointDefinition>(record->rig) ||
+                          std::holds_alternative<FfdVertexDefinition>(record->rig)))
+            record = project.object(record->parent);
+        if (record && std::holds_alternative<MeshDefinition>(record->rig)) return record;
+        return {};
+    }
+
+    bool writable(const ObjectRecord& mesh) const {
+        const auto actor = viewport_.document().object(viewport_.previewed_character());
+        const auto* link = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
+        return !link || (!link->external && link->skeleton == mesh.parent);
+    }
+
+    bool context_current() const {
+        return record_ && session_ == viewport_.project_session() && revision_ == viewport_.document().revision() &&
+            character_ == viewport_.previewed_character() && selected_mesh() == record_;
+    }
+
+    const std::vector<DeformerOperation>& stack() const {
+        return std::get<MeshDefinition>(record_->rig).stack;
+    }
+
+    const DeformerOperation* stage() const {
+        const auto row = stages_->currentRow();
+        return record_ && row >= 0 && static_cast<std::size_t>(row) < stack().size()
+            ? &stack()[static_cast<std::size_t>(row)] : nullptr;
+    }
+
+    bool editable() const {
+        return actions_.mode() == input::EditorMode::setup && context_current() && writable(*record_);
+    }
+
+    void update_actions() {
+        const auto* operation = stage();
+        const bool can_edit = editable() && operation && operation->kind != DeformerKind::skinning;
+        const bool strength_edited = operation && std::abs(operation->strength - strength_->value()) >= 0.5e-6;
+        enabled_->setEnabled(can_edit);
+        strength_->setEnabled(can_edit);
+        apply_->setEnabled(can_edit && (enabled_->isChecked() != operation->enabled || strength_edited));
+        arrange_->setEnabled(editable());
+        const bool current = operation && context_current();
+        controls_->setEnabled(current && (operation->kind == DeformerKind::ffd || operation->kind == DeformerKind::warp));
+        preview_->setEnabled(current);
+    }
+
+    void run_selected(const char* action) {
+        const auto* operation = stage();
+        if (!operation || !context_current()) { refresh(); return; }
+        viewport_.select_stack_stage({record_->id, operation->id});
+        static_cast<void>(actions_.invoke(QString::fromLatin1(action)));
+        refresh();
+    }
+
+    void apply() {
+        const auto* operation = stage();
+        if (!operation || operation->kind == DeformerKind::skinning || !editable()) { refresh(); return; }
+        const auto stage_id = operation->id;
+        auto mesh = std::get<MeshDefinition>(record_->rig);
+        auto& update = mesh.stack[static_cast<std::size_t>(stages_->currentRow())];
+        update.enabled = enabled_->isChecked();
+        if (std::abs(update.strength - strength_->value()) >= 0.5e-6)
+            update.strength = strength_->value();
+        auto& project = viewport_.document();
+        const auto result = project.execute(UpdateRig{record_->id, std::move(mesh)}, {project.id(), revision_});
+        if (result) {
+            viewport_.select_stack_stage({record_->id, stage_id});
+            viewport_.redraw();
+        }
+        refresh();
+        status_->setText(result ? QStringLiteral("Stage updated") : QString::fromStdString(result.error().detail));
+    }
+
+    void refresh() {
+        const auto mesh = selected_mesh();
+        const auto selected = viewport_.selected_stack_stage();
+        const auto session = viewport_.project_session();
+        const auto revision = viewport_.document().revision();
+        const auto character = viewport_.previewed_character();
+        const auto mode = actions_.mode();
+        const bool rebuild = mesh != record_ || session != session_ || revision != revision_ ||
+            character != character_ || mode != mode_;
+        if (rebuild || selected != selection_) {
+            status_->clear();
+            record_ = mesh;
+            session_ = session;
+            revision_ = revision;
+            character_ = character;
+            selection_ = selected;
+            mode_ = mode;
+            const QSignalBlocker list_signals(stages_), enabled_signals(enabled_), strength_signals(strength_);
+            stages_->clear();
+            properties_->clear();
+            mesh_label_->setText(mesh ? QString::fromStdString(mesh->name) : QStringLiteral("Select a mesh or mesh attachment"));
+            const std::array names{"FFD", "Warp", "Affine", "Skinning"};
+            if (mesh) {
+                int row = 0;
+                for (const auto& operation : stack()) {
+                    stages_->addItem(QStringLiteral("%1. %2 · %3 · %4").arg(row + 1)
+                        .arg(QString::fromLatin1(names[static_cast<unsigned>(operation.kind)]),
+                             operation.enabled ? QStringLiteral("Enabled") : QStringLiteral("Disabled"),
+                             QString::number(operation.strength, 'g', 8)));
+                    if (selected && selected->mesh == mesh->id && selected->operation == operation.id)
+                        stages_->setCurrentRow(row);
+                    ++row;
+                }
+                if (stack().empty()) properties_->setText(QStringLiteral("Implicit evaluation order. Edit stages to configure an explicit stack."));
+            }
+            const auto* operation = stage();
+            enabled_->setChecked(operation && operation->enabled);
+            strength_->setValue(operation ? operation->strength : 0);
+            if (operation && operation->kind == DeformerKind::affine) {
+                const auto& m = operation->affine.linear;
+                const auto t = operation->affine.translation;
+                properties_->setText(QStringLiteral("Matrix: %1, %2 / %3, %4 · Translation: %5, %6")
+                    .arg(m.m00).arg(m.m01).arg(m.m10).arg(m.m11).arg(t.x).arg(t.y));
+            } else if (operation && operation->kind == DeformerKind::warp) {
+                QStringList relationships;
+                const auto& project = viewport_.document();
+                auto pending = project.ordered_children(mesh->id);
+                for (std::size_t index = 0; index < pending.size(); ++index) {
+                    const auto warp = project.object(pending[index]);
+                    if (!warp || !std::holds_alternative<WarpDefinition>(warp->rig)) continue;
+                    const auto parent = project.object(warp->parent);
+                    if (parent) relationships.append(QStringLiteral("%1 → %2")
+                        .arg(QString::fromStdString(parent->name), QString::fromStdString(warp->name)));
+                    const auto children = project.ordered_children(warp->id);
+                    pending.insert(pending.end(), children.begin(), children.end());
+                }
+                properties_->setText(relationships.join(QLatin1Char('\n')));
+            }
+        }
+        update_actions();
+    }
+
+    Viewport& viewport_;
+    input::ActionRegistry& actions_;
+    QTimer timer_;
+    std::optional<ObjectRecord> record_;
+    std::optional<Viewport::StackSelection> selection_;
+    ObjectId character_;
+    std::uint64_t session_{};
+    Revision revision_{};
+    input::EditorMode mode_{};
+    QLabel *mesh_label_, *properties_, *status_;
+    QListWidget* stages_;
+    QCheckBox* enabled_;
+    QDoubleSpinBox* strength_;
+    QPushButton *apply_, *arrange_, *controls_, *preview_;
+};
+
 bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exercise = false,
                AnimationPanel* animation = nullptr, MeshCanvasTool preferred = MeshCanvasTool::weights,
                const QString& capture = {}, ObjectId character = {}, const Project* external = nullptr) {
@@ -1832,13 +2066,20 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     });
     action("mesh.edit_stack", "Edit Deformer Stack…", [](const RigDefinition& rig) {
         return std::holds_alternative<MeshDefinition>(rig);
-    }, [&window, &viewport](const auto& selected, EditContext context) {
+    }, [&window, &viewport, &animation](const auto& selected, EditContext context) {
         const auto geometry = std::get_if<MeshDefinition>(&selected.rig);
         if (!geometry) return;
+        const auto session = viewport.project_session();
+        const auto character = viewport.previewed_character();
+        const auto owner = viewport.document().object(character);
+        const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+        if (link && (link->external || link->skeleton != selected.parent)) return;
         auto stack = *geometry;
         const auto current = viewport.selected_stack_stage();
         std::uint64_t operation = current && current->mesh == selected.id ? current->operation : 0;
-        if (edit_stack(window, stack, operation) &&
+        if (edit_stack(window, stack, operation) && !animation.is_animating() &&
+            viewport.project_session() == session && viewport.previewed_character() == character &&
+            viewport.selected_object() == selected.id &&
             apply_property(window, viewport, UpdateRig{selected.id, std::move(stack)}, context))
             viewport.select_stack_stage({selected.id, operation});
     });
@@ -1846,6 +2087,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     registry.bind(*stage_controls, QStringLiteral("mesh.stack_viewport_controls"));
     auto* stage_preview = menu->addAction(QStringLiteral("Toggle Selected Stage Result in Viewport"));
     registry.bind(*stage_preview, QStringLiteral("mesh.stack_preview"));
+    auto* stack_dock = new DeformerStackDock(window, viewport, registry);
+    registry.menu(*menu, {"mesh.show_stack", "Deformer Stack", "Views", {}, input::InputContext::global,
+        false, false, [stack_dock](input::Trigger) { stack_dock->show(); stack_dock->raise(); }});
     registry.menu(*menu, {"mesh.inspect_stages", "Inspect Deformation Stages…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
             const auto result = viewport.inspect_mesh_stages(viewport.selected_object());

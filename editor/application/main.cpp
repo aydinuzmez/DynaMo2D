@@ -698,7 +698,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             return;
                         }
                         if (stack_controls_smoke) {
-                            const bool ok = production_path && viewport->exercise_stack_viewport_controls();
+                            const bool ok = production_path && viewport->exercise_stack_viewport_controls(window);
                             app.exit(ok ? 0 : 1);
                             return;
                         }

@@ -6657,7 +6657,7 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
 #endif
 }
 
-bool Viewport::exercise_stack_viewport_controls() {
+bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
     const auto fail = [](int line) {
         qWarning() << "Native Deformer Stack controls fixture failed at line" << line;
         return false;
@@ -6871,6 +6871,56 @@ bool Viewport::exercise_stack_viewport_controls() {
         select_object({});
         if (stack_preview_current() || invoke("mesh.stack_preview")) return fail(__LINE__);
         qInfo("Native Deformer Stack intermediate framebuffer, posed result and context cleanup verified");
+        if (!invoke("animation.mode") || !document().execute(UpdateRig{mesh->id, *definition}))
+            return fail(__LINE__);
+        scene_.prepare();
+        select_object(attachment->id);
+        if (!invoke("mesh.show_stack")) return fail(__LINE__);
+        auto* dock = window.findChild<QDockWidget*>("dynamo.deformer-stack");
+        auto* rows = dock ? dock->findChild<QListWidget*>("stack.stages") : nullptr;
+        auto* enabled = dock ? dock->findChild<QCheckBox*>("stack.enabled") : nullptr;
+        auto* strength = dock ? dock->findChild<QDoubleSpinBox*>("stack.strength") : nullptr;
+        auto* apply = dock ? dock->findChild<QPushButton*>("stack.apply") : nullptr;
+        auto* preview = dock ? dock->findChild<QPushButton*>("stack.preview") : nullptr;
+        auto* controls = dock ? dock->findChild<QPushButton*>("stack.controls") : nullptr;
+        if (!dock || !dock->isVisible() || !rows || !enabled || !strength || !apply || !preview || !controls ||
+            rows->count() != static_cast<int>(definition->stack.size())) return fail(__LINE__);
+        const auto warp_stage = std::ranges::find(definition->stack, DeformerKind::warp, &DeformerOperation::kind);
+        if (warp_stage == definition->stack.end()) return fail(__LINE__);
+        const auto warp_row = static_cast<int>(warp_stage - definition->stack.begin());
+        const auto original = document().object(mesh->id);
+        const auto panel_revision = document().revision();
+        const auto panel_history = document().history_usage();
+        rows->setCurrentRow(warp_row);
+        if (selected_stack_stage() != StackSelection{mesh->id, warp_stage->id} ||
+            !controls->isEnabled() || !preview->isEnabled() || apply->isEnabled()) return fail(__LINE__);
+        preview->click();
+        if (!stack_preview_current() || stack_preview_->stage.operation != warp_stage->id) return fail(__LINE__);
+        preview->click();
+        if (stack_preview_current()) return fail(__LINE__);
+        controls->click();
+        if (mesh_tool_ != MeshTool::warp || mesh_warp_ != warps.front().id || document().revision() != panel_revision)
+            return fail(__LINE__);
+        enabled->setChecked(false);
+        strength->setValue(0.375);
+        if (!apply->isEnabled() || document().object(mesh->id) != original) return fail(__LINE__);
+        apply->click();
+        auto expected_mesh = *original;
+        auto& expected_stage = std::get<MeshDefinition>(expected_mesh.rig).stack[static_cast<std::size_t>(warp_row)];
+        expected_stage.enabled = false;
+        expected_stage.strength = 0.375;
+        if (document().object(mesh->id) != expected_mesh || document().revision() != panel_revision + 1 ||
+            document().history_usage().undo_entries != panel_history.undo_entries + 1 ||
+            !invoke("history.undo") || document().object(mesh->id) != original ||
+            !invoke("history.redo") || document().object(mesh->id) != expected_mesh) return fail(__LINE__);
+        // The polling refresh is intentionally asynchronous. A click that
+        // arrives before the refresh still revalidates the displayed context.
+        select_object({});
+        apply->click();
+        preview->click();
+        if (document().object(mesh->id) != expected_mesh || stack_preview_current() || rows->count() != 0)
+            return fail(__LINE__);
+        qInfo("Native integrated Deformer Stack dock selection, viewport links and atomic properties verified");
         return true;
     }
     return fail(__LINE__);
