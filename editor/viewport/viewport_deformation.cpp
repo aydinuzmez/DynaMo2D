@@ -86,6 +86,78 @@ const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
     return found == scene_.items.end() ? nullptr : &*found;
 }
 
+void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId warp) {
+    ++mesh_edit_context_epoch_;
+    cancel_input();
+    mesh_selection_.clear();
+    warp_selection_.clear();
+    mesh_attachment_ = attachment;
+    mesh_warp_ = warp;
+    mesh_tool_ = tool;
+    availability_dirty_ = true;
+}
+
+void Viewport::edit_stack_viewport_controls() {
+    const auto reject = [this](const char* reason) { mesh_edit_message_ = QString::fromUtf8(reason); };
+    if (!stack_selection_) return;
+    const auto& project = *scene_.document();
+    const auto record = project.object(stack_selection_->mesh);
+    const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    if (!mesh) return;
+    const auto stage = std::ranges::find(mesh->stack, stack_selection_->operation, &DeformerOperation::id);
+    if (stage == mesh->stack.end()) return;
+    if (stage->kind != DeformerKind::ffd && stage->kind != DeformerKind::warp)
+        return reject("This stage has no editable viewport control points");
+
+    const auto actor = project.object(previewed_character());
+    const auto* link = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
+    if (link && (link->external || link->skeleton != record->parent))
+        return reject("The current character cannot edit this mesh's master controls");
+
+    if (stage->kind == DeformerKind::ffd) {
+        if (!deformation_animation_ || !deformation_animation_->is_animating())
+            return reject("Switch to Animate to edit FFD offsets in the viewport");
+        const auto controls = project.children(record->id);
+        if (std::ranges::none_of(controls, [&](ObjectId id) {
+                return deformation_animation_->can_edit_inspector_channel(id, AnimationChannel::ffd_x);
+            }))
+            return reject("Select a compatible clip and add FFD bindings before editing this stage");
+    }
+
+    const auto target = [&](const render::Item& item) {
+        const auto attachment = project.object(item.id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        return item.visible && item.mesh && binding && binding->mesh == record->id;
+    };
+    const auto found = std::ranges::find_if(scene_.items, target);
+    if (found == scene_.items.end()) return reject("The selected stage has no visible mesh attachment");
+    const auto active = std::ranges::find(scene_.items, mesh_attachment_, &render::Item::id);
+    const bool reuse_active = active != scene_.items.end() && target(*active);
+    if (!reuse_active && std::ranges::find_if(std::next(found), scene_.items.end(), target) != scene_.items.end())
+        return reject("Open the desired mesh attachment in the viewport before editing this stage");
+
+    ObjectId warp;
+    if (stage->kind == DeformerKind::warp) {
+        const auto warps = mesh_warps(record->id);
+        if (reuse_active && std::ranges::find(warps, mesh_warp_, &ObjectRecord::id) != warps.end()) {
+            warp = mesh_warp_;
+        } else {
+            for (const auto& candidate : warps) {
+                if (candidate.parent != record->id) continue;
+                if (warp) return reject("Select a Warp lattice in the hierarchy first");
+                warp = candidate.id;
+            }
+        }
+        if (!warp) return reject("Add a Warp lattice to the mesh first");
+    }
+    const auto tool = warp ? MeshTool::warp : MeshTool::vertex;
+    const auto attachment = (reuse_active ? active : found)->id;
+    if (mesh_tool_ != tool || mesh_attachment_ != attachment || mesh_warp_ != warp)
+        activate_mesh_tool(tool, attachment, warp);
+    mesh_edit_message_ = warp ? QStringLiteral("Warp stage controls · %1").arg(
+        QString::fromStdString(project.object(warp)->name)) : QStringLiteral("FFD stage controls");
+}
+
 namespace {
 using MeshElement = std::array<std::uint32_t, 3>;
 Vector2 mesh_world(const render::Item& item, std::uint32_t index) {
@@ -6533,6 +6605,106 @@ bool Viewport::exercise_beacon_reference(const QString& artifact, bool cold) {
     static_cast<void>(cold);
     return false;
 #endif
+}
+
+bool Viewport::exercise_stack_viewport_controls() {
+    const auto fail = [](int line) {
+        qWarning() << "Native Deformer Stack controls fixture failed at line" << line;
+        return false;
+    };
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup) return fail(__LINE__);
+    scene_.prepare();
+    for (const auto& item : scene_.items) {
+        const auto attachment = document().object(item.id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        if (!item.visible || !item.mesh || !binding) continue;
+        const auto mesh = document().object(binding->mesh);
+        const auto* definition = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+        if (!definition || definition->stack.size() < 3) continue;
+        const auto warps = mesh_warps(mesh->id);
+        if (warps.size() != 2 || warps[1].parent != warps.front().id) continue;
+        const auto revision = document().revision();
+        const auto history = document().history_usage();
+        const auto invoke = [&](const char* id) { return input_actions_->invoke(id); };
+        const auto select_stage = [&](DeformerKind kind) {
+            const auto operation = std::ranges::find(definition->stack, kind, &DeformerOperation::kind);
+            if (operation == definition->stack.end()) return false;
+            const auto index = static_cast<int>(operation - definition->stack.begin());
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* list = dialog->findChild<QListWidget*>();
+                auto* choices = dialog->findChild<QDialogButtonBox*>();
+                auto* ok = choices ? choices->button(QDialogButtonBox::Ok) : nullptr;
+                if (!list || !ok || index >= list->count()) { dialog->reject(); return; }
+                list->setCurrentRow(index);
+                delivered = true;
+                ok->click();
+            });
+            return invoke("mesh.edit_stack") && delivered && selected_stack_stage() == StackSelection{mesh->id, operation->id};
+        };
+        select_object(mesh->id);
+        if (!select_stage(DeformerKind::ffd) || !invoke("mesh.stack_viewport_controls") ||
+            mesh_tool_ == MeshTool::vertex || !status().contains("Switch to Animate")) return fail(__LINE__);
+        const auto objects = document().traversal();
+        const auto clip = std::ranges::find_if(objects, [&](ObjectId id) {
+            const auto candidate = document().object(id);
+            const auto* animation = candidate ? std::get_if<AnimationDefinition>(&candidate->rig) : nullptr;
+            return animation && animation->rig == mesh->parent;
+        });
+        if (!deformation_animation_ || clip == objects.end() ||
+            !deformation_animation_->exercise_ffd_reopened_clip(*clip, 0) ||
+            !invoke("mesh.stack_viewport_controls") || mesh_tool_ != MeshTool::vertex ||
+            mesh_attachment_ != attachment->id || !invoke("mesh.stack_viewport_controls") ||
+            mesh_tool_ != MeshTool::vertex || !mesh_item()) return fail(__LINE__);
+        const auto bindings = document().children(mesh->id);
+        const auto ffd = std::ranges::find_if(bindings, [&](ObjectId id) {
+            return deformation_animation_->can_edit_inspector_channel(id, AnimationChannel::ffd_x);
+        });
+        if (ffd == bindings.end()) return fail(__LINE__);
+        const auto channel = document().object(*ffd);
+        const auto vertex = std::ranges::find(definition->vertices,
+            std::get<FfdVertexDefinition>(channel->rig).vertex, &MeshVertex::id);
+        if (vertex == definition->vertices.end()) return fail(__LINE__);
+        const auto vertex_index = static_cast<std::uint32_t>(vertex - definition->vertices.begin());
+        const auto screen = camera_.screen(mesh_world(*mesh_item(), vertex_index));
+        const QPointF ffd_at(screen.x, screen.y);
+        QMouseEvent ffd_press(QEvent::MouseButtonPress, ffd_at, ffd_at, Qt::LeftButton, Qt::LeftButton, {});
+        if (!route_pointer(ffd_press) || !mesh_gesture_ ||
+            std::ranges::find(mesh_gesture_->vertices, *ffd, &MeshGesture::DragVertex::ffd) == mesh_gesture_->vertices.end())
+            return fail(__LINE__);
+        QMouseEvent ffd_release(QEvent::MouseButtonRelease, ffd_at, ffd_at, Qt::LeftButton, Qt::NoButton, {});
+        if (!route_pointer(ffd_release) || mesh_gesture_ || !invoke("animation.mode")) return fail(__LINE__);
+        if (!select_stage(DeformerKind::warp) || !invoke("mesh.stack_viewport_controls") ||
+            mesh_tool_ != MeshTool::warp || mesh_warp_ != warps.front().id ||
+            mesh_attachment_ != attachment->id || !mesh_item()) return fail(__LINE__);
+        const auto points = lattice_points(mesh_warp_);
+        const auto point = std::ranges::find_if(points, [](const auto& value) { return bool(value.id); });
+        if (point == points.end()) return fail(__LINE__);
+        const auto affine = mesh_item()->transform * definition->mesh_to_bind * attachment->local;
+        const auto at = camera_.screen(affine.local_to_world(point->base + point->definition.offset));
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            const QPointF position(at.x, at.y);
+            QMouseEvent event(type, position, position, Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+            if (!route_pointer(event)) return fail(__LINE__);
+        }
+        // Clicking a control takes the ordinary single-object selection path.
+        if (!warp_selection_.contains(point->selection_key()) || selected_object() != point->id ||
+            selected_stack_stage()) return fail(__LINE__);
+        select_object(mesh->id);
+        if (!select_stage(DeformerKind::skinning) || !invoke("mesh.stack_viewport_controls") ||
+            !status().contains("no editable viewport control points") || document().object(mesh->id) != mesh ||
+            document().revision() != revision || document().history_usage().undo_entries != history.undo_entries ||
+            document().history_usage().redo_entries != history.redo_entries) return fail(__LINE__);
+        select_object({});
+        if (selected_stack_stage() || invoke("mesh.stack_viewport_controls")) return fail(__LINE__);
+        qInfo("Native Deformer Stack selected stages open the corresponding viewport controls");
+        return true;
+    }
+    return fail(__LINE__);
 }
 
 bool Viewport::exercise_nested_warp_viewport() {

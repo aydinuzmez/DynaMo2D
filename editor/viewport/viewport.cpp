@@ -2197,27 +2197,23 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                 deformation_animation_->refresh();
         },
         InputContext::global);
-    const auto activate_mesh_tool = [this](MeshTool tool) {
+    add("mesh.stack_viewport_controls", "Edit Selected Stage Controls in Viewport", {}, {},
+        [this] { edit_stack_viewport_controls(); }, InputContext::global, {}, [this] {
+            return stack_selection_.has_value();
+        });
+    const auto toggle_mesh_tool = [this](MeshTool tool) {
         const auto* target = mesh_tool_target(tool);
         if (!target) return;
-        const auto attachment = target->id;
-        const bool toggling_off = mesh_tool_ == tool && mesh_attachment_ == attachment &&
-            (tool != MeshTool::warp || mesh_warp_ == selected_object());
-        ++mesh_edit_context_epoch_;
-        cancel_input();
-        mesh_selection_.clear();
-        warp_selection_.clear();
-        mesh_attachment_ = attachment;
-        mesh_warp_ = tool == MeshTool::warp ? selected_object() : ObjectId{};
-        mesh_tool_ = toggling_off ? MeshTool::none : tool;
-        availability_dirty_ = true;
+        const auto warp = tool == MeshTool::warp ? selected_object() : ObjectId{};
+        const auto active = mesh_tool_ == tool && mesh_attachment_ == target->id && mesh_warp_ == warp;
+        activate_mesh_tool(active ? MeshTool::none : tool, target->id, warp);
     };
     for (const auto& [id, label, tool] : std::array{
              std::tuple{"mesh.viewport_vertices", "Edit Mesh Vertices in Viewport", MeshTool::vertex},
              std::tuple{"mesh.viewport_edges", "Edit Mesh Edges in Viewport", MeshTool::edge},
              std::tuple{"mesh.viewport_faces", "Edit Mesh Faces in Viewport", MeshTool::face},
              std::tuple{"mesh.viewport_warp", "Edit Selected Warp in Viewport", MeshTool::warp}}) {
-        add(id, label, {}, {}, [activate_mesh_tool, tool] { activate_mesh_tool(tool); },
+        add(id, label, {}, {}, [toggle_mesh_tool, tool] { toggle_mesh_tool(tool); },
             InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; });
     }
     for (const auto& [id, label, transform] : std::array{
@@ -2316,7 +2312,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         [this] { mesh_bind_overlay_ = !mesh_bind_overlay_; }, InputContext::viewport, {},
         [this] { return viewport_mesh_record().has_value(); });
     add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool",
-        [activate_mesh_tool] { activate_mesh_tool(MeshTool::weights); },
+        [toggle_mesh_tool] { toggle_mesh_tool(MeshTool::weights); },
         InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; });
     const auto bone_selected = [this] {
         const auto record = document().object(selected_object());

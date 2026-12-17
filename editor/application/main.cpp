@@ -437,13 +437,14 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool ffd_playback_smoke = arguments.contains(QStringLiteral("--gpu-ffd-foldover-playback-smoke"));
     const bool ffd_stage_one_smoke = ffd_playback_smoke ||
         arguments.contains(QStringLiteral("--gpu-ffd-stage-one-smoke"));
+    const bool stack_controls_smoke = arguments.contains(QStringLiteral("--gpu-stack-controls-smoke"));
     const bool nested_warp_smoke = arguments.contains(QStringLiteral("--gpu-nested-warp-smoke"));
     const bool weight_binding_smoke = arguments.contains(QStringLiteral("--gpu-weight-binding-smoke"));
     const bool beacon_reference = arguments.contains(QStringLiteral("--gpu-beacon-reference-smoke"));
     const bool topology_smoke = arguments.contains(QStringLiteral("--gpu-viewport-topology-smoke"));
     const bool first_frame_recovery = arguments.contains(QStringLiteral("--gpu-first-frame-recovery-smoke"));
     const bool hide_container = arguments.contains(QStringLiteral("--first-frame-hide-container"));
-    const bool mesh_smoke = nested_warp_smoke || beacon_reference || external_weight_smoke || direct_mesh_smoke || ffd_stage_one_smoke || weight_binding_smoke || weight_cleanup_smoke || topology_smoke || first_frame_recovery ||
+    const bool mesh_smoke = stack_controls_smoke || nested_warp_smoke || beacon_reference || external_weight_smoke || direct_mesh_smoke || ffd_stage_one_smoke || weight_binding_smoke || weight_cleanup_smoke || topology_smoke || first_frame_recovery ||
                            arguments.contains(QStringLiteral("--gpu-mesh-smoke"));
     const bool outline_smoke = arguments.contains(QStringLiteral("--gpu-outline-smoke"));
     const auto outline_benchmark = qEnvironmentVariable("DYNAMO_OUTLINE_BENCHMARK");
@@ -693,6 +694,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                                 viewport->exercise_ffd_stage_one(artifact, ffd_cold, ffd_playback_smoke);
                             if (!ok) qWarning() << "FFD Stage 1 did not complete; backend guard passed" << production_path;
                             if (ok && !ffd_cold && !ffd_playback_smoke) qInfo("Native FFD Stage 1 reflected viewport translation and manual/auto key history verified");
+                            app.exit(ok ? 0 : 1);
+                            return;
+                        }
+                        if (stack_controls_smoke) {
+                            const bool ok = production_path && viewport->exercise_stack_viewport_controls();
                             app.exit(ok ? 0 : 1);
                             return;
                         }

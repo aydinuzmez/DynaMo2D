@@ -195,6 +195,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
     [[nodiscard]] bool exercise_nested_warp_viewport();
+    [[nodiscard]] bool exercise_stack_viewport_controls();
     [[nodiscard]] bool exercise_pinned_weight_dock(QWidget& window);
     [[nodiscard]] bool exercise_weight_copy_dock(QWidget& window, bool pinned, bool projection = false);
     [[nodiscard]] bool exercise_weight_binding_dock(QWidget& window);
@@ -325,6 +326,8 @@ class Viewport final : public QWindow {
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
     [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;
+    void activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId warp = {});
+    void edit_stack_viewport_controls();
     struct LatticePoint {
         ObjectId id;
         WarpPointDefinition definition;
