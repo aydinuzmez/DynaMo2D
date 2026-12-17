@@ -903,11 +903,26 @@ bool edit_stack(QMainWindow& window, MeshDefinition& mesh, std::uint64_t& select
         QObject::connect(item, &QPushButton::clicked, &dialog, std::move(callback));
         buttons->addWidget(item);
     };
+    QLabel diagnostic(&dialog);
+    diagnostic.setObjectName(QStringLiteral("stack.order.diagnostic"));
+    diagnostic.setWordWrap(true);
+    layout.addWidget(&diagnostic);
     const auto move = [&](int delta) {
+        diagnostic.clear();
         const auto from = list.currentRow();
-        const auto to = from + delta;
-        if (from < 0 || to < 0 || from >= list.count() - 1 || to >= list.count() - 1)
+        if (from < 0) {
+            diagnostic.setText(QStringLiteral("Select a stage to move."));
             return;
+        }
+        const auto to = from + delta;
+        if (from == list.count() - 1 || to == list.count() - 1) {
+            diagnostic.setText(QStringLiteral("Skinning must remain the final stage."));
+            return;
+        }
+        if (to < 0 || to >= list.count()) {
+            diagnostic.setText(QStringLiteral("The stage is already at the end of its allowed range."));
+            return;
+        }
         std::swap(mesh.stack[static_cast<std::size_t>(from)], mesh.stack[static_cast<std::size_t>(to)]);
         refresh(to);
     };

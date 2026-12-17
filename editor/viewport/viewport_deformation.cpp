@@ -6921,6 +6921,97 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         if (document().object(mesh->id) != expected_mesh || stack_preview_current() || rows->count() != 0)
             return fail(__LINE__);
         qInfo("Native integrated Deformer Stack dock selection, viewport links and atomic properties verified");
+
+        auto* arrange = dock->findChild<QPushButton*>("stack.arrange");
+        if (!arrange) return fail(__LINE__);
+        select_object(mesh->id);
+        const auto edit_order = [&](int row, const char* command, bool reject_move = false) {
+            // Reopen the dock to refresh the displayed model after history changes.
+            dock->hide();
+            dock->show();
+            if (!arrange->isEnabled()) return false;
+            QObject callbacks;
+            bool delivered = false;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* list = dialog->findChild<QListWidget*>();
+                auto* box = dialog->findChild<QDialogButtonBox*>();
+                const auto buttons = dialog->findChildren<QPushButton*>();
+                const auto button = std::ranges::find_if(buttons, [&](const auto* candidate) {
+                    return candidate->text() == QString::fromLatin1(command);
+                });
+                auto* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+                if (!list || !ok || row < 0 || row >= list->count() || button == buttons.end()) {
+                    dialog->reject();
+                    return;
+                }
+                list->setCurrentRow(row);
+                QStringList before;
+                for (int i = 0; i < list->count(); ++i) before.append(list->item(i)->text());
+                (*button)->click();
+                if (reject_move) {
+                    QStringList after;
+                    for (int i = 0; i < list->count(); ++i) after.append(list->item(i)->text());
+                    const auto* diagnostic = dialog->findChild<QLabel*>("stack.order.diagnostic");
+                    if (!diagnostic || diagnostic->text() != QStringLiteral("Skinning must remain the final stage.") ||
+                        after != before || list->currentRow() != row) {
+                        dialog->reject();
+                        return;
+                    }
+                }
+                delivered = true;
+                ok->click();
+            });
+            arrange->click();
+            return delivered;
+        };
+        auto expected_order = expected_mesh;
+        auto& authored_order = std::get<MeshDefinition>(expected_order.rig).stack;
+        const auto first_new_index = static_cast<int>(authored_order.size() - 1);
+        const auto next_id = std::ranges::max(authored_order, {}, &DeformerOperation::id).id + 1;
+        const auto check_order_edit = [&](int row, const char* command, const ObjectRecord& previous) {
+            const auto edit_revision = document().revision();
+            const auto edit_history = document().history_usage();
+            return edit_order(row, command) && document().object(mesh->id) == expected_order &&
+                document().revision() == edit_revision + 1 &&
+                document().history_usage().undo_entries == edit_history.undo_entries + 1 &&
+                !document().history_usage().redo_entries &&
+                invoke("history.undo") && document().object(mesh->id) == previous &&
+                invoke("history.redo") && document().object(mesh->id) == expected_order;
+        };
+        authored_order.insert(std::prev(authored_order.end()), {next_id, DeformerKind::affine, true, 1, {}});
+        if (!check_order_edit(first_new_index, "Add Affine", expected_mesh)) return fail(__LINE__);
+
+        // Both directions across the terminal boundary must be blocked.
+        const auto order_revision = document().revision();
+        const auto order_history = document().history_usage();
+        const auto order_dirty = document().dirty();
+        if (!edit_order(first_new_index, "Down", true) ||
+            !edit_order(first_new_index + 1, "Up", true) ||
+            document().object(mesh->id) != expected_order || document().revision() != order_revision ||
+            document().dirty() != order_dirty ||
+            document().history_usage().undo_entries != order_history.undo_entries ||
+            document().history_usage().redo_entries != order_history.redo_entries) return fail(__LINE__);
+        auto invalid = std::get<MeshDefinition>(expected_order.rig);
+        std::swap(invalid.stack[invalid.stack.size() - 2], invalid.stack.back());
+        const auto rejected = document().execute(UpdateRig{mesh->id, std::move(invalid)},
+            {document().id(), order_revision});
+        if (rejected || rejected.error().detail != "Skinning must be an enabled terminal operation at full strength" ||
+            document().object(mesh->id) != expected_order || document().revision() != order_revision ||
+            document().dirty() != order_dirty ||
+            document().history_usage().undo_entries != order_history.undo_entries ||
+            document().history_usage().redo_entries != order_history.redo_entries) return fail(__LINE__);
+
+        const auto added = expected_order;
+        std::swap(authored_order[static_cast<std::size_t>(first_new_index)],
+                  authored_order[static_cast<std::size_t>(first_new_index - 1)]);
+        if (!check_order_edit(first_new_index, "Up", added)) return fail(__LINE__);
+        const auto reordered = expected_order;
+        authored_order.erase(authored_order.begin() + first_new_index - 1);
+        if (!check_order_edit(first_new_index - 1, "Remove Affine", reordered) ||
+            document().object(mesh->id) != expected_mesh) return fail(__LINE__);
+        qInfo("Native Deformer Stack affine add/remove, reorder and terminal rejection verified");
         return true;
     }
     return fail(__LINE__);
