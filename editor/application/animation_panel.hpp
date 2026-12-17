@@ -33,6 +33,7 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] bool exercise();
     [[nodiscard]] bool exercise_ghosting();
     [[nodiscard]] bool exercise_dopesheet_scale();
+    [[nodiscard]] bool exercise_mix_preview();
     void trace_ffd_cold_state(const char* phase) const;
     [[nodiscard]] bool exercise_ffd_key_transfer(ObjectId clip, ObjectId binding);
     [[nodiscard]] bool exercise_ffd_key_paste_rejected(ObjectId clip, bool incompatible, AnimationTick time = 0);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a paused animation mix preview with adjustable blend weight. Closing the preview restores the active pose and leaves project data unchanged.
+
 - Dopesheet time scaling now retimes all selected channels in one undoable operation, preserving keys when the requested scale would collide or exceed the clip.
 
 - Added Animate controls for skeleton ghost counts, frame spacing, and opacity, verified during native playback and pending edits.

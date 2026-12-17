@@ -1919,10 +1919,19 @@ class RigControls {
             report("selection refresh", select_times);
             report("input to evaluated preview", preview_times);
         }
+        const auto preview_record = project.object(ik);
+        const auto preview_clip = project.object(clip_id);
+        const auto preview_history = project.history_usage();
+        const auto preview_dirty = project.dirty();
         if (!drag()) return fail(__LINE__);
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
         QCoreApplication::sendEvent(scrub, &escape);
-        if (!near(tip(ids[2]), {18, 33}) || !drag()) return fail(__LINE__);
+        if (!near(tip(ids[2]), {18, 33}) || project.object(ik) != preview_record ||
+            project.object(clip_id) != preview_clip || project.revision() != revision || project.dirty() != preview_dirty ||
+            project.history_usage().undo_entries != preview_history.undo_entries ||
+            project.history_usage().redo_entries != preview_history.redo_entries) return fail(__LINE__);
+        qInfo("Native constraint mix preview and read-only restoration verified");
+        if (!drag()) return fail(__LINE__);
         const auto partial = tip(ids[2]);
         pointer(QEvent::MouseButtonRelease, -50, Qt::LeftButton, {});
         if (project.revision() != revision || tip(ids[2]) != partial ||
@@ -2408,6 +2417,12 @@ class RigControls {
             !project.redo() || !order(green, red) || !project.undo()) return fail(__LINE__);
         viewport_.select_object(front);
         if (!viewport_.exercise_attachment_hover(green, true)) return fail(__LINE__);
+        const auto skin_revision = project.revision();
+        const auto skin_history = project.history_usage();
+        const auto skin_dirty = project.dirty();
+        const auto default_before_preview = project.object(default_skin);
+        const auto alternate_before_preview = project.object(alternate_skin);
+        const auto slot_before_preview = project.object(front);
         if (!actions_.invoke("editor.general.previous_skin") || viewport_.active_skin(ids[0]) != alternate_skin ||
             !order(red, blue)) return fail(__LINE__);
         if (viewport_.exercise_attachment_hover(green, false) ||
@@ -2415,6 +2430,13 @@ class RigControls {
         if (!capture_contains("blue-skin.png", 2) ||
             !actions_.invoke("editor.general.next_skin") || viewport_.active_skin(ids[0]) != default_skin ||
             !order(red, green)) return fail(__LINE__);
+        if (project.revision() != skin_revision || project.dirty() != skin_dirty ||
+            project.history_usage().undo_entries != skin_history.undo_entries ||
+            project.history_usage().redo_entries != skin_history.redo_entries ||
+            project.object(default_skin) != default_before_preview ||
+            project.object(alternate_skin) != alternate_before_preview ||
+            project.object(front) != slot_before_preview) return fail(__LINE__);
+        qInfo("Native skin preview and read-only restoration verified");
 
         viewport_.select_object(green);
         if (!form("rig.attachment_configure", "dynamo.attachment-dialog", [&](QDialog& dialog) {

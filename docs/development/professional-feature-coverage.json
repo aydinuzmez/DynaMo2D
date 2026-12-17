@@ -1310,22 +1310,22 @@
       "id": "PRO-056",
       "area": "Animation",
       "requirement": "Preview and evaluation tools",
-      "equivalent": "Native viewport preview and runtime scene evaluation",
+      "equivalent": "Read-only skin, paused animation mix and constraint previews",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "editor/application/animation_panel.cpp",
+        "editor/application/rig_controls.hpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L174",
-        "docs/development/PHASE_07_VERIFICATION.md#L188"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-056-read-only-preview-and-evaluation"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC25",
         "DYN-P07-AC39"
       ],
-      "gap": "Verify skin, animation mix and constraint previews without changing saved state.",
+      "gap": "Broader playback and professional demo criteria remain open. Windows native verification is separate.",
       "acceptance": "Verify skin, animation mix and constraint previews without changing saved state.",
       "dependencies": [],
       "release": "Core v1.0",

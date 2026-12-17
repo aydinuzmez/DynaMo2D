@@ -634,6 +634,69 @@ struct AnimationPanel::State {
         clock_ticks = 0;
         timer.start(16);
     }
+    bool mix_preview_available() const {
+        return animating() && compiled && !timer.isActive() && !incoming;
+    }
+    void preview_mix() {
+        if (!mix_preview_available()) return;
+        const auto session = viewport.project_session();
+        const auto stamp = viewport.document().revision();
+        const auto source = id;
+        const auto tick = playback.time();
+        QDialog dialog(&panel);
+        dialog.setWindowTitle("Preview Animation Mix");
+        dialog.setObjectName("animation.mix_preview");
+        QFormLayout form(&dialog);
+        QComboBox target(&dialog);
+        target.setObjectName("animation.mix.target");
+        target.setAccessibleName("Target animation");
+        std::vector<std::shared_ptr<const CompiledAnimation>> choices;
+        for (const auto candidate : ids) {
+            if (candidate == source) continue;
+            const auto record = viewport.document().object(candidate);
+            const auto* animation = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+            if (!animation || animation->rig != compiled->clip().rig) continue;
+            const auto result = compile_animation(viewport.document(), candidate);
+            if (!result) continue;
+            choices.push_back(*result);
+            target.addItem(QString::fromStdString(record->name));
+        }
+        if (choices.empty()) {
+            status->setText("No other compatible animation to preview.");
+            return;
+        }
+        form.addRow("Target animation", &target);
+        QSpinBox weight(&dialog);
+        weight.setObjectName("animation.mix.weight");
+        weight.setAccessibleName("Target weight");
+        weight.setRange(0, 100);
+        weight.setSuffix("%");
+        weight.setValue(50);
+        form.addRow("Target weight", &weight);
+        QLabel explanation("Preview at the current playhead. Closing restores the active clip pose.", &dialog);
+        explanation.setWordWrap(true);
+        form.addRow(&explanation);
+        QDialogButtonBox buttons(QDialogButtonBox::Close, &dialog);
+        form.addRow(&buttons);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        const auto update = [&] {
+            if (!mix_preview_available() || viewport.project_session() != session ||
+                viewport.document().revision() != stamp || id != source || playback.time() != tick) {
+                dialog.reject();
+                return;
+            }
+            const auto index = target.currentIndex();
+            if (index < 0) return;
+            const auto& selected = choices.at(static_cast<std::size_t>(index));
+            viewport.blend_clip(selected, std::clamp(tick, AnimationTick{}, selected->clip().duration),
+                                static_cast<double>(weight.value()) / 100);
+        };
+        QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, update);
+        QObject::connect(&weight, &QSpinBox::valueChanged, &dialog, update);
+        update();
+        dialog.exec();
+        draw();
+    }
     void crossfade() {
         if (!animating() || !compiled)
             return;
@@ -1246,6 +1309,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.ghost_options = {previous->value(), next->value(), spacing->value(), opacity->value()};
         s.viewport.configure_ghosts(s.ghost_options);
     }, input::EditorMode::animate);
+    add("animation.mix_preview", "Preview Animation Mix…", {}, {}, [&s] { s.preview_mix(); }, input::EditorMode::animate);
     add("animation.transition", "Crossfade to Clip…", {}, {}, [&s] { s.crossfade(); });
     add("animation.loop_start", "Set Loop Start", "Dopesheet", "Set Loop Start",
         [&s] { s.set_loop_marker(false); });
@@ -2479,6 +2543,73 @@ bool AnimationPanel::exercise_ghosting() {
     s.mode();
     if (!s.viewport.ghost_bones().empty()) return fail("Setup clears ghosts");
     qInfo("Native configurable skeleton ghost sampling verified during playback and pending edits");
+    return true;
+}
+
+bool AnimationPanel::exercise_mix_preview() {
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    const auto fail = [&](const char* reason) {
+        qWarning() << "Native animation mix preview failed at" << reason << s.status->text();
+        return false;
+    };
+    if (!s.data) return fail("fixture clip");
+    if (!s.animating()) s.mode();
+    const auto root = std::ranges::find_if(s.data->tracks, [](const auto& track) {
+        return track.channel == AnimationChannel::translation_x;
+    });
+    if (root == s.data->tracks.end()) return fail("fixture root");
+    const auto root_id = root->target;
+    const auto clip = s.id;
+    constexpr AnimationTick tick = 12000;
+    s.seek(tick);
+    s.draw();
+    const auto before = s.viewport.inspector_bone_tip(root_id);
+    if (!before) return fail("active pose");
+    const auto records = project.traversal();
+    std::vector<ObjectRecord> authored;
+    for (const auto id : records) authored.push_back(*project.object(id));
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    const auto dirty = project.dirty();
+    const auto close_to = [](Vector2 actual, Vector2 expected) {
+        return std::hypot(actual.x - expected.x, actual.y - expected.y) < 1e-6;
+    };
+    bool observed = false;
+    QTimer::singleShot(0, this, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto* target = dialog->findChild<QComboBox*>("animation.mix.target");
+        auto* weight = dialog->findChild<QSpinBox*>("animation.mix.weight");
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        if (!target || !weight || !buttons || target->findText("Locomotion") < 0) {
+            dialog->reject();
+            return;
+        }
+        target->setCurrentIndex(target->findText("Locomotion"));
+        const auto check_weight = [&](int percent, double y) {
+            weight->setValue(percent);
+            const auto tip = s.viewport.inspector_bone_tip(root_id);
+            if (tip && close_to(*tip, *before + Vector2{0, y})) return true;
+            qWarning() << "Mix weight" << percent << "expected Y delta" << y
+                       << "actual" << (tip ? tip->y - before->y : 0);
+            return false;
+        };
+        // The fixture keys Locomotion root Y to +20 at tick 12000. Idle has no root Y track.
+        observed = check_weight(0, 0) && check_weight(25, 5) && check_weight(75, 15) && check_weight(100, 20);
+        buttons->button(QDialogButtonBox::Close)->click();
+    });
+    if (!s.actions.invoke("animation.mix_preview") || !observed) return fail("numeric blend weights");
+    const auto restored = s.viewport.inspector_bone_tip(root_id);
+    if (!restored || !close_to(*restored, *before) || s.id != clip || s.playback.time() != tick)
+        return fail("restored clip and pose");
+    if (project.revision() != revision || project.dirty() != dirty || project.traversal() != records ||
+        project.history_usage().undo_entries != history.undo_entries ||
+        project.history_usage().redo_entries != history.redo_entries)
+        return fail("revision or history");
+    for (const auto& record : authored)
+        if (project.object(record.id) != record) return fail("authored records");
+    qInfo("Native animation mix weights and read-only pose restoration verified");
     return true;
 }
 
