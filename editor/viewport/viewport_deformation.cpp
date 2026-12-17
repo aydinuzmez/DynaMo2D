@@ -131,7 +131,13 @@ void Viewport::edit_stack_viewport_controls() {
     ObjectId warp;
     if (stage->kind == DeformerKind::warp) {
         const auto warps = mesh_warps(record->id);
-        if (reuse_active && std::ranges::find(warps, mesh_warp_, &ObjectRecord::id) != warps.end()) {
+        const auto selected = project.object(selected_object());
+        const auto lattice = selected && std::holds_alternative<WarpPointDefinition>(selected->rig)
+            ? selected->parent : selected_object();
+        if (selected_objects().size() == 1 &&
+            std::ranges::find(warps, lattice, &ObjectRecord::id) != warps.end()) {
+            warp = lattice;
+        } else if (reuse_active && std::ranges::find(warps, mesh_warp_, &ObjectRecord::id) != warps.end()) {
             warp = mesh_warp_;
         } else {
             for (const auto& candidate : warps) {
@@ -6901,6 +6907,21 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         controls->click();
         if (mesh_tool_ != MeshTool::warp || mesh_warp_ != warps.front().id || document().revision() != panel_revision)
             return fail(__LINE__);
+        select_object(warps[1].id);
+        dock->hide();
+        dock->show();
+        rows->setCurrentRow(warp_row);
+        if (selected_object() != warps[1].id ||
+            selected_stack_stage() != StackSelection{mesh->id, warp_stage->id} ||
+            !controls->isEnabled()) return fail(__LINE__);
+        controls->click();
+        if (mesh_tool_ != MeshTool::warp || mesh_warp_ != warps[1].id ||
+            mesh_attachment_ != attachment->id || !mesh_item() ||
+            !status().contains(QString::fromStdString(warps[1].name)) ||
+            document().object(mesh->id) != original || document().revision() != panel_revision ||
+            document().history_usage().undo_entries != panel_history.undo_entries ||
+            document().history_usage().redo_entries != panel_history.redo_entries) return fail(__LINE__);
+        qInfo("Native Deformer Stack selected child Warp controls verified");
         enabled->setChecked(false);
         strength->setValue(0.375);
         if (!apply->isEnabled() || document().object(mesh->id) != original) return fail(__LINE__);

@@ -1490,9 +1490,16 @@ void Viewport::preview_character(ObjectId id) {
 void Viewport::select_stack_stage(StackSelection value) {
     const auto record = document().object(value.mesh);
     const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
-    if (!mesh || std::ranges::find(mesh->stack, value.operation, &DeformerOperation::id) == mesh->stack.end())
-        return;
-    if (std::ranges::find(selected_, value.mesh) == selected_.end())
+    if (!mesh) return;
+    const auto stage = std::ranges::find(mesh->stack, value.operation, &DeformerOperation::id);
+    if (stage == mesh->stack.end()) return;
+    const auto warps = stage->kind == DeformerKind::warp && selected_.size() == 1
+        ? mesh_warps(value.mesh) : std::vector<ObjectRecord>{};
+    const auto selected = document().object(selected_object());
+    const auto lattice = selected && std::holds_alternative<WarpPointDefinition>(selected->rig)
+        ? selected->parent : selected_object();
+    if (std::ranges::find(selected_, value.mesh) == selected_.end() &&
+        std::ranges::find(warps, lattice, &ObjectRecord::id) == warps.end())
         select_object(value.mesh);
     if (stack_selection_ != value) stack_preview_.reset();
     stack_selection_ = value;
