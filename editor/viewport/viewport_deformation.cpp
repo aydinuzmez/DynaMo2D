@@ -780,6 +780,56 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
         deformation_animation_->stage_deformation(values, true);
 }
 
+void Viewport::reset_selected_warp(bool animate) {
+    const auto* item = mesh_item();
+    if (mesh_tool_ != MeshTool::warp || mesh_gesture_ || !item || warp_selection_.empty() ||
+        !deformation_animation_ || animate != deformation_animation_->is_animating()) return;
+    auto& project = document();
+    const auto attachment = project.object(item->id);
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    const auto mesh = binding ? project.object(binding->mesh) : std::nullopt;
+    const auto actor = project.object(previewed_character());
+    const auto* link = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
+    if (!mesh || (link && (link->external || link->skeleton != mesh->parent))) return;
+    const auto warps = mesh_warps(mesh->id);
+    if (std::ranges::find(warps, mesh_warp_, &ObjectRecord::id) == warps.end()) return;
+    const EditContext context{project.id(), project.revision()};
+    std::vector<ProjectCommand> setup;
+    std::vector<AnimationPreviewValue> keys;
+    for (const auto& point : lattice_points(mesh_warp_)) {
+        if (!point.id || !warp_selection_.contains(point.selection_key())) continue;
+        const auto record = project.object(point.id);
+        const auto& authored = std::get<WarpPointDefinition>(record->rig);
+        if (!animate) {
+            if (authored.offset != Vector2{})
+                setup.emplace_back(UpdateRig{point.id, WarpPointDefinition{authored.column, authored.row, {}}});
+            continue;
+        }
+        for (const auto& [channel, value, original] : {
+                 std::tuple{AnimationChannel::warp_point_x, point.definition.offset.x, authored.offset.x},
+                 std::tuple{AnimationChannel::warp_point_y, point.definition.offset.y, authored.offset.y}}) {
+            if (!deformation_animation_->can_edit_inspector_channel(point.id, channel)) {
+                mesh_edit_message_ = QStringLiteral("The current animation cannot reset the selected Warp points");
+                schedule_draw();
+                return;
+            }
+            if (value != original) keys.push_back({point.id, channel, original});
+        }
+    }
+    mesh_edit_message_ = QStringLiteral("Selected Warp points already match");
+    if (!setup.empty()) {
+        if (const auto result = project.execute(setup, context); !result)
+            mesh_edit_message_ = QString::fromStdString(result.error().detail);
+        else
+            mesh_edit_message_ = QStringLiteral("Selected Warp offsets cleared · %1").arg(write_scope(mesh->id));
+    } else if (!keys.empty()) {
+        deformation_animation_->pause_deformation_playback();
+        deformation_animation_->stage_deformation(keys, true);
+        mesh_edit_message_ = QStringLiteral("Selected Warp points reset to Setup");
+    }
+    schedule_draw();
+}
+
 std::optional<ObjectRecord> Viewport::weight_source_record(ObjectId id) const {
     const auto owner = scene_.document()->object(previewed_character());
     const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
@@ -6627,6 +6677,43 @@ bool Viewport::exercise_nested_warp_viewport() {
         if (!started || !presented || document().revision() != playback_revision ||
             document().object(clip) != keyed) return fail(__LINE__);
         qInfo("Native nested Warp manual and Auto Key, stale drag rejection, history and presented playback verified");
+        constexpr double setup_y = 2.5;
+        auto authored_child = std::get<WarpPointDefinition>(child->rig);
+        authored_child.offset.y = setup_y;
+        if (child_key == setup_y || !document().execute(UpdateRig{controls[1], authored_child}) ||
+            !seek(clip, 24000)) return fail(__LINE__);
+        select_object(controls[1]);
+        const auto setup_record = document().object(controls[1]);
+        const auto reset_revision = document().revision();
+        const auto reset_history = document().history_usage();
+        if (!invoke("warp.reset_to_setup") || child_y() != setup_y || parent_x() != parent_key ||
+            document().revision() != reset_revision + 1 ||
+            document().history_usage().undo_entries != reset_history.undo_entries + 1 ||
+            document().object(controls[1]) != setup_record) return fail(__LINE__);
+        const auto reset_clip = document().object(clip);
+        if (!invoke("history.undo") || document().object(clip) != keyed || child_y() != child_key ||
+            !invoke("history.redo") || document().object(clip) != reset_clip || child_y() != setup_y ||
+            !invoke("history.undo") || document().object(clip) != keyed) return fail(__LINE__);
+        const auto manual_revision = document().revision();
+        const auto manual_history = document().history_usage();
+        if (!invoke("animation.auto_key") || !invoke("warp.reset_to_setup") || child_y() != setup_y ||
+            document().object(clip) != keyed || document().revision() != manual_revision ||
+            document().history_usage().undo_entries != manual_history.undo_entries ||
+            document().history_usage().redo_entries != manual_history.redo_entries ||
+            !invoke("animation.key_edited") || child_y() != setup_y ||
+            document().revision() != manual_revision + 1 ||
+            document().history_usage().undo_entries != manual_history.undo_entries + 1 ||
+            !invoke("history.undo") || document().object(clip) != keyed ||
+            document().object(controls[1]) != setup_record || !invoke("animation.mode")) return fail(__LINE__);
+        const auto clear_revision = document().revision();
+        if (!invoke("warp.clear_offsets") ||
+            std::get<WarpPointDefinition>(document().object(controls[1])->rig).offset != Vector2{} ||
+            document().revision() != clear_revision + 1 ||
+            !invoke("warp.clear_offsets") || document().revision() != clear_revision + 1 ||
+            !invoke("history.undo") || document().object(controls[1]) != setup_record)
+            return fail(__LINE__);
+        qInfo("Native nested Warp Setup clear and Animate Reset keying verified");
+
 
         return true;
     }

@@ -2234,6 +2234,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         [this, transform] { return transform == FfdTransform::translate ? mesh_tool_ == MeshTool::vertex :
             ffd_transform_available(); });
     }
+    const auto warp_reset_context = [this] {
+        return mesh_tool_ == MeshTool::warp && !mesh_gesture_ && mesh_item() && !warp_selection_.empty();
+    };
+    add("warp.clear_offsets", "Clear Selected Warp Offsets", {}, {}, [this] { reset_selected_warp(false); },
+        InputContext::viewport, EditorMode::setup, warp_reset_context);
+    add("warp.reset_to_setup", "Reset Selected Warp Points to Setup", {}, {}, [this] { reset_selected_warp(true); },
+        InputContext::viewport, EditorMode::animate, warp_reset_context);
     const auto pose_clipboard_context = [this] {
         return mesh_tool_ == MeshTool::vertex && !mesh_gesture_ && viewport_mesh_record().has_value();
     };

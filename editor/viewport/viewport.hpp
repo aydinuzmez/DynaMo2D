@@ -340,6 +340,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::vector<Vector2> warp_selector_positions(std::size_t count, Transform2D affine) const;
     [[nodiscard]] std::optional<ObjectId> hovered_warp_selector() const;
     void apply_lattice_gesture(Vector2 delta, bool commit);
+    void reset_selected_warp(bool animate);
     ObjectId mesh_warp_{};
 
     MeshTool mesh_tool_{};
