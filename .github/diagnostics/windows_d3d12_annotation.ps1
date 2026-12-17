@@ -12,4 +12,4 @@ if ($relevant.Count -eq 0) {
 }
 $text = ($relevant | Select-Object -Last 24) -join "`n"
 $text = $text.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-Write-Output "::notice title=$Title::$text"
+Write-Output ("::notice title={0}::{1}" -f $Title, $text)
