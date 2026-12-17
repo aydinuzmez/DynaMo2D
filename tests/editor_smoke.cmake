@@ -34,7 +34,8 @@ elseif(MODE STREQUAL "gpu-outline-smoke")
 ${log}")
     endif()
 elseif(MODE STREQUAL "gpu-rig-control-authoring")
-    if(NOT log MATCHES "Native Rig Controls Reset to Setup, Key Edited, Auto Key and Undo/Redo verified" OR
+    if(NOT log MATCHES "Native Rig Controls key indicators follow the playhead, clip and editor mode" OR
+       NOT log MATCHES "Native Rig Controls Reset to Setup, Key Edited, Auto Key and Undo/Redo verified" OR
        NOT log MATCHES "Native Rig Controls dock creation, metadata, cancellation and atomic history verified" OR
        NOT log MATCHES "event=gpu.adapter backend=")
         message(FATAL_ERROR "Rig Controls authoring or first-presentation evidence is missing:

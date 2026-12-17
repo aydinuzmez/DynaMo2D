@@ -4039,7 +4039,7 @@ class RigControls {
                         update_row(*item->second, *record);
                         if (const auto control = control_items_.find(object.id); control != control_items_.end()) {
                             const QSignalBlocker block_controls(controls_list_);
-                            control->second->setText(control_label(*record));
+                            set_control_label(*control->second, *record);
                         }
                     }
                 }
@@ -5078,6 +5078,14 @@ class RigControls {
         const auto tick = viewport_.authoring_tick();
         const auto update = [&](ObjectId id, const TreeKeyState::Channels* authored,
                                 const TreeKeyState::Channels* keyed) {
+            if (const auto control = control_items_.find(id); control != control_items_.end()) {
+                const auto has_value = [](const TreeKeyState::Channels* channels) {
+                    return channels && std::ranges::find(*channels, AnimationChannel::control_value) != channels->end();
+                };
+                const int state = animate && has_value(keyed) ? 2 : animate && has_value(authored) ? 1 : 0;
+                control->second->setData(Qt::UserRole + 3, state);
+                update_control_key_label(*control->second);
+            }
             const auto row = items_.find(id);
             if (row == items_.end()) return;
             QStringList lines;
@@ -5136,6 +5144,21 @@ class RigControls {
             ? QStringLiteral("%1 / %2").arg(QString::fromStdString(control->group), name) : name;
     }
 
+    static void update_control_key_label(QListWidgetItem& item) {
+        const auto name = item.data(Qt::UserRole + 2).toString();
+        const auto state = item.data(Qt::UserRole + 3).toInt();
+        item.setText(name + (state == 2 ? QStringLiteral("  ◆") : state == 1 ? QStringLiteral("  ◇") : QString{}));
+        const auto detail = state == 2 ? QStringLiteral("Key at playhead") :
+            state == 1 ? QStringLiteral("Keys on other frames") : QString{};
+        item.setToolTip(detail);
+        item.setData(Qt::AccessibleTextRole, detail.isEmpty() ? name : name + QStringLiteral(", ") + detail);
+    }
+
+    static void set_control_label(QListWidgetItem& item, const ObjectRecord& record) {
+        item.setData(Qt::UserRole + 2, control_label(record));
+        update_control_key_label(item);
+    }
+
     void refresh_control_selection(const Project& project, bool rebuilt) {
         const auto selection = viewport_.selected_objects();
         if (!rebuilt && std::ranges::equal(selection, controls_selection_)) return;
@@ -5146,7 +5169,8 @@ class RigControls {
             for (const auto id : project.traversal()) {
                 const auto record = project.object(id);
                 if (!record || !std::holds_alternative<ControlDefinition>(record->rig)) continue;
-                auto* row = new QListWidgetItem(control_label(*record), controls_list_);
+                auto* row = new QListWidgetItem(controls_list_);
+                set_control_label(*row, *record);
                 row->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id.scope));
                 row->setData(Qt::UserRole + 1, QVariant::fromValue<qulonglong>(id.sequence));
                 control_items_.emplace(id, row);
@@ -5527,7 +5551,8 @@ class RigControls {
         items_.emplace(record.id, item);
         if (!std::holds_alternative<ControlDefinition>(record.rig)) return;
         const QSignalBlocker blocked(controls_list_);
-        auto* control = new QListWidgetItem(control_label(record), controls_list_);
+        auto* control = new QListWidgetItem(controls_list_);
+        set_control_label(*control, record);
         control->setData(Qt::UserRole, item->data(0, Qt::UserRole));
         control->setData(Qt::UserRole + 1, item->data(0, Qt::UserRole + 1));
         control->setSelected(std::ranges::find(viewport_.selected_objects(), record.id) != viewport_.selected_objects().end());

@@ -2347,6 +2347,48 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
         !registry.invoke("history.undo") || project.object(clip_id) != original_clip ||
         !registry.invoke("history.redo") || project.object(clip_id) != expected_clip) return fail(__LINE__);
     qInfo("Native Rig Controls Reset to Setup, Key Edited, Auto Key and Undo/Redo verified");
+    const auto indicator = [&](ObjectId target_id, const QString& suffix, const QString& description) {
+        QEventLoop loop;
+        bool matched = false;
+        const auto check_row = [&] {
+            for (int row_index = 0; row_index < list->count(); ++row_index) {
+                const auto* item = list->item(row_index);
+                if (ObjectId{item->data(Qt::UserRole).toULongLong(), item->data(Qt::UserRole + 1).toULongLong()} != target_id)
+                    continue;
+                matched = item->text() == QStringLiteral("Pose / Head Turn") + suffix &&
+                    item->toolTip() == description;
+                if (matched) loop.quit();
+                return;
+            }
+        };
+        QTimer observe;
+        QObject::connect(&observe, &QTimer::timeout, &loop, check_row);
+        QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+        viewport.redraw();
+        check_row();
+        if (!matched) {
+            observe.start(10);
+            loop.exec();
+        }
+        return matched;
+    };
+    const auto empty_clip = project.execute(CreateObject{"Unkeyed Controls", {}, {}, {},
+        AnimationDefinition{rig, 48000, 24, {}, {}}});
+    if (!empty_clip || !animation.exercise_ffd_reopened_clip(clip_id, 0)) return fail(__LINE__);
+    const auto indicator_revision = project.revision();
+    const auto indicator_history = project.history_usage();
+    if (!indicator(scalar, QStringLiteral("  ◆"), QStringLiteral("Key at playhead")) ||
+        !animation.exercise_ffd_reopened_clip(clip_id, 24000) ||
+        !indicator(scalar, QStringLiteral("  ◇"), QStringLiteral("Keys on other frames")) ||
+        !animation.exercise_ffd_reopened_clip(empty_clip->created_objects.front(), 0) ||
+        !indicator(scalar, {}, {}) ||
+        !animation.exercise_ffd_reopened_clip(clip_id, 48000) ||
+        !indicator(scalar, QStringLiteral("  ◆"), QStringLiteral("Key at playhead")) ||
+        !registry.invoke("animation.mode") || !indicator(scalar, {}, {}) ||
+        project.revision() != indicator_revision ||
+        project.history_usage().undo_entries != indicator_history.undo_entries ||
+        project.history_usage().redo_entries != indicator_history.redo_entries) return fail(__LINE__);
+    qInfo("Native Rig Controls key indicators follow the playhead, clip and editor mode");
     qInfo("Native Rig Controls dock creation, metadata, cancellation and atomic history verified");
     return true;
 }
