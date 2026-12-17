@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added undoable multi-channel key-time offset, key-time reversal, and stepped paste at the playhead.
+
 - Added keyboard-accessible Viewport Preferences for persistent display settings, with Cancel and Restore Defaults.
 
 - The Graph Editor shows selected numeric channels together and applies interpolation and numeric Bézier changes to selected keys in one undoable operation.

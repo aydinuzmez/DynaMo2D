@@ -1363,22 +1363,22 @@
       "id": "PRO-058",
       "area": "Animation",
       "requirement": "Timing transforms and key reuse",
-      "equivalent": "Existing key editing, drag and timeline controls",
+      "equivalent": "Atomic multi-channel offset, scale, key-time reversal and stepped cross-clip paste",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "editor/application/animation_panel.cpp",
+        "engine/scene/project.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L172",
-        "docs/development/PHASE_07_VERIFICATION.md#L173"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-058-timing-transforms-and-key-reuse"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC23",
         "DYN-P07-AC24"
       ],
-      "gap": "Verify offset, scale, reverse, hold-paste and reuse workflows with undo.",
+      "gap": "Key-time reversal retains each key’s authored interpolation and handles. Broader Dopesheet and Graph criteria remain open.",
       "acceptance": "Verify offset, scale, reverse, hold-paste and reuse workflows with undo.",
       "dependencies": [],
       "release": "Core v1.0",

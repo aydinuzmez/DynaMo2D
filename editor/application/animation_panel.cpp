@@ -1062,7 +1062,7 @@ struct AnimationPanel::State {
         std::ranges::stable_sort(clipboard, {}, [](const auto& item) { return item.value->time; });
         if (had_ffd || !clipboard_ffd_sources.empty()) draw();
     }
-    void paste_keys() {
+    void paste_keys(bool hold = false) {
         if (!animating() || !data || clipboard.empty() || clipboard_rig != data->rig)
             return;
         const auto reject = [this] { status->setText(QStringLiteral("The copied keys do not fit the current animation or FFD bindings.")); };
@@ -1094,6 +1094,7 @@ struct AnimationPanel::State {
             item.id = ++watermark;
             item.value->id = item.id;
             item.value->time = start + (item.value->time - origin);
+            if (hold) item.value->interpolation = Interpolation::stepped;
             edits.edits.push_back(std::move(item));
         }
         const auto write_revision = viewport.document().revision();
@@ -1115,22 +1116,63 @@ struct AnimationPanel::State {
         if (!edits.edits.empty())
             edit(std::move(edits));
     }
+    EditAnimationKeys selected_timing_edits() const {
+        EditAnimationKeys edits{id, {}};
+        if (!animating() || !data) return edits;
+        for (const auto& track : data->tracks)
+            for (const auto& key : track.keys)
+                if (selected_keys.contains(key.id)) edits.edits.push_back({track.target, track.channel, key.id, key});
+        return edits;
+    }
+    void offset_key_times() {
+        auto edits = selected_timing_edits();
+        if (edits.edits.empty()) return;
+        const auto session = viewport.project_session();
+        const auto stamp = viewport.document().revision();
+        const auto keys = selected_keys;
+        bool ok = false;
+        const int frames = QInputDialog::getInt(&panel, "Offset Selected Key Times", "Frames", 0, -1000000, 1000000, 1, &ok);
+        if (!ok || frames == 0) return;
+        if (!animating() || !data || viewport.project_session() != session || viewport.document().revision() != stamp ||
+            id != edits.clip || selected_keys != keys) {
+            status->setText("The selection or animation changed. No keys were moved.");
+            return;
+        }
+        const auto magnitude = animation_time(std::abs(frames), data->frames_per_second);
+        if (!magnitude) return;
+        for (auto& entry : edits.edits) {
+            auto& time = entry.value->time;
+            if (*magnitude > (frames < 0 ? time : data->duration - time)) {
+                status->setText("Offset keys would move outside the animation. No keys were moved.");
+                return;
+            }
+            time += frames < 0 ? -*magnitude : *magnitude;
+        }
+        edit(std::move(edits));
+    }
+    void reverse_key_times() {
+        auto edits = selected_timing_edits();
+        if (edits.edits.size() < 2) return;
+        const auto bounds = std::ranges::minmax_element(edits.edits, {}, [](const auto& entry) {
+            return entry.value->time;
+        });
+        const auto first = bounds.min->value->time;
+        const auto last = bounds.max->value->time;
+        for (auto& entry : edits.edits)
+            entry.value->time = first + (last - entry.value->time);
+        edit(std::move(edits));
+    }
     void scale_key_times() {
         if (!animating() || !data || selection().empty()) return;
         const auto session = viewport.project_session();
         const auto captured_revision = viewport.document().revision();
         const auto clip = id;
         const auto keys = selection();
-        AnimationTick anchor = data->duration;
-        EditAnimationKeys edits{clip, {}};
-        for (const auto& track : data->tracks) {
-            for (const auto& key : track.keys) {
-                if (!keys.contains(key.id)) continue;
-                anchor = std::min(anchor, key.time);
-                edits.edits.push_back({track.target, track.channel, key.id, key});
-            }
-        }
+        auto edits = selected_timing_edits();
         if (edits.edits.size() < 2) return;
+        const auto anchor = std::ranges::min_element(edits.edits, {}, [](const auto& entry) {
+            return entry.value->time;
+        })->value->time;
 
         bool ok = false;
         const auto factor = QInputDialog::getDouble(&panel, "Scale Selected Key Times",
@@ -1337,6 +1379,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.copy_keys", "Copy Keys", {}, {}, [&s] { s.copy_keys(); });
     add("animation.paste_keys", "Paste Keys at Playhead", {}, {}, [&s] { s.paste_keys(); });
     add("animation.delete_keys", "Delete Selected Keys", {}, {}, [&s] { s.delete_keys(); });
+    add("animation.offset_time", "Offset Selected Key Times…", {}, {}, [&s] { s.offset_key_times(); }, input::EditorMode::animate);
+    add("animation.reverse_time", "Reverse Selected Key Times", {}, {}, [&s] { s.reverse_key_times(); }, input::EditorMode::animate);
+    add("animation.paste_hold", "Paste Keys at Playhead as Stepped", {}, {}, [&s] { s.paste_keys(true); }, input::EditorMode::animate);
     add("animation.scale_time", "Scale Selected Key Times…", {}, {}, [&s] { s.scale_key_times(); });
     add("animation.snap", "Toggle Frame Snapping", {}, {}, [&s] { s.snap = !s.snap; });
     add("animation.duration", "Set Duration…", {}, {}, [&s] { s.duration(); });
@@ -2744,6 +2789,85 @@ bool AnimationPanel::exercise_dopesheet_scale() {
     if (!s.actions.invoke("history.undo") || project.object(s.id) != before ||
         !s.actions.invoke("history.redo") || project.object(s.id) != expected)
         return fail("exact Undo and Redo");
+    const auto clean_roundtrip = [&](const auto& previous, const auto& next, auto&& action) {
+        const auto prior = project.revision();
+        const auto depth = project.history_usage().undo_entries;
+        return action() && project.object(s.id) == next && project.revision() == prior + 1 &&
+            project.history_usage().undo_entries == depth + 1 &&
+            s.actions.invoke("history.undo") && project.object(s.id) == previous &&
+            s.actions.invoke("history.redo") && project.object(s.id) == next;
+    };
+    const auto offset = [&](int frames) {
+        bool delivered = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* field = dialog->findChild<QSpinBox*>();
+            if (!field) { dialog->reject(); return; }
+            field->setValue(frames);
+            delivered = field->value() == frames;
+            dialog->accept();
+        });
+        return s.actions.invoke("animation.offset_time") && delivered;
+    };
+    s.selected_keys = selected;
+    const auto before_rejection = project.revision();
+    if (!offset(-1) || project.revision() != before_rejection || project.object(s.id) != expected)
+        return fail("negative offset before clip start");
+    auto shifted = expected;
+    for (auto& row : std::get<AnimationDefinition>(shifted.rig).tracks) {
+        row.keys[0].time = 2000;
+        row.keys[1].time = 26000;
+    }
+    if (!clean_roundtrip(expected, shifted, [&] { return offset(1); })) return fail("offset and history");
+    s.selected_keys = selected;
+    auto reversed = shifted;
+    for (auto& row : std::get<AnimationDefinition>(reversed.rig).tracks) {
+        std::swap(row.keys[0], row.keys[1]);
+        row.keys[0].time = 2000;
+        row.keys[1].time = 26000;
+    }
+    if (!clean_roundtrip(shifted, reversed, [&] { return s.actions.invoke("animation.reverse_time"); }))
+        return fail("reverse times and history");
+    s.selected_keys = selected;
+    if (!s.actions.invoke("animation.copy_keys")) return fail("copy timing pattern");
+    const auto source_id = s.id;
+    const auto destination = std::ranges::find_if(s.ids, [&](const auto candidate) {
+        const auto record = project.object(candidate);
+        return record && record->name == "Signal";
+    });
+    if (destination == s.ids.end()) return fail("compatible destination clip");
+    s.choose(*destination);
+    s.seek(30000);
+    const auto destination_before = project.object(s.id);
+    if (!destination_before) return fail("destination record");
+    const auto paste_revision = project.revision();
+    const auto paste_history = project.history_usage().undo_entries;
+    if (!s.actions.invoke("animation.paste_hold") || project.revision() != paste_revision + 1 ||
+        project.history_usage().undo_entries != paste_history + 1 || project.object(source_id) != reversed)
+        return fail("hold paste transaction and source");
+    const auto pasted = project.object(s.id);
+    const auto& source = std::get<AnimationDefinition>(reversed.rig);
+    const auto& target = std::get<AnimationDefinition>(pasted->rig);
+    for (const auto& row : source.tracks) {
+        const auto track = std::ranges::find_if(target.tracks, [&](const auto& item) {
+            return item.target == row.target && item.channel == row.channel;
+        });
+        if (track == target.tracks.end() || track->keys.size() != 2) return fail("held channels");
+        for (std::size_t index = 0; index < 2; ++index) {
+            const auto& key = track->keys[index];
+            if (key.time != (index == 0 ? 30000 : 54000) || key.value != row.keys[index].value ||
+                key.interpolation != Interpolation::stepped)
+                return fail("held relative ticks, values and interpolation");
+        }
+    }
+    const auto collision_revision = project.revision();
+    if (!s.actions.invoke("animation.paste_hold") || project.revision() != collision_revision ||
+        project.object(s.id) != pasted || !s.actions.invoke("history.undo") ||
+        project.object(s.id) != destination_before || !s.actions.invoke("history.redo") ||
+        project.object(s.id) != pasted || project.object(source_id) != reversed)
+        return fail("hold collision and exact history");
+    qInfo("Native key offset, reversal, stepped cross-clip paste and exact history verified");
     qInfo("Native Dopesheet multi-channel scale, filtering, atomic rejection and history verified");
     return true;
 }
