@@ -626,6 +626,34 @@ struct Project::State::Draft {
         return {};
     }
 
+    [[nodiscard]] ProjectResult<void> apply(const RelinkAsset& command) {
+        auto record = asset(command.id);
+        if (!record) return fail(invalid_id, "Asset does not exist");
+        const auto is_rig_dependency = [&](const ObjectRecord* value) {
+            const auto character = value ? std::get_if<CharacterDefinition>(&value->rig) : nullptr;
+            return character && character->external && value->asset == command.id;
+        };
+        for (const auto& [id, value] : base.objects) {
+            static_cast<void>(value);
+            if (is_rig_dependency(object(id))) return fail(invalid_reference, "Refresh external rig references separately");
+        }
+        for (const auto& [id, change] : journal.objects) {
+            static_cast<void>(id);
+            if (change.after && is_rig_dependency(&*change.after))
+                return fail(invalid_reference, "Refresh external rig references separately");
+        }
+        if (!valid_asset_path(command.path, false)) return fail(invalid_path, "Expected a normalized project-relative path");
+        if (record->path == command.path) return {};
+        const auto path = lookup(paths, command.path);
+        if ((path && *path) || (!path && base.asset_paths.contains(command.path)))
+            return fail(duplicate, "An asset already uses this path");
+        auto replacement = *record;
+        replacement.path = command.path;
+        replacement.linked = false;
+        put(command.id, std::move(replacement));
+        return {};
+    }
+
     [[nodiscard]] ProjectResult<void> apply(const RemoveAsset& command) {
         if (!asset(command.id)) return fail(invalid_id, "Asset does not exist");
         if (use_count(command.id) != 0) return fail(invalid_reference, "Asset still has object references");

@@ -396,6 +396,8 @@ struct OrderObjects {
 struct UpdateMetadata { ProjectMetadata value; };
 struct UpdateSettings { Properties value; };
 struct RegisterAsset { std::string path; Properties metadata; bool linked = false; };
+/// Changes a project-local asset path while retaining its identity and references.
+struct RelinkAsset { AssetId id; std::string path; };
 struct RemoveAsset { AssetId id; }; // Rejects live references.
 struct UpdateRig { ObjectId id; RigDefinition definition; };
 /// Modify selected stable vertices without changing topology. Omitted properties remain unchanged.
@@ -480,7 +482,7 @@ struct DuplicateBone { ObjectId id; std::string name; };
 struct AssignAsset { ObjectId id; AssetId asset; }; // An empty asset clears the link.
 
 using ProjectCommand = std::variant<CreateObject, DeleteObject, RenameObject, UpdateTransform, ReparentObject,
-                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary>;
+                                    OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary, RelinkAsset>;
 
 /// Optimistic concurrency guard. Empty fields use the explicitly selected session and current revision.
 struct EditContext {

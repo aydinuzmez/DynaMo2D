@@ -22,6 +22,10 @@
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDockWidget>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <set>
 #include <QLineEdit>
 #include <QLabel>
 #include <QInputDialog>
@@ -131,6 +135,101 @@ class EditorWindow final : public QMainWindow {
         add("project.open_browse", "Browse for Project…", "Open Project (Browse)", open);
         add("project.save", "Save", "Save Project", [this] { save_file(false); });
         add("project.save_as", "Save As…", "Save Project As", [this] { save_file(true); });
+        add("project.browse_assets", "Browse Project Assets…", {}, [this] {
+            QDialog dialog(this);
+            dialog.setWindowTitle(QStringLiteral("Project Assets"));
+            QVBoxLayout layout(&dialog);
+            QLabel summary(&dialog);
+            auto* list = new QListWidget(&dialog);
+            list->setObjectName(QStringLiteral("project.assets.list"));
+            list->setAccessibleName(QStringLiteral("Registered project assets"));
+            layout.addWidget(&summary);
+            layout.addWidget(list);
+            const auto session = viewport->project_session();
+            const auto project_path = viewport->project_path();
+            const QDir root(QFileInfo(project_path).absolutePath());
+            std::vector<foundation::AssetId> ids;
+            const auto refresh = [&] {
+                ids.clear();
+                list->clear();
+                std::size_t unavailable = 0;
+                const auto& project = viewport->document();
+                std::set<foundation::AssetId> rig_dependencies;
+                for (const auto id : project.traversal()) {
+                    const auto object = project.object(id);
+                    const auto* character = object ? std::get_if<foundation::CharacterDefinition>(&object->rig) : nullptr;
+                    if (character && character->external) rig_dependencies.insert(object->asset);
+                }
+                for (const auto id : project.asset_ids()) {
+                    const auto asset = project.asset(id);
+                    if (!asset || rig_dependencies.contains(id)) continue;
+                    ids.push_back(id);
+                    const bool available = viewport->can_load_artwork(id);
+                    if (!available) ++unavailable;
+                    auto* row = new QListWidgetItem(QString::fromStdString(asset->path), list);
+                    if (!available)
+                        row->setText(row->text() + QStringLiteral(" — Unavailable image"));
+                }
+                summary.setText(list->count() == 0 ? QStringLiteral("No registered project images.") :
+                    QStringLiteral("%1 registered images · %2 unavailable").arg(list->count()).arg(unavailable));
+            };
+            refresh();
+            QDialogButtonBox buttons(QDialogButtonBox::Close, &dialog);
+            auto* relink = buttons.addButton(QStringLiteral("Relink Image…"), QDialogButtonBox::ActionRole);
+            auto* folder = buttons.addButton(QStringLiteral("Find in Folder…"), QDialogButtonBox::ActionRole);
+            folder->setObjectName("project.assets.folder");
+            const auto update_actions = [&] {
+                const bool available = !project_path.isEmpty() && list->currentRow() >= 0;
+                relink->setEnabled(available);
+                folder->setEnabled(available);
+            };
+            connect(list, &QListWidget::currentRowChanged, &dialog, update_actions);
+            update_actions();
+            const auto choose = [&](bool in_folder) {
+                const auto row = list->currentRow();
+                if (row < 0 || viewport->project_session() != session || viewport->project_path() != project_path) return;
+                auto& project = viewport->document();
+                const auto context = foundation::EditContext{project.id(), project.revision()};
+                const auto id = ids.at(static_cast<std::size_t>(row));
+                const auto asset = project.asset(id);
+                if (!asset) return;
+                QFileDialog chooser(&dialog, in_folder ? QStringLiteral("Find Image in Folder") :
+                    QStringLiteral("Relink Image"), root.path());
+                chooser.setFileMode(in_folder ? QFileDialog::Directory : QFileDialog::ExistingFile);
+                if (in_folder) chooser.setOption(QFileDialog::ShowDirsOnly);
+                else chooser.setNameFilter(QStringLiteral("PNG images (*.png)"));
+                const auto selected = chooser.exec() == QDialog::Accepted ? chooser.selectedFiles().value(0) : QString{};
+                if (selected.isEmpty() || viewport->project_session() != session ||
+                    viewport->project_path() != project_path || viewport->document().revision() != context.revision) return;
+                const auto candidate = in_folder ? QDir(selected).filePath(QFileInfo(QString::fromStdString(asset->path)).fileName()) : selected;
+                const auto canonical = QFileInfo(candidate).canonicalFilePath();
+                const auto base = root.canonicalPath();
+                QFile image(canonical);
+                if (base.isEmpty() || !canonical.startsWith(base + QStringLiteral("/")) ||
+                    !image.open(QIODevice::ReadOnly) || image.size() > 64 * 1024 * 1024) {
+                    summary.setText("Choose a readable PNG inside the project directory.");
+                    return;
+                }
+                const auto bytes = image.readAll();
+                if (!foundation::render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                     static_cast<std::size_t>(bytes.size())})) {
+                    summary.setText("The replacement image is not a readable PNG.");
+                    return;
+                }
+                const auto result = viewport->document().execute(
+                    foundation::RelinkAsset{id, QDir(base).relativeFilePath(canonical).toStdString()}, context);
+                if (!result) { summary.setText(QString::fromStdString(result.error().detail)); return; }
+                viewport->redraw();
+                refresh();
+                update_actions();
+            };
+            connect(relink, &QPushButton::clicked, &dialog, [&] { choose(false); });
+            connect(folder, &QPushButton::clicked, &dialog, [&] { choose(true); });
+            connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            layout.addWidget(&buttons);
+            dialog.resize(520, 320);
+            dialog.exec();
+        });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
         add("project.recover", "Recover Project…", {}, [this] {
             const QDir directory(recovery_root_);
@@ -216,8 +315,89 @@ class EditorWindow final : public QMainWindow {
                 static_cast<qint64>(pixels.size())) return false;
         image.close();
         const auto asset = viewport->document().execute(foundation::RegisterAsset{"source.png", {}});
-        if (!asset || !viewport->save_project(original)) return false;
+        if (!asset) return false;
         const auto asset_id = asset->created_assets.front();
+        using namespace foundation;
+        const auto artwork = viewport->document().execute(std::array<ProjectCommand, 4>{
+            CreateObject{"Relink Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Relink Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Relink Slot", rig_transaction_ref(1), {}, {}, SlotDefinition{}},
+            CreateObject{"Relink Region", rig_transaction_ref(2), {}, asset_id, RegionDefinition{}}});
+        if (!artwork || !viewport->save_project(original)) return false;
+        const auto region_id = artwork->created_objects.back();
+        const auto region = viewport->document().object(region_id);
+        if (!region || region->asset != asset_id) return false;
+        const auto browse_fail = [](int line) {
+            qWarning() << "Asset browser fixture failed at line" << line;
+            return false;
+        };
+        const auto browse_revision = viewport->document().revision();
+        const auto browse_history = viewport->document().history_usage();
+        bool browsed = false;
+        QObject browse_callbacks;
+        QTimer::singleShot(0, &browse_callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            const auto* list = dialog->findChild<QListWidget*>("project.assets.list");
+            browsed = list && list->count() == 1 && list->item(0)->text() == "source.png";
+            dialog->reject();
+        });
+        if (!actions.invoke("project.browse_assets") || !browsed ||
+            viewport->document().revision() != browse_revision || viewport->project_dirty() ||
+            viewport->document().history_usage().undo_entries != browse_history.undo_entries ||
+            viewport->document().history_usage().redo_entries != browse_history.redo_entries) return browse_fail(__LINE__);
+        const auto old_image = directory.filePath("source/source.png");
+        const auto new_image = directory.filePath("source/moved/source.png");
+        if (!directory.mkpath("source/moved") || !QFile::rename(old_image, new_image)) return browse_fail(__LINE__);
+        bool missing_visible = false;
+        QObject relink_callbacks;
+        QTimer::singleShot(0, &relink_callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* list = dialog->findChild<QListWidget*>("project.assets.list");
+            auto* folder = dialog->findChild<QPushButton*>("project.assets.folder");
+            if (!list || !folder || list->count() != 1) { dialog->reject(); return; }
+            missing_visible = list->item(0)->text() == "source.png — Unavailable image";
+            list->setCurrentRow(0);
+            QTimer::singleShot(0, &relink_callbacks, [&] {
+                auto* chooser = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if (!chooser) return;
+                chooser->setDirectory(directory.filePath("source"));
+                chooser->selectFile("moved");
+                QMetaObject::invokeMethod(chooser, "accept");
+                if (chooser->isVisible()) {
+                    qWarning() << "Asset folder chooser did not accept the selected directory" << chooser->selectedFiles();
+                    chooser->reject();
+                }
+            });
+            folder->click();
+            dialog->reject();
+        });
+        const auto original_asset = viewport->document().asset(asset_id);
+        if (!original_asset || !actions.invoke("project.browse_assets") || !missing_visible) return browse_fail(__LINE__);
+        auto relocated_asset = *original_asset;
+        relocated_asset.path = "moved/source.png";
+        if (viewport->document().asset(asset_id) != relocated_asset ||
+            viewport->document().revision() != browse_revision + 1 ||
+            viewport->document().history_usage().undo_entries != browse_history.undo_entries + 1 ||
+            !viewport->can_load_artwork(asset_id)) {
+            const auto actual = viewport->document().asset(asset_id);
+            qWarning() << "Relink result path" << (actual ? QString::fromStdString(actual->path) : QString{})
+                       << "revision" << viewport->document().revision() << "expected" << browse_revision + 1
+                       << "loadable" << viewport->can_load_artwork(asset_id);
+            return browse_fail(__LINE__);
+        }
+        const auto relinked_file = std::filesystem::path(directory.filePath("destination/Relinked.dynamo").toStdU16String());
+        const auto source_root = std::filesystem::path(directory.filePath("source").toStdU16String());
+        const auto portable = foundation::ProjectFormat::save_as(viewport->document(), source_root, relinked_file);
+        const auto reopened = foundation::ProjectFormat::load(relinked_file);
+        if (!portable || !reopened || (*reopened)->asset(asset_id) != (*portable)->asset(asset_id) ||
+            !(*reopened)->asset(asset_id) || (*reopened)->dirty() || (*reopened)->object(region_id) != region ||
+            !std::filesystem::is_regular_file(relinked_file.parent_path() / (*reopened)->asset(asset_id)->path) ||
+            !actions.invoke("history.undo") || viewport->document().asset(asset_id) != original_asset ||
+            !actions.invoke("history.redo") || viewport->document().asset(asset_id) != relocated_asset ||
+            !actions.invoke("history.undo") || !QFile::rename(new_image, old_image)) return browse_fail(__LINE__);
+        qInfo("Native asset folder relink, Undo/Redo and portable reopen verified");
         const auto read_original = [&] {
             QFile file(original);
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
