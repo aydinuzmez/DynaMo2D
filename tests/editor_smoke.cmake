@@ -33,6 +33,12 @@ elseif(MODE STREQUAL "gpu-outline-smoke")
         message(FATAL_ERROR "Attachment outline smoke failed:
 ${log}")
     endif()
+elseif(MODE STREQUAL "gpu-rig-control-authoring")
+    if(NOT log MATCHES "Native Rig Controls dock creation, metadata, cancellation and atomic history verified" OR
+       NOT log MATCHES "event=gpu.adapter backend=")
+        message(FATAL_ERROR "Rig Controls authoring or first-presentation evidence is missing:
+${log}")
+    endif()
 elseif(MODE STREQUAL "gpu-input-smoke")
     if(NOT log MATCHES "Shortcut dispatch and gesture cancellation true")
         message(FATAL_ERROR "Input dispatch did not pass:

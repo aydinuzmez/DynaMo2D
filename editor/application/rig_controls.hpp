@@ -132,10 +132,23 @@ class RigControls {
         tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         auto* controls_dock = new QDockWidget("Rig Controls", &window);
         controls_dock->setObjectName("rigControls");
-        controls_list_ = new QListWidget(controls_dock);
+        auto* controls_panel = new QWidget(controls_dock);
+        auto* controls_layout = new QVBoxLayout(controls_panel);
+        auto* control_buttons = new QHBoxLayout;
+        for (const auto* id : {"rig.controls.add", "rig.controls.edit"}) {
+            auto* button = new QToolButton(controls_panel);
+            button->setObjectName(QString::fromLatin1(id));
+            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            control_buttons->addWidget(button);
+        }
+        control_buttons->addStretch();
+        controls_layout->addLayout(control_buttons);
+        controls_list_ = new QListWidget(controls_panel);
+        controls_list_->setObjectName("rig.controls.list");
         controls_list_->setAccessibleName("Rig control selection");
         controls_list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        controls_dock->setWidget(controls_list_);
+        controls_layout->addWidget(controls_list_);
+        controls_dock->setWidget(controls_panel);
         window.addDockWidget(Qt::RightDockWidgetArea, controls_dock);
         controls_dock->hide();
         QObject::connect(controls_list_, &QListWidget::itemSelectionChanged, &connection_context_, [this] {
@@ -4026,7 +4039,7 @@ class RigControls {
                         update_row(*item->second, *record);
                         if (const auto control = control_items_.find(object.id); control != control_items_.end()) {
                             const QSignalBlocker block_controls(controls_list_);
-                            control->second->setText(QString::fromStdString(record->name));
+                            control->second->setText(control_label(*record));
                         }
                     }
                 }
@@ -5116,6 +5129,13 @@ class RigControls {
         tree_key_tick_ = tick;
     }
 
+    static QString control_label(const ObjectRecord& record) {
+        const auto name = QString::fromStdString(record.name);
+        const auto* control = std::get_if<ControlDefinition>(&record.rig);
+        return control && !control->group.empty()
+            ? QStringLiteral("%1 / %2").arg(QString::fromStdString(control->group), name) : name;
+    }
+
     void refresh_control_selection(const Project& project, bool rebuilt) {
         const auto selection = viewport_.selected_objects();
         if (!rebuilt && std::ranges::equal(selection, controls_selection_)) return;
@@ -5126,7 +5146,7 @@ class RigControls {
             for (const auto id : project.traversal()) {
                 const auto record = project.object(id);
                 if (!record || !std::holds_alternative<ControlDefinition>(record->rig)) continue;
-                auto* row = new QListWidgetItem(QString::fromStdString(record->name), controls_list_);
+                auto* row = new QListWidgetItem(control_label(*record), controls_list_);
                 row->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id.scope));
                 row->setData(Qt::UserRole + 1, QVariant::fromValue<qulonglong>(id.sequence));
                 control_items_.emplace(id, row);
@@ -5507,7 +5527,7 @@ class RigControls {
         items_.emplace(record.id, item);
         if (!std::holds_alternative<ControlDefinition>(record.rig)) return;
         const QSignalBlocker blocked(controls_list_);
-        auto* control = new QListWidgetItem(QString::fromStdString(record.name), controls_list_);
+        auto* control = new QListWidgetItem(control_label(record), controls_list_);
         control->setData(Qt::UserRole, item->data(0, Qt::UserRole));
         control->setData(Qt::UserRole + 1, item->data(0, Qt::UserRole + 1));
         control->setSelected(std::ranges::find(viewport_.selected_objects(), record.id) != viewport_.selected_objects().end());

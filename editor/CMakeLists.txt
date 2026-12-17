@@ -74,7 +74,7 @@ if(FOUNDATION_GPU_TESTS)
     foundation_target(foundation_gpu_deformation_test)
     add_test(NAME editor.gpu-deformation COMMAND foundation_gpu_deformation_test)
     set_tests_properties(editor.gpu-deformation PROPERTIES RUN_SERIAL TRUE LABELS "gpu;background" TIMEOUT 20)
-    foreach(mode gpu-smoke gpu-failure-smoke gpu-loss-smoke gpu-pixel-smoke gpu-pixel-hidden-smoke gpu-edit-smoke gpu-input-smoke gpu-outline-smoke)
+    foreach(mode gpu-smoke gpu-failure-smoke gpu-loss-smoke gpu-pixel-smoke gpu-pixel-hidden-smoke gpu-edit-smoke gpu-input-smoke gpu-outline-smoke gpu-rig-control-authoring)
         add_test(NAME editor.${mode}
             COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:foundation_editor>
                 -DMODE=${mode} -P "${PROJECT_SOURCE_DIR}/tests/editor_smoke.cmake")

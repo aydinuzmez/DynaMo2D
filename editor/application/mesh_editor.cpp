@@ -37,6 +37,7 @@
 #include <QVBoxLayout>
 #include <QTableWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <algorithm>
 
 namespace foundation {
@@ -433,6 +434,7 @@ class PropertyDialog {
         return field;
     }
     void add(QWidget* widget) { form_.addRow(widget); }
+    void show_row(QWidget* widget, bool visible) { form_.setRowVisible(widget, visible); }
     [[nodiscard]] bool accept() {
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog_);
         QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog_, &QDialog::accept);
@@ -793,6 +795,99 @@ bool apply_property(QMainWindow& window, Viewport& viewport, ProjectCommand comm
     return result.has_value();
 }
 
+std::optional<ObjectId> control_owner(Viewport& viewport, bool edit) {
+    if (viewport.authoring_pose() || viewport.selected_objects().size() != 1) return {};
+    const auto& project = viewport.document();
+    const auto selected = project.object(viewport.selected_object());
+    if (!selected) return {};
+    const bool control = std::holds_alternative<ControlDefinition>(selected->rig);
+    if (!control && (edit || !std::holds_alternative<SkeletonDefinition>(selected->rig))) return {};
+    const auto owner = control ? selected->parent : selected->id;
+    const auto actor = project.object(viewport.previewed_character());
+    const auto* link = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
+    if (link && (link->external || link->skeleton != owner)) return {};
+    return owner;
+}
+
+void author_control(QMainWindow& window, Viewport& viewport, const input::ActionRegistry& registry, bool edit) {
+    const auto owner = control_owner(viewport, edit);
+    if (!owner) return;
+    const auto selected = viewport.document().object(viewport.selected_object());
+    auto definition = edit ? std::get<ControlDefinition>(selected->rig) : ControlDefinition{};
+    const auto original_kind = definition.kind;
+    const auto session = viewport.project_session();
+    const auto character = viewport.previewed_character();
+    const EditContext context{viewport.document().id(), viewport.document().revision()};
+    PropertyDialog fields(window, edit ? QStringLiteral("Edit Rig Control") : QStringLiteral("Add Rig Control"));
+    const auto original_name = edit ? QString::fromStdString(selected->name) : QString{};
+    const auto original_group = QString::fromStdString(definition.group);
+    auto* name = fields.text("Name", original_name);
+    auto* group = fields.text("Group", original_group);
+    auto* type = fields.options("Type", {"Scalar", "Boolean", "Discrete"}, static_cast<int>(definition.kind));
+    auto* value = fields.number("Setup value", definition.value);
+    auto* toggle = fields.check("Setup value", definition.value >= 0.5);
+    auto* minimum = fields.number("Minimum", definition.minimum);
+    auto* maximum = fields.number("Maximum", definition.maximum);
+    auto* clamp = fields.check("Clamp", definition.clamp);
+    name->setObjectName("rig.control.name");
+    group->setObjectName("rig.control.group");
+    type->setObjectName("rig.control.kind");
+    value->setObjectName("rig.control.value");
+    toggle->setObjectName("rig.control.boolean");
+    minimum->setObjectName("rig.control.minimum");
+    maximum->setObjectName("rig.control.maximum");
+    const auto update_type = [&] {
+        const auto kind = static_cast<ControlValueKind>(type->currentIndex());
+        const bool boolean = kind == ControlValueKind::boolean;
+        fields.show_row(toggle, boolean);
+        for (auto* field : {value, minimum, maximum}) {
+            fields.show_row(field, !boolean);
+            field->setDecimals(kind == ControlValueKind::discrete ? 0 : 5);
+        }
+        fields.show_row(clamp, !boolean);
+    };
+    update_type();
+    const std::array displayed{value->value(), minimum->value(), maximum->value()};
+    QObject::connect(type, &QComboBox::currentIndexChanged, type, update_type);
+    if (!fields.accept() || registry.mode() != input::EditorMode::setup || viewport.project_session() != session ||
+        viewport.previewed_character() != character || viewport.selected_object() != selected->id ||
+        control_owner(viewport, edit) != owner) return;
+
+    const auto authored_name = edit && name->text() == original_name ? selected->name : name->text().trimmed().toStdString();
+    if (authored_name.empty()) {
+        QMessageBox::warning(&window, QStringLiteral("Rig Controls"), QStringLiteral("Enter a control name."));
+        return;
+    }
+    if (group->text() != original_group) definition.group = group->text().trimmed().toStdString();
+    definition.kind = static_cast<ControlValueKind>(type->currentIndex());
+    if (definition.kind == ControlValueKind::boolean) {
+        definition.value = toggle->isChecked() ? 1 : 0;
+        definition.minimum = 0;
+        definition.maximum = 1;
+    } else {
+        const auto field_value = [&](const QDoubleSpinBox& field, std::size_t index, double original) {
+            return definition.kind == original_kind && displayed[index] == field.value() ? original : field.value();
+        };
+        definition.value = field_value(*value, 0, definition.value);
+        definition.minimum = field_value(*minimum, 1, definition.minimum);
+        definition.maximum = field_value(*maximum, 2, definition.maximum);
+        definition.clamp = clamp->isChecked();
+    }
+    if (!edit) {
+        apply_property(window, viewport, CreateObject{authored_name, *owner, {}, {}, std::move(definition)}, context);
+        return;
+    }
+    std::vector<ProjectCommand> commands;
+    if (authored_name != selected->name) commands.emplace_back(RenameObject{selected->id, authored_name});
+    if (RigDefinition{definition} != selected->rig) commands.emplace_back(UpdateRig{selected->id, std::move(definition)});
+    if (commands.empty()) return;
+    const auto result = viewport.document().execute(commands, context);
+    if (!result)
+        QMessageBox::warning(&window, QStringLiteral("Rig Controls"), QString::fromStdString(result.error().detail));
+    else
+        viewport.redraw();
+}
+
 bool edit_property(QMainWindow& window, RigDefinition& definition, std::optional<WarpGrid> grid = {}) {
     PropertyDialog fields(window, QStringLiteral("Deformation Properties"));
     if (auto* warp = std::get_if<WarpDefinition>(&definition)) {
@@ -811,20 +906,6 @@ bool edit_property(QMainWindow& window, RigDefinition& definition, std::optional
         *warp = {{{x0->value(), y0->value()}, {x1->value(), y1->value()},
                   static_cast<std::uint32_t>(columns->value()), static_cast<std::uint32_t>(rows->value()),
                   static_cast<WarpInterpolation>(mode->currentIndex())}, strength->value(), enabled->isChecked(), std::move(additional)};
-        return true;
-    }
-    if (auto* control = std::get_if<ControlDefinition>(&definition)) {
-        auto* value = fields.number("Setup value", control->value);
-        auto* minimum = fields.number("Minimum", control->minimum);
-        auto* maximum = fields.number("Maximum", control->maximum);
-        auto* type = fields.options("Type", {"Scalar", "Boolean", "Discrete"}, static_cast<int>(control->kind));
-        auto* clamp = fields.check("Clamp", control->clamp);
-        if (!fields.accept()) return false;
-        control->value = value->value();
-        control->minimum = minimum->value();
-        control->maximum = maximum->value();
-        control->kind = static_cast<ControlValueKind>(type->currentIndex());
-        control->clamp = clamp->isChecked();
         return true;
     }
     if (auto* drive = std::get_if<DriveDefinition>(&definition)) {
@@ -2099,6 +2180,132 @@ bool exercise_mesh_editor(QMainWindow& window, Viewport& viewport, const QString
     return false;
 }
 
+bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, input::ActionRegistry& registry) {
+    const auto fail = [](int line) {
+        qWarning() << "Native Rig Controls authoring failed at line" << line;
+        return false;
+    };
+    if (!registry.invoke("project.new")) return fail(__LINE__);
+    auto& project = viewport.document();
+    const auto created_rig = project.execute(CreateObject{"Control Fixture Rig", {}, {}, {}, SkeletonDefinition{}});
+    if (!created_rig || created_rig->created_objects.size() != 1) return fail(__LINE__);
+    const auto rig = created_rig->created_objects.front();
+    viewport.select_object(rig);
+    auto* dock = window.findChild<QDockWidget*>("rigControls");
+    auto* add = dock ? dock->findChild<QToolButton*>("rig.controls.add") : nullptr;
+    auto* edit = dock ? dock->findChild<QToolButton*>("rig.controls.edit") : nullptr;
+    auto* list = dock ? dock->findChild<QListWidget*>("rig.controls.list") : nullptr;
+    if (!dock || !add || !edit || !list || !registry.invoke("view.rig_controls") ||
+        !dock->isVisible() || !add->isEnabled() || edit->isEnabled()) return fail(__LINE__);
+
+    const auto submit = [&](QToolButton& button, const char* name, const char* group, ControlValueKind kind,
+                            double value, double minimum, double maximum, bool accept = true) {
+        QObject callbacks;
+        bool delivered = false;
+        QTimer::singleShot(0, &callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* field_name = dialog->findChild<QLineEdit*>("rig.control.name");
+            auto* field_group = dialog->findChild<QLineEdit*>("rig.control.group");
+            auto* type = dialog->findChild<QComboBox*>("rig.control.kind");
+            auto* number = dialog->findChild<QDoubleSpinBox*>("rig.control.value");
+            auto* toggle = dialog->findChild<QCheckBox*>("rig.control.boolean");
+            auto* low = dialog->findChild<QDoubleSpinBox*>("rig.control.minimum");
+            auto* high = dialog->findChild<QDoubleSpinBox*>("rig.control.maximum");
+            auto* box = dialog->findChild<QDialogButtonBox*>();
+            if (!field_name || !field_group || !type || !number || !toggle || !low || !high || !box) {
+                dialog->reject();
+                return;
+            }
+            field_name->setText(QString::fromLatin1(name));
+            field_group->setText(QString::fromLatin1(group));
+            type->setCurrentIndex(static_cast<int>(kind));
+            const bool boolean = kind == ControlValueKind::boolean;
+            if (toggle->isVisible() != boolean || number->isVisible() == boolean ||
+                low->isVisible() == boolean || high->isVisible() == boolean ||
+                (!boolean && number->decimals() != (kind == ControlValueKind::discrete ? 0 : 5))) {
+                dialog->reject();
+                return;
+            }
+            if (boolean) toggle->setChecked(value != 0);
+            else {
+                number->setValue(value);
+                low->setValue(minimum);
+                high->setValue(maximum);
+            }
+            delivered = true;
+            box->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+        });
+        button.click();
+        return delivered;
+    };
+    const auto check = [&](ObjectId id, const char* name, const char* group, ControlValueKind kind,
+                           double value, double minimum, double maximum) {
+        const auto record = project.object(id);
+        const auto* definition = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
+        return definition && record->parent == rig && record->name == name && definition->group == group &&
+               definition->kind == kind && definition->value == value &&
+               definition->minimum == minimum && definition->maximum == maximum;
+    };
+    const auto create = [&](const char* name, ControlValueKind kind, double value, double minimum, double maximum) {
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        if (!submit(*add, name, "Face", kind, value, minimum, maximum)) return false;
+        const auto id = viewport.selected_object();
+        if (!check(id, name, "Face", kind, value, minimum, maximum) ||
+            project.revision() != revision + 1 || project.history_usage().undo_entries != history.undo_entries + 1 ||
+            !registry.invoke("history.undo") || project.object(id) || !registry.invoke("history.redo") ||
+            !check(id, name, "Face", kind, value, minimum, maximum)) return false;
+        viewport.select_object(id);
+        return true;
+    };
+    if (!create("Head Tilt", ControlValueKind::scalar, 0.25, -2, 2)) return fail(__LINE__);
+    const auto scalar = viewport.selected_object();
+    if (!create("Eye Blink", ControlValueKind::boolean, 1, 0, 1)) return fail(__LINE__);
+    const auto boolean = viewport.selected_object();
+    if (!create("Mouth Shape", ControlValueKind::discrete, 2, 0, 4)) return fail(__LINE__);
+    const auto discrete = viewport.selected_object();
+    const auto find_label = [&] {
+        for (int i = 0; i < list->count(); ++i)
+            if (list->item(i)->text() == "Face / Head Tilt") return i;
+        return -1;
+    };
+    const auto row = find_label();
+    if (row < 0) return fail(__LINE__);
+    list->clearSelection();
+    list->setCurrentRow(row);
+    if (viewport.selected_object() != scalar || !edit->isEnabled()) return fail(__LINE__);
+    const auto before = project.object(scalar);
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    if (!submit(*edit, "Discarded", "Unused", ControlValueKind::scalar, 1, -3, 3, false) ||
+        project.object(scalar) != before || project.revision() != revision ||
+        project.history_usage().undo_entries != history.undo_entries ||
+        project.history_usage().redo_entries != history.redo_entries) return fail(__LINE__);
+    if (!submit(*edit, "Head Turn", "Pose", ControlValueKind::scalar, 0.75, -3, 3) ||
+        !check(scalar, "Head Turn", "Pose", ControlValueKind::scalar, 0.75, -3, 3) ||
+        project.revision() != revision + 1 || project.history_usage().undo_entries != history.undo_entries + 1 ||
+        !registry.invoke("history.undo") || project.object(scalar) != before ||
+        !registry.invoke("history.redo") ||
+        !check(scalar, "Head Turn", "Pose", ControlValueKind::scalar, 0.75, -3, 3)) return fail(__LINE__);
+    const auto change_value = [&](ObjectId id, const char* name, ControlValueKind kind,
+                                  double value, double minimum, double maximum) {
+        viewport.select_object(id);
+        const auto original = project.object(id);
+        const auto edit_revision = project.revision();
+        return submit(*edit, name, "Face", kind, value, minimum, maximum) &&
+            check(id, name, "Face", kind, value, minimum, maximum) && project.revision() == edit_revision + 1 &&
+            registry.invoke("history.undo") && project.object(id) == original &&
+            registry.invoke("history.redo") && check(id, name, "Face", kind, value, minimum, maximum);
+    };
+    if (!change_value(boolean, "Eye Blink", ControlValueKind::boolean, 0, 0, 1) ||
+        !change_value(discrete, "Mouth Shape", ControlValueKind::discrete, 3, 0, 5)) return fail(__LINE__);
+    if (!registry.invoke("animation.mode") || add->isEnabled() || edit->isEnabled() ||
+        !registry.invoke("animation.mode")) return fail(__LINE__);
+    qInfo("Native Rig Controls dock creation, metadata, cancellation and atomic history verified");
+    return true;
+}
+
 void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPanel& animation, input::ActionRegistry& registry) {
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Mesh"));
     const auto action = [&](QString id, QString label, auto accepts, auto handler) {
@@ -2113,13 +2320,17 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         }, input::EditorMode::setup});
     };
     registry.menu(*menu, {"mesh.edit_deformation", "Edit Deformation Properties…", "Mesh", {},
-        input::InputContext::global, false, false, [&window, &viewport, &animation](input::Trigger) {
+        input::InputContext::global, false, false, [&window, &viewport, &animation, &registry](input::Trigger) {
             auto& project = viewport.document();
             const auto selected = project.object(viewport.selected_object());
             if (!selected)
                 return;
             if (animation.is_animating()) {
                 edit_animation_property(window, viewport, animation, *selected);
+                return;
+            }
+            if (std::holds_alternative<ControlDefinition>(selected->rig)) {
+                static_cast<void>(registry.invoke("rig.edit_control"));
                 return;
             }
             auto definition = selected->rig;
@@ -2367,17 +2578,16 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             apply_property(window, viewport, CreateObject{"Driven Parameter", selected.parent, {}, {}, std::move(drive)}, context);
         }
     });
-    action("mesh.create_rig_control", "Add Rig Control…", [](const RigDefinition& rig) {
-        return std::holds_alternative<SkeletonDefinition>(rig);
-    }, [&window, &viewport](const auto& selected, EditContext context) {
-        if (!std::holds_alternative<SkeletonDefinition>(selected.rig)) return;
-        bool ok = false;
-        const auto name = QInputDialog::getText(&window, QStringLiteral("Rig Control"), QStringLiteral("Name"),
-                                                QLineEdit::Normal, {}, &ok);
-        RigDefinition control = ControlDefinition{};
-        if (ok && !name.isEmpty() && edit_property(window, control))
-            apply_property(window, viewport, CreateObject{name.toStdString(), selected.id, {}, {}, std::move(control)}, context);
-    });
+    for (const auto& [id, label, button, edit] : std::array{
+             std::tuple{"mesh.create_rig_control", "Add Rig Control…", "rig.controls.add", false},
+             std::tuple{"rig.edit_control", "Edit Rig Control…", "rig.controls.edit", true}}) {
+        auto* menu_action = registry.menu(*menu, {id, label, edit ? "Rig" : "Mesh", {}, input::InputContext::global,
+            false, false, [&window, &viewport, &registry, edit](input::Trigger) {
+                author_control(window, viewport, registry, edit);
+            }, [&viewport, edit] { return control_owner(viewport, edit).has_value(); }, input::EditorMode::setup});
+        if (auto* control_button = window.findChild<QToolButton*>(QString::fromLatin1(button)))
+            control_button->setDefaultAction(menu_action);
+    }
     registry.menu(*menu, {"mesh.from_region", "Create Mesh from Region…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
             auto& project = viewport.document();
