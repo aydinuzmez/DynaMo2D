@@ -143,6 +143,15 @@ class RigControls {
         }
         control_buttons->addStretch();
         controls_layout->addLayout(control_buttons);
+        auto* animation_buttons = new QHBoxLayout;
+        for (const auto* id : {"rig.controls.animate", "rig.controls.key"}) {
+            auto* button = new QToolButton(controls_panel);
+            button->setObjectName(QString::fromLatin1(id));
+            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            animation_buttons->addWidget(button);
+        }
+        animation_buttons->addStretch();
+        controls_layout->addLayout(animation_buttons);
         controls_list_ = new QListWidget(controls_panel);
         controls_list_->setObjectName("rig.controls.list");
         controls_list_->setAccessibleName("Rig control selection");

@@ -38,6 +38,7 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QSlider>
 #include <algorithm>
 
 namespace foundation {
@@ -2389,6 +2390,53 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
         project.history_usage().undo_entries != indicator_history.undo_entries ||
         project.history_usage().redo_entries != indicator_history.redo_entries) return fail(__LINE__);
     qInfo("Native Rig Controls key indicators follow the playhead, clip and editor mode");
+    auto* animate_value = dock->findChild<QToolButton*>("rig.controls.animate");
+    auto* key_edited = dock->findChild<QToolButton*>("rig.controls.key");
+    if (!animate_value || !key_edited || animate_value->isEnabled() || key_edited->isEnabled() ||
+        !animation.exercise_ffd_reopened_clip(clip_id, 0)) return fail(__LINE__);
+    viewport.select_object(scalar);
+    registry.refresh_availability();
+    if (!animate_value->isEnabled() || !key_edited->isEnabled()) return fail(__LINE__);
+    const auto animate_with_slider = [&](int position, double expected, bool accept) {
+        QObject callbacks;
+        bool delivered = false;
+        QTimer::singleShot(0, &callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* slider = dialog->findChild<QSlider*>("rig.controls.animated-slider");
+            auto* number = dialog->findChild<QDoubleSpinBox*>("rig.controls.animated-value");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!slider || !number || !buttons) { dialog->reject(); return; }
+            slider->setValue(position);
+            delivered = number->value() == expected;
+            buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+        });
+        animate_value->click();
+        return delivered;
+    };
+    const auto animate_revision = project.revision();
+    const auto animate_history = project.history_usage();
+    if (!animate_with_slider(750, 1.5, false) || project.revision() != animate_revision ||
+        !animation.exercise_pending_snapshot().second.empty() ||
+        !animate_with_slider(750, 1.5, true) ||
+        !animation.exercise_ffd_pending(scalar, AnimationChannel::control_value, 1.5) ||
+        project.object(clip_id) != expected_clip || project.revision() != animate_revision) return fail(__LINE__);
+    key_edited->click();
+    auto manual_value = expected_clip;
+    std::get<AnimationDefinition>(manual_value.rig).tracks.front().keys.front().value = 1.5;
+    if (project.object(clip_id) != manual_value || project.object(scalar) != setup_record ||
+        project.revision() != animate_revision + 1 ||
+        project.history_usage().undo_entries != animate_history.undo_entries + 1 ||
+        !registry.invoke("history.undo") || project.object(clip_id) != expected_clip ||
+        !registry.invoke("history.redo") || project.object(clip_id) != manual_value ||
+        !registry.invoke("animation.auto_key") || !animate_with_slider(250, -1.5, true)) return fail(__LINE__);
+    auto automatic_value = manual_value;
+    std::get<AnimationDefinition>(automatic_value.rig).tracks.front().keys.front().value = -1.5;
+    if (project.object(clip_id) != automatic_value || project.object(scalar) != setup_record ||
+        !registry.invoke("animation.auto_key") ||
+        !registry.invoke("history.undo") || project.object(clip_id) != manual_value ||
+        !registry.invoke("history.redo") || project.object(clip_id) != automatic_value) return fail(__LINE__);
+    qInfo("Native Rig Controls Animate Value, slider, Key Edited and Auto Key verified");
     qInfo("Native Rig Controls dock creation, metadata, cancellation and atomic history verified");
     return true;
 }
@@ -2675,7 +2723,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         if (auto* control_button = window.findChild<QToolButton*>(QString::fromLatin1(button)))
             control_button->setDefaultAction(menu_action);
     }
-    const auto reset_target = [&viewport, &animation]() -> std::optional<ObjectRecord> {
+    const auto animated_control_target = [&viewport, &animation]() -> std::optional<ObjectRecord> {
         if (viewport.selected_objects().size() != 1 ||
             !animation.can_edit_inspector_channel(viewport.selected_object(), AnimationChannel::control_value))
             return {};
@@ -2687,18 +2735,79 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         return record;
     };
     auto* reset = registry.menu(*menu, {"rig.reset_control", "Reset Rig Control to Setup", "Rig", {},
-        input::InputContext::global, false, false, [&animation, reset_target](input::Trigger) {
-            const auto record = reset_target();
+        input::InputContext::global, false, false, [&animation, animated_control_target](input::Trigger) {
+            const auto record = animated_control_target();
             if (!record) return;
             const auto setup = std::get<ControlDefinition>(record->rig).value;
             if (animation.deformation_value(record->id, AnimationChannel::control_value, setup) == setup) return;
             animation.pause_deformation_playback();
             const std::array values{AnimationPreviewValue{record->id, AnimationChannel::control_value, setup}};
             animation.stage_inspector_values(values, true);
-        }, [reset_target] { return reset_target().has_value(); }, input::EditorMode::animate});
+        }, [animated_control_target] { return animated_control_target().has_value(); }, input::EditorMode::animate});
     if (auto* button = window.findChild<QToolButton*>("rig.controls.reset")) {
         button->setDefaultAction(reset);
         button->setText("Reset to Setup");
+    }
+    auto* animate_value = registry.menu(*menu, {"rig.animate_control", "Animate Rig Control Value…", "Rig", {},
+        input::InputContext::global, false, false,
+        [&window, &viewport, &animation, animated_control_target](input::Trigger) {
+            const auto record = animated_control_target();
+            if (!record) return;
+            animation.pause_deformation_playback();
+            const auto session = viewport.project_session();
+            const auto revision = viewport.document().revision();
+            const auto character = viewport.previewed_character();
+            const auto clip = animation.hierarchy_clip();
+            const auto tick = viewport.authoring_tick();
+            const auto& control = std::get<ControlDefinition>(record->rig);
+            const auto current = animation.deformation_value(record->id, AnimationChannel::control_value, control.value);
+            PropertyDialog fields(window, QStringLiteral("Animate Rig Control"));
+            QCheckBox* toggle = nullptr;
+            QDoubleSpinBox* number = nullptr;
+            if (control.kind == ControlValueKind::boolean) {
+                toggle = fields.check("Value", current >= 0.5);
+            } else {
+                const auto low = control.clamp ? control.minimum : std::min(-1e6, current);
+                const auto high = control.clamp ? control.maximum : std::max(1e6, current);
+                number = fields.number("Value", current, low, high);
+                number->setObjectName("rig.controls.animated-value");
+                number->setDecimals(control.kind == ControlValueKind::discrete ? 0 : 6);
+                if (control.kind == ControlValueKind::scalar && control.clamp && high > low && std::isfinite(high - low)) {
+                    auto* slider = new QSlider(Qt::Horizontal);
+                    slider->setAccessibleName("Rig control value");
+                    slider->setObjectName("rig.controls.animated-slider");
+                    slider->setRange(0, 1000);
+                    const auto sync = [slider, low, high](double value) {
+                        const QSignalBlocker blocked(slider);
+                        slider->setValue(static_cast<int>(std::lround(std::clamp((value - low) / (high - low), 0.0, 1.0) * 1000)));
+                    };
+                    sync(number->value());
+                    QObject::connect(number, &QDoubleSpinBox::valueChanged, slider, sync);
+                    QObject::connect(slider, &QSlider::valueChanged, number, [number, low, high](int value) {
+                        number->setValue(std::lerp(low, high, value / 1000.0));
+                    });
+                    fields.add(slider);
+                }
+            }
+            const auto read = [&] { return toggle ? (toggle->isChecked() ? 1.0 : 0.0) : number->value(); };
+            const auto displayed = read();
+            if (!fields.accept() || read() == displayed || viewport.project_session() != session ||
+                viewport.document().revision() != revision || viewport.previewed_character() != character ||
+                animation.hierarchy_clip() != clip || viewport.authoring_tick() != tick ||
+                animated_control_target() != record) return;
+            const std::array values{AnimationPreviewValue{record->id, AnimationChannel::control_value, read()}};
+            animation.stage_inspector_values(values, true);
+        }, [animated_control_target] { return animated_control_target().has_value(); }, input::EditorMode::animate});
+    if (auto* button = window.findChild<QToolButton*>("rig.controls.animate")) {
+        button->setDefaultAction(animate_value);
+        button->setText("Animate Value…");
+    }
+    if (auto* button = window.findChild<QToolButton*>("rig.controls.key")) {
+        // Key Edited uses Timeline semantics for all pending edits at this playhead.
+        auto* key = new QAction(QStringLiteral("Key Edited"), button);
+        key->setToolTip("Key the active clip's pending edits");
+        registry.bind(*key, "animation.key_edited");
+        button->setDefaultAction(key);
     }
     registry.menu(*menu, {"mesh.from_region", "Create Mesh from Region…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
