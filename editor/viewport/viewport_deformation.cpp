@@ -6549,9 +6549,10 @@ bool Viewport::exercise_nested_warp_viewport() {
         const auto warps = mesh_warps(binding->mesh);
         if (warps.size() != 2 || warps[0].parent != binding->mesh || warps[1].parent != warps[0].id) continue;
         const auto mesh = document().object(binding->mesh);
-        const auto send = [this](QEvent::Type type, Vector2 where, Qt::MouseButton changed, Qt::MouseButtons held) {
+        const auto send = [this](QEvent::Type type, Vector2 where, Qt::MouseButton changed, Qt::MouseButtons held,
+                                 Qt::KeyboardModifiers modifiers = {}) {
             const QPointF position(where.x, where.y);
-            QMouseEvent event(type, position, position, changed, held, {});
+            QMouseEvent event(type, position, position, changed, held, modifiers);
             return route_pointer(event);
         };
         const auto pick = [&](std::size_t index) {
@@ -6836,7 +6837,7 @@ bool Viewport::exercise_nested_warp_viewport() {
             cell_at(neighbor_col, neighbor_row).id != moved_neighbor.id ||
             !near(cell_at(neighbor_col, neighbor_row).definition.offset, expected * 0.5)) return fail(__LINE__);
         qInfo("Native nested Warp soft selection weighted neighbor, cancellation and history verified");
-        const auto create_warp = [&](bool confirm, bool configure) {
+        const auto warp_dialog = [&](const char* action, bool confirm, bool configure, bool editing = false, bool resize = true) {
             bool delivered = false;
             QObject callbacks;
             QTimer::singleShot(0, &callbacks, [&] {
@@ -6853,11 +6854,14 @@ bool Viewport::exercise_nested_warp_viewport() {
                         dialog->reject();
                         return;
                     }
-                    size[0]->setValue(4);
-                    size[1]->setValue(5);
-                    interpolation->setCurrentIndex(static_cast<int>(WarpInterpolation::cubic_bspline));
-                    numbers[4]->setValue(0.375);
-                    enabled->setChecked(false);
+                    if (resize) {
+                        size[0]->setValue(editing ? 5 : 4);
+                        size[1]->setValue(editing ? 6 : 5);
+                    }
+                    interpolation->setCurrentIndex(static_cast<int>(editing ? WarpInterpolation::bilinear :
+                                                                  WarpInterpolation::cubic_bspline));
+                    numbers[4]->setValue(editing ? 0.75 : 0.375);
+                    enabled->setChecked(editing);
                 }
                 if (auto* button = box->button(confirm ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)) {
                     delivered = true;
@@ -6866,16 +6870,16 @@ bool Viewport::exercise_nested_warp_viewport() {
                     dialog->reject();
                 }
             });
-            return invoke("mesh.create_warp") && delivered;
+            return invoke(action) && delivered;
         };
         select_object(attachment->id);
         const auto authored_attachment = document().object(attachment->id);
         const auto authored_mesh = document().object(mesh->id);
         const auto create_revision = document().revision();
         const auto create_history = document().history_usage();
-        if (!create_warp(false, false) || document().revision() != create_revision ||
+        if (!warp_dialog("mesh.create_warp", false, false) || document().revision() != create_revision ||
             document().history_usage().undo_entries != create_history.undo_entries ||
-            !create_warp(true, true)) return fail(__LINE__);
+            !warp_dialog("mesh.create_warp", true, true)) return fail(__LINE__);
         const auto new_root = selected_object();
         const auto root_record = document().object(new_root);
         const auto* new_warp = root_record ? std::get_if<WarpDefinition>(&root_record->rig) : nullptr;
@@ -6884,7 +6888,7 @@ bool Viewport::exercise_nested_warp_viewport() {
             new_warp->strength != 0.375 || new_warp->enabled ||
             document().revision() != create_revision + 1 ||
             document().history_usage().undo_entries != create_history.undo_entries + 1 ||
-            !create_warp(true, false)) return fail(__LINE__);
+            !warp_dialog("mesh.create_warp", true, false)) return fail(__LINE__);
         const auto nested = selected_object();
         const auto nested_record = document().object(nested);
         const auto* nested_warp = nested_record ? std::get_if<WarpDefinition>(&nested_record->rig) : nullptr;
@@ -6898,9 +6902,181 @@ bool Viewport::exercise_nested_warp_viewport() {
             !invoke("history.redo") || document().object(nested) != nested_record) return fail(__LINE__);
         qInfo("Native nested Warp attachment creation, lattice properties and history verified");
 
+        // Resolution edits are supported on an empty lattice. Existing
+        // child records prevent resizing without a topology migration.
+        const auto resize_revision = document().revision();
+        const auto resize_history = document().history_usage();
+        if (!warp_dialog("mesh.edit_deformation", true, true, true)) return fail(__LINE__);
+        const auto resized = document().object(nested);
+        auto expected_nested = *nested_record;
+        auto nested_grid = *nested_warp;
+        nested_grid.grid.columns = 5;
+        nested_grid.grid.rows = 6;
+        nested_grid.grid.interpolation = WarpInterpolation::bilinear;
+        nested_grid.strength = 0.75;
+        expected_nested.rig = nested_grid;
+        if (resized != expected_nested || document().revision() != resize_revision + 1 ||
+            document().history_usage().undo_entries != resize_history.undo_entries + 1 ||
+            !invoke("history.undo") || document().object(nested) != nested_record ||
+            !invoke("history.redo") || document().object(nested) != resized) return fail(__LINE__);
 
 
+        const auto slot = document().object(attachment->parent);
+        if (!slot) return fail(__LINE__);
+        std::optional<ObjectRecord> fallback;
+        for (const auto id : document().children(mesh->parent)) {
+            const auto candidate = document().object(id);
+            const auto* skin = candidate ? std::get_if<SkinDefinition>(&candidate->rig) : nullptr;
+            if (skin && skin->fallback) { fallback = candidate; break; }
+        }
+        if (!fallback) return fail(__LINE__);
+        auto skin = std::get<SkinDefinition>(fallback->rig);
+        skin.entries.push_back({rig_transaction_ref(1), "warp-test", rig_transaction_ref(2)});
+        auto extra_binding = *binding;
+        extra_binding.mesh = rig_transaction_ref(0);
+        auto extra_local = attachment->local;
+        extra_local.translation.x += new_warp->grid.maximum.x - new_warp->grid.minimum.x;
+        const std::vector<ProjectCommand> additional_fixture{
+            CreateObject{"Warp test target", mesh->parent, {}, {}, std::get<MeshDefinition>(mesh->rig)},
+            CreateObject{"Warp test slot", slot->parent, {}, {}, SlotDefinition{0, "warp-test"}},
+            CreateObject{"Warp test attachment", rig_transaction_ref(1), extra_local, attachment->asset, extra_binding},
+            UpdateRig{fallback->id, skin},
+            CreateObject{"First Warp test point", new_root, {}, {}, WarpPointDefinition{1, 1, {8, 4}}},
+            CreateObject{"Second Warp test point", new_root, {}, {}, WarpPointDefinition{2, 1, {-5, 3}}},
+            CreateObject{"Untouched Warp test point", new_root, {}, {}, WarpPointDefinition{0, 3, {1, -1}}}};
+        const auto additional = document().execute(additional_fixture);
+        if (!additional) {
+            qWarning() << QString::fromStdString(additional.error().detail);
+            return fail(__LINE__);
+        }
+        const auto& ids = additional->created_objects;
+        const auto points_for = [&](ObjectId attachment_id) {
+            scene_.prepare();
+            std::vector<Vector2> positions;
+            const auto found = std::ranges::find(scene_.items, attachment_id, &render::Item::id);
+            if (found != scene_.items.end() && found->visible && found->mesh && scene_.images.contains(found->texture))
+                for (std::uint32_t index = 0; index < found->mesh->vertices.size(); ++index)
+                    positions.push_back(mesh_world(*found, index));
+            return positions;
+        };
+        const auto matches = [](const auto& expected_points, const auto& actual_points) {
+            return !expected_points.empty() && std::ranges::equal(expected_points, actual_points, [](Vector2 a, Vector2 b) {
+                return std::hypot(a.x - b.x, a.y - b.y) <= 1e-5;
+            });
+        };
+        const auto primary_baseline = points_for(attachment->id);
+        const auto target_baseline = points_for(ids[2]);
+        if (primary_baseline.empty() || target_baseline.empty()) return fail(__LINE__);
+        select_object(new_root);
+        const auto restore_revision = document().revision();
+        const auto restore_history = document().history_usage();
+        if (!warp_dialog("mesh.edit_deformation", true, true, true, false)) return fail(__LINE__);
+        const auto configured = document().object(new_root);
+        auto expected_config = *new_warp;
+        expected_config.grid.interpolation = WarpInterpolation::bilinear;
+        expected_config.strength = 0.75;
+        expected_config.enabled = true;
+        auto expected_root = *root_record;
+        expected_root.rig = expected_config;
+        const auto primary_enabled = points_for(attachment->id);
+        if (configured != expected_root || matches(primary_baseline, primary_enabled) ||
+            !matches(target_baseline, points_for(ids[2])) ||
+            document().revision() != restore_revision + 1 ||
+            document().history_usage().undo_entries != restore_history.undo_entries + 1 ||
+            !invoke("history.undo") || document().object(new_root) != root_record ||
+            !matches(primary_baseline, points_for(attachment->id)) ||
+            !invoke("history.redo") || document().object(new_root) != configured ||
+            !matches(primary_enabled, points_for(attachment->id))) return fail(__LINE__);
+        qInfo("Native nested Warp post-creation settings and evaluated history verified");
 
+        const auto set_target = [&](bool assign) {
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* list = dialog->findChild<QListWidget*>();
+                auto* box = dialog->findChild<QDialogButtonBox*>();
+                const auto found = list ? list->findItems("Warp test target", Qt::MatchExactly) : QList<QListWidgetItem*>{};
+                auto* button = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+                if (found.size() != 1 || !button) { dialog->reject(); return; }
+                found.front()->setCheckState(assign ? Qt::Checked : Qt::Unchecked);
+                delivered = true;
+                button->click();
+            });
+            return invoke("mesh.warp_targets") && delivered;
+        };
+        const auto extra_mesh = document().object(ids[0]);
+        const auto extra_attachment = document().object(ids[2]);
+        const auto target_revision = document().revision();
+        const auto target_history = document().history_usage();
+        if (!set_target(true)) return fail(__LINE__);
+        expected_config.additional_meshes = {ids[0]};
+        expected_root.rig = expected_config;
+        const auto assigned = document().object(new_root);
+        const auto target_enabled = points_for(ids[2]);
+        if (assigned != expected_root || target_enabled.empty() || matches(target_baseline, target_enabled) ||
+            !matches(primary_enabled, points_for(attachment->id)) ||
+            document().revision() != target_revision + 1 ||
+            document().history_usage().undo_entries != target_history.undo_entries + 1 ||
+            !set_target(false) || document().object(new_root) != configured ||
+            !matches(target_baseline, points_for(ids[2])) || !matches(primary_enabled, points_for(attachment->id)) ||
+            document().revision() != target_revision + 2 ||
+            document().history_usage().undo_entries != target_history.undo_entries + 2 ||
+            !invoke("history.undo") || document().object(new_root) != assigned ||
+            !matches(target_enabled, points_for(ids[2])) ||
+            !invoke("history.redo") || document().object(new_root) != configured ||
+            !matches(target_baseline, points_for(ids[2])) || document().object(ids[0]) != extra_mesh ||
+            document().object(ids[2]) != extra_attachment || document().object(mesh->id) != authored_mesh)
+            return fail(__LINE__);
+        qInfo("Native nested Warp additional mesh assignment, removal and isolation verified");
+
+        select_object(new_root);
+        if ((mesh_tool_ != MeshTool::warp || mesh_warp_ != new_root) && !invoke("mesh.viewport_warp"))
+            return fail(__LINE__);
+        if (!mesh_item() || mesh_item()->id != attachment->id ||
+            !invoke("warp.soft.toggle") || warp_soft_selection_) return fail(__LINE__);
+        const auto group_points = lattice_points(new_root);
+        const auto first = std::ranges::find(group_points, ids[3], &LatticePoint::id);
+        const auto second = std::ranges::find(group_points, ids[4], &LatticePoint::id);
+        if (first == group_points.end() || second == group_points.end()) return fail(__LINE__);
+        const auto group_affine = mesh_item()->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+        const auto group_inverse = group_affine.linear.inverse();
+        if (!group_inverse) return fail(__LINE__);
+        const auto first_at = camera_.screen(group_affine.local_to_world(first->base + first->definition.offset));
+        const auto second_at = camera_.screen(group_affine.local_to_world(second->base + second->definition.offset));
+        const auto click = [&](Vector2 position, Qt::KeyboardModifiers modifiers = {}) {
+            return send(QEvent::MouseButtonPress, position, Qt::LeftButton, Qt::LeftButton, modifiers) &&
+                send(QEvent::MouseButtonRelease, position, Qt::LeftButton, {}, modifiers);
+        };
+        const auto group_revision = document().revision();
+        const auto group_history = document().history_usage();
+        const auto first_before = document().object(ids[3]);
+        const auto second_before = document().object(ids[4]);
+        const auto untouched_control = document().object(ids[5]);
+        if (!click(first_at) || !click(second_at, input::primary_modifier()) ||
+            warp_selection_ != std::set{first->selection_key(), second->selection_key()} ||
+            document().revision() != group_revision) return fail(__LINE__);
+        const auto group_end = first_at + Vector2{static_cast<double>(QApplication::startDragDistance() + 4), 1};
+        const auto local_delta = *group_inverse * (camera_.world(group_end) - camera_.world(first_at));
+        if (!send(QEvent::MouseButtonPress, first_at, Qt::LeftButton, Qt::LeftButton) ||
+            !send(QEvent::MouseMove, group_end, Qt::NoButton, Qt::LeftButton) ||
+            !scene_.has_mesh_preview() || document().revision() != group_revision ||
+            !send(QEvent::MouseButtonRelease, group_end, Qt::LeftButton, {})) return fail(__LINE__);
+        const auto first_after = document().object(ids[3]);
+        const auto second_after = document().object(ids[4]);
+        if (!first_after || !second_after ||
+            !near(std::get<WarpPointDefinition>(first_after->rig).offset, first->definition.offset + local_delta) ||
+            !near(std::get<WarpPointDefinition>(second_after->rig).offset, second->definition.offset + local_delta) ||
+            document().object(ids[5]) != untouched_control || document().object(new_root) != configured ||
+            document().revision() != group_revision + 1 ||
+            document().history_usage().undo_entries != group_history.undo_entries + 1 ||
+            !invoke("history.undo") || document().object(ids[3]) != first_before ||
+            document().object(ids[4]) != second_before ||
+            !invoke("history.redo") || document().object(ids[3]) != first_after ||
+            document().object(ids[4]) != second_after || document().object(ids[5]) != untouched_control)
+            return fail(__LINE__);
+        qInfo("Native nested Warp multi-control viewport edit and atomic history verified");
         return true;
     }
     return fail(__LINE__);
