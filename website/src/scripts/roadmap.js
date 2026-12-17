@@ -9,6 +9,75 @@ const buttons = [...container.querySelectorAll('.view-switch button')];
 const PAGE = 18;
 const coverageIds = new Set((container.dataset.coverageIds || '').split(' '));
 
+const audit = document.querySelector('#feature-audit');
+const auditRows = [...document.querySelectorAll('.audit-row')];
+const auditByWork = new Map();
+const auditSearchText = new Map();
+const query = new URLSearchParams(location.search);
+const normalize = value => value.trim().replace(/\s+/g, ' ').toLowerCase();
+
+for (const row of auditRows) {
+  auditSearchText.set(row, normalize(row.textContent));
+  for (const id of row.dataset.work.split(' ').filter(Boolean)) {
+    if (!auditByWork.has(id)) auditByWork.set(id, []);
+    auditByWork.get(id).push(row);
+  }
+}
+
+if (audit) {
+  const searchField = document.querySelector('#find-requirement');
+  const area = document.querySelector('#audit-area');
+  const verification = document.querySelector('#audit-verification');
+  const count = document.querySelector('#audit-count');
+
+  function filterAudit() {
+    const term = normalize(searchField.value);
+    let visible = 0;
+    for (const row of auditRows) {
+      row.hidden = (area.value !== '' && row.dataset.area !== area.value) ||
+        (verification.value !== '' && row.dataset.verification !== verification.value) ||
+        !auditSearchText.get(row).includes(term);
+      if (!row.hidden) visible++;
+    }
+    count.textContent = visible ? visible + ' matching requirements' : 'No matching requirements. Try clearing a filter.';
+  }
+
+  function openAnchor() {
+    const target = document.getElementById(location.hash.slice(1));
+    if (!target) return;
+    if (target.id === 'full-audit') {
+      audit.open = true;
+      audit.querySelector(':scope > summary').focus({preventScroll: true});
+      return;
+    }
+    if (target.matches('.audit-row') && target.hidden) {
+      searchField.value = area.value = verification.value = '';
+      filterAudit();
+    }
+    const disclosures = [];
+    for (let node = target; node; node = node.parentElement) {
+      if (node.matches('details')) disclosures.push(node);
+    }
+    for (const disclosure of disclosures.reverse()) disclosure.open = true;
+    if (disclosures.length) {
+      const summary = target.querySelector(':scope > summary');
+      summary?.focus({preventScroll: true});
+      target.scrollIntoView?.({block: 'start'});
+    }
+  }
+
+  document.querySelector('#audit-filters').hidden = false;
+  if ([...area.options].some(option => option.value === query.get('area'))) area.value = query.get('area');
+  searchField.addEventListener('input', filterAudit);
+  area.addEventListener('change', filterAudit);
+  verification.addEventListener('change', filterAudit);
+  window.addEventListener('hashchange', openAnchor);
+  filterAudit();
+  // On a direct page load, let the browser finish its initial fragment navigation first.
+  if (document.readyState === 'complete') openAnchor();
+  else window.addEventListener('load', openAnchor, {once: true});
+}
+
 function element(tag, label, className) {
   const node = document.createElement(tag);
   if (label != null) node.textContent = label;
@@ -37,9 +106,6 @@ function updateReadout(data) {
     progress.append(panel);
   }
   const release = phaseProgress(rows);
-  const core = element('div', 'Historical Core phases', 'panel');
-  core.append(element('strong', release.completed + ' / ' + release.total + ' phases complete'));
-  progress.append(core);
   for (const [scope, label] of [['Future', 'Future Features'], ['R&D', 'Research & Development']]) {
     const work = rows.filter(row => row.scope === scope && ['task', 'subtask'].includes(row.kind));
     const done = work.filter(row => row.workflow === 'Done' && row.verification === 'PASS');
@@ -77,7 +143,7 @@ function start(data) {
   let retained = new Set();
   let filtering = false;
   const expanded = new Set();
-  const jump = new URLSearchParams(location.search).get('task');
+  const jump = query.get('task');
   if (jump && index.has(jump)) {
     for (let row = index.get(jump); row; row = index.get(row.parent)) expanded.add(row.id);
   }
@@ -91,15 +157,31 @@ function start(data) {
     body.append(element('p', meta.join(' · '), 'meta'));
     if (row.due) body.append(element('p', 'Scheduled milestone · ' + row.due.slice(0,10)));
     if (row.summary) body.append(element('p', row.summary));
-    if (row.core_requirements?.length) {
+    const linkedAudit = auditByWork.get(row.id) || [];
+    const criteria = new Set(linkedAudit.map(item => normalize(item.querySelector('[data-acceptance] span').textContent)));
+    for (const [label, entries] of [
+      ['Core release requirements', row.core_requirements || []],
+      [row.core_requirements?.length ? 'Original acceptance criteria' : 'Acceptance criteria', row.requirements],
+    ]) {
       const list = element('ul');
-      list.append(...row.core_requirements.map(text => element('li', text)));
-      body.append(element('strong', 'Core release requirements'), list);
+      for (const entry of entries) {
+        const key = normalize(entry);
+        if (criteria.has(key)) continue;
+        criteria.add(key);
+        list.append(element('li', entry));
+      }
+      if (list.children.length) body.append(element('strong', label), list);
     }
-    if (row.requirements.length) {
+    if (linkedAudit.length) {
       const list = element('ul');
-      list.append(...row.requirements.map(text => element('li', text)));
-      body.append(element('strong',row.core_requirements?.length ? 'Original acceptance criteria' : 'Acceptance criteria'), list);
+      for (const entry of linkedAudit) {
+        const item = element('li');
+        const anchor = element('a', entry.querySelector('summary').textContent.trim());
+        anchor.href = '#' + entry.id;
+        item.append(anchor);
+        list.append(item);
+      }
+      body.append(element('strong', 'Related Core audit records'), list);
     }
     for (const [platform, verdict] of Object.entries(row.platform_evidence)) body.append(element('p', platform + ' · ' + verdict));
     const related = [['Parent', row.parent ? [row.parent] : []], ['Depends on', row.depends_on],
@@ -222,6 +304,8 @@ function start(data) {
   }));
   render();
   if (jump && index.has(jump)) {
+    const inventory = container.closest('details');
+    if (inventory) inventory.open = true;
     const target = results.querySelector('[data-row="' + CSS.escape(jump) + '"] summary');
     target?.focus();
   }
