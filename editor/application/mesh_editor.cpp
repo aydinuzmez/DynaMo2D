@@ -929,22 +929,40 @@ bool edit_stack(QMainWindow& window, MeshDefinition& mesh, std::uint64_t& select
     button("Up", [&] { move(-1); });
     button("Down", [&] { move(1); });
     button("Add Affine", [&] {
-        if (next == std::numeric_limits<std::uint64_t>::max()) return;
+        diagnostic.clear();
+        if (next == std::numeric_limits<std::uint64_t>::max()) {
+            diagnostic.setText(QStringLiteral("Cannot add an Affine stage: no stage IDs remain."));
+            return;
+        }
         mesh.stack.insert(std::prev(mesh.stack.end()), {++next, DeformerKind::affine, true, 1, {}});
         refresh(static_cast<int>(mesh.stack.size()) - 2);
     });
     button("Remove Affine", [&] {
+        diagnostic.clear();
         const auto index = list.currentRow();
-        if (index < 0 || mesh.stack[static_cast<std::size_t>(index)].kind != DeformerKind::affine)
+        if (index < 0) {
+            diagnostic.setText(QStringLiteral("Select an Affine stage to remove."));
             return;
+        }
+        if (mesh.stack[static_cast<std::size_t>(index)].kind != DeformerKind::affine) {
+            diagnostic.setText(QStringLiteral("Only Affine stages can be removed. Disable FFD or Warp to bypass them."));
+            return;
+        }
         mesh.stack.erase(mesh.stack.begin() + index);
         refresh(index);
     });
     button("Edit", [&] {
+        diagnostic.clear();
         const auto index = list.currentRow();
-        if (index < 0) return;
+        if (index < 0) {
+            diagnostic.setText(QStringLiteral("Select a stage to edit."));
+            return;
+        }
         auto& operation = mesh.stack[static_cast<std::size_t>(index)];
-        if (operation.kind == DeformerKind::skinning) return;
+        if (operation.kind == DeformerKind::skinning) {
+            diagnostic.setText(QStringLiteral("Skinning must remain enabled at full strength."));
+            return;
+        }
         PropertyDialog fields(window, QStringLiteral("Deformer Operation"));
         auto* enabled = fields.check("Enabled", operation.enabled);
         auto* strength = fields.number("Strength", operation.strength, 0, 1);
@@ -955,6 +973,10 @@ bool edit_stack(QMainWindow& window, MeshDefinition& mesh, std::uint64_t& select
                       fields.number("YX", matrix.m10), fields.number("YY", matrix.m11),
                       fields.number("Translation X", operation.affine.translation.x),
                       fields.number("Translation Y", operation.affine.translation.y)};
+            constexpr std::array names{"stack.affine.xx", "stack.affine.xy", "stack.affine.yx", "stack.affine.yy",
+                                      "stack.affine.tx", "stack.affine.ty"};
+            for (std::size_t i = 0; i < affine.size(); ++i)
+                affine[i]->setObjectName(QString::fromLatin1(names[i]));
         }
         if (!fields.accept()) return;
         operation.enabled = enabled->isChecked();
@@ -1047,7 +1069,8 @@ class DeformerStackDock final : public QDockWidget {
         owner.addDockWidget(Qt::RightDockWidgetArea, this);
         hide();
         QObject::connect(stages_, &QListWidget::currentRowChanged, this, [this](int row) {
-            if (row < 0 || !record_ || !context_current()) return;
+            if (row < 0 || !record_ || !context_current() || static_cast<std::size_t>(row) >= stack().size())
+                return;
             status_->clear();
             const auto& stage = stack()[static_cast<std::size_t>(row)];
             viewport_.select_stack_stage({record_->id, stage.id});
@@ -1237,7 +1260,12 @@ class DeformerStackDock final : public QDockWidget {
                         stages_->setCurrentRow(row);
                     ++row;
                 }
-                if (stack().empty()) properties_->setText(QStringLiteral("Implicit evaluation order. Edit stages to configure an explicit stack."));
+                if (stack().empty()) {
+                    // The evaluator applies FFD, then Warp, then Skinning at full strength.
+                    for (const auto* label : {"1. FFD", "2. Warp", "3. Skinning"})
+                        stages_->addItem(QStringLiteral("%1 · Enabled · 1 · Implicit").arg(QString::fromLatin1(label)));
+                    properties_->setText(QStringLiteral("Implicit stages are read-only. Edit stages to configure an explicit stack."));
+                }
             }
             const auto* operation = stage();
             const auto* prior_binding = ffd_binding();

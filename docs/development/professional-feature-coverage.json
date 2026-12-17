@@ -2011,20 +2011,21 @@
       "area": "DynaMo Core extensions",
       "requirement": "Non-destructive Deformer Stack",
       "reference": "docs/development/ROADMAP.md#release-scope",
-      "equivalent": "Phase 06 stack evaluation and authoring dialogs",
+      "equivalent": "Production Deformer Stack dock and viewport controls",
       "implementation_evidence": [
-        "engine/scene/include/foundation/project.hpp"
+        "editor/application/mesh_editor.cpp",
+        "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L168"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-086-criterion-19-evidence-reconciliation"
       ],
       "implementation": "Partial",
       "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "platform": "macOS ARM64 Release, Metal and CPU fallback. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC19"
       ],
-      "gap": "Complete reorder and stage editing with clear validation and contextual preview.",
+      "gap": "Complete criterion acceptance reconciliation. Windows native workflow remains separately unverified.",
       "acceptance": "Complete reorder and stage editing with clear validation and contextual preview.",
       "dependencies": [],
       "release": "Core v1.0",

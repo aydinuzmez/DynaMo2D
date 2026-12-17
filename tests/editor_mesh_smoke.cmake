@@ -120,6 +120,8 @@ if(STACK_CONTROLS_ONLY OR NESTED_WARP_ONLY OR WEIGHT_BINDING_ONLY OR WEIGHT_CLEA
         if(STACK_CONTROLS_ONLY AND (NOT log MATCHES
            "Native Deformer Stack intermediate framebuffer, posed result and context cleanup verified" OR
            NOT log MATCHES "Native Deformer Stack Setup FFD offsets preserve rest geometry and history" OR
+           NOT log MATCHES "Native Deformer Stack Affine parameters and evaluated history verified" OR
+           NOT log MATCHES "Native Deformer Stack implicit evaluation rows verified without materialization" OR
            NOT log MATCHES "Native Deformer Stack selected child Warp controls verified" OR
            NOT log MATCHES "Native integrated Deformer Stack dock selection, viewport links and atomic properties verified" OR
            NOT log MATCHES "Native Deformer Stack affine add/remove, reorder and terminal rejection verified" OR

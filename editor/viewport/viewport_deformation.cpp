@@ -7008,7 +7008,7 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         auto* arrange = dock->findChild<QPushButton*>("stack.arrange");
         if (!arrange) return fail(__LINE__);
         select_object(mesh->id);
-        const auto edit_order = [&](int row, const char* command, bool reject_move = false) {
+        const auto edit_order = [&](int row, const char* command, const char* rejection = nullptr) {
             // Reopen the dock to refresh the displayed model after history changes.
             dock->hide();
             dock->show();
@@ -7033,11 +7033,11 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
                 QStringList before;
                 for (int i = 0; i < list->count(); ++i) before.append(list->item(i)->text());
                 (*button)->click();
-                if (reject_move) {
+                if (rejection) {
                     QStringList after;
                     for (int i = 0; i < list->count(); ++i) after.append(list->item(i)->text());
                     const auto* diagnostic = dialog->findChild<QLabel*>("stack.order.diagnostic");
-                    if (!diagnostic || diagnostic->text() != QStringLiteral("Skinning must remain the final stage.") ||
+                    if (!diagnostic || diagnostic->text() != QString::fromLatin1(rejection) ||
                         after != before || list->currentRow() != row) {
                         dialog->reject();
                         return;
@@ -7070,8 +7070,12 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         const auto order_revision = document().revision();
         const auto order_history = document().history_usage();
         const auto order_dirty = document().dirty();
-        if (!edit_order(first_new_index, "Down", true) ||
-            !edit_order(first_new_index + 1, "Up", true) ||
+        constexpr auto terminal = "Skinning must remain the final stage.";
+        if (!edit_order(first_new_index, "Down", terminal) ||
+            !edit_order(first_new_index + 1, "Up", terminal) ||
+            !edit_order(first_new_index + 1, "Edit", "Skinning must remain enabled at full strength.") ||
+            !edit_order(warp_row, "Remove Affine",
+                "Only Affine stages can be removed. Disable FFD or Warp to bypass them.") ||
             document().object(mesh->id) != expected_order || document().revision() != order_revision ||
             document().dirty() != order_dirty ||
             document().history_usage().undo_entries != order_history.undo_entries ||
@@ -7159,6 +7163,84 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
             !invoke("history.redo") || document().object(mesh->id) != expected_swap ||
             !check_positions("redo", scale_then_translate)) return fail(__LINE__);
         qInfo("Native Deformer Stack noncommuting panel reorder geometry and history verified");
+
+        dock->hide();
+        dock->show();
+        if (!arrange->isEnabled()) return fail(__LINE__);
+        bool parameter_dialog_delivered = false;
+        QObject parameter_callbacks;
+        QTimer::singleShot(0, &parameter_callbacks, [&] {
+            auto* order_dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!order_dialog) return;
+            auto* list = order_dialog->findChild<QListWidget*>();
+            auto* choices = order_dialog->findChild<QDialogButtonBox*>();
+            const auto buttons = order_dialog->findChildren<QPushButton*>();
+            const auto edit = std::ranges::find_if(buttons, [](const auto* button) { return button->text() == "Edit"; });
+            if (!list || !choices || edit == buttons.end()) { order_dialog->reject(); return; }
+            list->setCurrentRow(0);
+            QTimer::singleShot(0, &parameter_callbacks, [&] {
+                auto* parameters = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!parameters) return;
+                auto* box = parameters->findChild<QDialogButtonBox*>();
+                const std::array fields{"stack.affine.xx", "stack.affine.xy", "stack.affine.yx",
+                                        "stack.affine.yy", "stack.affine.tx", "stack.affine.ty"};
+                const std::array values{1.1, 0.25, -0.125, 0.9, 5.0, -3.0};
+                if (!box) { parameters->reject(); return; }
+                for (std::size_t i = 0; i < fields.size(); ++i) {
+                    auto* field = parameters->findChild<QDoubleSpinBox*>(fields[i]);
+                    if (!field) { parameters->reject(); return; }
+                    field->setValue(values[i]);
+                }
+                parameter_dialog_delivered = true;
+                box->button(QDialogButtonBox::Ok)->click();
+            });
+            (*edit)->click();
+            if (parameter_dialog_delivered) choices->button(QDialogButtonBox::Ok)->click();
+            else order_dialog->reject();
+        });
+        const auto parameter_revision = document().revision();
+        const auto parameter_history = document().history_usage();
+        arrange->click();
+        auto expected_parameter_edit = expected_swap;
+        std::get<MeshDefinition>(expected_parameter_edit.rig).stack.front().affine =
+            {{1.1, 0.25, -0.125, 0.9}, {5, -3}};
+        std::vector<Vector2> edited_affine;
+        for (const auto& rest : fixture.vertices) {
+            const auto p = rest.position;
+            edited_affine.push_back(order_placement.local_to_world({
+                1.1 * p.x + 0.25 * p.y + 17, -0.125 * p.x + 0.9 * p.y - 11}));
+        }
+        if (!parameter_dialog_delivered || document().object(mesh->id) != expected_parameter_edit ||
+            document().revision() != parameter_revision + 1 ||
+            document().history_usage().undo_entries != parameter_history.undo_entries + 1 ||
+            !check_positions("affine edit", edited_affine) ||
+            !invoke("history.undo") || document().object(mesh->id) != expected_swap ||
+            !check_positions("affine undo", scale_then_translate) ||
+            !invoke("history.redo") || document().object(mesh->id) != expected_parameter_edit ||
+            !check_positions("affine redo", edited_affine)) return fail(__LINE__);
+        qInfo("Native Deformer Stack Affine parameters and evaluated history verified");
+
+        auto implicit = fixture;
+        implicit.stack.clear();
+        if (!document().execute(UpdateRig{mesh->id, implicit})) return fail(__LINE__);
+        dock->hide();
+        dock->show();
+        const auto implicit_record = document().object(mesh->id);
+        const auto implicit_revision = document().revision();
+        const auto implicit_history = document().history_usage();
+        const std::array implicit_rows{"1. FFD · Enabled · 1 · Implicit", "2. Warp · Enabled · 1 · Implicit",
+                                       "3. Skinning · Enabled · 1 · Implicit"};
+        if (rows->count() != static_cast<int>(implicit_rows.size())) return fail(__LINE__);
+        for (int row = 0; row < rows->count(); ++row) {
+            rows->setCurrentRow(row);
+            if (rows->item(row)->text() != QString::fromUtf8(implicit_rows[static_cast<std::size_t>(row)]) ||
+                controls->isEnabled() || preview->isEnabled() || apply->isEnabled()) return fail(__LINE__);
+        }
+        if (!arrange->isEnabled() || document().object(mesh->id) != implicit_record ||
+            document().revision() != implicit_revision ||
+            document().history_usage().undo_entries != implicit_history.undo_entries ||
+            document().history_usage().redo_entries != implicit_history.redo_entries) return fail(__LINE__);
+        qInfo("Native Deformer Stack implicit evaluation rows verified without materialization");
         return true;
     }
     return fail(__LINE__);
