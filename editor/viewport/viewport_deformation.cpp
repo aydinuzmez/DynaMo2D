@@ -7305,6 +7305,73 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
             document().history_usage().undo_entries != shared_history.undo_entries ||
             document().history_usage().redo_entries != shared_history.redo_entries) return fail(__LINE__);
         qInfo("Native Deformer Stack shared visible attachment targeting verified");
+
+        // Four equal bilinear corner offsets produce a constant displacement
+        // everywhere. With rigid vertices and no other stages, the oracle is
+        // rest + stage strength × displacement, or rest when bypassed.
+        auto strength_fixture = fixture;
+        strength_fixture.stack = {{1, DeformerKind::warp, true, 1, {}},
+                                  {2, DeformerKind::skinning, true, 1, {}}};
+        std::vector<ProjectCommand> warp_setup{UpdateRig{mesh->id, strength_fixture}};
+        for (const auto& existing : warps) {
+            auto disabled = std::get<WarpDefinition>(existing.rig);
+            disabled.enabled = false;
+            warp_setup.emplace_back(UpdateRig{existing.id, std::move(disabled)});
+        }
+        const auto warp_setup_ref = rig_transaction_ref(warp_setup.size());
+        constexpr Vector2 displacement{16, -12};
+        warp_setup.emplace_back(CreateObject{"Constant Warp", mesh->id, {}, {},
+            WarpDefinition{{{-512, -512}, {512, 512}, 2, 2}}});
+        for (std::uint32_t row = 0; row < 2; ++row)
+            for (std::uint32_t column = 0; column < 2; ++column)
+                warp_setup.emplace_back(CreateObject{"Constant Warp Corner", warp_setup_ref, {}, {},
+                    WarpPointDefinition{column, row, displacement}});
+        if (!document().execute(warp_setup)) return fail(__LINE__);
+        select_object(attachment->id);
+        dock->hide();
+        dock->show();
+        rows->setCurrentRow(0);
+        if (selected_object() != attachment->id || selected_stack_stage() != StackSelection{mesh->id, 1} ||
+            !enabled->isChecked() || strength->value() != 1 || apply->isEnabled()) return fail(__LINE__);
+
+        std::vector<Vector2> full_warp, quarter_warp, bypassed_warp;
+        for (const auto& rest : strength_fixture.vertices) {
+            full_warp.push_back(order_placement.local_to_world(rest.position + Vector2{16, -12}));
+            quarter_warp.push_back(order_placement.local_to_world(rest.position + Vector2{4, -3}));
+            bypassed_warp.push_back(order_placement.local_to_world(rest.position));
+        }
+        const auto distinct = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) > 0.1; };
+        if (full_warp.empty() || !distinct(full_warp.front(), quarter_warp.front()) ||
+            !distinct(quarter_warp.front(), bypassed_warp.front()) ||
+            !check_positions("warp full", full_warp)) return fail(__LINE__);
+        const auto check_warp_edit = [&](const char* step, bool next_enabled, double next_strength,
+                                        const auto& before, const auto& after) {
+            const auto original = document().object(mesh->id);
+            if (!original || !check_positions(step, before)) return false;
+            auto expected = *original;
+            auto& operation = std::get<MeshDefinition>(expected.rig).stack.front();
+            operation.enabled = next_enabled;
+            operation.strength = next_strength;
+            const auto revision = document().revision();
+            const auto history = document().history_usage();
+            enabled->setChecked(next_enabled);
+            strength->setValue(next_strength);
+            if (!apply->isEnabled() || document().object(mesh->id) != original) return false;
+            apply->click();
+            return document().object(mesh->id) == expected && document().revision() == revision + 1 &&
+                document().history_usage().undo_entries == history.undo_entries + 1 &&
+                check_positions(step, after) &&
+                invoke("history.undo") && document().object(mesh->id) == original && check_positions("warp undo", before) &&
+                invoke("history.redo") && document().object(mesh->id) == expected && check_positions("warp redo", after);
+        };
+        if (!check_warp_edit("warp strength only", true, 0.25, full_warp, quarter_warp)) return fail(__LINE__);
+        dock->hide();
+        dock->show();
+        if (!check_warp_edit("warp bypass only", false, 0.25, quarter_warp, bypassed_warp)) return fail(__LINE__);
+        dock->hide();
+        dock->show();
+        if (!check_warp_edit("warp re-enable", true, 0.25, bypassed_warp, quarter_warp)) return fail(__LINE__);
+        qInfo("Native Deformer Stack Warp strength and bypass geometry independently verified");
         return true;
     }
     return fail(__LINE__);
