@@ -6836,6 +6836,68 @@ bool Viewport::exercise_nested_warp_viewport() {
             cell_at(neighbor_col, neighbor_row).id != moved_neighbor.id ||
             !near(cell_at(neighbor_col, neighbor_row).definition.offset, expected * 0.5)) return fail(__LINE__);
         qInfo("Native nested Warp soft selection weighted neighbor, cancellation and history verified");
+        const auto create_warp = [&](bool confirm, bool configure) {
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* box = dialog->findChild<QDialogButtonBox*>();
+                if (!box) { dialog->reject(); return; }
+                if (configure) {
+                    const auto size = dialog->findChildren<QSpinBox*>();
+                    const auto numbers = dialog->findChildren<QDoubleSpinBox*>();
+                    auto* interpolation = dialog->findChild<QComboBox*>();
+                    auto* enabled = dialog->findChild<QCheckBox*>();
+                    if (size.size() != 2 || numbers.size() != 5 || !interpolation || !enabled) {
+                        dialog->reject();
+                        return;
+                    }
+                    size[0]->setValue(4);
+                    size[1]->setValue(5);
+                    interpolation->setCurrentIndex(static_cast<int>(WarpInterpolation::cubic_bspline));
+                    numbers[4]->setValue(0.375);
+                    enabled->setChecked(false);
+                }
+                if (auto* button = box->button(confirm ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)) {
+                    delivered = true;
+                    button->click();
+                } else {
+                    dialog->reject();
+                }
+            });
+            return invoke("mesh.create_warp") && delivered;
+        };
+        select_object(attachment->id);
+        const auto authored_attachment = document().object(attachment->id);
+        const auto authored_mesh = document().object(mesh->id);
+        const auto create_revision = document().revision();
+        const auto create_history = document().history_usage();
+        if (!create_warp(false, false) || document().revision() != create_revision ||
+            document().history_usage().undo_entries != create_history.undo_entries ||
+            !create_warp(true, true)) return fail(__LINE__);
+        const auto new_root = selected_object();
+        const auto root_record = document().object(new_root);
+        const auto* new_warp = root_record ? std::get_if<WarpDefinition>(&root_record->rig) : nullptr;
+        if (!new_warp || root_record->parent != mesh->id || new_warp->grid.columns != 4 ||
+            new_warp->grid.rows != 5 || new_warp->grid.interpolation != WarpInterpolation::cubic_bspline ||
+            new_warp->strength != 0.375 || new_warp->enabled ||
+            document().revision() != create_revision + 1 ||
+            document().history_usage().undo_entries != create_history.undo_entries + 1 ||
+            !create_warp(true, false)) return fail(__LINE__);
+        const auto nested = selected_object();
+        const auto nested_record = document().object(nested);
+        const auto* nested_warp = nested_record ? std::get_if<WarpDefinition>(&nested_record->rig) : nullptr;
+        if (!nested_warp || nested_record->parent != new_root || nested_warp->grid != new_warp->grid ||
+            document().object(mesh->id) != authored_mesh || document().object(attachment->id) != authored_attachment ||
+            document().revision() != create_revision + 2 ||
+            document().history_usage().undo_entries != create_history.undo_entries + 2 ||
+            !invoke("history.undo") || document().object(nested) || document().object(new_root) != root_record ||
+            !invoke("history.undo") || document().object(new_root) ||
+            !invoke("history.redo") || document().object(new_root) != root_record ||
+            !invoke("history.redo") || document().object(nested) != nested_record) return fail(__LINE__);
+        qInfo("Native nested Warp attachment creation, lattice properties and history verified");
+
 
 
 

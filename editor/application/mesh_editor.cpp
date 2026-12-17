@@ -1743,25 +1743,47 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             if (const auto selected = viewport.document().object(viewport.selected_object()))
                 edit_lattice(window, viewport, animation, *selected);
         }});
-    action("mesh.create_warp", "Add Warp…", [](const RigDefinition& rig) {
-        return std::holds_alternative<MeshDefinition>(rig) || std::holds_alternative<WarpDefinition>(rig);
-    }, [&window, &viewport](const auto& selected, EditContext context) {
-        WarpGrid grid{{-64, -64}, {64, 64}, 3, 3};
-        if (const auto mesh = std::get_if<MeshDefinition>(&selected.rig)) {
-            BoundingBox2D bounds;
-            for (const auto& vertex : mesh->vertices)
-                bounds.expand(vertex.position);
-            grid.minimum = bounds.minimum;
-            grid.maximum = bounds.maximum;
-        } else if (const auto parent = std::get_if<WarpDefinition>(&selected.rig)) {
-            grid = parent->grid;
-        } else {
-            return;
+    const auto warp_parent = [&viewport]() -> std::optional<ObjectRecord> {
+        const auto& project = viewport.document();
+        auto parent = project.object(viewport.selected_object());
+        if (!parent) return std::nullopt;
+        if (const auto* attachment = std::get_if<MeshAttachmentDefinition>(&parent->rig))
+            parent = project.object(attachment->mesh);
+        if (!parent || (!std::holds_alternative<MeshDefinition>(parent->rig) &&
+                        !std::holds_alternative<WarpDefinition>(parent->rig))) return std::nullopt;
+        const auto actor = project.object(viewport.previewed_character());
+        if (const auto* link = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr) {
+            auto owner = parent;
+            while (owner && std::holds_alternative<WarpDefinition>(owner->rig))
+                owner = project.object(owner->parent);
+            if (link->external || !owner || owner->parent != link->skeleton) return std::nullopt;
         }
-        RigDefinition definition = WarpDefinition{grid};
-        if (edit_property(window, definition))
-            apply_property(window, viewport, CreateObject{"Warp", selected.id, {}, {}, std::move(definition)}, context);
-    });
+        return parent;
+    };
+    registry.menu(*menu, {"mesh.create_warp", "Add Warp…", "Mesh", {}, input::InputContext::global,
+        false, false, [&window, &viewport, &animation, warp_parent](input::Trigger) {
+            const auto parent = warp_parent();
+            if (!parent) return;
+            WarpGrid grid{{-64, -64}, {64, 64}, 3, 3};
+            if (const auto* mesh = std::get_if<MeshDefinition>(&parent->rig)) {
+                BoundingBox2D bounds;
+                for (const auto& vertex : mesh->vertices)
+                    bounds.expand(vertex.position);
+                grid.minimum = bounds.minimum;
+                grid.maximum = bounds.maximum;
+            } else {
+                grid = std::get<WarpDefinition>(parent->rig).grid;
+            }
+            const auto selected = viewport.selected_object();
+            const auto character = viewport.previewed_character();
+            const auto session = viewport.project_session();
+            const auto& project = viewport.document();
+            const EditContext context{project.id(), project.revision()};
+            RigDefinition definition = WarpDefinition{grid};
+            if (edit_property(window, definition) && !animation.is_animating() && viewport.project_session() == session &&
+                viewport.previewed_character() == character && viewport.selected_object() == selected)
+                apply_property(window, viewport, CreateObject{"Warp", parent->id, {}, {}, std::move(definition)}, context);
+        }, [warp_parent] { return warp_parent().has_value(); }, input::EditorMode::setup});
     action("mesh.warp_targets", "Edit Warp Targets…", [](const RigDefinition& rig) {
         return std::holds_alternative<WarpDefinition>(rig);
     }, [&window, &viewport](const auto& selected, EditContext context) {
