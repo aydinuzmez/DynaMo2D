@@ -2437,6 +2437,77 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
         !registry.invoke("history.undo") || project.object(clip_id) != manual_value ||
         !registry.invoke("history.redo") || project.object(clip_id) != automatic_value) return fail(__LINE__);
     qInfo("Native Rig Controls Animate Value, slider, Key Edited and Auto Key verified");
+    const auto verify_stepped = [&](ObjectId id, bool is_boolean, double initial, double manual, double automatic) {
+        const auto setup = project.object(id);
+        const auto created = project.execute(CreateObject{"Stepped Control Clip", {}, {}, {},
+            AnimationDefinition{rig, 48000, 24, {}, {{id, AnimationChannel::control_value,
+                {{1, 0, initial, Interpolation::stepped}, {2, 48000, initial, Interpolation::stepped}}}}}});
+        if (!created) {
+            qWarning() << "Could not create stepped control clip:" << QString::fromStdString(created.error().detail);
+            return false;
+        }
+        if (!setup || created->created_objects.size() != 1) return false;
+        const auto stepped_clip_id = created->created_objects.front();
+        if (!animation.exercise_ffd_reopened_clip(stepped_clip_id, 0)) return false;
+        viewport.select_object(id);
+        registry.refresh_availability();
+        if (!animate_value->isEnabled() || !key_edited->isEnabled()) return false;
+        const auto submit_value = [&](double before, double value) {
+            QObject callbacks;
+            bool delivered = false;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* checkbox = dialog->findChild<QCheckBox*>("rig.controls.animated-boolean");
+                auto* number = dialog->findChild<QDoubleSpinBox*>("rig.controls.animated-value");
+                auto* box = dialog->findChild<QDialogButtonBox*>();
+                if (!box || dialog->findChild<QSlider*>("rig.controls.animated-slider") ||
+                    (is_boolean ? (!checkbox || number || checkbox->isChecked() != (before != 0)) :
+                     (checkbox || !number || number->decimals() != 0 || number->minimum() != 0 ||
+                      number->maximum() != 5 || number->value() != before))) {
+                    dialog->reject();
+                    return;
+                }
+                if (checkbox) checkbox->setChecked(value != 0);
+                else number->setValue(value);
+                delivered = true;
+                box->button(QDialogButtonBox::Ok)->click();
+            });
+            animate_value->click();
+            return delivered;
+        };
+        const auto original = project.object(stepped_clip_id);
+        const auto manual_revision = project.revision();
+        const auto manual_history = project.history_usage();
+        if (!original || !submit_value(initial, manual) ||
+            !animation.exercise_ffd_pending(id, AnimationChannel::control_value, manual) ||
+            project.object(stepped_clip_id) != original || project.revision() != manual_revision ||
+            project.history_usage().undo_entries != manual_history.undo_entries) return false;
+        key_edited->click();
+        auto expected_manual = *original;
+        std::get<AnimationDefinition>(expected_manual.rig).tracks.front().keys.front().value = manual;
+        if (project.object(stepped_clip_id) != expected_manual || project.object(id) != setup ||
+            project.revision() != manual_revision + 1 ||
+            project.history_usage().undo_entries != manual_history.undo_entries + 1 ||
+            !registry.invoke("history.undo") || project.object(stepped_clip_id) != original ||
+            !registry.invoke("history.redo") || project.object(stepped_clip_id) != expected_manual) return false;
+
+        const auto automatic_revision = project.revision();
+        const auto automatic_history = project.history_usage();
+        if (!registry.invoke("animation.auto_key") || !submit_value(manual, automatic) ||
+            !registry.invoke("animation.auto_key")) return false;
+        auto expected_automatic = expected_manual;
+        std::get<AnimationDefinition>(expected_automatic.rig).tracks.front().keys.front().value = automatic;
+        return project.object(stepped_clip_id) == expected_automatic && project.object(id) == setup &&
+            project.revision() == automatic_revision + 1 &&
+            project.history_usage().undo_entries == automatic_history.undo_entries + 1 &&
+            animation.exercise_pending_snapshot().second.empty() &&
+            registry.invoke("history.undo") && project.object(stepped_clip_id) == expected_manual &&
+            registry.invoke("history.redo") && project.object(stepped_clip_id) == expected_automatic;
+    };
+    if (!verify_stepped(boolean, true, 0, 1, 0)) return fail(__LINE__);
+    if (!verify_stepped(discrete, false, 1, 4, 2)) return fail(__LINE__);
+    qInfo("Native Rig Controls Boolean and Discrete Animate Key Edited, Auto Key and Undo/Redo verified");
     qInfo("Native Rig Controls dock creation, metadata, cancellation and atomic history verified");
     return true;
 }
@@ -2766,6 +2837,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             QDoubleSpinBox* number = nullptr;
             if (control.kind == ControlValueKind::boolean) {
                 toggle = fields.check("Value", current >= 0.5);
+                toggle->setObjectName("rig.controls.animated-boolean");
             } else {
                 const auto low = control.clamp ? control.minimum : std::min(-1e6, current);
                 const auto high = control.clamp ? control.maximum : std::max(1e6, current);
