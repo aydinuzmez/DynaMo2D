@@ -318,16 +318,20 @@
       "id": "PRO-014",
       "area": "Project and authoring",
       "requirement": "Welcome and recent projects",
-      "equivalent": "Project Open and New actions only",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Welcome dialog with recent projects and an editable rig sample",
+      "implementation_evidence": [
+        "editor/application/main.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-014-welcome-and-recent-projects-acceptance"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC01"
       ],
-      "gap": "Provide accessible recent-project access and sample discovery.",
+      "gap": "The broader integrated main window criterion remains PARTIAL. Windows native verification is separate.",
       "acceptance": "Provide accessible recent-project access and sample discovery.",
       "dependencies": [],
       "release": "Core v1.0",

@@ -115,6 +115,7 @@ class EditorWindow final : public QMainWindow {
                 return;
             open_file(file);
         };
+        add("project.welcome", "Welcome…", {}, [this] { show_welcome(); });
         add("project.new", "New Project", "New Project", [this] {
             if (!confirm_changes()) return;
             viewport->new_project();
@@ -341,6 +342,66 @@ class EditorWindow final : public QMainWindow {
 #endif
     }
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+    bool exercise_welcome(const foundation::input::ActionRegistry& actions) {
+        using namespace foundation;
+        const auto fail = [](const char* step) {
+            qWarning() << "Native welcome failed at" << step;
+            return false;
+        };
+        QEventLoop first_frame;
+        bool presented = false;
+        viewport->observe_outline_frames([&] {
+            presented = true;
+            QTimer::singleShot(0, &first_frame, &QEventLoop::quit);
+        });
+        QTimer::singleShot(2000, &first_frame, &QEventLoop::quit);
+        viewport->redraw();
+        first_frame.exec();
+        viewport->observe_outline_frames({});
+        if (!presented) return fail("first presentation");
+        const auto choose = [&](const char* action, const QString& expected_recent) {
+            bool checked = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* recent = dialog->findChild<QListWidget*>("project.welcome.recent");
+                auto* button = dialog->findChild<QPushButton*>(action);
+                checked = recent && button && button->isEnabled() && recent->accessibleName() == "Recent projects" &&
+                    (expected_recent.isEmpty() ? recent->count() == 0 :
+                        recent->count() == 1 && recent->item(0)->text() == expected_recent);
+                if (checked) {
+                    button->setFocus();
+                    QKeyEvent key(QEvent::KeyPress, Qt::Key_Space, {});
+                    QCoreApplication::sendEvent(button, &key);
+                    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, {});
+                    QCoreApplication::sendEvent(button, &release);
+                }
+                if (dialog->isVisible()) { checked = false; dialog->reject(); }
+            });
+            return actions.invoke("project.welcome") && checked;
+        };
+        const auto initial = viewport->project_session();
+        if (!choose("project.welcome.sample", {}) || viewport->project_session() == initial ||
+            !viewport->project_path().isEmpty() || !viewport->project_dirty()) return fail("sample launch");
+        auto& project = viewport->document();
+        const auto ids = project.traversal();
+        if (ids.size() != 3 || project.object(ids[0])->name != "Two-Bone Rig" ||
+            project.object(ids[1])->parent != ids[0] || project.object(ids[2])->parent != ids[1] ||
+            std::get<BoneDefinition>(project.object(ids[2])->rig).length != 36 ||
+            project.history_usage().undo_entries != 1) return fail("sample records");
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail("scratch");
+        const auto path = directory.filePath("Two Bones.dynamo");
+        if (!viewport->save_project(path)) return fail("save");
+        remember_project();
+        if (!actions.invoke("project.new") || !choose("project.welcome.open", path) ||
+            viewport->project_path() != path || viewport->document().traversal() != ids ||
+            viewport->project_dirty() || viewport->document().history_usage().undo_entries != 0)
+            return fail("recent project reopen");
+        qInfo("Native Welcome sample and recent project keyboard workflow verified");
+        return true;
+    }
+
     bool exercise_diagnostics(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         const QDir directory(recovery_root_);
@@ -772,6 +833,56 @@ class EditorWindow final : public QMainWindow {
         while (recent.size() > 12) recent.removeLast();
         editor_settings->setValue("project/v1/recent", recent);
     }
+    void show_welcome() {
+        QDialog dialog(this);
+        dialog.setWindowTitle("Welcome to DynaMo");
+        dialog.setObjectName("project.welcome.dialog");
+        QVBoxLayout layout(&dialog);
+        QLabel recent_label("Recent projects", &dialog);
+        QListWidget recent(&dialog);
+        recent.setObjectName("project.welcome.recent");
+        recent.setAccessibleName("Recent projects");
+        recent_label.setBuddy(&recent);
+        layout.addWidget(&recent_label);
+        layout.addWidget(&recent);
+        if (editor_settings) {
+            for (const auto& path : editor_settings->value("project/v1/recent").toStringList())
+                recent.addItem(path);
+        }
+        QDialogButtonBox buttons(QDialogButtonBox::Close, &dialog);
+        auto* open = buttons.addButton("Open Recent", QDialogButtonBox::ActionRole);
+        open->setObjectName("project.welcome.open");
+        auto* sample = buttons.addButton("Open Two-Bone Rig Sample", QDialogButtonBox::ActionRole);
+        sample->setObjectName("project.welcome.sample");
+        layout.addWidget(&buttons);
+        QLabel explanation("The sample opens as a new, editable project.", &dialog);
+        layout.addWidget(&explanation);
+        if (recent.count()) recent.setCurrentRow(0);
+        else recent_label.setText("No recent projects yet.");
+        open->setEnabled(recent.currentItem());
+        connect(&recent, &QListWidget::currentItemChanged, &dialog,
+                [open](QListWidgetItem* item) { open->setEnabled(item); });
+        connect(open, &QPushButton::clicked, &dialog, [&] { dialog.done(2); });
+        connect(&recent, &QListWidget::itemActivated, &dialog, [&] { dialog.done(2); });
+        connect(sample, &QPushButton::clicked, &dialog, [&] { dialog.done(3); });
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        dialog.resize(520, 310);
+        const auto result = dialog.exec();
+        if (result == 2 && recent.currentItem() && confirm_changes()) {
+            open_file(recent.currentItem()->text());
+        } else if (result == 3 && confirm_changes()) {
+            using namespace foundation;
+            viewport->new_project();
+            const auto created = viewport->document().execute(std::array<ProjectCommand, 3>{
+                CreateObject{"Two-Bone Rig", {}, {}, {}, SkeletonDefinition{}},
+                CreateObject{"Upper Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{48}},
+                CreateObject{"Lower Bone", rig_transaction_ref(1), {{}, {48, 0}}, {}, BoneDefinition{36}}
+            });
+            if (created) viewport->select_object(created->created_objects.back());
+            remove_recovery();
+            refresh_title();
+        }
+    }
     void open_file(const QString& path) {
         if (!viewport->open_project(path)) {
             show_file_error();
@@ -845,8 +956,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool rig_control_smoke = arguments.contains(QStringLiteral("--gpu-rig-control-authoring"));
     const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
+    const bool welcome_smoke = arguments.contains(QStringLiteral("--welcome-smoke"));
     const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
-    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke ||
+    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     const auto restart_at = arguments.indexOf(QStringLiteral("--workspace-restart-smoke"));
@@ -1586,6 +1698,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (welcome_smoke) {
+                app.exit(fresh && window.exercise_welcome(actions) ? 0 : 1);
+                return;
+            }
             if (diagnostics_smoke) {
                 app.exit(fresh && window.exercise_diagnostics(actions) ? 0 : 1);
                 return;
