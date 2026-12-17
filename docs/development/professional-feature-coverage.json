@@ -1141,20 +1141,21 @@
       "id": "PRO-049",
       "area": "Animation",
       "requirement": "Graph Editor and curve authoring",
-      "equivalent": "CurvesAndFrameConversion and native Graph interactions",
+      "equivalent": "Selected-channel graph overlays and atomic numeric interpolation and tangent edits",
       "implementation_evidence": [
+        "editor/application/animation_panel.cpp",
         "engine/animation/animation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L173"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-049-graph-curve-authoring"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC24"
       ],
-      "gap": "Complete multi-channel tangent editing, handles, interpolation and numeric controls.",
+      "gap": "Broader Graph Editor workflow acceptance remains open. Windows native verification is separate.",
       "acceptance": "Complete multi-channel tangent editing, handles, interpolation and numeric controls.",
       "dependencies": [],
       "release": "Core v1.0",

@@ -128,21 +128,34 @@ struct AnimationCanvas final : QWidget {
             painter.drawLine(QPointF(px, 20), QPointF(px, height() - 12));
             painter.drawText(QPointF(px + 2, 15), QString::number(static_cast<double>(tick) / 48000, 'f', 2));
         }
-        if (graph && track) {
-            painter.setPen(QColor(122, 232, 196));
-            QPainterPath curve;
-            bool started = false;
-            for (int px = gutter(); px < width(); ++px) {
-                const auto sample = sample_animation_number(*track, time(px));
-                if (!sample || !std::isfinite(*sample))
-                    continue;
-                if (!started) {
-                    curve.moveTo(px, y(*sample));
-                    started = true;
-                } else
-                    curve.lineTo(px, y(*sample));
+        if (graph) {
+            const auto draw_curve = [&](const AnimationTrack& row, QColor color, int step) {
+                painter.setPen(color);
+                QPainterPath curve;
+                bool started = false;
+                for (int px = gutter(); px < width(); px += step) {
+                    const auto sample = sample_animation_number(row, time(px));
+                    if (!sample || !std::isfinite(*sample)) continue;
+                    if (started) curve.lineTo(px, y(*sample));
+                    else {
+                        curve.moveTo(px, y(*sample));
+                        started = true;
+                    }
+                }
+                painter.drawPath(curve);
+            };
+            constexpr std::array colors{0x8ebafb, 0xeaa6db, 0xe4b98d, 0xc3adff};
+            int label_x = gutter();
+            for (std::size_t index = 0; index < lanes.size(); ++index) {
+                const auto& row = lanes[index];
+                if (row.track == track) continue;
+                const auto color = QColor::fromRgb(static_cast<QRgb>(colors[index % colors.size()]));
+                draw_curve(*row.track, color, 2);
+                const auto label = painter.fontMetrics().elidedText(row.label, Qt::ElideRight, 150);
+                if (label_x < width()) painter.drawText(QPointF(label_x, height() - 3), label);
+                label_x += painter.fontMetrics().horizontalAdvance(label) + 14;
             }
-            painter.drawPath(curve);
+            if (track) draw_curve(*track, QColor(122, 232, 196), 1);
         }
         painter.setPen(QColor(250, 186, 117));
         painter.drawLine(QPointF(x(playhead), 20), QPointF(x(playhead), height()));
@@ -484,13 +497,24 @@ struct AnimationPanel::State {
         }
         curve->low = -1;
         curve->high = 1;
-        if (track)
-            for (const auto& key : track->keys)
+        curve->lanes.clear();
+        const auto include_range = [&](const AnimationTrack& row) {
+            for (const auto& key : row.keys)
                 if (const auto numeric = std::get_if<double>(&key.value);
                     numeric && std::abs(*numeric) < 1e20) {
                     curve->low = std::min(curve->low, *numeric);
                     curve->high = std::max(curve->high, *numeric);
                 }
+        };
+        if (track) include_range(*track);
+        for (const auto& row : timeline->lanes) {
+            if (row.track == track || !selected_tracks.contains(track_id(*row.track))) continue;
+            if (std::ranges::none_of(row.track->keys, [](const auto& key) {
+                    return std::holds_alternative<double>(key.value);
+                })) continue;
+            curve->lanes.push_back(row);
+            include_range(*row.track);
+        }
     }
     [[nodiscard]] int channel_index() const {
         return channels->currentIndex() < 0 ? -1 : channels->currentData().toInt();
@@ -1156,36 +1180,82 @@ struct AnimationPanel::State {
         edit(UpdateRig{id, std::move(changed)});
     }
     void change_curve() {
-        if (!animating() || !data || channel_index() < 0)
-            return;
-        const auto& row = data->tracks[static_cast<std::size_t>(channel_index())];
-        const auto& selected = selected_keys;
-        if (selected.empty())
-            return;
-        const auto key_id = *selected.begin();
-        const auto original = std::ranges::find(row.keys, key_id, &AnimationKey::id);
-        if (original == row.keys.end())
-            return;
-        const QStringList modes{"Stepped", "Linear", "Bézier"};
-        bool ok = false;
-        const auto selection = QInputDialog::getItem(&panel, "Interpolation", "Curve", modes,
-                                                     static_cast<int>(original->interpolation), false, &ok);
-        if (!ok)
-            return;
-        auto key = *original;
-        key.interpolation = static_cast<Interpolation>(modes.indexOf(selection));
-        if (key.interpolation == Interpolation::bezier) {
-            constexpr std::array fields{"First time", "First value", "Second time", "Second value"};
-            for (std::size_t i = 0; i < key.handles.size(); ++i) {
-                const double bound = i % 2 ? 16.0 : 1.0;
-                key.handles[i] =
-                    QInputDialog::getDouble(&panel, "Bézier Handles", QString::fromLatin1(fields[i]),
-                                            key.handles[i], i % 2 ? -bound : 0, bound, 3, &ok);
-                if (!ok)
-                    return;
+        if (!animating() || !data || selected_keys.empty()) return;
+        const auto session = viewport.project_session();
+        const auto stamp = viewport.document().revision();
+        const auto clip = id;
+        const auto selected = selected_keys;
+        EditAnimationKeys edits{clip, {}};
+        bool stepped_only = false;
+        for (const auto& track : data->tracks) {
+            for (const auto& key : track.keys) {
+                if (!selected.contains(key.id)) continue;
+                edits.edits.push_back({track.target, track.channel, key.id, key});
+                const auto record = viewport.document().object(track.target);
+                const auto* control = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
+                stepped_only |= track.channel == AnimationChannel::attachment ||
+                    track.channel == AnimationChannel::draw_order || track.channel == AnimationChannel::ik_bend ||
+                    (track.channel == AnimationChannel::control_value && control &&
+                     control->kind != ControlValueKind::scalar);
             }
         }
-        key_edit(std::move(key));
+        if (edits.edits.empty()) return;
+        const auto initial = *edits.edits.front().value;
+        QDialog dialog(&panel);
+        dialog.setWindowTitle("Edit Selected Key Interpolation");
+        dialog.setObjectName("animation.interpolation.dialog");
+        QFormLayout form(&dialog);
+        QLabel count(QStringLiteral("%1 selected keys").arg(edits.edits.size()), &dialog);
+        form.addRow(&count);
+        QComboBox mode(&dialog);
+        mode.setObjectName("animation.interpolation.mode");
+        mode.setAccessibleName("Interpolation");
+        mode.addItem("Stepped");
+        if (!stepped_only) mode.addItems({"Linear", "Bézier"});
+        mode.setCurrentIndex(stepped_only ? 0 : static_cast<int>(initial.interpolation));
+        form.addRow("Interpolation", &mode);
+        constexpr std::array labels{"First time", "First value", "Second time", "Second value"};
+        std::array<QDoubleSpinBox*, 4> handles{};
+        for (std::size_t index = 0; index < handles.size(); ++index) {
+            auto* field = new QDoubleSpinBox(&dialog);
+            handles[index] = field;
+            field->setObjectName(QStringLiteral("animation.interpolation.handle.%1").arg(index));
+            field->setAccessibleName(QString::fromLatin1(labels[index]));
+            field->setDecimals(6);
+            field->setRange(index % 2 ? -16.0 : 0.0, index % 2 ? 16.0 : 1.0);
+            field->setValue(initial.handles[index]);
+            form.addRow(QString::fromLatin1(labels[index]), field);
+        }
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        QLabel error(&dialog);
+        error.setWordWrap(true);
+        form.addRow(&error);
+        form.addRow(&buttons);
+        const auto refresh_fields = [&] {
+            const bool bezier = mode.currentIndex() == static_cast<int>(Interpolation::bezier);
+            for (auto* field : handles) field->setEnabled(bezier);
+            const bool valid = !bezier || handles[0]->value() <= handles[2]->value();
+            buttons.button(QDialogButtonBox::Ok)->setEnabled(valid);
+            error.setText(valid ? QString{} : QStringLiteral("First handle time must not exceed second handle time."));
+        };
+        QObject::connect(&mode, &QComboBox::currentIndexChanged, &dialog, refresh_fields);
+        for (auto* field : handles) QObject::connect(field, &QDoubleSpinBox::valueChanged, &dialog, refresh_fields);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        refresh_fields();
+        if (dialog.exec() != QDialog::Accepted) return;
+        if (!animating() || viewport.project_session() != session || viewport.document().revision() != stamp ||
+            id != clip || selected_keys != selected) {
+            status->setText("The selection or animation changed. No keys were edited.");
+            return;
+        }
+        for (auto& entry : edits.edits) {
+            entry.value->interpolation = static_cast<Interpolation>(mode.currentIndex());
+            if (entry.value->interpolation == Interpolation::bezier)
+                for (std::size_t index = 0; index < handles.size(); ++index)
+                    entry.value->handles[index] = handles[index]->value();
+        }
+        edit(std::move(edits));
     }
 };
 
@@ -2717,6 +2787,46 @@ bool AnimationPanel::exercise() {
     refresh();
     if (s.active_track()->keys.front().time != first.time)
         return failed(__LINE__);
+    const auto batch_before = s.viewport.document().object(s.id);
+    const auto batch_revision = s.viewport.document().revision();
+    const auto batch_history = s.viewport.document().history_usage();
+    auto expected = *batch_before;
+    constexpr std::array values{0.125, -0.25, 0.875, 1.25};
+    const auto selection_before_batch = s.selected_keys;
+    s.selected_keys.clear();
+    for (auto& row : std::get<AnimationDefinition>(expected.rig).tracks) {
+        auto& key = row.keys.front();
+        s.selected_keys.insert(key.id);
+        key.interpolation = Interpolation::bezier;
+        key.handles = values;
+    }
+    bool invalid_blocked = false;
+    QTimer::singleShot(0, this, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog || dialog->objectName() != "animation.interpolation.dialog") return;
+        auto* mode = dialog->findChild<QComboBox*>("animation.interpolation.mode");
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        std::array<QDoubleSpinBox*, 4> fields{};
+        for (std::size_t index = 0; index < fields.size(); ++index)
+            fields[index] = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("animation.interpolation.handle.%1").arg(index));
+        if (!mode || !buttons || std::ranges::find(fields, nullptr) != fields.end()) { dialog->reject(); return; }
+        mode->setCurrentIndex(static_cast<int>(Interpolation::bezier));
+        fields[0]->setValue(1);
+        fields[2]->setValue(0);
+        invalid_blocked = !buttons->button(QDialogButtonBox::Ok)->isEnabled();
+        for (std::size_t index = 0; index < fields.size(); ++index) fields[index]->setValue(values[index]);
+        buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    if (!s.actions.invoke("animation.curve") || !invalid_blocked ||
+        s.viewport.document().object(s.id) != expected || s.viewport.document().revision() != batch_revision + 1 ||
+        s.viewport.document().history_usage().undo_entries != batch_history.undo_entries + 1 ||
+        !s.actions.invoke("history.undo") || s.viewport.document().object(s.id) != batch_before ||
+        !s.actions.invoke("history.redo") || s.viewport.document().object(s.id) != expected ||
+        !s.actions.invoke("history.undo") || s.viewport.document().object(s.id) != batch_before)
+        return failed(__LINE__);
+    s.selected_keys = selection_before_batch;
+    if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
+    qInfo("Native Graph multi-channel numeric interpolation, invalid handles and exact history verified");
     auto* tabs = findChild<QTabWidget*>();
     if (!tabs)
         return failed(__LINE__);
@@ -2830,7 +2940,7 @@ bool AnimationPanel::exercise() {
     s.filter->setText("Nothing matches");
     s.filter->clear();
     if (s.selected_tracks.size() != 2 || s.hierarchy->selectedItems().size() != 2 ||
-        s.selected_keys != kept_keys || s.curve->track != s.timeline->track)
+        s.selected_keys != kept_keys || s.curve->track != s.timeline->track || s.curve->lanes.size() != 1)
         return failed(__LINE__);
     auto& project = s.viewport.document();
     std::vector<ObjectId> siblings;
