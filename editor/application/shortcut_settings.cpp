@@ -391,13 +391,14 @@ bool exercise_shortcut_settings(const input::ActionRegistry& actions, const inpu
     return verified;
 }
 
-void register_shortcut_settings(QMainWindow& window, input::ActionRegistry& actions,
+QMenu& register_shortcut_settings(QMainWindow& window, input::ActionRegistry& actions,
                                 input::ShortcutManager& manager, QSettings& settings) {
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Settings"));
     actions.menu(*menu, {"settings.shortcuts", "Keyboard Shortcuts…", "Settings", {},
                          input::InputContext::global, false, false, [&](input::Trigger) {
                              edit_shortcuts(window, actions, manager, settings);
                          }});
+    return *menu;
 }
 
 } // namespace foundation

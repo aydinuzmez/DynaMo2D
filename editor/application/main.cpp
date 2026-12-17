@@ -27,6 +27,7 @@
 #include <QPushButton>
 #include <set>
 #include <QLineEdit>
+#include <QCheckBox>
 #include <QEventLoop>
 #include <QPointer>
 #include <QLabel>
@@ -93,6 +94,72 @@ class MeshWindowTrace final : public QObject {
     foundation::Viewport& viewport_;
     int remaining_ = 64;
 };
+
+using DisplayPreferences = foundation::Viewport::DisplayPreferences;
+struct DisplayOption {
+    const char* key;
+    const char* label;
+    bool DisplayPreferences::*field;
+};
+constexpr std::array display_options{
+    DisplayOption{"grid", "Show grid", &DisplayPreferences::grid},
+    DisplayOption{"overlays", "Show selection overlays", &DisplayPreferences::overlays},
+    DisplayOption{"bones", "Show bones", &DisplayPreferences::bones},
+    DisplayOption{"bone_names", "Show bone names", &DisplayPreferences::bone_names},
+    DisplayOption{"wireframe", "Show wireframe", &DisplayPreferences::wireframe},
+    DisplayOption{"nearest", "Use nearest-neighbor texture filtering", &DisplayPreferences::nearest},
+    DisplayOption{"light_background", "Use lighter viewport background", &DisplayPreferences::light_background}
+};
+QString display_setting_key(const DisplayOption& option) {
+    return QStringLiteral("viewport/v1/") + QString::fromLatin1(option.key);
+}
+DisplayPreferences read_display_preferences(const QSettings& settings) {
+    DisplayPreferences preferences;
+    for (const auto& option : display_options)
+        preferences.*option.field = settings.value(display_setting_key(option), preferences.*option.field).toBool();
+    return preferences;
+}
+
+void register_display_settings(QMenu& menu, foundation::input::ActionRegistry& actions,
+                               foundation::Viewport& viewport, QSettings& settings) {
+    using namespace foundation::input;
+    viewport.set_display_preferences(read_display_preferences(settings));
+    actions.menu(menu, {"settings.viewport", "Viewport Preferences…", "Settings", {},
+        InputContext::global, false, false, [&](Trigger) {
+            QDialog dialog(&menu);
+            dialog.setWindowTitle("Viewport Preferences");
+            dialog.setObjectName("settings.viewport.dialog");
+            QVBoxLayout layout(&dialog);
+            std::array<QCheckBox*, display_options.size()> fields{};
+            const auto load = [&](DisplayPreferences preferences) {
+                for (std::size_t i = 0; i < fields.size(); ++i)
+                    fields[i]->setChecked(preferences.*display_options[i].field);
+            };
+            for (std::size_t i = 0; i < fields.size(); ++i) {
+                const auto& option = display_options[i];
+                fields[i] = new QCheckBox(QString::fromLatin1(option.label), &dialog);
+                fields[i]->setObjectName(QString::fromLatin1(option.key));
+                fields[i]->setAccessibleName(fields[i]->text());
+                layout.addWidget(fields[i]);
+            }
+            load(viewport.display_preferences());
+            QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults, &dialog);
+            layout.addWidget(&buttons);
+            QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            QObject::connect(buttons.button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, &dialog,
+                             [&] { load(DisplayPreferences{}); });
+            if (dialog.exec() != QDialog::Accepted) return;
+            DisplayPreferences preferences;
+            for (std::size_t i = 0; i < fields.size(); ++i) {
+                const auto& option = display_options[i];
+                preferences.*option.field = fields[i]->isChecked();
+                settings.setValue(display_setting_key(option), preferences.*option.field);
+            }
+            settings.sync();
+            viewport.set_display_preferences(preferences);
+        }});
+}
 
 class EditorWindow final : public QMainWindow {
   public:
@@ -342,6 +409,67 @@ class EditorWindow final : public QMainWindow {
 #endif
     }
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+    bool exercise_display_settings(const foundation::input::ActionRegistry& actions) {
+        if (!editor_settings) return false;
+        QEventLoop first_frame;
+        bool presented = false;
+        viewport->observe_outline_frames([&] {
+            presented = true;
+            QTimer::singleShot(0, &first_frame, &QEventLoop::quit);
+        });
+        QTimer::singleShot(2000, &first_frame, &QEventLoop::quit);
+        viewport->redraw();
+        first_frame.exec();
+        viewport->observe_outline_frames({});
+        if (!presented) return false;
+        const auto revision = viewport->document().revision();
+        const auto history = viewport->document().history_usage();
+        const auto drive = [&](bool accept, bool reset) {
+            bool delivered = false;
+            QTimer::singleShot(0, this, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "settings.viewport.dialog") return;
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!buttons) { dialog->reject(); return; }
+                for (const auto& option : display_options) {
+                    auto* field = dialog->findChild<QCheckBox*>(QString::fromLatin1(option.key));
+                    if (!field || field->accessibleName() != QString::fromLatin1(option.label)) {
+                        dialog->reject();
+                        return;
+                    }
+                    field->setFocus();
+                    QKeyEvent press(QEvent::KeyPress, Qt::Key_Space, {});
+                    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, {});
+                    QCoreApplication::sendEvent(field, &press);
+                    QCoreApplication::sendEvent(field, &release);
+                }
+                if (reset) buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+                buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+                delivered = !dialog->isVisible();
+            });
+            return actions.invoke("settings.viewport") && delivered;
+        };
+        const auto saved = [&] {
+            const QSettings reopened(editor_settings->fileName(), QSettings::IniFormat);
+            return read_display_preferences(reopened);
+        };
+        const DisplayPreferences defaults;
+        const DisplayPreferences changed{false, false, false, true, true, true, true};
+        if (viewport->display_preferences() != defaults || !drive(false, false) ||
+            viewport->display_preferences() != defaults || saved() != defaults ||
+            !drive(true, false) || viewport->display_preferences() != changed || saved() != changed)
+            return false;
+        viewport->set_display_preferences(defaults);
+        viewport->set_display_preferences(saved());
+        if (viewport->display_preferences() != changed || !drive(true, true) ||
+            viewport->display_preferences() != defaults || saved() != defaults ||
+            viewport->document().revision() != revision || viewport->project_dirty() ||
+            viewport->document().history_usage().undo_entries != history.undo_entries ||
+            viewport->document().history_usage().redo_entries != history.redo_entries) return false;
+        qInfo("Native viewport preferences verified keyboard access, Cancel, persistence and Restore Defaults");
+        return true;
+    }
+
     bool exercise_selection_groups(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         const auto fail = [](const char* step) {
@@ -1018,9 +1146,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
     const bool selection_groups_smoke = arguments.contains(QStringLiteral("--selection-groups-smoke"));
+    const bool preferences_smoke = arguments.contains(QStringLiteral("--preferences-smoke"));
     const bool welcome_smoke = arguments.contains(QStringLiteral("--welcome-smoke"));
     const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
-    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke ||
+    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     const auto restart_at = arguments.indexOf(QStringLiteral("--workspace-restart-smoke"));
@@ -1602,8 +1731,6 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
         }
     }
-    if (arguments.contains(QStringLiteral("--wireframe")))
-        viewport->show_wireframe();
     if (count)
         viewport->benchmark(std::min(count, 100000U),
                             arguments.contains(QStringLiteral("--multiple-textures")));
@@ -1714,8 +1841,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                     workspace_settings->value("input/v1/profile").toByteArray());
                 profile && profile->diagnostics.empty())
                 shortcuts->use_profile(std::move(*profile));
-        foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings);
+        auto& settings_menu = foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings);
+        register_display_settings(settings_menu, actions, *viewport, *workspace_settings);
     }
+    if (arguments.contains(QStringLiteral("--wireframe")))
+        viewport->show_wireframe();
     if (animation_panel)
         animation_panel->on_mode_change([&] {
             rig_controls->cancel_mode_gestures();
@@ -1781,6 +1911,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (preferences_smoke) {
+                app.exit(fresh && window.exercise_display_settings(actions) &&
+                    foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) ? 0 : 1);
+                return;
+            }
             if (selection_groups_smoke) {
                 app.exit(fresh && window.exercise_selection_groups(actions) ? 0 : 1);
                 return;

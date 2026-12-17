@@ -44,6 +44,13 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString frame_metrics() const;
     [[nodiscard]] QString attachment_metrics() const;
     [[nodiscard]] QString ffd_rig_scope(ObjectId rig) const;
+    struct DisplayPreferences {
+        bool grid = true, overlays = true, bones = true, bone_names = false, wireframe = false;
+        bool nearest = false, light_background = false;
+        friend bool operator==(const DisplayPreferences&, const DisplayPreferences&) = default;
+    };
+    [[nodiscard]] DisplayPreferences display_preferences() const noexcept;
+    void set_display_preferences(DisplayPreferences preferences);
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }
     [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const {

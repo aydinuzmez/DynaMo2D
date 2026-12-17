@@ -292,22 +292,23 @@
       "id": "PRO-013",
       "area": "Project and authoring",
       "requirement": "Editor settings and shortcuts",
-      "equivalent": "Versioned DynaMo Default and shortcut preferences",
+      "equivalent": "Persistent viewport preferences and versioned keyboard shortcut profiles",
       "implementation_evidence": [
-        "editor/application/rig_controls.hpp"
+        "editor/application/main.cpp",
+        "editor/application/shortcut_settings.cpp",
+        "editor/viewport/viewport.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L184",
-        "docs/development/PHASE_07_VERIFICATION.md#L180"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-013-editor-settings-and-shortcuts"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC35",
         "DYN-P07-AC31"
       ],
-      "gap": "Verify discoverability, conflict handling, accessibility and complete settings persistence.",
+      "gap": "Verified viewport display preferences and shortcut settings. Broader Phase 07 settings and diagnostics remain PARTIAL.",
       "acceptance": "Verify discoverability, conflict handling, accessibility and complete settings persistence.",
       "dependencies": [],
       "release": "Core v1.0",

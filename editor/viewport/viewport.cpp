@@ -1780,6 +1780,21 @@ QString Viewport::attachment_metrics() const {
     return detail;
 }
 
+Viewport::DisplayPreferences Viewport::display_preferences() const noexcept {
+    return {grid_, overlays_, show_bones_, bone_names_, wire_, nearest_, alternate_background_};
+}
+
+void Viewport::set_display_preferences(DisplayPreferences preferences) {
+    grid_ = preferences.grid;
+    overlays_ = preferences.overlays;
+    show_bones_ = preferences.bones;
+    bone_names_ = preferences.bone_names;
+    wire_ = preferences.wireframe;
+    nearest_ = preferences.nearest;
+    alternate_background_ = preferences.light_background;
+    schedule_draw();
+}
+
 QString Viewport::status() const {
     const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope
         : gesture_scope_.isEmpty() ? edit_scope_status_ : gesture_scope_;

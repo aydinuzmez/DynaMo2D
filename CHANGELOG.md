@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added keyboard-accessible Viewport Preferences for persistent display settings, with Cancel and Restore Defaults.
+
 - The Graph Editor shows selected numeric channels together and applies interpolation and numeric Bézier changes to selected keys in one undoable operation.
 
 - Added a paused animation mix preview with adjustable blend weight. Closing the preview restores the active pose and leaves project data unchanged.
