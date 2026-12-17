@@ -2180,7 +2180,8 @@ bool exercise_mesh_editor(QMainWindow& window, Viewport& viewport, const QString
     return false;
 }
 
-bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, input::ActionRegistry& registry) {
+bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, AnimationPanel& animation,
+                                     input::ActionRegistry& registry) {
     const auto fail = [](int line) {
         qWarning() << "Native Rig Controls authoring failed at line" << line;
         return false;
@@ -2302,6 +2303,50 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, inp
         !change_value(discrete, "Mouth Shape", ControlValueKind::discrete, 3, 0, 5)) return fail(__LINE__);
     if (!registry.invoke("animation.mode") || add->isEnabled() || edit->isEnabled() ||
         !registry.invoke("animation.mode")) return fail(__LINE__);
+    auto* reset = dock->findChild<QToolButton*>("rig.controls.reset");
+    if (!reset || reset->isEnabled()) return fail(__LINE__);
+    const auto setup_record = project.object(scalar);
+    const auto clip = project.execute(CreateObject{"Control Reset Clip", {}, {}, {},
+        AnimationDefinition{rig, 48000, 24, {}, {{scalar, AnimationChannel::control_value,
+            {{1, 0, -0.5}, {2, 48000, 0.125}}}}}});
+    if (!clip || clip->created_objects.size() != 1) return fail(__LINE__);
+    const auto clip_id = clip->created_objects.front();
+    if (!animation.exercise_ffd_reopened_clip(clip_id, 0)) return fail(__LINE__);
+    viewport.select_object(scalar);
+    registry.refresh_availability();
+    if (!reset->isEnabled()) return fail(__LINE__);
+    const auto original_clip = project.object(clip_id);
+    const auto reset_revision = project.revision();
+    const auto reset_history = project.history_usage();
+    reset->click();
+    if (!animation.exercise_ffd_pending(scalar, AnimationChannel::control_value, 0.75) ||
+        project.object(clip_id) != original_clip || project.revision() != reset_revision ||
+        !registry.invoke("animation.key_edited")) return fail(__LINE__);
+    auto expected_clip = *original_clip;
+    std::get<AnimationDefinition>(expected_clip.rig).tracks.front().keys.front().value = 0.75;
+    if (project.object(clip_id) != expected_clip || project.object(scalar) != setup_record ||
+        project.revision() != reset_revision + 1 ||
+        project.history_usage().undo_entries != reset_history.undo_entries + 1 ||
+        !registry.invoke("history.undo") || project.object(clip_id) != original_clip ||
+        !registry.invoke("history.redo") || project.object(clip_id) != expected_clip) return fail(__LINE__);
+    const auto no_op_revision = project.revision();
+    reset->click();
+    if (project.revision() != no_op_revision || !animation.exercise_pending_snapshot().second.empty())
+        return fail(__LINE__);
+    if (!registry.invoke("history.undo") || project.object(clip_id) != original_clip) return fail(__LINE__);
+    const std::array other_edit{AnimationPreviewValue{boolean, AnimationChannel::control_value, 1}};
+    animation.stage_inspector_values(other_edit);
+    if (!animation.exercise_ffd_pending(boolean, AnimationChannel::control_value, 1) ||
+        !registry.invoke("animation.auto_key")) return fail(__LINE__);
+    const auto auto_revision = project.revision();
+    reset->click();
+    if (project.revision() != auto_revision + 1 || project.object(clip_id) != expected_clip ||
+        project.object(scalar) != setup_record ||
+        !animation.exercise_ffd_pending(boolean, AnimationChannel::control_value, 1) ||
+        !registry.invoke("animation.auto_key") ||
+        !registry.invoke("history.undo") || project.object(clip_id) != original_clip ||
+        !registry.invoke("history.redo") || project.object(clip_id) != expected_clip) return fail(__LINE__);
+    qInfo("Native Rig Controls Reset to Setup, Key Edited, Auto Key and Undo/Redo verified");
     qInfo("Native Rig Controls dock creation, metadata, cancellation and atomic history verified");
     return true;
 }
@@ -2587,6 +2632,31 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             }, [&viewport, edit] { return control_owner(viewport, edit).has_value(); }, input::EditorMode::setup});
         if (auto* control_button = window.findChild<QToolButton*>(QString::fromLatin1(button)))
             control_button->setDefaultAction(menu_action);
+    }
+    const auto reset_target = [&viewport, &animation]() -> std::optional<ObjectRecord> {
+        if (viewport.selected_objects().size() != 1 ||
+            !animation.can_edit_inspector_channel(viewport.selected_object(), AnimationChannel::control_value))
+            return {};
+        const auto record = viewport.document().object(viewport.selected_object());
+        if (!record || !std::holds_alternative<ControlDefinition>(record->rig)) return {};
+        const auto actor = viewport.document().object(viewport.previewed_character());
+        const auto* link = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
+        if (link && (link->external || link->skeleton != record->parent)) return {};
+        return record;
+    };
+    auto* reset = registry.menu(*menu, {"rig.reset_control", "Reset Rig Control to Setup", "Rig", {},
+        input::InputContext::global, false, false, [&animation, reset_target](input::Trigger) {
+            const auto record = reset_target();
+            if (!record) return;
+            const auto setup = std::get<ControlDefinition>(record->rig).value;
+            if (animation.deformation_value(record->id, AnimationChannel::control_value, setup) == setup) return;
+            animation.pause_deformation_playback();
+            const std::array values{AnimationPreviewValue{record->id, AnimationChannel::control_value, setup}};
+            animation.stage_inspector_values(values, true);
+        }, [reset_target] { return reset_target().has_value(); }, input::EditorMode::animate});
+    if (auto* button = window.findChild<QToolButton*>("rig.controls.reset")) {
+        button->setDefaultAction(reset);
+        button->setText("Reset to Setup");
     }
     registry.menu(*menu, {"mesh.from_region", "Create Mesh from Region…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {

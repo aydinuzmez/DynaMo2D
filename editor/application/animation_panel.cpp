@@ -1531,8 +1531,8 @@ void AnimationPanel::stage_deformation(std::span<const AnimationPreviewValue> va
     stage_authoring_values(values, isolate_auto_key);
 }
 
-void AnimationPanel::stage_inspector_values(std::span<const AnimationPreviewValue> values) {
-    stage_authoring_values(values, false);
+void AnimationPanel::stage_inspector_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key) {
+    stage_authoring_values(values, isolate_auto_key);
 }
 
 bool AnimationPanel::exercise_ffd_pending(ObjectId target, AnimationChannel channel, double value) const {

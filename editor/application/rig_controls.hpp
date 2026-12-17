@@ -135,7 +135,7 @@ class RigControls {
         auto* controls_panel = new QWidget(controls_dock);
         auto* controls_layout = new QVBoxLayout(controls_panel);
         auto* control_buttons = new QHBoxLayout;
-        for (const auto* id : {"rig.controls.add", "rig.controls.edit"}) {
+        for (const auto* id : {"rig.controls.add", "rig.controls.edit", "rig.controls.reset"}) {
             auto* button = new QToolButton(controls_panel);
             button->setObjectName(QString::fromLatin1(id));
             button->setToolButtonStyle(Qt::ToolButtonTextOnly);

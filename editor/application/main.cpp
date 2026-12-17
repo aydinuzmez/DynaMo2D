@@ -566,8 +566,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
-                    const bool ok = viewport->isExposed() &&
-                        foundation::exercise_rig_control_authoring(window, *viewport, actions);
+                    const bool ok = viewport->isExposed() && animation_panel &&
+                        foundation::exercise_rig_control_authoring(window, *viewport, *animation_panel, actions);
                     app.exit(ok ? 0 : 1);
                 });
                 return;

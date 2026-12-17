@@ -23,7 +23,7 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] bool keyed_here(ObjectId target, AnimationChannel channel) const;
     void pause_deformation_playback();
     void stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
-    void stage_inspector_values(std::span<const AnimationPreviewValue> values);
+    void stage_inspector_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
     [[nodiscard]] bool exercise_ffd_pending(ObjectId target, AnimationChannel channel, double value) const;
     [[nodiscard]] std::pair<AnimationTick,
         std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>>>
