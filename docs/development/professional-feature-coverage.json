@@ -875,23 +875,20 @@
       "id": "PRO-038",
       "area": "Mesh and deformation",
       "requirement": "Manual and automatic triangulation",
-      "equivalent": "Manual ordered boundary and automatic constrained rebuild from mesh contours",
+      "equivalent": "Authored constrained contours and automatic outline triangulation with exact history",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-outline-rebuild-and-geometry-feedback",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-uv-interruption-and-nested-contour-evidence",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-nested-alpha-contours-and-tree-filter-tracing"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-038-manual-and-automatic-triangulation"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal with CPU deformation fallback. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Complete native acceptance for authored nested boundaries and invalid constrained contour arrangements.",
+      "gap": "Verified within the 3–256 vertex constrained rebuild limit. Criterion 15 native reliability remains independently open.",
       "acceptance": "Provide artist-directed edges plus automatic valid triangulation with reversible rebuild.",
       "dependencies": [],
       "release": "Core v1.0",
