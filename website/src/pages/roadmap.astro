@@ -38,7 +38,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   <div class="panel roadmap-overview">
    <div>
     <h2>Road to v1.0</h2>
-    <p class="roadmap-number"><strong>{coverage.verified}/{coverage.total}</strong> Core requirements verified</p>
+    <p class="roadmap-number"><strong>{coverage.percentage}%</strong> Core coverage verified ({coverage.verified}/{coverage.total} requirements)</p>
     <progress value={coverage.verified} max={coverage.total} aria-label="Verified Core requirements"></progress>
     <p>{phases.completed}/{phases.total} historical Core phases complete</p>
    </div>
