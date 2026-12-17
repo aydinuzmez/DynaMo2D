@@ -2019,13 +2019,13 @@
       "test_evidence": [
         "docs/development/PHASE_07_VERIFICATION.md#pro-086-criterion-19-evidence-reconciliation"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
+      "implementation": "Implemented",
+      "verification": "PASS",
       "platform": "macOS ARM64 Release, Metal and CPU fallback. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC19"
       ],
-      "gap": "Criterion 19 passed in the documented macOS ARM64 Release scope. PRO-086 has no additional Core coverage credit at this checkpoint. Windows native workflow remains separately unverified.",
+      "gap": "Windows native editor and D3D12 runtime are tracked separately.",
       "acceptance": "Complete reorder and stage editing with clear validation and contextual preview.",
       "dependencies": [],
       "release": "Core v1.0",
