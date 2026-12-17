@@ -1006,6 +1006,26 @@ class DeformerStackDock final : public QDockWidget {
         fields->addRow(QStringLiteral("Strength"), strength_);
         layout->addLayout(fields);
         apply_ = add_button(*layout, "Apply Stage", "stack.apply", [this] { apply(); });
+        ffd_fields_ = new QWidget(content);
+        auto* ffd_form = new QFormLayout(ffd_fields_);
+        ffd_binding_ = new QComboBox(ffd_fields_);
+        ffd_binding_->setObjectName(QStringLiteral("stack.ffd.binding"));
+        ffd_form->addRow(QStringLiteral("Setup FFD Vertex"), ffd_binding_);
+        for (const auto& [field, axis, name] : {
+                 std::tuple{&ffd_x_, "Offset X", "stack.ffd.x"},
+                 std::tuple{&ffd_y_, "Offset Y", "stack.ffd.y"}}) {
+            *field = new QDoubleSpinBox(ffd_fields_);
+            (*field)->setObjectName(QString::fromLatin1(name));
+            (*field)->setRange(-1e6, 1e6);
+            (*field)->setDecimals(6);
+            ffd_form->addRow(QString::fromLatin1(axis), *field);
+            QObject::connect(*field, &QDoubleSpinBox::valueChanged, this, [this] { update_actions(); });
+        }
+        auto* ffd_buttons = new QVBoxLayout;
+        ffd_apply_ = add_button(*ffd_buttons, "Apply Setup Offset", "stack.ffd.apply", [this] { apply_ffd(); });
+        ffd_form->addRow(ffd_buttons);
+        layout->addWidget(ffd_fields_);
+        QObject::connect(ffd_binding_, &QComboBox::currentIndexChanged, this, [this] { load_ffd(); });
         arrange_ = add_button(*layout, "Edit Order, Stages and Parameters…", "stack.arrange", [this] {
             if (editable()) {
                 viewport_.select_object(record_->id);
@@ -1093,6 +1113,44 @@ class DeformerStackDock final : public QDockWidget {
         return actions_.mode() == input::EditorMode::setup && context_current() && writable(*record_);
     }
 
+    const ObjectRecord* ffd_binding() const {
+        const auto row = ffd_binding_->currentIndex();
+        return row >= 0 && static_cast<std::size_t>(row) < ffd_bindings_.size()
+            ? &ffd_bindings_[static_cast<std::size_t>(row)] : nullptr;
+    }
+
+    void load_ffd() {
+        const QSignalBlocker x_signals(ffd_x_), y_signals(ffd_y_);
+        const auto* binding = ffd_binding();
+        const auto offset = binding ? std::get<FfdVertexDefinition>(binding->rig).offset : Vector2{};
+        ffd_x_->setValue(offset.x);
+        ffd_y_->setValue(offset.y);
+        displayed_ffd_offset_ = {ffd_x_->value(), ffd_y_->value()};
+        update_actions();
+    }
+
+    Vector2 edited_ffd_offset(const FfdVertexDefinition& binding) const {
+        return {ffd_x_->value() == displayed_ffd_offset_.x ? binding.offset.x : ffd_x_->value(),
+                ffd_y_->value() == displayed_ffd_offset_.y ? binding.offset.y : ffd_y_->value()};
+    }
+
+    void apply_ffd() {
+        const auto* operation = stage();
+        const auto* binding = ffd_binding();
+        if (!operation || operation->kind != DeformerKind::ffd || !editable() || !binding ||
+            viewport_.selected_stack_stage() != Viewport::StackSelection{record_->id, operation->id} ||
+            viewport_.document().object(binding->id) != *binding) { refresh(); return; }
+        auto definition = std::get<FfdVertexDefinition>(binding->rig);
+        const auto offset = edited_ffd_offset(definition);
+        if (offset == definition.offset) return;
+        definition.offset = offset;
+        auto& project = viewport_.document();
+        const auto result = project.execute(UpdateRig{binding->id, definition}, {project.id(), revision_});
+        if (result) viewport_.redraw();
+        refresh();
+        status_->setText(result ? QStringLiteral("Setup offset updated") : QString::fromStdString(result.error().detail));
+    }
+
     void update_actions() {
         const auto* operation = stage();
         const bool can_edit = editable() && operation && operation->kind != DeformerKind::skinning;
@@ -1102,8 +1160,21 @@ class DeformerStackDock final : public QDockWidget {
         apply_->setEnabled(can_edit && (enabled_->isChecked() != operation->enabled || strength_edited));
         arrange_->setEnabled(editable());
         const bool current = operation && context_current();
-        controls_->setEnabled(current && (operation->kind == DeformerKind::ffd || operation->kind == DeformerKind::warp));
+        controls_->setEnabled(current && (operation->kind == DeformerKind::warp ||
+            (operation->kind == DeformerKind::ffd && mode_ == input::EditorMode::animate)));
         preview_->setEnabled(current);
+        const auto* binding = ffd_binding();
+        const bool setup_ffd = current && mode_ == input::EditorMode::setup && operation->kind == DeformerKind::ffd &&
+            viewport_.selected_stack_stage() == Viewport::StackSelection{record_->id, operation->id};
+        ffd_fields_->setVisible(setup_ffd);
+        const bool edit_offset = setup_ffd && can_edit && binding;
+        ffd_x_->setEnabled(edit_offset);
+        ffd_y_->setEnabled(edit_offset);
+        ffd_apply_->setEnabled(edit_offset && [&] {
+            const auto& definition = std::get<FfdVertexDefinition>(binding->rig);
+            return edited_ffd_offset(definition) != definition.offset;
+        }());
+
     }
 
     void run_selected(const char* action) {
@@ -1169,6 +1240,24 @@ class DeformerStackDock final : public QDockWidget {
                 if (stack().empty()) properties_->setText(QStringLiteral("Implicit evaluation order. Edit stages to configure an explicit stack."));
             }
             const auto* operation = stage();
+            const auto* prior_binding = ffd_binding();
+            const auto prior_id = prior_binding ? prior_binding->id : ObjectId{};
+            const QSignalBlocker binding_signals(ffd_binding_);
+            ffd_bindings_.clear();
+            ffd_binding_->clear();
+            if (operation && operation->kind == DeformerKind::ffd && mode == input::EditorMode::setup) {
+                const auto& project = viewport_.document();
+                for (auto id : project.ordered_children(mesh->id)) {
+                    const auto child = project.object(id);
+                    const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr;
+                    if (!binding) continue;
+                    ffd_binding_->addItem(QStringLiteral("%1 · Vertex %2:%3")
+                        .arg(QString::fromStdString(child->name)).arg(binding->vertex.scope).arg(binding->vertex.sequence));
+                    ffd_bindings_.push_back(*child);
+                    if (id == prior_id) ffd_binding_->setCurrentIndex(ffd_binding_->count() - 1);
+                }
+            }
+            load_ffd();
             enabled_->setChecked(operation && operation->enabled);
             strength_->setValue(operation ? operation->strength : 0);
             if (operation && operation->kind == DeformerKind::affine) {
@@ -1209,6 +1298,13 @@ class DeformerStackDock final : public QDockWidget {
     QCheckBox* enabled_;
     QDoubleSpinBox* strength_;
     QPushButton *apply_, *arrange_, *controls_, *preview_;
+    QWidget* ffd_fields_;
+    QComboBox* ffd_binding_;
+    QDoubleSpinBox *ffd_x_, *ffd_y_;
+    QPushButton* ffd_apply_;
+    std::vector<ObjectRecord> ffd_bindings_;
+    Vector2 displayed_ffd_offset_;
+
 };
 
 bool edit_mesh(QMainWindow& window, Viewport& viewport, ObjectId mesh, bool exercise = false,

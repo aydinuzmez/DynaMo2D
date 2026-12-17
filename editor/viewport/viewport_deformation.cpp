@@ -6891,6 +6891,68 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         auto* controls = dock ? dock->findChild<QPushButton*>("stack.controls") : nullptr;
         if (!dock || !dock->isVisible() || !rows || !enabled || !strength || !apply || !preview || !controls ||
             rows->count() != static_cast<int>(definition->stack.size())) return fail(__LINE__);
+        const auto ffd_stage = std::ranges::find(definition->stack, DeformerKind::ffd, &DeformerOperation::kind);
+        if (ffd_stage == definition->stack.end()) return fail(__LINE__);
+        rows->setCurrentRow(static_cast<int>(ffd_stage - definition->stack.begin()));
+        auto* binding_menu = dock->findChild<QComboBox*>("stack.ffd.binding");
+        auto* offset_x = dock->findChild<QDoubleSpinBox*>("stack.ffd.x");
+        auto* offset_y = dock->findChild<QDoubleSpinBox*>("stack.ffd.y");
+        auto* apply_offset = dock->findChild<QPushButton*>("stack.ffd.apply");
+        if (!binding_menu || !offset_x || !offset_y || !apply_offset || !binding_menu->isVisible() ||
+            binding_menu->count() < 1 || controls->isEnabled() || apply_offset->isEnabled())
+            return fail(__LINE__);
+        const auto setup_binding_id = std::ranges::find_if(bindings, [&](ObjectId id) {
+            const auto record = document().object(id);
+            const auto* binding = record ? std::get_if<FfdVertexDefinition>(&record->rig) : nullptr;
+            return binding && QStringLiteral("%1 · Vertex %2:%3")
+                .arg(QString::fromStdString(record->name)).arg(binding->vertex.scope).arg(binding->vertex.sequence)
+                == binding_menu->currentText();
+        });
+        if (setup_binding_id == bindings.end()) return fail(__LINE__);
+        const auto setup_binding = document().object(*setup_binding_id);
+        auto expected_binding = *setup_binding;
+        auto& setup_offset = std::get<FfdVertexDefinition>(expected_binding.rig).offset;
+        if (offset_x->value() != setup_offset.x || offset_y->value() != setup_offset.y) return fail(__LINE__);
+        setup_offset.x += 7.25;
+        setup_offset.y -= 3.5;
+        const auto setup_mesh = document().object(mesh->id);
+        const auto setup_revision = document().revision();
+        const auto setup_history = document().history_usage();
+        const auto positions = [&]() -> std::optional<std::vector<Vector2>> {
+            scene_.prepare();
+            const auto* current = stack_viewport_target(mesh->id);
+            if (!current || current->id != attachment->id) return {};
+            if (gpu_deformation_)
+                return renderer_ ? renderer_->verify_skin_positions(*current) : std::nullopt;
+            std::vector<Vector2> result;
+            for (std::uint32_t index = 0; index < current->mesh->vertices.size(); ++index)
+                result.push_back(mesh_world(*current, index));
+            return result;
+        };
+        const auto before_offset = positions();
+        offset_x->setValue(setup_offset.x);
+        offset_y->setValue(setup_offset.y);
+        if (!before_offset || !apply_offset->isEnabled() || document().revision() != setup_revision) return fail(__LINE__);
+        apply_offset->click();
+        const auto after_offset = positions();
+        const auto matches_positions = [](const auto& actual, const auto& expected, double tolerance) {
+            return actual && expected && std::ranges::equal(*actual, *expected, [tolerance](Vector2 a, Vector2 b) {
+                return std::hypot(a.x - b.x, a.y - b.y) <= tolerance;
+            });
+        };
+        if (!after_offset || after_offset->size() != before_offset->size() ||
+            matches_positions(after_offset, before_offset, 0.1) ||
+            document().object(*setup_binding_id) != expected_binding || document().object(mesh->id) != setup_mesh ||
+            document().revision() != setup_revision + 1 ||
+            document().history_usage().undo_entries != setup_history.undo_entries + 1 ||
+            !invoke("history.undo") || document().object(*setup_binding_id) != setup_binding ||
+            document().object(mesh->id) != setup_mesh || !matches_positions(positions(), before_offset, 0.002) ||
+            !invoke("history.redo") || document().object(*setup_binding_id) != expected_binding ||
+            document().object(mesh->id) != setup_mesh || !matches_positions(positions(), after_offset, 0.002) ||
+            !invoke("history.undo") || document().object(*setup_binding_id) != setup_binding) return fail(__LINE__);
+        dock->hide();
+        dock->show();
+        qInfo("Native Deformer Stack Setup FFD offsets preserve rest geometry and history");
         const auto warp_stage = std::ranges::find(definition->stack, DeformerKind::warp, &DeformerOperation::kind);
         if (warp_stage == definition->stack.end()) return fail(__LINE__);
         const auto warp_row = static_cast<int>(warp_stage - definition->stack.begin());
