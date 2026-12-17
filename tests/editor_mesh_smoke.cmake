@@ -114,6 +114,11 @@ if(NESTED_WARP_ONLY OR WEIGHT_BINDING_ONLY OR WEIGHT_CLEANUP_ONLY OR FFD_STAGE_O
             file(REMOVE_RECURSE "${fixture}")
             message(FATAL_ERROR "Standalone mesh fixture failed or did not complete (${backend}, ${result}):\n${log}")
         endif()
+        if(NESTED_WARP_ONLY AND (NOT log MATCHES "Native nested Warp framebuffer indicators over textured mesh verified" OR
+           NOT log MATCHES "Native nested Warp isolated enabled-state deformation and history verified"))
+            file(REMOVE_RECURSE "${fixture}")
+            message(FATAL_ERROR "Nested Warp framebuffer or isolated stage verification missing (${backend}):\n${log}")
+        endif()
         if(FFD_STAGE_ONE_ONLY AND (NOT log MATCHES "Mesh smoke workflow callback delivered true" OR
            NOT log MATCHES "Native FFD hard-selection world targets and invalid release verified" OR
            NOT log MATCHES "Native FFD hard-selection registered Undo/Redo, identity, pivot and unstable stack rejection verified" OR

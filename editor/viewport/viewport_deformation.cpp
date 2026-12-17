@@ -6571,6 +6571,139 @@ bool Viewport::exercise_nested_warp_viewport() {
         };
         select_object(warps[0].id);
         if (!mesh || !input_actions_->invoke("mesh.viewport_warp") || !mesh_item()) return fail(__LINE__);
+        {
+            const QScopedValueRollback overlays(overlays_, false);
+            const QScopedValueRollback wire(wire_, false);
+            // Offset the child grid for this capture only, so its lines and the
+            // parent's lines can each be sampled without overlap.
+            auto shifted = std::get<WarpDefinition>(warps[1].rig);
+            const auto grid_size = shifted.grid.maximum - shifted.grid.minimum;
+            const Vector2 shift{grid_size.x / 8, grid_size.y / 8};
+            shifted.grid.minimum = shifted.grid.minimum + shift;
+            shifted.grid.maximum = shifted.grid.maximum + shift;
+            if (!document().execute(UpdateRig{warps[1].id, shifted})) return fail(__LINE__);
+            scene_.prepare();
+            const auto* textured = mesh_item();
+            if (!textured || !scene_.images.contains(textured->texture) || !textured->texture) return fail(__LINE__);
+            const auto warp_affine = textured->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+            const auto view = camera_;
+            const auto dimensions = size();
+            const auto scale = devicePixelRatio();
+            QTemporaryDir captures;
+            if (!captures.isValid()) return fail(__LINE__);
+            const auto frame = [&](const char* name) -> std::shared_ptr<const render::Image> {
+                const auto path = captures.filePath(QString::fromLatin1(name));
+                QEventLoop loop;
+                const auto done = std::make_shared<bool>(false);
+                capture(path, [guard = QPointer(&loop), done](bool success) {
+                    *done = success;
+                    if (guard) guard->quit();
+                });
+                QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+                loop.exec();
+                QFile file(path);
+                if (!*done || size() != dimensions || devicePixelRatio() != scale || !file.open(QIODevice::ReadOnly))
+                    return {};
+                const auto bytes = file.readAll();
+                return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                           static_cast<std::size_t>(bytes.size())});
+            };
+            std::array<std::vector<Vector2>, 2> probes;
+            for (std::size_t index = 0; index < probes.size(); ++index) {
+                const auto points = lattice_points(warps[index].id, false);
+                const auto columns = std::get<WarpDefinition>(warps[index].rig).grid.columns;
+                for (std::size_t cell = 0; cell < points.size(); ++cell) {
+                    if (cell % columns == 0) continue;
+                    const auto from = points[cell - 1].base + points[cell - 1].definition.offset;
+                    const auto to = points[cell].base + points[cell].definition.offset;
+                    for (const double t : {0.25, 0.4, 0.6, 0.75}) {
+                        const auto world = warp_affine.local_to_world(from + (to - from) * t);
+                        const auto* picked = render::pick_item(scene_.items, world);
+                        if (picked && picked->id == attachment->id) probes[index].push_back(view.screen(world) * scale);
+                    }
+                }
+            }
+            if (!input_actions_->invoke("mesh.viewport_warp") || mesh_tool_ == MeshTool::warp) return fail(__LINE__);
+            const auto texture_frame = frame("warp-texture.png");
+            auto hidden_binding = *binding;
+            hidden_binding.visible = false;
+            if (!document().execute(UpdateRig{attachment->id, hidden_binding})) return fail(__LINE__);
+            scene_.prepare();
+            const auto hidden_frame = frame("warp-texture-hidden.png");
+            if (!input_actions_->invoke("history.undo") || document().object(attachment->id) != attachment)
+                return fail(__LINE__);
+            scene_.prepare();
+            if (!input_actions_->invoke("mesh.viewport_warp") || !pick(0)) return fail(__LINE__);
+            const auto parent_active = frame("warp-parent-active.png");
+            if (!pick(1)) return fail(__LINE__);
+            const auto child_active = frame("warp-child-active.png");
+            if (!texture_frame || !hidden_frame || !parent_active || !child_active ||
+                texture_frame->width != hidden_frame->width || texture_frame->height != hidden_frame->height ||
+                texture_frame->width != parent_active->width || texture_frame->width != child_active->width ||
+                texture_frame->height != parent_active->height || texture_frame->height != child_active->height)
+                return fail(__LINE__);
+            const auto linear = [](double channel) {
+                const auto value = channel / 255;
+                return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+            };
+            const auto srgb = [](double value) {
+                return 255 * (value <= 0.0031308 ? 12.92 * value : 1.055 * std::pow(value, 1 / 2.4) - 0.055);
+            };
+            for (std::size_t index = 0; index < probes.size(); ++index) {
+                const auto& active = index == 0 ? *parent_active : *child_active;
+                const auto& inactive = index == 0 ? *child_active : *parent_active;
+                const auto color = index == 0 ? std::array{0.4, 0.84, 0.98} : std::array{0.77, 0.52, 1.0};
+                const auto error = [](double actual, double expected) { return std::abs(actual - expected); };
+                std::size_t verified = 0;
+                double best_error = 256;
+                std::array<int, 9> best_pixels{};
+                for (const auto probe : probes[index]) {
+                    const int x = static_cast<int>(probe.x), y = static_cast<int>(probe.y);
+                    bool matched = false;
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            if (x + dx < 0 || y + dy < 0 ||
+                                static_cast<std::uint32_t>(x + dx) >= texture_frame->width ||
+                                static_cast<std::uint32_t>(y + dy) >= texture_frame->height) continue;
+                            const auto at = (static_cast<std::size_t>(y + dy) * texture_frame->width +
+                                             static_cast<std::size_t>(x + dx)) * 4;
+                            double opaque_error = 0, blended_error = 0, contrast = 0, texture_contrast = 0;
+                            for (std::size_t c = 0; c < color.size(); ++c) {
+                                const auto opaque = srgb(color[c]);
+                                const auto blended = srgb(std::lerp(linear(texture_frame->rgba[at + c]), color[c], 0.55));
+                                opaque_error = std::max(opaque_error, error(active.rgba[at + c], opaque));
+                                blended_error = std::max(blended_error, error(inactive.rgba[at + c], blended));
+                                contrast = std::max(contrast, error(opaque, texture_frame->rgba[at + c]));
+                                texture_contrast = std::max(texture_contrast,
+                                    error(texture_frame->rgba[at + c], hidden_frame->rgba[at + c]));
+                            }
+                            if (contrast >= 32 && opaque_error + blended_error < best_error) {
+                                best_error = opaque_error + blended_error;
+                                for (std::size_t c = 0; c < 3; ++c) {
+                                    best_pixels[c] = texture_frame->rgba[at + c];
+                                    best_pixels[c + 3] = active.rgba[at + c];
+                                    best_pixels[c + 6] = inactive.rgba[at + c];
+                                }
+                            }
+                            matched |= opaque_error <= 6 && blended_error <= 6 && contrast >= 32 && texture_contrast >= 24;
+                        }
+                    if (matched) ++verified;
+                }
+                qInfo() << "Nested Warp framebuffer" << (index == 0 ? "parent" : "child")
+                        << "active/inactive matched probes" << verified << "of" << probes[index].size();
+                if (verified < 2) {
+                    qWarning() << "Closest Warp pixels, base/active/inactive" << best_error
+                               << best_pixels[0] << best_pixels[1] << best_pixels[2]
+                               << best_pixels[3] << best_pixels[4] << best_pixels[5]
+                               << best_pixels[6] << best_pixels[7] << best_pixels[8];
+                    return fail(__LINE__);
+                }
+            }
+            if (!input_actions_->invoke("history.undo") || document().object(warps[1].id) != warps[1])
+                return fail(__LINE__);
+            qInfo("Native nested Warp framebuffer indicators over textured mesh verified");
+
+        }
         for (const std::size_t index : {1U, 0U}) {
             const auto revision = document().revision();
             const auto history = document().history_usage();
@@ -6988,6 +7121,45 @@ bool Viewport::exercise_nested_warp_viewport() {
             !invoke("history.redo") || document().object(new_root) != configured ||
             !matches(primary_enabled, points_for(attachment->id))) return fail(__LINE__);
         qInfo("Native nested Warp post-creation settings and evaluated history verified");
+
+        const auto toggle_stage = [&](bool enabled) {
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* checkbox = dialog->findChild<QCheckBox*>();
+                auto* box = dialog->findChild<QDialogButtonBox*>();
+                auto* button = box ? box->button(QDialogButtonBox::Ok) : nullptr;
+                if (!checkbox || !button || checkbox->isChecked() == enabled) { dialog->reject(); return; }
+                checkbox->click();
+                delivered = true;
+                button->click();
+            });
+            return invoke("mesh.edit_deformation") && delivered;
+        };
+        auto disabled_root = *configured;
+        std::get<WarpDefinition>(disabled_root.rig).enabled = false;
+        const auto toggle_revision = document().revision();
+        const auto toggle_history = document().history_usage();
+        const auto fixed_child = document().object(nested);
+        const auto fixed_point = document().object(ids[3]);
+        if (!toggle_stage(false) || document().object(new_root) != disabled_root ||
+            !matches(primary_baseline, points_for(attachment->id)) ||
+            !matches(target_baseline, points_for(ids[2])) ||
+            document().revision() != toggle_revision + 1 ||
+            document().history_usage().undo_entries != toggle_history.undo_entries + 1 ||
+            !toggle_stage(true) || document().object(new_root) != configured ||
+            !matches(primary_enabled, points_for(attachment->id)) ||
+            !matches(target_baseline, points_for(ids[2])) ||
+            document().object(nested) != fixed_child || document().object(ids[3]) != fixed_point ||
+            document().revision() != toggle_revision + 2 ||
+            document().history_usage().undo_entries != toggle_history.undo_entries + 2 ||
+            !invoke("history.undo") || document().object(new_root) != disabled_root ||
+            !matches(primary_baseline, points_for(attachment->id)) ||
+            !invoke("history.redo") || document().object(new_root) != configured ||
+            !matches(primary_enabled, points_for(attachment->id))) return fail(__LINE__);
+        qInfo("Native nested Warp isolated enabled-state deformation and history verified");
 
         const auto set_target = [&](bool assign) {
             bool delivered = false;
