@@ -18,6 +18,17 @@ Write-Output '::notice title=Qt platform plugin::Using the pinned vcpkg Release 
 $testExit = $LASTEXITCODE
 $log = 'build/windows-x64-editor-release/Testing/Temporary/LastTest.log'
 if (Test-Path -LiteralPath $log) {
-    & ./.github/diagnostics/windows_d3d12_annotation.ps1 -LogPath $log -Title 'Editor presentation smoke'
+    $fullLog = Get-Content -LiteralPath $log -Raw
+    $first = $fullLog -match '\bPresented first frame\b'
+    $resized = $fullLog -match '\bPresented resized frame\b'
+    $restored = $fullLog -match '\bPresented restored frame\b'
+    Write-Output ("::notice title=Editor frame markers::CTest exit={0}; first={1}; resized={2}; restored={3}" -f $testExit, $first, $resized, $restored)
+
+    $runtimeLines = @($fullLog -split "`r?`n" | Where-Object {
+        $_ -match 'event=gpu\.|Presented (first|resized|restored) frame|exited with|D3D12|deadline|viewport waiting|exposed|startup_ns|shutdown_ns|Test Failed'
+    } | Select-Object -Last 24)
+    $runtime = $runtimeLines -join "`n"
+    $runtime = $runtime.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    Write-Output ("::notice title=Editor GPU runtime evidence::{0}" -f $runtime)
 }
 exit $testExit
