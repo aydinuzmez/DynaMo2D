@@ -112,6 +112,12 @@ class Viewport final : public QWindow {
     void set_animation_edit(ViewportScene::AnimationEdit handler) {
         scene_.animation_edit = std::move(handler);
     }
+    void configure_ghosts(ViewportScene::GhostOptions options) {
+        scene_.configure_ghosts(options);
+        schedule_draw();
+    }
+    [[nodiscard]] std::span<const ViewportScene::GhostBone> ghost_bones() const { return scene_.ghosts; }
+    [[nodiscard]] int ghost_opacity() const { return scene_.ghost_opacity(); }
     void ghosting(bool active) {
         scene_.ghosting(active);
         schedule_draw();

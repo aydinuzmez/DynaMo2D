@@ -76,12 +76,19 @@ class ViewportScene {
         std::optional<Vector2> elbow;
         QString diagnostic;
     };
+    struct GhostOptions {
+        int previous = 1, next = 1, spacing = 2, opacity = 38;
+    };
     struct GhostBone {
         Vector2 origin, tip;
         bool future;
+        AnimationTick time;
+        friend bool operator==(const GhostBone&, const GhostBone&) = default;
     };
     std::vector<GhostBone> ghosts;
     void ghosting(bool enabled);
+    void configure_ghosts(GhostOptions options);
+    [[nodiscard]] int ghost_opacity() const noexcept { return ghost_options_.opacity; }
     std::vector<BoneOverlay> bones;
     std::vector<TargetOverlay> targets;
     void pose_mode(bool value);
@@ -187,6 +194,7 @@ class ViewportScene {
     std::optional<CharacterDefinition> active_configuration_;
     std::map<AssetId, render::TextureKey> external_images_;
     bool pose_mode_ = false, ghosting_ = false;
+    GhostOptions ghost_options_;
     std::shared_ptr<const CompiledAnimation> animation_, incoming_;
     std::uint64_t pose_generation_{};
     AnimationTick animation_time_{}, incoming_time_{};

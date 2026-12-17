@@ -1033,7 +1033,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                value == "--measure-timeline";
     });
     const bool measure_timeline = arguments.contains(QStringLiteral("--measure-timeline"));
-    const bool animation_smoke = arguments.contains(QStringLiteral("--gpu-animation-smoke"));
+    const bool ghost_smoke = arguments.contains(QStringLiteral("--gpu-ghosting-smoke"));
+    const bool animation_smoke = ghost_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
     const bool cpu_deformation = arguments.contains(QStringLiteral("--cpu-deformation"));
     const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
@@ -1234,6 +1235,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (animation_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
+                if (ghost_smoke) {
+                    QTimer::singleShot(0, &app, [&] {
+                        app.exit(animation_panel && animation_panel->exercise_ghosting() ? 0 : 1);
+                    });
+                    return;
+                }
                 const bool ok = animation_panel && animation_panel->exercise() && rig_controls && rig_controls->exercise_animate_numbers();
                 qInfo() << "Animation timeline drag undo and frame shortcuts" << ok;
                 QTimer::singleShot(0, &app, [&app, ok] { app.exit(ok ? 0 : 1); });

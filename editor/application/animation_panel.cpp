@@ -10,6 +10,9 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QSpinBox>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
@@ -402,6 +405,7 @@ struct AnimationPanel::State {
     AnimationTick clock_ticks{};
     QTimer timer;
     bool looping = false, snap = true, auto_key = false, ghosting = false;
+    ViewportScene::GhostOptions ghost_options;
     std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>> pending;
     AnimationTick pending_time{};
     std::vector<AnimationEvent> events;
@@ -1195,6 +1199,31 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.ghosting = !s.ghosting;
             s.viewport.ghosting(s.ghosting);
         }, {}, input::EditorMode::animate});
+    add("animation.ghost_options", "Ghost Skeleton Options…", {}, {}, [&s] {
+        QDialog dialog(&s.panel);
+        dialog.setWindowTitle("Ghost Skeleton Options");
+        QFormLayout form(&dialog);
+        const auto spin = [&](const char* name, const char* label, int minimum, int maximum, int value) {
+            auto* field = new QSpinBox(&dialog);
+            field->setObjectName(QString::fromLatin1(name));
+            field->setAccessibleName(QString::fromLatin1(label));
+            field->setRange(minimum, maximum);
+            field->setValue(value);
+            form.addRow(QString::fromLatin1(label), field);
+            return field;
+        };
+        auto* previous = spin("ghost.previous", "Previous poses", 0, 4, s.ghost_options.previous);
+        auto* next = spin("ghost.next", "Next poses", 0, 4, s.ghost_options.next);
+        auto* spacing = spin("ghost.spacing", "Spacing (frames)", 1, 24, s.ghost_options.spacing);
+        auto* opacity = spin("ghost.opacity", "Opacity (%)", 10, 100, s.ghost_options.opacity);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        form.addRow(&buttons);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted) return;
+        s.ghost_options = {previous->value(), next->value(), spacing->value(), opacity->value()};
+        s.viewport.configure_ghosts(s.ghost_options);
+    }, input::EditorMode::animate);
     add("animation.transition", "Crossfade to Clip…", {}, {}, [&s] { s.crossfade(); });
     add("animation.loop_start", "Set Loop Start", "Dopesheet", "Set Loop Start",
         [&s] { s.set_loop_marker(false); });
@@ -2355,6 +2384,80 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
         final_history.redo_entries == affine_history.redo_entries;
     qInfo() << "Reflected shear playback owner round trip" << owner_stage << owner_valid;
     return owner_valid && project.undo() && project.object(selected) == attachment;
+}
+
+bool AnimationPanel::exercise_ghosting() {
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    const auto fail = [](const char* step) {
+        qWarning() << "Native ghosting failed at" << step;
+        return false;
+    };
+    if (!s.compiled || !s.active_track()) return fail("animation fixture");
+    if (!s.animating()) s.mode();
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    const auto clip = project.object(s.id);
+    const auto tick = [&](int frame) { return animation_time(frame, s.data->frames_per_second).value(); };
+    s.seek(tick(4));
+    s.draw();
+    const auto bone = s.active_track()->target;
+    const auto pose = s.viewport.inspector_bone_tip(bone);
+    if (!pose || !s.actions.invoke("animation.ghosting")) return fail("enable");
+    bool options_set = false;
+    QTimer::singleShot(0, this, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        const std::array fields{std::pair{"ghost.previous", 2}, std::pair{"ghost.next", 1},
+                                std::pair{"ghost.spacing", 1}, std::pair{"ghost.opacity", 64}};
+        for (const auto& [name, value] : fields) {
+            auto* field = dialog->findChild<QSpinBox*>(QString::fromLatin1(name));
+            if (!field) { dialog->reject(); return; }
+            field->setValue(value);
+        }
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        if (!buttons) { dialog->reject(); return; }
+        options_set = true;
+        buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    if (!s.actions.invoke("animation.ghost_options") || !options_set || s.viewport.ghost_opacity() != 64)
+        return fail("options");
+    const auto samples = [&](AnimationTick at) {
+        std::set<std::pair<AnimationTick, bool>> actual;
+        for (const auto& ghost : s.viewport.ghost_bones()) actual.emplace(ghost.time, ghost.future);
+        return actual == std::set<std::pair<AnimationTick, bool>>{
+            {at - tick(2), false}, {at - tick(1), false}, {at + tick(1), true}};
+    };
+    if (!samples(tick(4))) return fail("sample times");
+    if (s.viewport.inspector_bone_tip(bone) != pose) return fail("active pose changed");
+    const auto initial = s.playback.time();
+    if (!s.actions.invoke("animation.play_forward")) return fail("play action");
+    QEventLoop loop;
+    bool advanced = false;
+    s.viewport.observe_outline_frames([&] {
+        if (s.playback.time() <= initial) return;
+        advanced = samples(s.playback.time());
+        QTimer::singleShot(0, &loop, &QEventLoop::quit);
+    });
+    QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+    loop.exec();
+    s.viewport.observe_outline_frames({});
+    if (!s.actions.invoke("animation.play_forward") || !advanced) return fail("live playback samples");
+    s.seek(tick(4));
+    s.draw();
+    const auto ghosts = s.viewport.ghost_bones();
+    const std::vector baseline(ghosts.begin(), ghosts.end());
+    const std::array edit{ViewportScene::BoneTransformEdit{bone, {}, {}, {{}, {3, 5}}}};
+    if (!s.bone_edit(edit) || !samples(tick(4)) ||
+        !std::ranges::equal(s.viewport.ghost_bones(), baseline) || s.pending.empty() ||
+        project.object(s.id) != clip || project.revision() != revision ||
+        project.history_usage().undo_entries != history.undo_entries ||
+        project.history_usage().redo_entries != history.redo_entries)
+        return fail("pending edit isolation");
+    s.mode();
+    if (!s.viewport.ghost_bones().empty()) return fail("Setup clears ghosts");
+    qInfo("Native configurable skeleton ghost sampling verified during playback and pending edits");
+    return true;
 }
 
 bool AnimationPanel::exercise() {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Animate controls for skeleton ghost counts, frame spacing, and opacity, verified during native playback and pending edits.
+
 - Numbered object selection groups now persist in saved projects. Storing a group supports Undo/Redo, and recall works across the verified Setup and Animate tools.
 
 - Added File > Welcome with keyboard-accessible recent projects and an editable two-bone rig sample. Verified on macOS ARM64 Release.

@@ -556,6 +556,10 @@ void ViewportScene::ghosting(bool enabled) {
     if (!dirty_)
         evaluate_rigs();
 }
+void ViewportScene::configure_ghosts(GhostOptions options) {
+    ghost_options_ = options;
+    if (ghosting_ && !dirty_) evaluate_rigs();
+}
 void ViewportScene::profile_animation_frame(std::size_t instances) {
     if (!animation_ || rigs_.empty())
         return;
@@ -635,25 +639,29 @@ void ViewportScene::evaluate_rigs() {
             rig.pose->clear_animation();
             rig.pose->evaluate();
         }
-        if (ghosting_ && animation_ && animation_->clip().rig == rig.definition->skeleton()) {
+        if (ghosting_ && animation_ && animation_->clip().rig == rig.definition->skeleton() &&
+            animation_time_ >= 0 && animation_time_ <= animation_->clip().duration) {
             if (!rig.ghost)
                 rig.ghost = std::make_unique<RigPose>(rig.definition);
             const auto fps = animation_->clip().frames_per_second;
-            const auto offset = animation_time(2, fps).value_or(4000);
+            const auto duration = animation_->clip().duration;
             for (const bool future : {false, true}) {
-                const auto time = animation_time_ + (future ? offset : -offset);
-                if (time < 0 || time > animation_->clip().duration)
-                    continue;
-                const AnimationLayer layer{animation_.get(), time};
-                if (!animation_mixer_.sample(*rig.ghost, std::span{&layer, std::size_t{1}}))
-                    continue;
-                const auto world = rig.ghost->world();
-                const auto bone_view = rig.definition->bones();
-                for (std::size_t index = 0; index < world.size(); ++index)
-                    if (bone_view[index].definition.visible)
-                        ghosts.push_back(
-                            {world[index].translation,
-                             world[index].local_to_world({bone_view[index].definition.length, 0}), future});
+                const auto count = future ? ghost_options_.next : ghost_options_.previous;
+                for (int sample = 1; sample <= count; ++sample) {
+                    const auto offset = animation_time(sample * ghost_options_.spacing, fps);
+                    if (!offset || *offset <= 0 ||
+                        *offset > (future ? duration - animation_time_ : animation_time_)) break;
+                    const auto time = animation_time_ + (future ? *offset : -*offset);
+                    const AnimationLayer layer{animation_.get(), time};
+                    if (!animation_mixer_.sample(*rig.ghost, std::span{&layer, std::size_t{1}})) continue;
+                    const auto world = rig.ghost->world();
+                    const auto bone_view = rig.definition->bones();
+                    for (std::size_t index = 0; index < world.size(); ++index)
+                        if (bone_view[index].definition.visible)
+                            ghosts.push_back({
+                                world[index].translation,
+                                world[index].local_to_world({bone_view[index].definition.length, 0}), future, time});
+                }
             }
         }
         if (!animation_instances) {

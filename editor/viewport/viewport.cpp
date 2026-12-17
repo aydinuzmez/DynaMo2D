@@ -364,10 +364,11 @@ void Viewport::draw() {
             }
         }
     if (overlays_) {
+        const auto ghost_alpha = static_cast<float>(scene_.ghost_opacity()) / 100.0f;
         for (const auto& ghost : scene_.ghosts)
             geometry_.line(ghost.origin, ghost.tip, 2 * unit,
-                           ghost.future ? render::Color{0.3f, 0.7f, 1.0f, 0.38f}
-                                        : render::Color{1.0f, 0.4f, 0.3f, 0.38f});
+                           ghost.future ? render::Color{0.3f, 0.7f, 1.0f, ghost_alpha}
+                                        : render::Color{1.0f, 0.4f, 0.3f, ghost_alpha});
         if (show_bones_) for (const auto& bone : scene_.bones) {
             const bool selected = std::ranges::find(selected_, bone.id) != selected_.end();
             const auto rgb = bone.rgb;

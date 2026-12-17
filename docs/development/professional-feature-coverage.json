@@ -1284,20 +1284,22 @@
       "id": "PRO-055",
       "area": "Animation",
       "requirement": "Onion skin and ghosting",
-      "equivalent": "Ghosting dock and prior native smoke",
+      "equivalent": "Configurable skeleton pose ghosts in Animate",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "editor/application/animation_panel.cpp",
+        "editor/viewport/viewport_scene.cpp",
+        "editor/viewport/viewport.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L174"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-055-configurable-skeleton-ghosting"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC25"
       ],
-      "gap": "Verify configurable sampled ghosts during playback and edits.",
+      "gap": "Verified skeleton ghosts with fixed directional colors. Textured ghosts and broader playback controls remain open under Criterion 25.",
       "acceptance": "Verify configurable sampled ghosts during playback and edits.",
       "dependencies": [],
       "release": "Core v1.0",
