@@ -7,6 +7,7 @@ import { currentDevelopment, phaseProgress, professionalCoverage, releaseReadine
 const coverage = professionalCoverage(featureAudit.requirements);
 const coverageIds = [...new Set(featureAudit.requirements.filter(row => row.release === 'Core v1.0').flatMap(row => row.roadmap_ids))];
 const readiness = releaseReadiness(snapshot.items, coverage, gates);
+const windowsGates = gates.filter(gate => gate.release === 'v1.1');
 const active = currentDevelopment(snapshot.items);
 const phases = phaseProgress(snapshot.items);
 const byId = new Map(snapshot.items.map(item => [item.id, item]));
@@ -31,9 +32,15 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
  </nav>
  <section class="section panel" aria-labelledby="release-overview">
   <h2 id="release-overview">Release Overview</h2>
+  <h3>macOS ARM64 v1.0</h3>
   <p><strong>{coverage.percentage}% verified feature coverage.</strong> {readiness.ready ? 'All release gates passed.' : 'Mandatory release gates are open.'}</p>
-  <h3 id="release-blockers">Release Blockers</h3>
+  <h4 id="release-blockers">v1.0 Release Blockers</h4>
   <ul>{readiness.gates.map(gate => <li><strong>{gate.title}</strong> · {gate.verification}
+   {gate.roadmap_ids?.filter(workLink).map(id => <span> · <a href={workLink(id)}>{id}</a></span>)}
+  </li>)}</ul>
+  <h3>Windows x64 v1.1</h3>
+  <p>Hosted Windows builds and tests continue during v1.0 development. Windows desktop acceptance covers Direct3D 12, physical keyboard and mouse input, full editor workflows and the installer.</p>
+  <ul>{windowsGates.map(gate => <li><strong>{gate.title}</strong> · {gate.verification}
    {gate.roadmap_ids?.filter(workLink).map(id => <span> · <a href={workLink(id)}>{id}</a></span>)}
   </li>)}</ul>
  </section>

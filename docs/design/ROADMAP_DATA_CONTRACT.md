@@ -17,7 +17,7 @@ The mapping is an identity ledger. Its captured fields describe reconciliation e
 
 Count each stable Core requirement once. Exclude Not Applicable, Future and R&D. Count fully Implemented requirements with PASS, a stated platform scope and direct test evidence. Display Implemented, Partial, Missing and Not Applicable separately. A scope change must record the old and new denominator and its impact in the coverage audit. Round down to one decimal place so incomplete coverage cannot display 100%.
 
-Evaluate mandatory gates independently of the coverage display. Manual PASS requires cited evidence and verification scope. Planned target platform checks are separate from historical macOS verification. Engineering phase counts remain historical.
+Evaluate mandatory gates independently of the coverage display. Manual PASS requires cited evidence and verification scope. The v1.0 calculation uses its own gates. Gates with an explicit later release are displayed separately. In GitHub Projects, Future work can use v1.1 as Target Release. When an approved release change is pending on the Project, the affected inventory row can declare its previous scope and release in `previous_project_release`. The exporter accepts those exact previous values and publishes the approved classification. Remove the transition entry when the Project mirrors are updated. Release Blocker describes v1.0, and the gate register defines mandatory checks for the Windows release. Engineering phase counts remain historical.
 
 ## Validation and recovery
 

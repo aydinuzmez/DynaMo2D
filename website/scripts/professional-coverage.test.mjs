@@ -11,7 +11,7 @@ const rows = new Map(snapshot.items.map(item => [item.id, item]));
 
 test('coverage IDs, evidence and Core tracking mappings are complete', async () => {
   assert.match(audit.reference_version, /^\d+\.\d+\.\d+$/);
-  assert.ok(audit.requirements.length > 0);
+  assert.equal(professionalCoverage(audit.requirements).total, 87);
   assert.equal(new Set(audit.requirements.map(row => row.id)).size, audit.requirements.length);
   for (const row of audit.requirements) {
     assert.match(row.id, /^PRO-\d{3}$/);
@@ -63,10 +63,14 @@ test('release readiness requires independent gates and evidence for coverage', (
   const claim = {release: 'Core v1.0', implementation: 'Implemented', verification: 'PASS'};
   assert.equal(professionalCoverage([claim]).verified, 0);
   const coverage = professionalCoverage([{...claim, platform: 'macOS', test_evidence: ['native test']}]);
-  const gates = [{id: 'coverage', source: 'requirements'}, {id: 'windows', verification: 'NOT VERIFIED'}];
+  const gates = [{id: 'coverage', source: 'requirements'}, {id: 'metal', verification: 'NOT VERIFIED'}];
   assert.equal(coverage.percentage, 100);
   assert.equal(releaseReadiness([], coverage, gates).ready, false);
-  assert.equal(releaseReadiness([], coverage, [gates[0], {...gates[1], verification: 'PASS'}]).ready, true);
+  const macReady = [gates[0], {...gates[1], verification: 'PASS'}];
+  const windows = {id: 'd3d12', release: 'v1.1', verification: 'NOT VERIFIED'};
+  assert.deepEqual(releaseReadiness([], coverage, [...macReady, windows]), {gates: [
+    {...gates[0], verification: 'PASS'}, macReady[1],
+  ], ready: true});
 });
 
 
@@ -77,6 +81,12 @@ test('mandatory release gate definitions are complete and traceable', async () =
   for (const gate of gates.filter(gate => !gate.source)) {
     assert.ok(['PASS', 'PARTIAL', 'NOT VERIFIED', 'FAIL'].includes(gate.verification));
     assert.ok(gate.roadmap_ids.length && gate.roadmap_ids.every(id => rows.has(id)), gate.id);
+    if (gate.release === 'v1.1') {
+      for (const id of gate.roadmap_ids) {
+        assert.equal(rows.get(id).release, 'v1.1', id);
+        assert.equal(rows.get(id).scope, 'Future', id);
+      }
+    }
     if (gate.verification === 'PASS') {
       assert.ok(gate.evidence?.length && gate.platform, gate.id);
       for (const path of gate.evidence) await access(new URL(path.split('#')[0], root));

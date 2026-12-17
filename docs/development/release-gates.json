@@ -2,10 +2,10 @@
   {"id":"professional","title":"Professional feature coverage","source":"requirements"},
   {"id":"core","title":"DynaMo-specific Core functionality","source":"engineering"},
   {"id":"metal","title":"macOS ARM64 and Metal release verification","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
-  {"id":"d3d12","title":"Windows x64 and Direct3D 12","verification":"NOT VERIFIED","roadmap_ids":["DYN-CI-WINDOWS-BOOTSTRAP","DYN-P11-PLAN02"]},
   {"id":"runtimes","title":"Unity and Unreal integration","verification":"NOT VERIFIED","roadmap_ids":["DYN-P10-PLAN01"]},
   {"id":"stability","title":"Performance and stability","verification":"NOT VERIFIED","roadmap_ids":["DYN-P07-AC37","DYN-P11-PLAN01"]},
   {"id":"security","title":"Security and licensing review for distribution","verification":"NOT VERIFIED","roadmap_ids":["DYN-PUB-A","DYN-P11-PLAN02"]},
-  {"id":"packaging","title":"Packaging and distribution","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
-  {"id":"acceptance","title":"Final regression and release acceptance","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]}
+  {"id":"packaging","title":"macOS packaging and distribution","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
+  {"id":"acceptance","title":"Final regression and release acceptance","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
+  {"id":"d3d12","title":"Windows x64 desktop release","release":"v1.1","verification":"NOT VERIFIED","roadmap_ids":["DYN-P04.1-EX05","DYN-P04.1-EX20"]}
 ]

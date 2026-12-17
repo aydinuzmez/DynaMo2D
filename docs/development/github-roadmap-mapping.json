@@ -1243,7 +1243,7 @@
       "state": "OPEN",
       "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhQylmE",
       "fields": {
-        "Title": "Windows x64 compilation and D3D12 hardware",
+        "Title": "Verify Windows x64 desktop release",
         "Status": "Backlog",
         "Phase": "04.1",
         "Category": "Input & Compatibility",

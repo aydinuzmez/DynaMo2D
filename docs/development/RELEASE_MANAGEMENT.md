@@ -18,6 +18,6 @@ The Project retains the existing phase, category, workflow, verification and rel
 
 ## Release readiness
 
-The coverage and Core work gates are Partial. Release-level macOS and Metal verification, Windows and Direct3D 12, runtime integration, performance and stability sign-off, distribution security and licensing review, packaging and final release acceptance still require evidence. Existing component and source-publication evidence remains valid within its recorded scope.
+The coverage and Core work gates are Partial. The macOS v1.0 gates require all 87 applicable professional requirements, Metal verification, runtime integration, performance and stability sign-off, distribution security and licensing review, macOS packaging and final release acceptance. The v1.1 Windows gate requires native Direct3D 12, physical keyboard and mouse input, full editor workflows and Windows packaging. Hosted Windows Debug and Release builds and applicable tests continue during v1.0 development. Existing component and source-publication evidence remains valid within its recorded scope.
 
 The website validation suite checks mappings, evidence, aggregation, release contradictions and export invariants. An unavailable live export leaves the previous Pages deployment in place. Run `npm test` and `npm run build` in the website directory to check the reviewed snapshot locally. Use `python3 scripts/sync_release_scope.py --views-only` to reconcile Project views without applying issue or workflow mutations.

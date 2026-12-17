@@ -27,7 +27,7 @@
         "platform":{"$ref":"#/definitions/nullableText"},
         "platform_evidence":{"type":"object","additionalProperties":{"type":"string"}},
         "verification_scope":{"$ref":"#/definitions/nullableText"},
-        "release":{"enum":["v1.0","Post-v1.0","TBD"]},
+        "release":{"enum":["v1.0","v1.1","Post-v1.0","TBD"]},
         "scope":{"enum":["Core","Future","R&D"]},
         "feature_priority":{"enum":["Must Have","Should Have","Good to Have"]},
         "release_blocker":{"enum":["Yes","No"]},

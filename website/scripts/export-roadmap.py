@@ -107,8 +107,8 @@ def validate(rows, seed, milestones):
         kind = kinds[row["kind"]]
         if (kind is None and parent is not None) or (kind is not None and rows.get(parent, {}).get("kind") != kind):
             raise ValueError(f"Invalid hierarchy at {key}")
-        scopes = {"Core": "v1.0", "Future": "Post-v1.0", "R&D": "TBD"}
-        if (scopes.get(row["scope"]) != row["release"] or row["scope"] not in scopes or
+        releases = {"Core": {"v1.0"}, "Future": {"Post-v1.0", "v1.1"}, "R&D": {"TBD"}}
+        if (row["release"] not in releases.get(row["scope"], set()) or
             row["feature_priority"] not in {"Must Have", "Should Have", "Good to Have"} or
             row["release_blocker"] not in {"Yes", "No"} or
             (row["scope"] != "Core" and row["release_blocker"] != "No")):
@@ -185,9 +185,11 @@ def generate():
         kind, facts = index[key]
         fields = {entry["field"]["name"]: entry.get("name", entry.get("text"))
                   for entry in item["fieldValues"]["nodes"] if entry.get("field")}
-        for name, field in (("scope", "Scope"), ("feature_priority", "Feature Priority"),
-                            ("release", "Target Release"), ("release_blocker", "Release Blocker")):
-            if fields.get(field) != facts[name]:
+        release_fields = {"scope": "Scope", "feature_priority": "Feature Priority",
+                          "release": "Target Release", "release_blocker": "Release Blocker"}
+        for name, field in release_fields.items():
+            previous = facts.get("previous_project_release", {}).get(name)
+            if fields.get(field) != facts[name] and (previous is None or fields.get(field) != previous):
                 raise ValueError(f"Release classification differs from inventory at {key}: {field}")
         relation = ids[issue["parent"]["id"]] if issue["parent"] else None
         mapped, public = dependencies(issue, ids, mapped_urls)
@@ -205,8 +207,8 @@ def generate():
             platform=safe_text(fields["Platform"], 120) if fields.get("Platform") else None,
             platform_evidence=facts.get("platform_verification", {}),
             verification_scope=facts.get("verification_scope"),
-            release=fields["Target Release"], scope=fields["Scope"],
-            feature_priority=fields["Feature Priority"], release_blocker=fields["Release Blocker"],
+            release=facts["release"], scope=facts["scope"],
+            feature_priority=facts["feature_priority"], release_blocker=facts["release_blocker"],
             depends_on=mapped,
             milestone=milestone["number"] if milestone else None, milestone_key=milestone_key,
             due=milestone["dueOn"] if milestone and kind=="milestone" else None,

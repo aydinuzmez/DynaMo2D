@@ -103,7 +103,7 @@ export function professionalCoverage(requirements) {
 export function releaseReadiness(items, coverage, definitions) {
   const core = items.filter(item => ['task', 'subtask'].includes(item.kind) &&
     isCore(item) && applicable(item) && item.release_blocker === 'Yes');
-  const gates = definitions.map(gate => {
+  const gates = definitions.filter(gate => (gate.release ?? 'v1.0') === 'v1.0').map(gate => {
     if (gate.source === 'requirements') {
       return {...gate, verification: coverage.total > 0 && coverage.pending === 0 ? 'PASS' : 'PARTIAL'};
     }

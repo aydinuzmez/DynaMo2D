@@ -1025,7 +1025,7 @@
       "roadmap_ids": [
         "DYN-P07-AC16"
       ],
-      "gap": "Complete verification of the full requirement beyond the recorded Stage 1 scope, including Windows native editor coverage.",
+      "gap": "Complete verification of the full requirement beyond the recorded Stage 1 scope on macOS ARM64. Native Windows editor coverage targets v1.1.",
       "acceptance": "Add controlled smoothing, pruning and stable influence limits across locked bones.",
       "dependencies": [],
       "release": "Core v1.0",
@@ -1071,7 +1071,7 @@
       "roadmap_ids": [
         "DYN-P07-AC17"
       ],
-      "gap": "Direct Windows native verification and full Criterion 17 acceptance remain open.",
+      "gap": "Full Criterion 17 acceptance remains open on macOS ARM64. Native Windows editor coverage targets v1.1.",
       "acceptance": "Complete multi-vertex editing, falloff and transferable deform keys.",
       "dependencies": [],
       "release": "Core v1.0",

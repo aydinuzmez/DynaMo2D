@@ -978,20 +978,30 @@
             },
             {
               "id": "DYN-P04.1-EX05",
-              "title": "Windows x64 compilation and D3D12 hardware",
+              "title": "Verify Windows x64 desktop release",
               "workflow": "Backlog",
               "verification": "NOT VERIFIED",
               "evidence": [
                 "docs/development/PHASE_04_1_ACCEPTANCE.md#L34"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "verification_scope": "Windows x64 hardware, Direct3D 12, full desktop workflows and installer for v1.1.",
               "acceptance_evidence": "Local verification covers macOS ARM64 and Rosetta headless.",
               "category": "Input & Compatibility",
-              "scope": "Core",
+              "scope": "Future",
               "feature_priority": "Must Have",
-              "release": "v1.0",
-              "release_blocker": "No"
+              "release": "v1.1",
+              "release_blocker": "No",
+              "requirements": [
+                "Verify native Windows x64 Direct3D 12 presentation on supported hardware.",
+                "Run the full professional desktop editor workflows, including project reopen, viewport editing and playback.",
+                "Verify the Windows installer and launch on a clean supported system.",
+                "Complete physical keyboard and mouse acceptance in issue #109."
+              ],
+              "previous_project_release": {
+                "scope": "Core",
+                "release": "v1.0"
+              }
             },
             {
               "id": "DYN-P04.1-EX06",
@@ -1240,13 +1250,21 @@
                 "docs/development/PHASE_04_1_ACCEPTANCE.md#L56"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "verification_scope": "Physical keyboard and mouse in the native Windows x64 editor for v1.1.",
               "acceptance_evidence": "Windows input and hardware tests were unavailable.",
               "category": "Input & Compatibility",
-              "scope": "Core",
+              "scope": "Future",
               "feature_priority": "Must Have",
-              "release": "v1.0",
-              "release_blocker": "No"
+              "release": "v1.1",
+              "release_blocker": "No",
+              "requirements": [
+                "Verify physical keyboard shortcuts, mouse gestures and device input in the native Windows editor.",
+                "Exercise the supported Setup and Animate workflows and record hardware and input evidence."
+              ],
+              "previous_project_release": {
+                "scope": "Core",
+                "release": "v1.0"
+              }
             }
           ],
           "scope": "Core",
@@ -4697,11 +4715,15 @@
                   "release_blocker": "No"
                 }
               ],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "verification_scope": "macOS ARM64 with Metal for v1.0.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
-              "release_blocker": "Yes"
+              "release_blocker": "Yes",
+              "requirements": [
+                "Verify macOS ARM64 native Metal presentation, physical keyboard and mouse input, and the full editor workflows.",
+                "Verify macOS packaging, clean installation and launch, and record final regression and distribution sign-offs."
+              ]
             }
           ],
           "scope": "Core",
