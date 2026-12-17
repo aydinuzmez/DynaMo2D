@@ -178,6 +178,7 @@ class EditorWindow final : public QMainWindow {
             auto* relink = buttons.addButton(QStringLiteral("Relink Image…"), QDialogButtonBox::ActionRole);
             auto* folder = buttons.addButton(QStringLiteral("Find in Folder…"), QDialogButtonBox::ActionRole);
             folder->setObjectName("project.assets.folder");
+            relink->setObjectName("project.assets.relink");
             const auto update_actions = [&] {
                 const bool available = !project_path.isEmpty() && list->currentRow() >= 0;
                 relink->setEnabled(available);
@@ -362,8 +363,8 @@ class EditorWindow final : public QMainWindow {
             QTimer::singleShot(0, &relink_callbacks, [&] {
                 auto* chooser = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
                 if (!chooser) return;
-                chooser->setDirectory(directory.filePath("source"));
-                chooser->selectFile("moved");
+                chooser->setDirectory(directory.filePath("source/moved"));
+                chooser->selectFile(QString{});
                 QMetaObject::invokeMethod(chooser, "accept");
                 if (chooser->isVisible()) {
                     qWarning() << "Asset folder chooser did not accept the selected directory" << chooser->selectedFiles();
@@ -398,6 +399,54 @@ class EditorWindow final : public QMainWindow {
             !actions.invoke("history.redo") || viewport->document().asset(asset_id) != relocated_asset ||
             !actions.invoke("history.undo") || !QFile::rename(new_image, old_image)) return browse_fail(__LINE__);
         qInfo("Native asset folder relink, Undo/Redo and portable reopen verified");
+        const auto portable_path = directory.filePath("destination/Relinked.dynamo");
+        const auto replacement_path = directory.filePath("destination/rebound.png");
+        if (!QFile::copy(old_image, replacement_path) || !viewport->open_project(portable_path))
+            return browse_fail(__LINE__);
+        const auto rebased_image = viewport->document().asset(asset_id);
+        if (!rebased_image || !rebased_image->linked || viewport->can_load_artwork(asset_id)) return browse_fail(__LINE__);
+        bool picker_delivered = false;
+        QObject file_callbacks;
+        QTimer::singleShot(0, &file_callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* list = dialog->findChild<QListWidget*>("project.assets.list");
+            auto* button = dialog->findChild<QPushButton*>("project.assets.relink");
+            if (!list || !button || list->count() != 1 || !list->item(0)->text().endsWith("Unavailable image")) {
+                dialog->reject();
+                return;
+            }
+            list->setCurrentRow(0);
+            QTimer::singleShot(0, &file_callbacks, [&] {
+                auto* chooser = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if (!chooser) return;
+                chooser->setDirectory(QFileInfo(replacement_path).absolutePath());
+                auto* filename = chooser->findChild<QLineEdit*>("fileNameEdit");
+                if (!filename) { chooser->reject(); return; }
+                filename->setText(QFileInfo(replacement_path).fileName());
+                QMetaObject::invokeMethod(chooser, "accept");
+                picker_delivered = !chooser->isVisible();
+                if (!picker_delivered) chooser->reject();
+            });
+            button->click();
+            dialog->reject();
+        });
+        auto expected = *rebased_image;
+        expected.path = "rebound.png";
+        expected.linked = false;
+        if (!actions.invoke("project.browse_assets") || !picker_delivered) return browse_fail(__LINE__);
+        if (viewport->document().asset(asset_id) != expected || viewport->document().object(region_id) != region ||
+            !viewport->can_load_artwork(asset_id) || viewport->document().history_usage().undo_entries != 1 ||
+            !actions.invoke("history.undo") || viewport->document().asset(asset_id) != rebased_image ||
+            !actions.invoke("history.redo") || viewport->document().asset(asset_id) != expected ||
+            !viewport->save_project(portable_path) || !viewport->open_project(portable_path) ||
+            viewport->document().asset(asset_id) != expected || viewport->document().object(region_id) != region ||
+            !viewport->can_load_artwork(asset_id)) return browse_fail(__LINE__);
+        QFile rebound(replacement_path);
+        if (!rebound.open(QIODevice::ReadOnly) || rebound.readAll() != QByteArray(
+                reinterpret_cast<const char*>(pixels.data()), static_cast<qsizetype>(pixels.size())) ||
+            !viewport->open_project(original)) return browse_fail(__LINE__);
+        qInfo("Native rebased asset direct relink, exact PNG and reopen verified");
         const auto read_original = [&] {
             QFile file(original);
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};

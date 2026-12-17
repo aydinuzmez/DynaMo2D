@@ -2091,3 +2091,9 @@ The Setup Rig Controls dock creates and edits scalar, Boolean and discrete contr
 ## PRO-001 multi-skeleton acceptance
 
 The complete registered PRO-001 requirement passed on macOS ARM64 Release after Metal presentation. Independent review and focused `editor.gpu-multiple-skeletons-smoke` passed (1/1, 0.85 s). The production New Skeleton and New Bone actions created two independent rigs with equally named child bones. The Inspector edited the skeleton origins independently, and the evaluated world-space bone tip checks used an explicit 40-unit bone length and independently calculated positions. The fixture verified exact root translations, Tree selection by stable ID, independent Inspector edits on both rigs, and exact Undo/Redo without peer writes. Windows native editor and D3D12 runtime remain NOT VERIFIED. The broader integrated main window criterion remains PARTIAL.
+
+## PRO-002 asset registry and image relinking acceptance
+
+**Implemented / PASS on macOS ARM64 Release.** Independent source review passed. The focused `editor.attachment-authoring` test passed 1/1 in 9.35 s with Metal using the 45 s test deadline. The project asset browser reported the missing PNG. Find in Folder resolved the exact registered filename, and Relink Image restored a missing linked image in a Save As project through the file picker. The fixture checked the stable asset ID, exact Region reference, exact PNG bytes, Undo/Redo, and persisted portable references after closing and reopening the project. Both relink completion markers were present.
+
+A preceding run emitted both PRO-002 markers, then failed the pinned-character Tree filter check later in the same test. The failure remains separate regression evidence. Windows native editor and D3D12 runtime remain NOT VERIFIED. The broader [Criterion 32](https://github.com/aydinuzmez/DynaMo2D/issues/211) remains Testing / PARTIAL.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a project asset browser for locating missing PNGs and relinking them by file or folder without changing attachment references. Verified portable save and reopen on macOS ARM64 Release.
+
 - Verified Rig Controls authoring and animation, including paired scalar X/Y controls, and the Driven Parameters response editor on macOS ARM64 Release. The response editor adds a numeric key table, a curve graph and an input/output probe.
 
 - Verified Nested Warp viewport authoring, keying and playback on macOS ARM64 Release. Coverage includes textured framebuffer indicators and isolated stage toggling in normal and forced CPU deformation modes.

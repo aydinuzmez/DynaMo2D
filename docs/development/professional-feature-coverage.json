@@ -31,20 +31,21 @@
       "id": "PRO-002",
       "area": "Project and authoring",
       "requirement": "Asset registry and image relinking",
-      "equivalent": "Relative asset registry and PNG-backed viewport",
+      "equivalent": "Project asset browser, image relinking and portable project references",
       "implementation_evidence": [
-        "editor/application/rig_controls.hpp"
+        "editor/application/main.cpp",
+        "engine/scene/project.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L181"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-002-asset-registry-and-image-relinking-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt editor with Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC32"
       ],
-      "gap": "Complete missing-image discovery, relink, folder workflows and persisted portable references.",
+      "gap": "Windows native verification is tracked separately. The broader project and asset management criterion remains PARTIAL.",
       "acceptance": "Complete missing-image discovery, relink, folder workflows and persisted portable references.",
       "dependencies": [],
       "release": "Core v1.0",
