@@ -7012,6 +7012,70 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         if (!check_order_edit(first_new_index - 1, "Remove Affine", reordered) ||
             document().object(mesh->id) != expected_mesh) return fail(__LINE__);
         qInfo("Native Deformer Stack affine add/remove, reorder and terminal rejection verified");
+
+        // Use rigid rows so the expected world positions depend only on the
+        // two authored affine stages and the known bind placement.
+        for (auto& rest : fixture.vertices) rest.influences.clear();
+        if (!document().execute(UpdateRig{mesh->id, fixture})) return fail(__LINE__);
+        scene_.prepare();
+        const auto* order_item = stack_viewport_target(mesh->id);
+        if (!order_item || order_item->id != attachment->id) return fail(__LINE__);
+        const auto order_placement = order_item->transform * fixture.mesh_to_bind * attachment->local;
+        std::vector<Vector2> translate_then_scale, scale_then_translate;
+        for (const auto& rest : fixture.vertices) {
+            const auto p = rest.position;
+            translate_then_scale.push_back(order_placement.local_to_world({1.2 * (p.x + 12), 0.8 * (p.y - 8)}));
+            scale_then_translate.push_back(order_placement.local_to_world({1.2 * p.x + 12, 0.8 * p.y - 8}));
+        }
+        const auto separation = translate_then_scale.front() - scale_then_translate.front();
+        if (std::hypot(separation.x, separation.y) <= 0.1) return fail(__LINE__);
+
+        // Read back this exact attachment in GPU mode. The scene vertex
+        // buffer alone is the CPU reference even when Metal is presenting.
+        const auto check_positions = [&](const char* checkpoint, const std::vector<Vector2>& oracle) {
+            scene_.prepare();
+            const auto* current = stack_viewport_target(mesh->id);
+            if (!current || current->id != attachment->id || current->mesh->vertices.size() != oracle.size()) return false;
+            const auto gpu = gpu_deformation_ && renderer_ ? renderer_->verify_skin_positions(*current) : std::nullopt;
+            if (gpu_deformation_ && (!gpu || gpu->size() != oracle.size())) return false;
+            constexpr double tolerance = 0.002; // Project units, including float GPU and render coordinates.
+            double largest = 0;
+            for (std::uint32_t index = 0; index < oracle.size(); ++index) {
+                const auto verify = [&](Vector2 actual, const char* path) {
+                    const auto delta = actual - oracle[index];
+                    const auto error = std::hypot(delta.x, delta.y);
+                    if (!std::isfinite(error) || error > tolerance) {
+                        qWarning() << "Stack reorder vertex mismatch" << checkpoint << path << index
+                                   << "expected" << oracle[index].x << oracle[index].y
+                                   << "actual" << actual.x << actual.y;
+                        return false;
+                    }
+                    largest = std::max(largest, error);
+                    return true;
+                };
+                if (!verify(mesh_world(*current, index), "CPU") ||
+                    (gpu && !verify((*gpu)[index], "Metal readback"))) return false;
+            }
+            qInfo() << "Deformer Stack reorder geometry" << checkpoint
+                    << (gpu ? "CPU and Metal readback" : "forced CPU") << "maximum error" << largest;
+            return true;
+        };
+        const auto original_stack = document().object(mesh->id);
+        const auto geometry_revision = document().revision();
+        const auto geometry_history = document().history_usage();
+        if (!original_stack || !check_positions("before", translate_then_scale)) return fail(__LINE__);
+        auto expected_swap = *original_stack;
+        auto& swapped = std::get<MeshDefinition>(expected_swap.rig).stack;
+        std::swap(swapped[0], swapped[1]);
+        if (!edit_order(1, "Up") || document().object(mesh->id) != expected_swap ||
+            document().revision() != geometry_revision + 1 ||
+            document().history_usage().undo_entries != geometry_history.undo_entries + 1 ||
+            !check_positions("after", scale_then_translate) ||
+            !invoke("history.undo") || document().object(mesh->id) != original_stack ||
+            !check_positions("undo", translate_then_scale) ||
+            !invoke("history.redo") || document().object(mesh->id) != expected_swap ||
+            !check_positions("redo", scale_then_translate)) return fail(__LINE__);
+        qInfo("Native Deformer Stack noncommuting panel reorder geometry and history verified");
         return true;
     }
     return fail(__LINE__);
