@@ -2025,7 +2025,7 @@
       "roadmap_ids": [
         "DYN-P07-AC19"
       ],
-      "gap": "Complete criterion acceptance reconciliation. Windows native workflow remains separately unverified.",
+      "gap": "Criterion 19 passed in the documented macOS ARM64 Release scope. PRO-086 has no additional Core coverage credit at this checkpoint. Windows native workflow remains separately unverified.",
       "acceptance": "Complete reorder and stage editing with clear validation and contextual preview.",
       "dependencies": [],
       "release": "Core v1.0",

@@ -3326,14 +3326,14 @@
             {
               "id": "DYN-P07-AC19",
               "title": "Deformer Stack interface",
-              "workflow": "Backlog",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L168"
+                "docs/development/PHASE_07_VERIFICATION.md#pro-086-criterion-19-evidence-reconciliation"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified.",
+              "verification_scope": "macOS ARM64 Release, Metal presentation with normal Metal deformation and forced CPU fallback. Windows native editor and D3D12 runtime remain NOT VERIFIED.",
+              "acceptance_evidence": "Complete §22 acceptance passed 1/1 in 4.73 s, covering explicit and implicit stages, viewport previews and controls, shared attachments, numerical Affine and Warp edits, ordering, rejection and exact history.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
