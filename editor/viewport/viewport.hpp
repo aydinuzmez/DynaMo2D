@@ -36,7 +36,7 @@ class Viewport final : public QWindow {
     void register_input(input::ActionRegistry& registry, QMenu& view_menu);
     void use_animation_panel(AnimationPanel& panel);
     void cancel_input();
-    void cancel_ffd_gesture();
+    void cancel_animated_mesh_gesture();
     void enter_animate_mode();
     [[nodiscard]] bool route_pointer(QEvent& event);
     [[nodiscard]] QString status() const;

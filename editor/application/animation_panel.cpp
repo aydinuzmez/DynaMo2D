@@ -553,14 +553,14 @@ struct AnimationPanel::State {
         const auto previous = playback.time();
         action();
         if (playback.time() != previous)
-            viewport.cancel_ffd_gesture();
+            viewport.cancel_animated_mesh_gesture();
     }
     void seek(AnimationTick target) {
         change_playhead([&] { playback.seek(target); });
     }
     void choose(ObjectId next) {
         if (id != next) {
-            viewport.cancel_ffd_gesture();
+            viewport.cancel_animated_mesh_gesture();
             collapsed.clear();
             pending.clear();
             selected_keys.clear();
@@ -1403,7 +1403,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         const auto before = s.playback.time();
         static_cast<void>(s.playback.advance(delta, s.events));
         if (s.playback.time() != before)
-            s.viewport.cancel_ffd_gesture();
+            s.viewport.cancel_animated_mesh_gesture();
         if (s.incoming) {
             std::vector<AnimationEvent> transition_events;
             static_cast<void>(s.incoming_clock.advance(delta, transition_events));

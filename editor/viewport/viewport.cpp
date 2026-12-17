@@ -1773,9 +1773,10 @@ void Viewport::enter_animate_mode() {
     if (last_tool_ == 'n') last_tool_ = 'g';
     if (mesh_tool_ == MeshTool::weights) mesh_tool_ = MeshTool::none;
 }
-void Viewport::cancel_ffd_gesture() {
+void Viewport::cancel_animated_mesh_gesture() {
     if (mesh_gesture_ && mesh_gesture_->animate && !mesh_gesture_->marquee &&
-        std::ranges::any_of(mesh_gesture_->vertices, [](const auto& vertex) { return bool(vertex.ffd); }))
+        (mesh_tool_ == MeshTool::warp ||
+         std::ranges::any_of(mesh_gesture_->vertices, [](const auto& vertex) { return bool(vertex.ffd); })))
         cancel_input();
 }
 

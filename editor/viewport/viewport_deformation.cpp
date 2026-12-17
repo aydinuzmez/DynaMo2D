@@ -727,6 +727,15 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
         return;
     const auto local = *inverse * delta;
     const auto points = lattice_points(mesh_warp_);
+    if (mesh_gesture_->animate && std::ranges::any_of(points, [&](const auto& point) {
+            return warp_selection_.contains(point.selection_key()) &&
+                (!deformation_animation_->can_edit_inspector_channel(point.id, AnimationChannel::warp_point_x) ||
+                 !deformation_animation_->can_edit_inspector_channel(point.id, AnimationChannel::warp_point_y));
+        })) {
+        scene_.preview_warp_points({});
+        mesh_edit_message_ = QStringLiteral("The current animation cannot edit the selected Warp points");
+        return;
+    }
     std::map<ObjectId, Vector2> preview;
     RigPose::WarpCellPreview cells;
     const auto warp = document().object(mesh_warp_);
@@ -768,7 +777,7 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
         }
     }
     if (!values.empty())
-        deformation_animation_->stage_deformation(values);
+        deformation_animation_->stage_deformation(values, true);
 }
 
 std::optional<ObjectRecord> Viewport::weight_source_record(ObjectId id) const {
@@ -6505,6 +6514,120 @@ bool Viewport::exercise_nested_warp_viewport() {
             scene_.prepare();
         }
         qInfo("Native nested Warp parent and child viewport selection, control editing and history verified");
+        const auto root = mesh->parent;
+        const std::vector<ProjectCommand> animation_fixture{
+            CreateObject{"Parent keyed control", warps[0].id, {}, {}, WarpPointDefinition{0, 0, {}}},
+            CreateObject{"Child keyed control", warps[1].id, {}, {}, WarpPointDefinition{0, 0, {}}},
+            CreateObject{"Nested Warp keys", {}, {}, {}, AnimationDefinition{root, 96000, 24, {}, {
+                {rig_transaction_ref(0), AnimationChannel::warp_point_x, {{1, 0, 0.0}}},
+                {rig_transaction_ref(1), AnimationChannel::warp_point_y, {{2, 0, 0.0}}},
+            }}},
+            CreateObject{"Alternate Warp clip", {}, {}, {}, AnimationDefinition{root, 96000, 24, {}, {}}}};
+        const auto created = document().execute(animation_fixture);
+        if (!created || !deformation_animation_) return fail(__LINE__);
+        const auto& controls = created->created_objects;
+        const auto clip = controls[2];
+        const auto invoke = [&](const char* action) { return input_actions_->invoke(action); };
+        const auto seek = [&](ObjectId animation, AnimationTick tick) {
+            if (!deformation_animation_->exercise_ffd_reopened_clip(animation, tick)) return false;
+            scene_.prepare();
+            return mesh_item() != nullptr;
+        };
+        const auto drag = [&](std::size_t index, const std::function<bool()>& interrupt = {}) {
+            const auto points = lattice_points(warps[index].id);
+            const auto point = std::ranges::find(points, controls[index], &LatticePoint::id);
+            const auto* active = mesh_item();
+            if (!active || point == points.end()) return false;
+            const auto affine = active->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+            const auto from = camera_.screen(affine.local_to_world(point->base + point->definition.offset));
+            const auto movement = static_cast<double>(QApplication::startDragDistance() + 4);
+            const auto axis = affine.linear * (index == 0 ? Vector2{1, 0} : Vector2{0, 1});
+            const auto length = std::hypot(axis.x, axis.y);
+            if (length == 0) return false;
+            const auto to = camera_.screen(camera_.world(from) + axis * (movement / (length * camera_.zoom)));
+            if (!send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton) ||
+                !mesh_gesture_ || !scene_.has_mesh_preview()) return false;
+            if (interrupt && (!interrupt() || mesh_gesture_ || scene_.has_mesh_preview())) return false;
+            send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+            return !mesh_gesture_ && !scene_.has_mesh_preview();
+        };
+        if (!seek(clip, 24000) || !pick(0)) return fail(__LINE__);
+        const auto alternate = document().object(controls[3]);
+        const auto parent = document().object(controls[0]);
+        const auto child = document().object(controls[1]);
+        const auto initial = document().object(clip);
+        const auto revision = document().revision();
+        const auto history = document().history_usage();
+        if (!drag(0, [&] { return invoke("animation.next_frame"); }) ||
+            !seek(clip, 24000) ||
+            !drag(0, [&] { return seek(controls[3], 24000); }) ||
+            !seek(clip, 24000) || document().object(clip) != initial ||
+            document().revision() != revision || document().history_usage().undo_entries != history.undo_entries ||
+            !deformation_animation_->exercise_pending_snapshot().second.empty()) return fail(__LINE__);
+
+        const auto parent_x = [&] {
+            return deformation_animation_->deformation_value(controls[0], AnimationChannel::warp_point_x, 0);
+        };
+        const auto child_y = [&] {
+            return deformation_animation_->deformation_value(controls[1], AnimationChannel::warp_point_y, 0);
+        };
+        if (!drag(0)) return fail(__LINE__);
+        if (document().object(clip) != initial || document().revision() != revision) return fail(__LINE__);
+        if (std::abs(parent_x()) <= 1e-6 ||
+            !deformation_animation_->exercise_ffd_pending(controls[0], AnimationChannel::warp_point_x, parent_x())) {
+            qWarning() << "Expected staged parent Warp X, got" << parent_x()
+                       << "with pending channels" << deformation_animation_->exercise_pending_snapshot().second.size();
+            return fail(__LINE__);
+        }
+        const bool keyed_parent = invoke("animation.key_edited");
+        if (!keyed_parent || document().revision() != revision + 1 ||
+            document().history_usage().undo_entries != history.undo_entries + 1) {
+            qWarning() << "Key Edited expected revision and undo depth" << revision + 1 << history.undo_entries + 1
+                       << "actual" << document().revision() << document().history_usage().undo_entries
+                       << "action invoked" << keyed_parent;
+            return fail(__LINE__);
+        }
+        const auto parent_key = parent_x();
+        if (!pick(1) || !invoke("animation.auto_key") || !drag(1) ||
+            document().revision() != revision + 2 ||
+            document().history_usage().undo_entries != history.undo_entries + 2) return fail(__LINE__);
+        const auto child_key = child_y();
+        const auto keyed = document().object(clip);
+        if (!keyed || std::abs(child_key) <= 1e-6 || parent_x() != parent_key ||
+            !invoke("history.undo") || child_y() != 0 || parent_x() != parent_key ||
+            !invoke("history.redo") || document().object(clip) != keyed || parent_x() != parent_key ||
+            child_y() != child_key || document().object(controls[0]) != parent ||
+            document().object(controls[1]) != child || document().object(controls[3]) != alternate ||
+            document().object(warps[0].id) != warps[0] || document().object(warps[1].id) != warps[1])
+            return fail(__LINE__);
+
+        if (!seek(clip, 0)) return fail(__LINE__);
+        const auto baseline = mesh_item()->mesh->vertices;
+        const auto playback_revision = document().revision();
+        QEventLoop frames;
+        bool presented = false;
+        observe_outline_frames([&] {
+            const auto tick = scene_.authoring_tick();
+            if (tick <= 0 || tick >= 24000) return;
+            const auto ratio = static_cast<double>(tick) / 24000;
+            const auto* active = mesh_item();
+            presented = active && isExposed() && std::abs(parent_x() - parent_key * ratio) <= 1e-8 &&
+                std::abs(child_y() - child_key * ratio) <= 1e-8 &&
+                !std::ranges::equal(baseline, active->mesh->vertices, [](const auto& a, const auto& b) {
+                    return std::hypot(a.x - b.x, a.y - b.y) < 1e-6;
+                });
+            if (presented) frames.quit();
+        });
+        const bool started = invoke("animation.play_forward");
+        QTimer::singleShot(1500, &frames, &QEventLoop::quit);
+        if (started) frames.exec();
+        observe_outline_frames({});
+        deformation_animation_->pause_deformation_playback();
+        if (!started || !presented || document().revision() != playback_revision ||
+            document().object(clip) != keyed) return fail(__LINE__);
+        qInfo("Native nested Warp manual and Auto Key, stale drag rejection, history and presented playback verified");
+
         return true;
     }
     return fail(__LINE__);
