@@ -825,7 +825,11 @@ void author_control(QMainWindow& window, Viewport& viewport, const input::Action
     auto* name = fields.text("Name", original_name);
     auto* group = fields.text("Group", original_group);
     auto* type = fields.options("Type", {"Scalar", "Boolean", "Discrete"}, static_cast<int>(definition.kind));
-    auto* value = fields.number("Setup value", definition.value);
+    const int pair_index = type->count();
+    if (!edit) type->addItem(QStringLiteral("2D Vector (paired scalars)"));
+    auto* value = fields.number("Setup value / X", definition.value);
+    auto* value_y = fields.number("Setup Y", 0);
+    value_y->setObjectName("rig.control.vector-y");
     auto* toggle = fields.check("Setup value", definition.value >= 0.5);
     auto* minimum = fields.number("Minimum", definition.minimum);
     auto* maximum = fields.number("Maximum", definition.maximum);
@@ -838,12 +842,13 @@ void author_control(QMainWindow& window, Viewport& viewport, const input::Action
     minimum->setObjectName("rig.control.minimum");
     maximum->setObjectName("rig.control.maximum");
     const auto update_type = [&] {
-        const auto kind = static_cast<ControlValueKind>(type->currentIndex());
-        const bool boolean = kind == ControlValueKind::boolean;
+        const auto index = type->currentIndex();
+        const bool boolean = index == static_cast<int>(ControlValueKind::boolean);
+        fields.show_row(value_y, index == pair_index);
         fields.show_row(toggle, boolean);
         for (auto* field : {value, minimum, maximum}) {
             fields.show_row(field, !boolean);
-            field->setDecimals(kind == ControlValueKind::discrete ? 0 : 5);
+            field->setDecimals(index == static_cast<int>(ControlValueKind::discrete) ? 0 : 5);
         }
         fields.show_row(clamp, !boolean);
     };
@@ -860,7 +865,8 @@ void author_control(QMainWindow& window, Viewport& viewport, const input::Action
         return;
     }
     if (group->text() != original_group) definition.group = group->text().trimmed().toStdString();
-    definition.kind = static_cast<ControlValueKind>(type->currentIndex());
+    const bool pair = type->currentIndex() == pair_index;
+    definition.kind = pair ? ControlValueKind::scalar : static_cast<ControlValueKind>(type->currentIndex());
     if (definition.kind == ControlValueKind::boolean) {
         definition.value = toggle->isChecked() ? 1 : 0;
         definition.minimum = 0;
@@ -873,6 +879,21 @@ void author_control(QMainWindow& window, Viewport& viewport, const input::Action
         definition.minimum = field_value(*minimum, 1, definition.minimum);
         definition.maximum = field_value(*maximum, 2, definition.maximum);
         definition.clamp = clamp->isChecked();
+    }
+    if (pair) {
+        auto y = definition;
+        y.value = value_y->value();
+        const std::array<ProjectCommand, 2> commands{
+            CreateObject{authored_name + " X", *owner, {}, {}, definition},
+            CreateObject{authored_name + " Y", *owner, {}, {}, y}};
+        const auto result = viewport.document().execute(commands, context);
+        if (!result)
+            QMessageBox::warning(&window, QStringLiteral("Rig Controls"), QString::fromStdString(result.error().detail));
+        else {
+            viewport.select_object(result->created_objects.front());
+            viewport.redraw();
+        }
+        return;
     }
     if (!edit) {
         apply_property(window, viewport, CreateObject{authored_name, *owner, {}, {}, std::move(definition)}, context);
@@ -2508,6 +2529,73 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     if (!verify_stepped(boolean, true, 0, 1, 0)) return fail(__LINE__);
     if (!verify_stepped(discrete, false, 1, 4, 2)) return fail(__LINE__);
     qInfo("Native Rig Controls Boolean and Discrete Animate Key Edited, Auto Key and Undo/Redo verified");
+    if (!registry.invoke("animation.mode")) return fail(__LINE__);
+    viewport.select_object(rig);
+    bool pair_delivered = false;
+    QObject pair_callbacks;
+    QTimer::singleShot(0, &pair_callbacks, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto* name = dialog->findChild<QLineEdit*>("rig.control.name");
+        auto* group = dialog->findChild<QLineEdit*>("rig.control.group");
+        auto* type = dialog->findChild<QComboBox*>("rig.control.kind");
+        auto* x = dialog->findChild<QDoubleSpinBox*>("rig.control.value");
+        auto* y = dialog->findChild<QDoubleSpinBox*>("rig.control.vector-y");
+        auto* low = dialog->findChild<QDoubleSpinBox*>("rig.control.minimum");
+        auto* high = dialog->findChild<QDoubleSpinBox*>("rig.control.maximum");
+        auto* box = dialog->findChild<QDialogButtonBox*>();
+        if (!name || !group || !type || !x || !y || !low || !high || !box) { dialog->reject(); return; }
+        const auto choice = type->findText("2D Vector (paired scalars)");
+        if (choice < 0) { dialog->reject(); return; }
+        type->setCurrentIndex(choice);
+        if (!y->isVisible()) { dialog->reject(); return; }
+        name->setText("Aim");
+        group->setText("Direction");
+        x->setValue(0.25);
+        y->setValue(-0.5);
+        low->setValue(-3);
+        high->setValue(3);
+        pair_delivered = true;
+        box->button(QDialogButtonBox::Ok)->click();
+    });
+    const auto pair_revision = project.revision();
+    const auto pair_history = project.history_usage();
+    add->click();
+    const auto x_id = viewport.selected_object();
+    const auto children = project.children(rig);
+    const auto y_row = std::ranges::find_if(children, [&](ObjectId id) {
+        return check(id, "Aim Y", "Direction", ControlValueKind::scalar, -0.5, -3, 3);
+    });
+    if (!pair_delivered || y_row == children.end() ||
+        !check(x_id, "Aim X", "Direction", ControlValueKind::scalar, 0.25, -3, 3) ||
+        project.revision() != pair_revision + 1 ||
+        project.history_usage().undo_entries != pair_history.undo_entries + 1) return fail(__LINE__);
+    const auto y_id = *y_row;
+    const auto x_setup = project.object(x_id), y_setup = project.object(y_id);
+    if (!registry.invoke("history.undo") || project.object(x_id) || project.object(y_id) ||
+        !registry.invoke("history.redo") || project.object(x_id) != x_setup || project.object(y_id) != y_setup)
+        return fail(__LINE__);
+    const auto pair_clip = project.execute(CreateObject{"Aim Clip", {}, {}, {},
+        AnimationDefinition{rig, 48000, 24, {}, {
+            {x_id, AnimationChannel::control_value, {{1, 0, 0.25}}},
+            {y_id, AnimationChannel::control_value, {{2, 0, -0.5}}}}}});
+    if (!pair_clip || pair_clip->created_objects.size() != 1) return fail(__LINE__);
+    const auto pair_clip_id = pair_clip->created_objects.front();
+    if (!animation.exercise_ffd_reopened_clip(pair_clip_id, 0)) return fail(__LINE__);
+    const auto original_pair = project.object(pair_clip_id);
+    auto keyed_pair = *original_pair;
+    for (auto& track : std::get<AnimationDefinition>(keyed_pair.rig).tracks)
+        track.keys.front().value = track.target == x_id ? 1.5 : -1.5;
+    viewport.select_object(x_id);
+    if (!animate_with_slider(750, 1.5, true) || project.object(pair_clip_id) != original_pair) return fail(__LINE__);
+    viewport.select_object(y_id);
+    if (!animate_with_slider(250, -1.5, true) || project.object(pair_clip_id) != original_pair) return fail(__LINE__);
+    key_edited->click();
+    if (project.object(pair_clip_id) != keyed_pair ||
+        !registry.invoke("history.undo") || project.object(pair_clip_id) != original_pair ||
+        !registry.invoke("history.redo") || project.object(pair_clip_id) != keyed_pair ||
+        project.object(x_id) != x_setup || project.object(y_id) != y_setup) return fail(__LINE__);
+    qInfo("Native Rig Controls paired scalar vector creation, keying and Undo/Redo verified");
     qInfo("Native Rig Controls dock creation, metadata, cancellation and atomic history verified");
     return true;
 }
