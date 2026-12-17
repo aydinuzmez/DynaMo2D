@@ -2,8 +2,33 @@ name: Foundation
 
 on:
   push:
+    branches: [develop]
+    tags: ['**']
+    paths-ignore:
+      # Exempt known content only. Build inputs and unclassified paths run Foundation.
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'docs/**/*.md'
+      - 'docs/development/development-inventory.json'
+      - 'docs/development/github-roadmap-mapping.json'
+      - 'docs/development/professional-feature-coverage.json'
+      - 'docs/development/release-gates.json'
+      - 'website/README.md'
+      - 'website/public/data/roadmap.json'
+      - 'website/src/layouts/**/*.astro'
+      - 'website/src/pages/**/*.astro'
+      - 'website/src/styles/**/*.css'
+      - 'website/src/lib/phase-progress.mjs'
+      - 'website/src/scripts/roadmap.js'
+  # Keep PR check names available even for content-only changes.
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  # Supersede only PR updates and automatic branch pushes on their own refs.
+  # Isolate tags and manual runs so they each retain their own verification.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
 
 permissions:
   contents: read
