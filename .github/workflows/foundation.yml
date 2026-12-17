@@ -23,6 +23,16 @@ on:
   # Keep PR check names available even for content-only changes.
   pull_request:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to verify
+        type: choice
+        required: true
+        default: All
+        options:
+          - All
+          - macOS
+          - Windows
 
 concurrency:
   # Supersede only PR updates and automatic branch pushes on their own refs.
@@ -37,24 +47,24 @@ jobs:
   build:
     name: ${{ matrix.platform }} / ${{ matrix.suite }}
     timeout-minutes: 90
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'mac-arm64' && 'macos-15' || 'windows-2025' }}
     strategy:
       fail-fast: false
       matrix:
         suite: [headless, editor]
-        platform: [mac-arm64, windows-x64]
-        include:
-          - platform: mac-arm64
-            runner: macos-15
-            jobs: 2
-          - platform: windows-x64
-            runner: windows-2025
-            jobs: 4
+        # Routine develop pushes use local macOS evidence. PRs and tags always retain both platforms.
+        platform: >-
+          ${{ fromJSON(
+            (github.event_name == 'push' && github.ref == 'refs/heads/develop' ||
+             github.event_name == 'workflow_dispatch' && inputs.platform == 'Windows') && '["windows-x64"]' ||
+            (github.event_name == 'workflow_dispatch' && inputs.platform == 'macOS') && '["mac-arm64"]' ||
+            '["mac-arm64","windows-x64"]'
+          ) }}
     env:
       VCPKG_ROOT: ${{ github.workspace }}/.tools/vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.tools/vcpkg-cache
       FOUNDATION_VCPKG_INSTALL: ${{ github.workspace }}/.tools/vcpkg-installed
-      VCPKG_MAX_CONCURRENCY: ${{ matrix.jobs }}
+      VCPKG_MAX_CONCURRENCY: ${{ matrix.platform == 'mac-arm64' && '2' || '4' }}
       UBSAN_OPTIONS: halt_on_error=1
       PRESET_PREFIX: ${{ matrix.platform }}-${{ matrix.suite == 'editor' && 'editor-' || '' }}
     steps:
