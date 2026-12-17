@@ -1844,6 +1844,8 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     });
     auto* stage_controls = menu->addAction(QStringLiteral("Edit Selected Stage Controls in Viewport"));
     registry.bind(*stage_controls, QStringLiteral("mesh.stack_viewport_controls"));
+    auto* stage_preview = menu->addAction(QStringLiteral("Toggle Selected Stage Result in Viewport"));
+    registry.bind(*stage_preview, QStringLiteral("mesh.stack_preview"));
     registry.menu(*menu, {"mesh.inspect_stages", "Inspect Deformation Stages…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
             const auto result = viewport.inspect_mesh_stages(viewport.selected_object());

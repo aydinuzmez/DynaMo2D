@@ -124,17 +124,9 @@ void Viewport::edit_stack_viewport_controls() {
             return reject("Select a compatible clip and add FFD bindings before editing this stage");
     }
 
-    const auto target = [&](const render::Item& item) {
-        const auto attachment = project.object(item.id);
-        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
-        return item.visible && item.mesh && binding && binding->mesh == record->id;
-    };
-    const auto found = std::ranges::find_if(scene_.items, target);
-    if (found == scene_.items.end()) return reject("The selected stage has no visible mesh attachment");
-    const auto active = std::ranges::find(scene_.items, mesh_attachment_, &render::Item::id);
-    const bool reuse_active = active != scene_.items.end() && target(*active);
-    if (!reuse_active && std::ranges::find_if(std::next(found), scene_.items.end(), target) != scene_.items.end())
-        return reject("Open the desired mesh attachment in the viewport before editing this stage");
+    const auto* target = stack_viewport_target(record->id);
+    if (!target) return reject("Open a single visible mesh attachment before editing this stage");
+    const bool reuse_active = target->id == mesh_attachment_;
 
     ObjectId warp;
     if (stage->kind == DeformerKind::warp) {
@@ -151,11 +143,69 @@ void Viewport::edit_stack_viewport_controls() {
         if (!warp) return reject("Add a Warp lattice to the mesh first");
     }
     const auto tool = warp ? MeshTool::warp : MeshTool::vertex;
-    const auto attachment = (reuse_active ? active : found)->id;
+    const auto attachment = target->id;
     if (mesh_tool_ != tool || mesh_attachment_ != attachment || mesh_warp_ != warp)
         activate_mesh_tool(tool, attachment, warp);
     mesh_edit_message_ = warp ? QStringLiteral("Warp stage controls · %1").arg(
         QString::fromStdString(project.object(warp)->name)) : QStringLiteral("FFD stage controls");
+}
+
+const render::Item* Viewport::stack_viewport_target(ObjectId mesh) const {
+    const auto& project = *scene_.document();
+    const auto matches = [&](const render::Item& item) {
+        const auto attachment = project.object(item.id);
+        const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+        return item.visible && item.mesh && binding && binding->mesh == mesh;
+    };
+    if (const auto* active = mesh_item(); active && matches(*active)) return active;
+    const auto found = std::ranges::find_if(scene_.items, matches);
+    if (found == scene_.items.end() || std::ranges::find_if(std::next(found), scene_.items.end(), matches) != scene_.items.end())
+        return nullptr;
+    return &*found;
+}
+
+bool Viewport::stack_preview_current() const {
+    return stack_preview_ && stack_selection_ == stack_preview_->selection &&
+        stack_preview_->session == project_session() && stack_preview_->revision == scene_.document()->revision() &&
+        stack_preview_->pose == scene_.pose_generation();
+}
+
+void Viewport::toggle_stack_preview() {
+    if (stack_preview_current()) {
+        stack_preview_.reset();
+        return;
+    }
+    stack_preview_.reset();
+    if (!stack_selection_) return;
+    scene_.prepare();
+    const auto* target = stack_viewport_target(stack_selection_->mesh);
+    if (!target) {
+        mesh_edit_message_ = QStringLiteral("Open a single visible mesh attachment before inspecting this stage");
+        return;
+    }
+    auto stage = scene_.inspect_viewport_stage(target->id, stack_selection_->operation);
+    if (!stage) {
+        mesh_edit_message_ = QString::fromStdString(stage.error().detail);
+        return;
+    }
+    mesh_edit_message_.clear();
+    stack_preview_ = StackPreview{.selection = *stack_selection_, .attachment = target->id,
+        .session = project_session(), .pose = scene_.pose_generation(),
+        .revision = document().revision(), .stage = std::move(*stage)};
+}
+
+void Viewport::draw_stack_preview() {
+    if (!stack_preview_current()) return;
+    const auto item = std::ranges::find(scene_.items, stack_preview_->attachment, &render::Item::id);
+    if (item == scene_.items.end() || !item->visible || !item->mesh) return;
+    const auto& points = stack_preview_->stage.positions;
+    if (points.size() != item->mesh->vertices.size()) return;
+    constexpr render::Color stage_color{0.98f, 0.32f, 0.70f, 1};
+    const auto unit = 1 / camera_.zoom;
+    const auto& indices = item->mesh->indices;
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+        for (std::size_t edge = 0; edge < 3; ++edge)
+            geometry_.line(points[indices[i + edge]], points[indices[i + (edge + 1) % 3]], 2 * unit, stage_color);
 }
 
 namespace {
@@ -6702,6 +6752,125 @@ bool Viewport::exercise_stack_viewport_controls() {
         select_object({});
         if (selected_stack_stage() || invoke("mesh.stack_viewport_controls")) return fail(__LINE__);
         qInfo("Native Deformer Stack selected stages open the corresponding viewport controls");
+        // Independent oracle: the first explicit affine stage applies only
+        // the translation, the second also scales, and skinning comes last.
+        auto fixture = *definition;
+        constexpr Vector2 shift{12, -8};
+        fixture.stack = {
+            {1, DeformerKind::affine, true, 1, {{}, shift}},
+            {2, DeformerKind::affine, true, 1, {{1.2, 0, 0, 0.8}, {}}},
+            {3, DeformerKind::skinning, true, 1, {}}};
+        if (!document().execute(UpdateRig{mesh->id, fixture})) return fail(__LINE__);
+        scene_.prepare();
+        select_stack_stage({mesh->id, 1});
+        const auto preview_revision = document().revision();
+        const auto preview_history = document().history_usage();
+        const auto preview_dirty = document().dirty();
+        const auto* target = stack_viewport_target(mesh->id);
+        if (!target || target->id != attachment->id || !scene_.images.contains(target->texture))
+            return fail(__LINE__);
+        const auto placement = target->transform * fixture.mesh_to_bind * attachment->local;
+        std::vector<Vector2> expected;
+        for (const auto& rest : fixture.vertices)
+            expected.push_back(placement.local_to_world(rest.position + shift));
+
+        QTemporaryDir frames;
+        if (!frames.isValid()) return fail(__LINE__);
+        const QScopedValueRollback overlays(overlays_, false);
+        const QScopedValueRollback wire(wire_, false);
+        const auto capture_frame = [&](const char* name) -> std::shared_ptr<const render::Image> {
+            const auto path = frames.filePath(QString::fromLatin1(name));
+            QEventLoop loop;
+            auto done = std::make_shared<bool>(false);
+            capture(path, [guard = QPointer(&loop), done](bool ok) {
+                *done = ok;
+                if (guard) guard->quit();
+            });
+            QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+            loop.exec();
+            QFile file(path);
+            if (!*done || !file.open(QIODevice::ReadOnly)) return {};
+            const auto bytes = file.readAll();
+            return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                      static_cast<std::size_t>(bytes.size())});
+        };
+        const auto selected_before_frame = selected_stack_stage();
+        const auto before = capture_frame("stack-plain.png");
+        if (!before) return fail(__LINE__);
+        if (!invoke("mesh.stack_preview") || !stack_preview_current()) {
+            qWarning() << "Deformer Stack preview unavailable:" << status()
+                       << "stage before capture" << selected_before_frame.has_value()
+                       << "stage after capture" << selected_stack_stage().has_value()
+                       << "registered" << input_actions_->actions().contains("mesh.stack_preview")
+                       << "snapshot" << stack_preview_.has_value();
+            return fail(__LINE__);
+        }
+        if (stack_preview_->stage.posed_space || !status().contains("Bind-space result")) return fail(__LINE__);
+        const auto near = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) <= 1e-7; };
+        if (!std::ranges::equal(expected, stack_preview_->stage.positions, near)) return fail(__LINE__);
+        const auto with_stage = capture_frame("stack-intermediate.png");
+        if (!with_stage || with_stage->width != before->width || with_stage->height != before->height ||
+            !stack_preview_current()) return fail(__LINE__);
+        auto projection = camera_;
+        const auto dpr = devicePixelRatio();
+        projection.viewport = {with_stage->width / dpr, with_stage->height / dpr};
+        const auto srgb = [](double value) { return 255 * (1.055 * std::pow(value, 1 / 2.4) - 0.055); };
+        const std::array color{srgb(0.98), srgb(0.32), srgb(0.70)};
+        std::size_t changed = 0;
+        for (const auto& triangle : fixture.triangles) {
+            for (std::size_t edge = 0; edge < 3; ++edge) {
+                const auto index = [&](MeshVertexId id) {
+                    return static_cast<std::size_t>(
+                        std::ranges::find(fixture.vertices, id, &MeshVertex::id) - fixture.vertices.begin());
+                };
+                const auto center = (expected[index(triangle.vertices[edge])] +
+                                     expected[index(triangle.vertices[(edge + 1) % 3])]) * 0.5;
+                const auto pixel = projection.screen(center) * dpr;
+                const auto x = static_cast<int>(pixel.x), y = static_cast<int>(pixel.y);
+                bool matched = false;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        if (x + dx < 0 || y + dy < 0 ||
+                            static_cast<std::uint32_t>(x + dx) >= with_stage->width ||
+                            static_cast<std::uint32_t>(y + dy) >= with_stage->height) continue;
+                        const auto offset = (static_cast<std::size_t>(y + dy) * with_stage->width +
+                                             static_cast<std::size_t>(x + dx)) * 4;
+                        double error = 0, difference = 0;
+                        for (std::size_t c = 0; c < color.size(); ++c) {
+                            error = std::max(error, std::abs(with_stage->rgba[offset + c] - color[c]));
+                            difference = std::max(difference, std::abs(static_cast<double>(with_stage->rgba[offset + c]) -
+                                                                     before->rgba[offset + c]));
+                        }
+                        matched |= error <= 6 && difference >= 24;
+                    }
+                if (matched) ++changed;
+            }
+        }
+        qInfo() << "Deformer Stack framebuffer edge probes" << changed;
+        if (changed < 2 || !invoke("mesh.stack_preview") || stack_preview_current()) return fail(__LINE__);
+        select_stack_stage({mesh->id, 2});
+        if (!invoke("mesh.stack_preview") || !stack_preview_current() ||
+            stack_preview_->stage.operation != 2 || std::ranges::equal(expected, stack_preview_->stage.positions, near))
+            return fail(__LINE__);
+        select_stack_stage({mesh->id, 3});
+        if (stack_preview_current() || !invoke("mesh.stack_preview") || !stack_preview_current() ||
+            !stack_preview_->stage.posed_space || !status().contains("Posed result")) return fail(__LINE__);
+        target = stack_viewport_target(mesh->id);
+        if (!target || target->mesh->vertices.size() != stack_preview_->stage.positions.size()) return fail(__LINE__);
+        for (std::uint32_t i = 0; i < target->mesh->vertices.size(); ++i) {
+            const auto difference = stack_preview_->stage.positions[i] - mesh_world(*target, i);
+            if (std::hypot(difference.x, difference.y) > 1e-4) return fail(__LINE__);
+        }
+        if (!deformation_animation_->exercise_ffd_reopened_clip(*clip, 2000) ||
+            stack_preview_current() || !invoke("mesh.stack_preview") || !stack_preview_current() ||
+            !invoke("animation.next_frame") || stack_preview_current() ||
+            document().revision() != preview_revision || document().dirty() != preview_dirty ||
+            document().history_usage().undo_entries != preview_history.undo_entries ||
+            document().history_usage().redo_entries != preview_history.redo_entries) return fail(__LINE__);
+        if (!invoke("mesh.stack_preview") || !stack_preview_current()) return fail(__LINE__);
+        select_object({});
+        if (stack_preview_current() || invoke("mesh.stack_preview")) return fail(__LINE__);
+        qInfo("Native Deformer Stack intermediate framebuffer, posed result and context cleanup verified");
         return true;
     }
     return fail(__LINE__);

@@ -340,6 +340,18 @@ class Viewport final : public QWindow {
     bool warp_soft_selection_ = false;
     double warp_soft_radius_ = 64, warp_soft_exponent_ = 1;
     std::optional<StackSelection> stack_selection_;
+    struct StackPreview {
+        StackSelection selection;
+        ObjectId attachment;
+        std::uint64_t session, pose;
+        Revision revision;
+        MeshStageResult stage;
+    };
+    std::optional<StackPreview> stack_preview_;
+    [[nodiscard]] bool stack_preview_current() const;
+    void toggle_stack_preview();
+    void draw_stack_preview();
+    [[nodiscard]] const render::Item* stack_viewport_target(ObjectId mesh) const;
     void synchronize_warp_objects();
     bool synchronizing_warp_objects_ = false;
     [[nodiscard]] std::vector<LatticePoint> lattice_points(ObjectId warp, bool editable_only = true) const;

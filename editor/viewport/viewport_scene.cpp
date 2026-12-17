@@ -575,6 +575,7 @@ void ViewportScene::profile_animation_frame(std::size_t instances) {
     evaluate_rigs();
 }
 void ViewportScene::evaluate_rigs() {
+    ++pose_generation_;
     previewed_weight_vertices_ = 0;
     bones.clear();
     targets.clear();
@@ -891,6 +892,30 @@ ProjectResult<std::vector<MeshStageResult>> ViewportScene::inspect_mesh_stages(O
                 return rig.pose->inspect_mesh_stages(attachment.id);
     }
     return std::unexpected(ProjectError{ProjectErrorCode::invalid_reference, "Select a visible mesh or attachment"});
+}
+ProjectResult<MeshStageResult> ViewportScene::inspect_viewport_stage(ObjectId id, std::uint64_t operation) const {
+    const auto item = std::ranges::find(items, id, &render::Item::id);
+    if (item != items.end() && item->visible && item->mesh_attachment) {
+        for (const auto& [owner, rig] : rigs_) {
+            static_cast<void>(owner);
+            const auto meshes = rig.pose->meshes();
+            const auto attachment = std::ranges::find(meshes, id, &EvaluatedMesh::id);
+            if (attachment == meshes.end()) continue;
+            auto stages = rig.pose->inspect_mesh_stages(id);
+            if (!stages) return std::unexpected(stages.error());
+            const auto stage = std::ranges::find(*stages, operation, &MeshStageResult::operation);
+            if (stage == stages->end()) break;
+            // Before skinning, display the actual intermediate output in the
+            // attachment's bind placement. Posed output already includes skinning.
+            const auto transform = stage->posed_space ? item->transform :
+                item->transform * attachment->definition->mesh_to_bind() * attachment->attachment_local;
+            for (auto& position : stage->positions)
+                position = transform.local_to_world(position);
+            return std::move(*stage);
+        }
+    }
+    return std::unexpected(ProjectError{ProjectErrorCode::invalid_reference,
+        "The selected stage has no visible result for this attachment"});
 }
 void ViewportScene::pose_mode(bool value) {
     finish(false);

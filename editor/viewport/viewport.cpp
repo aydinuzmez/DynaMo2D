@@ -226,6 +226,7 @@ void Viewport::draw() {
     scene_.prepare();
     const bool revision_changed = selection_revision_ != document().revision();
     prune_object_selection();
+    if (stack_preview_ && !stack_preview_current()) stack_preview_.reset();
     if (input_actions_) {
         const bool animate = input_actions_->mode() == input::EditorMode::animate;
         if (availability_dirty_ || revision_changed || availability_animate_ != animate) {
@@ -336,6 +337,7 @@ void Viewport::draw() {
         geometry_.append(workload);
     } else {
         draw_mesh_edit();
+        draw_stack_preview();
     }
     if (wire_)
         for (const auto& item : items) {
@@ -1492,7 +1494,9 @@ void Viewport::select_stack_stage(StackSelection value) {
         return;
     if (std::ranges::find(selected_, value.mesh) == selected_.end())
         select_object(value.mesh);
+    if (stack_selection_ != value) stack_preview_.reset();
     stack_selection_ = value;
+    availability_dirty_ = true;
     schedule_draw();
 }
 void Viewport::select_object(ObjectId id) {
@@ -1613,6 +1617,14 @@ QString Viewport::status() const {
         if (const auto target = viewport_mesh_record())
             scope += QStringLiteral("FFD edit target · %1  •  ").arg(ffd_rig_scope(target->parent));
     }
+    if (stack_preview_current()) {
+        const auto& stage = stack_preview_->stage;
+        const std::array names{"FFD", "Warp", "Affine", "Skinning"};
+        return scope + QStringLiteral("Stage %1 · %2 · %3%4").arg(stage.operation)
+            .arg(QString::fromLatin1(names[static_cast<unsigned>(stage.kind)]),
+                 stage.posed_space ? QStringLiteral("Posed result") : QStringLiteral("Bind-space result"),
+                 stage.enabled ? QString{} : QStringLiteral(" · Disabled"));
+    }
     if (!mesh_edit_message_.isEmpty())
         return scope + mesh_edit_message_;
     if (mesh_tool_ == MeshTool::warp && mesh_item()) {
@@ -1691,8 +1703,10 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
     cancel_weight_copy();
     cancel_boundary_weld();
     synchronize_mesh_selection(selection);
-    if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
+    if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end()) {
         stack_selection_.reset();
+        stack_preview_.reset();
+    }
     selected_ = std::move(selection);
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
@@ -1781,6 +1795,7 @@ void Viewport::cancel_animated_mesh_gesture() {
 }
 
 void Viewport::cancel_input() {
+    stack_preview_.reset();
     cancel_weight_cleanup();
     cancel_weight_copy();
     cancel_boundary_weld();
@@ -2199,6 +2214,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::global);
     add("mesh.stack_viewport_controls", "Edit Selected Stage Controls in Viewport", {}, {},
         [this] { edit_stack_viewport_controls(); }, InputContext::global, {}, [this] {
+            return stack_selection_.has_value();
+        });
+    add("mesh.stack_preview", "Toggle Selected Stage Result in Viewport", {}, {},
+        [this] { toggle_stack_preview(); }, InputContext::global, {}, [this] {
             return stack_selection_.has_value();
         });
     const auto toggle_mesh_tool = [this](MeshTool tool) {

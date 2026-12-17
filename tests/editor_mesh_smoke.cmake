@@ -117,6 +117,11 @@ if(STACK_CONTROLS_ONLY OR NESTED_WARP_ONLY OR WEIGHT_BINDING_ONLY OR WEIGHT_CLEA
             file(REMOVE_RECURSE "${fixture}")
             message(FATAL_ERROR "Standalone mesh fixture failed or did not complete (${backend}, ${result}):\n${log}")
         endif()
+        if(STACK_CONTROLS_ONLY AND NOT log MATCHES
+           "Native Deformer Stack intermediate framebuffer, posed result and context cleanup verified")
+            file(REMOVE_RECURSE "${fixture}")
+            message(FATAL_ERROR "Deformer Stack preview verification missing (${backend}):\n${log}")
+        endif()
         if(NESTED_WARP_ONLY AND (NOT log MATCHES "Native nested Warp framebuffer indicators over textured mesh verified" OR
            NOT log MATCHES "Native nested Warp isolated enabled-state deformation and history verified"))
             file(REMOVE_RECURSE "${fixture}")
