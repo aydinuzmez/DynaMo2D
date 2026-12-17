@@ -164,7 +164,7 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 15 | Main viewport mesh editing | PARTIAL | Native macOS Qt and Metal exercise Setup topology actions, alpha-generated contour rebuilds, attachment-local UVs and artwork replacement. Complex contour rejection, combined UV replacement and cold-reopen evidence, and the complete overlay and interruption matrix remain open. |
 | 16 | Professional weight painting | PARTIAL | PRO-041, PRO-042 Stage 1 and PRO-043 passed in their documented macOS ARM64 scopes. The complete criterion remains partial. See [Weight binding and painting](#pro-041-weight-binding-and-painting-acceptance) and [Boundary Welding](#pro-043-boundary-welding). |
 | 17 | Integrated FFD | PARTIAL | macOS ARM64 scoped viewport FFD, key transfer, Reset and continuous-playback foldover passed. See [§20 evidence reconciliation](#pro-044-criterion-17-evidence-reconciliation) for the verified scope and open checks. |
-| 18 | Warp and Nested Warp | PARTIAL | Five published macOS ARM64 Release checkpoints cover viewport selection and editing, Animate keying and playback, Reset, soft selection, and root and nested creation. See [§21 evidence reconciliation](#pro-085-criterion-18-evidence-reconciliation) for the remaining native checks. |
+| 18 | Warp and Nested Warp | PASS | [§21 acceptance](#pro-085-criterion-18-evidence-reconciliation) passed in the verified macOS ARM64 Release scope. Windows native editor and D3D12 runtime remain NOT VERIFIED. |
 | 19 | Deformer Stack interface | PARTIAL | Existing commands and inspection dialogs remain available. A dedicated stack panel has not been verified. |
 | 20 | Custom Rig Controls | PARTIAL | Existing dialogs and runtime evaluation remain available. The Rig Controls workspace has a selection dock synchronized with the hierarchy and Inspector. Dedicated authoring controls are open. |
 | 21 | Driven Parameters | PARTIAL | Existing validated authoring and response behavior are retained. Interactive graph and detailed diagnostics remain open. |
@@ -2018,7 +2018,7 @@ Remaining closure work:
 
 ### PRO-085 Criterion 18 evidence reconciliation
 
-**Testing / PARTIAL.** The [§21 Warp contract](../phases/PHASE_07.md#21-warp-and-nested-warp-experience) remains open. These published checkpoints passed the focused macOS ARM64 Release `editor.gpu-nested-warp-smoke` with Metal presentation in normal and forced CPU deformation modes.
+**Done / PASS in the verified macOS ARM64 Release scope.** The [§21 Warp contract](../phases/PHASE_07.md#21-warp-and-nested-warp-experience) is satisfied in this scope. These published checkpoints passed the focused macOS ARM64 Release `editor.gpu-nested-warp-smoke` with Metal presentation in normal and forced CPU deformation modes.
 
 | Published checkpoint | Native evidence within the verified scope |
 | --- | --- |
@@ -2028,9 +2028,30 @@ Remaining closure work:
 | [a73b588](https://github.com/aydinuzmez/DynaMo2D/commit/a73b58814b9f58e5c08ba7daaeb810b9490f430b) · Warp soft selection | 1/1, 1.66 s. Setup virtual neighbors and Animate authored neighbors move with falloff. Verified half-weight movement, active-lattice isolation, hard selection preservation, stale-drag cancellation and atomic history. |
 | [4979d29](https://github.com/aydinuzmez/DynaMo2D/commit/4979d29f2defa7528cf45def06a2e40576d2c043) · Warp creation from an attachment | 1/1, 2.51 s. Setup creates a root Warp on the selected mesh attachment's master and creates a nested Warp under its parent. Verified lattice resolution, interpolation, strength and enabled state at creation, cancellation and exact Undo/Redo. |
 
-Remaining native checks:
+| [aab821b](https://github.com/aydinuzmez/DynaMo2D/commit/aab821baa1872ba22eab03bf527b16a362b4b8c8) · Remaining authoring scenarios | 1/1, 3.11 s total, covering both deformation modes. Checked additional target assignment/removal, the unchanged primary mesh during target edits, multi-control edit and atomic history, and post-creation settings. [Foundation CI](https://github.com/aydinuzmez/DynaMo2D/actions/runs/49993621211) passed all four jobs on this SHA. |
 
-- Assign and remove an additional supported mesh target and verify evaluated viewport behavior and isolation.
-- Multi-select a group of control points and edit them through the production viewport, with exact affected controls and history.
-- Edit lattice resolution, interpolation, strength and enabled state after creation and verify the resulting viewport evaluation and history.
-- Windows native editor and D3D12 runtime remain NOT VERIFIED. The recorded native results are focused macOS Release evidence. Full Criterion 18 acceptance and a coverage increase remain open.
+#### §21 acceptance matrix
+
+| §21 requirement | Evidence and limits |
+| --- | --- |
+| Create Warp deformers | Verified from a selected mesh attachment through Add Warp, including cancellation and history (`4979d29`). |
+| Assign supported meshes | Verified additional target assignment and removal through Edit Warp Targets, evaluated geometry restoration, and primary/target record isolation (`aab821b`). |
+| Configure lattice resolution | Verified at creation and by editing an empty nested lattice with exact history (`4979d29`, `aab821b`). The existing resolution migration guard for lattices with child records remains in force. |
+| Select lattice control points | Verified pointer selection on parent and child lattices (`160f0fe`). |
+| Manipulate control points | Verified point offsets from routed drags, unaffected other lattice, and exact Undo/Redo (`160f0fe`). |
+| Multi-select control points | Verified modifier selection of two points, their exact offsets, untouched control preservation and one history entry (`aab821b`). |
+| Supported soft selection | Verified half-weight falloff in Setup and Animate, isolation and history (`a73b588`). |
+| Configure interpolation | Verified exact interpolation at creation and after editing, with combined evaluated settings evidence (`4979d29`, `aab821b`). |
+| Edit strength | Verified exact strength at creation and after editing, with combined evaluated settings evidence (`4979d29`, `aab821b`). |
+| Create nested relationships | Verified root and nested creation, parent IDs and exact history (`4979d29`). |
+| Inspect parent-child relationships | Verified parent/child selector identities and named viewport status (`160f0fe`). |
+| Enable or disable supported stages | Verified disabled and enabled Warp records and evaluated geometry across property edit and Undo/Redo (`aab821b`). [a9509ac](https://github.com/aydinuzmez/DynaMo2D/commit/a9509ac9f4d621c104fbf122ad8e83a1b3fa516f) verifies the enabled bit in isolation, mesh restoration and exact Undo/Redo. |
+| Animate Warp controls | Verified Key Edited, interpolated mesh change after Metal frame presentation, and stale clip/playhead cancellation (`0047e8d`). |
+| Auto Key | Verified child control Auto Key and exact Undo/Redo (`0047e8d`). |
+| Reset deformation | Verified Setup clear, nonzero Animate Setup restore, Key Edited, Auto Key and Undo/Redo (`88d931e`). |
+| Display over textured character and distinguish active, inactive, parent and child lattices | Native Metal presentation, textured scene items and submitted indicator geometry colors are covered. [a9509ac](https://github.com/aydinuzmez/DynaMo2D/commit/a9509ac9f4d621c104fbf122ad8e83a1b3fa516f) verifies all four indicator states directly over rendered texture using a same-camera hidden-attachment control. |
+| Understandable nested selection, no separate editing window, established interaction model | Verified selection between coincident lattices, named feedback, modifier selection, routed pointer drags and registered key/history actions in the main viewport (`160f0fe`, `0047e8d`, `aab821b`). |
+
+### PRO-085 final macOS acceptance
+
+Independent review passed for editor/test diff SHA-256 `a56187454d0bcf05b3d0f05465ef2cfaba40a225e6a52df79ade2a74411cd44d` on `aab821b`. macOS ARM64 Release `editor.gpu-nested-warp-smoke` passed 1/1 in 4.51 s with Metal presentation in both deformation modes. Parent and child indicators matched 10/24 and 12/14 probes respectively in each mode. Matching pixels require both state colors within six sRGB levels and at least 24 levels of attachment contribution against a same-camera hidden-attachment control. Bone and wire overlays are suppressed only in the fixture during capture. The first run with unrelated overlays failed the parent pixel check and remains recorded. The registered properties dialog toggled only the enabled bit, with mesh restoration and exact history. Final Lead acceptance is **PASS** for PRO-085 and Criterion 18 within macOS ARM64 Release. [Published fixture](https://github.com/aydinuzmez/DynaMo2D/commit/a9509ac9f4d621c104fbf122ad8e83a1b3fa516f). Core coverage advances to **19/87 (21.8%)**. Windows native and D3D12 runtime remain NOT VERIFIED.

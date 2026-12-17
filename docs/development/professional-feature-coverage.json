@@ -1984,22 +1984,23 @@
       "area": "DynaMo Core extensions",
       "requirement": "Nested Warp Deformers",
       "reference": "docs/development/ROADMAP.md#release-scope",
-      "equivalent": "Setup viewport parent/child lattice selection and control editing, Animate Key Edited and Auto Key with playback, Reset, soft selection, and root Warp creation from a mesh attachment with nested creation.",
+      "equivalent": "Setup parent/child lattice editing and framebuffer indicators, Animate keying and playback, Reset, soft selection, mesh targets, multi-control editing, post-creation settings and isolated stage toggling.",
       "implementation_evidence": [
         "engine/scene/include/foundation/project.hpp",
         "editor/application/mesh_editor.cpp",
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#pro-085-criterion-18-evidence-reconciliation"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-085-criterion-18-evidence-reconciliation",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-085-final-macos-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
+      "implementation": "Implemented",
+      "verification": "PASS",
       "platform": "macOS ARM64 Qt/Metal Release in normal and forced CPU deformation",
       "roadmap_ids": [
         "DYN-P07-AC18"
       ],
-      "gap": "Verify additional mesh target assignment and removal with viewport evaluation, multi-control selection and editing, and post-creation resolution, interpolation, strength and enabled-state changes. Native Windows editor and D3D12 runtime remain NOT VERIFIED.",
+      "gap": "Covered in the verified macOS ARM64 Release scope. Windows native editor and D3D12 runtime remain NOT VERIFIED.",
       "acceptance": "Complete production workspace and nested selection workflows.",
       "dependencies": [],
       "release": "Core v1.0",

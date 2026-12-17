@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verified Nested Warp viewport authoring, keying and playback on macOS ARM64 Release. Coverage includes textured framebuffer indicators and isolated stage toggling in normal and forced CPU deformation modes.
+
 - Set the first stable release to macOS ARM64 with all 87 applicable professional requirements. Target Windows x64 desktop support for v1.1.0, with hosted Windows CI continuing throughout v1.0 development.
 
 - PRO-044 Stage 3A integrated soft-selection Translate passed on macOS ARM64 in Debug, Release and ASan/UBSan, with Metal presentation in both GPU and forced CPU deformation modes. Stage 3B adds verified Animate soft Rotate and Uniform Scale. Stage 4 verifies same-mesh Animate FFD pose paste and same-rig cross-clip deform key transfer on macOS ARM64. The evaluated foldover overlay passed on macOS ARM64. Integrated FFD Reset and continuous foldover playback passed on macOS ARM64 in Debug, Release and ASan/UBSan. The Beacon reference workflow passed on macOS ARM64 Release in both deformation modes.

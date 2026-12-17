@@ -3310,14 +3310,14 @@
             {
               "id": "DYN-P07-AC18",
               "title": "Warp and Nested Warp",
-              "workflow": "Backlog",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L167"
+                "docs/development/PHASE_07_VERIFICATION.md#pro-085-final-macos-acceptance"
               ],
               "subtasks": [],
-              "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Existing lattice manipulation remains tested natively. Nested selection and complete editing options in the workspace need refinement.",
+              "verification_scope": "macOS ARM64 Release, Metal presentation, normal and forced CPU deformation. Windows native editor and D3D12 runtime remain NOT VERIFIED.",
+              "acceptance_evidence": "Setup parent/child lattice editing and framebuffer indicators, Animate keying and playback, Reset, soft selection, mesh targets, multi-control editing, post-creation settings and isolated stage toggling.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
