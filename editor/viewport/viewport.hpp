@@ -40,6 +40,9 @@ class Viewport final : public QWindow {
     void enter_animate_mode();
     [[nodiscard]] bool route_pointer(QEvent& event);
     [[nodiscard]] QString status() const;
+    [[nodiscard]] QString project_metrics() const;
+    [[nodiscard]] QString frame_metrics() const;
+    [[nodiscard]] QString attachment_metrics() const;
     [[nodiscard]] QString ffd_rig_scope(ObjectId rig) const;
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }

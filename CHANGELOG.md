@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Diagnostics dock shows project structure counts, last-frame viewport metrics, and geometry and texture costs for the selected attachment. Verified on macOS ARM64 Release.
+
 - The Asset Browser imports project-local PNGs, displays image dimensions and reports malformed images during replacement. Resized replacement is verified in the macOS ARM64 Release Metal viewport.
 
 - Added Frame Selection and horizontal viewport flip. Verified rendered overlays, reflected picking and unchanged edit history on macOS ARM64 Release at Retina scale.

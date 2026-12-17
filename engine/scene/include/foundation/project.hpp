@@ -525,6 +525,11 @@ struct HistoryUsage {
     std::size_t estimated_bytes;
 };
 
+/// Counts of authored records, independent of visibility and runtime instances.
+struct ProjectStructureUsage {
+    std::size_t objects, rigs, bones, meshes, regions, characters, assets;
+};
+
 /// Immutable dense evaluation data. Handles resolve only in the snapshot that issued them.
 class RuntimeSnapshot {
 public:
@@ -599,6 +604,8 @@ public:
     [[nodiscard]] ProjectResult<EditReceipt> undo(EditContext context = {});
     [[nodiscard]] ProjectResult<EditReceipt> redo(EditContext context = {});
     [[nodiscard]] HistoryUsage history_usage() const noexcept;
+    /// Inspect aggregate authored counts without copying object or mesh records.
+    [[nodiscard]] ProjectStructureUsage structure_usage() const noexcept;
     /// Register a synchronous listener. Keep the returned connection alive to receive future batches.
     [[nodiscard]] Subscription subscribe(Listener listener);
 

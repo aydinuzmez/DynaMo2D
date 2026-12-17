@@ -1542,6 +1542,19 @@ std::optional<ObjectRecord> Project::object(ObjectId id) const {
     return record ? std::optional{*record} : std::nullopt;
 }
 
+ProjectStructureUsage Project::structure_usage() const noexcept {
+    ProjectStructureUsage usage{state_->objects.size(), 0, 0, 0, 0, 0, state_->assets.size()};
+    for (const auto& [id, record] : state_->objects) {
+        static_cast<void>(id);
+        usage.rigs += std::holds_alternative<SkeletonDefinition>(record.rig);
+        usage.bones += std::holds_alternative<BoneDefinition>(record.rig);
+        usage.meshes += std::holds_alternative<MeshDefinition>(record.rig);
+        usage.regions += std::holds_alternative<RegionDefinition>(record.rig);
+        usage.characters += std::holds_alternative<CharacterDefinition>(record.rig);
+    }
+    return usage;
+}
+
 std::vector<AssetId> Project::asset_ids() const {
     std::vector<AssetId> ids;
     ids.reserve(state_->assets.size());

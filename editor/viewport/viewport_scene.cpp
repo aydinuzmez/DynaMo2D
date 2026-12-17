@@ -45,7 +45,7 @@ std::shared_ptr<const Image> png(const QString& path) {
 }
 } // namespace
 ViewportScene::ViewportScene(const QString& file) : project_(std::make_unique<Project>()) {
-    images.emplace(4, procedural(3));
+    images.emplace(missing_artwork_texture, procedural(3));
     if (file.isEmpty()) {
         initialize_demo();
         demo_revision_ = project_->revision();
@@ -311,7 +311,7 @@ void ViewportScene::read_assets() {
                          ? png(canonical)
                          : nullptr;
         const auto key = static_cast<render::TextureKey>(keys.size()) + 5;
-        keys.emplace(path, bytes ? key : 4);
+        keys.emplace(path, bytes ? key : missing_artwork_texture);
         if (bytes)
             images.emplace(key, std::move(bytes));
     }
@@ -714,7 +714,7 @@ void ViewportScene::evaluate_rigs() {
                 return image->second;
             if (const auto style = styles_.find(attachment); style != styles_.end())
                 return style->second.texture;
-            return 4;
+            return missing_artwork_texture;
         };
         for (const auto& region : rig.pose->regions()) {
             auto found = region_meshes_.find(region.id);

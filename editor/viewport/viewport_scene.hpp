@@ -9,6 +9,7 @@ namespace foundation {
 /// Host-owned document adapter. Its CPU images and presentation attributes are transient.
 class ViewportScene {
   public:
+    static constexpr render::TextureKey missing_artwork_texture = 4;
     explicit ViewportScene(const QString& file);
     void prepare();
     void animate();

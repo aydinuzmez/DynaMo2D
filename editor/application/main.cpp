@@ -275,12 +275,24 @@ class EditorWindow final : public QMainWindow {
         dock->setObjectName("diagnostics");
         auto* content = new QWidget(dock);
         auto* layout = new QVBoxLayout(content);
+        project_metrics_ = new QLabel(content);
         metrics_ = new QLabel(content);
+        attachment_metrics_ = new QLabel(content);
+        project_metrics_->setObjectName("diagnostics.project");
+        metrics_->setObjectName("diagnostics.frame");
+        attachment_metrics_->setObjectName("diagnostics.attachment");
+        project_metrics_->setAccessibleName("Project structure metrics");
         metrics_->setAccessibleName("Viewport metrics");
+        attachment_metrics_->setAccessibleName("Selected attachment metrics");
+        for (auto* label : {project_metrics_, metrics_, attachment_metrics_}) {
+            label->setTextFormat(Qt::PlainText);
+            label->setWordWrap(true);
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            layout->addWidget(label);
+        }
         QObject::connect(dock, &QDockWidget::visibilityChanged, metrics_, [this](bool visible) {
-            if (visible && viewport) metrics_->setText(viewport->status());
+            if (visible) refresh_diagnostic_metrics();
         });
-        layout->addWidget(metrics_);
         auto* filter = new QLineEdit(content);
         diagnostics_filter_ = filter;
         filter->setAccessibleName("Filter diagnostics");
@@ -303,7 +315,19 @@ class EditorWindow final : public QMainWindow {
     }
     void report_metrics(const QString& text) {
         statusBar()->showMessage(text);
-        if (metrics_ && metrics_->isVisible() && metrics_->text() != text) metrics_->setText(text);
+        if (metrics_ && metrics_->isVisible()) refresh_diagnostic_metrics();
+    }
+    void refresh_diagnostic_metrics() {
+        if (!viewport) return;
+        const auto stamp = std::pair{viewport->project_session(), viewport->document().revision()};
+        if (diagnostic_stamp_ != stamp) {
+            project_metrics_->setText(viewport->project_metrics());
+            diagnostic_stamp_ = stamp;
+        }
+        const auto frame = viewport->frame_metrics();
+        if (metrics_->text() != frame) metrics_->setText(frame);
+        const auto attachment = viewport->attachment_metrics();
+        if (attachment_metrics_->text() != attachment) attachment_metrics_->setText(attachment);
     }
     void enable_recovery(const QString& root) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -316,6 +340,93 @@ class EditorWindow final : public QMainWindow {
         static_cast<void>(root);
 #endif
     }
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    bool exercise_diagnostics(const foundation::input::ActionRegistry& actions) {
+        using namespace foundation;
+        const QDir directory(recovery_root_);
+        const auto fail = [&](const char* step) {
+            qWarning() << "Native diagnostics failed at" << step << project_metrics_->text()
+                       << metrics_->text() << attachment_metrics_->text();
+            return false;
+        };
+        if (!QDir().mkpath(directory.absolutePath())) return fail("fixture directory");
+        QFile texture(directory.filePath("metrics.png"));
+        const auto png = render::encode_png({6, 3, std::vector<std::uint8_t>(6 * 3 * 4, 255)});
+        const auto size = static_cast<qint64>(png.size());
+        if (png.empty() || !texture.open(QIODevice::WriteOnly) ||
+            texture.write(reinterpret_cast<const char*>(png.data()), size) != size) return fail("fixture texture");
+        texture.close();
+
+        auto& project = viewport->document();
+        const auto image = project.execute(RegisterAsset{"metrics.png", {}});
+        if (!image) return fail("fixture asset");
+        const auto asset = image->created_assets.front();
+        const auto bone = rig_transaction_ref(1);
+        MeshDefinition mesh;
+        mesh.vertices = {{{2, 1}, {-20, -20}, {0, 0}, {{bone, 1}}},
+                         {{2, 2}, {20, -20}, {1, 0}, {{bone, 1}}},
+                         {{2, 3}, {0, 20}, {0.5, 1}, {{bone, 1}}}};
+        mesh.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+        mesh.bones = {{bone, {}}};
+        const auto rig = rig_transaction_ref(0);
+        const auto slot = rig_transaction_ref(3);
+        const auto created = project.execute(std::array<ProjectCommand, 8>{
+            CreateObject{"Metrics Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Metrics Bone", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Metrics Geometry", rig, {}, {}, mesh},
+            CreateObject{"Metrics Slot", bone, {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Metrics Mesh", slot, {}, asset, MeshAttachmentDefinition{rig_transaction_ref(2)}},
+            CreateObject{"Metrics Region", slot, {}, asset, RegionDefinition{}},
+            CreateObject{"Default Metrics Skin", rig, {}, {}, SkinDefinition{true, {{slot, "art", rig_transaction_ref(4)}}}},
+            CreateObject{"Alternate Metrics Skin", rig, {}, {}, SkinDefinition{false, {{slot, "art", rig_transaction_ref(5)}}}}
+        });
+        if (!created || !viewport->save_project(directory.filePath("Metrics.dynamo"))) return fail("fixture rig");
+        const auto ids = created->created_objects;
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        if (!actions.invoke("diagnostics.panel") || !metrics_->isVisible()) return fail("open dock");
+
+        const auto present = [&] {
+            QEventLoop wait;
+            bool presented = false;
+            viewport->observe_outline_frames([&] {
+                presented = true;
+                QTimer::singleShot(0, &wait, &QEventLoop::quit);
+            });
+            QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+            if (!viewport->isExposed()) {
+                raise();
+                activateWindow();
+            }
+            viewport->redraw();
+            wait.exec();
+            viewport->observe_outline_frames({});
+            return presented;
+        };
+        viewport->choose_skin(ids[6], ids[0]);
+        viewport->select_object(ids[4]);
+        if (viewport->active_skin(ids[0]) != ids[6] || !present() || project_metrics_->text() !=
+                "Project objects: 8 · Rigs: 1 · Bones: 1 · Meshes: 1 · Regions: 1 · Characters: 0 · Assets: 1" ||
+            !metrics_->text().contains("estimated GPU scene memory") ||
+            !attachment_metrics_->text().contains("Metrics Mesh · Vertices: 3 · Triangles: 1 · 6 × 3 px"))
+            return fail("mesh and project metrics");
+        if (!actions.invoke("editor.general.next_skin") || viewport->active_skin(ids[0]) != ids[7] || !present() ||
+            attachment_metrics_->text() != "No attachment for this selection is drawn in the current pose or skin.")
+            return fail("inactive mesh metrics");
+        viewport->select_object(ids[5]);
+        if (!present() || !attachment_metrics_->text().contains("Metrics Region · Vertices: 4 · Triangles: 2 · 6 × 3 px") ||
+            project.revision() != revision || project.dirty() ||
+            project.history_usage().undo_entries != history.undo_entries ||
+            project.history_usage().redo_entries != history.redo_entries) return fail("region metrics and history");
+        if (!actions.invoke("project.new") || !present() ||
+            project_metrics_->text() !=
+                "Project objects: 0 · Rigs: 0 · Bones: 0 · Meshes: 0 · Regions: 0 · Characters: 0 · Assets: 0" ||
+            attachment_metrics_->text() != "Select one attachment to inspect its geometry and texture.")
+            return fail("project replacement");
+        qInfo("Native Diagnostics project metrics, mesh and region costs, inactive skin and session refresh verified");
+        return true;
+    }
+#endif
     bool exercise_recovery(const foundation::input::ActionRegistry& actions) {
 #ifndef FOUNDATION_VIEWPORT_FORMAT
         static_cast<void>(actions);
@@ -697,7 +808,10 @@ class EditorWindow final : public QMainWindow {
         report_problem(viewport->file_message());
         QMessageBox::critical(this, QStringLiteral("Project File"), viewport->file_message());
     }
+    QLabel* project_metrics_{};
     QLabel* metrics_{};
+    QLabel* attachment_metrics_{};
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> diagnostic_stamp_;
     QListWidget* diagnostics_{};
     QLineEdit* diagnostics_filter_{};
     QString last_problem_;
@@ -731,7 +845,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool rig_control_smoke = arguments.contains(QStringLiteral("--gpu-rig-control-authoring"));
     const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
-    const bool workspace_smoke = attachment_smoke || constraint_smoke || arguments.contains(QStringLiteral("--workspace-smoke"));
+    const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
+    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke ||
+                                 arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     const auto restart_at = arguments.indexOf(QStringLiteral("--workspace-restart-smoke"));
     const bool restart_smoke = restart_at >= 0 && restart_at + 2 < arguments.size();
@@ -1469,6 +1585,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const auto previous_document = viewport->document().id();
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (diagnostics_smoke) {
+                app.exit(fresh && window.exercise_diagnostics(actions) ? 0 : 1);
+                return;
+            }
+#endif
             if (attachment_smoke) {
                 const bool ok = fresh && rig_controls && window.exercise_recovery(actions) &&
                                 rig_controls->exercise_attachment_authoring();

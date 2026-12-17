@@ -1329,22 +1329,23 @@
       "id": "PRO-057",
       "area": "Animation",
       "requirement": "Operational metrics and structure diagnostics",
-      "equivalent": "Metrics view and benchmark suite",
+      "equivalent": "Diagnostics dock with project counts, frame metrics and evaluated attachment cost",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "editor/application/main.cpp",
+        "editor/viewport/viewport.cpp",
+        "engine/scene/project.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L184",
-        "docs/development/PHASE_07_VERIFICATION.md#L186"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-057-operational-metrics-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC35",
         "DYN-P07-AC37"
       ],
-      "gap": "Expose actionable project metrics and visualize selected attachment costs.",
+      "gap": "Broader settings and scalability criteria remain PARTIAL. Windows native verification is separate.",
       "acceptance": "Expose actionable project metrics and visualize selected attachment costs.",
       "dependencies": [],
       "release": "Core v1.0",

@@ -1729,6 +1729,53 @@ void Viewport::capture_transform_scope(ObjectId target) {
     gesture_scope_ = scopes.join(QStringLiteral("  •  "));
 }
 
+QString Viewport::project_metrics() const {
+    const auto usage = scene_.document()->structure_usage();
+    return QStringLiteral("Project objects: %1 · Rigs: %2 · Bones: %3 · Meshes: %4 · Regions: %5 · Characters: %6 · Assets: %7")
+        .arg(usage.objects).arg(usage.rigs).arg(usage.bones).arg(usage.meshes)
+        .arg(usage.regions).arg(usage.characters).arg(usage.assets);
+}
+
+QString Viewport::frame_metrics() const {
+    if (!renderer_) return QStringLiteral("No viewport frame has been presented.");
+    const auto& stats = renderer_->stats();
+    return QStringLiteral("Viewport: %1 draws · %2 triangles · %3 GPU-deformed vertices · %4 KiB estimated GPU scene memory")
+        .arg(stats.draws).arg(stats.triangles).arg(stats.skinned_vertices)
+        .arg(static_cast<double>(stats.bytes) / 1024, 0, 'f', 1);
+}
+
+QString Viewport::attachment_metrics() const {
+    if (selected_.size() != 1) return QStringLiteral("Select one attachment to inspect its geometry and texture.");
+    const auto id = selected_object();
+    std::size_t instances = 0, vertices = 0, triangles = 0;
+    render::TextureKey texture_key = 0;
+    bool mixed_textures = false;
+    for (const auto& item : scene_.items) {
+        if (item.id != id || !item.visible || !item.mesh) continue;
+        if (instances == 0) texture_key = item.texture;
+        else mixed_textures |= texture_key != item.texture;
+        ++instances;
+        vertices += item.mesh->vertices.size();
+        triangles += item.mesh->indices.size() / 3;
+    }
+    if (!instances) return QStringLiteral("No attachment for this selection is drawn in the current pose or skin.");
+    const auto record = scene_.document()->object(id);
+    const auto name = record ? QString::fromStdString(record->name) : QStringLiteral("Selected attachment");
+    auto texture = QStringLiteral("No resolved artwork texture");
+    if (mixed_textures) {
+        texture = QStringLiteral("Multiple artwork textures");
+    } else if (const auto found = scene_.images.find(texture_key);
+               texture_key != ViewportScene::missing_artwork_texture && found != scene_.images.end() && found->second) {
+        const auto& image = *found->second;
+        texture = QStringLiteral("%1 × %2 px · %3 KiB decoded RGBA")
+            .arg(image.width).arg(image.height).arg(static_cast<double>(image.rgba.size()) / 1024, 0, 'f', 1);
+    }
+    auto detail = QStringLiteral("%1 · Vertices: %2 · Triangles: %3 · %4")
+        .arg(name).arg(vertices).arg(triangles).arg(texture);
+    if (instances > 1) detail += QStringLiteral(" · Visible instances: %1").arg(instances);
+    return detail;
+}
+
 QString Viewport::status() const {
     const auto& edit_scope = paint_gesture_ ? paint_gesture_->scope
         : gesture_scope_.isEmpty() ? edit_scope_status_ : gesture_scope_;
