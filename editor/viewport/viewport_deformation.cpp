@@ -124,8 +124,9 @@ void Viewport::edit_stack_viewport_controls() {
             return reject("Select a compatible clip and add FFD bindings before editing this stage");
     }
 
+    scene_.prepare();
     const auto* target = stack_viewport_target(record->id);
-    if (!target) return reject("Open a single visible mesh attachment before editing this stage");
+    if (!target) return reject("Select a visible mesh attachment before editing this stage");
     const bool reuse_active = target->id == mesh_attachment_;
 
     ObjectId warp;
@@ -163,6 +164,14 @@ const render::Item* Viewport::stack_viewport_target(ObjectId mesh) const {
         const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
         return item.visible && item.mesh && binding && binding->mesh == mesh;
     };
+    if (selected_objects().size() == 1) {
+        const auto selected = project.object(selected_object());
+        const auto* binding = selected ? std::get_if<MeshAttachmentDefinition>(&selected->rig) : nullptr;
+        if (binding && binding->mesh == mesh) {
+            const auto found = std::ranges::find(scene_.items, selected->id, &render::Item::id);
+            return found != scene_.items.end() && matches(*found) ? &*found : nullptr;
+        }
+    }
     if (const auto* active = mesh_item(); active && matches(*active)) return active;
     const auto found = std::ranges::find_if(scene_.items, matches);
     if (found == scene_.items.end() || std::ranges::find_if(std::next(found), scene_.items.end(), matches) != scene_.items.end())
@@ -186,7 +195,7 @@ void Viewport::toggle_stack_preview() {
     scene_.prepare();
     const auto* target = stack_viewport_target(stack_selection_->mesh);
     if (!target) {
-        mesh_edit_message_ = QStringLiteral("Open a single visible mesh attachment before inspecting this stage");
+        mesh_edit_message_ = QStringLiteral("Select a visible mesh attachment before inspecting this stage");
         return;
     }
     auto stage = scene_.inspect_viewport_stage(target->id, stack_selection_->operation);
@@ -7241,6 +7250,61 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
             document().history_usage().undo_entries != implicit_history.undo_entries ||
             document().history_usage().redo_entries != implicit_history.redo_entries) return fail(__LINE__);
         qInfo("Native Deformer Stack implicit evaluation rows verified without materialization");
+
+        const auto slot = document().object(attachment->parent);
+        if (!slot || !std::holds_alternative<SlotDefinition>(slot->rig)) return fail(__LINE__);
+        const auto sibling_slot = document().execute(CreateObject{"Stack Sibling Slot", slot->parent, {},
+            {}, SlotDefinition{100, "stack-sibling"}});
+        if (!sibling_slot || sibling_slot->created_objects.size() != 1) return fail(__LINE__);
+        auto sibling_transform = attachment->local;
+        sibling_transform.translation.x += 48;
+        const auto sibling = document().execute(CreateObject{"Stack Sibling Attachment",
+            sibling_slot->created_objects.front(), sibling_transform, attachment->asset, MeshAttachmentDefinition{mesh->id}});
+        if (!sibling || sibling->created_objects.size() != 1 ||
+            !document().execute(UpdateRig{mesh->id, *definition})) return fail(__LINE__);
+        const auto sibling_id = sibling->created_objects.front();
+        bool bound_sibling = false;
+        for (auto id : document().children(mesh->parent)) {
+            const auto record = document().object(id);
+            const auto* skin = record ? std::get_if<SkinDefinition>(&record->rig) : nullptr;
+            if (!skin || !skin->fallback) continue;
+            auto updated = *skin;
+            updated.entries.push_back({sibling_slot->created_objects.front(), "stack-sibling", sibling_id});
+            if (!document().execute(UpdateRig{id, std::move(updated)})) return fail(__LINE__);
+            bound_sibling = true;
+            break;
+        }
+        if (!bound_sibling) return fail(__LINE__);
+        scene_.prepare();
+        const auto visible_target = [&](ObjectId id) {
+            const auto found = std::ranges::find(scene_.items, id, &render::Item::id);
+            return found != scene_.items.end() && found->visible && found->mesh;
+        };
+        if (!visible_target(attachment->id) || !visible_target(sibling_id)) return fail(__LINE__);
+        const auto shared_revision = document().revision();
+        const auto shared_history = document().history_usage();
+        const auto shared_mesh = document().object(mesh->id);
+        for (auto target_id : {attachment->id, sibling_id, attachment->id}) {
+            select_object(target_id);
+            if (stack_preview_current()) return fail(__LINE__);
+            dock->hide();
+            dock->show();
+            rows->setCurrentRow(warp_row);
+            if (selected_object() != target_id || selected_stack_stage() != StackSelection{mesh->id, warp_stage->id}
+                || !preview->isEnabled() || !controls->isEnabled()) return fail(__LINE__);
+            preview->click();
+            if (!stack_preview_current() || stack_preview_->attachment != target_id ||
+                stack_preview_->stage.positions.size() != definition->vertices.size()) return fail(__LINE__);
+            controls->click();
+            if (selected_object() != target_id || mesh_tool_ != MeshTool::warp ||
+                mesh_attachment_ != target_id || !mesh_item()) return fail(__LINE__);
+        }
+        select_object(mesh->id);
+        if (stack_preview_current()) return fail(__LINE__);
+        if (document().revision() != shared_revision || document().object(mesh->id) != shared_mesh ||
+            document().history_usage().undo_entries != shared_history.undo_entries ||
+            document().history_usage().redo_entries != shared_history.redo_entries) return fail(__LINE__);
+        qInfo("Native Deformer Stack shared visible attachment targeting verified");
         return true;
     }
     return fail(__LINE__);

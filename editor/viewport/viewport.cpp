@@ -1498,7 +1498,9 @@ void Viewport::select_stack_stage(StackSelection value) {
     const auto selected = document().object(selected_object());
     const auto lattice = selected && std::holds_alternative<WarpPointDefinition>(selected->rig)
         ? selected->parent : selected_object();
-    if (std::ranges::find(selected_, value.mesh) == selected_.end() &&
+    const auto* binding = selected ? std::get_if<MeshAttachmentDefinition>(&selected->rig) : nullptr;
+    const bool selected_attachment = selected_.size() == 1 && binding && binding->mesh == value.mesh;
+    if (!selected_attachment && std::ranges::find(selected_, value.mesh) == selected_.end() &&
         std::ranges::find(warps, lattice, &ObjectRecord::id) == warps.end())
         select_object(value.mesh);
     if (stack_selection_ != value) stack_preview_.reset();
@@ -1710,10 +1712,9 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
     cancel_weight_copy();
     cancel_boundary_weld();
     synchronize_mesh_selection(selection);
-    if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end()) {
+    stack_preview_.reset();
+    if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
-        stack_preview_.reset();
-    }
     selected_ = std::move(selection);
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
