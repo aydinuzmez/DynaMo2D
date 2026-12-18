@@ -527,6 +527,55 @@ class EditorWindow final : public QMainWindow {
         if (!actions.invoke("animation.mode") || actions.mode() != input::EditorMode::setup ||
             !viewport->document().execute(DeleteObject{ids[1]}) || !actions.invoke("selection.set.1") ||
             !std::ranges::equal(viewport->selected_objects(), std::array{ids[0]})) return fail("deleted member");
+        const auto third = viewport->document().object(ids[2]);
+        const auto first = viewport->document().object(ids[0]);
+        const auto operation = [&](const QString& group_name, const QString& label, const QString& button_text) {
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* choices = dialog->findChild<QComboBox*>("selection.group");
+                auto* field = dialog->findChild<QLineEdit*>("selection.group.name");
+                if (!choices || !field) { dialog->reject(); return; }
+                const auto index = choices->findText(group_name);
+                if (index < 0) { dialog->reject(); return; }
+                choices->setCurrentIndex(index);
+                if (!label.isEmpty()) field->setText(label);
+                for (auto* button : dialog->findChildren<QPushButton*>()) {
+                    if (button->text() != button_text || !button->isEnabled()) continue;
+                    button->click();
+                    delivered = !dialog->isVisible();
+                    break;
+                }
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions.invoke("selection.manage_groups") && delivered;
+        };
+        viewport->select_objects({ids[2], ids[0]});
+        const auto named_revision = viewport->document().revision();
+        const auto named_history = viewport->document().history_usage();
+        if (!operation("New Group", "Markers", "Store Selection") ||
+            viewport->document().revision() != named_revision + 1 ||
+            viewport->document().history_usage().undo_entries != named_history.undo_entries + 1 ||
+            !operation("Markers", "Layout", "Rename") || !actions.invoke("history.undo") ||
+            !operation("Markers", {}, "Select Group") || !actions.invoke("history.redo") ||
+            !viewport->save_project(path) || !viewport->open_project(path)) return fail("named store, rename and reopen");
+        viewport->select_object(ids[0]);
+        const auto recalled_revision = viewport->document().revision();
+        if (!operation("Layout", {}, "Add to Selection") ||
+            !std::ranges::equal(viewport->selected_objects(), std::array{ids[0], ids[2]}) ||
+            viewport->document().revision() != recalled_revision || viewport->project_dirty())
+            return fail("named additive recall");
+        viewport->select_object(ids[2]);
+        if (!operation("Layout", {}, "Store Selection") || !operation("Layout", {}, "Delete Group") ||
+            !actions.invoke("history.undo") || !operation("Layout", {}, "Select Group") ||
+            !std::ranges::equal(viewport->selected_objects(), std::array{ids[2]}) ||
+            !actions.invoke("history.redo") ||
+            viewport->document().settings().contains("editor.named-selection-group.v1.Layout") ||
+            viewport->document().object(ids[0]) != first || viewport->document().object(ids[2]) != third)
+            return fail("named replace, delete and exact member records");
+        qInfo("Native named selection groups verified store, replace, rename, delete, recall, history and reopen");
         qInfo("Native numbered selection group persistence, additive recall, history and isolation verified");
         return true;
     }

@@ -2262,3 +2262,11 @@ Core coverage is **46/87 (52.8%)**. Windows native and D3D12 runtime remain NOT 
 Independent review and focused C++ and native tests passed 2/2. The native test starts after Metal presentation and covers Cancel, creation, history, local transform edits, evaluated origin and orientation at rest and during Animate, and save/reopen. The C++ test covers atomic rejection of singular transforms and invalid parents. The unchanged wider attachment smoke stopped at its pre-existing green-front pixel assertion with zero matching pixels, as previously recorded in PRO-056, PRO-057 and PRO-059 evidence. That regression remains open and separate from the focused point acceptance.
 
 Core coverage is **47/87 (54%)**. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-004 named organization groups
+
+**Implemented / PASS on macOS ARM64 Release.** Selection Groups stores named project-local memberships for the current hierarchy selection. Artists can create, replace, rename, delete and recall groups, including additive recall. Membership uses persistent object IDs in project settings. Edits use one guarded project transaction and recall leaves the project unchanged. Groups preserve hierarchy, rig bindings and transforms.
+
+Independent review and focused tests passed 2/2. The native Metal selection-groups fixture passed in 1.59 seconds, exercising the dialog, history, save/reopen, additive recall and unchanged member records. The native [Criterion 9 hierarchy evidence](#criterion-9--functional-hierarchy-authoring) covers filtering and hierarchy operations. The C++ hierarchy fixture also passed. Windows native and D3D12 remain NOT VERIFIED.
+
+Core coverage is **48/87 (55.1%)**.

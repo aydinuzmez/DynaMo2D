@@ -79,22 +79,23 @@
       "id": "PRO-004",
       "area": "Project and authoring",
       "requirement": "Hierarchy, filtering and grouping",
-      "equivalent": "Native reparenting and incremental Tree",
+      "equivalent": "Hierarchy filtering and named non-transform selection groups",
       "implementation_evidence": [
-        "editor/application/rig_controls.hpp"
+        "editor/application/rig_controls.hpp",
+        "editor/viewport/viewport.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L150",
-        "docs/development/PHASE_07_VERIFICATION.md#L158"
+        "docs/development/PHASE_07_VERIFICATION.md#criterion-9--functional-hierarchy-authoring",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-004-named-organization-groups"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal and C++ hierarchy tests.",
       "roadmap_ids": [
         "DYN-P07-AC01",
         "DYN-P07-AC09"
       ],
-      "gap": "Complete non-transform organizational groups and group operations without changing rig bindings.",
+      "gap": "Windows native remains NOT VERIFIED.",
       "acceptance": "Complete non-transform organizational groups and group operations without changing rig bindings.",
       "dependencies": [],
       "release": "Core v1.0",

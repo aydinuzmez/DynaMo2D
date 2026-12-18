@@ -5,6 +5,12 @@
 #include <QApplication>
 #include <QMenu>
 #include <QInputDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QLabel>
 #include <QPainter>
 #include <limits>
 #include <ranges>
@@ -2407,6 +2413,119 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent* event) {
     cancel_input();
     change_selection({});
 }
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+void Viewport::manage_selection_groups() {
+    constexpr std::string_view prefix = "editor.named-selection-group.v1.";
+    auto settings = document().settings();
+    const EditContext context{document().id(), document().revision()};
+    const auto session = project_session();
+    const auto members = selected_;
+    QDialog dialog(QApplication::activeWindow());
+    dialog.setWindowTitle("Selection Groups");
+    QFormLayout form(&dialog);
+    QComboBox group;
+    QLineEdit name;
+    QLabel feedback;
+    group.setObjectName("selection.group");
+    name.setObjectName("selection.group.name");
+    group.addItem("New Group");
+    for (const auto& entry : settings)
+        if (entry.first.starts_with(prefix))
+            group.addItem(QString::fromStdString(entry.first.substr(prefix.size())), QString::fromStdString(entry.first));
+    form.addRow("&Group", &group);
+    form.addRow("&Name", &name);
+    form.addRow(&feedback);
+    QDialogButtonBox buttons(QDialogButtonBox::Close);
+    auto* save = buttons.addButton("Store Selection", QDialogButtonBox::ActionRole);
+    auto* rename = buttons.addButton("Rename", QDialogButtonBox::ActionRole);
+    auto* remove = buttons.addButton("Delete Group", QDialogButtonBox::ActionRole);
+    auto* select = buttons.addButton("Select Group", QDialogButtonBox::ActionRole);
+    auto* append = buttons.addButton("Add to Selection", QDialogButtonBox::ActionRole);
+    form.addRow(&buttons);
+    const auto current = [&] { return group.currentData().toString().toStdString(); };
+    const auto choose = [&] {
+        const bool existing = !current().empty();
+        name.setText(existing ? group.currentText() : QString{});
+        for (auto* button : {rename, remove, select, append}) button->setEnabled(existing);
+        save->setEnabled(!members.empty());
+        feedback.clear();
+    };
+    const auto valid = [&] {
+        if (project_session() == session && document().id() == context.document &&
+            document().revision() == context.revision) return true;
+        feedback.setText("The document changed. Reopen Selection Groups.");
+        return false;
+    };
+    const auto key = [&]() -> std::string {
+        const auto value = name.text().trimmed().toStdString();
+        if (value.empty() || std::ranges::any_of(value, [](unsigned char c) { return c < 32 || c == 127; })) {
+            feedback.setText("Enter a valid group name.");
+            return {};
+        }
+        return std::string(prefix) + value;
+    };
+    const auto commit = [&](Properties next) {
+        if (!valid()) return;
+        const auto result = document().execute(UpdateSettings{std::move(next)}, context);
+        if (!result) { feedback.setText(QString::fromStdString(result.error().detail)); return; }
+        schedule_draw();
+        dialog.accept();
+    };
+    const auto recall = [&](bool additive) {
+        if (!valid()) return;
+        auto result = additive ? selected_ : std::vector<ObjectId>{};
+        auto ids = std::string_view(settings.at(current()));
+        while (!ids.empty()) {
+            const auto split = ids.find(',');
+            const auto id = parse_object_id(ids.substr(0, split));
+            if (id && document().object(id) && !std::ranges::contains(result, id)) result.push_back(id);
+            if (split == std::string_view::npos) break;
+            ids.remove_prefix(split + 1);
+        }
+        change_selection(std::move(result));
+        dialog.accept();
+    };
+    QObject::connect(&group, &QComboBox::currentIndexChanged, &dialog, choose);
+    QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(save, &QPushButton::clicked, &dialog, [&] {
+        const auto destination = current().empty() ? key() : current();
+        if (destination.empty()) return;
+        if (current().empty() && settings.contains(destination)) {
+            feedback.setText("A group already has this name.");
+            return;
+        }
+        if (members != selected_) { feedback.setText("Selection changed. Reopen Selection Groups."); return; }
+        std::string encoded;
+        for (const auto id : members) {
+            if (!encoded.empty()) encoded += ',';
+            encoded += id_string(id);
+        }
+        auto next = settings;
+        next.insert_or_assign(destination, std::move(encoded));
+        commit(std::move(next));
+    });
+    QObject::connect(rename, &QPushButton::clicked, &dialog, [&] {
+        const auto destination = key();
+        if (destination.empty()) return;
+        if (destination == current()) { if (valid()) dialog.accept(); return; }
+        if (settings.contains(destination)) { feedback.setText("A group already has this name."); return; }
+        auto next = settings;
+        next.emplace(destination, next.at(current()));
+        next.erase(current());
+        commit(std::move(next));
+    });
+    QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
+        auto next = settings;
+        next.erase(current());
+        commit(std::move(next));
+    });
+    QObject::connect(select, &QPushButton::clicked, &dialog, [&] { recall(false); });
+    QObject::connect(append, &QPushButton::clicked, &dialog, [&] { recall(true); });
+    choose();
+    dialog.exec();
+}
+#endif
+
 void Viewport::store_selection_group(std::size_t index) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     auto settings = document().settings();
@@ -2720,6 +2839,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                   [this](Trigger t) { pan_key_ = t == Trigger::press; }});
     registry.add({"viewport.zoom_drag", "Zoom Drag", "General", "Zoom Drag Vertical", InputContext::viewport,
                   false, true, [this](Trigger t) { zoom_key_ = t == Trigger::press; }});
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    add("selection.manage_groups", "Selection Groups…", {}, {}, [this] { manage_selection_groups(); },
+        InputContext::global);
+#endif
     for (std::size_t index = 0; index < groups_.size(); ++index) {
         const auto number = QString::number(index);
         const auto name = "Store Selection " + number;
