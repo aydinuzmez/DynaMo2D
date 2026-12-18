@@ -3580,6 +3580,156 @@ class RigControls {
         return true;
     }
 
+    bool exercise_linked_mesh() {
+        const auto fail = [](int line) { qWarning() << "Native linked mesh failed" << line; return false; };
+        if (!property_animation_) return fail(__LINE__);
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        std::array<AssetId, 3> assets;
+        const std::array names{"red.png", "green.png", "blue.png"};
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            std::vector<std::uint8_t> pixels{0, 0, 0, 255};
+            pixels[i] = 255;
+            const auto png = render::encode_png({1, 1, pixels});
+            QFile file(directory.filePath(names[i]));
+            if (png.empty() || !file.open(QIODevice::WriteOnly) ||
+                file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                    static_cast<qint64>(png.size())) return fail(__LINE__);
+            file.close();
+            const auto added = project.execute(RegisterAsset{names[i], {}});
+            if (!added) return fail(__LINE__);
+            assets[i] = added->created_assets.front();
+        }
+        const auto ref = rig_transaction_ref;
+        MeshDefinition geometry;
+        geometry.vertices = {{{2, 1}, {-20, -20}, {0, 1}, {{ref(1), 1}}},
+                             {{2, 2}, {20, -20}, {1, 1}, {{ref(1), 1}}},
+                             {{2, 3}, {20, 20}, {1, 0}, {{ref(1), 1}}},
+                             {{2, 4}, {-20, 20}, {0, 0}, {{ref(1), 1}}}};
+        geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}},
+                              {{3, 2}, {{{2, 1}, {2, 3}, {2, 4}}}}};
+        geometry.bones = {{ref(1), {}}};
+        MeshAttachmentDefinition source{ref(4)};
+        source.sequence = {{assets[0], assets[2]}, 0, 2, SequenceMode::hold};
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Linked rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Source slot", ref(1), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Target slot", ref(1), {}, {}, SlotDefinition{1, "art"}},
+            CreateObject{"Geometry", ref(0), {}, {}, geometry},
+            CreateObject{"Source artwork", ref(2), {{}, {-35, 0}}, assets[0], source},
+            CreateObject{"Target artwork", ref(3), {{}, {35, 0}}, assets[1], MeshAttachmentDefinition{ref(4)}},
+            CreateObject{"FFD", ref(4), {}, {}, FfdVertexDefinition{{2, 2}, {2, 0}}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true,
+                {{ref(2), "art", ref(5)}, {ref(3), "art", ref(6)}}}},
+            CreateObject{"Linked clip", {}, {}, {}, AnimationDefinition{ref(0), 48000, 24, {},
+                {{ref(7), AnimationChannel::ffd_x, {{1, 0, 12.}}},
+                 {ref(5), AnimationChannel::sequence_index, {{2, 0, 1., Interpolation::stepped}}}}}}});
+        const auto path = directory.filePath("Linked.dynamo");
+        if (!fixture || !viewport_.save_project(path)) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto original = project.object(ids[6]);
+        const auto master = project.object(ids[4]);
+        const auto source_record = project.object(ids[5]);
+        viewport_.select_object(ids[6]);
+        const auto configure = [&](bool ffd, bool sequence) {
+            bool delivered = false;
+            QObject lifetime;
+            QTimer::singleShot(0, &lifetime, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
+                auto* source_choice = dialog->findChild<QComboBox*>("attachment.source");
+                auto* deform = dialog->findChild<QCheckBox*>("attachment.inherit-ffd");
+                auto* frames = dialog->findChild<QCheckBox*>("attachment.inherit-sequence");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (source_choice && deform && frames && buttons &&
+                    source_choice->findText("Source artwork", Qt::MatchStartsWith) >= 0) {
+                    source_choice->setCurrentIndex(source_choice->findText("Source artwork", Qt::MatchStartsWith));
+                    deform->setChecked(ffd);
+                    frames->setChecked(sequence);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    delivered = !dialog->isVisible();
+                    if (!delivered)
+                        if (const auto* error = dialog->findChild<QLabel*>("rig.problem"))
+                            qWarning() << "Linked mesh form rejection" << error->text();
+                }
+                if (!delivered && source_choice) qWarning() << "Linked mesh source choices" << source_choice->count()
+                    << source_choice->currentText();
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions_.invoke("rig.attachment_configure") && delivered;
+        };
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        if (!configure(false, true) || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
+        const auto linked = project.object(ids[6]);
+        if (!linked) return fail(__LINE__);
+        const auto& definition = std::get<MeshAttachmentDefinition>(linked->rig);
+        if (definition.source_attachment != ids[5] || definition.inherit_ffd || !definition.inherit_sequence ||
+            !actions_.invoke("history.undo") || project.object(ids[6]) != original ||
+            !actions_.invoke("history.redo") || project.object(ids[6]) != linked)
+            return fail(__LINE__);
+        const auto check_shape = [&](double delta) {
+            viewport_.prepare_authoring_frame();
+            const auto left = viewport_.evaluated_attachment_vertices(ids[5]);
+            const auto right = viewport_.evaluated_attachment_vertices(ids[6]);
+            if (left.size() != 4 || right.size() != 4) return false;
+            const auto actual = left[1].x - left[0].x - (right[1].x - right[0].x);
+            if (std::abs(actual - delta) > 1e-5) qWarning() << "Expected linked FFD difference" << delta << "actual" << actual;
+            return std::abs(actual - delta) <= 1e-5;
+        };
+        if (!check_shape(0) || !property_animation_->exercise_ffd_reopened_clip(ids[9], 0) ||
+            !check_shape(10)) return fail(__LINE__);
+        viewport_.set_display_preferences({false, false, false});
+        if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
+        const auto pixels = [&] {
+            const auto output = directory.filePath("frame.png");
+            const auto captured = std::make_shared<bool>();
+            QEventLoop wait;
+            const QPointer<QEventLoop> loop(&wait);
+            viewport_.capture(output, [captured, loop](bool ok) { *captured = ok; if (loop) loop->quit(); });
+            QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+            if (!*captured) wait.exec();
+            QFile file(output);
+            std::array<std::size_t, 3> count{};
+            if (!*captured || !file.open(QIODevice::ReadOnly)) return count;
+            const auto data = file.readAll();
+            const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(data.constData()),
+                                                   static_cast<std::size_t>(data.size())});
+            if (!image) return count;
+            for (std::size_t i = 0; i < image->rgba.size(); i += 4)
+                for (std::size_t c = 0; c < 3; ++c)
+                    if (image->rgba[i+c] == 255 && image->rgba[i+(c+1)%3] == 0 &&
+                        image->rgba[i+(c+2)%3] == 0) ++count[c];
+            return count;
+        };
+        const auto inherited = pixels();
+        if (inherited[0] || inherited[1] || inherited[2] < 100 || viewport_.gpu_deformed_vertices() < 8 ||
+            !actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.select_object(ids[6]);
+        if (!configure(true, false) || !property_animation_->exercise_ffd_reopened_clip(ids[9], 0) ||
+            !check_shape(0)) return fail(__LINE__);
+        viewport_.set_display_preferences({false, false, false});
+        if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
+        const auto independent = pixels();
+        if (independent[0] || independent[1] < 100 || independent[2] < 100 ||
+            !actions_.invoke("history.undo") || project.object(ids[6]) != linked || !check_shape(10) ||
+            !actions_.invoke("history.redo") || !check_shape(0) ||
+            project.object(ids[4]) != master || project.object(ids[5]) != source_record)
+            return fail(__LINE__);
+        const auto final = project.object(ids[6]);
+        if (!viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(ids[6]) != final || viewport_.document().object(ids[4]) != master ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[9], 0) || !check_shape(0)) return fail(__LINE__);
+        qInfo() << "Native linked mesh shared geometry, FFD and sequence inheritance, history and reopen verified"
+                << inherited[2] << independent[1] << independent[2];
+        return true;
+    }
+
     bool exercise_image_sequence() {
         return exercise_image_sequence_attachment(false) && exercise_image_sequence_attachment(true);
     }
@@ -8389,7 +8539,14 @@ class RigControls {
         QFormLayout form(&dialog);
         QLineEdit label(configure ? QString::fromStdString(record->name) : mesh ? "Mesh Attachment" : "Region");
         label.setObjectName("rig.name");
-        QComboBox asset, geometry;
+        QComboBox asset, geometry, source_attachment;
+        source_attachment.setObjectName("attachment.source");
+        QCheckBox inherit_ffd("Inherit animated FFD"), inherit_sequence("Inherit image sequence");
+        inherit_ffd.setObjectName("attachment.inherit-ffd");
+        inherit_sequence.setObjectName("attachment.inherit-sequence");
+        inherit_ffd.setChecked(!mesh_attachment || mesh_attachment->inherit_ffd);
+        inherit_sequence.setChecked(mesh_attachment && mesh_attachment->inherit_sequence);
+        std::vector<std::pair<ObjectId, QString>> source_choices;
         asset.setObjectName("attachment.asset");
         geometry.setObjectName("attachment.mesh");
         fill_rig_choices(asset, assets, configure ? record->asset : AssetId{});
@@ -8401,7 +8558,33 @@ class RigControls {
         std::array<QDoubleSpinBox, names.size()> offset;
         form.addRow("Name", &label);
         form.addRow("Registered image", &asset);
-        if (mesh) form.addRow("Existing mesh", &geometry);
+        if (mesh) {
+            form.addRow("Existing mesh", &geometry);
+            form.addRow("Source attachment", &source_attachment);
+            form.addRow(&inherit_ffd);
+            form.addRow(&inherit_sequence);
+            const auto populate = [&] {
+                const auto chosen_mesh = rig_choice(geometry, meshes);
+                source_choices = {{{}, QStringLiteral("None (shared geometry only)")}};
+                for (const auto& source_slot : rig_records<SlotDefinition>(owner))
+                    for (const auto id : project.ordered_children(source_slot.id)) {
+                        const auto candidate = project.object(id);
+                        const auto* value = candidate ? std::get_if<MeshAttachmentDefinition>(&candidate->rig) : nullptr;
+                        if (value && (!configure || id != record->id) &&
+                            value->mesh == chosen_mesh && !value->source_attachment)
+                            source_choices.emplace_back(id, rig_item_name(*candidate));
+                    }
+                fill_rig_choices(source_attachment, source_choices,
+                    mesh_attachment ? mesh_attachment->source_attachment : ObjectId{});
+                if (source_attachment.currentIndex() < 0) source_attachment.setCurrentIndex(0);
+                inherit_sequence.setEnabled(bool(rig_choice(source_attachment, source_choices)));
+            };
+            QObject::connect(&geometry, &QComboBox::currentIndexChanged, &dialog, [populate](int) { populate(); });
+            QObject::connect(&source_attachment, &QComboBox::currentIndexChanged, &dialog, [&](int) {
+                inherit_sequence.setEnabled(bool(rig_choice(source_attachment, source_choices)));
+            });
+            populate();
+        }
         auto shown = initial;
         for (std::size_t i = 0; i < offset.size(); ++i) {
             offset[i].setDecimals(10);
@@ -8449,6 +8632,9 @@ class RigControls {
             if (mesh) {
                 auto value = mesh_attachment ? *mesh_attachment : MeshAttachmentDefinition{};
                 value.mesh = rig_choice(geometry, meshes);
+                value.source_attachment = rig_choice(source_attachment, source_choices);
+                value.inherit_ffd = inherit_ffd.isChecked();
+                value.inherit_sequence = value.source_attachment && inherit_sequence.isChecked();
                 definition = value;
             }
             std::vector<ProjectCommand> commands;

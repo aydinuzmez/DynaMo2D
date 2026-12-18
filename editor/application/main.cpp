@@ -1193,6 +1193,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool multiple_skeletons_smoke = arguments.contains(QStringLiteral("--gpu-multiple-skeletons-smoke"));
     const bool rig_control_smoke = arguments.contains(QStringLiteral("--gpu-rig-control-authoring"));
     const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
+    const bool linked_mesh_smoke = arguments.contains(QStringLiteral("--gpu-linked-mesh-smoke"));
     const bool image_sequence_smoke = arguments.contains(QStringLiteral("--gpu-image-sequence-smoke"));
     const bool slot_tint_smoke = arguments.contains(QStringLiteral("--gpu-slot-tint-smoke"));
     const bool draw_order_group_smoke = arguments.contains(QStringLiteral("--gpu-draw-order-group-smoke"));
@@ -1366,12 +1367,13 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 });
                 return;
             }
-            if (image_sequence_smoke || slot_tint_smoke || draw_order_group_smoke) {
+            if (linked_mesh_smoke || image_sequence_smoke || slot_tint_smoke || draw_order_group_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
                     const bool ok = viewport->isExposed() && rig_controls &&
-                        (image_sequence_smoke ? rig_controls->exercise_image_sequence() :
+                        (linked_mesh_smoke ? rig_controls->exercise_linked_mesh() :
+                         image_sequence_smoke ? rig_controls->exercise_image_sequence() :
                          slot_tint_smoke ? rig_controls->exercise_slot_secondary_tint() : rig_controls->exercise_draw_order_group());
                     app.exit(ok ? 0 : 1);
                 });

@@ -47,3 +47,5 @@ A slot child can store a `bounding_box_attachment` with 3–256 ordered finite l
 A `clipping_attachment` slot child stores an ordered local polygon, a same-rig end slot ID, and an inverse flag. Skin mappings and stepped slot attachment keys activate it. The format version ceiling is unchanged. Older readers may reject the new typed record.
 
 Region and mesh attachments may store optional ordered image sequence frames, zero-based index, rate and mode. Static attachments omit these fields. The format ceiling remains unchanged; older readers may reject sequence-bearing attachments.
+
+Mesh attachments may persist an optional direct source attachment and independent animated FFD and sequence inheritance flags. The format ceiling is unchanged. Older readers may reject files carrying these fields.

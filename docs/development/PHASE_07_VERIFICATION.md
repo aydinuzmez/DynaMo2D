@@ -2326,3 +2326,11 @@ Core coverage is **54/87 (62.0%)**. Runtime hosts, Windows native and D3D12 rema
 Independent review passed. Focused Release tests passed 4/4, including editor.image-sequence (2.37 s), slot tint, animation and the Rig sequence oracle. Native evidence checks reordered frames, manual keying, exact colored pixels, reverse seek, Undo/Redo and reopen on regions and weighted meshes. The initial native attempt aborted in the sequence dialog; corrected widget ownership and independent review of layered channel merging preceded the final run. The Rig oracle checks timer anchors, character image override and invalid frame removal/shrink rejection.
 
 Core coverage is **55/87 (63.2%)**. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-029 linked mesh inheritance
+
+**Implemented / PASS on macOS ARM64 Release.** Configure Attachment links a direct same-rig source on shared geometry. Animated FFD and sequence inheritance are independent. Turning off animated FFD preserves Setup offsets, skinning, weights and other stack stages. Inherited sequences use source settings and keys, with target character image overrides retaining precedence. Link chains and cycles reject atomically.
+
+Independent review and focused checks passed 4/4. The Rig oracle verifies deformation, character override precedence and atomic rejection. Native linked-mesh smoke checks the production selector, exact evaluated vertex displacement, active GPU skinning, Metal color pixels, history, source preservation and reopen. Image sequence and GPU deformation regressions also passed. The original native failure exposed a source selector that did not descend into slots. The independently reviewed fix enumerates attachments under eligible slots.
+
+Core coverage is **56/87 (64.3%)**. Windows native and D3D12 remain NOT VERIFIED.

@@ -17,6 +17,63 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, LinkedMeshInheritancePreservesSetupAndSourceSequence) {
+    Project project;
+    auto image = [&](const char* name) { return project.execute(RegisterAsset{name, {}}).value().created_assets.front(); };
+    const auto a = image("a.png"), b = image("b.png"), c = image("c.png");
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto bone = add(project, "Bone", rig, BoneDefinition{});
+    MeshDefinition geometry;
+    geometry.bones = {{bone, {}}};
+    geometry.vertices = {{{2, 1}, {0, 0}, {0, 0}, {{bone, 1}}},
+                         {{2, 2}, {10, 0}, {1, 0}, {{bone, 1}}},
+                         {{2, 3}, {0, 10}, {0, 1}, {{bone, 1}}}};
+    geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+    const auto mesh = add(project, "Mesh", rig, geometry);
+    const auto ffd = add(project, "Offset", mesh, FfdVertexDefinition{{2, 1}, {2, 0}});
+    const auto first_slot = add(project, "Source slot", bone, SlotDefinition{0, "art"});
+    const auto second_slot = add(project, "Linked slot", bone, SlotDefinition{1, "art"});
+    MeshAttachmentDefinition source{mesh};
+    source.sequence = {{a, b}, 0, 2, SequenceMode::hold};
+    const auto first = add(project, "Source", first_slot, source, {}, a);
+    MeshAttachmentDefinition linked{mesh};
+    linked.source_attachment = first;
+    linked.inherit_ffd = false;
+    linked.inherit_sequence = true;
+    const auto second = add(project, "Linked", second_slot, linked, {}, c);
+    add(project, "Default", rig, SkinDefinition{true, {{first_slot, "art", first}, {second_slot, "art", second}}});
+    const auto clip = add(project, "Clip", {}, AnimationDefinition{rig, 48000, 24, {},
+        {{ffd, AnimationChannel::ffd_x, {{1, 0, 5.}}},
+         {first, AnimationChannel::sequence_index, {{2, 0, 1., Interpolation::stepped}}},
+         {bone, AnimationChannel::translation_x, {{3, 0, 3.}}}}});
+    const auto original = project.object(first);
+    const auto revision = project.revision();
+    auto cycle = source;
+    cycle.source_attachment = second;
+    EXPECT_FALSE(project.execute(UpdateRig{first, cycle}));
+    EXPECT_EQ(project.object(first), original);
+    EXPECT_EQ(project.revision(), revision);
+    const auto compiled = compile_rig(project, rig);
+    const auto animation = compile_animation(project, clip);
+    ASSERT_TRUE(compiled);
+    ASSERT_TRUE(animation);
+    AnimationMixer mixer;
+    RigPose pose(*compiled);
+    ASSERT_TRUE(mixer.sample(pose, std::array{AnimationLayer{animation->get(), 0}}));
+    ASSERT_EQ(pose.meshes().size(), 2);
+    EXPECT_EQ(pose.meshes()[0].asset, b);
+    EXPECT_EQ(pose.meshes()[1].asset, b);
+    ASSERT_EQ(pose.mesh_positions(first).size(), 3);
+    ASSERT_EQ(pose.mesh_positions(second).size(), 3);
+    EXPECT_EQ(pose.mesh_positions(first)[0], (Vector2{8, 0}));
+    EXPECT_EQ(pose.mesh_positions(second)[0], (Vector2{5, 0}));
+    CharacterRegionOverride change;
+    change.image = c;
+    RigPose override_pose(*compiled, {}, {{second, change}});
+    ASSERT_TRUE(mixer.sample(override_pose, std::array{AnimationLayer{animation->get(), 0}}));
+    EXPECT_EQ(override_pose.meshes()[1].asset, c);
+}
+
 TEST(Rig, ImageSequenceModesAndKeyAnchorsAreDeterministic) {
     Project project;
     const auto register_image = [&](const char* path) {

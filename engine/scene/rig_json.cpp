@@ -231,10 +231,12 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         return StackStrengthDefinition{unsigned_number(j.at("operation"))};
     }
     if (type == "mesh_attachment") {
-        fields(j, {"kind", "mesh", "tint", "visible"}, {"uv_transform", "sequence"});
+        fields(j, {"kind", "mesh", "tint", "visible"}, {"uv_transform", "sequence", "source_attachment", "inherit_ffd", "inherit_sequence"});
         return MeshAttachmentDefinition{rig_id(j.at("mesh"), aliases, false), vector<4>(j.at("tint")),
                                         j.at("visible").get<bool>(), j.contains("uv_transform") ?
-                                            transform(j.at("uv_transform")) : Transform2D{}, sequence(j)};
+                                            transform(j.at("uv_transform")) : Transform2D{}, sequence(j),
+                                        j.contains("source_attachment") ? rig_id(j.at("source_attachment"), aliases, false) : ObjectId{},
+                                        j.value("inherit_ffd", true), j.value("inherit_sequence", false)};
     }
     if (type == "skin") {
         fields(j, {"kind", "fallback", "entries"});
@@ -536,6 +538,9 @@ Json rig_definition(const RigDefinition& definition) {
         Json result = {{"kind", "mesh_attachment"}, {"mesh", id(attachment->mesh)},
                        {"tint", attachment->tint}, {"visible", attachment->visible}};
         write_sequence(result, attachment->sequence);
+        if (attachment->source_attachment) result["source_attachment"] = id(attachment->source_attachment);
+        if (!attachment->inherit_ffd) result["inherit_ffd"] = false;
+        if (attachment->inherit_sequence) result["inherit_sequence"] = true;
         if (attachment->uv_transform != Transform2D{})
             result["uv_transform"] = transform(attachment->uv_transform);
         return result;

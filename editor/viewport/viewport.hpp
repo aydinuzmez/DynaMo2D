@@ -167,6 +167,14 @@ class Viewport final : public QWindow {
         for (const auto& entry : scene_.items) if (entry.visible) result.push_back(entry.id);
         return result;
     }
+    [[nodiscard]] std::vector<Vector2> evaluated_attachment_vertices(ObjectId id) const {
+        std::vector<Vector2> result;
+        for (const auto& item : scene_.items)
+            if (item.id == id && item.mesh)
+                for (const auto& vertex : item.mesh->vertices)
+                    result.push_back(item.transform.local_to_world({vertex.x, vertex.y}));
+        return result;
+    }
     void choose_skin(ObjectId id, ObjectId owner = {}) {
         scene_.skin(id, owner);
         schedule_draw();

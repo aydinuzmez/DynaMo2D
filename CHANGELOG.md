@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added linked mesh attachments with independent animated FFD and image sequence inheritance controls.
+
 - Added ordered PNG image sequences for region and mesh attachments with keyable frame index, rate and Hold, Once and Loop playback.
 
 - Added bone-following clipping attachments with an inclusive end slot, inverse clipping and stepped slot-key activation.

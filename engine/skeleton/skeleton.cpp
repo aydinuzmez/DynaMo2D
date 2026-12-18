@@ -451,6 +451,16 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (parent_kind != 3 || !r.asset || kind(attachment.mesh) != 9 ||
                 owner(attachment.mesh) != owner(r.id))
                 return error(invalid_reference, "Mesh attachments need a slot, an image and a mesh in the same skeleton");
+            if (attachment.inherit_sequence && !attachment.source_attachment)
+                return error(invalid_reference, "Sequence inheritance requires a source attachment");
+            if (attachment.source_attachment) {
+                if (attachment.source_attachment == r.id || kind(attachment.source_attachment) != 10 ||
+                    owner(attachment.source_attachment) != owner(r.id))
+                    return error(invalid_reference, "Linked mesh source must be a different attachment in the same skeleton");
+                const auto& source = std::get<MeshAttachmentDefinition>(get(attachment.source_attachment)->rig);
+                if (source.mesh != attachment.mesh || source.source_attachment)
+                    return error(invalid_reference, "Linked mesh source must directly reference the same mesh");
+            }
             if (!color(attachment.tint) || !finite(attachment.uv_transform))
                 return error(malformed, "Invalid mesh attachment tint or UV transform");
             break;
@@ -1515,9 +1525,14 @@ void RigPose::attachments() {
             const auto appearance = appearance_.find(id);
             const auto change = appearance == appearance_.end() ? nullptr : &appearance->second;
             const auto local = change && change->offset ? attachment.local * *change->offset : attachment.local;
-            const auto image = change && change->image ? change->image : sequence_asset(id, attachment.asset, attachment.definition.sequence);
+            const auto* source = attachment.definition.inherit_sequence
+                ? &definition_->mesh_attachments_.at(attachment.definition.source_attachment) : &attachment;
+            const auto sequence_target = attachment.definition.inherit_sequence ? attachment.definition.source_attachment : id;
+            const auto image = change && change->image ? change->image :
+                sequence_asset(sequence_target, attachment.asset, source->definition.sequence);
             const auto uv = change && change->uv_transform ? *change->uv_transform : attachment.definition.uv_transform;
             const auto evaluated_ffd = [&](std::size_t index) {
+                if (!attachment.definition.inherit_ffd) return definition_->ffd_vertices_[index].setup;
                 if (!driven_ffd_.empty())
                     return driven_ffd_[index];
                 if (!preview_ffd_points_.empty())

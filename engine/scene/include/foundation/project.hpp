@@ -278,6 +278,9 @@ struct MeshAttachmentDefinition {
     bool visible = true;
     Transform2D uv_transform{};
     ImageSequence sequence{};
+    ObjectId source_attachment{};
+    bool inherit_ffd = true;
+    bool inherit_sequence = false;
     bool operator==(const MeshAttachmentDefinition&) const = default;
 };
 

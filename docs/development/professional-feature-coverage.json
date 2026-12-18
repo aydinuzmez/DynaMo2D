@@ -683,15 +683,15 @@
         "engine/scene/include/foundation/project.hpp"
       ],
       "test_evidence": [
-        "tests/rig_format_tests.cpp"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-029-linked-mesh-inheritance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Support source-mesh inheritance across slots with controllable deform and sequence inheritance.",
+      "gap": "Direct same-rig sources on shared geometry. Windows native remains NOT VERIFIED.",
       "acceptance": "Support source-mesh inheritance across slots with controllable deform and sequence inheritance.",
       "dependencies": [
         "DYN-P07-AC12"

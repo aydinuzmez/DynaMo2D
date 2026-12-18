@@ -400,7 +400,7 @@ struct Project::State::Draft {
         if (auto mask = std::get_if<ClippingAttachmentDefinition>(&definition))
             return resolve(mask->end_slot);
         if (auto attachment = std::get_if<MeshAttachmentDefinition>(&definition))
-            return resolve(attachment->mesh);
+            return resolve(attachment->mesh) && resolve(attachment->source_attachment);
         if (auto character=std::get_if<CharacterDefinition>(&definition)) {
             if (!resolve(character->skeleton) || !resolve(character->skin)) return false;
             std::map<ObjectId, CharacterBoneOverride> resolved;
@@ -1223,8 +1223,10 @@ struct Project::State::Draft {
             }
             if (auto mask = std::get_if<ClippingAttachmentDefinition>(&record.rig))
                 mask->end_slot = mapped(mask->end_slot);
-            if (auto attachment = std::get_if<MeshAttachmentDefinition>(&record.rig))
+            if (auto attachment = std::get_if<MeshAttachmentDefinition>(&record.rig)) {
                 attachment->mesh = mapped(attachment->mesh);
+                attachment->source_attachment = mapped(attachment->source_attachment);
+            }
             if (auto* clip = std::get_if<AnimationDefinition>(&record.rig)) {
                 clip->rig = mapped(clip->rig);
                 for (auto& track : clip->tracks) track.target = mapped(track.target);
