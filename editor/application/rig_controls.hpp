@@ -4369,6 +4369,89 @@ class RigControls {
         return true;
     }
 
+    bool exercise_skin_membership() {
+        const auto fail = [](int line) { qWarning() << "Native skin membership failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        const auto png = render::encode_png({1, 1, {255, 0, 0, 255}});
+        QFile image(directory.filePath("skin.png"));
+        if (png.empty() || !image.open(QIODevice::WriteOnly) ||
+            image.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                static_cast<qint64>(png.size())) return fail(__LINE__);
+        image.close();
+        const auto asset = project.execute(RegisterAsset{"skin.png", {}});
+        if (!asset) return fail(__LINE__);
+        const auto ref = rig_transaction_ref;
+        const auto created = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Skin rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Optional", ref(1), {{}, {20, 0}}, {}, BoneDefinition{}},
+            CreateObject{"Descendant", ref(2), {{}, {10, 0}}, {}, BoneDefinition{}},
+            CreateObject{"Appearance", ref(3), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Artwork", ref(4), {}, asset->created_assets.front(), RegionDefinition{}},
+            CreateObject{"Fallback", ref(0), {}, {}, SkinDefinition{true, {{ref(4), "art", ref(5)}}}},
+            CreateObject{"Variant", ref(0), {}, {}, SkinDefinition{}}});
+        const auto path = directory.filePath("Membership.dynamo");
+        if (!created || !viewport_.save_project(path)) return fail(__LINE__);
+        const auto ids = created->created_objects;
+        const auto visible = [&] {
+            viewport_.prepare_authoring_frame();
+            return viewport_.inspector_bone_tip(ids[1]).has_value() &&
+                viewport_.inspector_bone_tip(ids[2]).has_value() &&
+                viewport_.inspector_bone_tip(ids[3]).has_value() &&
+                viewport_.rendered_attachments() == std::vector{ids[5]};
+        };
+        const auto hidden = [&] {
+            viewport_.prepare_authoring_frame();
+            return viewport_.inspector_bone_tip(ids[1]).has_value() &&
+                !viewport_.inspector_bone_tip(ids[2]) && !viewport_.inspector_bone_tip(ids[3]) &&
+                viewport_.rendered_attachments().empty();
+        };
+        if (!visible()) return fail(__LINE__);
+        viewport_.select_object(ids[7]);
+        const auto original = project.object(ids[7]);
+        const auto revision = project.revision();
+        const auto depth = project.history_usage().undo_entries;
+        bool delivered = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "dynamo.skin-dialog") return;
+            auto* bones = dialog->findChild<QListWidget*>("skin.bones");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (bones && buttons) {
+                const auto matches = bones->findItems("Optional", Qt::MatchStartsWith);
+                if (matches.size() == 1) {
+                    matches.front()->setCheckState(Qt::Checked);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    delivered = !dialog->isVisible();
+                    if (!delivered)
+                        if (const auto* problem = dialog->findChild<QLabel*>("rig.problem"))
+                            qWarning() << problem->text();
+                }
+            }
+            if (dialog->isVisible()) dialog->reject();
+        });
+        if (!actions_.invoke("rig.skin_configure") || !delivered ||
+            project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
+            return fail(__LINE__);
+        const auto edited = project.object(ids[7]);
+        if (!edited || std::get<SkinDefinition>(edited->rig).bones != std::vector{ids[2]} ||
+            !hidden() || !actions_.invoke("history.undo") || project.object(ids[7]) != original ||
+            !visible() || !actions_.invoke("history.redo") || project.object(ids[7]) != edited ||
+            !hidden()) return fail(__LINE__);
+        viewport_.choose_skin(ids[7], ids[0]);
+        if (!visible()) return fail(__LINE__);
+        viewport_.choose_skin({}, ids[0]);
+        if (!hidden() || !viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(ids[7]) != edited || !hidden()) return fail(__LINE__);
+        viewport_.choose_skin(ids[7], ids[0]);
+        if (!visible()) return fail(__LINE__);
+        qInfo("Native skin membership authoring, inactive descendants, fallback artwork, history and reopen verified");
+        return true;
+    }
+
     bool exercise_hitbox_attachment() {
         const auto fail = [](int line) { qWarning() << "Native hitbox attachment failed" << line; return false; };
         if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
@@ -8678,7 +8761,25 @@ class RigControls {
         QLabel mapping_feedback;
         mapping_feedback.setWordWrap(true);
         assign.setObjectName("skin.assign");
+        QListWidget bone_members, constraint_members;
+        bone_members.setObjectName("skin.bones");
+        constraint_members.setObjectName("skin.constraints");
+        bone_members.setMaximumHeight(120);
+        constraint_members.setMaximumHeight(120);
+        const auto fill_members = [&](QListWidget& list, const auto& records, const auto& selected_ids) {
+            for (const auto& member : records) {
+                auto* item = new QListWidgetItem(rig_item_name(member), &list);
+                item->setCheckState(std::ranges::find(selected_ids, member.id) == selected_ids.end()
+                    ? Qt::Unchecked : Qt::Checked);
+            }
+        };
+        const auto bones = rig_records<BoneDefinition>(owner);
+        const auto constraints = rig_records<ConstraintDefinition>(owner);
+        fill_members(bone_members, bones, draft.bones);
+        fill_members(constraint_members, constraints, draft.constraints);
         form.addRow("Name", &label);
+        form.addRow("Skin-specific bones", &bone_members);
+        form.addRow("Skin-specific constraints", &constraint_members);
         form.addRow(&fallback);
         form.addRow("Mappings", &mappings);
         form.addRow("Slot", &slot);
@@ -8746,6 +8847,22 @@ class RigControls {
         });
         run_rig_form(dialog, form, [&] {
             draft.fallback = fallback.isChecked();
+            const auto read_members = [](const QListWidget& list, const auto& records, auto& ids) {
+                auto updated = ids;
+                std::erase_if(updated, [&](ObjectId id) {
+                    const auto record = std::ranges::find(records, id, &ObjectRecord::id);
+                    return record != records.end() &&
+                        list.item(static_cast<int>(record - records.begin()))->checkState() != Qt::Checked;
+                });
+                for (int i = 0; i < list.count(); ++i) {
+                    const auto id = records[static_cast<std::size_t>(i)].id;
+                    if (list.item(i)->checkState() == Qt::Checked && std::ranges::find(updated, id) == updated.end())
+                        updated.push_back(id);
+                }
+                ids = std::move(updated);
+            };
+            read_members(bone_members, bones, draft.bones);
+            read_members(constraint_members, constraints, draft.constraints);
             const auto name = label.text().toStdString();
             std::vector<ProjectCommand> commands;
             if (draft.fallback) {

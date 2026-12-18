@@ -720,7 +720,7 @@ void ViewportScene::evaluate_rigs() {
             const auto definitions = rig.definition->bones();
             for (std::size_t i = 0; i < world.size(); ++i) {
                 const auto& bone = definitions[i];
-                if (!bone.definition.visible)
+                if (!bone.definition.visible || !rig.pose->bone_active(i))
                     continue;
                 bones.push_back({bone.id, world[i].translation,
                                  world[i].local_to_world({rig.pose->bone_length(i), 0}),
@@ -730,7 +730,10 @@ void ViewportScene::evaluate_rigs() {
             for (const auto& point : rig.definition->point_attachments())
                 if (const auto transform = rig.pose->point_attachment_transform(point.first))
                     evaluated_points.emplace(point.first, *transform);
-            for (const auto& c : rig.definition->constraints()) {
+            const auto constraints = rig.definition->constraints();
+            for (std::size_t index = 0; index < constraints.size(); ++index) {
+                if (!rig.pose->constraint_active(index)) continue;
+                const auto& c = constraints[index];
                 const auto& constraint = std::get<ConstraintDefinition>(c.rig);
                 if (!constraint.enabled)
                     continue;

@@ -299,6 +299,8 @@ class RigPose {
             drives_valid_ = false;
         }
     }
+    [[nodiscard]] bool bone_active(std::size_t index) const { return active_bones_[index]; }
+    [[nodiscard]] bool constraint_active(std::size_t index) const { return active_constraints_[index]; }
     [[nodiscard]] std::span<const Transform2D> world() const noexcept { return world_; }
     [[nodiscard]] std::span<const Transform2D> local() const noexcept { return local_; }
     /// Editable input at a valid dense bone index, before driven values and constraints.
@@ -476,6 +478,8 @@ class RigPose {
     std::map<ObjectId, CharacterMeshWeights> weights_;
     std::map<ObjectId, std::vector<std::size_t>> weight_bones_;
     ObjectId default_skin_, active_skin_;
+    std::vector<bool> active_bones_, active_constraints_;
+    void update_skin_membership();
     std::vector<EvaluatedClippingMask> clipping_masks_;
     std::vector<ObjectId> painter_slots_;
     std::vector<EvaluatedHitbox> hitboxes_;

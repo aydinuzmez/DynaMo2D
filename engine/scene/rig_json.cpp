@@ -239,7 +239,7 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                                         j.value("inherit_ffd", true), j.value("inherit_sequence", false)};
     }
     if (type == "skin") {
-        fields(j, {"kind", "fallback", "entries"});
+        fields(j, {"kind", "fallback", "entries"}, {"bones", "constraints"});
         SkinDefinition skin{j.at("fallback").get<bool>(), {}};
         if (!j.at("entries").is_array())
             throw BadInput{"Expected skin entry array"};
@@ -249,6 +249,14 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                                     entry.at("key").get<std::string>(),
                                     rig_id(entry.at("region"), aliases, false)});
         }
+        const auto read_members = [&](const char* field, auto& members) {
+            if (!j.contains(field)) return;
+            const auto& encoded = j.at(field);
+            if (!encoded.is_array()) throw BadInput{"Expected skin membership array"};
+            for (const auto& member : encoded) members.push_back(rig_id(member, aliases, false));
+        };
+        read_members("bones", skin.bones);
+        read_members("constraints", skin.constraints);
         return skin;
     }
     if (type == "constraint") {
@@ -549,7 +557,16 @@ Json rig_definition(const RigDefinition& definition) {
         auto entries = Json::array();
         for (const auto& e : s->entries)
             entries.push_back({{"slot", id(e.slot)}, {"key", e.key}, {"region", id(e.region)}});
-        return {{"kind", "skin"}, {"fallback", s->fallback}, {"entries", std::move(entries)}};
+        Json result{{"kind", "skin"}, {"fallback", s->fallback}, {"entries", std::move(entries)}};
+        const auto write_members = [&](const char* field, const auto& members) {
+            if (members.empty()) return;
+            auto encoded = Json::array();
+            for (auto member : members) encoded.push_back(id(member));
+            result[field] = std::move(encoded);
+        };
+        write_members("bones", s->bones);
+        write_members("constraints", s->constraints);
+        return result;
     }
     if (const auto c = std::get_if<ConstraintDefinition>(&definition)) {
         Json result{{"kind", "constraint"},

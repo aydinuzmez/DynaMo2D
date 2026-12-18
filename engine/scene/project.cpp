@@ -163,7 +163,8 @@ std::size_t rig_bytes(const RigDefinition& definition) {
         return box->vertices.capacity() * sizeof(Vector2);
     if (const auto slot=std::get_if<SlotDefinition>(&definition)) return slot->key.capacity();
     if (const auto skin=std::get_if<SkinDefinition>(&definition)) {
-        auto bytes=skin->entries.capacity()*sizeof(SkinEntry);
+        auto bytes=skin->entries.capacity()*sizeof(SkinEntry) +
+            (skin->bones.capacity() + skin->constraints.capacity()) * sizeof(ObjectId);
         for (const auto& entry:skin->entries) bytes+=entry.key.capacity();
         return bytes;
     }
@@ -374,10 +375,13 @@ struct Project::State::Draft {
     }
 
     bool resolve(RigDefinition& definition) const {
-        if (auto skin=std::get_if<SkinDefinition>(&definition))
+        if (auto skin=std::get_if<SkinDefinition>(&definition)) {
+            for (auto& bone : skin->bones) if (!resolve(bone)) return false;
+            for (auto& constraint : skin->constraints) if (!resolve(constraint)) return false;
             for (auto& entry:skin->entries) {
                 if (!resolve(entry.slot)||!resolve(entry.region)) return false;
             }
+        }
         if (auto constraint=std::get_if<ConstraintDefinition>(&definition))
             return resolve(constraint->bone)&&resolve(constraint->child)&&resolve(constraint->target);
         if (auto clip = std::get_if<AnimationDefinition>(&definition)) {
@@ -1029,7 +1033,8 @@ struct Project::State::Draft {
     }
     [[nodiscard]] ProjectResult<ObjectId> duplicate_rig(
         ObjectId source, const std::string& name, const CharacterDefinition* character,
-        const ExternalRigCopy* external = nullptr, const DuplicateHierarchy* hierarchy = nullptr) {
+        const ExternalRigCopy* external = nullptr, const DuplicateHierarchy* hierarchy = nullptr,
+        ObjectId* selected_skin = nullptr) {
         if (auto valid = validate_pending_rig(); !valid) return std::unexpected(valid.error());
         if (!valid_name_value(name)) return fail(invalid_name, "Invalid rig name");
         std::vector<ObjectRecord> records;
@@ -1143,7 +1148,13 @@ struct Project::State::Draft {
                 if (auto* constraint = std::get_if<ConstraintDefinition>(&root.rig)) constraint->enabled = false;
             }
         } else records.front().name = name;
-        if (character && character->skin) {
+        const bool preserve_selection = character && character->skin &&
+            std::ranges::any_of(records, [](const auto& node) {
+                const auto* skin = std::get_if<SkinDefinition>(&node.rig);
+                return skin && (!skin->bones.empty() || !skin->constraints.empty());
+            });
+        if (selected_skin && preserve_selection) *selected_skin = mapped(character->skin);
+        if (character && character->skin && !preserve_selection) {
             auto selected = std::ranges::find(records, character->skin, &ObjectRecord::id);
             auto& chosen = std::get<SkinDefinition>(selected->rig);
             for (const auto& record : records) {
@@ -1182,7 +1193,9 @@ struct Project::State::Draft {
                 }
             }
             if (auto skin = std::get_if<SkinDefinition>(&record.rig)) {
-                if (character && character->skin) skin->fallback = record.id == character->skin;
+                if (character && character->skin && !preserve_selection) skin->fallback = record.id == character->skin;
+                for (auto& bone : skin->bones) bone = mapped(bone);
+                for (auto& constraint : skin->constraints) constraint = mapped(constraint);
                 for (auto& entry : skin->entries) {
                     entry.slot = mapped(entry.slot);
                     entry.region = mapped(entry.region);
@@ -1288,11 +1301,12 @@ struct Project::State::Draft {
             (command.external && command.external->pin != *linked->external))
             return fail(invalid_reference, "Make Unique requires the current pinned rig snapshot");
         auto replacement = *record;
+        ObjectId selected_skin;
         const auto result = duplicate_rig(linked->skeleton, command.name, linked,
-                                          command.external ? &*command.external : nullptr);
+                                          command.external ? &*command.external : nullptr, nullptr, &selected_skin);
         if (!result) return std::unexpected(result.error());
         replacement.asset = {};
-        replacement.rig = CharacterDefinition{*result, {}, {}};
+        replacement.rig = CharacterDefinition{*result, selected_skin, {}};
         put(replacement.id, std::move(replacement));
         return {};
     }

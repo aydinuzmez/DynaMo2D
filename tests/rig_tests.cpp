@@ -17,6 +17,91 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, SkinMembershipSwitchesDependenciesAndRejectsInvalidWeights) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto root = add(project, "Root", rig, BoneDefinition{});
+    const auto target = add(project, "Target", rig, BoneDefinition{}, {{}, {0, 10}});
+    const auto child = add(project, "Child", target, BoneDefinition{});
+    const auto slot = add(project, "Slot", root, SlotDefinition{0, "art"});
+    ConstraintDefinition aim;
+    aim.bone = root;
+    aim.target = target;
+    const auto constraint = add(project, "Aim", rig, aim);
+    const auto members = add(project, "Members", rig, SkinDefinition{false, {}, {target}, {constraint}});
+    const auto empty = add(project, "Empty", rig, SkinDefinition{});
+    const auto asset = project.execute(RegisterAsset{"art.png", {}}).value().created_assets.front();
+    MeshDefinition geometry;
+    geometry.bones = {{target, {{}, {0, -10}}}};
+    geometry.vertices = {{{2,1},{0,0},{},{{target,1}}}, {{2,2},{1,0},{},{{target,1}}},
+                         {{2,3},{0,1},{},{{target,1}}}};
+    geometry.triangles = {{{3,1},{{{2,1},{2,2},{2,3}}}}};
+    const auto mesh = add(project, "Mesh", rig, geometry);
+    const auto attachment = add(project, "Mesh attachment", slot, MeshAttachmentDefinition{mesh}, {}, asset);
+    ASSERT_TRUE(project.execute(UpdateRig{members, SkinDefinition{false, {{slot, "art", attachment}}, {target}, {constraint}}}));
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    EXPECT_FALSE(project.execute(UpdateRig{empty, SkinDefinition{false, {{slot, "art", attachment}}}}));
+    EXPECT_FALSE(project.execute(UpdateRig{empty, SkinDefinition{false, {}, {slot}, {}}}));
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+    EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+    const auto compiled = compile_rig(project, rig);
+    ASSERT_TRUE(compiled);
+    RigPose pose(*compiled);
+    const auto index = [&](ObjectId id) {
+        const auto bones = (*compiled)->bones();
+        return static_cast<std::size_t>(std::ranges::find(bones, id, &CompiledRig::Bone::id) - bones.begin());
+    };
+    EXPECT_FALSE(pose.bone_active(index(target)));
+    EXPECT_FALSE(pose.bone_active(index(child)));
+    EXPECT_TRUE(pose.bone_active(index(root)));
+    EXPECT_FALSE(pose.constraint_active(0));
+    near(pose.world()[index(root)].linear * Vector2{1, 0}, {1, 0});
+    ASSERT_TRUE(pose.select_skin(members));
+    pose.evaluate();
+    EXPECT_TRUE(pose.bone_active(index(target)));
+    EXPECT_TRUE(pose.bone_active(index(child)));
+    EXPECT_TRUE(pose.constraint_active(0));
+    EXPECT_EQ(pose.meshes().size(), 1);
+    near(pose.world()[index(root)].linear * Vector2{1, 0}, {0, 1});
+    ASSERT_TRUE(pose.select_skin(empty));
+    pose.evaluate();
+    EXPECT_FALSE(pose.bone_active(index(child)));
+    EXPECT_FALSE(pose.constraint_active(0));
+    EXPECT_TRUE(pose.meshes().empty());
+    near(pose.world()[index(root)].linear * Vector2{1, 0}, {1, 0});
+
+    const auto character = add(project, "Local character", {}, CharacterDefinition{rig, members, {}});
+    ASSERT_TRUE(project.execute(MakeUnique{character, "Independent"}));
+    const auto unique = std::get<CharacterDefinition>(project.object(character)->rig);
+    ASSERT_TRUE(unique.skin);
+    EXPECT_NE(unique.skin, members);
+    CharacterRigCache cache;
+    const auto resolved = cache.resolve(project, character);
+    ASSERT_TRUE(resolved);
+    RigPose cloned(resolved->definition, resolved->skin);
+    EXPECT_EQ(cloned.meshes().size(), 1);
+    EXPECT_TRUE(cloned.constraint_active(0));
+
+    geometry.bones.push_back({root, {}});
+    for (auto& vertex : geometry.vertices) vertex.influences = {{root, 1}};
+    const auto other_mesh = add(project, "Ungated mesh", rig, geometry);
+    const auto other_attachment = add(project, "Ungated attachment", slot, MeshAttachmentDefinition{other_mesh}, {}, asset);
+    ASSERT_TRUE(project.execute(UpdateRig{empty, SkinDefinition{false, {{slot, "art", other_attachment}}}}));
+    Project consumer;
+    const auto external_asset = consumer.execute(RegisterAsset{"source.dynamo", {}}).value().created_assets.front();
+    CharacterDefinition pinned{rig, empty, {}, ExternalRigPin{project.id(), project.revision()}};
+    const auto other_geometry = std::get<MeshDefinition>(project.object(other_mesh)->rig);
+    pinned.mesh_weights.emplace(other_mesh, CharacterMeshWeights{
+        other_geometry.topology_revision, {{{2,1}, {{target, 1}}}}});
+    const auto pinned_id = add(consumer, "Pinned", {}, pinned, {}, external_asset);
+    const auto invalid_resolve = cache.resolve(consumer, pinned_id, &project);
+    ASSERT_FALSE(invalid_resolve);
+    EXPECT_NE(invalid_resolve.error().detail.find("inactive weighted bone"), std::string::npos);
+
+}
+
 TEST(Rig, LinkedMeshInheritancePreservesSetupAndSourceSequence) {
     Project project;
     auto image = [&](const char* name) { return project.execute(RegisterAsset{name, {}}).value().created_assets.front(); };

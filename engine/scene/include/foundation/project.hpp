@@ -102,6 +102,7 @@ struct SkinEntry {
 struct SkinDefinition {
     bool fallback=false;
     std::vector<SkinEntry> entries;
+    std::vector<ObjectId> bones{}, constraints{};
     bool operator==(const SkinDefinition&) const = default;
 };
 enum class ConstraintKind { aim, two_bone, transform };

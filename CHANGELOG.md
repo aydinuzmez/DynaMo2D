@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added skin-specific bone and constraint membership in Configure Skin.
+
 - Added linked mesh attachments with independent animated FFD and image sequence inheritance controls.
 
 - Added ordered PNG image sequences for region and mesh attachments with keyable frame index, rate and Hold, Once and Loop playback.

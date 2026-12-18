@@ -270,6 +270,14 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return error(invalid_reference, "Skin needs a skeleton parent");
             if (skin.fallback && !fallback.insert(r.parent).second)
                 return error(duplicate, "Multiple fallback skins");
+            const auto valid_members = [&](const auto& members, std::size_t expected_kind) {
+                std::set<ObjectId> unique;
+                return std::ranges::all_of(members, [&](ObjectId member) {
+                    return kind(member) == expected_kind && owner(member) == r.parent && unique.insert(member).second;
+                });
+            };
+            if (!valid_members(skin.bones, 2) || !valid_members(skin.constraints, 6))
+                return error(invalid_reference, "Skin members must be unique bones or constraints in the same rig");
             std::set<std::pair<ObjectId, std::string>> keys;
             for (const auto& entry : skin.entries) {
                 if (kind(entry.slot) != 3 || (kind(entry.region) != 4 && kind(entry.region) != 10 && kind(entry.region) != 19 && kind(entry.region) != 20) ||
@@ -597,6 +605,57 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
         }
         default:
             return error(malformed, "Unknown rig node");
+        }
+    }
+    std::map<ObjectId, std::vector<const SkinDefinition*>> skins_by_rig;
+    std::map<ObjectId, std::set<ObjectId>> gated_by_rig;
+    for (const auto& record : records)
+        if (const auto* skin = std::get_if<SkinDefinition>(&record.rig)) {
+            skins_by_rig[record.parent].push_back(skin);
+            if (!skin->bones.empty()) gated_by_rig[record.parent].insert(skin->bones.begin(), skin->bones.end());
+        }
+    for (const auto& [rig, gated] : gated_by_rig) {
+        auto choices = skins_by_rig.at(rig);
+        const auto fallback_skin = std::ranges::find_if(choices, [](const auto* skin) { return skin->fallback; });
+        const auto* default_skin = fallback_skin == choices.end() ? nullptr : *fallback_skin;
+        choices.push_back(nullptr);
+        for (const auto* selected : choices) {
+            const auto active = [&](ObjectId bone) {
+                for (; kind(bone) == 2; bone = get(bone)->parent)
+                    if (gated.contains(bone) && (!selected ||
+                        std::ranges::find(selected->bones, bone) == selected->bones.end())) return false;
+                return true;
+            };
+            std::map<std::pair<ObjectId, std::string_view>, ObjectId> mappings;
+            const auto collect = [&](const SkinDefinition* skin) {
+                if (!skin) return;
+                for (const auto& entry : skin->entries)
+                    mappings.try_emplace({entry.slot, entry.key}, entry.region);
+            };
+            collect(selected);
+            collect(default_skin);
+            for (const auto& [slot_key, attachment_id] : mappings) {
+                const auto* slot = get(slot_key.first);
+                if (!std::get<SlotDefinition>(slot->rig).visible || !active(slot->parent)) continue;
+                const auto* attachment = std::get_if<MeshAttachmentDefinition>(&get(attachment_id)->rig);
+                if (!attachment || !attachment->visible) continue;
+                const auto& mesh = std::get<MeshDefinition>(get(attachment->mesh)->rig);
+                const auto valid_row = [&](const auto& influences) {
+                    return std::ranges::all_of(influences, [&](const MeshInfluence& influence) {
+                        return influence.weight <= 0 || active(influence.bone);
+                    });
+                };
+                if (!std::ranges::all_of(mesh.vertices, [&](const auto& vertex) { return valid_row(vertex.influences); }))
+                    return error(invalid_reference, "Visible skin mesh depends on an inactive weighted bone");
+                for (const auto& record : records) {
+                    const auto* character = std::get_if<CharacterDefinition>(&record.rig);
+                    if (!character || character->external || character->skeleton != rig) continue;
+                    const auto override = character->mesh_weights.find(attachment->mesh);
+                    if (override != character->mesh_weights.end() &&
+                        !std::ranges::all_of(override->second.vertices, [&](const auto& row) { return valid_row(row.second); }))
+                        return error(invalid_reference, "Visible skin mesh override depends on an inactive weighted bone");
+                }
+            }
         }
     }
     if (const auto order = ordered_drives(drive_records); !order)
@@ -1014,6 +1073,22 @@ ProjectResult<ResolvedCharacter> CharacterRigCache::resolve(const Project& proje
                     return error(invalid_reference, "Character weight override references an unbound source bone");
         }
     }
+    if (character->external && !character->mesh_weights.empty() &&
+        std::ranges::any_of(base->skins_, [](const auto& row) {
+            return !std::get<SkinDefinition>(row.rig).bones.empty();
+        })) {
+        std::vector<ObjectRecord> records;
+        std::vector<ObjectId> pending{character->skeleton};
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            const auto children = source.children(pending[i]);
+            pending.insert(pending.end(), children.begin(), children.end());
+            records.push_back(*source.object(pending[i]));
+        }
+        auto local = *character;
+        local.external.reset();
+        records.push_back({{}, "Character", {}, {}, {}, std::move(local)});
+        if (const auto valid = validate_rig(records); !valid) return std::unexpected(valid.error());
+    }
     auto constraints = character->constraints;
     for (auto i = constraints.begin(); i != constraints.end();) {
         const auto at = std::ranges::find(base->constraints_, i->first, &ObjectRecord::id);
@@ -1097,6 +1172,7 @@ RigPose::RigPose(std::shared_ptr<const CompiledRig> definition, ObjectId skin,
         control_setup_.push_back(setup == controls.end() || !std::isfinite(setup->second) ? control.value
                                                                                         : control_value_for(control, setup->second));
     }
+    update_skin_membership();
     evaluate();
 }
 std::optional<Transform2D> RigPose::bone_override(ObjectId id) const {
@@ -1179,9 +1255,42 @@ bool RigPose::override_slot(ObjectId slot, std::string key) {
 bool RigPose::select_skin(ObjectId id) {
     if (id && std::ranges::find(definition_->skins_, id, &ObjectRecord::id) == definition_->skins_.end())
         return false;
-    active_skin_ = id;
+    if (active_skin_ != id) {
+        active_skin_ = id;
+        update_skin_membership();
+    }
     return true;
 }
+void RigPose::update_skin_membership() {
+    std::set<ObjectId> gated_bones, gated_constraints;
+    const SkinDefinition* selected = nullptr;
+    for (const auto& record : definition_->skins_) {
+        const auto& skin = std::get<SkinDefinition>(record.rig);
+        gated_bones.insert(skin.bones.begin(), skin.bones.end());
+        gated_constraints.insert(skin.constraints.begin(), skin.constraints.end());
+        if (record.id == active_skin_) selected = &skin;
+    }
+    active_bones_.resize(definition_->bones_.size());
+    for (std::size_t i = 0; i < active_bones_.size(); ++i) {
+        const auto& bone = definition_->bones_[i];
+        active_bones_[i] = (!bone.parent || active_bones_[*bone.parent]) &&
+            (!gated_bones.contains(bone.id) ||
+             (selected && std::ranges::find(selected->bones, bone.id) != selected->bones.end()));
+    }
+    const auto active = [&](ObjectId id) { return !id || bone_active(definition_->indices_.at(id)); };
+    active_constraints_.resize(definition_->constraints_.size());
+    for (std::size_t i = 0; i < active_constraints_.size(); ++i) {
+        const auto& record = definition_->constraints_[i];
+        const auto& c = std::get<ConstraintDefinition>(record.rig);
+        active_constraints_[i] = active(c.bone) && active(c.child) && active(c.target) &&
+            (!gated_constraints.contains(record.id) ||
+             (selected && std::ranges::find(selected->constraints, record.id) != selected->constraints.end()));
+    }
+    first_dirty_ = 0;
+    last_dirty_ = local_.size();
+    constraint_inputs_dirty_ = true;
+}
+
 std::optional<Vector2> RigPose::animated_position(ObjectId id) const {
     const auto& constraints = driven_constraints_.empty() ? animated_constraints_ : driven_constraints_;
     if (constraints.empty())
@@ -1235,6 +1344,7 @@ void RigPose::reset() {
     std::ranges::fill(control_overrides_, std::nullopt);
     slot_overrides_.clear();
     active_skin_ = default_skin_;
+    update_skin_membership();
     first_dirty_ = 0;
     last_dirty_ = local_.size();
     evaluate();
@@ -1474,7 +1584,7 @@ void RigPose::attachments() {
         const auto& slot = definition_->slots_[i];
         const auto& slots = driven_slots_.empty() ? animated_slots_ : driven_slots_;
         const auto animated = slots.empty() ? nullptr : &slots[i];
-        if (!slot.definition.visible)
+        if (!slot.definition.visible || !bone_active(slot.bone))
             continue;
         const auto override_key = slot_overrides_.find(slot.id);
         const auto& key = override_key != slot_overrides_.end() ? override_key->second
@@ -2190,6 +2300,7 @@ Transform2D RigPose::input_local(std::size_t index) const {
 
 ConstraintDefinition RigPose::constraint_settings(std::size_t index) const {
     auto c = std::get<ConstraintDefinition>(definition_->constraints_[index].rig);
+    c.enabled = c.enabled && constraint_active(index);
     const auto& constraints = driven_constraints_.empty() ? animated_constraints_ : driven_constraints_;
     if (!constraints.empty()) {
         c.mix = constraints[index].mix;
@@ -2303,7 +2414,7 @@ void RigPose::evaluate_constraint_graph() {
 
 std::optional<Transform2D> RigPose::point_attachment_transform(ObjectId id) const {
     const auto found = definition_->point_attachments_.find(id);
-    if (found == definition_->point_attachments_.end()) return std::nullopt;
+    if (found == definition_->point_attachments_.end() || !bone_active(found->second.bone)) return std::nullopt;
     return world_[found->second.bone] * found->second.local;
 }
 

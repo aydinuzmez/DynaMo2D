@@ -2334,3 +2334,11 @@ Core coverage is **55/87 (63.2%)**. Windows native and D3D12 remain NOT VERIFIED
 Independent review and focused checks passed 4/4. The Rig oracle verifies deformation, character override precedence and atomic rejection. Native linked-mesh smoke checks the production selector, exact evaluated vertex displacement, active GPU skinning, Metal color pixels, history, source preservation and reopen. Image sequence and GPU deformation regressions also passed. The original native failure exposed a source selector that did not descend into slots. The independently reviewed fix enumerates attachments under eligible slots.
 
 Core coverage is **56/87 (64.3%)**. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-025 skin membership
+
+**Implemented / PASS on macOS ARM64 Release.** Configure Skin authors bone and constraint membership. Ungated nodes stay active. Skin-specific nodes require explicit selection of a containing skin. Inactive ancestors suppress descendants, and constraints with inactive bone dependencies do not contribute. Artwork retains existing fallback mappings. Visible weighted mappings that require inactive bones reject atomically in local projects. Pinned dependency resolution rejects incompatible sparse overrides against verified source records. Make Unique preserves explicit skin selection and fallback behavior.
+
+Independent review passed after corrections to Make Unique and pinned dependency resolution. Focused Release verification passed 21/21, including native Setup authoring, switching, inactive descendants, fallback artwork, history and reopen. The Rig oracle covers constraint evaluation, invalid weighted writes, Make Unique and pinned rejection. Optional membership records retain the existing version ceiling. Older readers may reject files carrying them.
+
+Core coverage is **57/87 (65.5%)**. Windows native and D3D12 remain NOT VERIFIED.

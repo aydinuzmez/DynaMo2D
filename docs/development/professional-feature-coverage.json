@@ -586,16 +586,16 @@
       "id": "PRO-025",
       "area": "Rigging and constraints",
       "requirement": "Skin-dependent bones and constraints",
-      "equivalent": "Skin entries map slots to attachments",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Skin-scoped bone and constraint membership",
+      "implementation_evidence": ["engine/skeleton/skeleton.cpp", "editor/application/rig_controls.hpp"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-025-skin-membership"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Author skin-specific membership and verify evaluation and switching.",
+      "gap": "Windows native remains NOT VERIFIED.",
       "acceptance": "Author skin-specific membership and verify evaluation and switching.",
       "dependencies": [
         "DYN-P07-AC12"

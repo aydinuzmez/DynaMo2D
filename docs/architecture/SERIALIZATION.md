@@ -49,3 +49,5 @@ A `clipping_attachment` slot child stores an ordered local polygon, a same-rig e
 Region and mesh attachments may store optional ordered image sequence frames, zero-based index, rate and mode. Static attachments omit these fields. The format ceiling remains unchanged; older readers may reject sequence-bearing attachments.
 
 Mesh attachments may persist an optional direct source attachment and independent animated FFD and sequence inheritance flags. The format ceiling is unchanged. Older readers may reject files carrying these fields.
+
+Skin records may carry optional bone and constraint membership ID lists. Empty lists are omitted and the project format ceiling is unchanged. Older readers may reject files carrying membership.
