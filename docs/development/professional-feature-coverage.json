@@ -412,20 +412,21 @@
       "id": "PRO-018",
       "area": "Rigging and constraints",
       "requirement": "IK target and bend authoring",
-      "equivalent": "Analytic two-bone IK and Aim",
+      "equivalent": "Analytic IK with authorable bend, compression, stretch and softness",
       "implementation_evidence": [
-        "engine/skeleton/skeleton.cpp"
+        "engine/skeleton/skeleton.cpp",
+        "editor/application/rig_controls.hpp"
       ],
       "test_evidence": [
-        "tests/rig_tests.cpp"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-018-two-bone-ik-reach"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal and C++ evaluation.",
       "roadmap_ids": [
         "DYN-PRO-COVER-CONSTRAINTS"
       ],
-      "gap": "Verify supported IK modes including compress, stretch and softness equivalents.",
+      "gap": "Windows native remains NOT VERIFIED.",
       "acceptance": "Verify supported IK modes including compress, stretch and softness equivalents.",
       "dependencies": [
         "DYN-P07-AC11"

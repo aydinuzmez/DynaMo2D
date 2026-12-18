@@ -106,6 +106,9 @@ struct ConstraintDefinition {
     bool local=false;
     Transform2D offset{};
     std::array<double,4> influences{1,1,1,1};
+    bool compress=false;
+    bool stretch=false;
+    double softness=0;
     bool operator==(const ConstraintDefinition&) const = default;
 };
 /// Sparse setup replacements keyed by a persistent source bone ID.

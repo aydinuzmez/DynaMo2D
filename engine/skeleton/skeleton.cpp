@@ -275,7 +275,9 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (c.kind == ConstraintKind::transform && !c.target)
                 return error(invalid_reference, "Transform constraint needs a target bone");
             if (static_cast<unsigned>(c.kind) > 2 || !unit(c.mix) || (c.bend != 1 && c.bend != -1) ||
-                !finite(c.position) || !finite(c.offset) || !color(c.influences))
+                !finite(c.position) || !finite(c.offset) || !color(c.influences) ||
+                !std::isfinite(c.softness) || c.softness < 0 ||
+                (c.kind != ConstraintKind::two_bone && (c.compress || c.stretch || c.softness != 0)))
                 return error(malformed, "Invalid constraint values");
             if (c.enabled)
                 constraints[r.parent].push_back(&r);
@@ -1192,9 +1194,27 @@ bool RigPose::solve_constraint(const ConstraintDefinition& c, Transform2D parent
             if (a == 0 || b == 0 || d == 0 || !std::isfinite(magnitude))
                 return false;
             const auto x = a / magnitude, y = b / magnitude;
-            const auto reach = std::clamp(d / magnitude, std::abs(x - y), x + y);
+            const auto minimum = std::abs(x - y);
+            const auto maximum = x + y;
+            const auto distance = d / magnitude;
+            double reach = std::clamp(distance, minimum, maximum);
+            if (c.softness > 0) {
+                const auto rig_inverse = definition_->origin_.inverse();
+                if (!rig_inverse) return false;
+                const auto direction = relative * (1 / d);
+                const auto rig_units = length(rig_inverse->linear * (parent.linear * direction));
+                if (!(rig_units > 0) || !std::isfinite(rig_units)) return false;
+                const auto width = std::min((c.softness / rig_units) / magnitude, maximum - minimum);
+                const auto start = maximum - width;
+                if (width > 0 && distance > start)
+                    reach = start - width * std::expm1(-(distance - start) / width);
+            }
             if (reach == 0 || x == 0 || y == 0)
                 return false;
+            // Softness eases the elbow into its limit. If stretching is
+            // enabled, axial extension supplies the remaining distance.
+            const auto factor = (c.compress && distance < minimum) || (c.stretch && distance > reach)
+                ? distance / reach : 1.0;
             const auto bend =
                 std::acos(std::clamp((x * x + reach * reach - y * y) / (2 * x * reach), -1.0, 1.0));
             const auto heading = angle(relative) + bend * static_cast<double>(c.bend);
@@ -1207,6 +1227,19 @@ bool RigPose::solve_constraint(const ConstraintDefinition& c, Transform2D parent
             const auto child_delta = wrap_angle(angle(*solved_inverse * direction) - angle(second_axis));
             first.linear = rotation(delta * c.mix) * first.linear;
             second.linear = rotation(child_delta * c.mix) * second.linear;
+            if (factor != 1 && c.mix > 0) {
+                // Scale the first link along its rest direction. Counteract that
+                // axial scale in the child, then scale the child's own X axis.
+                const auto scale = std::lerp(1.0, factor, c.mix);
+                const auto axis = second.translation * (1 / length(second.translation));
+                const auto offset = scale - 1;
+                const Matrix2 axial{1 + offset * axis.x * axis.x, offset * axis.x * axis.y,
+                                    offset * axis.x * axis.y, 1 + offset * axis.y * axis.y};
+                const auto undo_axial = Transform2D{axial, {}}.inverse();
+                if (!undo_axial) return false;
+                first.linear = first.linear * axial;
+                second.linear = undo_axial->linear * second.linear * Matrix2{scale, 0, 0, 1};
+            }
             if (!finite(first) || !finite(second))
                 return false;
             }

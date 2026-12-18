@@ -2046,7 +2046,72 @@ class RigControls {
             !source.open(QIODevice::ReadOnly) || source.readAll() != source_bytes)
             return fail(__LINE__);
         qInfo("Constraint groups verified all three kinds, hierarchy validation, pose isolation and byte-identical pinned source after reopen");
-        return exercise_bone_compensation(path);
+        return exercise_ik_reach(path) && exercise_bone_compensation(path);
+    }
+
+    bool exercise_ik_reach(const QString& path) {
+        const auto fail = [](int line) { qWarning() << "Native IK reach failed" << line; return false; };
+        if (!viewport_.open_project(path)) return fail(__LINE__);
+        viewport_.set_pose_mode(false);
+        auto& project = viewport_.document();
+        const auto ref = rig_transaction_ref;
+        const auto fixture = project.execute(std::array<ProjectCommand, 5>{
+            CreateObject{"IK reach rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Upper", ref(0), {}, {}, BoneDefinition{30}},
+            CreateObject{"Lower", ref(1), {{}, {30, 0}}, {}, BoneDefinition{20}},
+            CreateObject{"Reach target", ref(0), {{}, {60, 0}}, {}, BoneDefinition{1}},
+            CreateObject{"Reach IK", ref(0), {}, {},
+                ConstraintDefinition{ConstraintKind::two_bone, ref(1), ref(2), ref(3)}}});
+        if (!fixture || fixture->created_objects.size() != 5) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto tip_matches = [&](double x) {
+            viewport_.prepare_authoring_frame();
+            const auto tip = viewport_.inspector_bone_tip(ids[2]);
+            return tip && std::hypot(tip->x - x, tip->y) < 1e-8;
+        };
+        const auto edit = [&](bool stretch, bool compress, double softness) {
+            viewport_.select_object(ids[4]);
+            bool submitted = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* stretch_field = dialog->findChild<QCheckBox*>("constraint.stretch");
+                auto* compress_field = dialog->findChild<QCheckBox*>("constraint.compress");
+                auto* soft_field = dialog->findChild<QDoubleSpinBox*>("constraint.softness");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!stretch_field || !compress_field || !soft_field || !buttons || !soft_field->isVisible()) {
+                    dialog->reject();
+                    return;
+                }
+                stretch_field->setChecked(stretch);
+                compress_field->setChecked(compress);
+                soft_field->setValue(softness);
+                buttons->button(QDialogButtonBox::Ok)->click();
+                submitted = !dialog->isVisible();
+                if (!submitted) dialog->reject();
+            });
+            return actions_.invoke("rig.constraint_configure") && submitted;
+        };
+        const auto initial = project.object(ids[4]);
+        const auto history = project.history_usage();
+        if (!tip_matches(50) || !edit(true, false, 0) || !tip_matches(60) ||
+            project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
+        const auto stretched = project.object(ids[4]);
+        if (!actions_.invoke("history.undo") || project.object(ids[4]) != initial || !tip_matches(50) ||
+            !actions_.invoke("history.redo") || project.object(ids[4]) != stretched || !tip_matches(60) ||
+            !project.execute(UpdateTransform{ids[3], {{}, {5, 0}}}) ||
+            !edit(false, true, 0) || !tip_matches(5) ||
+            !project.execute(UpdateTransform{ids[3], {{}, {50, 0}}}) ||
+            !edit(false, false, 10) || !tip_matches(50 - 10 / std::numbers::e)) return fail(__LINE__);
+        if (!edit(true, true, 10) || !tip_matches(50)) return fail(__LINE__);
+        const auto softened = project.object(ids[4]);
+        const auto saved = QFileInfo(path).dir().filePath("ik-reach.dynamo");
+        if (!viewport_.save_project(saved) || !viewport_.open_project(saved) ||
+            viewport_.document().object(ids[4]) != softened || !tip_matches(50))
+            return fail(__LINE__);
+        qInfo("Native two-bone IK compress, stretch, softness, history and reopen verified");
+        return true;
     }
 
     bool exercise_bone_compensation(const QString& path) {
@@ -7472,6 +7537,21 @@ class RigControls {
         bend.addItems({"Negative", "Positive"});
         bend.setCurrentIndex(original.bend > 0 ? 1 : 0);
         layout.addRow("Elbow bend", &bend);
+        QCheckBox compress, stretch;
+        QDoubleSpinBox softness;
+        compress.setObjectName("constraint.compress");
+        stretch.setObjectName("constraint.stretch");
+        softness.setObjectName("constraint.softness");
+        compress.setChecked(original.compress);
+        stretch.setChecked(original.stretch);
+        softness.setDecimals(10);
+        softness.setRange(0, std::max(1e12, original.softness));
+        softness.setValue(original.softness);
+        const auto initial_softness = softness.value();
+        layout.addRow("Compress", &compress);
+        layout.addRow("Stretch", &stretch);
+        layout.addRow("Softness (rig units)", &softness);
+
 
         const std::array names{"Mix", "Point X", "Point Y", "Translation influence", "Rotation influence",
                                "Scale influence", "Shear influence", "Offset translation X", "Offset translation Y",
@@ -7499,6 +7579,9 @@ class RigControls {
             target.setItemText(0, transform ? "Choose a target bone" : "World point");
             layout.setRowVisible(&child, two_bone);
             layout.setRowVisible(&bend, two_bone);
+            layout.setRowVisible(&compress, two_bone);
+            layout.setRowVisible(&stretch, two_bone);
+            layout.setRowVisible(&softness, two_bone);
             layout.setRowVisible(&local, transform);
             for (std::size_t i = 1; i < fields.size(); ++i)
                 layout.setRowVisible(&fields[i], i < 3 ? !transform && target.currentIndex() == 0 : transform);
@@ -7544,6 +7627,10 @@ class RigControls {
             value.enabled = enabled.isChecked();
             value.local = local.isChecked();
             value.bend = bend.currentIndex() == 0 ? -1 : 1;
+            value.compress = value.kind == ConstraintKind::two_bone && compress.isChecked();
+            value.stretch = value.kind == ConstraintKind::two_bone && stretch.isChecked();
+            value.softness = value.kind != ConstraintKind::two_bone ? 0 :
+                softness.value() == initial_softness ? original.softness : softness.value();
             auto edited = values;
             for (std::size_t i = 0; i < fields.size(); ++i)
                 if (fields[i].value() != initial[i]) edited[i] = fields[i].value();

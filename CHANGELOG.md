@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional compression, stretch and softness controls for two-bone IK in Setup.
+
 - Undo and Redo menu entries now describe the next transaction, such as Undo Rename Object or Redo Edit Animation Keys.
 
 - Added Compensated Bone Transform in Setup to edit a master bone while preserving child bone rest poses.

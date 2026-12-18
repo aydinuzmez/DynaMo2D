@@ -202,7 +202,7 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
     }
     if (type == "constraint") {
         fields(j, {"kind", "solver", "bone", "child", "target", "position", "order", "enabled", "mix", "bend",
-                   "local", "offset", "influences"});
+                   "local", "offset", "influences"}, {"compress", "stretch", "softness"});
         return ConstraintDefinition{enumeration<ConstraintKind>(j.at("solver"), 2),
                                     rig_id(j.at("bone"), aliases, false),
                                     rig_id(j.at("child"), aliases, true),
@@ -214,7 +214,9 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                                     integer(j.at("bend")),
                                     j.at("local").get<bool>(),
                                     transform(j.at("offset")),
-                                    vector<4>(j.at("influences"))};
+                                    vector<4>(j.at("influences")),
+                                    j.value("compress", false), j.value("stretch", false),
+                                    j.contains("softness") ? number(j.at("softness")) : 0};
     }
     if (type == "character") {
         fields(j, {"kind", "skeleton", "skin", "bones"}, {"external", "regions", "constraints", "controls", "mesh_weights"});
@@ -473,8 +475,8 @@ Json rig_definition(const RigDefinition& definition) {
             entries.push_back({{"slot", id(e.slot)}, {"key", e.key}, {"region", id(e.region)}});
         return {{"kind", "skin"}, {"fallback", s->fallback}, {"entries", std::move(entries)}};
     }
-    if (const auto c = std::get_if<ConstraintDefinition>(&definition))
-        return {{"kind", "constraint"},
+    if (const auto c = std::get_if<ConstraintDefinition>(&definition)) {
+        Json result{{"kind", "constraint"},
                 {"solver", static_cast<unsigned>(c->kind)},
                 {"bone", id(c->bone)},
                 {"child", id(c->child)},
@@ -487,6 +489,11 @@ Json rig_definition(const RigDefinition& definition) {
                 {"local", c->local},
                 {"offset", transform(c->offset)},
                 {"influences", c->influences}};
+        if (c->compress) result["compress"] = true;
+        if (c->stretch) result["stretch"] = true;
+        if (c->softness != 0) result["softness"] = c->softness;
+        return result;
+    }
     if (const auto c = std::get_if<CharacterDefinition>(&definition)) {
         auto bones = Json::array();
         for (const auto& [bone, change] : c->bones) {

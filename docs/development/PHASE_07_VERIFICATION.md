@@ -2246,3 +2246,11 @@ Focused Release verification passed 8/8 (17.29 s), including the native menu lab
 | Deformer Stack and Driven Parameters | [Criterion 19 evidence reconciliation](#pro-086-criterion-19-evidence-reconciliation) and [PRO-087 macOS acceptance](#pro-087-macos-acceptance), including guarded edits and restoration. |
 
 Core coverage is **45/87 (51.7%)**. This acceptance is scoped to macOS ARM64. Windows native and D3D12 runtime remain NOT VERIFIED. Historical native exposure and timeout results remain separate.
+
+## PRO-018 two-bone IK reach
+
+**Implemented / PASS in macOS ARM64 Release.** Setup two-bone IK adds optional axial compression, stretch and rig-unit softness to the existing target, bend and mix controls. Defaults preserve the existing solver and serialized records. The three optional fields are written only when non-default.
+
+Independent review passed. Three focused C++ tests and native Metal `editor.constraint-authoring` passed 4/4. Independent positions verify normal reach 50, stretch to 60, half mix at 55, compression to 5, and eased reach at 50 − 10/e. The tests cover combined stretch and softness around the reach boundary, unchanged transverse scale, scaled-parent rig units, invalid softness rejection and default reflected-parent behavior. The native dialog fixture verifies live tip positions, single-entry Undo/Redo and save/reopen with all three settings enabled.
+
+Core coverage is **46/87 (52.8%)**. Windows native and D3D12 runtime remain NOT VERIFIED.

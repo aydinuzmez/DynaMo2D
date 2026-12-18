@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <random>
+#include <numbers>
 
 namespace foundation {
 namespace {
@@ -298,6 +299,63 @@ TEST(Rig, OrderedWritersStopPropagationWhenTheFinalTransformIsUnchanged) {
     EXPECT_TRUE(std::ranges::equal(pose.recomputed_constraints(), std::array{first, second}));
     EXPECT_TRUE(std::ranges::find(pose.recomputed_bones(), bone) == pose.recomputed_bones().end());
     EXPECT_TRUE(std::ranges::find(pose.recomputed_bones(), tip) == pose.recomputed_bones().end());
+}
+
+TEST(Rig, TwoBoneReachControlsPreserveDefaultsAndMix) {
+    Limb limb;
+    ConstraintDefinition settings{ConstraintKind::two_bone, limb.upper, limb.lower, {}, {60, 0}};
+    const auto id = add(limb.project, "IK", limb.root, settings);
+    const auto verify = [&](double expected) {
+        ASSERT_TRUE(limb.project.execute(UpdateRig{id, settings}));
+        const auto compiled = compile_rig(limb.project, limb.root);
+        ASSERT_TRUE(compiled);
+        RigPose pose(*compiled);
+        EXPECT_TRUE(pose.diagnostics().empty());
+        near(pose.world()[1].local_to_world({20, 0}), {expected, 0});
+        EXPECT_NEAR(std::hypot(pose.world()[1].linear.m01, pose.world()[1].linear.m11), 1, 1e-8);
+    };
+    verify(50);
+    settings.stretch = true;
+    verify(60);
+    settings.mix = 0.5;
+    verify(55);
+    settings.stretch = false;
+    settings.mix = 1;
+    settings.position = {5, 0};
+    verify(10);
+    settings.compress = true;
+    verify(5);
+    settings.compress = false;
+    settings.position = {50, 0};
+    settings.softness = 10;
+    verify(50 - 10 / std::numbers::e);
+    settings.stretch = true;
+    verify(50);
+    settings.position = {50.001, 0};
+    verify(50.001);
+    settings.position = {49.999, 0};
+    verify(49.999);
+    settings.stretch = false;
+    settings.position = {40, 0};
+    verify(40);
+    const auto revision = limb.project.revision();
+    settings.softness = -1;
+    EXPECT_FALSE(limb.project.execute(UpdateRig{id, settings}));
+    EXPECT_EQ(limb.project.revision(), revision);
+
+    const auto parent = add(limb.project, "Scaled parent", limb.root, BoneDefinition{}, {{2, 0, 0, 2}, {}});
+    ASSERT_TRUE(limb.project.execute(ReparentObject{limb.upper, parent}));
+    settings.position = {100, 0};
+    settings.softness = 10;
+    ASSERT_TRUE(limb.project.execute(UpdateRig{id, settings}));
+    const auto compiled = compile_rig(limb.project, limb.root);
+    ASSERT_TRUE(compiled);
+    RigPose scaled(*compiled);
+    const auto bones = (*compiled)->bones();
+    const auto child = std::ranges::find_if(bones, [&](const auto& bone) { return bone.id == limb.lower; });
+    ASSERT_NE(child, bones.end());
+    near(scaled.world()[static_cast<std::size_t>(child - bones.begin())].local_to_world({20, 0}),
+         {100 - 10 / std::numbers::e, 0});
 }
 
 TEST(Rig, BendMixAndUnsupportedTwoBoneAffine) {
