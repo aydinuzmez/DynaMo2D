@@ -2350,3 +2350,11 @@ Core coverage is **57/87 (65.5%)**. Windows native and D3D12 remain NOT VERIFIED
 Independent review and the final focused Release suite passed 21/21. Native tests verified the production form, cancellation, closure, exact history, weighted control positions, exact records after reopen, and a Metal curve pixel footprint. The Rig oracle independently checks weighted positions and invalid bind rejection. Existing skin, clipping, and RigFormat tests passed.
 
 Core coverage is **58/87 (66.6%)**. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-021 path constraints
+
+**Implemented / PASS on macOS ARM64 Release.** Setup authors ordered path followers, absolute or percentage arc distance and spacing, tangent or preserved orientation, independent translation and rotation mix. Open paths clamp, closed paths wrap. The evaluated active path supplies a deterministic 128-subdivision-per-cubic arc-length approximation. Path-bearing rigs use the ordered reference evaluation path; no performance claim is made. Cyclic weighted dependencies reject. The format ceiling remains unchanged; older readers may reject this constraint kind. Broader composition and keying remain PRO-023 and PRO-024.
+
+Independent review and final focused Release tests passed 22/22. The Rig oracle checks distance, percentage, rotation, mix, clamp/wrap, cyclic dependency and unsupported point override rejection. Native Qt/Metal verifies Setup dialog, percentage spacing, tangent and preserved rotation using evaluated bone tips, exact history and reopen. Path attachment, constraint authoring and RigFormat regressions passed.
+
+Core coverage is **59/87 (67.8%)**. Windows native and D3D12 remain NOT VERIFIED.

@@ -153,6 +153,7 @@ class CompiledRig {
     std::vector<PoseOperation> pose_operations_;
     std::vector<std::size_t> pose_edges_, pose_edge_offsets_, published_pose_values_;
     std::vector<std::size_t> constraint_operations_;
+    bool ordered_path_constraints_{};
     std::size_t pose_fk_operations_{};
 };
 
@@ -453,6 +454,7 @@ class RigPose {
     std::vector<Vector2> mesh_offset_scratch_;
     bool animated_order_ = false;
     void fk(std::size_t first, std::size_t last, bool force = false);
+    void evaluate_path_constraint(const ConstraintDefinition& c);
     [[nodiscard]] bool solve_constraint(const ConstraintDefinition& definition, Transform2D parent,
                                         Transform2D transform_target, Vector2 target,
                                         Transform2D& first, Transform2D& second) const;

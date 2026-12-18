@@ -53,3 +53,5 @@ Mesh attachments may persist an optional direct source attachment and independen
 Skin records may carry optional bone and constraint membership ID lists. Empty lists are omitted and the project format ceiling is unchanged. Older readers may reject files carrying membership.
 
 Path attachments may store ordered stable knot IDs, independent anchor and handle control weights, and an open or closed flag. The format ceiling is unchanged. Older readers may reject the new record type.
+
+Path constraints persist an ordered bone list, path attachment reference, distance/percentage position and spacing, tangent flag and independent mixes. The format ceiling is unchanged; older readers may reject the new constraint kind.

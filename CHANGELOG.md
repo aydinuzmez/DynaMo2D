@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added ordered path constraints with distance or percentage positioning and spacing, tangent alignment and independent mixes.
+
 - Added open and closed weighted Bézier path attachments with editable knots and viewport outlines.
 
 - Added skin-specific bone and constraint membership in Configure Skin.

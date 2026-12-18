@@ -490,16 +490,16 @@
       "id": "PRO-021",
       "area": "Rigging and constraints",
       "requirement": "Path constraint evaluation",
-      "equivalent": "ConstraintKind has Aim, two-bone and transform",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Ordered arc-length path constraints",
+      "implementation_evidence": ["engine/skeleton/skeleton.cpp", "editor/application/rig_controls.hpp"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-021-path-constraints"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-PATH"
       ],
-      "gap": "Verify spacing, position and rotation modes along open and closed paths.",
+      "gap": "Broader constraint composition and keying remain PRO-023 and PRO-024. Windows native remains NOT VERIFIED.",
       "acceptance": "Verify spacing, position and rotation modes along open and closed paths.",
       "dependencies": [
         "DYN-P07-AC11"

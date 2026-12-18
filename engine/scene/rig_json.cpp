@@ -285,8 +285,8 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
     }
     if (type == "constraint") {
         fields(j, {"kind", "solver", "bone", "child", "target", "position", "order", "enabled", "mix", "bend",
-                   "local", "offset", "influences"}, {"compress", "stretch", "softness"});
-        return ConstraintDefinition{enumeration<ConstraintKind>(j.at("solver"), 2),
+                   "local", "offset", "influences"}, {"compress", "stretch", "softness", "path"});
+        ConstraintDefinition c{enumeration<ConstraintKind>(j.at("solver"), 3),
                                     rig_id(j.at("bone"), aliases, false),
                                     rig_id(j.at("child"), aliases, true),
                                     rig_id(j.at("target"), aliases, true),
@@ -300,6 +300,19 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                                     vector<4>(j.at("influences")),
                                     j.value("compress", false), j.value("stretch", false),
                                     j.contains("softness") ? number(j.at("softness")) : 0};
+        if (j.contains("path")) {
+            const auto& path = j.at("path");
+            fields(path, {"bones", "position", "spacing", "rotation_mix", "position_percent", "spacing_percent", "tangent"});
+            if (!path.at("bones").is_array()) throw BadInput{"Expected path bone array"};
+            for (const auto& bone : path.at("bones")) c.path_bones.push_back(rig_id(bone, aliases, false));
+            c.path_position = number(path.at("position"));
+            c.path_spacing = number(path.at("spacing"));
+            c.path_rotation_mix = number(path.at("rotation_mix"));
+            c.path_position_percent = path.at("position_percent").get<bool>();
+            c.path_spacing_percent = path.at("spacing_percent").get<bool>();
+            c.path_tangent = path.at("tangent").get<bool>();
+        }
+        return c;
     }
     if (type == "character") {
         fields(j, {"kind", "skeleton", "skin", "bones"}, {"external", "regions", "constraints", "controls", "mesh_weights"});
@@ -620,6 +633,14 @@ Json rig_definition(const RigDefinition& definition) {
                 {"local", c->local},
                 {"offset", transform(c->offset)},
                 {"influences", c->influences}};
+        if (c->kind == ConstraintKind::path) {
+            auto bones = Json::array();
+            for (auto bone : c->path_bones) bones.push_back(id(bone));
+            result["path"] = {{"bones", std::move(bones)}, {"position", c->path_position},
+                {"spacing", c->path_spacing}, {"rotation_mix", c->path_rotation_mix},
+                {"position_percent", c->path_position_percent}, {"spacing_percent", c->path_spacing_percent},
+                {"tangent", c->path_tangent}};
+        }
         if (c->compress) result["compress"] = true;
         if (c->stretch) result["stretch"] = true;
         if (c->softness != 0) result["softness"] = c->softness;

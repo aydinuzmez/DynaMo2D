@@ -737,7 +737,7 @@ void ViewportScene::evaluate_rigs() {
                 if (!rig.pose->constraint_active(index)) continue;
                 const auto& c = constraints[index];
                 const auto& constraint = std::get<ConstraintDefinition>(c.rig);
-                if (!constraint.enabled)
+                if (!constraint.enabled || constraint.kind == ConstraintKind::path)
                     continue;
                 const auto bone = std::ranges::find(definitions, constraint.bone, &CompiledRig::Bone::id);
                 if (bone == definitions.end())

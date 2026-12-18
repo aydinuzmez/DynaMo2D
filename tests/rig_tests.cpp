@@ -17,6 +17,58 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, PathConstraintDistanceRotationAndCycle) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto root = add(project, "Path owner", rig, BoneDefinition{});
+    const auto a = add(project, "A", rig, BoneDefinition{});
+    const auto b = add(project, "B", rig, BoneDefinition{});
+    const auto slot = add(project, "Path slot", root, SlotDefinition{0, "path"});
+    PathAttachmentDefinition path;
+    path.knots = {{{1, 1}, {{0, 0}}, {{0, 0}}, {{0, 33}}},
+                  {{1, 2}, {{0, 100}}, {{0, 67}}, {{0, 100}}}};
+    const auto target = add(project, "Path", slot, path);
+    add(project, "Fallback", rig, SkinDefinition{true, {{slot, "path", target}}});
+    ConstraintDefinition c;
+    c.kind = ConstraintKind::path;
+    c.bone = a;
+    c.target = target;
+    c.path_bones = {a, b};
+    c.path_position = 25;
+    c.path_spacing = 50;
+    c.path_position_percent = c.path_spacing_percent = true;
+    const auto id = add(project, "Follow", rig, c);
+    const auto compare = [&](Vector2 one, Vector2 two, Vector2 direction) {
+        auto compiled = compile_rig(project, rig);
+        ASSERT_TRUE(compiled);
+        RigPose pose(*compiled);
+        EXPECT_FALSE(pose.override_target(id, {1, 2}));
+        near(pose.world()[1].translation, one);
+        near(pose.world()[2].translation, two);
+        near(pose.world()[1].linear * Vector2{1, 0}, direction);
+    };
+    compare({0,25}, {0,75}, {0,1});
+    c.path_tangent = false;
+    c.path_position_percent = c.path_spacing_percent = false;
+    c.path_position = 90;
+    c.path_spacing = 50;
+    c.mix = 0.5;
+    ASSERT_TRUE(project.execute(UpdateRig{id, c}));
+    compare({0,45}, {0,50}, {1,0});
+    c.mix = 1;
+    path.closed = true;
+    path.knots.push_back({{1, 3}, {{0, 50}}, {{0, 70}}, {{0, 30}}});
+    ASSERT_TRUE(project.execute(UpdateRig{target, path}));
+    c.path_position = 210;
+    c.path_spacing = 20;
+    ASSERT_TRUE(project.execute(UpdateRig{id, c}));
+    compare({0,10}, {0,30}, {1,0});
+    const auto revision = project.revision();
+    path.knots[0].position.influences = {{b, 1}};
+    EXPECT_FALSE(project.execute(UpdateRig{target, path}));
+    EXPECT_EQ(project.revision(), revision);
+}
+
 TEST(Rig, WeightedBezierPathEvaluatesControlsAndRejectsInvalidEdits) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});

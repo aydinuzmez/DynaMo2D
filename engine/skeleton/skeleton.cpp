@@ -315,7 +315,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
         case 6: {
             const auto& c = std::get<ConstraintDefinition>(r.rig);
             if (parent_kind != 1 || kind(c.bone) != 2 || owner(c.bone) != r.parent ||
-                (c.target && (kind(c.target) != 2 || owner(c.target) != r.parent)))
+                (c.target && (kind(c.target) != (c.kind == ConstraintKind::path ? 21U : 2U) || owner(c.target) != r.parent)))
                 return error(invalid_reference, "Constraint references must belong to this skeleton");
             if (c.kind == ConstraintKind::two_bone && (kind(c.child) != 2 || get(c.child)->parent != c.bone))
                 return error(invalid_reference, "Two-bone IK requires a direct child");
@@ -323,11 +323,24 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return error(invalid_reference, "Only two-bone IK uses a child bone");
             if (c.kind == ConstraintKind::transform && !c.target)
                 return error(invalid_reference, "Transform constraint needs a target bone");
-            if (static_cast<unsigned>(c.kind) > 2 || !unit(c.mix) || (c.bend != 1 && c.bend != -1) ||
+            if (static_cast<unsigned>(c.kind) > 3 || !unit(c.mix) || (c.bend != 1 && c.bend != -1) ||
                 !finite(c.position) || !finite(c.offset) || !color(c.influences) ||
                 !std::isfinite(c.softness) || c.softness < 0 ||
                 (c.kind != ConstraintKind::two_bone && (c.compress || c.stretch || c.softness != 0)))
                 return error(malformed, "Invalid constraint values");
+            if (c.kind == ConstraintKind::path) {
+                if (!c.target || c.path_bones.empty() || c.path_bones.front() != c.bone ||
+                    !std::isfinite(c.path_position) || !std::isfinite(c.path_spacing) ||
+                    !unit(c.path_rotation_mix))
+                    return error(malformed, "Invalid path constraint settings");
+                std::set<ObjectId> chain;
+                for (std::size_t i = 0; i < c.path_bones.size(); ++i) {
+                    const auto bone = c.path_bones[i];
+                    if (kind(bone) != 2 || owner(bone) != r.parent ||
+                        !chain.insert(bone).second)
+                        return error(invalid_reference, "Path constraint needs unique same-rig bones");
+                }
+            } else if (!c.path_bones.empty()) return error(malformed, "Only path constraints have a path chain");
             if (c.enabled)
                 constraints[r.parent].push_back(&r);
             break;
@@ -726,7 +739,21 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 continue;
             for (std::size_t j = i; j < group.size(); ++j) {
                 const auto& writer = std::get<ConstraintDefinition>(group[j]->rig);
-                if (descendant(reader.target, writer.bone))
+                const auto written = [&](ObjectId bone) {
+                    const auto depends = [&](ObjectId writer_root) { return bone == writer_root || descendant(bone, writer_root); };
+                    return depends(writer.bone) || std::ranges::any_of(writer.path_bones, depends);
+                };
+                bool reads_written_path_bone = false;
+                if (reader.kind == ConstraintKind::path) {
+                    const auto* path = get(reader.target);
+                    const auto* slot = get(path->parent);
+                    reads_written_path_bone = written(slot->parent);
+                    for (const auto& knot : std::get<PathAttachmentDefinition>(path->rig).knots)
+                        for (const auto* control : {&knot.position, &knot.incoming, &knot.outgoing})
+                            for (const auto& influence : control->influences)
+                                if (influence.weight > 0 && written(influence.bone)) reads_written_path_bone = true;
+                }
+                if (reads_written_path_bone || written(reader.target))
                     return error(cycle, "Constraint reads a target in its own or a later writer's subtree");
             }
         }
@@ -922,7 +949,10 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
     std::ranges::sort(rig->constraints_, {}, [](const auto& r) {
         return std::pair{std::get<ConstraintDefinition>(r.rig).order, r.id};
     });
-    if (!rig->constraints_.empty()) {
+    rig->ordered_path_constraints_ = std::ranges::any_of(rig->constraints_, [](const auto& record) {
+        return std::get<ConstraintDefinition>(record.rig).kind == ConstraintKind::path;
+    });
+    if (!rig->constraints_.empty() && !rig->ordered_path_constraints_) {
         using Operation = CompiledRig::PoseOperation;
         constexpr auto none = CompiledRig::no_transform;
         const auto count = rig->bones_.size();
@@ -1318,7 +1348,8 @@ bool RigPose::override_target(ObjectId id, Vector2 p) {
         return false;
     const auto it = std::ranges::find(definition_->constraints_, id, &ObjectRecord::id);
     if (it == definition_->constraints_.end() ||
-        std::get<ConstraintDefinition>(it->rig).kind == ConstraintKind::transform)
+        (std::get<ConstraintDefinition>(it->rig).kind == ConstraintKind::transform ||
+         std::get<ConstraintDefinition>(it->rig).kind == ConstraintKind::path))
         return false;
     targets_[static_cast<std::size_t>(it - definition_->constraints_.begin())] = p;
     constraint_inputs_dirty_ = true;
@@ -1360,7 +1391,8 @@ void RigPose::update_skin_membership() {
     for (std::size_t i = 0; i < active_constraints_.size(); ++i) {
         const auto& record = definition_->constraints_[i];
         const auto& c = std::get<ConstraintDefinition>(record.rig);
-        active_constraints_[i] = active(c.bone) && active(c.child) && active(c.target) &&
+        active_constraints_[i] = active(c.bone) && active(c.child) &&
+            (c.kind == ConstraintKind::path ? std::ranges::all_of(c.path_bones, active) : active(c.target)) &&
             (!gated_constraints.contains(record.id) ||
              (selected && std::ranges::find(selected->constraints, record.id) != selected->constraints.end()));
     }
@@ -2527,7 +2559,69 @@ std::optional<Transform2D> RigPose::point_attachment_transform(ObjectId id) cons
 
 void RigPose::evaluate() { evaluate_impl(false); }
 
+void RigPose::evaluate_path_constraint(const ConstraintDefinition& c) {
+    attachments();
+    const auto found = std::ranges::find(paths_, c.target, &EvaluatedPath::id);
+    if (found == paths_.end() || found->knots.size() < 2) return;
+    // Sample the evaluated cubic into a deterministic arc-length table.
+    struct Sample { Vector2 point; double length; };
+    std::vector<Sample> samples{{found->knots.front().position.position, 0}};
+    const auto count = found->knots.size() - (found->closed ? 0 : 1);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& from = found->knots[i];
+        const auto& to = found->knots[(i + 1) % found->knots.size()];
+        for (int step = 1; step <= 128; ++step) {
+            const double t = step / 128.0;
+            const auto a = lerp(from.position.position, from.outgoing.position, t);
+            const auto b = lerp(from.outgoing.position, to.incoming.position, t);
+            const auto d = lerp(to.incoming.position, to.position.position, t);
+            const auto point = lerp(lerp(a, b, t), lerp(b, d, t), t);
+            const auto length = std::hypot(point.x - samples.back().point.x, point.y - samples.back().point.y);
+            if (length > 0 && std::isfinite(length)) samples.push_back({point, samples.back().length + length});
+        }
+    }
+    const auto length = samples.back().length;
+    if (!(length > 0 && std::isfinite(length))) return;
+    const auto distance = [&](double value, bool percent) { return percent ? value / 100 * length : value; };
+    const auto start = distance(c.path_position, c.path_position_percent);
+    const auto spacing = distance(c.path_spacing, c.path_spacing_percent);
+    if (!std::isfinite(start) || !std::isfinite(spacing)) return;
+    for (std::size_t i = 0; i < c.path_bones.size(); ++i)
+        if (!std::isfinite(start + static_cast<double>(i) * spacing)) return;
+    for (std::size_t i = 0; i < c.path_bones.size(); ++i) {
+        auto at = start + static_cast<double>(i) * spacing;
+        if (found->closed) { at = std::fmod(at, length); if (at < 0) at += length; }
+        else at = std::clamp(at, 0., length);
+        auto hi = std::ranges::lower_bound(samples, at, {}, &Sample::length);
+        if (hi == samples.begin()) ++hi;
+        if (hi == samples.end()) --hi;
+        const auto lo = std::prev(hi);
+        const auto tangent = hi->point - lo->point;
+        const auto position = lerp(lo->point, hi->point, (at - lo->length) / (hi->length - lo->length));
+        const auto index = definition_->indices_.at(c.path_bones[i]);
+        const auto& bone = definition_->bones_[index];
+        const auto parent = inherited_transform(bone.parent ? world_[*bone.parent] : definition_->origin_,
+                                                bone.definition.inheritance);
+        const auto inverse = parent.inverse();
+        if (!inverse) continue;
+        auto& local = local_[index];
+        local.translation = lerp(local.translation, inverse->local_to_world(position), c.mix);
+        if (c.path_tangent) {
+            const auto relative = inverse->linear * tangent;
+            const auto axis = local.linear * Vector2{1, 0};
+            if (std::hypot(axis.x, axis.y) > 0)
+                local.linear = rotation(wrap_angle(angle(relative) - angle(axis)) * c.path_rotation_mix) * local.linear;
+        }
+        fk(index, bone.subtree_end, true);
+    }
+}
+
 void RigPose::evaluate_impl(bool reference) {
+    if (definition_->ordered_path_constraints_) {
+        reference = true;
+        first_dirty_ = 0;
+        last_dirty_ = local_.size();
+    }
     recomputed_bones_.clear();
     skipped_fk_versions_ = reference ? 0 : definition_->pose_fk_operations_;
     recomputed_constraints_.clear();
@@ -2547,7 +2641,12 @@ void RigPose::evaluate_impl(bool reference) {
             fk(first_dirty_, last_dirty_, reference);
             for (std::size_t i = 0; i < definition_->constraints_.size(); ++i) {
                 const auto c = constraint_settings(i);
-                if (!c.enabled || c.mix == 0) continue;
+                if (!c.enabled) continue;
+                if (c.kind == ConstraintKind::path) {
+                    evaluate_path_constraint(c);
+                    continue;
+                }
+                if (c.mix == 0) continue;
                 const auto bone_index = definition_->indices_.at(c.bone);
                 const auto& bone = definition_->bones_[bone_index];
                 const auto parent = inherited_transform(bone.parent ? world_[*bone.parent] : definition_->origin_,

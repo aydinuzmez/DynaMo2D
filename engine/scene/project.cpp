@@ -169,6 +169,8 @@ std::size_t rig_bytes(const RigDefinition& definition) {
     if (const auto box = std::get_if<BoundingBoxAttachmentDefinition>(&definition))
         return box->vertices.capacity() * sizeof(Vector2);
     if (const auto slot=std::get_if<SlotDefinition>(&definition)) return slot->key.capacity();
+    if (const auto* constraint = std::get_if<ConstraintDefinition>(&definition))
+        return constraint->path_bones.capacity() * sizeof(ObjectId);
     if (const auto skin=std::get_if<SkinDefinition>(&definition)) {
         auto bytes=skin->entries.capacity()*sizeof(SkinEntry) +
             (skin->bones.capacity() + skin->constraints.capacity()) * sizeof(ObjectId);
@@ -389,8 +391,10 @@ struct Project::State::Draft {
                 if (!resolve(entry.slot)||!resolve(entry.region)) return false;
             }
         }
-        if (auto constraint=std::get_if<ConstraintDefinition>(&definition))
+        if (auto constraint=std::get_if<ConstraintDefinition>(&definition)) {
+            for (auto& bone : constraint->path_bones) if (!resolve(bone)) return false;
             return resolve(constraint->bone)&&resolve(constraint->child)&&resolve(constraint->target);
+        }
         if (auto clip = std::get_if<AnimationDefinition>(&definition)) {
             if (!resolve(clip->rig)) return false;
             for (auto& track : clip->tracks)
@@ -1223,6 +1227,7 @@ struct Project::State::Draft {
                         if (change->bend) c->bend = *change->bend;
                     }
                 }
+                for (auto& bone : c->path_bones) bone = mapped(bone);
                 c->bone = mapped(c->bone);
                 c->child = mapped(c->child);
                 c->target = mapped(c->target);

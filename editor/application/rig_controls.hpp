@@ -610,6 +610,8 @@ class RigControls {
         add(menu, "rig.constraint_create", "New", "New Transform Constraint",
             QStringLiteral("Add Transform Constraint…"),
             [this] { add_constraint(ConstraintKind::transform); }, input::EditorMode::setup, bone_on_master);
+        add(menu, "rig.path_constraint_create", "", "", QStringLiteral("Add Path Constraint…"),
+            [this] { edit_path_constraint(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.constraint_configure", "", "", QStringLiteral("Configure Constraint…"),
             [this] { configure_constraint(); }, input::EditorMode::setup, [this, constraint = one_of({6})] {
                 return master_setup() && constraint();
@@ -4377,6 +4379,82 @@ class RigControls {
         return true;
     }
 
+    bool exercise_path_constraint() {
+        const auto fail = [](int line) { qWarning() << "Native path constraint failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto ref = rig_transaction_ref;
+        PathAttachmentDefinition path;
+        path.knots = {{{1, 1}, {{0, 0}}, {{0, 0}}, {{0, 33}}},
+                      {{1, 2}, {{0, 100}}, {{0, 67}}, {{0, 100}}}};
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Path rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Path owner", ref(0), {}, {}, BoneDefinition{10}},
+            CreateObject{"Follower A", ref(0), {}, {}, BoneDefinition{10}},
+            CreateObject{"Follower B", ref(0), {}, {}, BoneDefinition{10}},
+            CreateObject{"Path slot", ref(1), {}, {}, SlotDefinition{0, "path"}},
+            CreateObject{"Vertical path", ref(4), {}, {}, path},
+            CreateObject{"Fallback", ref(0), {}, {}, SkinDefinition{true, {{ref(4), "path", ref(5)}}}}});
+        if (!fixture) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto form = [&](bool tangent, bool configure) {
+            bool delivered = false;
+            QObject lifetime;
+            QTimer::singleShot(0, &lifetime, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "dynamo.path-constraint") return;
+                auto* chain = dialog->findChild<QLineEdit*>("path-constraint.bones");
+                auto* position = dialog->findChild<QDoubleSpinBox*>("path-constraint.position");
+                auto* spacing = dialog->findChild<QDoubleSpinBox*>("path-constraint.spacing");
+                auto* pp = dialog->findChild<QCheckBox*>("path-constraint.position-percent");
+                auto* sp = dialog->findChild<QCheckBox*>("path-constraint.spacing-percent");
+                auto* follow = dialog->findChild<QCheckBox*>("path-constraint.tangent");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (chain && position && spacing && pp && sp && follow && buttons) {
+                    chain->setText("2, 3");
+                    position->setValue(25);
+                    spacing->setValue(50);
+                    pp->setChecked(true);
+                    sp->setChecked(true);
+                    follow->setChecked(tangent);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    delivered = !dialog->isVisible();
+                    if (!delivered)
+                        if (const auto* problem = dialog->findChild<QLabel*>("rig.problem"))
+                            qWarning() << problem->text();
+                }
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions_.invoke(configure ? "rig.constraint_configure" : "rig.path_constraint_create") && delivered;
+        };
+        const auto check = [&](Vector2 a, Vector2 b) {
+            viewport_.prepare_authoring_frame();
+            const auto tip_a = viewport_.inspector_bone_tip(ids[2]);
+            const auto tip_b = viewport_.inspector_bone_tip(ids[3]);
+            return tip_a && tip_b && std::hypot(tip_a->x - a.x, tip_a->y - a.y) < 0.05 &&
+                std::hypot(tip_b->x - b.x, tip_b->y - b.y) < 0.05;
+        };
+        viewport_.select_object(ids[2]);
+        const auto revision = project.revision();
+        const auto history = project.history_usage().undo_entries;
+        if (!form(true, false) || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history + 1 || !check({0, 35}, {0, 85})) return fail(__LINE__);
+        const auto constraint = viewport_.selected_object();
+        const auto tangent = project.object(constraint);
+        if (!tangent || std::get<ConstraintDefinition>(tangent->rig).path_bones != std::vector{ids[2], ids[3]} ||
+            !form(false, true) || !check({10, 25}, {10, 75})) return fail(__LINE__);
+        const auto preserved = project.object(constraint);
+        if (!actions_.invoke("history.undo") || project.object(constraint) != tangent ||
+            !check({0, 35}, {0, 85}) || !actions_.invoke("history.redo") ||
+            project.object(constraint) != preserved || !check({10, 25}, {10, 75})) return fail(__LINE__);
+        QTemporaryDir directory;
+        const auto file = directory.filePath("Constraint.dynamo");
+        if (!directory.isValid() || !viewport_.save_project(file) || !viewport_.open_project(file) ||
+            viewport_.document().object(constraint) != preserved || !check({10, 25}, {10, 75})) return fail(__LINE__);
+        qInfo("Native path constraint percentage positioning, spacing, rotation, history and reopen verified");
+        return true;
+    }
+
     bool exercise_path_attachment() {
         const auto fail = [](int line) { qWarning() << "Native Bézier path failed" << line; return false; };
         viewport_.new_project();
@@ -7359,7 +7437,7 @@ class RigControls {
             : QStringLiteral("Point (%1, %2)").arg(constraint.position.x).arg(constraint.position.y);
         const auto chain = constraint.child ? name(constraint.bone) + " → " + name(constraint.child)
                                             : name(constraint.bone);
-        const std::array kinds{"Aim / One-Bone IK", "Two-Bone IK", "Transform"};
+        const std::array kinds{"Aim / One-Bone IK", "Two-Bone IK", "Transform", "Path"};
         return QStringLiteral("%1 · Order %2\n%3 → %4")
             .arg(QString::fromLatin1(kinds.at(static_cast<std::size_t>(constraint.kind))))
             .arg(constraint.order).arg(chain, target);
@@ -9155,6 +9233,123 @@ class RigControls {
         for (const auto id : roots) commands.emplace_back(DeleteObject{id});
         return commands;
     }
+    void edit_path_constraint(bool configure) {
+        if (!master_setup()) return;
+        const auto record = selected();
+        if (!record) return;
+        const auto source = std::get_if<ConstraintDefinition>(&record->rig);
+        if (configure ? !source || source->kind != ConstraintKind::path :
+                        !std::holds_alternative<BoneDefinition>(record->rig)) return;
+        const auto rig = configure ? record->parent : skeleton_owner(record->id);
+        auto& project = viewport_.document();
+        ConstraintDefinition value = configure ? *source : ConstraintDefinition{};
+        if (!configure) {
+            value.kind = ConstraintKind::path;
+            value.bone = record->id;
+            value.path_bones = {record->id};
+            for (const auto& existing : rig_records<ConstraintDefinition>(rig)) {
+                const auto order = std::get<ConstraintDefinition>(existing.rig).order;
+                if (order < std::numeric_limits<int>::max()) value.order = std::max(value.order, order + 1);
+            }
+        }
+        const auto bones = rig_records<BoneDefinition>(rig);
+        std::vector<std::pair<ObjectId, QString>> paths;
+        for (const auto& slot : rig_records<SlotDefinition>(rig))
+            for (auto id : project.ordered_children(slot.id))
+                if (const auto candidate = project.object(id); candidate &&
+                    std::holds_alternative<PathAttachmentDefinition>(candidate->rig))
+                    paths.emplace_back(id, rig_item_name(*candidate));
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.path-constraint");
+        dialog.setWindowTitle(configure ? "Configure Path Constraint" : "Add Path Constraint");
+        QFormLayout form(&dialog);
+        QLineEdit name(configure ? QString::fromStdString(record->name) : QStringLiteral("Path constraint"));
+        QComboBox target;
+        target.setObjectName("path-constraint.target");
+        fill_rig_choices(target, paths, value.target);
+        QLineEdit chain;
+        chain.setObjectName("path-constraint.bones");
+        QStringList labels, selected_bones;
+        for (std::size_t i = 0; i < bones.size(); ++i)
+            labels << QStringLiteral("%1: %2").arg(i + 1).arg(rig_item_name(bones[i]));
+        for (auto id : value.path_bones) {
+            const auto bone = std::ranges::find(bones, id, &ObjectRecord::id);
+            if (bone != bones.end()) selected_bones << QString::number(bone - bones.begin() + 1);
+        }
+        chain.setText(selected_bones.join(", "));
+        QLabel palette(labels.join(", "));
+        palette.setWordWrap(true);
+        palette.setTextFormat(Qt::PlainText);
+        QDoubleSpinBox position, spacing, translation, rotation;
+        position.setObjectName("path-constraint.position");
+        spacing.setObjectName("path-constraint.spacing");
+        translation.setObjectName("path-constraint.translation");
+        rotation.setObjectName("path-constraint.rotation");
+        position.setRange(-1e12, 1e12);
+        spacing.setRange(-1e12, 1e12);
+        translation.setRange(0, 1);
+        rotation.setRange(0, 1);
+        for (auto* spin : {&position, &spacing, &translation, &rotation}) spin->setDecimals(6);
+        position.setValue(value.path_position);
+        spacing.setValue(value.path_spacing);
+        translation.setValue(value.mix);
+        rotation.setValue(value.path_rotation_mix);
+        QCheckBox position_percent("Position in percent"), spacing_percent("Spacing in percent"),
+            tangent("Follow tangent"), enabled("Enabled");
+        position_percent.setObjectName("path-constraint.position-percent");
+        spacing_percent.setObjectName("path-constraint.spacing-percent");
+        tangent.setObjectName("path-constraint.tangent");
+        position_percent.setChecked(value.path_position_percent);
+        spacing_percent.setChecked(value.path_spacing_percent);
+        tangent.setChecked(value.path_tangent);
+        enabled.setChecked(value.enabled);
+        QSpinBox order;
+        order.setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+        order.setValue(value.order);
+        form.addRow("Name", &name);
+        form.addRow("Target path", &target);
+        form.addRow("Ordered bone numbers (comma separated)", &chain);
+        form.addRow("Bone numbers", &palette);
+        form.addRow("Position", &position);
+        form.addRow(&position_percent);
+        form.addRow("Spacing", &spacing);
+        form.addRow(&spacing_percent);
+        form.addRow(&tangent);
+        form.addRow("Translation mix", &translation);
+        form.addRow("Rotation mix", &rotation);
+        form.addRow("Evaluation order", &order);
+        form.addRow(&enabled);
+        run_rig_form(dialog, form, [&] {
+            auto edited = value;
+            edited.path_bones.clear();
+            for (const auto& item : chain.text().split(',')) {
+                bool ok = false;
+                const auto index = item.trimmed().toUInt(&ok);
+                if (!ok || index == 0 || index > bones.size()) { edited.path_bones.clear(); break; }
+                edited.path_bones.push_back(bones[index - 1].id);
+            }
+            edited.bone = edited.path_bones.empty() ? ObjectId{} : edited.path_bones.front();
+            edited.target = rig_choice(target, paths);
+            edited.path_position = position.value();
+            edited.path_spacing = spacing.value();
+            edited.path_position_percent = position_percent.isChecked();
+            edited.path_spacing_percent = spacing_percent.isChecked();
+            edited.path_tangent = tangent.isChecked();
+            edited.mix = translation.value();
+            edited.path_rotation_mix = rotation.value();
+            edited.enabled = enabled.isChecked();
+            edited.order = order.value();
+            const auto label = name.text().trimmed().toStdString();
+            std::vector<ProjectCommand> commands;
+            if (!configure) commands.emplace_back(CreateObject{label, rig, {}, {}, edited});
+            else {
+                if (label != record->name) commands.emplace_back(RenameObject{record->id, label});
+                if (edited != *source) commands.emplace_back(UpdateRig{record->id, edited});
+            }
+            return commands;
+        });
+    }
+
     void add_constraint(ConstraintKind kind) {
         const auto bone = selected();
         if (!bone || !std::holds_alternative<BoneDefinition>(bone->rig)) return;
@@ -9179,7 +9374,8 @@ class RigControls {
         const auto record = selected();
         if (!record || viewport_.selected_objects().size() != 1) return;
         const auto* value = std::get_if<ConstraintDefinition>(&record->rig);
-        if (value) configure_constraint_dialog(record->parent, record->id, record->name, *value);
+        if (value && value->kind == ConstraintKind::path) edit_path_constraint(true);
+        else if (value) configure_constraint_dialog(record->parent, record->id, record->name, *value);
     }
     void configure_constraint_dialog(ObjectId rig, ObjectId id, const std::string& original_name,
                                      const ConstraintDefinition& original) {
