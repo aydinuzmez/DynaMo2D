@@ -155,6 +155,7 @@ struct EvaluatedRegion {
     struct Material {
         std::array<double, 4> tint;
         RigBlend blend;
+        std::array<double, 3> secondary_tint{};
     } material;
     int order{};
 };
@@ -170,6 +171,7 @@ struct EvaluatedMesh {
     Transform2D attachment_local;
     bool sparse_weights{};
     Transform2D uv_transform{};
+    std::array<double, 3> secondary_tint{};
 };
 
 /// Child-first GPU-ready lattice input. Controls are row-major in the associated span.

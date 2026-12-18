@@ -68,10 +68,11 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                               j.at("visible").get<bool>(), static_cast<std::uint32_t>(rgb)};
     }
     if (type == "slot") {
-        fields(j, {"kind", "order", "key", "visible", "tint", "blend"});
+        fields(j, {"kind", "order", "key", "visible", "tint", "blend"}, {"secondary_tint"});
         return SlotDefinition{integer(j.at("order")), j.at("key").get<std::string>(),
                               j.at("visible").get<bool>(), vector<4>(j.at("tint")),
-                              enumeration<RigBlend>(j.at("blend"), 3)};
+                              enumeration<RigBlend>(j.at("blend"), 3),
+                              j.contains("secondary_tint") ? vector<3>(j.at("secondary_tint")) : std::array<double, 3>{}};
     }
     if (type == "region") {
         fields(j, {"kind", "dimensions", "pivot", "uv", "tint", "visible"});
@@ -391,9 +392,12 @@ Json rig_definition(const RigDefinition& definition) {
                 {"inheritance", static_cast<unsigned>(b->inheritance)},
                 {"visible", b->visible},
                 {"display_rgb", b->display_rgb}};
-    if (const auto s = std::get_if<SlotDefinition>(&definition))
-        return {{"kind", "slot"},        {"order", s->order}, {"key", s->key},
+    if (const auto s = std::get_if<SlotDefinition>(&definition)) {
+        Json result {{"kind", "slot"},        {"order", s->order}, {"key", s->key},
                 {"visible", s->visible}, {"tint", s->tint},   {"blend", static_cast<unsigned>(s->blend)}};
+        if (s->secondary_tint != std::array<double, 3>{}) result["secondary_tint"] = s->secondary_tint;
+        return result;
+    }
     if (const auto r = std::get_if<RegionDefinition>(&definition))
         return {{"kind", "region"},        {"dimensions", pair(r->dimensions)},
                 {"pivot", pair(r->pivot)}, {"uv", r->uv},

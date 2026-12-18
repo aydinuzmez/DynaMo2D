@@ -748,6 +748,9 @@ void ViewportScene::evaluate_rigs() {
                 return style->second.texture;
             return missing_artwork_texture;
         };
+        const auto secondary_tint = [](const std::array<double, 3>& tint) {
+            return std::array{static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2])};
+        };
         for (const auto& region : rig.pose->regions()) {
             auto found = region_meshes_.find(region.id);
             if (found == region_meshes_.end()) {
@@ -782,7 +785,7 @@ void ViewportScene::evaluate_rigs() {
             world_transform.translation = world_transform.translation + placement;
             items.push_back({region.id, world_transform, &found->second, texture,
                              static_cast<render::Blend>(region.material.blend), render::Filter::linear, tint,
-                             true});
+                             true, {}, false, secondary_tint(region.material.secondary_tint)});
         }
         for (const auto& attachment : rig.pose->meshes()) {
             auto [entry, inserted] = rig.mesh_geometry.try_emplace(attachment.id);
@@ -844,7 +847,7 @@ void ViewportScene::evaluate_rigs() {
                              (brush || attachment.sparse_weights || rest_preview_mesh_ == attachment.definition->id()) ? render::SkinInput{} :
                                 render::SkinInput{attachment.definition, rig.pose->world(), deformation.offsets,
                                     attachment.attachment_local, deformation.warps, deformation.controls,
-                                    deformation.warp_linear}, true});
+                                    deformation.warp_linear}, true, secondary_tint(attachment.secondary_tint)});
         }
         if (has_meshes)
             std::ranges::sort(std::span(items).subspan(item_base), {}, [&](const render::Item& item) {

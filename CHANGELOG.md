@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Setup secondary RGB tint in Configure Slot for textured regions and skinned meshes, with undoable editing and persistence.
+
 - Animate can move a reusable slot selection group to the front or back and key its draw order as one edit.
 
 - Added transformable editor reference images from project PNGs with undoable visibility.

@@ -31,6 +31,7 @@ inline constexpr Color white{1, 1, 1, 1};
 struct Vertex {
     float x, y, u, v;
     Color color;
+    std::array<float, 3> secondary_tint{};
 };
 struct Mesh {
     std::vector<Vertex> vertices;
@@ -63,6 +64,7 @@ struct Item {
     bool visible = true;
     SkinInput skin{};
     bool mesh_attachment = false;
+    std::array<float, 3> secondary_tint{};
 };
 
 /// Entries are painter ordered from back to front. The newest matching triangle wins.

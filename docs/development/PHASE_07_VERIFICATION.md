@@ -2286,3 +2286,11 @@ Core coverage is **49/87 (56.3%)**. Windows native and D3D12 runtime remain NOT 
 Independent review and native focused tests passed 2/2. After Metal presentation, the fixture stores a noncontiguous selection, moves it in Setup, undoes, recalls it in Animate and previews the expected B/A/C render ordering. Key Edited creates three stepped keys in a single transaction and preserves all Setup slot records. Undo, Redo and save/reopen restore the expected rendered order and clip records. The separate selection group regression also passed.
 
 Core coverage is **50/87 (57.4%)**. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-036 slot color and blending
+
+**Implemented / PASS on macOS ARM64 Release.** Configure Slot exposes secondary linear RGB in Setup. Black is neutral, opacity is preserved, and the same material applies to region and skinned mesh attachments. The owner approved Setup-only authoring without secondary tint animation channels and the optional field compatibility model. See [color math](../architecture/COLOR_AND_BLENDING.md) and [serialization](../architecture/SERIALIZATION.md#slot-secondary-tint).
+
+Independent review passed. Focused Release tests passed 3/3: editor.slot-secondary-tint (1.74 s), editor.gpu-deformation (0.06 s), editor.gpu-pixel-smoke (0.31 s). The native fixture uses a black straight-alpha PNG at alpha 128 and compares the resulting red channel to an independent linear-to-sRGB oracle within three code values, preserving green and blue. Both region and skinned mesh complete the production dialog, one history transaction, exact Undo/Redo and save/reopen. The first region capture included viewport overlays and failed; the fixture isolates the artwork without changing production rendering. The four-mode pixel regression and GPU deformation stride regression pass.
+
+Core coverage is **51/87 (58.6%)**. Windows native and D3D12 runtime remain NOT VERIFIED.

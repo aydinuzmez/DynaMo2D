@@ -13,15 +13,17 @@ struct View { center: vec2f, clip_scale: vec2f }
 struct Output {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,
-  @location(1) tint: vec4f
+  @location(1) tint: vec4f,
+  @location(2) secondary_tint: vec3f
 }
-@vertex fn vs(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) tint: vec4f) -> Output {
-  return Output(vec4f((position-camera.center)*camera.clip_scale,0,1),uv,tint);
+@vertex fn vs(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) tint: vec4f, @location(3) secondary_tint: vec3f) -> Output {
+  return Output(vec4f((position-camera.center)*camera.clip_scale,0,1),uv,tint,secondary_tint);
 }
 @fragment fn fs(input: Output) -> @location(0) vec4f {
   let image_color=textureSample(image,sampling,input.uv);
   let alpha=image_color.a*input.tint.a;
-  return vec4f(image_color.rgb*input.tint.rgb*input.tint.a,alpha);
+  let rgb = image_color.rgb * input.tint.rgb + max(vec3f(0), vec3f(image_color.a) - image_color.rgb) * input.secondary_tint;
+  return vec4f(rgb * input.tint.a, alpha);
 }
 )";
 std::vector<std::uint8_t> premultiply(const Image& image) {
@@ -95,7 +97,7 @@ bool GpuScene::initialize(wgpu::Device device, wgpu::TextureFormat format) {
     shader_desc.nextInChain = &source;
     shader_desc.label = "Textured 2D WGSL";
     const auto shader = device_.CreateShaderModule(&shader_desc);
-    std::array<wgpu::VertexAttribute, 3> attributes{};
+    std::array<wgpu::VertexAttribute, 4> attributes{};
     attributes[0].format = wgpu::VertexFormat::Float32x2;
     attributes[1].format = wgpu::VertexFormat::Float32x2;
     attributes[1].offset = offsetof(Vertex, u);
@@ -104,6 +106,9 @@ bool GpuScene::initialize(wgpu::Device device, wgpu::TextureFormat format) {
     attributes[2].offset = offsetof(Vertex, color);
     attributes[2].shaderLocation = 2;
     wgpu::VertexBufferLayout vertex{};
+    attributes[3].offset = offsetof(Vertex, secondary_tint);
+    attributes[3].format = wgpu::VertexFormat::Float32x3;
+    attributes[3].shaderLocation = 3;
     vertex.arrayStride = sizeof(Vertex);
     vertex.attributeCount = attributes.size();
     vertex.attributes = attributes.data();

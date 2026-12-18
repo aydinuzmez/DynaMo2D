@@ -152,8 +152,8 @@ fn skin(@builtin(global_invocation_id) index: vec3u) {
     }
     // Preserve the CPU-uploaded coordinates if float32 arithmetic exceeds its range.
     if (all(abs(xy) <= vec2f(3.40282346e+38))) {
-        draw[job.output * 8u] = xy.x;
-        draw[job.output * 8u + 1u] = xy.y;
+        draw[job.output * 11u] = xy.x;
+        draw[job.output * 11u + 1u] = xy.y;
     }
 }
 )";
@@ -169,7 +169,7 @@ struct ViewportWarp {
     float strength;
     std::uint32_t smooth, pad0, pad1;
 };
-static_assert(sizeof(ViewportRest) == 16 && sizeof(ViewportJob) == 48 && sizeof(ViewportWarp) == 48 && sizeof(Vertex) == 32);
+static_assert(sizeof(ViewportRest) == 16 && sizeof(ViewportJob) == 48 && sizeof(ViewportWarp) == 48 && sizeof(Vertex) == 44);
 
 struct SourcePoint {
     float x, y;

@@ -140,6 +140,7 @@ void Geometry::append(std::span<const Item> items) {
             v.y = static_cast<float>(std::clamp(p.y, -max, max));
             for (std::size_t i = 0; i < 4; ++i)
                 v.color[i] *= item.tint[i];
+            v.secondary_tint = item.secondary_tint;
             vertices.push_back(v);
         }
         for (auto index : item.mesh->indices)

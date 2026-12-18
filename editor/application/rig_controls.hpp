@@ -3548,6 +3548,120 @@ class RigControls {
         return true;
     }
 
+    bool exercise_slot_secondary_tint() {
+        return exercise_slot_secondary_tint_attachment(false) && exercise_slot_secondary_tint_attachment(true);
+    }
+
+    bool exercise_slot_secondary_tint_attachment(bool mesh) {
+        const auto fail = [mesh](int line) { qWarning() << "Native slot secondary tint failed" << line << "mesh" << mesh; return false; };
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        viewport_.new_project();
+        auto display = viewport_.display_preferences();
+        display.overlays = false;
+        display.grid = false;
+        viewport_.set_display_preferences(display);
+        const auto path = directory.filePath("Tint.dynamo");
+        QFile texture(directory.filePath("tint.png"));
+        const auto png = render::encode_png({1, 1, {0, 0, 0, 128}});
+        if (png.empty() || !texture.open(QIODevice::WriteOnly) ||
+            texture.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                static_cast<qint64>(png.size())) return fail(__LINE__);
+        texture.close();
+        auto& project = viewport_.document();
+        const auto asset = project.execute(RegisterAsset{"tint.png", {}});
+        if (!asset) return fail(__LINE__);
+        const auto ref = rig_transaction_ref;
+        std::vector<ProjectCommand> commands{
+            CreateObject{"Tint rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Tint slot", ref(1), {}, {}, SlotDefinition{0, "art"}}};
+        if (mesh) {
+            MeshDefinition geometry;
+            geometry.vertices = {{{2, 1}, {-32, -32}, {0, 1}, {{ref(1), 1}}},
+                                 {{2, 2}, {32, -32}, {1, 1}, {{ref(1), 1}}},
+                                 {{2, 3}, {32, 32}, {1, 0}, {{ref(1), 1}}},
+                                 {{2, 4}, {-32, 32}, {0, 0}, {{ref(1), 1}}}};
+            geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}},
+                                  {{3, 2}, {{{2, 1}, {2, 3}, {2, 4}}}}};
+            geometry.bones = {{ref(1), {}}};
+            commands.emplace_back(CreateObject{"Tint geometry", ref(0), {}, {}, geometry});
+            commands.emplace_back(CreateObject{"Tint artwork", ref(2), {}, asset->created_assets.front(),
+                                                MeshAttachmentDefinition{ref(3)}});
+        } else {
+            commands.emplace_back(CreateObject{"Tint artwork", ref(2), {}, asset->created_assets.front(), RegionDefinition{}});
+        }
+        const auto attachment = ref(commands.size() - 1);
+        commands.emplace_back(CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(2), "art", attachment}}}});
+        const auto fixture = project.execute(commands);
+        if (!fixture || !viewport_.save_project(path) || !actions_.invoke("viewport.frame_all"))
+            return fail(__LINE__);
+        const auto slot = fixture->created_objects[2];
+        const auto capture = [&]() -> std::optional<std::array<int, 3>> {
+            viewport_.select_objects({});
+            const auto output = directory.filePath("frame.png");
+            QEventLoop wait;
+            const QPointer<QEventLoop> loop(&wait);
+            const auto captured = std::make_shared<bool>(false);
+            viewport_.capture(output, [captured, loop](bool ok) {
+                *captured = ok;
+                if (loop) loop->quit();
+            });
+            QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+            if (!*captured) wait.exec();
+            QFile file(output);
+            if (!*captured || !file.open(QIODevice::ReadOnly)) return {};
+            const auto bytes = file.readAll();
+            const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                  static_cast<std::size_t>(bytes.size())});
+            if (!image || !image->width || !image->height) return {};
+            const auto center = (static_cast<std::size_t>(image->height / 2) * image->width +
+                                 image->width / 2) * 4;
+            return std::array<int, 3>{image->rgba[center], image->rgba[center + 1], image->rgba[center + 2]};
+        };
+        const auto neutral = capture();
+        if (!neutral) return fail(__LINE__);
+        const auto original = project.object(slot);
+        const auto revision = project.revision();
+        const auto depth = project.history_usage().undo_entries;
+        viewport_.select_object(slot);
+        bool edited = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "dynamo.slot-dialog") return;
+            auto* red = dialog->findChild<QDoubleSpinBox*>("slot.secondary.0");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!red || !buttons || red->value() != 0) { dialog->reject(); return; }
+            red->setValue(1);
+            edited = true;
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        if (!actions_.invoke("rig.slot_configure") || !edited ||
+            project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
+            return fail(__LINE__);
+        const auto authored = project.object(slot);
+        auto expected = std::get<SlotDefinition>(original->rig);
+        expected.secondary_tint[0] = 1;
+        if (!authored || std::get<SlotDefinition>(authored->rig) != expected) return fail(__LINE__);
+        const auto painted = capture();
+        const auto base_red = (*neutral)[0] / 255.0;
+        const auto linear_red = base_red <= 0.04045 ? base_red / 12.92 : std::pow((base_red + 0.055) / 1.055, 2.4);
+        const auto summed = linear_red + 128.0 / 255;
+        const auto expected_red = 255 * (1.055 * std::pow(summed, 1.0 / 2.4) - 0.055);
+        if (!painted || std::abs((*painted)[0] - expected_red) > 3 ||
+            (*painted)[1] != (*neutral)[1] || (*painted)[2] != (*neutral)[2]) {
+            if (painted) qWarning() << "Secondary red, expected and actual" << expected_red << (*painted)[0];
+            return fail(__LINE__);
+        }
+        if (!actions_.invoke("history.undo") || project.object(slot) != original || capture() != neutral ||
+            !actions_.invoke("history.redo") || project.object(slot) != authored || capture() != painted ||
+            !viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(slot) != authored || !actions_.invoke("viewport.frame_all") ||
+            capture() != painted) return fail(__LINE__);
+        qInfo() << "Native Setup secondary slot tint, alpha, exact history and reopen verified, mesh" << mesh;
+        return true;
+    }
+
     bool exercise_draw_order_group() {
         const auto fail = [](int line) { qWarning() << "Native draw order group failed" << line; return false; };
         if (!property_animation_) return fail(__LINE__);
@@ -7499,10 +7613,25 @@ class RigControls {
         form.addRow("Name", &label);
         form.addRow("Bone", &parent);
         form.addRow("Blend", &blend);
+        std::array<QDoubleSpinBox, 3> secondary;
+        const std::array labels{"Secondary tint red", "Secondary tint green", "Secondary tint blue"};
+        std::array<double, 3> initial_secondary{};
+        for (std::size_t i = 0; i < secondary.size(); ++i) {
+            secondary[i].setObjectName(QStringLiteral("slot.secondary.%1").arg(i));
+            secondary[i].setRange(0, 1);
+            secondary[i].setDecimals(4);
+            secondary[i].setSingleStep(0.05);
+            secondary[i].setValue(value.secondary_tint[i]);
+            initial_secondary[i] = secondary[i].value();
+            form.addRow(labels[i], &secondary[i]);
+        }
         form.addRow(&visible);
         run_rig_form(dialog, form, [&] {
             auto edited = value;
             edited.blend = static_cast<RigBlend>(blend.currentIndex());
+            for (std::size_t i = 0; i < secondary.size(); ++i)
+                if (secondary[i].value() != initial_secondary[i])
+                    edited.secondary_tint[i] = secondary[i].value();
             edited.visible = visible.isChecked();
             const auto bone = rig_choice(parent, bones);
             const auto name = label.text().toStdString();

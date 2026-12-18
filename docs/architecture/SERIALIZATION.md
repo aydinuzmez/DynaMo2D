@@ -37,3 +37,7 @@ An explicitly ordered sibling may have an unsigned `sibling_order` rank in its o
 ### Attachment UV transforms
 
 Mesh attachment records may carry a normalized affine `uv_transform`. Omission means identity and the writer omits the identity field. Character appearance entries can carry an optional replacement affine for a mesh attachment, independently of its image and placement overrides. Older project files load with their original UV mapping. Applications predating this optional field may reject files that contain it. Make Unique materializes the effective affine on the resulting attachment. The affine is independent of mesh topology revision because it maps mesh UV coordinates and contains no stable vertex references.
+
+### Slot secondary tint
+
+A slot may carry optional linear RGB `secondary_tint` with three finite components in [0,1]. Omission means black. The writer omits black and retains the existing format version selection. Existing projects load with neutral secondary tint. Older readers may reject files containing the optional property.

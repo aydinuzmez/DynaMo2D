@@ -841,20 +841,22 @@
       "id": "PRO-036",
       "area": "Attachments and appearance",
       "requirement": "Slot color and blending",
-      "equivalent": "Metal tint and additive evidence",
+      "equivalent": "Setup secondary RGB tint and four native blend modes",
       "implementation_evidence": [
-        "engine/scene/include/foundation/project.hpp"
+        "engine/scene/include/foundation/project.hpp",
+        "engine/renderer/gpu_scene.cpp",
+        "editor/application/rig_controls.hpp"
       ],
       "test_evidence": [
-        "tests/rig_format_tests.cpp"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-036-slot-color-and-blending"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Verify all supported blend modes, straight/PMA rendering and secondary tint authoring.",
+      "gap": "Secondary tint is Setup-only by owner-approved scope. Windows native remains NOT VERIFIED.",
       "acceptance": "Verify all supported blend modes, straight/PMA rendering and secondary tint authoring.",
       "dependencies": [
         "DYN-P07-AC12"

@@ -71,6 +71,7 @@ struct SlotDefinition {
     bool visible=true;
     std::array<double,4> tint{1,1,1,1};
     RigBlend blend=RigBlend::normal;
+    std::array<double,3> secondary_tint{};
     bool operator==(const SlotDefinition&) const = default;
 };
 struct RegionDefinition {

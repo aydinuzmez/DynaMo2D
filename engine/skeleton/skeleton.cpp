@@ -232,6 +232,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (parent_kind != 2)
                 return error(invalid_reference, "Slot needs a bone parent");
             if (!project_detail::valid_text(slot.key) || !color(slot.tint) ||
+                !std::ranges::all_of(slot.secondary_tint, unit) ||
                 static_cast<unsigned>(slot.blend) > 3)
                 return error(malformed, "Invalid slot material");
             break;
@@ -1448,7 +1449,7 @@ void RigPose::attachments() {
                 for (std::size_t component = 0; component < tint.size(); ++component)
                     tint[component] *= attachment.definition.tint[component];
                 meshes_.push_back({id, slot.id, image, &mesh, tint, slot.definition.blend,
-                                   (animated_order_ || driven_order_) ? animated->order : slot.definition.order, local, sparse, uv});
+                                   (animated_order_ || driven_order_) ? animated->order : slot.definition.order, local, sparse, uv, slot.definition.secondary_tint});
             };
             const auto stack = definition_->mesh_stacks_.find(attachment.definition.mesh);
             const auto stack_strength_value = [&](const DeformerOperation& operation) {
@@ -1784,7 +1785,8 @@ void RigPose::attachments() {
                             image,
                             world_[slot.bone] * local,
                             region.definition,
-                            {animated ? animated->tint : slot.definition.tint, slot.definition.blend},
+                            {animated ? animated->tint : slot.definition.tint, slot.definition.blend,
+                             slot.definition.secondary_tint},
                             (animated_order_ || driven_order_) ? animated->order : slot.definition.order});
     }
     if (animated_order_ || driven_order_)
