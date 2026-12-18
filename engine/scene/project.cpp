@@ -155,6 +155,8 @@ std::size_t rig_bytes(const RigDefinition& definition) {
             bytes += vertex.influences.capacity() * sizeof(MeshInfluence);
         return bytes;
     }
+    if (const auto box = std::get_if<BoundingBoxAttachmentDefinition>(&definition))
+        return box->vertices.capacity() * sizeof(Vector2);
     if (const auto slot=std::get_if<SlotDefinition>(&definition)) return slot->key.capacity();
     if (const auto skin=std::get_if<SkinDefinition>(&definition)) {
         auto bytes=skin->entries.capacity()*sizeof(SkinEntry);
@@ -509,8 +511,9 @@ struct Project::State::Draft {
         const auto before = object(command.id);
         if (!before) return fail(invalid_id, "Object does not exist");
         if (!finite(command.local)) return fail(invalid_transform, "Local transform must be finite");
-        if (std::holds_alternative<PointAttachmentDefinition>(before->rig) && !command.local.inverse())
-            return fail(invalid_transform, "Point attachment orientation must be invertible");
+        if ((std::holds_alternative<PointAttachmentDefinition>(before->rig) ||
+             std::holds_alternative<BoundingBoxAttachmentDefinition>(before->rig)) && !command.local.inverse())
+            return fail(invalid_transform, "Attachment transform must be invertible");
         auto value = *before;
         value.local = command.local;
         rig_check |= base.character_count != 0 && std::holds_alternative<BoneDefinition>(value.rig);
@@ -1047,7 +1050,8 @@ struct Project::State::Draft {
                             !std::holds_alternative<WarpPointDefinition>(record.rig) &&
                             !std::holds_alternative<ControlDefinition>(record.rig) &&
                             !std::holds_alternative<DriveDefinition>(record.rig) &&
-                            !std::holds_alternative<StackStrengthDefinition>(record.rig));
+                            !std::holds_alternative<StackStrengthDefinition>(record.rig) &&
+                            !std::holds_alternative<BoundingBoxAttachmentDefinition>(record.rig));
                 }))
                 return fail(invalid_reference, "Invalid external skeleton subtree");
             std::set<ObjectId> visited{source};

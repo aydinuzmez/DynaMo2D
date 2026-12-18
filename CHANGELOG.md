@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added editable bounding box polygons in Setup with viewport bounds and stepped slot attachment switching in Animate.
+
 - Added compatible master-rig bone pose and animation key transfer via Copy Selected Bone Pose and Paste Keys at Playhead, with explicit mapping confirmation.
 
 - Added Setup secondary RGB tint in Configure Slot for textured regions and skinned meshes, with undoable editing and persistence.

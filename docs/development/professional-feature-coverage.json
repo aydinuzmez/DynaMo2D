@@ -703,16 +703,16 @@
       "id": "PRO-030",
       "area": "Attachments and appearance",
       "requirement": "Bounding box attachments",
-      "equivalent": "No bounding box attachment variant",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Slot-owned hit polygons with stepped attachment keys and evaluated bounds",
+      "implementation_evidence": ["engine/skeleton/skeleton.cpp", "editor/application/rig_controls.hpp"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-030-bounding-box-attachments"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Create keyable persistent polygon hit shapes and expose evaluated bounds.",
+      "gap": "Keying switches the active polygon by slot key. Windows native remains NOT VERIFIED.",
       "acceptance": "Create keyable persistent polygon hit shapes and expose evaluated bounds.",
       "dependencies": [
         "DYN-P07-AC12"

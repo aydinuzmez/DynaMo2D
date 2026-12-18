@@ -354,9 +354,15 @@ struct ReferenceImageDefinition {
     bool operator==(const ReferenceImageDefinition&) const = default;
 };
 
+/// Ordered local polygon used as a non-rendering slot attachment.
+struct BoundingBoxAttachmentDefinition {
+    std::vector<Vector2> vertices;
+    bool operator==(const BoundingBoxAttachmentDefinition&) const = default;
+};
+
 using RigDefinition=std::variant<std::monostate,SkeletonDefinition,BoneDefinition,SlotDefinition,
                                  RegionDefinition,SkinDefinition,ConstraintDefinition,CharacterDefinition,AnimationDefinition,
-                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition>;
+                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition,BoundingBoxAttachmentDefinition>;
 
 /// Refers to the object created by an earlier zero-based command in the same group.
 /// Valid only in typed rig creation, UpdateRig and rig reference fields.

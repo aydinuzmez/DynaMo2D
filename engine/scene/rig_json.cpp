@@ -182,6 +182,15 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         fields(j, {"kind", "visible"});
         return ReferenceImageDefinition{j.at("visible").get<bool>()};
     }
+    if (type == "bounding_box_attachment") {
+        fields(j, {"kind", "vertices"});
+        const auto& points = j.at("vertices");
+        if (!points.is_array() || points.size() < 3 || points.size() > 256)
+            throw BadInput{"A hitbox requires 3–256 vertices"};
+        BoundingBoxAttachmentDefinition box;
+        for (const auto& point : points) box.vertices.push_back(pair(point));
+        return box;
+    }
     if (type == "point_attachment") {
         fields(j, {"kind"});
         return PointAttachmentDefinition{};
@@ -438,6 +447,11 @@ Json rig_definition(const RigDefinition& definition) {
     }
     if (const auto* image = std::get_if<ReferenceImageDefinition>(&definition))
         return {{"kind", "reference_image"}, {"visible", image->visible}};
+    if (const auto* box = std::get_if<BoundingBoxAttachmentDefinition>(&definition)) {
+        auto vertices = Json::array();
+        for (auto point : box->vertices) vertices.push_back(pair(point));
+        return {{"kind", "bounding_box_attachment"}, {"vertices", std::move(vertices)}};
+    }
     if (std::holds_alternative<PointAttachmentDefinition>(definition))
         return {{"kind", "point_attachment"}};
     if (const auto stack = std::get_if<StackStrengthDefinition>(&definition))

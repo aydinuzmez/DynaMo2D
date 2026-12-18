@@ -99,6 +99,7 @@ class ViewportScene {
     std::vector<BoneOverlay> bones;
     std::vector<TargetOverlay> targets;
     std::map<ObjectId, Transform2D> evaluated_points;
+    std::vector<EvaluatedHitbox> evaluated_hitboxes;
     void pose_mode(bool value);
     [[nodiscard]] bool posed() const noexcept { return pose_mode_; }
     void reset_pose();

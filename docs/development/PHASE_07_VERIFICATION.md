@@ -2302,3 +2302,11 @@ Core coverage is **51/87 (58.6%)**. Windows native and D3D12 runtime remain NOT 
 Independent review passed. Release native tests passed 3/3: editor.bone-transfer (0.95 s), editor.gpu-dopesheet-smoke and editor.gpu-animation-smoke. The focused fixture verifies two-rig transfer, relative ticks, copied Bézier handles, distinct target key identities, independently expected evaluated bone tips (48,0) and (58,4), fourteen copied pose channels, exact history, persistence and new-session rejection. The first expanded test failed exact midpoint equality due to binary64 Bézier inversion. The final fixture requires exact preservation of the copied sample and checks the analytical midpoint within 1e-12. Unsupported slot channels, duplicate names, incompatible bind and parent hierarchy, stale source, cancellation and collision checks preserve records and history.
 
 Core coverage is **52/87 (59.8%)**. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-030 bounding box attachments
+
+**Implemented / PASS on macOS ARM64 Release.** Setup creates and edits slot-owned polygons through the Tree and Rig forms. Map each polygon to a skin key to activate it. Animate switches hitboxes with the existing stepped slot attachment channel. The viewport outlines active hitboxes, and Inspect Evaluated Bounds reports bounds in world space. Polygon vertices remain Setup data. The project format version ceiling is unchanged. Older readers may reject the new typed record.
+
+Independent review passed. Release native tests passed 3/3, including editor.hitbox-attachment (1.30 s), editor.point-attachment and editor.gpu-animation-smoke. The hitbox fixture checks cancellation, self-intersection rejection, one-entry creation, exact edit history, skin mapping, rotated and animated world coordinates, bounds, and Metal overlay pixels. It checks the stepped key, its preview, exact undo/redo, and evaluated state after reopen. Focused Rig and RigFormat regressions passed 18/18.
+
+Core coverage is **53/87 (60.9%)**. Windows native and D3D12 runtime remain NOT VERIFIED.

@@ -84,6 +84,7 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     bones.clear();
     targets.clear();
     evaluated_points.clear();
+    evaluated_hitboxes.clear();
     rest_preview_mesh_ = {};
     rest_preview_positions_.clear();
     weight_preview_.reset();
@@ -603,6 +604,7 @@ void ViewportScene::evaluate_rigs() {
     bones.clear();
     targets.clear();
     evaluated_points.clear();
+    evaluated_hitboxes.clear();
     ghosts.clear();
     items.resize(generic_items_);
     QElapsedTimer frame;
@@ -736,6 +738,12 @@ void ViewportScene::evaluate_rigs() {
                                                              static_cast<double>(instance / columns) * 420}
                                                    : Vector2{};
         ++instance;
+        for (auto hitbox : rig.pose->hitboxes()) {
+            for (auto& point : hitbox.vertices) point = point + placement;
+            hitbox.bounds.minimum = hitbox.bounds.minimum + placement;
+            hitbox.bounds.maximum = hitbox.bounds.maximum + placement;
+            evaluated_hitboxes.push_back(std::move(hitbox));
+        }
         if (!rig.pose->diagnostics().empty())
             message_ = QString::fromUtf8(rig.pose->diagnostics().front().code);
         const auto item_base = items.size();

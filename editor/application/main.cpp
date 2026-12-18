@@ -1196,6 +1196,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool slot_tint_smoke = arguments.contains(QStringLiteral("--gpu-slot-tint-smoke"));
     const bool draw_order_group_smoke = arguments.contains(QStringLiteral("--gpu-draw-order-group-smoke"));
     const bool reference_image_smoke = arguments.contains(QStringLiteral("--gpu-reference-image-smoke"));
+    const bool hitbox_smoke = arguments.contains(QStringLiteral("--gpu-hitbox-smoke"));
     const bool point_attachment_smoke = arguments.contains(QStringLiteral("--gpu-point-attachment-smoke"));
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
     const bool selection_groups_smoke = arguments.contains(QStringLiteral("--selection-groups-smoke"));
@@ -1382,11 +1383,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 });
                 return;
             }
-            if (point_attachment_smoke) {
+            if (hitbox_smoke || point_attachment_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
-                    const bool ok = viewport->isExposed() && rig_controls && rig_controls->exercise_point_attachment();
+                    const bool ok = viewport->isExposed() && rig_controls &&
+                        (hitbox_smoke ? rig_controls->exercise_hitbox_attachment() : rig_controls->exercise_point_attachment());
                     app.exit(ok ? 0 : 1);
                 });
                 return;

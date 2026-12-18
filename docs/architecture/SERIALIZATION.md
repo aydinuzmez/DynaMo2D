@@ -41,3 +41,5 @@ Mesh attachment records may carry a normalized affine `uv_transform`. Omission m
 ### Slot secondary tint
 
 A slot may carry optional linear RGB `secondary_tint` with three finite components in [0,1]. Omission means black. The writer omits black and retains the existing format version selection. Existing projects load with neutral secondary tint. Older readers may reject files containing the optional property.
+
+A slot child can store a `bounding_box_attachment` with 3–256 ordered finite local vertices. Skin mappings and stepped slot attachment keys select the active polygon. The format version ceiling is unchanged. Readers predating this typed record may reject projects containing it.

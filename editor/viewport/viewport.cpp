@@ -265,6 +265,9 @@ void Viewport::draw() {
                 all.expand(item_bounds.maximum);
             }
         }
+        for (const auto& hitbox : scene_.evaluated_hitboxes) {
+            all.expand(hitbox.bounds.minimum); all.expand(hitbox.bounds.maximum);
+        }
         camera_.frame(all);
         framed_ = true;
     }
@@ -370,6 +373,14 @@ void Viewport::draw() {
             }
         }
     if (overlays_) {
+        for (const auto& hitbox : scene_.evaluated_hitboxes) {
+            const bool selected = std::ranges::find(selected_, hitbox.id) != selected_.end();
+            const render::Color color = selected ? render::Color{1, 0.67f, 0.18f, 1} :
+                                                   render::Color{0.25f, 0.9f, 0.65f, 0.85f};
+            for (std::size_t i = 0; i < hitbox.vertices.size(); ++i)
+                geometry_.line(hitbox.vertices[i], hitbox.vertices[(i + 1) % hitbox.vertices.size()],
+                               (selected ? 2 : 1.5) * unit, color);
+        }
         const auto ghost_alpha = static_cast<float>(scene_.ghost_opacity()) / 100.0f;
         for (const auto& ghost : scene_.ghosts)
             geometry_.line(ghost.origin, ghost.tip, 2 * unit,
@@ -2811,6 +2822,10 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             if (!included(bone.id)) continue;
             all.expand(bone.origin);
             all.expand(bone.tip);
+        }
+        for (const auto& hitbox : scene_.evaluated_hitboxes) {
+            if (!included(hitbox.id)) continue;
+            all.expand(hitbox.bounds.minimum); all.expand(hitbox.bounds.maximum);
         }
         camera_.frame(all);
     };

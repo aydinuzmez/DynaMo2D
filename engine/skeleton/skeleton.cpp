@@ -254,7 +254,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return error(duplicate, "Multiple fallback skins");
             std::set<std::pair<ObjectId, std::string>> keys;
             for (const auto& entry : skin.entries) {
-                if (kind(entry.slot) != 3 || (kind(entry.region) != 4 && kind(entry.region) != 10) ||
+                if (kind(entry.slot) != 3 || (kind(entry.region) != 4 && kind(entry.region) != 10 && kind(entry.region) != 19) ||
                     get(entry.region)->parent != entry.slot || owner(entry.slot) != r.parent)
                     return error(invalid_reference, "Invalid skin mapping reference");
                 if (entry.key.empty() || !project_detail::valid_text(entry.key))
@@ -543,6 +543,25 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (r.parent || !r.asset)
                 return error(invalid_reference, "Reference images must be project roots with an asset");
             break;
+        case 19: {
+            const auto& polygon = std::get<BoundingBoxAttachmentDefinition>(r.rig).vertices;
+            if (parent_kind != 3 || r.asset)
+                return error(invalid_reference, "A hitbox requires a slot and cannot reference an image");
+            if (!r.local.inverse())
+                return error(invalid_transform, "Hitbox transform must be invertible");
+            if (polygon.size() < 3 || polygon.size() > 256)
+                return error(malformed, "A hitbox requires 3–256 vertices");
+            std::vector<MeshVertex> vertices;
+            std::vector<MeshVertexId> boundary;
+            for (const auto point : polygon) {
+                const MeshVertexId id{1, vertices.size() + 1};
+                vertices.push_back({id, point, {}, {}});
+                boundary.push_back(id);
+            }
+            if (const auto triangles = triangulate_mesh_boundary(vertices, boundary); !triangles)
+                return std::unexpected(triangles.error());
+            break;
+        }
         default:
             return error(malformed, "Unknown rig node");
         }
@@ -615,6 +634,8 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
             descend(r.id);
         } else if (const auto region = std::get_if<RegionDefinition>(&r.rig)) {
             rig->regions_.emplace(r.id, CompiledRig::Region{r.id, r.parent, r.asset, r.local, *region});
+        } else if (const auto box = std::get_if<BoundingBoxAttachmentDefinition>(&r.rig)) {
+            rig->hitbox_attachments_.emplace(r.id, CompiledRig::HitboxAttachment{r.local, *box});
         } else if (std::holds_alternative<PointAttachmentDefinition>(r.rig)) {
             const auto point_slot = project.object(r.parent);
             rig->point_attachments_.emplace(r.id, CompiledRig::PointAttachment{
@@ -1367,6 +1388,7 @@ void RigPose::preview_mesh_rest(ObjectId mesh, const RestPositions& positions) {
 void RigPose::attachments() {
     recomputed_warp_stages_.clear();
     recomputed_stack_stages_.clear();
+    hitboxes_.clear();
     regions_.clear();
     meshes_.clear();
     recomputed_meshes_ = reused_stack_stages_ = reused_warp_stages_ = 0;
@@ -1405,6 +1427,18 @@ void RigPose::attachments() {
             id = region_id(fallback);
         if (!id)
             continue;
+        if (const auto found = definition_->hitbox_attachments_.find(id); found != definition_->hitbox_attachments_.end()) {
+            EvaluatedHitbox hitbox{id, slot.id, {}, {}};
+            const auto transform = world_[slot.bone] * found->second.local;
+            for (const auto vertex : found->second.definition.vertices) {
+                const auto point = transform.local_to_world(vertex);
+                if (!finite(point)) { hitbox.vertices.clear(); break; }
+                hitbox.vertices.push_back(point);
+                hitbox.bounds.expand(point);
+            }
+            if (!hitbox.vertices.empty()) hitboxes_.push_back(std::move(hitbox));
+            continue;
+        }
         if (const auto found = definition_->mesh_attachments_.find(id); found != definition_->mesh_attachments_.end()) {
             const auto& attachment = found->second;
             if (!attachment.definition.visible)

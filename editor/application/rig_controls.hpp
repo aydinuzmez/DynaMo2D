@@ -42,6 +42,7 @@
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include "renderer/png.hpp"
 #include <QPointer>
 #include <QListWidget>
@@ -627,6 +628,25 @@ class RigControls {
         }, input::EditorMode::setup, [this, reference = one_of({18})] {
             return master_setup() && viewport_.selected_objects().size() == 1 && reference();
         });
+        add(menu, "rig.attachment_hitbox", "", "", QStringLiteral("New Bounding Box Attachment…"),
+            [this] { edit_hitbox(false); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && slot();
+            });
+        add(menu, "rig.hitbox_configure", "", "", QStringLiteral("Configure Bounding Box…"),
+            [this] { edit_hitbox(true); }, input::EditorMode::setup, [this, box = one_of({19})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && box();
+            });
+        add(menu, "rig.hitbox_bounds", "", "", QStringLiteral("Inspect Evaluated Bounds…"), [this] {
+            viewport_.prepare_authoring_frame();
+            QStringList values;
+            for (const auto& box : viewport_.evaluated_hitboxes())
+                if (box.id == viewport_.selected_object())
+                    values << QStringLiteral("Min (%1, %2)  Max (%3, %4)")
+                        .arg(box.bounds.minimum.x, 0, 'g', 12).arg(box.bounds.minimum.y, 0, 'g', 12)
+                        .arg(box.bounds.maximum.x, 0, 'g', 12).arg(box.bounds.maximum.y, 0, 'g', 12);
+            QMessageBox::information(&window_, "Evaluated Bounding Box",
+                values.empty() ? QStringLiteral("This attachment is inactive in the current pose.") : values.join("\n"));
+        }, {}, one_of({19}));
         add(menu, "rig.attachment_point", "", "", QStringLiteral("New Point Attachment…"),
             [this] { create_point_attachment(); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
@@ -3840,6 +3860,186 @@ class RigControls {
         return true;
     }
 
+    bool exercise_hitbox_attachment() {
+        const auto fail = [](int line) { qWarning() << "Native hitbox attachment failed" << line; return false; };
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.new_project();
+        viewport_.set_pose_mode(false);
+        auto display = viewport_.display_preferences();
+        display.grid = false;
+        display.bones = false;
+        display.overlays = true;
+        viewport_.set_display_preferences(display);
+        auto& project = viewport_.document();
+        const auto ref = rig_transaction_ref;
+        const auto fixture = project.execute(std::array<ProjectCommand, 5>{
+            CreateObject{"Hitbox rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Rotated bone", ref(0), {{0, -1, 1, 0}, {10, 20}}, {}, BoneDefinition{}},
+            CreateObject{"Collision slot", ref(1), {}, {}, SlotDefinition{0, "A"}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {}}},
+            CreateObject{"Hitbox clip", {}, {}, {}, AnimationDefinition{ref(0), 48000, 24, {},
+                {{ref(1), AnimationChannel::translation_x, {{1, 0, 0.}, {2, 48000, 12.}}}}}}});
+        if (!fixture || !property_animation_) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto form = [&](const char* action, const QString& name, const QString& polygon, bool accept, bool invalid = false) {
+            bool delivered = false;
+            QTimer::singleShot(0, &window_, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "dynamo.hitbox-dialog") return;
+                auto* label = dialog->findChild<QLineEdit*>("hitbox.name");
+                auto* points = dialog->findChild<QPlainTextEdit*>("hitbox.vertices");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!label || !points || !buttons) { dialog->reject(); return; }
+                label->setText(name);
+                points->setPlainText(polygon);
+                delivered = true;
+                buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+                if (invalid) {
+                    auto* error = dialog->findChild<QLabel*>("rig.problem");
+                    delivered = dialog->isVisible() && error && !error->text().isEmpty();
+                }
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions_.invoke(action) && delivered;
+        };
+        viewport_.select_object(ids[2]);
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        const auto dirty = project.dirty();
+        const auto unchanged = [&] {
+            return project.revision() == revision && project.dirty() == dirty &&
+                project.history_usage().undo_entries == history.undo_entries &&
+                project.history_usage().redo_entries == history.redo_entries;
+        };
+        if (!form("rig.attachment_hitbox", "A", "0 0\n4 0\n4 2\n0 2", false) || !unchanged() ||
+            !form("rig.attachment_hitbox", "A", "0 0\n4 2\n0 2\n4 0", true, true) || !unchanged() ||
+            !form("rig.attachment_hitbox", "A", "0 0\n4 0\n4 2\n0 2", true) ||
+            project.revision() != revision + 1 || project.history_usage().undo_entries != history.undo_entries + 1)
+            return fail(__LINE__);
+        const auto a = viewport_.selected_object();
+        const auto original = project.object(a);
+        if (!original || original->parent != ids[2] || original->asset ||
+            !actions_.invoke("history.undo") || project.object(a) ||
+            !actions_.invoke("history.redo") || project.object(a) != original) return fail(__LINE__);
+        viewport_.select_object(a);
+        if (!form("rig.hitbox_configure", "A", "0 0\n6 0\n6 2\n0 2", true)) return fail(__LINE__);
+        const auto edited = project.object(a);
+        if (!edited || std::get<BoundingBoxAttachmentDefinition>(edited->rig).vertices !=
+            std::vector<Vector2>{{0, 0}, {6, 0}, {6, 2}, {0, 2}} ||
+            !actions_.invoke("history.undo") || project.object(a) != original ||
+            !actions_.invoke("history.redo") || project.object(a) != edited) return fail(__LINE__);
+        viewport_.select_object(ids[2]);
+        if (!form("rig.attachment_hitbox", "B", "0 0\n3 0\n0 3", true)) return fail(__LINE__);
+        const auto b = viewport_.selected_object();
+        viewport_.select_object(ids[3]);
+        bool mapped = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "dynamo.skin-dialog") return;
+            auto* slot = dialog->findChild<QComboBox*>("skin.slot");
+            auto* attachment = dialog->findChild<QComboBox*>("skin.attachment");
+            auto* key = dialog->findChild<QLineEdit*>("skin.key");
+            auto* assign = dialog->findChild<QPushButton*>("skin.assign");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!slot || !attachment || !key || !assign || !buttons || slot->count() != 1 ||
+                attachment->count() != 2) { dialog->reject(); return; }
+            for (const auto* name : {"A", "B"}) {
+                const int index = attachment->findText(name, Qt::MatchStartsWith);
+                if (index < 0) { dialog->reject(); return; }
+                attachment->setCurrentIndex(index);
+                key->setText(name);
+                assign->click();
+            }
+            mapped = true;
+            buttons->button(QDialogButtonBox::Ok)->click();
+            if (dialog->isVisible()) dialog->reject();
+        });
+        if (!actions_.invoke("rig.skin_configure") || !mapped) return fail(__LINE__);
+        const auto matches = [&](ObjectId expected, std::vector<Vector2> points, Vector2 minimum, Vector2 maximum) {
+            viewport_.prepare_authoring_frame();
+            const auto boxes = viewport_.evaluated_hitboxes();
+            if (boxes.size() != 1 || boxes.front().id != expected || boxes.front().vertices != points ||
+                boxes.front().bounds.minimum != minimum || boxes.front().bounds.maximum != maximum) {
+                qWarning() << "Hitbox oracle mismatch, count" << boxes.size();
+                return false;
+            }
+            return true;
+        };
+        if (!matches(a, {{10,20},{10,26},{8,26},{8,20}}, {8,20}, {10,26}) ||
+            !viewport_.rendered_attachments().empty()) return fail(__LINE__);
+        viewport_.select_object(a);
+        if (!actions_.invoke("viewport.frame_selection")) return fail(__LINE__);
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        const auto capture_color = [&](bool expected) {
+            const auto path = directory.filePath("hitbox.png");
+            auto captured = std::make_shared<bool>(false);
+            QEventLoop wait;
+            const QPointer<QEventLoop> loop(&wait);
+            viewport_.capture(path, [captured, loop](bool ok) { *captured = ok; if (loop) loop->quit(); });
+            QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+            if (!*captured) wait.exec();
+            QFile file(path);
+            if (!*captured || !file.open(QIODevice::ReadOnly)) return false;
+            const auto bytes = file.readAll();
+            const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                  static_cast<std::size_t>(bytes.size())});
+            if (!image) return false;
+            std::size_t orange = 0;
+            for (std::size_t i = 0; i < image->rgba.size(); i += 4)
+                if (image->rgba[i] > 240 && image->rgba[i+1] > 180 && image->rgba[i+1] < 230 &&
+                    image->rgba[i+2] > 90 && image->rgba[i+2] < 150) ++orange;
+            qInfo() << "Selected hitbox framebuffer samples" << orange;
+            return expected ? orange > 20 : orange == 0;
+        };
+        if (!capture_color(true)) return fail(__LINE__);
+        const auto original_slot = project.object(ids[2]);
+        const auto original_clip = project.object(ids[4]);
+        if (!property_animation_->exercise_ffd_reopened_clip(ids[4], 24000) ||
+            !matches(a, {{16,20},{16,26},{14,26},{14,20}}, {14,20}, {16,26})) return fail(__LINE__);
+        viewport_.select_object(ids[2]);
+        const auto before_key = project.revision();
+        const auto before_history = project.history_usage();
+        bool chosen = false;
+        QTimer::singleShot(0, &window_, [&] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* combo = dialog->findChild<QComboBox*>();
+            if (!combo || combo->findText("B") < 0) { dialog->reject(); return; }
+            combo->setCurrentIndex(combo->findText("B"));
+            chosen = true;
+            dialog->accept();
+        });
+        if (!actions_.invoke("rig.slot_attachment") || !chosen ||
+            !matches(b, {{16,20},{16,23},{13,20}}, {13,20}, {16,23}) ||
+            project.revision() != before_key || !actions_.invoke("animation.key_edited") ||
+            project.revision() != before_key + 1 ||
+            project.history_usage().undo_entries != before_history.undo_entries + 1 ||
+            project.object(ids[2]) != original_slot) return fail(__LINE__);
+        const auto keyed = project.object(ids[4]);
+        if (!keyed || keyed == original_clip) return fail(__LINE__);
+        const auto& tracks = std::get<AnimationDefinition>(keyed->rig).tracks;
+        const auto track = std::ranges::find(tracks, AnimationChannel::attachment, &AnimationTrack::channel);
+        if (track == tracks.end() || track->target != ids[2] || track->keys.size() != 1 ||
+            track->keys.front().time != 24000 || track->keys.front().value != std::variant<double, std::string>{"B"} ||
+            track->keys.front().interpolation != Interpolation::stepped ||
+            !actions_.invoke("history.undo") || project.object(ids[4]) != original_clip ||
+            !matches(a, {{16,20},{16,26},{14,26},{14,20}}, {14,20}, {16,26}) ||
+            !actions_.invoke("history.redo") || project.object(ids[4]) != keyed ||
+            !matches(b, {{16,20},{16,23},{13,20}}, {13,20}, {16,23})) return fail(__LINE__);
+        if (!property_animation_->exercise_ffd_reopened_clip(ids[4], 0) ||
+            !matches(a, {{10,20},{10,26},{8,26},{8,20}}, {8,20}, {10,26}) ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[4], 48000) ||
+            !matches(b, {{22,20},{22,23},{19,20}}, {19,20}, {22,23})) return fail(__LINE__);
+        const auto path = directory.filePath("Hitbox.dynamo");
+        if (!viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(a) != edited || viewport_.document().object(ids[4]) != keyed ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[4], 48000) ||
+            !matches(b, {{22,20},{22,23},{19,20}}, {19,20}, {22,23})) return fail(__LINE__);
+        qInfo("Native bounding box polygon authoring, skin mapping, evaluated bounds, Metal overlay, attachment keys, history and reopen verified");
+        return true;
+    }
+
     bool exercise_point_attachment() {
         const auto fail = [](int line) { qWarning() << "Native point attachment failed" << line; return false; };
         if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
@@ -5001,7 +5201,7 @@ class RigControls {
         static constexpr std::array titles{
             "Object", "Skeleton", "Bone", "Slot", "Region Attachment", "Skin", "Constraint",
             "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
-            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image"};
+            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image", "Bounding Box Attachment"};
         const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
             record ? QString::fromLatin1(titles.at(record->rig.index())) : QStringLiteral("Properties");
         const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
@@ -5560,6 +5760,7 @@ class RigControls {
         const bool transformable = record.rig.index() <= 2 || std::holds_alternative<RegionDefinition>(record.rig) ||
                                    std::holds_alternative<MeshAttachmentDefinition>(record.rig) ||
                                    std::holds_alternative<PointAttachmentDefinition>(record.rig) ||
+                                   std::holds_alternative<BoundingBoxAttachmentDefinition>(record.rig) ||
                                    std::holds_alternative<ReferenceImageDefinition>(record.rig);
         if (field >= 5 && transformable) {
             const auto components = editable_linear_transform(record.local.linear);
@@ -6483,7 +6684,7 @@ class RigControls {
             constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
                                        "Region", "Skin",     "Constraint", "Character", "Animation",
                                        "Mesh", "Mesh attachment", "FFD vertex", "Warp", "Warp point",
-                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment", "Reference image"};
+                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment", "Reference image", "Bounding box attachment"};
             static_assert(kinds.size() == std::variant_size_v<RigDefinition>);
         item.setText(0, QString::fromStdString(record.name));
         item.setText(1, QString::fromLatin1(kinds[record.rig.index()]));
@@ -7562,6 +7763,53 @@ class RigControls {
         });
     }
 
+    void edit_hitbox(bool configure) {
+        if (!master_setup() || viewport_.selected_objects().size() != 1) return;
+        const auto target = selected();
+        if (!target || (configure ? !std::holds_alternative<BoundingBoxAttachmentDefinition>(target->rig) :
+                                    !std::holds_alternative<SlotDefinition>(target->rig))) return;
+        const auto original = configure ? std::get<BoundingBoxAttachmentDefinition>(target->rig) :
+            BoundingBoxAttachmentDefinition{{{-20, -20}, {20, -20}, {20, 20}, {-20, 20}}};
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.hitbox-dialog");
+        dialog.setWindowTitle(configure ? "Configure Bounding Box" : "New Bounding Box Attachment");
+        QFormLayout form(&dialog);
+        QLineEdit name(configure ? QString::fromStdString(target->name) : QStringLiteral("Hitbox"));
+        name.setObjectName("hitbox.name");
+        QPlainTextEdit vertices;
+        vertices.setObjectName("hitbox.vertices");
+        vertices.setAccessibleName("Local polygon vertices");
+        QStringList rows;
+        for (const auto point : original.vertices)
+            rows << QStringLiteral("%1 %2").arg(point.x, 0, 'g', 17).arg(point.y, 0, 'g', 17);
+        vertices.setPlainText(rows.join("\n"));
+        form.addRow("Name", &name);
+        form.addRow("Local X Y per line (3–256, ordered)", &vertices);
+        QLabel hint("Map this attachment to a skin key on its slot to activate it. Animate uses slot attachment keys.");
+        hint.setWordWrap(true);
+        form.addRow(&hint);
+        run_rig_form(dialog, form, [&] {
+            BoundingBoxAttachmentDefinition box;
+            for (const auto& line : vertices.toPlainText().split('\n', Qt::SkipEmptyParts)) {
+                const auto values = line.simplified().split(' ', Qt::SkipEmptyParts);
+                bool x_ok = false, y_ok = false;
+                if (values.size() == 2) {
+                    const auto x = values[0].toDouble(&x_ok), y = values[1].toDouble(&y_ok);
+                    if (x_ok && y_ok) box.vertices.push_back({x, y});
+                }
+                if (!x_ok || !y_ok || box.vertices.size() > 256) { box.vertices.clear(); break; }
+            }
+            std::vector<ProjectCommand> commands;
+            const auto label = name.text().trimmed().toStdString();
+            if (!configure) commands.emplace_back(CreateObject{label, target->id, {}, {}, box});
+            else {
+                if (label != target->name) commands.emplace_back(RenameObject{target->id, label});
+                if (box != original) commands.emplace_back(UpdateRig{target->id, box});
+            }
+            return commands;
+        });
+    }
+
     void create_point_attachment() {
         const auto slot = selected();
         if (!master_setup() || viewport_.selected_objects().size() != 1 || !slot ||
@@ -7789,7 +8037,8 @@ class RigControls {
                 for (auto id : project.ordered_children(parent)) {
                     const auto item = project.object(id);
                     if (item && (std::holds_alternative<RegionDefinition>(item->rig) ||
-                                 std::holds_alternative<MeshAttachmentDefinition>(item->rig)))
+                                 std::holds_alternative<MeshAttachmentDefinition>(item->rig) ||
+                                 std::holds_alternative<BoundingBoxAttachmentDefinition>(item->rig)))
                         attachments.emplace_back(id, rig_item_name(*item));
                 }
             }
@@ -7907,7 +8156,8 @@ class RigControls {
             const auto record = project.object(id);
             if (record && (std::holds_alternative<SlotDefinition>(record->rig) ||
                            std::holds_alternative<RegionDefinition>(record->rig) ||
-                           std::holds_alternative<MeshAttachmentDefinition>(record->rig)))
+                           std::holds_alternative<MeshAttachmentDefinition>(record->rig) ||
+                           std::holds_alternative<BoundingBoxAttachmentDefinition>(record->rig)))
                 rigs.insert(skeleton_owner(id));
             const auto children = project.children(id);
             pending.insert(pending.end(), children.begin(), children.end());
