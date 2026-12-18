@@ -204,6 +204,73 @@ TEST(Rig, OrderedConstraintsSkipUntouchedBranchesWithinOneRoot) {
     }
 }
 
+TEST(Rig, TransformConstraintComponentMappingAndSpaces) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto parent = add(project, "Follower parent", rig, BoneDefinition{}, {{}, {10, 20}});
+    const auto follower = add(project, "Follower", parent, BoneDefinition{}, {{}, {2, 4}});
+    const auto source_parent = add(project, "Source parent", rig, BoneDefinition{}, {{}, {100, 200}});
+    const auto source = add(project, "Source", source_parent, BoneDefinition{}, {{0, -4, 3, 2}, {6, 8}});
+    ConstraintDefinition mapping{.kind = ConstraintKind::transform, .bone = follower, .target = source,
+        .mix = 0.5, .local = true, .offset = {{}, {1, 0}}, .influences = {0, 0, 0, 0}};
+    const auto constraint = add(project, "Mapping", rig, mapping);
+    const auto verify = [&](Vector2 origin, Vector2 x, Vector2 y, ObjectId clip_id = {}) {
+        const auto compiled = compile_rig(project, rig);
+        ASSERT_TRUE(compiled);
+        RigPose pose(*compiled);
+        if (clip_id) {
+            const auto clip = compile_animation(project, clip_id);
+            ASSERT_TRUE(clip);
+            AnimationMixer mixer;
+            ASSERT_TRUE(mixer.sample(pose, std::array{
+                AnimationLayer{clip->get(), 24000, 1, AnimationBlend::additive}}));
+        } else {
+            pose.evaluate();
+        }
+        const auto bones = (*compiled)->bones();
+        const auto found = std::ranges::find_if(bones, [&](const auto& bone) { return bone.id == follower; });
+        ASSERT_NE(found, bones.end());
+        const auto world = pose.world()[static_cast<std::size_t>(found - bones.begin())];
+        near(world.translation, origin);
+        near(world.linear * Vector2{1, 0}, x);
+        near(world.linear * Vector2{0, 1}, y);
+    };
+    constexpr double h = 0.7071067811865475244;
+    // The source has a quarter-turn, scales 3 and 4, and upper shear 2.
+    for (std::size_t component = 0; component < 4; ++component) {
+        mapping.influences = {};
+        mapping.influences[component] = 1;
+        ASSERT_TRUE(project.execute(UpdateRig{constraint, mapping}));
+        switch (component) {
+        case 0: verify({14, 27.5}, {1, 0}, {0, 1}); break;
+        case 1: verify({12, 24}, {h, h}, {-h, h}); break;
+        case 2: verify({12, 24}, {2, 0}, {0, 2.5}); break;
+        case 3: verify({12, 24}, {1, 0}, {1, 1}); break;
+        }
+    }
+    mapping.local = false;
+    mapping.influences = {1, 0, 0, 0};
+    ASSERT_TRUE(project.execute(UpdateRig{constraint, mapping}));
+    verify({59, 117.5}, {1, 0}, {0, 1});
+    const auto before = project.object(constraint);
+    const auto revision = project.revision();
+    mapping.influences[0] = 1.25;
+    EXPECT_FALSE(project.execute(UpdateRig{constraint, mapping}));
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_EQ(project.object(constraint), before);
+
+    mapping.local = true;
+    mapping.influences[0] = 0.75;
+    ASSERT_TRUE(project.execute(UpdateRig{constraint, mapping}));
+    // The curve interpolates beyond one. Additive sampling must clamp
+    // the final influence to one before applying the half-strength mix.
+    const auto clip = add(project, "Clamp mapping", {}, AnimationDefinition{rig, 48000, 24, {}, {
+        {constraint, AnimationChannel::constraint_translation,
+         {{1, 0, 0.75, Interpolation::bezier, {0.25, 3, 0.75, 3}}, {2, 48000, 1.0}}}}});
+    verify({14, 27.5}, {1, 0}, {0, 1}, clip);
+
+}
+
 TEST(Rig, OrderedWritersStopPropagationWhenTheFinalTransformIsUnchanged) {
     Project project;
     const auto skeleton = add(project, "Rig", {}, SkeletonDefinition{});
@@ -227,6 +294,7 @@ TEST(Rig, OrderedWritersStopPropagationWhenTheFinalTransformIsUnchanged) {
     full.reevaluate_full();
     EXPECT_TRUE(std::ranges::equal(pose.world(), full.world()));
     EXPECT_EQ(pose.world()[1], previous[1]);
+    near(pose.world()[1].translation, {3, 16});
     EXPECT_TRUE(std::ranges::equal(pose.recomputed_constraints(), std::array{first, second}));
     EXPECT_TRUE(std::ranges::find(pose.recomputed_bones(), bone) == pose.recomputed_bones().end());
     EXPECT_TRUE(std::ranges::find(pose.recomputed_bones(), tip) == pose.recomputed_bones().end());

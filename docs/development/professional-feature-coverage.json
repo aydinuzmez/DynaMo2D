@@ -436,20 +436,20 @@
       "id": "PRO-019",
       "area": "Rigging and constraints",
       "requirement": "Transform constraint property mapping",
-      "equivalent": "Authorable transform offsets and local/world influences",
+      "equivalent": "Local and world transform mapping with independent component influence",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
       ],
       "test_evidence": [
-        "tests/rig_tests.cpp"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-019-transform-constraint-mapping"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal and native C++ evaluation.",
       "roadmap_ids": [
         "DYN-PRO-COVER-CONSTRAINTS"
       ],
-      "gap": "Cover arbitrary supported channel mappings, mix, clamping and ordered targets.",
+      "gap": "Windows native verification remains separate.",
       "acceptance": "Cover arbitrary supported channel mappings, mix, clamping and ordered targets.",
       "dependencies": [
         "DYN-P07-AC11"

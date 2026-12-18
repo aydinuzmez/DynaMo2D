@@ -2222,3 +2222,11 @@ Core coverage is **42/87 (48.2%)**. Broader Criterion 25 remains PARTIAL. Window
 Independent review passed. `Rig.AffineInheritanceAndSeparatePoses` and the native Metal `editor.constraint-authoring` test passed 2/2 (native 3.40 s). Independent coordinate expectations check all five authored inheritance modes on a reflected parent. The native fixture checks the compensated child and grandchild basis and origin, unchanged descendant record, one history entry, exact Undo/Redo, save/reopen, and unchanged history and revision for Cancel, identity and singular input. The first fixture invocation inherited Pose mode from the preceding pinned preview and reached the disabled Setup inheritance control. Explicitly entering the fixture's Setup rest context corrected the test precondition.
 
 Core coverage is **43/87 (49.4%)**. Other #307 requirements and Windows native and D3D12 verification remain open.
+
+## PRO-019 transform constraint mapping
+
+**Implemented / PASS on macOS ARM64 Release.** The existing Setup authoring path and deterministic solver support independent translation, rotation, scale and shear influences, affine offsets, local or world target space, mix and ordered writers. Production behavior was unchanged.
+
+The two focused C++ tests passed. Independent world-space origin and basis oracles check each component in isolation at half mix, distinct parent-space and world-space target translations, atomic rejection of an invalid Setup influence, and clamping an overshooting animated influence before mixing. The ordered-writer test asserts that the later target wins and downstream recomputation remains clean. Native Metal `editor.constraint-authoring` passed in 3.38 seconds and covers Setup offset authoring, constraint ordering, animation mix preview and keying, history and persistence. Windows native and D3D12 remain NOT VERIFIED. Other requirements in #307 remain open.
+
+Core coverage is **44/87 (50.5%)**.
