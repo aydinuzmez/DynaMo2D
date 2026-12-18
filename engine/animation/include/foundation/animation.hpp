@@ -92,6 +92,11 @@ class AnimationPlayback {
     [[nodiscard]] bool advance(AnimationTick elapsed, std::vector<AnimationEvent>& events,
                                std::size_t limit = 1024);
 
+    /// Deliver retained markers in playback order after advancing the clock.
+    /// False reports overflow or an invalid interval, as in advance().
+    [[nodiscard]] bool advance_events(AnimationTick elapsed,
+        const std::function<void(const AnimationEvent&)>& callback, std::size_t limit = 1024);
+
   private:
     std::shared_ptr<const CompiledAnimation> clip_;
     AnimationTick time_{};

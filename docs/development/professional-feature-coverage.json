@@ -1234,21 +1234,22 @@
       "id": "PRO-053",
       "area": "Animation",
       "requirement": "Event definition and timeline authoring",
-      "equivalent": "AnimationEvent and marker delivery in headless playback",
+      "equivalent": "Typed clip event authoring, timeline markers and native runtime callbacks",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "engine/animation/animation.cpp",
+        "editor/application/animation_panel.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-053-animation-event-authoring"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal and native C++ playback callbacks.",
       "roadmap_ids": [
         "DYN-PRO-COVER-EVENTS",
         "DYN-P10-PLAN01"
       ],
-      "gap": "Expose named events with typed payloads and editing through timeline and runtime callbacks.",
+      "gap": "Windows native and Unity/Unreal host event delivery remain separately unverified under PRO-075.",
       "acceptance": "Expose named events with typed payloads and editing through timeline and runtime callbacks.",
       "dependencies": [
         "DYN-P07-AC26"

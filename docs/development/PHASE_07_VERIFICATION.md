@@ -2198,3 +2198,11 @@ Core coverage is **39/87 (44.8%)**. This checkpoint updates the professional req
 The Release editor build passed. `editor.gpu-rig-control-authoring` passed 1/1 in 3.90 seconds on Metal and requires the new completion marker. The production slider and Key Edited action were exercised. Independent viewport bone-tip expectations were (12.25, 20.25) initially and after Cancel and Undo, (12.75, 20.75) in preview and after commit and Redo, and (14.5, 22.5) at the interpolated midpoint, within 1e-9 project units. The fixture verifies unchanged records and history during preview, one history entry for the key transaction, exact clip and driven records after save/reopen, and deterministic serialization. Existing Rig Controls and Driven Parameters assertions remain in the fixture.
 
 Core coverage is **40/87 (45.9%)**. Windows native editor and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-053 animation event authoring
+
+**Implemented / PASS in the verified macOS ARM64 native scope.** Animation Events in Animate creates, edits and deletes named clip markers with None, Boolean, Number and Text payloads through the validated project command. The Dopesheet displays time-positioned markers. The playback callback API delegates to the existing bounded directional event evaluator and exposes overflow.
+
+Independent review found no production blocker. Release build succeeded; focused tests passed 2/2: `Animation.PlaybackMarkersLoopReverseAndIndependentClocks` and `editor.gpu-animation-smoke` (2.18 s). The native fixture asserts typed event records and stable IDs, cancellation, no-op, edit/delete history, exact marker color, deterministic persistence and callback delivery order across forward, reverse and repeat boundaries, including retained callback delivery on overflow. Additional stale-dialog and invalid-input interaction cases are not directly exercised. Unity and Unreal host callbacks remain separate under PRO-075. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+Core coverage is **41/87 (47.1%)**.

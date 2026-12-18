@@ -570,4 +570,12 @@ bool AnimationPlayback::advance(AnimationTick elapsed, std::vector<AnimationEven
     return complete;
 }
 
+bool AnimationPlayback::advance_events(AnimationTick elapsed,
+    const std::function<void(const AnimationEvent&)>& callback, std::size_t limit) {
+    std::vector<AnimationEvent> events;
+    const bool complete = advance(elapsed, events, limit);
+    for (const auto& event : events) callback(event);
+    return complete;
+}
+
 } // namespace foundation

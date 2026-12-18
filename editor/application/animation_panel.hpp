@@ -46,6 +46,7 @@ class AnimationPanel final : public QDockWidget {
     void measure_timeline();
 
   private:
+    [[nodiscard]] bool exercise_events();
     void stage_authoring_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key);
     struct State;
     std::unique_ptr<State> state_;

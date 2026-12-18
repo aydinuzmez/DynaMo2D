@@ -31,4 +31,8 @@ if(NOT result STREQUAL "0" OR NOT log MATCHES "${marker}")
     message(FATAL_ERROR "Animation smoke failed (${result}):\n${log}")
 endif()
 
+if(NOT GHOSTING AND NOT MIX_PREVIEW AND NOT DOPESHEET AND
+   NOT log MATCHES "Native typed animation events, timeline markers, exact history and directional repeat delivery verified")
+    message(FATAL_ERROR "Native animation event evidence is missing:\n${log}")
+endif()
 message(STATUS "${log}")

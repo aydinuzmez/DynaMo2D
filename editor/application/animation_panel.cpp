@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -56,6 +57,7 @@ struct AnimationCanvas final : QWidget {
     std::function<void(int)> choose_lane;
     AnimationTick duration = 1;
     AnimationTick playhead{};
+    std::span<const AnimationEvent> markers;
     std::set<std::uint64_t>& selected;
     std::optional<AnimationKey> preview;
     std::optional<std::size_t> handle;
@@ -156,6 +158,17 @@ struct AnimationCanvas final : QWidget {
                 label_x += painter.fontMetrics().horizontalAdvance(label) + 14;
             }
             if (track) draw_curve(*track, QColor(122, 232, 196), 1);
+        }
+        if (!graph) {
+            painter.save();
+            painter.setClipRect(QRect(gutter(), 16, width() - gutter(), 9));
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(201, 163, 255));
+            for (const auto& marker : markers) {
+                const auto position = x(marker.time);
+                painter.drawPolygon(QPolygonF{{position - 4, 16}, {position + 4, 16}, {position, 24}});
+            }
+            painter.restore();
         }
         painter.setPen(QColor(250, 186, 117));
         painter.drawLine(QPointF(x(playhead), 20), QPointF(x(playhead), height()));
@@ -422,7 +435,7 @@ struct AnimationPanel::State {
     ViewportScene::GhostOptions ghost_options;
     std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>> pending;
     AnimationTick pending_time{};
-    std::vector<AnimationEvent> events;
+    QString event_notice;
     std::vector<AnimationKeyEdit> clipboard;
     ObjectId clipboard_rig;
     struct FfdKeySource {
@@ -487,7 +500,10 @@ struct AnimationPanel::State {
             QStringLiteral("   %1 s").arg(static_cast<double>(playback.time()) / 48000, 0, 'f', 3) +
             (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
+        if (animating() && !event_notice.isEmpty())
+            status->setText(status->text() + QStringLiteral("   ") + event_notice);
         show_ffd_key_scope();
+        timeline->markers = data ? std::span<const AnimationEvent>(data->events) : std::span<const AnimationEvent>{};
         const auto* track = active_track();
         for (auto* canvas : {timeline, curve}) {
             canvas->track = track;
@@ -597,6 +613,7 @@ struct AnimationPanel::State {
         }
         const auto previous = id == next ? playback.time() : 0;
         id = next;
+        event_notice.clear();
         auto compiled_result = compile_animation(viewport.document(), id);
         compiled = compiled_result ? *compiled_result : nullptr;
         data = compiled ? std::optional{compiled->clip()} : std::nullopt;
@@ -768,6 +785,120 @@ struct AnimationPanel::State {
             range.first = playback.time();
         changed.loop = range;
         edit(UpdateRig{id, std::move(changed)});
+    }
+    void edit_events() {
+        if (!animating() || !data) return;
+        viewport.cancel_input();
+        playback.pause();
+        timer.stop();
+        incoming.reset();
+        const auto clip_id = id;
+        const auto session = viewport.project_session();
+        const auto& project = viewport.document();
+        const EditContext context{project.id(), project.revision()};
+        auto changed = *data;
+        const auto playhead = playback.time();
+        const auto watermark = project.animation_key_watermark(clip_id);
+        QDialog dialog(&panel);
+        dialog.setWindowTitle("Animation Events");
+        QFormLayout form(&dialog);
+        QComboBox event, type, boolean;
+        QLineEdit name, tick, value;
+        QLabel feedback;
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        auto* remove = buttons.addButton("Delete Event", QDialogButtonBox::DestructiveRole);
+        event.setObjectName("events.event");
+        name.setObjectName("events.name");
+        tick.setObjectName("events.tick");
+        type.setObjectName("events.type");
+        value.setObjectName("events.value");
+        boolean.setObjectName("events.boolean");
+        event.addItem("New Event at Playhead");
+        for (const auto& row : changed.events)
+            event.addItem(QStringLiteral("%1 — %2 ticks").arg(QString::fromStdString(row.name)).arg(row.time));
+        type.addItems({"None", "Boolean", "Number", "Text"});
+        boolean.addItems({"False", "True"});
+        form.addRow("&Event", &event);
+        form.addRow("&Name", &name);
+        form.addRow("&Time (ticks)", &tick);
+        form.addRow("&Payload type", &type);
+        form.addRow("&Value", &value);
+        form.addRow("Boolean &value", &boolean);
+        form.addRow(&feedback);
+        form.addRow(&buttons);
+        const auto update_payload = [&] {
+            value.setEnabled(type.currentIndex() >= 2);
+            boolean.setEnabled(type.currentIndex() == 1);
+        };
+        const auto display = [&] {
+            const auto index = event.currentIndex();
+            remove->setEnabled(index > 0);
+            const auto row = index > 0 ? changed.events[static_cast<std::size_t>(index - 1)]
+                                      : AnimationEvent{0, playhead, {}, {}};
+            name.setText(QString::fromStdString(row.name));
+            tick.setText(QString::number(row.time));
+            type.setCurrentIndex(static_cast<int>(row.payload.index()));
+            value.clear();
+            if (const auto* text = std::get_if<std::string>(&row.payload)) value.setText(QString::fromStdString(*text));
+            if (const auto* number = std::get_if<double>(&row.payload)) value.setText(QString::number(*number, 'g', 17));
+            const auto* flag = std::get_if<bool>(&row.payload);
+            boolean.setCurrentIndex(flag && *flag ? 1 : 0);
+            feedback.clear();
+            update_payload();
+        };
+        QObject::connect(&type, &QComboBox::currentIndexChanged, &dialog, update_payload);
+        QObject::connect(&event, &QComboBox::currentIndexChanged, &dialog, display);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
+            if (const auto index = event.currentIndex(); index > 0) {
+                changed.events.erase(changed.events.begin() + index - 1);
+                dialog.accept();
+            }
+        });
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            const auto index = event.currentIndex();
+            bool valid_tick = false;
+            const auto time = tick.text().toLongLong(&valid_tick);
+            if (name.text().trimmed().isEmpty() || !valid_tick || time < 0 || time > changed.duration) {
+                feedback.setText("Enter a name and a time within the active clip.");
+                return;
+            }
+            if (index == 0 && watermark == std::numeric_limits<std::uint64_t>::max()) {
+                feedback.setText("The clip has no remaining event identities.");
+                return;
+            }
+            AnimationEvent row{index > 0 ? changed.events[static_cast<std::size_t>(index - 1)].id : watermark + 1,
+                               time, name.text().trimmed().toStdString(), {}};
+            switch (type.currentIndex()) {
+            case 1: row.payload = boolean.currentIndex() == 1; break;
+            case 2: {
+                bool valid_number = false;
+                const auto number = value.text().toDouble(&valid_number);
+                if (!valid_number || !std::isfinite(number)) {
+                    feedback.setText("Enter a finite numeric payload.");
+                    return;
+                }
+                row.payload = number;
+                break;
+            }
+            case 3: row.payload = value.text().toStdString(); break;
+            default: break;
+            }
+            if (index > 0) changed.events[static_cast<std::size_t>(index - 1)] = std::move(row);
+            else changed.events.push_back(std::move(row));
+            std::ranges::sort(changed.events, {}, [](const auto& entry) { return std::pair{entry.time, entry.id}; });
+            dialog.accept();
+        });
+        display();
+        if (dialog.exec() != QDialog::Accepted) return;
+        const auto& current = viewport.document();
+        if (!animating() || id != clip_id || viewport.project_session() != session ||
+            current.id() != context.document || current.revision() != context.revision ||
+            playback.time() != playhead || !data) {
+            status->setText("Animation event edit discarded because the active clip context changed.");
+            return;
+        }
+        if (changed.events != data->events) edit(UpdateRig{clip_id, std::move(changed)});
     }
     void key_edit(AnimationKey key) {
         const auto index = channel_index();
@@ -1321,6 +1452,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.hierarchy->setHeaderLabel("Track hierarchy");
     s.hierarchy->setSelectionMode(QAbstractItemView::ExtendedSelection);
     s.status = new QLabel(panel);
+    s.status->setTextFormat(Qt::PlainText);
     row->addWidget(s.clips);
     row->addWidget(s.channels);
     row->addWidget(s.filter);
@@ -1369,6 +1501,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.key_selected", "Key Selected", "Keying", "Key Selected", [&s] { s.key_scope(1); });
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
     add("animation.create", "New Animation…", "New", "New Animation", [&s] { s.create(); });
+    registry.menu(*menu, {"animation.events", "Animation Events…", {}, {}, input::InputContext::global,
+        false, false, [&s](input::Trigger) { s.edit_events(); }, [&s] { return s.data.has_value(); },
+        input::EditorMode::animate});
     add("animation.track", "New Bone Track…", {}, {}, [&s] { s.track(); });
     add("animation.key", "Insert or Update Key…", {}, {}, [&s] { s.insert(); });
     add("animation.curve", "Edit Interpolation…", {}, {}, [&s] { s.change_curve(); });
@@ -1631,7 +1766,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         const auto delta = ticks - s.clock_ticks;
         s.clock_ticks = ticks;
         const auto before = s.playback.time();
-        static_cast<void>(s.playback.advance(delta, s.events));
+        if (!s.playback.advance_events(delta, [&](const AnimationEvent& event) {
+                s.event_notice = QStringLiteral("Event: %1").arg(QString::fromStdString(event.name));
+            }))
+            s.event_notice = "Animation event delivery limit reached";
         if (s.playback.time() != before)
             s.viewport.cancel_animated_mesh_gesture();
         if (s.incoming) {
@@ -3115,6 +3253,136 @@ bool AnimationPanel::exercise() {
         return failed(__LINE__);
     s.auto_key = true;
     qInfo("Animate viewport drag verified atomic Auto Key and Key Edited, preserved Setup and verified undo/redo");
+    return exercise_events();
+}
+
+bool AnimationPanel::exercise_events() {
+    const auto fail = [](int line) { qWarning("Animation event authoring failed at line %d", line); return false; };
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    const auto previous_id = s.id;
+    const auto previous_time = s.playback.time();
+    const auto created = project.execute(CreateObject{"Event Fixture", {}, {}, {},
+        AnimationDefinition{s.data->rig, 48000, 24, std::pair<AnimationTick, AnimationTick>{0, 48000}}});
+    if (!created || created->created_objects.size() != 1) return fail(__LINE__);
+    const auto clip_id = created->created_objects.front();
+    if (!exercise_ffd_reopened_clip(clip_id, 24000)) return fail(__LINE__);
+    const auto read = [&] { return std::get<AnimationDefinition>(project.object(clip_id)->rig); };
+    const auto submit = [&](int index, const char* name, AnimationTick tick, int type, const char* payload,
+                            bool cancel = false, bool erase = false) {
+        bool delivered = false;
+        QObject callbacks;
+        QTimer::singleShot(0, &callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* events = dialog->findChild<QComboBox*>("events.event");
+            auto* name_field = dialog->findChild<QLineEdit*>("events.name");
+            auto* tick_field = dialog->findChild<QLineEdit*>("events.tick");
+            auto* type_field = dialog->findChild<QComboBox*>("events.type");
+            auto* value = dialog->findChild<QLineEdit*>("events.value");
+            auto* boolean = dialog->findChild<QComboBox*>("events.boolean");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!events || index >= events->count() || !name_field || !tick_field || !type_field ||
+                !value || !boolean || !buttons) { dialog->reject(); return; }
+            events->setCurrentIndex(index);
+            name_field->setText(QString::fromLatin1(name));
+            tick_field->setText(QString::number(tick));
+            type_field->setCurrentIndex(type);
+            value->setText(QString::fromLatin1(payload));
+            boolean->setCurrentIndex(1);
+            auto* button = buttons->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok);
+            if (erase) {
+                const auto items = buttons->buttons();
+                const auto found = std::ranges::find_if(items, [&](auto* candidate) {
+                    return buttons->buttonRole(candidate) == QDialogButtonBox::DestructiveRole;
+                });
+                if (found == items.end()) { dialog->reject(); return; }
+                button = qobject_cast<QPushButton*>(*found);
+            }
+            if (!button || !button->isEnabled()) { dialog->reject(); return; }
+            delivered = true;
+            button->click();
+        });
+        return s.actions.invoke("animation.events") && delivered;
+    };
+
+    auto expected = read();
+    if (!expected.events.empty()) return fail(__LINE__);
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    if (!submit(0, "Cancelled", 24000, 0, "", true) || read() != expected ||
+        project.revision() != revision || project.history_usage().undo_entries != history.undo_entries ||
+        project.history_usage().redo_entries != history.redo_entries) return fail(__LINE__);
+    if (!submit(0, "Start", 0, 0, "") || !submit(0, "Flag", 24000, 1, "") ||
+        !submit(0, "Amount", 24000, 2, "2.5") || !submit(0, "End", 48000, 3, "done"))
+        return fail(__LINE__);
+    expected.events = {{1, 0, "Start", {}}, {2, 24000, "Flag", true},
+                       {3, 24000, "Amount", 2.5}, {4, 48000, "End", std::string("done")}};
+    expected.last_identity = 4;
+    if (read() != expected || project.revision() != revision + 4 ||
+        project.history_usage().undo_entries != history.undo_entries + 4) return fail(__LINE__);
+    const auto events_revision = project.revision();
+    if (!submit(3, "Amount", 24000, 2, "2.5") || project.revision() != events_revision ||
+        !submit(3, "Amount edited", 12000, 2, "-3.25")) return fail(__LINE__);
+    auto edited = expected;
+    edited.events[2] = {3, 12000, "Amount edited", -3.25};
+    std::swap(edited.events[1], edited.events[2]);
+    if (read() != edited || project.revision() != events_revision + 1 ||
+        !s.actions.invoke("history.undo") || read() != expected ||
+        !s.actions.invoke("history.redo") || read() != edited ||
+        !s.actions.invoke("history.undo") || read() != expected ||
+        !submit(3, "", 0, 0, "", false, true)) return fail(__LINE__);
+    auto removed = expected;
+    removed.events.erase(removed.events.begin() + 2);
+    if (read() != removed || !s.actions.invoke("history.undo") || read() != expected)
+        return fail(__LINE__);
+
+    s.timeline->zoom = 1;
+    s.timeline->offset = 0;
+    s.draw();
+    QImage timeline(s.timeline->size(), QImage::Format_ARGB32_Premultiplied);
+    if (timeline.isNull()) return fail(__LINE__);
+    s.timeline->render(&timeline);
+    const auto marker_x = static_cast<int>(std::lround(s.timeline->x(24000)));
+    if (timeline.pixelColor(marker_x, 18) != QColor(201, 163, 255)) return fail(__LINE__);
+
+    auto compiled_events = compile_animation(project, clip_id);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    QTemporaryDir saved;
+    if (!saved.isValid()) return fail(__LINE__);
+    const std::filesystem::path path(saved.filePath("events.dynamo").toStdU16String());
+    if (!ProjectFormat::save(project, path)) return fail(__LINE__);
+    const auto reopened = ProjectFormat::load(path);
+    if (!reopened || (*reopened)->object(clip_id) != project.object(clip_id)) return fail(__LINE__);
+    const auto before = ProjectFormat::encode(project);
+    const auto after = ProjectFormat::encode(**reopened);
+    if (!before || !after || *before != *after) return fail(__LINE__);
+    compiled_events = compile_animation(**reopened, clip_id);
+#endif
+    if (!compiled_events) return fail(__LINE__);
+    AnimationPlayback clock;
+    clock.bind(*compiled_events);
+    clock.repeat(true);
+    std::vector<AnimationEvent> delivered;
+    const auto dispatch = [&](AnimationTick elapsed, std::size_t limit = 1024) {
+        delivered.clear();
+        return clock.advance_events(elapsed, [&](const AnimationEvent& event) { delivered.push_back(event); }, limit);
+    };
+    clock.play();
+    if (!dispatch(24000) || delivered != std::vector{expected.events[1], expected.events[2]} ||
+        !dispatch(24001) || delivered != std::vector{expected.events[3], expected.events[0]})
+        return fail(__LINE__);
+    clock.seek(48000);
+    clock.play(true);
+    if (!dispatch(24000) || delivered != std::vector{expected.events[2], expected.events[1]} ||
+        !dispatch(24001) || delivered != std::vector{expected.events[0], expected.events[3]})
+        return fail(__LINE__);
+    clock.seek(0);
+    clock.play();
+    if (dispatch(24000, 1) || delivered != std::vector{expected.events[1]} ||
+        clock.time() != 24000) return fail(__LINE__);
+    if (!exercise_ffd_reopened_clip(previous_id, previous_time)) return fail(__LINE__);
+    qInfo("Native typed animation events, timeline markers, exact history and directional repeat delivery verified");
     return true;
 }
 
