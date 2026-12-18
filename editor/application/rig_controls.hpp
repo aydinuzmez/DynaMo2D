@@ -611,6 +611,20 @@ class RigControls {
             [this] { edit_slot(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.slot_configure", "", "", QStringLiteral("Configure Slot…"),
             [this] { edit_slot(true); });
+        add(menu, "rig.attachment_point", "", "", QStringLiteral("New Point Attachment…"),
+            [this] { create_point_attachment(); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && slot();
+            });
+        add(menu, "rig.point_coordinates", "", "", QStringLiteral("Inspect Evaluated Point…"), [this] {
+            viewport_.prepare_authoring_frame();
+            const auto point = viewport_.evaluated_point(viewport_.selected_object());
+            if (!point) return;
+            const auto axis = point->linear * Vector2{1, 0};
+            const auto heading = std::atan2(axis.y, axis.x) * 180 / std::numbers::pi;
+            QMessageBox::information(&window_, "Evaluated Point",
+                QStringLiteral("World X: %1\nWorld Y: %2\nWorld heading: %3°")
+                    .arg(point->translation.x, 0, 'g', 12).arg(point->translation.y, 0, 'g', 12).arg(heading, 0, 'g', 12));
+        }, {}, one_of({17}));
         add(menu, "rig.attachment_region", "", "", QStringLiteral("New Region Attachment…"),
             [this] { edit_attachment(false, false); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.attachment_mesh", "", "", QStringLiteral("New Mesh Attachment…"),
@@ -3518,6 +3532,90 @@ class RigControls {
         return true;
     }
 
+    bool exercise_point_attachment() {
+        const auto fail = [](int line) { qWarning() << "Native point attachment failed" << line; return false; };
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.new_project();
+        viewport_.set_pose_mode(false);
+        auto& project = viewport_.document();
+        const auto ref = rig_transaction_ref;
+        const auto fixture = project.execute(std::array<ProjectCommand, 3>{
+            CreateObject{"Point rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Rotated parent", ref(0), {{0, -1, 1, 0}, {10, 20}}, {}, BoneDefinition{8}},
+            CreateObject{"Marker slot", ref(1), {}, {}, SlotDefinition{}}});
+        if (!fixture || fixture->created_objects.size() != 3) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        viewport_.select_object(ids[2]);
+        const auto history = project.history_usage();
+        const auto name = [&](bool accept) {
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* field = dialog->findChild<QLineEdit*>("point.name");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!field || !buttons) { dialog->reject(); return; }
+                field->setText("Muzzle");
+                delivered = true;
+                buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions_.invoke("rig.attachment_point") && delivered;
+        };
+        const auto revision = project.revision();
+        if (!name(false) || project.revision() != revision || !name(true) ||
+            project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
+        const auto id = viewport_.selected_object();
+        const auto point = project.object(id);
+        if (!point || point->name != "Muzzle" || point->parent != ids[2] ||
+            !std::holds_alternative<PointAttachmentDefinition>(point->rig) ||
+            !actions_.invoke("history.undo") || project.object(id) ||
+            !actions_.invoke("history.redo") || project.object(id) != point) return fail(__LINE__);
+        viewport_.select_object(id);
+        for (const auto& [field, value] : std::array{std::pair{0U, 2.}, std::pair{1U, 3.}, std::pair{5U, 90.}}) {
+            refresh();
+            if (!numeric_[field]->isEnabled()) return fail(__LINE__);
+            numeric_[field]->setValue(value);
+            QMetaObject::invokeMethod(numeric_[field], "editingFinished", Qt::DirectConnection);
+        }
+        const auto edited = project.object(id);
+        const auto matches = [&](Vector2 world) {
+            viewport_.prepare_authoring_frame();
+            const auto evaluated = viewport_.evaluated_point(id);
+            return evaluated && std::hypot(evaluated->translation.x - world.x, evaluated->translation.y - world.y) < 1e-8 &&
+                std::abs(evaluated->linear.m00 + 1) < 1e-8 && std::abs(evaluated->linear.m10) < 1e-8 &&
+                !std::ranges::contains(viewport_.rendered_attachments(), id);
+        };
+        if (!matches({7, 22})) return fail(__LINE__);
+        bool reported = false;
+        QObject report_callbacks;
+        QTimer::singleShot(0, &report_callbacks, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                reported = box->text().contains("World X: 7") && box->text().contains("World Y: 22");
+                box->accept();
+            }
+        });
+        if (!actions_.invoke("rig.point_coordinates") || !reported) return fail(__LINE__);
+        const auto clip = project.execute(CreateObject{"Marker animation", {}, {}, {},
+            AnimationDefinition{ids[0], 48000, 24, {}, {
+                {ids[1], AnimationChannel::translation_x, {{1, 0, 0.}, {2, 48000, 8.}}}}}});
+        if (!clip || !property_animation_) return fail(__LINE__);
+        const auto clip_id = clip->created_objects.front();
+        if (!property_animation_->exercise_ffd_reopened_clip(clip_id, 24000) || !matches({11, 22}) ||
+            actions_.invoke("rig.attachment_point") || project.object(id) != edited ||
+            !actions_.invoke("animation.mode")) return fail(__LINE__);
+        QTemporaryDir saved;
+        if (!saved.isValid()) return fail(__LINE__);
+        const auto path = saved.filePath("Marker.dynamo");
+        if (!viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(id) != edited || !matches({7, 22}) ||
+            !property_animation_->exercise_ffd_reopened_clip(clip_id, 24000) || !matches({11, 22}))
+            return fail(__LINE__);
+        qInfo("Native point attachment creation, evaluated coordinates, history and reopen verified");
+        return true;
+    }
+
     bool exercise_stack_and_drive_inspector() {
         const auto fail = [](int line) { qWarning() << "Stack and drive Inspector smoke failed" << line; return false; };
         auto& project = viewport_.document();
@@ -4595,7 +4693,7 @@ class RigControls {
         static constexpr std::array titles{
             "Object", "Skeleton", "Bone", "Slot", "Region Attachment", "Skin", "Constraint",
             "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
-            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation"};
+            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment"};
         const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
             record ? QString::fromLatin1(titles.at(record->rig.index())) : QStringLiteral("Properties");
         const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
@@ -5152,7 +5250,8 @@ class RigControls {
     }
     static std::optional<double> property_number(const ObjectRecord& record, std::size_t field) {
         const bool transformable = record.rig.index() <= 2 || std::holds_alternative<RegionDefinition>(record.rig) ||
-                                   std::holds_alternative<MeshAttachmentDefinition>(record.rig);
+                                   std::holds_alternative<MeshAttachmentDefinition>(record.rig) ||
+                                   std::holds_alternative<PointAttachmentDefinition>(record.rig);
         if (field >= 5 && transformable) {
             const auto components = editable_linear_transform(record.local.linear);
             if (!components) return std::nullopt;
@@ -6052,7 +6151,7 @@ class RigControls {
             constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
                                        "Region", "Skin",     "Constraint", "Character", "Animation",
                                        "Mesh", "Mesh attachment", "FFD vertex", "Warp", "Warp point",
-                                       "Rig control", "Driven parameter", "Stack strength"};
+                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment"};
             static_assert(kinds.size() == std::variant_size_v<RigDefinition>);
         item.setText(0, QString::fromStdString(record.name));
         item.setText(1, QString::fromLatin1(kinds[record.rig.index()]));
@@ -7102,6 +7201,22 @@ class RigControls {
         });
         dialog.exec();
     }
+    void create_point_attachment() {
+        const auto slot = selected();
+        if (!master_setup() || viewport_.selected_objects().size() != 1 || !slot ||
+            !std::holds_alternative<SlotDefinition>(slot->rig)) return;
+        QDialog dialog(&window_);
+        dialog.setWindowTitle("New Point Attachment");
+        QFormLayout form(&dialog);
+        QLineEdit label("Point");
+        label.setObjectName("point.name");
+        form.addRow("&Name", &label);
+        run_rig_form(dialog, form, [&] {
+            return std::vector<ProjectCommand>{CreateObject{
+                label.text().trimmed().toStdString(), slot->id, {}, {}, PointAttachmentDefinition{}}};
+        });
+    }
+
     void edit_slot(bool configure) {
         if (!master_setup()) return;
         const auto record = selected();

@@ -98,6 +98,7 @@ class ViewportScene {
     [[nodiscard]] int ghost_opacity() const noexcept { return ghost_options_.opacity; }
     std::vector<BoneOverlay> bones;
     std::vector<TargetOverlay> targets;
+    std::map<ObjectId, Transform2D> evaluated_points;
     void pose_mode(bool value);
     [[nodiscard]] bool posed() const noexcept { return pose_mode_; }
     void reset_pose();

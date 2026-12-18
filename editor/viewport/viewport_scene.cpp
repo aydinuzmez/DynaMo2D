@@ -83,6 +83,7 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     rigs_.clear();
     bones.clear();
     targets.clear();
+    evaluated_points.clear();
     rest_preview_mesh_ = {};
     rest_preview_positions_.clear();
     weight_preview_.reset();
@@ -585,6 +586,7 @@ void ViewportScene::evaluate_rigs() {
     previewed_weight_vertices_ = 0;
     bones.clear();
     targets.clear();
+    evaluated_points.clear();
     ghosts.clear();
     items.resize(generic_items_);
     QElapsedTimer frame;
@@ -679,6 +681,9 @@ void ViewportScene::evaluate_rigs() {
                                  bone.parent ? std::optional{world[*bone.parent].translation} : std::nullopt,
                                  bone.definition.display_rgb});
             }
+            for (const auto& point : rig.definition->point_attachments())
+                if (const auto transform = rig.pose->point_attachment_transform(point.first))
+                    evaluated_points.emplace(point.first, *transform);
             for (const auto& c : rig.definition->constraints()) {
                 const auto& constraint = std::get<ConstraintDefinition>(c.rig);
                 if (!constraint.enabled)

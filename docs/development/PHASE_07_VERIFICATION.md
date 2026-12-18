@@ -2254,3 +2254,11 @@ Core coverage is **45/87 (51.7%)**. This acceptance is scoped to macOS ARM64. Wi
 Independent review passed. Three focused C++ tests and native Metal `editor.constraint-authoring` passed 4/4. Independent positions verify normal reach 50, stretch to 60, half mix at 55, compression to 5, and eased reach at 50 − 10/e. The tests cover combined stretch and softness around the reach boundary, unchanged transverse scale, scaled-parent rig units, invalid softness rejection and default reflected-parent behavior. The native dialog fixture verifies live tip positions, single-entry Undo/Redo and save/reopen with all three settings enabled.
 
 Core coverage is **46/87 (52.8%)**. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-032 point attachments
+
+**Implemented / PASS on macOS ARM64 Release.** In Setup, New Point Attachment creates a named marker under the selected slot. The Inspector edits its local transform. The viewport shows its origin and positive X direction when selected. Inspect Evaluated Point reports its world origin and heading. The slot identifies the owning bone, consistent with existing attachment evaluation. Point objects have no texture and do not participate in image ordering. Files containing the new typed record require a reader that understands point attachments.
+
+Independent review and focused C++ and native tests passed 2/2. The native test starts after Metal presentation and covers Cancel, creation, history, local transform edits, evaluated origin and orientation at rest and during Animate, and save/reopen. The C++ test covers atomic rejection of singular transforms and invalid parents. The unchanged wider attachment smoke stopped at its pre-existing green-front pixel assertion with zero matching pixels, as previously recorded in PRO-056, PRO-057 and PRO-059 evidence. That regression remains open and separate from the focused point acceptance.
+
+Core coverage is **47/87 (54%)**. Windows native and D3D12 runtime remain NOT VERIFIED.

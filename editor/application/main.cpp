@@ -1144,6 +1144,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool multiple_skeletons_smoke = arguments.contains(QStringLiteral("--gpu-multiple-skeletons-smoke"));
     const bool rig_control_smoke = arguments.contains(QStringLiteral("--gpu-rig-control-authoring"));
     const bool constraint_smoke = arguments.contains(QStringLiteral("--constraint-authoring-smoke"));
+    const bool point_attachment_smoke = arguments.contains(QStringLiteral("--gpu-point-attachment-smoke"));
     const bool attachment_smoke = arguments.contains(QStringLiteral("--attachment-authoring-smoke"));
     const bool selection_groups_smoke = arguments.contains(QStringLiteral("--selection-groups-smoke"));
     const bool preferences_smoke = arguments.contains(QStringLiteral("--preferences-smoke"));
@@ -1305,6 +1306,15 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
                     const bool ok = viewport->isExposed() && rig_controls && rig_controls->exercise_multiple_skeletons();
+                    app.exit(ok ? 0 : 1);
+                });
+                return;
+            }
+            if (point_attachment_smoke) {
+                if (stage != Stage::initial) return;
+                stage = Stage::finished;
+                QTimer::singleShot(0, &app, [&] {
+                    const bool ok = viewport->isExposed() && rig_controls && rig_controls->exercise_point_attachment();
                     app.exit(ok ? 0 : 1);
                 });
                 return;

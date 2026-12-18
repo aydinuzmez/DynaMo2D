@@ -739,16 +739,21 @@
       "id": "PRO-032",
       "area": "Attachments and appearance",
       "requirement": "Point attachments",
-      "equivalent": "No point attachment variant",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Named slot point attachments with evaluated world origin and orientation",
+      "implementation_evidence": [
+        "engine/skeleton/skeleton.cpp",
+        "editor/application/rig_controls.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-032-point-attachments"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal and C++ evaluation.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Author named local origin and orientation markers and expose evaluated coordinates.",
+      "gap": "Windows native verification remains separate.",
       "acceptance": "Author named local origin and orientation markers and expose evaluated coordinates.",
       "dependencies": [
         "DYN-P07-AC12"

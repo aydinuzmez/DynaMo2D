@@ -17,6 +17,32 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, PointAttachmentEvaluatesAndRejectsInvalidWrites) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto bone = add(project, "Bone", rig, BoneDefinition{}, {{0, -1, 1, 0}, {10, 20}});
+    const auto slot = add(project, "Slot", bone, SlotDefinition{});
+    const auto point = add(project, "Point", slot, PointAttachmentDefinition{}, {{0, -1, 1, 0}, {2, 3}});
+    const auto compiled = compile_rig(project, rig);
+    ASSERT_TRUE(compiled);
+    RigPose pose(*compiled);
+    const auto evaluated = pose.point_attachment_transform(point);
+    ASSERT_TRUE(evaluated);
+    EXPECT_EQ(evaluated->translation, (Vector2{7, 22}));
+    EXPECT_EQ((evaluated->linear * Vector2{1, 0}), (Vector2{-1, 0}));
+    EXPECT_FALSE(pose.point_attachment_transform(slot));
+    EXPECT_TRUE(pose.regions().empty());
+    const auto original = project.object(point);
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    EXPECT_FALSE(project.execute(UpdateTransform{point, {{1, 0, 0, 0}, {2, 3}}}));
+    EXPECT_FALSE(project.execute(ReparentObject{point, bone}));
+    EXPECT_EQ(project.object(point), original);
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_EQ(project.history_usage().undo_entries, history.undo_entries);
+    EXPECT_EQ(project.history_usage().redo_entries, history.redo_entries);
+}
+
 TEST(Rig, AtomicHierarchyDuplicateDeleteAndUndo) {
     Project p;
     const std::vector<ProjectCommand> cmds{

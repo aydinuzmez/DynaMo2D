@@ -40,6 +40,11 @@ class CompiledRig {
         std::size_t bone;
         SlotDefinition definition;
     };
+    struct PointAttachment { std::size_t bone; Transform2D local; };
+    /// Slot-attached markers keyed by their persistent project IDs.
+    [[nodiscard]] const std::map<ObjectId, PointAttachment>& point_attachments() const noexcept {
+        return point_attachments_;
+    }
     struct Region {
         ObjectId id;
         ObjectId slot;
@@ -95,6 +100,7 @@ class CompiledRig {
     std::map<ObjectId, std::size_t> indices_;
     std::vector<Slot> slots_;
     std::map<ObjectId, Region> regions_;
+    std::map<ObjectId, PointAttachment> point_attachments_;
     std::map<ObjectId, std::shared_ptr<const CompiledMesh>> meshes_;
     std::map<ObjectId, std::map<ObjectId, Transform2D>> mesh_bind_inverses_;
     std::map<ObjectId, std::vector<DeformerOperation>> mesh_stacks_;
@@ -276,6 +282,8 @@ class RigPose {
     [[nodiscard]] std::span<const Transform2D> local() const noexcept { return local_; }
     /// Editable input at a valid dense bone index, before driven values and constraints.
     [[nodiscard]] Transform2D authored_local(std::size_t index) const noexcept;
+    /// Evaluated world origin and basis of a point attachment in this pose.
+    [[nodiscard]] std::optional<Transform2D> point_attachment_transform(ObjectId id) const;
     [[nodiscard]] std::span<const EvaluatedRegion> regions() const noexcept { return regions_; }
     [[nodiscard]] std::optional<Vector2> animated_position(ObjectId constraint) const;
     /// Sets a transient instance control override. Empty restores the animation/setup value.

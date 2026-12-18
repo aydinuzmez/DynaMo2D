@@ -382,6 +382,16 @@ void Viewport::draw() {
             geometry_.circle(bone.origin, (selected ? 5 : 4) * unit, unit, color);
             geometry_.circle(bone.tip, 2.5 * unit, unit, color);
         }
+        for (const auto id : selected_) {
+            const auto point = evaluated_point(id);
+            if (!point) continue;
+            const auto axis = point->linear * Vector2{1, 0};
+            const auto size = std::hypot(axis.x, axis.y);
+            if (!(size > 0) || !std::isfinite(size)) continue;
+            constexpr render::Color yellow{1, 0.8f, 0.3f, 1};
+            geometry_.circle(point->translation, 4 * unit, unit, yellow);
+            geometry_.line(point->translation, point->translation + axis * (18 * unit / size), 2 * unit, yellow);
+        }
         for (const auto& target : scene_.targets) {
             const auto selected = std::ranges::find(selected_, target.id) != selected_.end();
             const render::Color pink = !target.diagnostic.isEmpty() ? render::Color{1, 0.25f, 0.20f, 1}

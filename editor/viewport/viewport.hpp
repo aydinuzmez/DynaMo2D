@@ -71,6 +71,10 @@ class Viewport final : public QWindow {
         if (auto local = scene_.document()->object(id)) return local;
         return scene_.external_inspector_record(id);
     }
+    [[nodiscard]] std::optional<Transform2D> evaluated_point(ObjectId id) const {
+        const auto found = scene_.evaluated_points.find(id);
+        return found == scene_.evaluated_points.end() ? std::nullopt : std::optional{found->second};
+    }
     [[nodiscard]] std::optional<Vector2> inspector_bone_tip(ObjectId id) const {
         const auto bone = std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id);
         return bone == scene_.bones.end() ? std::nullopt : std::optional{bone->tip};

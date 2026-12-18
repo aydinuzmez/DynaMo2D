@@ -509,6 +509,8 @@ struct Project::State::Draft {
         const auto before = object(command.id);
         if (!before) return fail(invalid_id, "Object does not exist");
         if (!finite(command.local)) return fail(invalid_transform, "Local transform must be finite");
+        if (std::holds_alternative<PointAttachmentDefinition>(before->rig) && !command.local.inverse())
+            return fail(invalid_transform, "Point attachment orientation must be invertible");
         auto value = *before;
         value.local = command.local;
         rig_check |= base.character_count != 0 && std::holds_alternative<BoneDefinition>(value.rig);

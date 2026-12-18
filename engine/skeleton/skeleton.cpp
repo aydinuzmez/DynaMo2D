@@ -532,6 +532,12 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return error(invalid_reference, "Stack strength property needs a unique compatible operation");
             break;
         }
+        case 17:
+            if (parent_kind != 3 || r.asset)
+                return error(invalid_reference, "A point attachment requires a slot and cannot reference an image");
+            if (!r.local.inverse())
+                return error(invalid_transform, "Point attachment orientation must be invertible");
+            break;
         default:
             return error(malformed, "Unknown rig node");
         }
@@ -604,6 +610,10 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
             descend(r.id);
         } else if (const auto region = std::get_if<RegionDefinition>(&r.rig)) {
             rig->regions_.emplace(r.id, CompiledRig::Region{r.id, r.parent, r.asset, r.local, *region});
+        } else if (std::holds_alternative<PointAttachmentDefinition>(r.rig)) {
+            const auto point_slot = project.object(r.parent);
+            rig->point_attachments_.emplace(r.id, CompiledRig::PointAttachment{
+                rig->indices_.at(point_slot->parent), r.local});
         } else if (std::holds_alternative<MeshDefinition>(r.rig)) {
             mesh_records.push_back(r);
             descend(r.id);
@@ -2136,6 +2146,12 @@ void RigPose::evaluate_constraint_graph() {
         if (constraint_failed_[i])
             diagnostics_.push_back({id, "unsupported_or_degenerate_transform"});
     }
+}
+
+std::optional<Transform2D> RigPose::point_attachment_transform(ObjectId id) const {
+    const auto found = definition_->point_attachments_.find(id);
+    if (found == definition_->point_attachments_.end()) return std::nullopt;
+    return world_[found->second.bone] * found->second.local;
 }
 
 void RigPose::evaluate() { evaluate_impl(false); }
