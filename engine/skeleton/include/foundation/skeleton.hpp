@@ -103,6 +103,8 @@ class CompiledRig {
     std::map<ObjectId, PointAttachment> point_attachments_;
     struct HitboxAttachment { Transform2D local; BoundingBoxAttachmentDefinition definition; };
     std::map<ObjectId, HitboxAttachment> hitbox_attachments_;
+    struct ClipAttachment { Transform2D local; ClippingAttachmentDefinition definition; std::vector<std::uint32_t> indices; };
+    std::map<ObjectId, ClipAttachment> clip_attachments_;
     std::map<ObjectId, std::shared_ptr<const CompiledMesh>> meshes_;
     std::map<ObjectId, std::map<ObjectId, Transform2D>> mesh_bind_inverses_;
     std::map<ObjectId, std::vector<DeformerOperation>> mesh_stacks_;
@@ -149,6 +151,13 @@ class CompiledRig {
 };
 
 /// Active slot hit polygon in evaluated world coordinates.
+struct EvaluatedClippingMask {
+    ObjectId id, slot, end_slot;
+    std::vector<Vector2> vertices;
+    bool inverse;
+    std::span<const std::uint32_t> indices;
+};
+
 struct EvaluatedHitbox {
     ObjectId id;
     ObjectId slot;
@@ -296,6 +305,10 @@ class RigPose {
     [[nodiscard]] Transform2D authored_local(std::size_t index) const noexcept;
     /// Evaluated world origin and basis of a point attachment in this pose.
     [[nodiscard]] std::optional<Transform2D> point_attachment_transform(ObjectId id) const;
+    /// Selected masks before resolving overlapping painter ranges.
+    [[nodiscard]] std::span<const EvaluatedClippingMask> clipping_masks() const noexcept { return clipping_masks_; }
+    /// Evaluated draw order including slots with no visible attachment, available when a mask is selected.
+    [[nodiscard]] std::span<const ObjectId> painter_slots() const noexcept { return painter_slots_; }
     [[nodiscard]] std::span<const EvaluatedHitbox> hitboxes() const noexcept { return hitboxes_; }
     [[nodiscard]] std::span<const EvaluatedRegion> regions() const noexcept { return regions_; }
     [[nodiscard]] std::optional<Vector2> animated_position(ObjectId constraint) const;
@@ -453,6 +466,8 @@ class RigPose {
     std::map<ObjectId, CharacterMeshWeights> weights_;
     std::map<ObjectId, std::vector<std::size_t>> weight_bones_;
     ObjectId default_skin_, active_skin_;
+    std::vector<EvaluatedClippingMask> clipping_masks_;
+    std::vector<ObjectId> painter_slots_;
     std::vector<EvaluatedHitbox> hitboxes_;
     std::vector<EvaluatedRegion> regions_;
     std::vector<EvaluatedMesh> meshes_;

@@ -6,4 +6,4 @@ On topology changes the adapter extracts a deterministic parent-first snapshot. 
 
 A pre-edit audit measured an approximately 100-node branch edit plus reevaluation at 22.1, 34.9 and 47.8 µs in 1,000-, 10,000- and 100,000-object scenes. Commands stage touched records and edges. Preview movement does not rebuild a runtime snapshot or publish a transaction. See [resource management](GPU_RESOURCE_MANAGEMENT.md) and [performance](../development/PERFORMANCE_BASELINE.md).
 
-The renderer keeps a single painter-ordered indexed pass, with editor overlays submitted in order around the scene. Future clipping may split batches at mask boundaries. Desktop GPU verification is complete for Metal only.
+The renderer keeps a single painter-ordered indexed pass, with editor overlays submitted in order around the scene. Clipping splits textured batches at mask boundaries. A stencil polygon gates fragments through the inclusive end slot in evaluated painter order. Inverse clipping keeps fragments outside the polygon. The first valid mask in draw order owns an overlapping interval within each rig instance. Desktop GPU verification is complete for Metal only.

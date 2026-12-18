@@ -182,6 +182,15 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         fields(j, {"kind", "visible"});
         return ReferenceImageDefinition{j.at("visible").get<bool>()};
     }
+    if (type == "clipping_attachment") {
+        fields(j, {"kind", "vertices", "end_slot", "inverse"});
+        const auto& points = j.at("vertices");
+        if (!points.is_array() || points.size() < 3 || points.size() > 256)
+            throw BadInput{"A clipping mask requires 3–256 vertices"};
+        ClippingAttachmentDefinition mask{{}, rig_id(j.at("end_slot"), aliases, false), j.at("inverse").get<bool>()};
+        for (const auto& point : points) mask.vertices.push_back(pair(point));
+        return mask;
+    }
     if (type == "bounding_box_attachment") {
         fields(j, {"kind", "vertices"});
         const auto& points = j.at("vertices");
@@ -447,6 +456,12 @@ Json rig_definition(const RigDefinition& definition) {
     }
     if (const auto* image = std::get_if<ReferenceImageDefinition>(&definition))
         return {{"kind", "reference_image"}, {"visible", image->visible}};
+    if (const auto* mask = std::get_if<ClippingAttachmentDefinition>(&definition)) {
+        auto vertices = Json::array();
+        for (auto point : mask->vertices) vertices.push_back(pair(point));
+        return {{"kind", "clipping_attachment"}, {"vertices", std::move(vertices)},
+                {"end_slot", id(mask->end_slot)}, {"inverse", mask->inverse}};
+    }
     if (const auto* box = std::get_if<BoundingBoxAttachmentDefinition>(&definition)) {
         auto vertices = Json::array();
         for (auto point : box->vertices) vertices.push_back(pair(point));

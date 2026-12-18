@@ -258,6 +258,11 @@ FrameResult SceneRenderer::draw(std::uint32_t width, std::uint32_t height, const
     }
     if (reconfigure_ || width != width_ || height != height_) {
         configure(width, height);
+        wgpu::TextureDescriptor stencil_spec{};
+        stencil_spec.size = {width, height, 1};
+        stencil_spec.usage = wgpu::TextureUsage::RenderAttachment;
+        stencil_spec.format = wgpu::TextureFormat::Stencil8;
+        stencil_ = device_.CreateTexture(&stencil_spec);
     }
 
     wgpu::SurfaceTexture frame{};
@@ -297,6 +302,11 @@ FrameResult SceneRenderer::draw(std::uint32_t width, std::uint32_t height, const
     wgpu::RenderPassDescriptor description{};
     description.colorAttachmentCount = 1;
     description.colorAttachments = &color;
+    wgpu::RenderPassDepthStencilAttachment stencil{};
+    stencil.view = stencil_.CreateView();
+    stencil.stencilLoadOp = wgpu::LoadOp::Clear;
+    stencil.stencilStoreOp = wgpu::StoreOp::Discard;
+    description.depthStencilAttachment = &stencil;
 
     const bool sample = queries_ && !initialization_->query_inflight;
     wgpu::PassTimestampWrites timing{};

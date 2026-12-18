@@ -127,12 +127,25 @@ bool GpuScene::initialize(wgpu::Device device, wgpu::TextureFormat format) {
     spec.vertex.bufferCount = 1;
     spec.vertex.buffers = &vertex;
     spec.fragment = &fragment;
+    wgpu::DepthStencilState stencil{};
+    stencil.format = wgpu::TextureFormat::Stencil8;
+    stencil.stencilWriteMask = 0;
+    spec.depthStencil = &stencil;
     for (std::size_t i = 0; i < pipelines_.size(); ++i) {
+        stencil.stencilFront.compare = stencil.stencilBack.compare = wgpu::CompareFunction::Always;
         const auto state = blend_state(static_cast<Blend>(i));
         target.blend = &state;
         pipelines_[i] = device_.CreateRenderPipeline(&spec);
+        stencil.stencilFront.compare = stencil.stencilBack.compare = wgpu::CompareFunction::Equal;
+        clipped_pipelines_[i] = device_.CreateRenderPipeline(&spec);
     }
-    stats_.pipelines = pipelines_.size();
+    target.blend = nullptr;
+    target.writeMask = wgpu::ColorWriteMask::None;
+    stencil.stencilFront.compare = stencil.stencilBack.compare = wgpu::CompareFunction::Always;
+    stencil.stencilFront.passOp = stencil.stencilBack.passOp = wgpu::StencilOperation::Replace;
+    stencil.stencilWriteMask = 1;
+    mask_pipeline_ = device_.CreateRenderPipeline(&spec);
+    stats_.pipelines = pipelines_.size() + clipped_pipelines_.size() + 1;
     for (std::size_t i = 0; i < samplers_.size(); ++i) {
         wgpu::SamplerDescriptor sampler{};
         sampler.minFilter = sampler.magFilter = i == 0 ? wgpu::FilterMode::Nearest : wgpu::FilterMode::Linear;
@@ -247,11 +260,27 @@ bool GpuScene::encode(const wgpu::RenderPassEncoder& pass, const Geometry& geome
     pass.SetIndexBuffer(indices_, wgpu::IndexFormat::Uint32);
     const Batch* last = nullptr;
     TextureKey bound_key = 0;
+    ClipRange active;
     for (const auto& batch : geometry.batches) {
+        if (active != batch.clip) {
+            pass.SetPipeline(mask_pipeline_);
+            pass.SetBindGroup(0, textures_.at(0).groups[0]);
+            if (active.count) {
+                pass.SetStencilReference(0);
+                pass.DrawIndexed(active.count, 1, active.first);
+            }
+            active = batch.clip;
+            if (active.count) {
+                pass.SetStencilReference(1);
+                pass.DrawIndexed(active.count, 1, active.first);
+                pass.SetStencilReference(active.inverse ? 0 : 1);
+            }
+            last = nullptr;
+        }
         const auto found = images.find(batch.texture);
         const auto key = found == images.end() || !texture(found->first, found->second) ? 0 : found->first;
         if (!last || last->blend != batch.blend)
-            pass.SetPipeline(pipelines_[static_cast<unsigned>(batch.blend)]);
+            pass.SetPipeline((active.count ? clipped_pipelines_ : pipelines_)[static_cast<unsigned>(batch.blend)]);
         if (!last || key != bound_key || last->filter != batch.filter)
             pass.SetBindGroup(0, textures_.at(key).groups[static_cast<unsigned>(batch.filter)]);
         pass.DrawIndexed(batch.count, 1, batch.first);

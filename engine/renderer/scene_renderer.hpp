@@ -56,6 +56,7 @@ class SceneRenderer {
     wgpu::Surface surface_;
     wgpu::Device device_;
     render::GpuScene scene_;
+    wgpu::Texture stencil_;
     bool ready_ = false;
     wgpu::TextureFormat view_format_ = wgpu::TextureFormat::Undefined;
     wgpu::TextureFormat format_ = wgpu::TextureFormat::Undefined;

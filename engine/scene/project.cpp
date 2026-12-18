@@ -155,6 +155,8 @@ std::size_t rig_bytes(const RigDefinition& definition) {
             bytes += vertex.influences.capacity() * sizeof(MeshInfluence);
         return bytes;
     }
+    if (const auto mask = std::get_if<ClippingAttachmentDefinition>(&definition))
+        return mask->vertices.capacity() * sizeof(Vector2);
     if (const auto box = std::get_if<BoundingBoxAttachmentDefinition>(&definition))
         return box->vertices.capacity() * sizeof(Vector2);
     if (const auto slot=std::get_if<SlotDefinition>(&definition)) return slot->key.capacity();
@@ -383,6 +385,8 @@ struct Project::State::Draft {
                 if (!resolve(mesh)) return false;
         if (auto drive = std::get_if<DriveDefinition>(&definition))
             return resolve(drive->source) && resolve(drive->target);
+        if (auto mask = std::get_if<ClippingAttachmentDefinition>(&definition))
+            return resolve(mask->end_slot);
         if (auto attachment = std::get_if<MeshAttachmentDefinition>(&definition))
             return resolve(attachment->mesh);
         if (auto character=std::get_if<CharacterDefinition>(&definition)) {
@@ -512,7 +516,8 @@ struct Project::State::Draft {
         if (!before) return fail(invalid_id, "Object does not exist");
         if (!finite(command.local)) return fail(invalid_transform, "Local transform must be finite");
         if ((std::holds_alternative<PointAttachmentDefinition>(before->rig) ||
-             std::holds_alternative<BoundingBoxAttachmentDefinition>(before->rig)) && !command.local.inverse())
+             std::holds_alternative<BoundingBoxAttachmentDefinition>(before->rig) ||
+             std::holds_alternative<ClippingAttachmentDefinition>(before->rig)) && !command.local.inverse())
             return fail(invalid_transform, "Attachment transform must be invertible");
         auto value = *before;
         value.local = command.local;
@@ -1051,7 +1056,8 @@ struct Project::State::Draft {
                             !std::holds_alternative<ControlDefinition>(record.rig) &&
                             !std::holds_alternative<DriveDefinition>(record.rig) &&
                             !std::holds_alternative<StackStrengthDefinition>(record.rig) &&
-                            !std::holds_alternative<BoundingBoxAttachmentDefinition>(record.rig));
+                            !std::holds_alternative<BoundingBoxAttachmentDefinition>(record.rig) &&
+                            !std::holds_alternative<ClippingAttachmentDefinition>(record.rig));
                 }))
                 return fail(invalid_reference, "Invalid external skeleton subtree");
             std::set<ObjectId> visited{source};
@@ -1185,6 +1191,8 @@ struct Project::State::Draft {
                 drive->source = mapped(drive->source);
                 drive->target = mapped(drive->target);
             }
+            if (auto mask = std::get_if<ClippingAttachmentDefinition>(&record.rig))
+                mask->end_slot = mapped(mask->end_slot);
             if (auto attachment = std::get_if<MeshAttachmentDefinition>(&record.rig))
                 attachment->mesh = mapped(attachment->mesh);
             if (auto* clip = std::get_if<AnimationDefinition>(&record.rig)) {

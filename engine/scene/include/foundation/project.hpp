@@ -360,9 +360,17 @@ struct BoundingBoxAttachmentDefinition {
     bool operator==(const BoundingBoxAttachmentDefinition&) const = default;
 };
 
+/// A slot-owned local polygon masking subsequent slots through end_slot.
+struct ClippingAttachmentDefinition {
+    std::vector<Vector2> vertices;
+    ObjectId end_slot;
+    bool inverse = false;
+    bool operator==(const ClippingAttachmentDefinition&) const = default;
+};
+
 using RigDefinition=std::variant<std::monostate,SkeletonDefinition,BoneDefinition,SlotDefinition,
                                  RegionDefinition,SkinDefinition,ConstraintDefinition,CharacterDefinition,AnimationDefinition,
-                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition,BoundingBoxAttachmentDefinition>;
+                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition,BoundingBoxAttachmentDefinition,ClippingAttachmentDefinition>;
 
 /// Refers to the object created by an earlier zero-based command in the same group.
 /// Valid only in typed rig creation, UpdateRig and rig reference fields.

@@ -373,6 +373,15 @@ void Viewport::draw() {
             }
         }
     if (overlays_) {
+        for (const auto& clip : scene_.clipping_overlay) {
+            if (std::ranges::find(selected_, clip.id) == selected_.end()) continue;
+            const auto& vertices = clip.mesh.vertices;
+            for (std::size_t i = 0; i < vertices.size(); ++i) {
+                const auto& a = vertices[i];
+                const auto& b = vertices[(i + 1) % vertices.size()];
+                geometry_.line({a.x, a.y}, {b.x, b.y}, 2 * unit, {0.75f, 0.5f, 1, 1});
+            }
+        }
         for (const auto& hitbox : scene_.evaluated_hitboxes) {
             const bool selected = std::ranges::find(selected_, hitbox.id) != selected_.end();
             const render::Color color = selected ? render::Color{1, 0.67f, 0.18f, 1} :

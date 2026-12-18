@@ -2310,3 +2310,11 @@ Core coverage is **52/87 (59.8%)**. Windows native and D3D12 runtime remain NOT 
 Independent review passed. Release native tests passed 3/3, including editor.hitbox-attachment (1.30 s), editor.point-attachment and editor.gpu-animation-smoke. The hitbox fixture checks cancellation, self-intersection rejection, one-entry creation, exact edit history, skin mapping, rotated and animated world coordinates, bounds, and Metal overlay pixels. It checks the stepped key, its preview, exact undo/redo, and evaluated state after reopen. Focused Rig and RigFormat regressions passed 18/18.
 
 Core coverage is **53/87 (60.9%)**. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-031 clipping attachments
+
+**Implemented / PASS in macOS ARM64 Release.** Setup authors a bone-following polygon through the Rig form and maps it to a skin key. Animate keys the slot attachment channel. The first valid mask clips subsequent slots through its inclusive end in evaluated painter order. A reversed end or overlapping start is inactive and diagnosed. Inverse mode keeps fragments outside the polygon. The format version ceiling is unchanged, and older readers may reject the typed record.
+
+Independent review passed. Focused tests passed 5/5, including editor.clipping-attachment (1.38 s), hitbox, GPU deformation, the four-mode pixel regression, and the Rig oracle for transformed polygons, empty end slots, overlap rejection, and recovery following animated reorder. The native fixture verifies normal and inverse coverage of 80,802 red pixels each in Setup and an unchanged count of 161,604 blue pixels after the end slot. In Animate the fixture keys Hidden through the production action and checks the masked area against the full 78,390-red-pixel frame at the same extent. It repeats the paired comparison after reopen and checks exact mask and clip records. Earlier same-count comparisons across workspace or reopen camera changes failed. The final fixture checks geometry and color at matching extents within each session. The additional focused Rig and RigFormat regression run passed 28/28.
+
+Core coverage is **54/87 (62.0%)**. Runtime hosts, Windows native and D3D12 remain NOT VERIFIED.

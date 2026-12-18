@@ -1,4 +1,5 @@
 #pragma once
+#include <deque>
 #include "foundation/animation.hpp"
 #include "renderer/gpu_scene.hpp"
 #include <QSize>
@@ -100,6 +101,7 @@ class ViewportScene {
     std::vector<TargetOverlay> targets;
     std::map<ObjectId, Transform2D> evaluated_points;
     std::vector<EvaluatedHitbox> evaluated_hitboxes;
+    std::deque<render::ClipMask> clipping_overlay;
     void pose_mode(bool value);
     [[nodiscard]] bool posed() const noexcept { return pose_mode_; }
     void reset_pose();

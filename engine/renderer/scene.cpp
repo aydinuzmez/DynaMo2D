@@ -47,6 +47,15 @@ const Item* pick_item(std::span<const Item> items, Vector2 p) noexcept {
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
         if (!it->visible || !it->id || it->tint[3] <= 0 || !it->mesh || !it->mesh->valid())
             continue;
+        if (it->clip) {
+            const auto& mask = it->clip->mesh;
+            if (!mask.valid()) continue;
+            bool inside = false;
+            for (std::size_t i = 0; i < mask.indices.size() && !inside; i += 3)
+                inside = triangle(p, point(mask.vertices[mask.indices[i]]), point(mask.vertices[mask.indices[i + 1]]),
+                                  point(mask.vertices[mask.indices[i + 2]]));
+            if (inside == it->clip->inverse) continue;
+        }
         const auto local = it->transform.world_to_local(p);
         if (!local)
             continue;
@@ -108,12 +117,13 @@ Color composite(Color s, Color d, Blend mode) noexcept {
     }
     return d;
 }
-void Geometry::batch(TextureKey texture, Blend blend, Filter filter, std::uint32_t count) {
+void Geometry::batch(TextureKey texture, Blend blend, Filter filter, std::uint32_t count, ClipRange clip) {
     if (!batches.empty() && batches.back().texture == texture && batches.back().blend == blend &&
-        batches.back().filter == filter) {
+        batches.back().filter == filter && batches.back().clip == clip &&
+        batches.back().first + batches.back().count == indices.size()) {
         batches.back().count += count;
     } else {
-        batches.push_back({texture, blend, filter, static_cast<std::uint32_t>(indices.size()), count});
+        batches.push_back({texture, blend, filter, static_cast<std::uint32_t>(indices.size()), count, clip});
     }
 }
 void Geometry::rebuild(std::span<const Item> items) {
@@ -124,15 +134,34 @@ void Geometry::rebuild(std::span<const Item> items) {
     append(items);
 }
 void Geometry::append(std::span<const Item> items) {
+    const ClipMask* current = nullptr;
+    ClipRange range;
     for (const auto& item : items) {
         if (!item.visible || !item.mesh || !item.mesh->valid() || item.tint[3] <= 0 ||
             item.mesh->vertices.size() > UINT32_MAX - vertices.size() ||
             item.mesh->indices.size() > UINT32_MAX - indices.size())
             continue;
+        if (item.clip != current) {
+            current = item.clip;
+            range = {};
+            if (current) {
+                const auto& mask = current->mesh;
+                if (mask.vertices.size() > UINT32_MAX - vertices.size() - item.mesh->vertices.size() ||
+                    mask.indices.size() > UINT32_MAX - indices.size() - item.mesh->indices.size()) {
+                    current = nullptr;
+                    continue;
+                }
+                const auto mask_base = static_cast<std::uint32_t>(vertices.size());
+                range = {static_cast<std::uint32_t>(indices.size()),
+                         static_cast<std::uint32_t>(mask.indices.size()), current->inverse};
+                vertices.insert(vertices.end(), mask.vertices.begin(), mask.vertices.end());
+                for (const auto index : mask.indices) indices.emplace_back(mask_base + index);
+            }
+        }
         const auto base = static_cast<std::uint32_t>(vertices.size());
         if (item.skin.mesh)
             skin_ranges.push_back({base, item.skin, item.transform});
-        batch(item.texture, item.blend, item.filter, static_cast<std::uint32_t>(item.mesh->indices.size()));
+        batch(item.texture, item.blend, item.filter, static_cast<std::uint32_t>(item.mesh->indices.size()), range);
         for (auto v : item.mesh->vertices) {
             const auto p = item.transform.local_to_world(point(v));
             constexpr double max = std::numeric_limits<float>::max();

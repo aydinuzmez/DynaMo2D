@@ -17,6 +17,55 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, ClippingResolvesInclusiveEmptyEndOverlapAndAnimatedOrder) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto bone = add(project, "Bone", rig, BoneDefinition{}, {{0, -1, 1, 0}, {10, 20}});
+    const auto start = add(project, "Start", bone, SlotDefinition{0, "mask"});
+    const auto overlap = add(project, "Overlap", bone, SlotDefinition{1, "mask"});
+    const auto end = add(project, "Empty end", bone, SlotDefinition{2, ""});
+    const auto last = add(project, "Last", bone, SlotDefinition{3, ""});
+    const std::vector<Vector2> triangle{{0, 0}, {4, 0}, {0, 3}};
+    const auto first = add(project, "First", start, ClippingAttachmentDefinition{triangle, end, false});
+    const auto second = add(project, "Second", overlap, ClippingAttachmentDefinition{triangle, last, true});
+    add(project, "Default", rig, SkinDefinition{true, {{start, "mask", first}, {overlap, "mask", second}}});
+    const auto clip = add(project, "Order", {}, AnimationDefinition{rig, 48000, 24, {},
+        {{start, AnimationChannel::draw_order, {{1, 0, 0., Interpolation::stepped},
+            {2, 12000, 4., Interpolation::stepped}, {3, 24000, 0., Interpolation::stepped}}},
+         {overlap, AnimationChannel::draw_order, {{4, 0, 1., Interpolation::stepped},
+            {5, 24000, 3., Interpolation::stepped}}},
+         {last, AnimationChannel::draw_order, {{6, 0, 3., Interpolation::stepped},
+            {7, 24000, 4., Interpolation::stepped}}}}});
+    const auto original = project.object(first);
+    const auto rev = project.revision();
+    EXPECT_FALSE(project.execute(UpdateRig{first, ClippingAttachmentDefinition{triangle, start, false}}));
+    EXPECT_EQ(project.object(first), original);
+    EXPECT_EQ(project.revision(), rev);
+    const auto compiled = compile_rig(project, rig);
+    ASSERT_TRUE(compiled);
+    const auto animation = compile_animation(project, clip);
+    ASSERT_TRUE(animation);
+    RigPose pose(*compiled);
+    AnimationMixer mixer;
+    const auto sample = [&](AnimationTick tick) {
+        return mixer.sample(pose, std::array{AnimationLayer{animation->get(), tick}});
+    };
+    ASSERT_TRUE(sample(0));
+    ASSERT_EQ(pose.clipping_masks().size(), 1);
+    EXPECT_EQ(pose.clipping_masks().front().id, first);
+    EXPECT_EQ(pose.clipping_masks().front().vertices, (std::vector<Vector2>{{10,20},{10,24},{7,20}}));
+    EXPECT_EQ(pose.painter_slots()[2], end);
+    ASSERT_TRUE(sample(12000));
+    ASSERT_EQ(pose.clipping_masks().size(), 1);
+    EXPECT_EQ(pose.clipping_masks().front().id, second);
+    ASSERT_TRUE(sample(24000));
+    ASSERT_EQ(pose.clipping_masks().size(), 2);
+    EXPECT_EQ(pose.clipping_masks()[0].id, first);
+    EXPECT_EQ(pose.clipping_masks()[1].id, second);
+    EXPECT_EQ(pose.painter_slots()[1], end);
+    EXPECT_EQ(project.revision(), rev);
+}
+
 TEST(Rig, PointAttachmentEvaluatesAndRejectsInvalidWrites) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});

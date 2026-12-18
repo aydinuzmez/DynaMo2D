@@ -72,6 +72,16 @@ bool finite(Transform2D t) {
     return finite(t.translation) && std::isfinite(a) && std::isfinite(b) && std::isfinite(c) &&
            std::isfinite(d);
 }
+auto triangulate_attachment(std::span<const Vector2> polygon) {
+    std::vector<MeshVertex> vertices;
+    std::vector<MeshVertexId> boundary;
+    for (const auto point : polygon) {
+        const MeshVertexId id{1, vertices.size() + 1};
+        vertices.push_back({id, point, {}, {}});
+        boundary.push_back(id);
+    }
+    return triangulate_mesh_boundary(vertices, boundary);
+}
 bool unit(double v) { return v >= 0 && v <= 1; }
 bool color(const std::array<double, 4>& c) { return std::ranges::all_of(c, unit); }
 Matrix2 rotation(double angle) { return Transform2D::from_components({}, angle).linear; }
@@ -254,7 +264,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return error(duplicate, "Multiple fallback skins");
             std::set<std::pair<ObjectId, std::string>> keys;
             for (const auto& entry : skin.entries) {
-                if (kind(entry.slot) != 3 || (kind(entry.region) != 4 && kind(entry.region) != 10 && kind(entry.region) != 19) ||
+                if (kind(entry.slot) != 3 || (kind(entry.region) != 4 && kind(entry.region) != 10 && kind(entry.region) != 19 && kind(entry.region) != 20) ||
                     get(entry.region)->parent != entry.slot || owner(entry.slot) != r.parent)
                     return error(invalid_reference, "Invalid skin mapping reference");
                 if (entry.key.empty() || !project_detail::valid_text(entry.key))
@@ -543,22 +553,20 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (r.parent || !r.asset)
                 return error(invalid_reference, "Reference images must be project roots with an asset");
             break;
-        case 19: {
-            const auto& polygon = std::get<BoundingBoxAttachmentDefinition>(r.rig).vertices;
+        case 19:
+        case 20: {
+            const auto* mask = std::get_if<ClippingAttachmentDefinition>(&r.rig);
+            const auto& polygon = mask ? mask->vertices : std::get<BoundingBoxAttachmentDefinition>(r.rig).vertices;
+            if (mask && (kind(mask->end_slot) != 3 || mask->end_slot == r.parent ||
+                         owner(mask->end_slot) != owner(r.parent)))
+                return error(invalid_reference, "Clipping requires a distinct end slot in the same rig");
             if (parent_kind != 3 || r.asset)
-                return error(invalid_reference, "A hitbox requires a slot and cannot reference an image");
+                return error(invalid_reference, "A polygon attachment requires a slot and cannot reference an image");
             if (!r.local.inverse())
-                return error(invalid_transform, "Hitbox transform must be invertible");
+                return error(invalid_transform, "Polygon attachment transform must be invertible");
             if (polygon.size() < 3 || polygon.size() > 256)
-                return error(malformed, "A hitbox requires 3–256 vertices");
-            std::vector<MeshVertex> vertices;
-            std::vector<MeshVertexId> boundary;
-            for (const auto point : polygon) {
-                const MeshVertexId id{1, vertices.size() + 1};
-                vertices.push_back({id, point, {}, {}});
-                boundary.push_back(id);
-            }
-            if (const auto triangles = triangulate_mesh_boundary(vertices, boundary); !triangles)
+                return error(malformed, "A polygon attachment requires 3–256 vertices");
+            if (const auto triangles = triangulate_attachment(polygon); !triangles)
                 return std::unexpected(triangles.error());
             break;
         }
@@ -634,6 +642,13 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
             descend(r.id);
         } else if (const auto region = std::get_if<RegionDefinition>(&r.rig)) {
             rig->regions_.emplace(r.id, CompiledRig::Region{r.id, r.parent, r.asset, r.local, *region});
+        } else if (const auto mask = std::get_if<ClippingAttachmentDefinition>(&r.rig)) {
+            const auto triangles = triangulate_attachment(mask->vertices);
+            if (!triangles) return std::unexpected(triangles.error());
+            std::vector<std::uint32_t> indices;
+            for (const auto& triangle : *triangles)
+                for (auto vertex : triangle) indices.push_back(static_cast<std::uint32_t>(vertex.sequence - 1));
+            rig->clip_attachments_.emplace(r.id, CompiledRig::ClipAttachment{r.local, *mask, std::move(indices)});
         } else if (const auto box = std::get_if<BoundingBoxAttachmentDefinition>(&r.rig)) {
             rig->hitbox_attachments_.emplace(r.id, CompiledRig::HitboxAttachment{r.local, *box});
         } else if (std::holds_alternative<PointAttachmentDefinition>(r.rig)) {
@@ -1388,6 +1403,11 @@ void RigPose::preview_mesh_rest(ObjectId mesh, const RestPositions& positions) {
 void RigPose::attachments() {
     recomputed_warp_stages_.clear();
     recomputed_stack_stages_.clear();
+    clipping_masks_.clear();
+    if (!definition_->clip_attachments_.empty())
+        std::erase_if(diagnostics_, [](const auto& item) { return item.code == "invalid_clipping_range" ||
+                                                               item.code == "overlapping_clipping_mask"; });
+    painter_slots_.clear();
     hitboxes_.clear();
     regions_.clear();
     meshes_.clear();
@@ -1427,6 +1447,17 @@ void RigPose::attachments() {
             id = region_id(fallback);
         if (!id)
             continue;
+        if (const auto found = definition_->clip_attachments_.find(id); found != definition_->clip_attachments_.end()) {
+            const auto& mask = found->second;
+            const auto transform = world_[slot.bone] * mask.local;
+            if (!transform.inverse()) continue;
+            EvaluatedClippingMask output{id, slot.id, mask.definition.end_slot, {}, mask.definition.inverse, mask.indices};
+            for (auto vertex : mask.definition.vertices)
+                output.vertices.push_back(transform.local_to_world(vertex));
+            if (std::ranges::all_of(output.vertices, [](Vector2 point) { return finite(point); }))
+                clipping_masks_.push_back(std::move(output));
+            continue;
+        }
         if (const auto found = definition_->hitbox_attachments_.find(id); found != definition_->hitbox_attachments_.end()) {
             EvaluatedHitbox hitbox{id, slot.id, {}, {}};
             const auto transform = world_[slot.bone] * found->second.local;
@@ -1822,6 +1853,36 @@ void RigPose::attachments() {
                             {animated ? animated->tint : slot.definition.tint, slot.definition.blend,
                              slot.definition.secondary_tint},
                             (animated_order_ || driven_order_) ? animated->order : slot.definition.order});
+    }
+    if (!clipping_masks_.empty()) {
+        std::vector<std::pair<int, ObjectId>> order;
+        const auto& slots = driven_slots_.empty() ? animated_slots_ : driven_slots_;
+        for (std::size_t i = 0; i < definition_->slots_.size(); ++i) {
+            const auto& slot = definition_->slots_[i];
+            order.emplace_back(animated_order_ || driven_order_ ? slots[i].order : slot.definition.order, slot.id);
+        }
+        std::ranges::sort(order);
+        for (const auto& [rank, id] : order) {
+            static_cast<void>(rank);
+            painter_slots_.push_back(id);
+        }
+        std::map<ObjectId, std::size_t> ranks;
+        for (std::size_t i = 0; i < painter_slots_.size(); ++i) ranks.emplace(painter_slots_[i], i);
+        std::ranges::sort(clipping_masks_, {}, [&](const auto& mask) { return ranks.at(mask.slot); });
+        std::optional<std::size_t> active_end;
+        std::erase_if(clipping_masks_, [&](const auto& mask) {
+            const auto start = ranks.at(mask.slot), end = ranks.at(mask.end_slot);
+            if (end <= start) {
+                diagnostics_.push_back({mask.id, "invalid_clipping_range"});
+                return true;
+            }
+            if (active_end && start <= *active_end) {
+                diagnostics_.push_back({mask.id, "overlapping_clipping_mask"});
+                return true;
+            }
+            active_end = end;
+            return false;
+        });
     }
     if (animated_order_ || driven_order_)
         std::ranges::sort(regions_, {}, [](const EvaluatedRegion& region) {

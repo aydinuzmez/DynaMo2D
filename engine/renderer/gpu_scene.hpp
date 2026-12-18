@@ -41,7 +41,8 @@ class GpuScene {
     wgpu::Device device_;
     wgpu::Queue queue_;
     wgpu::BindGroupLayout layout_;
-    std::array<wgpu::RenderPipeline, 4> pipelines_;
+    std::array<wgpu::RenderPipeline, 4> pipelines_, clipped_pipelines_;
+    wgpu::RenderPipeline mask_pipeline_;
     std::array<wgpu::Sampler, 2> samplers_;
     wgpu::Buffer vertices_, indices_, uniform_;
     std::size_t vertex_capacity_ = 0, index_capacity_ = 0;

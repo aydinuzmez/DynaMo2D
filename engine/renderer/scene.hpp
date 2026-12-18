@@ -53,6 +53,12 @@ struct SkinRange {
     SkinInput skin;
     Transform2D scene_transform;
 };
+/// A triangulated world-space mask for a contiguous set of painter draws.
+struct ClipMask {
+    ObjectId id;
+    Mesh mesh;
+    bool inverse{};
+};
 struct Item {
     ObjectId id;
     Transform2D transform;
@@ -65,6 +71,7 @@ struct Item {
     SkinInput skin{};
     bool mesh_attachment = false;
     std::array<float, 3> secondary_tint{};
+    const ClipMask* clip{};
 };
 
 /// Entries are painter ordered from back to front. The newest matching triangle wins.
@@ -76,12 +83,18 @@ struct Item {
 /// Reference linear blend with a straight-alpha source and opaque destination.
 [[nodiscard]] Color composite(Color source, Color destination, Blend mode) noexcept;
 
+struct ClipRange {
+    std::uint32_t first{}, count{};
+    bool inverse{};
+    bool operator==(const ClipRange&) const = default;
+};
 struct Batch {
     TextureKey texture;
     Blend blend;
     Filter filter;
     std::uint32_t first;
     std::uint32_t count;
+    ClipRange clip{};
 };
 /// Reusable CPU staging. Consecutive compatible items share a draw.
 struct UploadIndex {
@@ -105,7 +118,7 @@ struct Geometry {
     void circle(Vector2 center, double radius, double width, Color color);
 
   private:
-    void batch(TextureKey texture, Blend blend, Filter filter, std::uint32_t count);
+    void batch(TextureKey texture, Blend blend, Filter filter, std::uint32_t count, ClipRange clip = {});
 };
 
 } // namespace foundation::render

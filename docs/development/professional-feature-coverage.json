@@ -724,16 +724,16 @@
       "id": "PRO-031",
       "area": "Attachments and appearance",
       "requirement": "Clipping attachments",
-      "equivalent": "No clipping attachment variant",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Slot-keyed clipping polygons with evaluated inclusive end slot and inverse rendering",
+      "implementation_evidence": ["engine/skeleton/skeleton.cpp", "engine/renderer/gpu_scene.cpp", "editor/application/rig_controls.hpp"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-031-clipping-attachments"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Author animated masks with configurable end slot and inverse clipping.",
+      "gap": "Overlapping masks are rejected in evaluated painter order. Windows native and runtime host clipping remain separately unverified.",
       "acceptance": "Author animated masks with configurable end slot and inverse clipping.",
       "dependencies": [
         "DYN-P07-AC12"

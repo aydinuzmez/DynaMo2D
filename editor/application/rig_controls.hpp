@@ -628,6 +628,14 @@ class RigControls {
         }, input::EditorMode::setup, [this, reference = one_of({18})] {
             return master_setup() && viewport_.selected_objects().size() == 1 && reference();
         });
+        add(menu, "rig.attachment_clipping", "", "", QStringLiteral("New Clipping Attachment…"),
+            [this] { edit_hitbox(false, true); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && slot();
+            });
+        add(menu, "rig.clipping_configure", "", "", QStringLiteral("Configure Clipping…"),
+            [this] { edit_hitbox(true, true); }, input::EditorMode::setup, [this, mask = one_of({20})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && mask();
+            });
         add(menu, "rig.attachment_hitbox", "", "", QStringLiteral("New Bounding Box Attachment…"),
             [this] { edit_hitbox(false); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
@@ -3860,6 +3868,175 @@ class RigControls {
         return true;
     }
 
+    bool exercise_clipping_attachment() {
+        const auto fail = [](int line) { qWarning() << "Native clipping attachment failed" << line; return false; };
+        QTemporaryDir directory;
+        if (!directory.isValid() || !property_animation_) return fail(__LINE__);
+        viewport_.new_project();
+        viewport_.set_display_preferences({false, false, false});
+        auto& project = viewport_.document();
+        const auto save_image = [&](const char* name, render::Image image) {
+            const auto png = render::encode_png(image);
+            QFile file(directory.filePath(name));
+            return !png.empty() && file.open(QIODevice::WriteOnly) &&
+                file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) ==
+                    static_cast<qint64>(png.size());
+        };
+        if (!save_image("red.png", {1, 1, {255, 0, 0, 255}}) ||
+            !save_image("blue.png", {1, 1, {0, 0, 255, 255}})) return fail(__LINE__);
+        const auto red = project.execute(RegisterAsset{"red.png", {}});
+        const auto blue = project.execute(RegisterAsset{"blue.png", {}});
+        if (!red || !blue) return fail(__LINE__);
+        const auto ref = rig_transaction_ref;
+        const auto rig = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Mask rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Mask start", ref(1), {}, {}, SlotDefinition{0, "mask"}},
+            CreateObject{"Inclusive end", ref(1), {}, {}, SlotDefinition{1, "red"}},
+            CreateObject{"After end", ref(1), {}, {}, SlotDefinition{2, "blue"}},
+            CreateObject{"End image", ref(3), {}, red->created_assets.front(), RegionDefinition{}},
+            CreateObject{"Later image", ref(4), {{}, {0, 75}}, blue->created_assets.front(), RegionDefinition{}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true,
+                {{ref(3), "red", ref(5)}, {ref(4), "blue", ref(6)}}}},
+            CreateObject{"Mask clip", {}, {}, {}, AnimationDefinition{ref(0), 48000}}});
+        const auto path = directory.filePath("Clip.dynamo");
+        if (!rig || !viewport_.save_project(path)) return fail(__LINE__);
+        const auto ids = rig->created_objects;
+        const auto configure = [&](bool create, bool inverse) {
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "dynamo.clipping-dialog") return;
+                auto* points = dialog->findChild<QPlainTextEdit*>("hitbox.vertices");
+                auto* end = dialog->findChild<QComboBox*>("clipping.end-slot");
+                auto* invert = dialog->findChild<QCheckBox*>("clipping.inverse");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (points && end && invert && buttons && end->findText("Inclusive end", Qt::MatchStartsWith) >= 0) {
+                    end->setCurrentIndex(end->findText("Inclusive end", Qt::MatchStartsWith));
+                    points->setPlainText("-32 -32\n0 -32\n0 32\n-32 32");
+                    invert->setChecked(inverse);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    delivered = !dialog->isVisible();
+                }
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions_.invoke(create ? "rig.attachment_clipping" : "rig.clipping_configure") && delivered;
+        };
+        viewport_.select_object(ids[2]);
+        if (!configure(true, false)) return fail(__LINE__);
+        const auto mask = viewport_.selected_object();
+        const auto normal = project.object(mask);
+        if (!normal || normal->parent != ids[2] ||
+            std::get<ClippingAttachmentDefinition>(normal->rig).end_slot != ids[3]) return fail(__LINE__);
+        auto skin = std::get<SkinDefinition>(project.object(ids[7])->rig);
+        skin.entries.push_back({ids[2], "mask", mask});
+        if (!project.execute(UpdateRig{ids[7], skin})) return fail(__LINE__);
+        viewport_.prepare_authoring_frame();
+        if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
+        struct Sample { std::uint64_t red{}, blue{}, sum_x{}; std::uint32_t width{}, height{}; };
+        const auto capture = [&]() -> std::optional<Sample> {
+            const auto image_path = directory.filePath("frame.png");
+            QEventLoop wait;
+            const QPointer<QEventLoop> loop(&wait);
+            const auto captured = std::make_shared<bool>();
+            viewport_.capture(image_path, [captured, loop](bool ok) { *captured = ok; if (loop) loop->quit(); });
+            QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+            if (!*captured) wait.exec();
+            QFile file(image_path);
+            if (!*captured || !file.open(QIODevice::ReadOnly)) return {};
+            const auto bytes = file.readAll();
+            const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                   static_cast<std::size_t>(bytes.size())});
+            if (!image) return {};
+            Sample result{0, 0, 0, image->width, image->height};
+            for (std::size_t i = 0; i < image->rgba.size(); i += 4) {
+                const auto* pixel = image->rgba.data() + i;
+                if (pixel[0] > 240 && pixel[1] < 20 && pixel[2] < 20) {
+                    ++result.red;
+                    result.sum_x += (i / 4) % image->width;
+                }
+                if (pixel[0] < 20 && pixel[1] < 20 && pixel[2] > 240) ++result.blue;
+            }
+            return result;
+        };
+        const auto left = capture();
+        viewport_.select_object(mask);
+        const auto history = project.history_usage();
+        if (!left || left->red < 100 || left->blue < 100 || !configure(false, true) ||
+            project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
+        const auto inverse = project.object(mask);
+        const auto right = capture();
+        if (!right || !right->red || left->blue != right->blue ||
+            left->sum_x * right->red >= right->sum_x * left->red || !actions_.invoke("history.undo") ||
+            project.object(mask) != normal) return fail(__LINE__);
+        const auto same_extent = [](const auto& a, const auto& b) {
+            return a && b && a->width == b->width && a->height == b->height;
+        };
+        const auto same = [&](const auto& a, const auto& b) {
+            return same_extent(a, b) && a->red == b->red && a->blue == b->blue && a->sum_x == b->sum_x;
+        };
+        if (!same(capture(), left) || !actions_.invoke("history.redo") ||
+            project.object(mask) != inverse || !same(capture(), right)) return fail(__LINE__);
+        if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 0)) return fail(__LINE__);
+        viewport_.set_display_preferences({false, false, false});
+        viewport_.prepare_authoring_frame();
+        if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
+        const auto animate_masked = capture();
+        if (!animate_masked || !animate_masked->red || !animate_masked->blue ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[8], 24000)) return fail(__LINE__);
+        viewport_.select_object(ids[2]);
+        bool hidden = false;
+        QObject callbacks;
+        QTimer::singleShot(0, &callbacks, [&] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* combo = dialog->findChild<QComboBox*>();
+            if (!combo || combo->findText("Hidden") < 0) { dialog->reject(); return; }
+            combo->setCurrentIndex(combo->findText("Hidden"));
+            hidden = true;
+            dialog->accept();
+        });
+        const auto before_key = project.revision();
+        if (!actions_.invoke("rig.slot_attachment") || !hidden ||
+            project.revision() != before_key || !actions_.invoke("animation.key_edited") ||
+            project.revision() != before_key + 1) return fail(__LINE__);
+        const auto keyed = project.object(ids[8]);
+        const auto& tracks = std::get<AnimationDefinition>(keyed->rig).tracks;
+        if (tracks.size() != 1 || tracks.front().target != ids[2] ||
+            tracks.front().channel != AnimationChannel::attachment || tracks.front().keys.size() != 1 ||
+            tracks.front().keys.front().time != 24000 ||
+            tracks.front().keys.front().interpolation != Interpolation::stepped ||
+            tracks.front().keys.front().value != std::variant<double, std::string>{std::string{}})
+            return fail(__LINE__);
+        const auto check_half = [&](const auto& masked, const auto& full) {
+            // A half-plane splits the red quad. Rounding the two pixel edges can
+            // change area by one column; the separate blue quad must be identical.
+            if (same_extent(masked, full) && masked->red && masked->blue && full->red &&
+                full->blue == masked->blue && full->red >= masked->red * 19 / 10 &&
+                full->red <= masked->red * 21 / 10 &&
+                masked->sum_x * full->red > full->sum_x * masked->red) return true;
+            if (masked && full) qWarning() << "Masked and full extent, red, blue, X sum"
+                << masked->width << masked->height << masked->red << masked->blue << masked->sum_x
+                << full->width << full->height << full->red << full->blue << full->sum_x;
+            return false;
+        };
+        const auto unmasked = capture();
+        if (!check_half(animate_masked, unmasked)) return fail(__LINE__);
+        if (!viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(mask) != inverse || viewport_.document().object(ids[8]) != keyed ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[8], 0)) return fail(__LINE__);
+        viewport_.set_display_preferences({false, false, false});
+        viewport_.prepare_authoring_frame();
+        if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
+        const auto reopened_masked = capture();
+        if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 24000) ||
+            !check_half(reopened_masked, capture())) return fail(__LINE__);
+        qInfo() << "Native clipping inclusive/inverse/key/history/reopen pixels"
+                << left->red << right->red << unmasked->red << left->blue;
+        return true;
+    }
+
     bool exercise_hitbox_attachment() {
         const auto fail = [](int line) { qWarning() << "Native hitbox attachment failed" << line; return false; };
         if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
@@ -5201,7 +5378,7 @@ class RigControls {
         static constexpr std::array titles{
             "Object", "Skeleton", "Bone", "Slot", "Region Attachment", "Skin", "Constraint",
             "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
-            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image", "Bounding Box Attachment"};
+            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image", "Bounding Box Attachment", "Clipping Attachment"};
         const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
             record ? QString::fromLatin1(titles.at(record->rig.index())) : QStringLiteral("Properties");
         const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
@@ -5761,6 +5938,7 @@ class RigControls {
                                    std::holds_alternative<MeshAttachmentDefinition>(record.rig) ||
                                    std::holds_alternative<PointAttachmentDefinition>(record.rig) ||
                                    std::holds_alternative<BoundingBoxAttachmentDefinition>(record.rig) ||
+                                   std::holds_alternative<ClippingAttachmentDefinition>(record.rig) ||
                                    std::holds_alternative<ReferenceImageDefinition>(record.rig);
         if (field >= 5 && transformable) {
             const auto components = editable_linear_transform(record.local.linear);
@@ -6684,7 +6862,7 @@ class RigControls {
             constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
                                        "Region", "Skin",     "Constraint", "Character", "Animation",
                                        "Mesh", "Mesh attachment", "FFD vertex", "Warp", "Warp point",
-                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment", "Reference image", "Bounding box attachment"};
+                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment", "Reference image", "Bounding box attachment", "Clipping attachment"};
             static_assert(kinds.size() == std::variant_size_v<RigDefinition>);
         item.setText(0, QString::fromStdString(record.name));
         item.setText(1, QString::fromLatin1(kinds[record.rig.index()]));
@@ -7763,28 +7941,44 @@ class RigControls {
         });
     }
 
-    void edit_hitbox(bool configure) {
+    void edit_hitbox(bool configure, bool mask = false) {
         if (!master_setup() || viewport_.selected_objects().size() != 1) return;
         const auto target = selected();
-        if (!target || (configure ? !std::holds_alternative<BoundingBoxAttachmentDefinition>(target->rig) :
-                                    !std::holds_alternative<SlotDefinition>(target->rig))) return;
-        const auto original = configure ? std::get<BoundingBoxAttachmentDefinition>(target->rig) :
-            BoundingBoxAttachmentDefinition{{{-20, -20}, {20, -20}, {20, 20}, {-20, 20}}};
+        if (!target || target->rig.index() != (configure ? (mask ? 20U : 19U) : 3U)) return;
+        const auto slot = configure ? target->parent : target->id;
+        const auto original_mask = configure && mask ? std::get<ClippingAttachmentDefinition>(target->rig) :
+            ClippingAttachmentDefinition{};
+        const auto original = !configure ? std::vector<Vector2>{{-20, -20}, {20, -20}, {20, 20}, {-20, 20}} :
+            mask ? original_mask.vertices : std::get<BoundingBoxAttachmentDefinition>(target->rig).vertices;
         QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.hitbox-dialog");
-        dialog.setWindowTitle(configure ? "Configure Bounding Box" : "New Bounding Box Attachment");
+        dialog.setObjectName(mask ? "dynamo.clipping-dialog" : "dynamo.hitbox-dialog");
+        dialog.setWindowTitle(mask ? (configure ? "Configure Clipping" : "New Clipping Attachment") :
+                                    (configure ? "Configure Bounding Box" : "New Bounding Box Attachment"));
         QFormLayout form(&dialog);
-        QLineEdit name(configure ? QString::fromStdString(target->name) : QStringLiteral("Hitbox"));
+        QLineEdit name(configure ? QString::fromStdString(target->name) : (mask ? QStringLiteral("Mask") : QStringLiteral("Hitbox")));
         name.setObjectName("hitbox.name");
         QPlainTextEdit vertices;
         vertices.setObjectName("hitbox.vertices");
         vertices.setAccessibleName("Local polygon vertices");
         QStringList rows;
-        for (const auto point : original.vertices)
+        for (const auto point : original)
             rows << QStringLiteral("%1 %2").arg(point.x, 0, 'g', 17).arg(point.y, 0, 'g', 17);
         vertices.setPlainText(rows.join("\n"));
         form.addRow("Name", &name);
         form.addRow("Local X Y per line (3–256, ordered)", &vertices);
+        QComboBox end;
+        end.setObjectName("clipping.end-slot");
+        QCheckBox inverse("Inverse clipping");
+        inverse.setObjectName("clipping.inverse");
+        inverse.setChecked(original_mask.inverse);
+        std::vector<std::pair<ObjectId, QString>> slots;
+        if (mask) {
+            for (const auto& record : rig_records<SlotDefinition>(skeleton_owner(slot)))
+                if (record.id != slot) slots.emplace_back(record.id, rig_item_name(record));
+            fill_rig_choices(end, slots, original_mask.end_slot);
+            form.addRow("Inclusive end slot", &end);
+            form.addRow(&inverse);
+        }
         QLabel hint("Map this attachment to a skin key on its slot to activate it. Animate uses slot attachment keys.");
         hint.setWordWrap(true);
         form.addRow(&hint);
@@ -7801,10 +7995,13 @@ class RigControls {
             }
             std::vector<ProjectCommand> commands;
             const auto label = name.text().trimmed().toStdString();
-            if (!configure) commands.emplace_back(CreateObject{label, target->id, {}, {}, box});
+            RigDefinition definition = mask
+                ? RigDefinition{ClippingAttachmentDefinition{std::move(box.vertices), rig_choice(end, slots), inverse.isChecked()}}
+                : RigDefinition{std::move(box)};
+            if (!configure) commands.emplace_back(CreateObject{label, slot, {}, {}, definition});
             else {
                 if (label != target->name) commands.emplace_back(RenameObject{target->id, label});
-                if (box != original) commands.emplace_back(UpdateRig{target->id, box});
+                if (definition != target->rig) commands.emplace_back(UpdateRig{target->id, definition});
             }
             return commands;
         });
@@ -8038,7 +8235,8 @@ class RigControls {
                     const auto item = project.object(id);
                     if (item && (std::holds_alternative<RegionDefinition>(item->rig) ||
                                  std::holds_alternative<MeshAttachmentDefinition>(item->rig) ||
-                                 std::holds_alternative<BoundingBoxAttachmentDefinition>(item->rig)))
+                                 std::holds_alternative<BoundingBoxAttachmentDefinition>(item->rig) ||
+                                 std::holds_alternative<ClippingAttachmentDefinition>(item->rig)))
                         attachments.emplace_back(id, rig_item_name(*item));
                 }
             }
@@ -8157,7 +8355,8 @@ class RigControls {
             if (record && (std::holds_alternative<SlotDefinition>(record->rig) ||
                            std::holds_alternative<RegionDefinition>(record->rig) ||
                            std::holds_alternative<MeshAttachmentDefinition>(record->rig) ||
-                           std::holds_alternative<BoundingBoxAttachmentDefinition>(record->rig)))
+                           std::holds_alternative<BoundingBoxAttachmentDefinition>(record->rig) ||
+                           std::holds_alternative<ClippingAttachmentDefinition>(record->rig)))
                 rigs.insert(skeleton_owner(id));
             const auto children = project.children(id);
             pending.insert(pending.end(), children.begin(), children.end());
