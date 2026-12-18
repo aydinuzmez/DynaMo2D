@@ -1510,7 +1510,26 @@ bool Viewport::exercise_input(QWidget& host) {
     qInfo() << "Native viewport framing, flip, flipped picking and overlays verified at DPR"
             << devicePixelRatio() << "physical pixels" << physical << "mirrored and overlay changes"
             << mirrored_changes << overlay_changes;
-    return true;
+    for (auto* menu : host.window()->findChildren<QMenu*>()) {
+        const auto items = menu->actions();
+        const auto find = [&](const char* id) {
+            return std::ranges::find_if(items, [id](const QAction* action) { return action->data().toString() == id; });
+        };
+        const auto undo = find("history.undo"), redo = find("history.redo");
+        if (undo == items.end() || redo == items.end()) continue;
+        const auto original = document().object(id);
+        if (!original || !document().execute(RenameObject{id, original->name + " fixture"})) return false;
+        const auto refresh_labels = [&] { return QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection); };
+        if (!refresh_labels() || (*undo)->text() != "Undo Rename Object" || (*redo)->text() != "Redo") return false;
+        (*undo)->trigger();
+        if (document().object(id) != original || !refresh_labels() || (*redo)->text() != "Redo Rename Object") return false;
+        (*redo)->trigger();
+        if (document().object(id)->name != original->name + " fixture" || !refresh_labels() ||
+            (*undo)->text() != "Undo Rename Object" || (*redo)->text() != "Redo") return false;
+        qInfo("Native history descriptions follow Undo and Redo transactions");
+        return true;
+    }
+    return nav_fail("history menu actions");
 }
 bool Viewport::exercise_editing() {
     if (scene_.items.empty())
@@ -2432,26 +2451,25 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                                       schedule_draw();
                                   }, std::move(available), required_mode});
     };
-    add(
-        "history.undo", "Undo", "General", "Undo",
-        [this] {
-            cancel_input();
-            const auto revision = document().revision();
-            scene_.history(false);
-            if (deformation_animation_ && document().revision() != revision)
-                deformation_animation_->refresh();
-        },
-        InputContext::global);
-    add(
-        "history.redo", "Redo", "General", "Redo",
-        [this] {
-            cancel_input();
-            const auto revision = document().revision();
-            scene_.history(true);
-            if (deformation_animation_ && document().revision() != revision)
-                deformation_animation_->refresh();
-        },
-        InputContext::global);
+    const auto history = [&](const char* id, const char* label, bool redo) {
+        auto* action = registry.menu(view_menu, {id, label, "General", label, InputContext::global,
+            false, false, [this, redo](Trigger) {
+                cancel_input();
+                const auto revision = document().revision();
+                scene_.history(redo);
+                if (deformation_animation_ && document().revision() != revision)
+                    deformation_animation_->refresh();
+                schedule_draw();
+            }});
+        if (action) QObject::connect(&view_menu, &QMenu::aboutToShow, action, [this, action, label, redo] {
+            const auto description = redo ? document().redo_description() : document().undo_description();
+            const auto base = QString::fromLatin1(label);
+            action->setText(description.empty() ? base : base + u' ' +
+                QString::fromUtf8(description.data(), static_cast<qsizetype>(description.size())));
+        });
+    };
+    history("history.undo", "Undo", false);
+    history("history.redo", "Redo", true);
     add("mesh.stack_viewport_controls", "Edit Selected Stage Controls in Viewport", {}, {},
         [this] { edit_stack_viewport_controls(); }, InputContext::global, {}, [this] {
             return stack_selection_.has_value();

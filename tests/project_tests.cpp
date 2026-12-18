@@ -31,7 +31,10 @@ TEST(Project, IdentityAndSubtreeUndo) {
 
 TEST(Project, AtomicGroupAndOptimisticContext) {
     Project project;
+    EXPECT_TRUE(project.undo_description().empty());
+    EXPECT_TRUE(project.redo_description().empty());
     const auto id = add(project, "Original");
+    EXPECT_EQ(project.undo_description(), "Create Object");
     const auto revision = project.revision();
     const auto usage = project.history_usage();
     const auto context = EditContext{project.id(), revision};
@@ -43,20 +46,30 @@ TEST(Project, AtomicGroupAndOptimisticContext) {
     EXPECT_EQ(project.history_usage().undo_entries, usage.undo_entries);
     EXPECT_EQ(project.revision(), revision);
     EXPECT_EQ(project.object(id)->name, "Original");
+    EXPECT_EQ(project.undo_description(), "Create Object");
+    ASSERT_TRUE(project.execute(RenameObject{id, "Original"}, context));
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_EQ(project.undo_description(), "Create Object");
     const std::vector<ProjectCommand> group{
         RenameObject{id, "One group"}, UpdateSettings{{{"units", "pixels"}}}};
     ASSERT_TRUE(project.execute(group, context));
+    EXPECT_EQ(project.undo_description(), "Edit Project");
     EXPECT_EQ(project.revision(), revision + 1);
     EXPECT_EQ(project.execute(DeleteObject{id}, context).error().code, ProjectErrorCode::stale_revision);
     Project other;
     EXPECT_EQ(project.undo({other.id(), {}}).error().code, ProjectErrorCode::wrong_document);
     ASSERT_TRUE(project.undo());
     EXPECT_TRUE(project.settings().empty());
+    EXPECT_EQ(project.redo_description(), "Edit Project");
     EXPECT_EQ(project.object(id)->name, "Original");
     ASSERT_TRUE(project.redo());
     EXPECT_EQ(project.settings().at("units"), "pixels");
+    EXPECT_EQ(project.undo_description(), "Edit Project");
+    EXPECT_TRUE(project.redo_description().empty());
     ASSERT_TRUE(project.undo());
     ASSERT_TRUE(project.execute(RenameObject{id, "New branch"}));
+    EXPECT_EQ(project.undo_description(), "Rename Object");
+    EXPECT_TRUE(project.redo_description().empty());
     EXPECT_EQ(project.redo().error().code, ProjectErrorCode::no_history);
 }
 

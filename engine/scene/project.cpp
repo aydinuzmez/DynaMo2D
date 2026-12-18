@@ -1706,6 +1706,16 @@ ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> comm
     if (journal.objects.empty() && journal.assets.empty() && !journal.settings && !journal.metadata) return receipt;
     for (const auto& [id, change] : journal.objects) if (!change.before) receipt.created_objects.push_back(id);
     for (const auto& [id, change] : journal.assets) if (!change.before) receipt.created_assets.push_back(id);
+    constexpr std::array<std::string_view, std::variant_size_v<ProjectCommand>> descriptions{
+        "Create Object", "Delete Object", "Rename Object", "Transform Objects", "Reparent Object",
+        "Reorder Objects", "Edit Project Metadata", "Edit Project Settings", "Register Asset", "Remove Asset",
+        "Assign Asset", "Edit Rig Properties", "Duplicate Bone", "Duplicate Rig", "Duplicate Hierarchy",
+        "Make Character Unique", "Edit Animation Keys", "Duplicate Animation", "Edit Mesh Vertices",
+        "Split Mesh Edge", "Flip Mesh Edge", "Add Mesh Vertex", "Add Mesh Face", "Remove Mesh Elements",
+        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset"};
+    const auto type = commands.front().index();
+    journal.description = std::ranges::all_of(commands, [type](const auto& command) { return command.index() == type; })
+        ? descriptions[type] : "Edit Project";
     journal.before_token = state.token;
     journal.after_token = state.revision + 1;
     journal.bytes = journal_bytes(journal);
@@ -1730,6 +1740,14 @@ ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> comm
 
 ProjectResult<EditReceipt> Project::undo(EditContext context) { return state_->replay(EditKind::undo, context); }
 ProjectResult<EditReceipt> Project::redo(EditContext context) { return state_->replay(EditKind::redo, context); }
+
+std::string_view Project::undo_description() const noexcept {
+    return state_->undo_entries.empty() ? std::string_view{} : state_->undo_entries.back().description;
+}
+
+std::string_view Project::redo_description() const noexcept {
+    return state_->redo_entries.empty() ? std::string_view{} : state_->redo_entries.back().description;
+}
 
 HistoryUsage Project::history_usage() const noexcept {
     return {state_->undo_entries.size(), state_->redo_entries.size(), state_->history_bytes};

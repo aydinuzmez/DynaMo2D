@@ -604,6 +604,9 @@ public:
     [[nodiscard]] ProjectResult<EditReceipt> undo(EditContext context = {});
     [[nodiscard]] ProjectResult<EditReceipt> redo(EditContext context = {});
     [[nodiscard]] HistoryUsage history_usage() const noexcept;
+    /// Static human-readable descriptions of the next history entries, empty when unavailable.
+    [[nodiscard]] std::string_view undo_description() const noexcept;
+    [[nodiscard]] std::string_view redo_description() const noexcept;
     /// Inspect aggregate authored counts without copying object or mesh records.
     [[nodiscard]] ProjectStructureUsage structure_usage() const noexcept;
     /// Register a synchronous listener. Keep the returned connection alive to receive future batches.

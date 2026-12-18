@@ -1,7 +1,7 @@
 # Core project API
 
 - `foundation/math.hpp` provides value math, affine conversion, inversion and bounds.
-- `foundation/project.hpp` provides owner-thread queries, command execution, guarded transactions, undo, redo, committed events, runtime snapshots, history accounting and asset presence checks.
+- `foundation/project.hpp` provides owner-thread queries, command execution, guarded transactions, undo, redo, committed events, runtime snapshots, history accounting and asset presence checks. The `undo_description()` and `redo_description()` queries return static labels for the next transaction, or an empty view when its history stack is empty.
 - `foundation/project_format.hpp` provides ID codecs, deterministic JSON and filesystem load and save. Link the optional `foundation_format` target for this adapter.
 
 Select a `Project`, read its `id()` and `revision()`, and supply both in `EditContext` for edits from external clients. Inspect records through `object()`, `asset()`, `children()`, `traversal()`, and `world_transform()`. Use `runtime_snapshot()` for an immutable, dense evaluation view. Check every `ProjectResult` and treat receipt IDs as the authoritative identities of created records.

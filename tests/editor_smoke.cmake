@@ -55,6 +55,7 @@ ${log}")
     endif()
 elseif(MODE STREQUAL "gpu-input-smoke")
     if(NOT log MATCHES "Shortcut dispatch and gesture cancellation true" OR
+       NOT log MATCHES "Native history descriptions follow Undo and Redo transactions" OR
        NOT log MATCHES "Native viewport framing, flip, flipped picking and overlays verified at DPR")
         message(FATAL_ERROR "Input dispatch or viewport navigation did not pass:
 ${log}")

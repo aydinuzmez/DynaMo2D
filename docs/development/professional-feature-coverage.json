@@ -221,20 +221,21 @@
       "id": "PRO-010",
       "area": "Project and authoring",
       "requirement": "Undo, redo and cancellation",
-      "equivalent": "Transactional Project journal and native gesture tests",
+      "equivalent": "Authoritative journal with described Undo and Redo transactions",
       "implementation_evidence": [
-        "editor/application/rig_controls.hpp"
+        "editor/application/rig_controls.hpp",
+        "engine/scene/project.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L183"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-010-undo-redo-and-cancellation"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release native Qt/Metal and C++ journal.",
       "roadmap_ids": [
         "DYN-P07-AC34"
       ],
-      "gap": "Verify cancellation and one-step history across complete authoring surfaces.",
+      "gap": "Windows native remains NOT VERIFIED.",
       "acceptance": "Verify cancellation and one-step history across complete authoring surfaces.",
       "dependencies": [],
       "release": "Core v1.0",

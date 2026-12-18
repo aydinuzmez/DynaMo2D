@@ -15,6 +15,7 @@ struct Delta { std::optional<Record> before; std::optional<Record> after; };
 using Edges = std::set<std::pair<ObjectId, ObjectId>>;
 
 struct Journal {
+    std::string_view description;
     std::map<ObjectId, Delta<ObjectRecord>> objects;
     std::map<AssetId, Delta<AssetRecord>> assets;
     std::optional<std::pair<ProjectMetadata, ProjectMetadata>> metadata;

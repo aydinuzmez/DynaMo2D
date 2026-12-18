@@ -2230,3 +2230,19 @@ Core coverage is **43/87 (49.4%)**. Other #307 requirements and Windows native a
 The two focused C++ tests passed. Independent world-space origin and basis oracles check each component in isolation at half mix, distinct parent-space and world-space target translations, atomic rejection of an invalid Setup influence, and clamping an overshooting animated influence before mixing. The ordered-writer test asserts that the later target wins and downstream recomputation remains clean. Native Metal `editor.constraint-authoring` passed in 3.38 seconds and covers Setup offset authoring, constraint ordering, animation mix preview and keying, history and persistence. Windows native and D3D12 remain NOT VERIFIED. Other requirements in #307 remain open.
 
 Core coverage is **44/87 (50.5%)**.
+
+## PRO-010 undo, redo and cancellation
+
+**Implemented / PASS on macOS ARM64 Release.** Independent review passed. The registered Undo and Redo menu actions show the next authoritative transaction description. The journal supplies labels for typed commands and a single Edit Project label for mixed batches. Failed and no-op operations leave both the journal and its descriptions intact.
+
+Focused Release verification passed 8/8 (17.29 s), including the native menu label transition through real QAction dispatch and the C++ guarded journal check. The §30 authoring surfaces are covered as follows:
+
+| Surface | Scoped native evidence |
+| --- | --- |
+| Gestures and brush strokes | Input cancellation and history regression, plus the dedicated [weight binding fixture](#pro-041-weight-binding-and-painting-acceptance). |
+| Multi-key operations | [Dopesheet retiming and selected-key acceptance](#pro-048-dopesheet-retiming-and-selected-key-acceptance). |
+| Hierarchy and properties | Existing native hierarchy, numeric Inspector and constraint gesture records above, with exact authoring history and cancelled preview restoration. |
+| Shared rig operations | Native shared-rig workflow verifies isolated changes and exact history. |
+| Deformer Stack and Driven Parameters | [Criterion 19 evidence reconciliation](#pro-086-criterion-19-evidence-reconciliation) and [PRO-087 macOS acceptance](#pro-087-macos-acceptance), including guarded edits and restoration. |
+
+Core coverage is **45/87 (51.7%)**. This acceptance is scoped to macOS ARM64. Windows native and D3D12 runtime remain NOT VERIFIED. Historical native exposure and timeout results remain separate.
