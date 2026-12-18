@@ -33,6 +33,7 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] bool is_animating() const noexcept;
     [[nodiscard]] bool exercise();
     [[nodiscard]] bool exercise_ghosting();
+    [[nodiscard]] bool exercise_bone_transfer();
     [[nodiscard]] bool exercise_dopesheet_scale();
     [[nodiscard]] bool exercise_mix_preview();
     void trace_ffd_cold_state(const char* phase) const;

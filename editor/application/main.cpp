@@ -1218,7 +1218,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool ghost_smoke = arguments.contains(QStringLiteral("--gpu-ghosting-smoke"));
     const bool dopesheet_smoke = arguments.contains(QStringLiteral("--gpu-dopesheet-smoke"));
     const bool mix_preview_smoke = arguments.contains(QStringLiteral("--gpu-mix-preview-smoke"));
-    const bool animation_smoke = ghost_smoke || dopesheet_smoke || mix_preview_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
+    const bool bone_transfer_smoke = arguments.contains(QStringLiteral("--gpu-bone-transfer-smoke"));
+    const bool animation_smoke = bone_transfer_smoke || ghost_smoke || dopesheet_smoke || mix_preview_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
     const bool cpu_deformation = arguments.contains(QStringLiteral("--cpu-deformation"));
     const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
@@ -1447,6 +1448,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (animation_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
+                if (bone_transfer_smoke) {
+                    QTimer::singleShot(0, &app, [&] {
+                        app.exit(animation_panel && viewport->isExposed() && animation_panel->exercise_bone_transfer() ? 0 : 1);
+                    });
+                    return;
+                }
                 if (mix_preview_smoke) {
                     QTimer::singleShot(0, &app, [&] {
                         app.exit(animation_panel && animation_panel->exercise_mix_preview() ? 0 : 1);

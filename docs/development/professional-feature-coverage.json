@@ -1176,21 +1176,22 @@
       "id": "PRO-050",
       "area": "Animation",
       "requirement": "Pose clipboard and animation reuse",
-      "equivalent": "SharedClipPreservesCharacterSetupAndSupportsLayering",
+      "equivalent": "Compatible master-rig bone pose and animation key transfer",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "engine/animation/animation.cpp",
+        "editor/application/animation_panel.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L175"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-050-compatible-bone-pose-and-key-transfer"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-TRANSFER",
         "DYN-P07-AC26"
       ],
-      "gap": "Copy poses and animation across compatible rigs with explicit mapping and validation.",
+      "gap": "Cross-rig mapping is limited to bone channels with matching named hierarchy and bind transforms. Windows native remains NOT VERIFIED.",
       "acceptance": "Copy poses and animation across compatible rigs with explicit mapping and validation.",
       "dependencies": [
         "DYN-P07-AC13",

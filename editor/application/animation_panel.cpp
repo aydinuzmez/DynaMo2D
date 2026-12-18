@@ -445,6 +445,130 @@ struct AnimationPanel::State {
     };
     std::map<ObjectId, FfdKeySource> clipboard_ffd_sources;
     std::uint64_t clipboard_session{};
+    std::optional<Revision> clipboard_rig_revision;
+    bool clipboard_pose{};
+
+    using BonePath = std::vector<std::string>;
+    using BoneMap = std::map<BonePath, ObjectRecord>;
+
+    std::optional<BoneMap> bind_bones(ObjectId rig) const {
+        const auto& project = viewport.document();
+        const auto root = project.object(rig);
+        if (!root || !std::holds_alternative<SkeletonDefinition>(root->rig)) return {};
+        BoneMap result;
+        // Walk named parent paths without relying on ID allocation or hierarchy display order.
+        std::vector<std::pair<ObjectId, BonePath>> work{{rig, {}}};
+        while (!work.empty()) {
+            auto [parent, path] = std::move(work.back());
+            work.pop_back();
+            for (auto child : project.children(parent)) {
+                const auto record = project.object(child);
+                if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
+                auto key = path;
+                key.push_back(record->name);
+                if (!result.emplace(key, *record).second) return {};
+                work.emplace_back(child, std::move(key));
+            }
+        }
+        return result;
+    }
+
+    bool master_clip_context() const {
+        return animating() && data && compiled && !timer.isActive() && !incoming &&
+            !viewport.previewed_character();
+    }
+
+    void copy_bone_pose() {
+        if (!master_clip_context()) {
+            status->setText("Pause on a master rig clip to copy a bone pose.");
+            return;
+        }
+        std::vector<AnimationKeyEdit> pose;
+        for (auto target : viewport.selected_objects()) {
+            const auto record = viewport.document().object(target);
+            if (!record || !std::holds_alternative<BoneDefinition>(record->rig) ||
+                !panel.can_edit_inspector_channel(target, AnimationChannel::rotation)) continue;
+            for (unsigned c = 0; c <= static_cast<unsigned>(AnimationChannel::shear_y); ++c) {
+                const auto channel = static_cast<AnimationChannel>(c);
+                const auto neutral = channel == AnimationChannel::scale_x || channel == AnimationChannel::scale_y
+                    ? 1.0 : 0.0;
+                AnimationKey key{0, playback.time(), panel.deformation_value(target, channel, neutral)};
+                pose.push_back({target, channel, 0, key});
+            }
+        }
+        if (pose.empty()) {
+            status->setText("Select bones in the active rig to copy their channel pose.");
+            return;
+        }
+        clipboard = std::move(pose);
+        clipboard_pose = true;
+        clipboard_ffd_sources.clear();
+        clipboard_rig = data->rig;
+        clipboard_session = viewport.project_session();
+        clipboard_rig_revision = viewport.document().rig_revision(clipboard_rig);
+        status->setText("Copied selected bone channel pose.");
+    }
+
+    std::optional<std::map<ObjectId, ObjectId>> confirm_bone_transfer() {
+        const auto reject = [this] {
+            status->setText("Transfer requires matching unique bone paths, bind transforms and bone channels.");
+            return std::optional<std::map<ObjectId, ObjectId>>{};
+        };
+        const auto& project = viewport.document();
+        if (!master_clip_context() || !pending.empty() ||
+            clipboard_rig_revision != project.rig_revision(clipboard_rig)) return reject();
+        const auto source = bind_bones(clipboard_rig), destination = bind_bones(data->rig);
+        if (!source || !destination || source->size() != destination->size()) return reject();
+        std::map<ObjectId, ObjectId> mapping;
+        QStringList rows;
+        const auto label_id = [](ObjectId object) {
+            return QStringLiteral("%1:%2").arg(object.scope, 0, 16).arg(object.sequence, 0, 16);
+        };
+        for (const auto& [path, bone] : *source) {
+            const auto found = destination->find(path);
+            if (found == destination->end() || bone.local != found->second.local) return reject();
+            const auto& a = std::get<BoneDefinition>(bone.rig);
+            const auto& b = std::get<BoneDefinition>(found->second.rig);
+            if (a.inheritance != b.inheritance || a.length != b.length) return reject();
+            mapping.emplace(bone.id, found->second.id);
+            QStringList names;
+            for (const auto& component : path) names << QString::fromStdString(component);
+            rows << QStringLiteral("%1 [%2]  →  %1 [%3]").arg(names.join(" / "), label_id(bone.id), label_id(found->second.id));
+        }
+        for (const auto& key : clipboard)
+            if (key.channel > AnimationChannel::shear_y || !mapping.contains(key.target)) return reject();
+        const auto session = viewport.project_session();
+        const auto captured_revision = project.revision();
+        const auto clip = id;
+        const auto tick = playback.time();
+        const auto source_rig = project.object(clipboard_rig);
+        const auto destination_rig = project.object(data->rig);
+        if (!source_rig || !destination_rig || source_rig->local != destination_rig->local) return reject();
+        QDialog dialog(&panel);
+        dialog.setObjectName("animation.bone-transfer");
+        dialog.setWindowTitle("Transfer Bone Animation");
+        QVBoxLayout layout(&dialog);
+        const auto target_clip = project.object(clip);
+        if (!target_clip) return reject();
+        QLabel heading(QStringLiteral("%1 [%2] → %3 [%4]\nTarget clip: %5 [%6]\nConfirm matching bone paths.")
+            .arg(QString::fromStdString(source_rig->name), label_id(source_rig->id),
+                 QString::fromStdString(destination_rig->name), label_id(destination_rig->id),
+                 QString::fromStdString(target_clip->name), label_id(clip)));
+        heading.setWordWrap(true);
+        layout.addWidget(&heading);
+        QTreeWidget list;
+        list.setHeaderLabel("Source → Target");
+        for (const auto& row : rows) new QTreeWidgetItem(&list, {row});
+        layout.addWidget(&list);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        layout.addWidget(&buttons);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted) return {};
+        if (viewport.project_session() != session || viewport.document().revision() != captured_revision ||
+            id != clip || playback.time() != tick || !master_clip_context() || !pending.empty()) return reject();
+        return mapping;
+    }
 
     std::optional<FfdKeySource> ffd_key_source(ObjectId target) const {
         const auto& project = viewport.document();
@@ -1223,9 +1347,11 @@ struct AnimationPanel::State {
             return;
         const bool had_ffd = !clipboard_ffd_sources.empty();
         clipboard.clear();
+        clipboard_pose = false;
         clipboard_ffd_sources.clear();
         clipboard_rig = data->rig;
         clipboard_session = viewport.project_session();
+        clipboard_rig_revision = viewport.document().rig_revision(clipboard_rig);
         for (const auto& row : data->tracks)
             for (const auto& key : row.keys)
                 if (selection().contains(key.id)) {
@@ -1238,9 +1364,18 @@ struct AnimationPanel::State {
         if (had_ffd || !clipboard_ffd_sources.empty()) draw();
     }
     void paste_keys(bool hold = false) {
-        if (!animating() || !data || clipboard.empty() || clipboard_rig != data->rig)
+        if (!animating() || !data || clipboard.empty())
             return;
         const auto reject = [this] { status->setText(QStringLiteral("The copied keys do not fit the current animation or FFD bindings.")); };
+        if (clipboard_session != viewport.project_session()) return reject();
+        if (clipboard_pose && clipboard_rig == data->rig && (!master_clip_context() || !pending.empty() ||
+            clipboard_rig_revision != viewport.document().rig_revision(clipboard_rig))) return reject();
+        const bool cross_rig = clipboard_rig != data->rig;
+        std::optional<std::map<ObjectId, ObjectId>> mapping;
+        if (cross_rig) {
+            mapping = confirm_bone_transfer();
+            if (!mapping) return;
+        }
         const auto actor = viewport.document().object(viewport.previewed_character());
         const auto* character = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
         const auto start = playback.time();
@@ -1266,6 +1401,7 @@ struct AnimationPanel::State {
             return;
         EditAnimationKeys edits{id, {}};
         for (auto item : clipboard) {
+            if (mapping) item.target = mapping->at(item.target);
             item.id = ++watermark;
             item.value->id = item.id;
             item.value->time = start + (item.value->time - origin);
@@ -1555,6 +1691,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.copy_keys();
         s.paste_keys();
     });
+    add("animation.copy_bone_pose", "Copy Selected Bone Pose", {}, {}, [&s] { s.copy_bone_pose(); }, input::EditorMode::animate);
     add("animation.copy_keys", "Copy Keys", {}, {}, [&s] { s.copy_keys(); });
     add("animation.paste_keys", "Paste Keys at Playhead", {}, {}, [&s] { s.paste_keys(); });
     add("animation.delete_keys", "Delete Selected Keys", {}, {}, [&s] { s.delete_keys(); });
@@ -2944,6 +3081,189 @@ bool AnimationPanel::exercise_mix_preview() {
         if (project.object(record.id) != record) return fail("authored records");
     qInfo("Native ordered additive and override layers and editable weight curves verified");
     qInfo("Native animation mix weights and read-only pose restoration verified");
+    return true;
+}
+
+bool AnimationPanel::exercise_bone_transfer() {
+    auto& s = *state_;
+    const auto fail = [](int line) { qWarning() << "Native bone transfer failed" << line; return false; };
+    s.viewport.new_project();
+    auto& project = s.viewport.document();
+    const auto ref = rig_transaction_ref;
+    const Transform2D child_bind{{}, {10, 0}};
+    const auto fixture = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Source rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Child", ref(1), child_bind, {}, BoneDefinition{}},
+        CreateObject{"Destination rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Root", ref(3), {}, {}, BoneDefinition{}},
+        CreateObject{"Child", ref(4), child_bind, {}, BoneDefinition{}},
+        CreateObject{"Source clip", {}, {}, {}, AnimationDefinition{ref(0), 48000, 24, {},
+            {{ref(1), AnimationChannel::translation_x, {{1, 0, 4., Interpolation::bezier, {0.25, 0.25, 0.75, 0.75}}, {2, 24000, 12.}}},
+             {ref(2), AnimationChannel::translation_y, {{3, 0, 2.}, {4, 24000, 6.}}}}}},
+        CreateObject{"Destination clip", {}, {}, {}, AnimationDefinition{ref(3), 96000}},
+        CreateObject{"Incompatible rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Root", ref(8), {}, {}, BoneDefinition{}},
+        CreateObject{"Child", ref(9), {{}, {11, 0}}, {}, BoneDefinition{}},
+        CreateObject{"Incompatible clip", {}, {}, {}, AnimationDefinition{ref(8), 96000}},
+        CreateObject{"Source slot", ref(1), {}, {}, SlotDefinition{}},
+        CreateObject{"Unsupported clip", {}, {}, {}, AnimationDefinition{ref(0), 48000, 24, {},
+            {{ref(12), AnimationChannel::tint_r, {{1, 0, 0.5}}}}}}});
+    if (!fixture) { qWarning().noquote() << QString::fromStdString(fixture.error().detail); return fail(__LINE__); }
+    const auto ids = fixture->created_objects;
+    const auto source_clip = project.object(ids[6]);
+    const auto destination_clip = project.object(ids[7]);
+    const auto source_root = project.object(ids[1]);
+    const auto target_root = project.object(ids[4]);
+    const auto source_child = project.object(ids[2]);
+    const auto target_child = project.object(ids[5]);
+    const auto rejected = [&](ObjectId target) {
+        const auto before = project.object(target);
+        const auto rev = project.revision();
+        const auto depth = project.history_usage();
+        const auto was_dirty = project.dirty();
+        return s.actions.invoke("animation.paste_keys") && project.object(target) == before &&
+            project.revision() == rev && project.dirty() == was_dirty &&
+            project.history_usage().undo_entries == depth.undo_entries &&
+            project.history_usage().redo_entries == depth.redo_entries &&
+            s.status->text().contains("matching unique bone paths");
+    };
+    if (!exercise_ffd_reopened_clip(ids[13], 0)) return fail(__LINE__);
+    s.selected_keys = {1};
+    if (!s.actions.invoke("animation.copy_keys") || !exercise_ffd_reopened_clip(ids[7], 0) ||
+        !rejected(ids[7])) return fail(__LINE__);
+    if (!exercise_ffd_reopened_clip(ids[6], 12000)) return fail(__LINE__);
+    s.selected_keys = {1, 2, 3, 4};
+    if (!s.actions.invoke("animation.copy_keys") || s.clipboard.size() != 4) return fail(__LINE__);
+    if (!exercise_ffd_reopened_clip(ids[11], 0)) return fail(__LINE__);
+    if (!rejected(ids[11])) return fail(__LINE__);
+    if (!exercise_ffd_reopened_clip(ids[7], 0)) return fail(__LINE__);
+    if (!project.execute(CreateObject{"Child", ids[4], child_bind, {}, BoneDefinition{}}) ||
+        !rejected(ids[7]) || !project.undo()) return fail(__LINE__);
+    if (!project.execute(ReparentObject{ids[5], ids[3], ReparentMode::preserve_local}) ||
+        !rejected(ids[7]) || !project.undo()) return fail(__LINE__);
+    refresh();
+    if (!exercise_ffd_reopened_clip(ids[7], 12000)) return fail(__LINE__);
+    const auto transfer = [&](bool accept) {
+        bool reviewed = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "animation.bone-transfer") return;
+            auto* tree = dialog->findChild<QTreeWidget*>();
+            reviewed = tree && tree->topLevelItemCount() == 2 &&
+                tree->topLevelItem(0)->text(0).contains("Root") &&
+                tree->topLevelItem(1)->text(0).contains("Child");
+            if (reviewed && accept) dialog->accept(); else dialog->reject();
+        });
+        return s.actions.invoke("animation.paste_keys") && reviewed;
+    };
+    const auto revision = project.revision();
+    const auto history = project.history_usage();
+    const auto dirty = project.dirty();
+    const auto unchanged = [&] {
+        return project.object(ids[7]) == destination_clip && project.revision() == revision &&
+            project.dirty() == dirty && project.history_usage().undo_entries == history.undo_entries &&
+            project.history_usage().redo_entries == history.redo_entries;
+    };
+    if (!transfer(false) || !unchanged() || !transfer(true) ||
+        project.revision() != revision + 1 || project.history_usage().undo_entries != history.undo_entries + 1)
+        return fail(__LINE__);
+    const auto transferred = project.object(ids[7]);
+    if (!transferred) return fail(__LINE__);
+    const auto& tracks = std::get<AnimationDefinition>(transferred->rig).tracks;
+    if (tracks.size() != 2) return fail(__LINE__);
+    for (const auto& [target, channel, first, second] : std::array{
+            std::tuple{ids[4], AnimationChannel::translation_x, 4., 12.},
+            std::tuple{ids[5], AnimationChannel::translation_y, 2., 6.}}) {
+        const auto track = std::ranges::find(tracks, target, &AnimationTrack::target);
+        if (track == tracks.end() || track->channel != channel || track->keys.size() != 2 ||
+            track->keys[0].time != 12000 || track->keys[1].time != 36000 ||
+            track->keys[0].value != std::variant<double, std::string>{first} ||
+            track->keys[1].value != std::variant<double, std::string>{second}) return fail(__LINE__);
+    }
+    std::set<std::uint64_t> identities;
+    for (const auto& track : tracks) {
+        const auto& source_tracks = std::get<AnimationDefinition>(source_clip->rig).tracks;
+        const auto original = std::ranges::find(source_tracks, track.channel, &AnimationTrack::channel);
+        if (original == source_tracks.end()) return fail(__LINE__);
+        for (std::size_t k = 0; k < track.keys.size(); ++k)
+            if (!track.keys[k].id || !identities.insert(track.keys[k].id).second ||
+                track.keys[k].interpolation != original->keys[k].interpolation ||
+                track.keys[k].handles != original->keys[k].handles) return fail(__LINE__);
+    }
+    if (!exercise_ffd_reopened_clip(ids[7], 24000)) return fail(__LINE__);
+    s.viewport.prepare_authoring_frame();
+    const auto root_tip = s.viewport.inspector_bone_tip(ids[4]);
+    const auto child_tip = s.viewport.inspector_bone_tip(ids[5]);
+    if (!root_tip || !child_tip || std::abs(root_tip->x - 48.) > 1e-6 ||
+        std::abs(root_tip->y) > 1e-6 || std::abs(child_tip->x - 58.) > 1e-6 ||
+        std::abs(child_tip->y - 4.) > 1e-6) {
+        if (root_tip && child_tip) qWarning() << "Expected tips (48,0),(58,4), observed"
+            << root_tip->x << root_tip->y << child_tip->x << child_tip->y;
+        return fail(__LINE__);
+    }
+    if (!exercise_ffd_reopened_clip(ids[7], 12000)) return fail(__LINE__);
+    const auto collision_revision = project.revision();
+    const auto collision_history = project.history_usage();
+    if (!transfer(true) || project.revision() != collision_revision ||
+        project.history_usage().undo_entries != collision_history.undo_entries ||
+        project.history_usage().redo_entries != collision_history.redo_entries ||
+        project.object(ids[7]) != transferred) return fail(__LINE__);
+    if (!s.actions.invoke("history.undo") || project.object(ids[7]) != destination_clip ||
+        !s.actions.invoke("history.redo") || project.object(ids[7]) != transferred) return fail(__LINE__);
+
+    if (!exercise_ffd_reopened_clip(ids[6], 12000)) return fail(__LINE__);
+    s.viewport.select_objects({ids[1], ids[2]});
+    if (!s.actions.invoke("animation.copy_bone_pose") || s.clipboard.size() != 14) return fail(__LINE__);
+    const auto copied_pose = s.clipboard;
+    if (!exercise_ffd_reopened_clip(ids[7], 48000) || !transfer(true)) return fail(__LINE__);
+    const auto posed = project.object(ids[7]);
+    if (!posed || posed == transferred) return fail(__LINE__);
+    const auto& pose_tracks = std::get<AnimationDefinition>(posed->rig).tracks;
+    if (pose_tracks.size() != 14) return fail(__LINE__);
+    for (const auto& track : pose_tracks) {
+        const auto key = std::ranges::find(track.keys, 48000, &AnimationKey::time);
+        const double expected = track.target == ids[4] && track.channel == AnimationChannel::translation_x ? 8. :
+            track.target == ids[5] && track.channel == AnimationChannel::translation_y ? 4. :
+            track.channel == AnimationChannel::scale_x || track.channel == AnimationChannel::scale_y ? 1. : 0.;
+        const auto source = track.target == ids[4] ? ids[1] : ids[2];
+        const auto copied = std::ranges::find_if(copied_pose, [&](const auto& item) {
+            return item.target == source && item.channel == track.channel;
+        });
+        if ((track.target != ids[4] && track.target != ids[5]) || key == track.keys.end() ||
+            copied == copied_pose.end() || !copied->value || key->value != copied->value->value)
+            return fail(__LINE__);
+        const auto actual = std::get<double>(key->value);
+        // Bézier inversion uses 48 binary64 bisections, so the independent midpoint
+        // may differ by a few ULPs even though the copied value must remain exact.
+        if (std::abs(actual - expected) > 1e-12) {
+            qWarning() << "Pose channel" << static_cast<unsigned>(track.channel)
+                       << "expected" << expected << "actual" << actual;
+            return fail(__LINE__);
+        }
+    }
+    if (project.object(ids[6]) != source_clip || project.object(ids[1]) != source_root ||
+        project.object(ids[2]) != source_child || project.object(ids[4]) != target_root ||
+        project.object(ids[5]) != target_child || !s.actions.invoke("history.undo") ||
+        project.object(ids[7]) != transferred || !s.actions.invoke("history.redo") ||
+        project.object(ids[7]) != posed) return fail(__LINE__);
+    if (!exercise_ffd_reopened_clip(ids[7], 48000)) return fail(__LINE__);
+    s.viewport.prepare_authoring_frame();
+    const auto pose_tip = s.viewport.inspector_bone_tip(ids[5]);
+    if (!pose_tip || std::abs(pose_tip->x - 58.) > 1e-6 || std::abs(pose_tip->y - 4.) > 1e-6)
+        return fail(__LINE__);
+    if (!project.execute(UpdateTransform{ids[2], {{}, {12, 0}}}) ||
+        !exercise_ffd_reopened_clip(ids[7], 0) || !rejected(ids[7]) || !project.undo())
+        return fail(__LINE__);
+    QTemporaryDir directory;
+    const auto path = directory.filePath("Transfer.dynamo");
+    if (!directory.isValid() || !s.viewport.save_project(path) || !s.viewport.open_project(path) ||
+        s.viewport.document().object(ids[7]) != posed || s.viewport.document().object(ids[6]) != source_clip ||
+        !exercise_ffd_reopened_clip(ids[7], 48000)) return fail(__LINE__);
+    const auto reopened_revision = s.viewport.document().revision();
+    if (!s.actions.invoke("animation.paste_keys") || s.viewport.document().revision() != reopened_revision)
+        return fail(__LINE__);
+    qInfo("Native compatible bone rig key and pose transfer, rejection, exact history and reopen verified");
     return true;
 }
 
