@@ -2190,3 +2190,11 @@ Core coverage is **38/87 (43.6%)**. Criterion 15 remains Testing / PARTIAL and [
 | End-to-end persistence | `editor.gpu-beacon-reference-smoke` (2.99 s) verifies independent cold reopen and authored and interpolated positions, including Metal readback. |
 
 Core coverage is **39/87 (44.8%)**. This checkpoint updates the professional requirement only. [Criterion 17 / #196](https://github.com/aydinuzmez/DynaMo2D/issues/196) remains Testing / PARTIAL. Historical timeout and exposure incidents remain open, with [#309](https://github.com/aydinuzmez/DynaMo2D/issues/309) tracked separately. Windows native editor and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-026 native slider-driven pose
+
+**Implemented / PASS on macOS ARM64 Release.** Independent review passed. The existing Rig Controls slider keys one scalar, and the existing additive Driven Parameters graph uses it to animate two bone channels over their own authored tracks. No production behavior or project format changed.
+
+The Release editor build passed. `editor.gpu-rig-control-authoring` passed 1/1 in 3.90 seconds on Metal and requires the new completion marker. The production slider and Key Edited action were exercised. Independent viewport bone-tip expectations were (12.25, 20.25) initially and after Cancel and Undo, (12.75, 20.75) in preview and after commit and Redo, and (14.5, 22.5) at the interpolated midpoint, within 1e-9 project units. The fixture verifies unchanged records and history during preview, one history entry for the key transaction, exact clip and driven records after save/reopen, and deterministic serialization. Existing Rig Controls and Driven Parameters assertions remain in the fixture.
+
+Core coverage is **40/87 (45.9%)**. Windows native editor and D3D12 runtime remain NOT VERIFIED.

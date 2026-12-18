@@ -40,7 +40,8 @@ elseif(MODE STREQUAL "gpu-multiple-skeletons-smoke")
 ${log}")
     endif()
 elseif(MODE STREQUAL "gpu-rig-control-authoring")
-    if(NOT log MATCHES "Native Driven Parameters bypass, removal, invalid target diagnostics and persistence verified" OR
+    if(NOT log MATCHES "Native scalar slider preview, additive two-channel pose, keying and history verified" OR
+       NOT log MATCHES "Native Driven Parameters bypass, removal, invalid target diagnostics and persistence verified" OR
        NOT log MATCHES "Native Driven Parameters target selection, fan-out, fan-in, cycle rejection and curve preview verified" OR
        NOT log MATCHES "Native Rig Controls paired scalar vector creation, keying and Undo/Redo verified" OR
        NOT log MATCHES "Native Rig Controls Boolean and Discrete Animate Key Edited, Auto Key and Undo/Redo verified" OR

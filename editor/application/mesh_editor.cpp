@@ -2861,6 +2861,58 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
         project.dirty() != invalid_dirty || project.history_usage().undo_entries != invalid_history.undo_entries ||
         project.history_usage().redo_entries != invalid_history.redo_entries) return fail(__LINE__);
 
+    const auto driven_bone = project.execute(CreateObject{"Slider Pose Bone", rig, {}, {}, BoneDefinition{.length = 2}});
+    if (!driven_bone || driven_bone->created_objects.size() != 1) return fail(__LINE__);
+    const auto bone_id = driven_bone->created_objects.front();
+    const auto bone_setup = project.object(bone_id);
+    if (!create_drive(x_id, "Slider Pose Bone · Translate X")) return fail(__LINE__);
+    const auto x_drive = project.object(viewport.selected_object());
+    if (!create_drive(x_id, "Slider Pose Bone · Translate Y")) return fail(__LINE__);
+    const auto y_drive = project.object(viewport.selected_object());
+    if (!x_drive || !y_drive) return fail(__LINE__);
+    const auto pose_clip = project.execute(CreateObject{"Slider Pose Clip", {}, {}, {},
+        AnimationDefinition{rig, 48000, 24, {}, {
+            {x_id, AnimationChannel::control_value, {{1, 0, -1.5}, {2, 48000, -1.5}}},
+            {bone_id, AnimationChannel::translation_x, {{3, 0, 10.}, {4, 48000, 14.}}},
+            {bone_id, AnimationChannel::translation_y, {{5, 0, 20.}, {6, 48000, 24.}}}}}});
+    if (!pose_clip || pose_clip->created_objects.size() != 1) return fail(__LINE__);
+    const auto pose_clip_id = pose_clip->created_objects.front();
+    if (!animation.exercise_ffd_reopened_clip(pose_clip_id, 0)) return fail(__LINE__);
+    viewport.select_object(x_id);
+    const auto original_pose_clip = project.object(pose_clip_id);
+    auto keyed_pose_clip = *original_pose_clip;
+    std::get<AnimationDefinition>(keyed_pose_clip.rig).tracks.front().keys.front().value = 1.5;
+    const auto pose_matches = [&](Vector2 expected) {
+        viewport.prepare_authoring_frame();
+        const auto actual = viewport.inspector_bone_tip(bone_id);
+        if (!actual || std::hypot(actual->x - expected.x, actual->y - expected.y) > 1e-9) {
+            qWarning() << "Driven slider bone tip expected" << expected.x << expected.y
+                       << "actual" << bool(actual) << actual.value_or(Vector2{}).x << actual.value_or(Vector2{}).y;
+            return false;
+        }
+        return true;
+    };
+    // The two response curves add (slider + 3) / 6 to independent keyed X/Y tracks.
+    // The horizontal bone adds another two units to the displayed tip X.
+    const auto pose_revision = project.revision();
+    const auto pose_history = project.history_usage();
+    if (!pose_matches({12.25, 20.25}) ||
+        !animate_with_slider(750, 1.5, false) || !pose_matches({12.25, 20.25}) ||
+        !animate_with_slider(750, 1.5, true) || !pose_matches({12.75, 20.75}) ||
+        project.object(pose_clip_id) != original_pose_clip || project.revision() != pose_revision ||
+        project.history_usage().undo_entries != pose_history.undo_entries ||
+        project.history_usage().redo_entries != pose_history.redo_entries) return fail(__LINE__);
+    key_edited->click();
+    if (project.object(pose_clip_id) != keyed_pose_clip || project.revision() != pose_revision + 1 ||
+        project.history_usage().undo_entries != pose_history.undo_entries + 1 ||
+        !pose_matches({12.75, 20.75}) || !registry.invoke("history.undo") ||
+        project.object(pose_clip_id) != original_pose_clip || !pose_matches({12.25, 20.25}) ||
+        !registry.invoke("history.redo") || project.object(pose_clip_id) != keyed_pose_clip ||
+        !pose_matches({12.75, 20.75}) ||
+        !animation.exercise_ffd_reopened_clip(pose_clip_id, 24000) || !pose_matches({14.5, 22.5}) ||
+        project.object(bone_id) != bone_setup || project.object(x_id) != x_setup ||
+        project.object(x_drive->id) != x_drive || project.object(y_drive->id) != y_drive) return fail(__LINE__);
+
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     QTemporaryDir saved;
     if (!saved.isValid()) return fail(__LINE__);
@@ -2871,7 +2923,9 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     if (!reopened || (*reopened)->dirty() || (*reopened)->history_usage().undo_entries != 0 ||
         (*reopened)->history_usage().redo_entries != 0 || (*reopened)->object(drive_id) != expected_drive ||
         (*reopened)->object(discrete_drive_id) != discrete_drive ||
-        (*reopened)->object(pair_clip_id) != keyed_pair || !evaluated_control(**reopened, driven))
+        (*reopened)->object(pair_clip_id) != keyed_pair ||
+        (*reopened)->object(pose_clip_id) != keyed_pose_clip || (*reopened)->object(bone_id) != bone_setup ||
+        (*reopened)->object(x_drive->id) != x_drive || (*reopened)->object(y_drive->id) != y_drive || !evaluated_control(**reopened, driven))
         return fail(__LINE__);
     const auto before_reopen = ProjectFormat::encode(project);
     const auto after_reopen = ProjectFormat::encode(**reopened);
@@ -2879,6 +2933,7 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     qInfo("Native Driven Parameters target selection, fan-out, fan-in, cycle rejection and curve preview verified");
     qInfo("Native Driven Parameters bypass, removal, invalid target diagnostics and persistence verified");
 #endif
+    qInfo("Native scalar slider preview, additive two-channel pose, keying and history verified");
     qInfo("Native Rig Controls dock creation, metadata, cancellation and atomic history verified");
     return true;
 }

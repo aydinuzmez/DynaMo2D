@@ -599,22 +599,22 @@
       "id": "PRO-026",
       "area": "Rigging and constraints",
       "requirement": "Sliders and reusable animation controls",
-      "equivalent": "Custom controls and driven properties",
+      "equivalent": "Keyable scalar controls with additive multi-channel driven poses",
       "implementation_evidence": [
-        "engine/skeleton/skeleton.cpp"
+        "engine/skeleton/skeleton.cpp",
+        "editor/application/mesh_editor.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L169",
-        "docs/development/PHASE_07_VERIFICATION.md#L170"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-026-native-slider-driven-pose"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-P07-AC20",
         "DYN-P07-AC21"
       ],
-      "gap": "Drive authored multi-channel animation poses from a keyable scalar with consistent preview and mixing.",
+      "gap": "Windows native editor remains NOT VERIFIED.",
       "acceptance": "Drive authored multi-channel animation poses from a keyable scalar with consistent preview and mixing.",
       "dependencies": [],
       "release": "Core v1.0",
