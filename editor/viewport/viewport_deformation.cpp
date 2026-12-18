@@ -5916,13 +5916,29 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     qInfo("Native near-collinear contour rejected at authoring tolerance; exact determinant is 1");
     const auto final_mesh = document().object(mesh_id);
     auto saved_uv_owner = dragged;
+    const QSize replacement_size(7, 5);
+    QTemporaryFile resized_artwork(QFileInfo(project_path()).dir().filePath("uv-resized-XXXXXX.png"));
+    const auto prepared_image_size = [&]() -> QSize {
+        scene_.prepare();
+        const auto item = std::ranges::find(scene_.items, *attachment_id, &render::Item::id);
+        if (item == scene_.items.end() || item->texture == ViewportScene::missing_artwork_texture) return {};
+        const auto image = scene_.images.find(item->texture);
+        if (image == scene_.images.end() || !image->second) return {};
+        return {static_cast<int>(image->second->width), static_cast<int>(image->second->height)};
+    };
+    const auto original_image_size = artwork_size(original_attachment->asset);
+    if (!original_image_size.isValid() || original_image_size == replacement_size ||
+        prepared_image_size() != original_image_size) return fail(__LINE__);
     {
-        const auto assets = document().asset_ids();
-        const auto replacement = std::ranges::find_if(assets, [&](AssetId id) {
-            return id != original_attachment->asset && can_load_artwork(id);
-        });
-        if (replacement == assets.end()) return fail(__LINE__);
-        const auto replacement_id = *replacement;
+        const auto png = render::encode_png({7, 5, std::vector<std::uint8_t>(7 * 5 * 4, 255)});
+        if (png.empty() || !resized_artwork.open() ||
+            resized_artwork.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                static_cast<qint64>(png.size()) || !resized_artwork.flush()) return fail(__LINE__);
+        const auto relative = QFileInfo(project_path()).dir().relativeFilePath(resized_artwork.fileName());
+        resized_artwork.close();
+        const auto created_asset = document().execute(RegisterAsset{relative.toStdString(), {}});
+        if (!created_asset) return fail(__LINE__);
+        const auto replacement_id = created_asset->created_assets.front();
         bool replacement_delivered = false;
         bool rejected_with_diagnostic = false;
         select_object(link ? owner->id : *attachment_id);
@@ -6007,11 +6023,14 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         } else if (saved_uv_owner->asset != replacement_id || saved_uv_owner->rig != dragged->rig) {
             return fail(__LINE__);
         }
-        if (!prepared_uv_matches(*dragged_transform) || !document().undo() ||
-            document().object(edited_id) != dragged || !document().redo() ||
+        if (!prepared_uv_matches(*dragged_transform) || prepared_image_size() != replacement_size ||
+            !document().undo() || document().object(edited_id) != dragged ||
+            prepared_image_size() != original_image_size || !document().redo() ||
             document().object(edited_id) != saved_uv_owner || document().object(mesh_id) != final_mesh ||
-            !prepared_uv_matches(*dragged_transform) ||
+            !prepared_uv_matches(*dragged_transform) || prepared_image_size() != replacement_size ||
             !tool("mesh.viewport_vertices", MeshTool::vertex)) return fail(__LINE__);
+        qInfo() << "Native mesh artwork resized with unchanged prepared UVs and exact Undo/Redo"
+                << original_image_size << replacement_size;
     }
     const auto character = previewed_character();
     QTemporaryDir temporary;
@@ -6029,6 +6048,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             expected.write(expectation) != expectation.size() || !expected.flush()) return fail(__LINE__);
     }
     if (!save_project(path)) return fail(__LINE__);
+    if (!directory.isEmpty()) resized_artwork.setAutoRemove(false);
     const auto serialized = bytes();
     if (serialized.isEmpty()) return fail(__LINE__);
     const auto saved_revision = document().revision();

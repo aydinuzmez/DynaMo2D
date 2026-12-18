@@ -927,17 +927,15 @@
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-main-viewport-topology-and-uv-checkpoint",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-uv-interruption-and-nested-contour-evidence"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-040-native-uv-and-artwork-replacement"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal and CPU deformation fallback. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Verify prepared mesh UVs with combined artwork replacement and resize, isolated character ownership and independent cold reopen.",
+      "gap": "Verified normalized mesh UVs with differently sized artwork replacement. Criterion 15 reliability remains open.",
       "acceptance": "Verify native UV editing, image resize behavior and attachment-local transforms.",
       "dependencies": [],
       "release": "Core v1.0",
