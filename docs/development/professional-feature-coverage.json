@@ -904,17 +904,15 @@
         "engine/deformation/deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-native-trace-parameter-acceptance",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-sanitizer-investigation-and-constrained-picking-checkpoint",
-        "docs/development/PHASE_07_VERIFICATION.md#criterion-15-nested-alpha-contours-and-tree-filter-tracing"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-039-image-alpha-tracing-and-hull-generation"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Verified subset on macOS ARM64 Qt and Metal",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal with CPU deformation fallback. Windows native NOT VERIFIED.",
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Complete native owner and stale-session interruption coverage and expanded trace acceptance.",
+      "gap": "Grid-sampled tracing and convex hulls within the supported bounds. Criterion 15 reliability remains independently open.",
       "acceptance": "Generate editable hulls using image coverage and support repeatable re-triangulation.",
       "dependencies": [],
       "release": "Core v1.0",
