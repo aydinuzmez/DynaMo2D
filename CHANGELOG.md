@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Completed macOS ARM64 verification of integrated FFD authoring, including reflected rigs, noncommuting deformer order and preview-to-commit geometry.
+
 - In Setup, select a mesh edge and use Select Mesh Boundary Loop to select an entire outer or hole boundary. Interior edges leave the selection unchanged. Verified on macOS ARM64 Release.
 
 - Added undoable multi-channel key-time offset, key-time reversal, and stepped paste at the playhead.

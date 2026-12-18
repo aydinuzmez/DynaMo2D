@@ -1023,15 +1023,16 @@
         "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-3a-soft-selection-translate",
         "docs/development/PHASE_07_VERIFICATION.md#pro-044-integrated-ffd-reset",
         "docs/development/PHASE_07_VERIFICATION.md#foldover-during-continuous-animate-playback",
-        "docs/development/PHASE_07_VERIFICATION.md#pro-044-criterion-17-evidence-reconciliation"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-044-criterion-17-evidence-reconciliation",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-044-full-macos-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "macOS ARM64 Qt/Metal Debug, Release and ASan/UBSan in the stated scope",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Qt/Metal with normal GPU and forced CPU deformation. Release closure rerun; retained Debug and ASan/UBSan scoped native evidence.",
       "roadmap_ids": [
         "DYN-P07-AC17"
       ],
-      "gap": "Reconcile the full §20 matrix, including noncommuting stack and reflected-rig CPU/GPU position evidence and the unverified combined solver scenario. Historical native exposure and timeout incidents remain open. Native Windows editor and D3D12 runtime remain NOT VERIFIED.",
+      "gap": "Historical exposure and timeout incidents stay open. Native Windows editor and D3D12 runtime remain NOT VERIFIED.",
       "acceptance": "Complete multi-vertex editing, falloff and transferable deform keys.",
       "dependencies": [],
       "release": "Core v1.0",
