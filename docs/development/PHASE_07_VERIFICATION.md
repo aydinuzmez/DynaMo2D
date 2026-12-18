@@ -2206,3 +2206,11 @@ Core coverage is **40/87 (45.9%)**. Windows native editor and D3D12 runtime rema
 Independent review found no production blocker. Release build succeeded; focused tests passed 2/2: `Animation.PlaybackMarkersLoopReverseAndIndependentClocks` and `editor.gpu-animation-smoke` (2.18 s). The native fixture asserts typed event records and stable IDs, cancellation, no-op, edit/delete history, exact marker color, deterministic persistence and callback delivery order across forward, reverse and repeat boundaries, including retained callback delivery on overflow. Additional stale-dialog and invalid-input interaction cases are not directly exercised. Unity and Unreal host callbacks remain separate under PRO-075. Windows native and D3D12 runtime remain NOT VERIFIED.
 
 Core coverage is **41/87 (47.1%)**.
+
+## PRO-051 ordered animation layer preview
+
+**Implemented / PASS in the verified macOS ARM64 transient authoring and preview scope.** Preview Animation Mix supports an active base clip plus two ordered compatible layers, independent additive or override modes, and editable start, midpoint and end weights with piecewise-linear interpolation. The weight-curve position can be scrubbed without changing the active clip playhead. Existing crossfade uses the same mixer and retains its single incoming override layer.
+
+Independent review passed. Release build succeeded; focused tests passed 2/2: `Animation.SharedClipPreservesCharacterSetupAndSupportsLayering` and `editor.gpu-mix-preview-smoke` (1.01 s). The native fixture checks distinct noncommuting Y deltas of 15 and 20 for the two mode orders and independently expected curve samples of 7 and 13. Closing restores the active pose, clip and playhead. Authored records, revision, dirty state and both history depths remain exact. The layer configuration is a transient authoring/preview control; persistent layer assets and timed multi-layer playback beyond existing crossfade are not established.
+
+Core coverage is **42/87 (48.2%)**. Broader Criterion 25 remains PARTIAL. Windows native and D3D12 runtime remain NOT VERIFIED.

@@ -35,4 +35,7 @@ if(NOT GHOSTING AND NOT MIX_PREVIEW AND NOT DOPESHEET AND
    NOT log MATCHES "Native typed animation events, timeline markers, exact history and directional repeat delivery verified")
     message(FATAL_ERROR "Native animation event evidence is missing:\n${log}")
 endif()
+if(MIX_PREVIEW AND NOT log MATCHES "Native ordered additive and override layers and editable weight curves verified")
+    message(FATAL_ERROR "Native layered mix evidence is missing:\n${log}")
+endif()
 message(STATUS "${log}")

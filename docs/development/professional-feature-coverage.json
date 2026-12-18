@@ -1187,20 +1187,21 @@
       "id": "PRO-051",
       "area": "Animation",
       "requirement": "Animation mixing and layer controls",
-      "equivalent": "Engine layered clip evaluation",
+      "equivalent": "Ordered animation layer authoring and paused preview with editable weight curves",
       "implementation_evidence": [
-        "engine/animation/animation.cpp"
+        "engine/animation/animation.cpp",
+        "editor/application/animation_panel.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L174"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-051-ordered-animation-layer-preview"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal; native C++ mixer.",
       "roadmap_ids": [
         "DYN-P07-AC25"
       ],
-      "gap": "Author and preview overlapping clips, blend curves and additive versus replacement tracks.",
+      "gap": "Layer configurations and weight curves are transient preview controls. Persistent layer assets and timed multi-layer playback beyond existing crossfade are not verified. Windows native remains NOT VERIFIED.",
       "acceptance": "Author and preview overlapping clips, blend curves and additive versus replacement tracks.",
       "dependencies": [],
       "release": "Core v1.0",

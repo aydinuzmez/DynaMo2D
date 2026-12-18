@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expanded Preview Animation Mix with two ordered overlay layers, additive and override modes, and editable three-point weight curves.
+
 - Added Animation Events for named timeline markers with typed payloads, editing and deletion, and native C++ playback callbacks.
 
 - Completed macOS ARM64 verification of integrated FFD authoring, including reflected rigs, noncommuting deformer order and preview-to-commit geometry.

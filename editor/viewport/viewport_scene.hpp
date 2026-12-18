@@ -20,6 +20,13 @@ class ViewportScene {
     void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                       std::span<const AnimationPreviewValue> preview = {});
     void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);
+    struct PreviewLayer {
+        std::shared_ptr<const CompiledAnimation> clip;
+        AnimationTick time{};
+        double weight{};
+        AnimationBlend blend = AnimationBlend::override_value;
+    };
+    void preview_layers(std::vector<PreviewLayer> layers);
     using BrushWeights = std::map<MeshVertexId, std::vector<MeshInfluence>>;
     struct WeightPreviewScope {
         ObjectId attachment, owner;
@@ -195,10 +202,10 @@ class ViewportScene {
     std::map<AssetId, render::TextureKey> external_images_;
     bool pose_mode_ = false, ghosting_ = false;
     GhostOptions ghost_options_;
-    std::shared_ptr<const CompiledAnimation> animation_, incoming_;
+    std::shared_ptr<const CompiledAnimation> animation_;
+    std::vector<PreviewLayer> preview_layers_;
     std::uint64_t pose_generation_{};
-    AnimationTick animation_time_{}, incoming_time_{};
-    double animation_weight_{};
+    AnimationTick animation_time_{};
     AnimationMixer animation_mixer_;
     AnimationTick profile_tick_{};
     std::map<ObjectId, ObjectId> animation_edits_;

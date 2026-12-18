@@ -713,8 +713,39 @@ struct AnimationPanel::State {
         weight.setRange(0, 100);
         weight.setSuffix("%");
         weight.setValue(50);
-        form.addRow("Target weight", &weight);
-        QLabel explanation("Preview at the current playhead. Closing restores the active clip pose.", &dialog);
+        form.addRow("Layer 1 midpoint weight", &weight);
+        QComboBox mode(&dialog), second_target(&dialog), second_mode(&dialog);
+        mode.setObjectName("animation.mix.mode");
+        second_target.setObjectName("animation.mix.second_target");
+        second_mode.setObjectName("animation.mix.second_mode");
+        mode.addItems({"Override", "Additive"});
+        second_mode.addItems({"Override", "Additive"});
+        second_target.addItem("None");
+        for (int i = 0; i < target.count(); ++i) second_target.addItem(target.itemText(i));
+        form.addRow("Layer 1 blend", &mode);
+        form.addRow("Layer 2 animation", &second_target);
+        form.addRow("Layer 2 blend", &second_mode);
+        QSpinBox first_start(&dialog), first_end(&dialog), second_start(&dialog),
+            second_mid(&dialog), second_end(&dialog), phase(&dialog);
+        const auto percent = [](QSpinBox& field, const char* name, int initial) {
+            field.setObjectName(QString::fromLatin1(name));
+            field.setRange(0, 100);
+            field.setSuffix("%");
+            field.setValue(initial);
+        };
+        percent(first_start, "animation.mix.first_start", 0);
+        percent(first_end, "animation.mix.first_end", 100);
+        percent(second_start, "animation.mix.second_start", 0);
+        percent(second_mid, "animation.mix.second_mid", 50);
+        percent(second_end, "animation.mix.second_end", 100);
+        percent(phase, "animation.mix.phase", 50);
+        form.addRow("Layer 1 start weight", &first_start);
+        form.addRow("Layer 1 end weight", &first_end);
+        form.addRow("Layer 2 start weight", &second_start);
+        form.addRow("Layer 2 midpoint weight", &second_mid);
+        form.addRow("Layer 2 end weight", &second_end);
+        form.addRow("Weight curve position", &phase);
+        QLabel explanation("Layers evaluate in order at the current playhead. Weight curves interpolate between start, midpoint and end. Closing restores the active clip pose.", &dialog);
         explanation.setWordWrap(true);
         form.addRow(&explanation);
         QDialogButtonBox buttons(QDialogButtonBox::Close, &dialog);
@@ -726,14 +757,27 @@ struct AnimationPanel::State {
                 dialog.reject();
                 return;
             }
-            const auto index = target.currentIndex();
-            if (index < 0) return;
-            const auto& selected = choices.at(static_cast<std::size_t>(index));
-            viewport.blend_clip(selected, std::clamp(tick, AnimationTick{}, selected->clip().duration),
-                                static_cast<double>(weight.value()) / 100);
+            const auto curve_weight = [&](int start, int middle, int end) {
+                const double t = static_cast<double>(phase.value()) / 50;
+                return (t <= 1 ? std::lerp(static_cast<double>(start), static_cast<double>(middle), t)
+                               : std::lerp(static_cast<double>(middle), static_cast<double>(end), t - 1)) / 100;
+            };
+            std::vector<ViewportScene::PreviewLayer> layers;
+            const auto append = [&](int index, int blend, double amount) {
+                if (index < 0) return;
+                const auto& selected = choices.at(static_cast<std::size_t>(index));
+                layers.push_back({selected, std::clamp(tick, AnimationTick{}, selected->clip().duration), amount,
+                    blend == 0 ? AnimationBlend::override_value : AnimationBlend::additive});
+            };
+            append(target.currentIndex(), mode.currentIndex(), curve_weight(first_start.value(), weight.value(), first_end.value()));
+            append(second_target.currentIndex() - 1, second_mode.currentIndex(),
+                   curve_weight(second_start.value(), second_mid.value(), second_end.value()));
+            viewport.preview_layers(std::move(layers));
         };
-        QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, update);
-        QObject::connect(&weight, &QSpinBox::valueChanged, &dialog, update);
+        for (auto* choice : {&target, &mode, &second_target, &second_mode})
+            QObject::connect(choice, &QComboBox::currentIndexChanged, &dialog, update);
+        for (auto* field : {&weight, &first_start, &first_end, &second_start, &second_mid, &second_end, &phase})
+            QObject::connect(field, &QSpinBox::valueChanged, &dialog, update);
         update();
         dialog.exec();
         draw();
@@ -2850,6 +2894,40 @@ bool AnimationPanel::exercise_mix_preview() {
         };
         // The fixture keys Locomotion root Y to +20 at tick 12000. Idle has no root Y track.
         observed = check_weight(0, 0) && check_weight(25, 5) && check_weight(75, 15) && check_weight(100, 20);
+        auto* mode = dialog->findChild<QComboBox*>("animation.mix.mode");
+        auto* second = dialog->findChild<QComboBox*>("animation.mix.second_target");
+        auto* second_mode = dialog->findChild<QComboBox*>("animation.mix.second_mode");
+        auto* phase = dialog->findChild<QSpinBox*>("animation.mix.phase");
+        auto* first_start = dialog->findChild<QSpinBox*>("animation.mix.first_start");
+        auto* first_end = dialog->findChild<QSpinBox*>("animation.mix.first_end");
+        auto* second_mid = dialog->findChild<QSpinBox*>("animation.mix.second_mid");
+        if (!mode || !second || !second_mode || !phase || !first_start || !first_end || !second_mid) {
+            observed = false;
+            dialog->reject();
+            return;
+        }
+        const auto delta_matches = [&](double y) {
+            const auto tip = s.viewport.inspector_bone_tip(root_id);
+            if (tip && close_to(*tip, *before + Vector2{0, y})) return true;
+            qWarning() << "Layered mix expected Y delta" << y << "actual" << (tip ? tip->y - before->y : 0);
+            return false;
+        };
+        weight->setValue(50);
+        second->setCurrentIndex(second->findText("Locomotion"));
+        second_mid->setValue(50);
+        mode->setCurrentIndex(1);
+        second_mode->setCurrentIndex(0);
+        observed = observed && delta_matches(15);
+        mode->setCurrentIndex(0);
+        second_mode->setCurrentIndex(1);
+        observed = observed && delta_matches(20);
+        second->setCurrentIndex(0);
+        first_start->setValue(20);
+        first_end->setValue(80);
+        phase->setValue(25);
+        observed = observed && delta_matches(7);
+        phase->setValue(75);
+        observed = observed && delta_matches(13);
         buttons->button(QDialogButtonBox::Close)->click();
     });
     if (!s.actions.invoke("animation.mix_preview") || !observed) return fail("numeric blend weights");
@@ -2862,6 +2940,7 @@ bool AnimationPanel::exercise_mix_preview() {
         return fail("revision or history");
     for (const auto& record : authored)
         if (project.object(record.id) != record) return fail("authored records");
+    qInfo("Native ordered additive and override layers and editable weight curves verified");
     qInfo("Native animation mix weights and read-only pose restoration verified");
     return true;
 }

@@ -136,6 +136,7 @@ class Viewport final : public QWindow {
     void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                       std::span<const AnimationPreviewValue> preview = {});
     void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);
+    void preview_layers(std::vector<ViewportScene::PreviewLayer> layers);
     [[nodiscard]] bool make_external_unique(ObjectId id, std::string name) {
         return scene_.make_external_unique(id, std::move(name));
     }

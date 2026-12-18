@@ -71,7 +71,7 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     character_ = {};
     character_cache_ = {};
     animation_.reset();
-    incoming_.reset();
+    preview_layers_.clear();
     character_previews_.clear();
     active_configuration_.reset();
     inspector_source_.reset();
@@ -539,15 +539,16 @@ void ViewportScene::animate_clip(std::shared_ptr<const CompiledAnimation> clip, 
     animation_ = std::move(clip);
     animation_time_ = time;
     animation_preview_.assign(preview.begin(), preview.end());
-    incoming_.reset();
+    preview_layers_.clear();
     if (!dirty_)
         evaluate_rigs();
 }
 void ViewportScene::blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                                double weight) {
-    incoming_ = std::move(clip);
-    incoming_time_ = time;
-    animation_weight_ = weight;
+    preview_layers({{std::move(clip), time, weight}});
+}
+void ViewportScene::preview_layers(std::vector<PreviewLayer> layers) {
+    preview_layers_ = std::move(layers);
     if (!dirty_)
         evaluate_rigs();
 }
@@ -592,6 +593,8 @@ void ViewportScene::evaluate_rigs() {
     qint64 evaluation_ns = 0;
     animation_channels_ms = animation_pose_ms = 0;
     std::size_t instance = 0;
+    std::vector<AnimationLayer> layers;
+    if (animation_) layers.reserve(1 + preview_layers_.size());
     for (auto& [id, rig] : rigs_) {
         static_cast<void>(id);
         rig.pose->preview_warp_points(warp_preview_, warp_cell_preview_);
@@ -616,13 +619,13 @@ void ViewportScene::evaluate_rigs() {
                     return normal;
                 return (profile_tick_ + static_cast<AnimationTick>(instance) * 1037) % clip->clip().duration;
             };
-            const std::array layers{
-                AnimationLayer{animation_.get(), stamp(animation_.get(), animation_time_)},
-                AnimationLayer{incoming_.get(), stamp(incoming_.get(), incoming_time_), animation_weight_}};
-            const auto active = std::span{layers}.first(incoming_ ? 2 : 1);
+            layers.clear();
+            layers.push_back({animation_.get(), stamp(animation_.get(), animation_time_)});
+            for (const auto& layer : preview_layers_)
+                layers.push_back({layer.clip.get(), stamp(layer.clip.get(), layer.time), layer.weight, layer.blend});
             AnimationSampleTiming timing;
             if (auto result =
-                    animation_mixer_.sample(*rig.pose, active, animation_instances ? &timing : nullptr, overrides);
+                    animation_mixer_.sample(*rig.pose, layers, animation_instances ? &timing : nullptr, overrides);
                 !result) {
                 message_ = QString::fromStdString(result.error().detail);
                 rig.pose->clear_animation();

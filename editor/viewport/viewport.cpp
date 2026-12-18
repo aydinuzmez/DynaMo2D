@@ -1597,6 +1597,10 @@ void Viewport::blend_clip(std::shared_ptr<const CompiledAnimation> clip, Animati
     scene_.blend_clip(std::move(clip), time, weight);
     schedule_draw();
 }
+void Viewport::preview_layers(std::vector<ViewportScene::PreviewLayer> layers) {
+    scene_.preview_layers(std::move(layers));
+    schedule_draw();
+}
 void Viewport::preview_character(ObjectId id) {
     if (id != previewed_character()) {
         ++mesh_edit_context_epoch_;
