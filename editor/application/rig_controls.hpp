@@ -455,6 +455,10 @@ class RigControls {
             const auto record = selected();
             return master_setup() && record && std::holds_alternative<BoneDefinition>(record->rig);
         };
+        add(menu, "rig.bone_compensate", "", "", QStringLiteral("Compensated Bone Transform…"),
+            [this] { compensate_bone(); }, input::EditorMode::setup, [this, bone_on_master] {
+                return viewport_.selected_objects().size() == 1 && bone_on_master();
+            });
         add(menu, "rig.create", "Menu", "New Skeleton", QStringLiteral("New Skeleton…"), [this] {
             name(QStringLiteral("Skeleton name"), QStringLiteral("Skeleton"), [&](std::string value) {
                 edit(CreateObject{std::move(value), {}, {}, {}, SkeletonDefinition{}}, true);
@@ -2042,6 +2046,102 @@ class RigControls {
             !source.open(QIODevice::ReadOnly) || source.readAll() != source_bytes)
             return fail(__LINE__);
         qInfo("Constraint groups verified all three kinds, hierarchy validation, pose isolation and byte-identical pinned source after reopen");
+        return exercise_bone_compensation(path);
+    }
+
+    bool exercise_bone_compensation(const QString& path) {
+        const auto fail = [](int line) { qWarning() << "Bone compensation smoke failed" << line; return false; };
+        if (!viewport_.open_project(path)) return fail(__LINE__);
+        viewport_.set_pose_mode(false);
+        auto& project = viewport_.document();
+        const auto fixture = project.execute(std::array<ProjectCommand, 4>{
+            CreateObject{"Compensation rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Reflected parent", rig_transaction_ref(0), {{-2, 0, 0, 3}, {10, 20}}, {}, BoneDefinition{1}},
+            CreateObject{"Child", rig_transaction_ref(1), {{}, {2, 1}}, {}, BoneDefinition{1}},
+            CreateObject{"Grandchild", rig_transaction_ref(2), {{}, {1, 0}}, {}, BoneDefinition{1}}});
+        if (!fixture || fixture->created_objects.size() != 4) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        viewport_.select_object(ids[2]);
+        refresh();
+        constexpr std::array<Vector2, 5> expected{{{4, 23}, {13, 21}, {16, 23}, {7, 21}, {7, 19}}};
+        const auto near = [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-8; };
+        const auto tip = [&](ObjectId id, Vector2 expected_tip) {
+            viewport_.prepare_authoring_frame();
+            const auto actual = viewport_.inspector_bone_tip(id);
+            if (actual && near(*actual, expected_tip)) return true;
+            qWarning() << "Compensation expected tip" << expected_tip.x << expected_tip.y
+                       << "actual" << bool(actual) << actual.value_or(Vector2{}).x << actual.value_or(Vector2{}).y;
+            return false;
+        };
+        for (unsigned i = 0; i < expected.size(); ++i) {
+            refresh();
+            if (!inheritance_->isEnabled()) return fail(__LINE__);
+            inheritance_->setCurrentIndex(static_cast<int>(i));
+            QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection, static_cast<int>(i));
+            if (std::get<BoneDefinition>(project.object(ids[2])->rig).inheritance != static_cast<Inheritance>(i) ||
+                !tip(ids[2], expected[i])) return fail(__LINE__);
+        }
+        viewport_.select_object(ids[1]);
+        const auto parent_before = project.object(ids[1]);
+        const auto child_before = project.object(ids[2]);
+        const auto grandchild_before = project.object(ids[3]);
+        const auto child_world = project.world_transform(ids[2]);
+        const auto grandchild_world = project.world_transform(ids[3]);
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        const auto submit = [&](bool cancel, bool singular, bool identity = false) {
+            bool delivered = false;
+            QObject callbacks;
+            QTimer::singleShot(0, &callbacks, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                auto* x = dialog->findChild<QDoubleSpinBox*>("compensate.x");
+                auto* y = dialog->findChild<QDoubleSpinBox*>("compensate.y");
+                auto* angle = dialog->findChild<QDoubleSpinBox*>("compensate.angle");
+                auto* scale = dialog->findChild<QDoubleSpinBox*>("compensate.sx");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!x || !y || !angle || !scale || !buttons) { dialog->reject(); return; }
+                if (!identity) {
+                    x->setValue(5);
+                    y->setValue(-4);
+                    angle->setValue(90);
+                    scale->setValue(singular ? 0 : 2);
+                }
+                buttons->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok)->click();
+                delivered = cancel || (singular ? dialog->isVisible() : !dialog->isVisible());
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions_.invoke("rig.bone_compensate") && delivered;
+        };
+        if (!submit(true, false) || !submit(false, true) || !submit(false, false, true) || project.revision() != revision ||
+            project.history_usage().undo_entries != history.undo_entries ||
+            project.history_usage().redo_entries != history.redo_entries || project.object(ids[1]) != parent_before ||
+            project.object(ids[2]) != child_before || !submit(false, false)) return fail(__LINE__);
+        const auto parent_after = project.object(ids[1]);
+        const auto child_after = project.object(ids[2]);
+        const auto same_world = [&](ObjectId id, Transform2D expected_world) {
+            const auto actual = project.world_transform(id);
+            return actual && near(actual->translation, expected_world.translation) &&
+                near(actual->linear * Vector2{1, 0}, expected_world.linear * Vector2{1, 0}) &&
+                near(actual->linear * Vector2{0, 1}, expected_world.linear * Vector2{0, 1});
+        };
+        if (!child_world || !grandchild_world || !parent_after || !child_after ||
+            !near(parent_after->local.translation, {0, 8}) ||
+            !near(parent_after->local.linear * Vector2{1, 0}, {0, 6}) ||
+            !near(parent_after->local.linear * Vector2{0, 1}, {2, 0}) ||
+            !same_world(ids[2], *child_world) || !same_world(ids[3], *grandchild_world) ||
+            !tip(ids[2], expected.back()) || !tip(ids[3], {6, 19}) ||
+            project.object(ids[3]) != grandchild_before || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history.undo_entries + 1 ||
+            !actions_.invoke("history.undo") || project.object(ids[1]) != parent_before ||
+            project.object(ids[2]) != child_before || !actions_.invoke("history.redo") ||
+            project.object(ids[1]) != parent_after || project.object(ids[2]) != child_after ||
+            !same_world(ids[2], *child_world)) return fail(__LINE__);
+        const auto saved = QFileInfo(path).dir().filePath("compensated.dynamo");
+        if (!viewport_.save_project(saved) || !viewport_.open_project(saved) ||
+            viewport_.document().object(ids[1]) != parent_after || viewport_.document().object(ids[2]) != child_after ||
+            !tip(ids[2], expected.back()) || !tip(ids[3], {6, 19})) return fail(__LINE__);
+        qInfo("Native bone compensation and all five inheritance modes verified");
         return true;
     }
 
@@ -6864,6 +6964,78 @@ class RigControls {
             if (next != *current) commands.emplace_back(UpdateRig{character->id, std::move(next)});
             return commands;
         });
+    }
+    void compensate_bone() {
+        const auto record = selected();
+        if (!master_setup() || viewport_.selected_objects().size() != 1 || !record ||
+            !std::holds_alternative<BoneDefinition>(record->rig)) return;
+        auto& project = viewport_.document();
+        const auto world = project.world_transform(record->id);
+        if (!world) return;
+        const auto context = EditContext{project.id(), project.revision()};
+        const auto session = viewport_.project_session();
+        QDialog dialog(&window_);
+        dialog.setWindowTitle("Compensated Bone Transform");
+        QFormLayout form(&dialog);
+        QDoubleSpinBox x, y, angle, sx, sy;
+        const auto field = [&](QDoubleSpinBox& input, const char* id, const char* label, double initial) {
+            input.setObjectName(QString::fromLatin1(id));
+            input.setRange(-1000000, 1000000);
+            input.setDecimals(5);
+            input.setValue(initial);
+            form.addRow(QString::fromLatin1(label), &input);
+        };
+        field(x, "compensate.x", "Local X offset", 0);
+        field(y, "compensate.y", "Local Y offset", 0);
+        field(angle, "compensate.angle", "Local rotation (degrees)", 0);
+        field(sx, "compensate.sx", "Local X scale factor", 1);
+        field(sy, "compensate.sy", "Local Y scale factor", 1);
+        QLabel scope(rig_edit_scope(record->id) + QStringLiteral("\nPreserves direct child bone rest transforms and their descendants. Constraints continue to evaluate normally."));
+        scope.setWordWrap(true);
+        scope.setTextFormat(Qt::PlainText);
+        form.addRow(&scope);
+        QLabel problem;
+        problem.setWordWrap(true);
+        form.addRow(&problem);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        form.addRow(&buttons);
+        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            if (!master_setup() || viewport_.selected_objects().size() != 1 || viewport_.project_session() != session ||
+                viewport_.selected_object() != record->id || viewport_.document().id() != context.document || viewport_.document().revision() != context.revision) {
+                problem.setText("The edit context changed. Reopen the dialog.");
+                return;
+            }
+            const auto delta = Transform2D::from_components({x.value(), y.value()},
+                angle.value() * std::numbers::pi / 180, {sx.value(), sy.value()});
+            if (delta == Transform2D{}) { dialog.accept(); return; }
+            if (!delta.inverse()) {
+                problem.setText("The compensated transform must be invertible.");
+                return;
+            }
+            const auto next_world = *world * delta;
+            std::vector<ProjectCommand> commands{UpdateTransform{record->id, record->local * delta}};
+            for (const auto child : project.children(record->id)) {
+                const auto row = project.object(child);
+                const auto* bone = row ? std::get_if<BoneDefinition>(&row->rig) : nullptr;
+                if (!bone) continue;
+                const auto old_world = project.world_transform(child);
+                const auto inverse = inherited_transform(next_world, bone->inheritance).inverse();
+                if (!old_world || !inverse) {
+                    problem.setText("A child inheritance frame cannot be inverted.");
+                    return;
+                }
+                commands.emplace_back(UpdateTransform{child, *inverse * *old_world});
+            }
+            const auto result = project.execute(commands, context);
+            if (!result) {
+                problem.setText(QString::fromStdString(result.error().detail));
+                return;
+            }
+            viewport_.redraw();
+            dialog.accept();
+        });
+        dialog.exec();
     }
     void edit_slot(bool configure) {
         if (!master_setup()) return;

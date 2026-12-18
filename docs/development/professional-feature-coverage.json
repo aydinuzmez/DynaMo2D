@@ -128,20 +128,20 @@
       "id": "PRO-006",
       "area": "Project and authoring",
       "requirement": "Compensation and inheritance controls",
-      "equivalent": "Affine inheritance in Rig.AffineInheritanceAndSeparatePoses",
+      "equivalent": "Compensated Setup bone transforms and five inheritance modes",
       "implementation_evidence": [
         "editor/application/rig_controls.hpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-006-bone-compensation-and-inheritance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-CONSTRAINTS"
       ],
-      "gap": "Author compensation and inheritance modes with native world-pose checks.",
+      "gap": "Attachment compensation and Windows native verification are separate.",
       "acceptance": "Author compensation and inheritance modes with native world-pose checks.",
       "dependencies": [
         "DYN-P07-AC11"

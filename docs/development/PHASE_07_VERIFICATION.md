@@ -2214,3 +2214,11 @@ Core coverage is **41/87 (47.1%)**.
 Independent review passed. Release build succeeded; focused tests passed 2/2: `Animation.SharedClipPreservesCharacterSetupAndSupportsLayering` and `editor.gpu-mix-preview-smoke` (1.01 s). The native fixture checks distinct noncommuting Y deltas of 15 and 20 for the two mode orders and independently expected curve samples of 7 and 13. Closing restores the active pose, clip and playhead. Authored records, revision, dirty state and both history depths remain exact. The layer configuration is a transient authoring/preview control; persistent layer assets and timed multi-layer playback beyond existing crossfade are not established.
 
 Core coverage is **42/87 (48.2%)**. Broader Criterion 25 remains PARTIAL. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-006 bone compensation and inheritance
+
+**Implemented / PASS on macOS ARM64 Release.** Compensated Bone Transform in Setup applies a local translation, rotation and scale change to one master bone and recomputes its direct child bones' local transforms to preserve their world rest transforms. Constraints continue to evaluate normally. Attachment compensation is separate.
+
+Independent review passed. `Rig.AffineInheritanceAndSeparatePoses` and the native Metal `editor.constraint-authoring` test passed 2/2 (native 3.40 s). Independent coordinate expectations check all five authored inheritance modes on a reflected parent. The native fixture checks the compensated child and grandchild basis and origin, unchanged descendant record, one history entry, exact Undo/Redo, save/reopen, and unchanged history and revision for Cancel, identity and singular input. The first fixture invocation inherited Pose mode from the preceding pinned preview and reached the disabled Setup inheritance control. Explicitly entering the fixture's Setup rest context corrected the test precondition.
+
+Core coverage is **43/87 (49.4%)**. Other #307 requirements and Windows native and D3D12 verification remain open.

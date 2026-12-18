@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Compensated Bone Transform in Setup to edit a master bone while preserving child bone rest poses.
+
 - Expanded Preview Animation Mix with two ordered overlay layers, additive and override modes, and editable three-point weight curves.
 
 - Added Animation Events for named timeline markers with typed payloads, editing and deletion, and native C++ playback callbacks.
