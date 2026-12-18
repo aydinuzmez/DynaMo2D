@@ -373,6 +373,31 @@ void Viewport::draw() {
             }
         }
     if (overlays_) {
+        for (const auto& path : scene_.evaluated_paths) {
+            if (path.knots.size() < 2) continue;
+            const bool selected = std::ranges::find(selected_, path.id) != selected_.end();
+            constexpr render::Color color{0.25f, 0.9f, 0.8f, 1};
+            const auto segments = path.knots.size() - (path.closed ? 0 : 1);
+            for (std::size_t i = 0; i < segments; ++i) {
+                const auto& start = path.knots[i];
+                const auto& end = path.knots[(i + 1) % path.knots.size()];
+                auto previous = start.position.position;
+                for (int step = 1; step <= 24; ++step) {
+                    const double t = step / 24.0;
+                    const auto a = lerp(start.position.position, start.outgoing.position, t);
+                    const auto b = lerp(start.outgoing.position, end.incoming.position, t);
+                    const auto c = lerp(end.incoming.position, end.position.position, t);
+                    const auto point = lerp(lerp(a, b, t), lerp(b, c, t), t);
+                    geometry_.line(previous, point, 2 * unit, color);
+                    previous = point;
+                }
+            }
+            if (selected) for (const auto& knot : path.knots) {
+                geometry_.line(knot.position.position, knot.incoming.position, unit, color);
+                geometry_.line(knot.position.position, knot.outgoing.position, unit, color);
+                geometry_.circle(knot.position.position, 4 * unit, unit, color);
+            }
+        }
         for (const auto& clip : scene_.clipping_overlay) {
             if (std::ranges::find(selected_, clip.id) == selected_.end()) continue;
             const auto& vertices = clip.mesh.vertices;
@@ -2835,6 +2860,14 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         for (const auto& hitbox : scene_.evaluated_hitboxes) {
             if (!included(hitbox.id)) continue;
             all.expand(hitbox.bounds.minimum); all.expand(hitbox.bounds.maximum);
+        }
+        for (const auto& path : scene_.evaluated_paths) {
+            if (!included(path.id)) continue;
+            for (const auto& knot : path.knots) {
+                all.expand(knot.position.position);
+                all.expand(knot.incoming.position);
+                all.expand(knot.outgoing.position);
+            }
         }
         camera_.frame(all);
     };

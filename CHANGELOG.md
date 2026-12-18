@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added open and closed weighted Bézier path attachments with editable knots and viewport outlines.
+
 - Added skin-specific bone and constraint membership in Configure Skin.
 
 - Added linked mesh attachments with independent animated FFD and image sequence inheritance controls.

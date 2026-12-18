@@ -628,6 +628,14 @@ class RigControls {
         }, input::EditorMode::setup, [this, reference = one_of({18})] {
             return master_setup() && viewport_.selected_objects().size() == 1 && reference();
         });
+        add(menu, "rig.attachment_path", "", "", QStringLiteral("New Bézier Path…"),
+            [this] { edit_path(false); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && slot();
+            });
+        add(menu, "rig.path_configure", "", "", QStringLiteral("Configure Bézier Path…"),
+            [this] { edit_path(true); }, input::EditorMode::setup, [this, path = one_of({21})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && path();
+            });
         add(menu, "rig.attachment_clipping", "", "", QStringLiteral("New Clipping Attachment…"),
             [this] { edit_hitbox(false, true); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
@@ -4369,6 +4377,105 @@ class RigControls {
         return true;
     }
 
+    bool exercise_path_attachment() {
+        const auto fail = [](int line) { qWarning() << "Native Bézier path failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto ref = rig_transaction_ref;
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Path rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Control bone", ref(0), {{}, {10, 0}}, {}, BoneDefinition{}},
+            CreateObject{"Path slot", ref(1), {}, {}, SlotDefinition{0, "path"}}});
+        if (!fixture) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto form = [&](bool edit, bool closed, bool accept) {
+            bool delivered = false;
+            QObject context;
+            QTimer::singleShot(0, &context, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "dynamo.path-dialog") return;
+                auto* knots = dialog->findChild<QPlainTextEdit*>("path.knots");
+                auto* mode = dialog->findChild<QCheckBox*>("path.closed");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!knots || !mode || !buttons) { dialog->reject(); return; }
+                knots->setPlainText("1 -30 0 - -40 0 - -10 20 -\n2 30 0 2:1 10 20 2:1 40 0 -\n3 0 -25 - 20 -20 - -20 -20 -");
+                mode->setChecked(closed);
+                buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+                delivered = !dialog->isVisible();
+                if (!delivered) {
+                    if (const auto* problem = dialog->findChild<QLabel*>("rig.problem")) qWarning() << problem->text();
+                    dialog->reject();
+                }
+            });
+            return actions_.invoke(edit ? "rig.path_configure" : "rig.attachment_path") && delivered;
+        };
+        viewport_.select_object(ids[3]);
+        const auto revision = project.revision();
+        const auto depth = project.history_usage().undo_entries;
+        if (!form(false, false, false) || project.revision() != revision ||
+            !form(false, false, true) || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != depth + 1) return fail(__LINE__);
+        const auto id = viewport_.selected_object();
+        const auto open = project.object(id);
+        if (!open) return fail(__LINE__);
+        const auto& knots = std::get<PathAttachmentDefinition>(open->rig).knots;
+        if (knots.size() != 3 || knots[1].position.influences != std::vector<MeshInfluence>{{ids[2], 1}})
+            return fail(__LINE__);
+        viewport_.select_object(id);
+        if (!form(true, true, true)) return fail(__LINE__);
+        const auto closed = project.object(id);
+        if (!closed || !std::get<PathAttachmentDefinition>(closed->rig).closed ||
+            std::get<PathAttachmentDefinition>(closed->rig).knots != knots ||
+            !actions_.invoke("history.undo") || project.object(id) != open ||
+            !actions_.invoke("history.redo") || project.object(id) != closed) return fail(__LINE__);
+        const auto mapped = project.execute(CreateObject{"Default", ids[0], {}, {},
+            SkinDefinition{true, {{ids[3], "path", id}}}});
+        const auto clip = project.execute(CreateObject{"Move weighted control", {}, {}, {},
+            AnimationDefinition{ids[0], 48000, 24, {},
+                {{ids[2], AnimationChannel::translation_y, {{1, 0, 12.}}}}}});
+        if (!mapped || !clip || !property_animation_) return fail(__LINE__);
+        const auto clip_id = clip->created_objects.front();
+        const auto evaluated = [&](double y) {
+            viewport_.prepare_authoring_frame();
+            const auto paths = viewport_.evaluated_paths();
+            return paths.size() == 1 && paths[0].id == id && paths[0].closed &&
+                paths[0].knots.size() == 3 && paths[0].knots[1].position.position == Vector2{30, y} &&
+                paths[0].knots[1].incoming.position == Vector2{10, 20 + y} &&
+                paths[0].knots[1].outgoing.position == Vector2{40, 0};
+        };
+        if (!evaluated(0) || !property_animation_->exercise_ffd_reopened_clip(clip_id, 0) ||
+            !evaluated(12)) return fail(__LINE__);
+        QTemporaryDir directory;
+        const auto path = directory.filePath("Path.dynamo");
+        if (!directory.isValid() || !viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(id) != closed ||
+            !property_animation_->exercise_ffd_reopened_clip(clip_id, 0) || !evaluated(12)) return fail(__LINE__);
+        viewport_.set_display_preferences({false, true, false});
+        if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
+        const auto output = directory.filePath("frame.png");
+        QEventLoop wait;
+        const QPointer<QEventLoop> loop(&wait);
+        const auto captured = std::make_shared<bool>();
+        viewport_.capture(output, [captured, loop](bool ok) { *captured = ok; if (loop) loop->quit(); });
+        QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+        if (!*captured) wait.exec();
+        QFile file(output);
+        if (!*captured || !file.open(QIODevice::ReadOnly)) return fail(__LINE__);
+        const auto bytes = file.readAll();
+        const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                               static_cast<std::size_t>(bytes.size())});
+        if (!image) return fail(__LINE__);
+        std::size_t curve_pixels = 0;
+        for (std::size_t i = 0; i < image->rgba.size(); i += 4)
+            if (image->rgba[i] >= 134 && image->rgba[i] <= 140 &&
+                image->rgba[i + 1] >= 241 && image->rgba[i + 2] >= 228 && image->rgba[i + 2] <= 234)
+                ++curve_pixels;
+        if (curve_pixels < 40) { qWarning() << "Bézier overlay pixels" << curve_pixels; return fail(__LINE__); }
+        qInfo() << "Native Bézier path, weighted controls, closure, history, reopen and Metal curve pixels verified" << curve_pixels;
+        return true;
+    }
+
     bool exercise_skin_membership() {
         const auto fail = [](int line) { qWarning() << "Native skin membership failed" << line; return false; };
         viewport_.new_project();
@@ -5793,7 +5900,7 @@ class RigControls {
         static constexpr std::array titles{
             "Object", "Skeleton", "Bone", "Slot", "Region Attachment", "Skin", "Constraint",
             "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
-            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image", "Bounding Box Attachment", "Clipping Attachment"};
+            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image", "Bounding Box Attachment", "Clipping Attachment", "Bézier Path"};
         const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
             record ? QString::fromLatin1(titles.at(record->rig.index())) : QStringLiteral("Properties");
         const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
@@ -7277,7 +7384,7 @@ class RigControls {
             constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
                                        "Region", "Skin",     "Constraint", "Character", "Animation",
                                        "Mesh", "Mesh attachment", "FFD vertex", "Warp", "Warp point",
-                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment", "Reference image", "Bounding box attachment", "Clipping attachment"};
+                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment", "Reference image", "Bounding box attachment", "Clipping attachment", "Bézier path"};
             static_assert(kinds.size() == std::variant_size_v<RigDefinition>);
         item.setText(0, QString::fromStdString(record.name));
         item.setText(1, QString::fromLatin1(kinds[record.rig.index()]));
@@ -8356,6 +8463,99 @@ class RigControls {
         });
     }
 
+    void edit_path(bool configure) {
+        if (!master_setup() || viewport_.selected_objects().size() != 1) return;
+        const auto record = selected();
+        if (!record) return;
+        const auto* path = std::get_if<PathAttachmentDefinition>(&record->rig);
+        if (configure ? !path : !std::holds_alternative<SlotDefinition>(record->rig)) return;
+        const auto slot = configure ? record->parent : record->id;
+        const auto bones = rig_records<BoneDefinition>(skeleton_owner(slot));
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.path-dialog");
+        dialog.setWindowTitle(configure ? "Configure Bézier Path" : "New Bézier Path");
+        QFormLayout form(&dialog);
+        QLineEdit name(configure ? QString::fromStdString(record->name) : QStringLiteral("Path"));
+        QCheckBox closed("Closed path");
+        closed.setObjectName("path.closed");
+        closed.setChecked(path && path->closed);
+        QPlainTextEdit points;
+        points.setObjectName("path.knots");
+        points.setAccessibleName("Bézier knots and control weights");
+        QStringList lines;
+        if (path) for (const auto& knot : path->knots) {
+            QStringList fields{QString::number(knot.id.sequence)};
+            for (const auto* control : {&knot.position, &knot.incoming, &knot.outgoing}) {
+                fields << QString::number(control->position.x, 'g', 17) << QString::number(control->position.y, 'g', 17);
+                QStringList weights;
+                for (const auto& influence : control->influences) {
+                    const auto bone = std::ranges::find(bones, influence.bone, &ObjectRecord::id);
+                    if (bone != bones.end()) weights << QStringLiteral("%1:%2").arg(bone - bones.begin() + 1)
+                        .arg(influence.weight, 0, 'g', 17);
+                }
+                fields << (weights.empty() ? QStringLiteral("-") : weights.join(','));
+            }
+            lines << fields.join(' ');
+        } else lines << "1 -30 0 - -40 0 - -10 20 -" << "2 30 0 - 10 20 - 40 0 -";
+        points.setPlainText(lines.join('\n'));
+        QLabel hint("Each row: knot ID, then X Y weights for the anchor, incoming handle and outgoing handle. "
+                    "Use - for rigid controls or comma-separated bone:weight pairs.");
+        hint.setWordWrap(true);
+        form.addRow("Name", &name);
+        form.addRow(&closed);
+        form.addRow("Knots", &points);
+        form.addRow(&hint);
+        QStringList bone_labels;
+        for (std::size_t i = 0; i < bones.size(); ++i)
+            bone_labels << QStringLiteral("%1: %2").arg(i + 1).arg(rig_item_name(bones[i]));
+        QLabel palette(bone_labels.join(", "));
+        palette.setTextFormat(Qt::PlainText);
+        palette.setWordWrap(true);
+        form.addRow("Bone numbers", &palette);
+        run_rig_form(dialog, form, [&] {
+            PathAttachmentDefinition edited;
+            edited.closed = closed.isChecked();
+            for (const auto& line : points.toPlainText().split('\n', Qt::SkipEmptyParts)) {
+                const auto fields = line.simplified().split(' ');
+                bool valid = false;
+                const auto id = fields.size() == 10 ? fields[0].toULongLong(&valid) : 0;
+                if (!valid || !id) { edited.knots.clear(); break; }
+                PathKnot knot;
+                knot.id = {1, id};
+                if (path) {
+                    const auto prior = std::ranges::find_if(path->knots, [&](const auto& item) { return item.id.sequence == id; });
+                    if (prior != path->knots.end()) knot.id = prior->id;
+                }
+                int field = 1;
+                for (auto* control : {&knot.position, &knot.incoming, &knot.outgoing}) {
+                    bool x_ok = false, y_ok = false;
+                    control->position = {fields[field].toDouble(&x_ok), fields[field + 1].toDouble(&y_ok)};
+                    valid &= x_ok && y_ok;
+                    const auto& weights = fields[field + 2];
+                    if (weights != "-") for (const auto& weight : weights.split(',')) {
+                        const auto pair = weight.split(':');
+                        bool bone_ok = false, weight_ok = false;
+                        const auto index = pair.size() == 2 ? pair[0].toUInt(&bone_ok) : 0;
+                        const auto value = pair.size() == 2 ? pair[1].toDouble(&weight_ok) : 0;
+                        if (!bone_ok || !weight_ok || index == 0 || index > bones.size()) valid = false;
+                        else control->influences.push_back({bones[index - 1].id, value});
+                    }
+                    field += 3;
+                }
+                if (!valid) { edited.knots.clear(); break; }
+                edited.knots.push_back(std::move(knot));
+            }
+            std::vector<ProjectCommand> commands;
+            const auto label = name.text().trimmed().toStdString();
+            if (!configure) commands.emplace_back(CreateObject{label, slot, {}, {}, std::move(edited)});
+            else {
+                if (label != record->name) commands.emplace_back(RenameObject{record->id, label});
+                if (edited != *path) commands.emplace_back(UpdateRig{record->id, std::move(edited)});
+            }
+            return commands;
+        });
+    }
+
     void edit_hitbox(bool configure, bool mask = false) {
         if (!master_setup() || viewport_.selected_objects().size() != 1) return;
         const auto target = selected();
@@ -8798,7 +8998,8 @@ class RigControls {
                     if (item && (std::holds_alternative<RegionDefinition>(item->rig) ||
                                  std::holds_alternative<MeshAttachmentDefinition>(item->rig) ||
                                  std::holds_alternative<BoundingBoxAttachmentDefinition>(item->rig) ||
-                                 std::holds_alternative<ClippingAttachmentDefinition>(item->rig)))
+                                 std::holds_alternative<ClippingAttachmentDefinition>(item->rig) ||
+                                 std::holds_alternative<PathAttachmentDefinition>(item->rig)))
                         attachments.emplace_back(id, rig_item_name(*item));
                 }
             }
@@ -8934,7 +9135,8 @@ class RigControls {
                            std::holds_alternative<RegionDefinition>(record->rig) ||
                            std::holds_alternative<MeshAttachmentDefinition>(record->rig) ||
                            std::holds_alternative<BoundingBoxAttachmentDefinition>(record->rig) ||
-                           std::holds_alternative<ClippingAttachmentDefinition>(record->rig)))
+                           std::holds_alternative<ClippingAttachmentDefinition>(record->rig) ||
+                           std::holds_alternative<PathAttachmentDefinition>(record->rig)))
                 rigs.insert(skeleton_owner(id));
             const auto children = project.children(id);
             pending.insert(pending.end(), children.begin(), children.end());

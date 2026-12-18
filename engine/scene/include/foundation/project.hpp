@@ -384,9 +384,25 @@ struct ClippingAttachmentDefinition {
     bool operator==(const ClippingAttachmentDefinition&) const = default;
 };
 
+struct PathControl {
+    Vector2 position{};
+    std::vector<MeshInfluence> influences{};
+    bool operator==(const PathControl&) const = default;
+};
+struct PathKnot {
+    MeshVertexId id;
+    PathControl position, incoming, outgoing;
+    bool operator==(const PathKnot&) const = default;
+};
+struct PathAttachmentDefinition {
+    std::vector<PathKnot> knots;
+    bool closed{};
+    bool operator==(const PathAttachmentDefinition&) const = default;
+};
+
 using RigDefinition=std::variant<std::monostate,SkeletonDefinition,BoneDefinition,SlotDefinition,
                                  RegionDefinition,SkinDefinition,ConstraintDefinition,CharacterDefinition,AnimationDefinition,
-                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition,BoundingBoxAttachmentDefinition,ClippingAttachmentDefinition>;
+                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition,BoundingBoxAttachmentDefinition,ClippingAttachmentDefinition,PathAttachmentDefinition>;
 
 /// Returns the sequence field on a region or mesh attachment.
 [[nodiscard]] inline const ImageSequence* image_sequence(const RigDefinition& definition) noexcept {

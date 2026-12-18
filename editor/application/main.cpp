@@ -1199,6 +1199,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool draw_order_group_smoke = arguments.contains(QStringLiteral("--gpu-draw-order-group-smoke"));
     const bool reference_image_smoke = arguments.contains(QStringLiteral("--gpu-reference-image-smoke"));
     const bool clipping_smoke = arguments.contains(QStringLiteral("--gpu-clipping-smoke"));
+    const bool path_smoke = arguments.contains(QStringLiteral("--gpu-path-attachment-smoke"));
     const bool skin_membership_smoke = arguments.contains(QStringLiteral("--gpu-skin-membership-smoke"));
     const bool hitbox_smoke = arguments.contains(QStringLiteral("--gpu-hitbox-smoke"));
     const bool point_attachment_smoke = arguments.contains(QStringLiteral("--gpu-point-attachment-smoke"));
@@ -1389,12 +1390,13 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 });
                 return;
             }
-            if (skin_membership_smoke || clipping_smoke || hitbox_smoke || point_attachment_smoke) {
+            if (path_smoke || skin_membership_smoke || clipping_smoke || hitbox_smoke || point_attachment_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
                     const bool ok = viewport->isExposed() && rig_controls &&
-                        (skin_membership_smoke ? rig_controls->exercise_skin_membership() :
+                        (path_smoke ? rig_controls->exercise_path_attachment() :
+                         skin_membership_smoke ? rig_controls->exercise_skin_membership() :
                          clipping_smoke ? rig_controls->exercise_clipping_attachment() :
                          hitbox_smoke ? rig_controls->exercise_hitbox_attachment() : rig_controls->exercise_point_attachment());
                     app.exit(ok ? 0 : 1);

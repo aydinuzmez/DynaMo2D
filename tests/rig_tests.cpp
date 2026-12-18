@@ -17,6 +17,51 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, WeightedBezierPathEvaluatesControlsAndRejectsInvalidEdits) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto root = add(project, "Root", rig, BoneDefinition{});
+    const auto control = add(project, "Control", rig, BoneDefinition{}, {{}, {10, 0}});
+    const auto slot = add(project, "Slot", root, SlotDefinition{0, "path"});
+    const PathAttachmentDefinition definition{{
+        {{1, 1}, {{0, 0}}, {{0, 0}}, {{4, 2}, {{root, 1}, {control, 3}}}},
+        {{1, 2}, {{10, 0}, {{control, 1}}}, {{7, 2}}, {{10, 0}}}}};
+    const auto path = add(project, "Path", slot, definition);
+    add(project, "Fallback", rig, SkinDefinition{true, {{slot, "path", path}}});
+    const auto clip = add(project, "Move", {}, AnimationDefinition{rig, 48000, 24, {},
+        {{control, AnimationChannel::translation_x, {{1, 0, 8.}}}}});
+    const auto compiled = compile_rig(project, rig);
+    ASSERT_TRUE(compiled);
+    const auto animation = compile_animation(project, clip);
+    ASSERT_TRUE(animation);
+    RigPose pose(*compiled);
+    ASSERT_EQ(pose.paths().size(), 1);
+    EXPECT_EQ(pose.paths().front().knots[0].outgoing.position, (Vector2{4, 2}));
+    AnimationMixer mixer;
+    ASSERT_TRUE(mixer.sample(pose, std::array{AnimationLayer{animation->get(), 0}}));
+    ASSERT_EQ(pose.paths().size(), 1);
+    EXPECT_EQ(pose.paths().front().knots[0].outgoing.position, (Vector2{10, 2}));
+    EXPECT_EQ(pose.paths().front().knots[1].position.position, (Vector2{18, 0}));
+    EXPECT_EQ(pose.paths().front().knots[1].incoming.position, (Vector2{7, 2}));
+    const auto revision = project.revision();
+    const auto original = project.object(path);
+    const Transform2D singular{{0, 0, 0, 1}, {}};
+    EXPECT_FALSE(project.execute(UpdateTransform{control, singular}));
+    EXPECT_FALSE(project.execute(UpdateTransform{rig, singular}));
+    EXPECT_EQ(project.revision(), revision);
+    const auto singular_bone = add(project, "Singular", rig, BoneDefinition{}, singular);
+    const auto after_bone = project.revision();
+    auto invalid_bind = definition;
+    invalid_bind.knots[0].position.influences = {{singular_bone, 1}};
+    EXPECT_FALSE(project.execute(CreateObject{"Invalid path", slot, {}, {}, invalid_bind}));
+    EXPECT_EQ(project.revision(), after_bone);
+    auto invalid = definition;
+    invalid.knots.back().id = invalid.knots.front().id;
+    EXPECT_FALSE(project.execute(UpdateRig{path, invalid}));
+    EXPECT_EQ(project.revision(), after_bone);
+    EXPECT_EQ(project.object(path), original);
+}
+
 TEST(Rig, SkinMembershipSwitchesDependenciesAndRejectsInvalidWeights) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});

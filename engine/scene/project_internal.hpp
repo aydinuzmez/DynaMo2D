@@ -49,6 +49,7 @@ struct Project::State {
     std::map<ObjectId, ObjectRecord> objects;
     std::map<ObjectId, Revision> rig_revisions;
     std::size_t character_count = 0;
+    std::size_t path_count = 0;
     std::map<ObjectId, std::uint64_t> animation_identities;
     std::map<AssetId, AssetRecord> assets;
     std::map<std::string, AssetId, std::less<>> asset_paths;

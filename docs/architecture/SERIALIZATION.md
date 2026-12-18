@@ -51,3 +51,5 @@ Region and mesh attachments may store optional ordered image sequence frames, ze
 Mesh attachments may persist an optional direct source attachment and independent animated FFD and sequence inheritance flags. The format ceiling is unchanged. Older readers may reject files carrying these fields.
 
 Skin records may carry optional bone and constraint membership ID lists. Empty lists are omitted and the project format ceiling is unchanged. Older readers may reject files carrying membership.
+
+Path attachments may store ordered stable knot IDs, independent anchor and handle control weights, and an open or closed flag. The format ceiling is unchanged. Older readers may reject the new record type.

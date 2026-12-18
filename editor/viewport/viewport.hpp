@@ -71,6 +71,7 @@ class Viewport final : public QWindow {
         if (auto local = scene_.document()->object(id)) return local;
         return scene_.external_inspector_record(id);
     }
+    [[nodiscard]] std::span<const EvaluatedPath> evaluated_paths() const { return scene_.evaluated_paths; }
     [[nodiscard]] std::span<const EvaluatedHitbox> evaluated_hitboxes() const { return scene_.evaluated_hitboxes; }
     [[nodiscard]] std::optional<Transform2D> evaluated_point(ObjectId id) const {
         const auto found = scene_.evaluated_points.find(id);

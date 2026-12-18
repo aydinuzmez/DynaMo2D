@@ -87,6 +87,7 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     targets.clear();
     evaluated_points.clear();
     evaluated_hitboxes.clear();
+    evaluated_paths.clear();
     clipping_overlay.clear();
     rest_preview_mesh_ = {};
     rest_preview_positions_.clear();
@@ -632,6 +633,7 @@ void ViewportScene::evaluate_rigs() {
     targets.clear();
     evaluated_points.clear();
     evaluated_hitboxes.clear();
+    evaluated_paths.clear();
     clipping_overlay.clear();
     ghosts.clear();
     items.resize(generic_items_);
@@ -769,6 +771,12 @@ void ViewportScene::evaluate_rigs() {
                                                              static_cast<double>(instance / columns) * 420}
                                                    : Vector2{};
         ++instance;
+        for (auto path : rig.pose->paths()) {
+            for (auto& knot : path.knots)
+                for (auto* control : {&knot.position, &knot.incoming, &knot.outgoing})
+                    control->position = control->position + placement;
+            evaluated_paths.push_back(std::move(path));
+        }
         for (auto hitbox : rig.pose->hitboxes()) {
             for (auto& point : hitbox.vertices) point = point + placement;
             hitbox.bounds.minimum = hitbox.bounds.minimum + placement;

@@ -2342,3 +2342,11 @@ Core coverage is **56/87 (64.3%)**. Windows native and D3D12 remain NOT VERIFIED
 Independent review passed after corrections to Make Unique and pinned dependency resolution. Focused Release verification passed 21/21, including native Setup authoring, switching, inactive descendants, fallback artwork, history and reopen. The Rig oracle covers constraint evaluation, invalid weighted writes, Make Unique and pinned rejection. Optional membership records retain the existing version ceiling. Older readers may reject files carrying them.
 
 Core coverage is **57/87 (65.5%)**. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-020 weighted Bézier paths
+
+**Implemented / PASS on macOS ARM64 Release.** Setup creates or configures open and closed cubic paths with stable knot IDs. Anchors and both handles support independent bone weights. Existing skin mappings activate the slot path. The viewport draws the evaluated curve and shows handles when selected. Singular positive bind dependencies reject atomically. Paths with inactive positive skin dependencies are omitted from evaluation. The format ceiling is unchanged. Older readers may reject paths. Path constraints remain PRO-021.
+
+Independent review and the final focused Release suite passed 21/21. Native tests verified the production form, cancellation, closure, exact history, weighted control positions, exact records after reopen, and a Metal curve pixel footprint. The Rig oracle independently checks weighted positions and invalid bind rejection. Existing skin, clipping, and RigFormat tests passed.
+
+Core coverage is **58/87 (66.6%)**. Windows native and D3D12 remain NOT VERIFIED.

@@ -204,6 +204,30 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         fields(j, {"kind", "visible"});
         return ReferenceImageDefinition{j.at("visible").get<bool>()};
     }
+    if (type == "path_attachment") {
+        fields(j, {"kind", "knots", "closed"});
+        const auto& knots = j.at("knots");
+        if (!knots.is_array() || knots.size() > 256) throw BadInput{"Invalid path knot array"};
+        const auto control = [&](const Json& value) {
+            fields(value, {"position", "influences"});
+            PathControl result{pair(value.at("position"))};
+            const auto& influences = value.at("influences");
+            if (!influences.is_array()) throw BadInput{"Expected path influence array"};
+            for (const auto& influence : influences) {
+                fields(influence, {"bone", "weight"});
+                result.influences.push_back({rig_id(influence.at("bone"), aliases, false), number(influence.at("weight"))});
+            }
+            return result;
+        };
+        PathAttachmentDefinition path{{}, j.at("closed").get<bool>()};
+        for (const auto& knot : knots) {
+            fields(knot, {"id", "position", "incoming", "outgoing"});
+            const auto key = rig_id(knot.at("id"), false, false);
+            path.knots.push_back({{key.scope, key.sequence}, control(knot.at("position")),
+                                  control(knot.at("incoming")), control(knot.at("outgoing"))});
+        }
+        return path;
+    }
     if (type == "clipping_attachment") {
         fields(j, {"kind", "vertices", "end_slot", "inverse"});
         const auto& points = j.at("vertices");
@@ -491,6 +515,20 @@ Json rig_definition(const RigDefinition& definition) {
     }
     if (const auto* image = std::get_if<ReferenceImageDefinition>(&definition))
         return {{"kind", "reference_image"}, {"visible", image->visible}};
+    if (const auto* path = std::get_if<PathAttachmentDefinition>(&definition)) {
+        const auto control = [](const PathControl& point) {
+            auto influences = Json::array();
+            for (const auto& influence : point.influences)
+                influences.push_back({{"bone", id(influence.bone)}, {"weight", influence.weight}});
+            return Json{{"position", pair(point.position)}, {"influences", std::move(influences)}};
+        };
+        auto knots = Json::array();
+        for (const auto& knot : path->knots)
+            knots.push_back({{"id", id(ObjectId{knot.id.scope, knot.id.sequence})},
+                             {"position", control(knot.position)}, {"incoming", control(knot.incoming)},
+                             {"outgoing", control(knot.outgoing)}});
+        return {{"kind", "path_attachment"}, {"closed", path->closed}, {"knots", std::move(knots)}};
+    }
     if (const auto* mask = std::get_if<ClippingAttachmentDefinition>(&definition)) {
         auto vertices = Json::array();
         for (auto point : mask->vertices) vertices.push_back(pair(point));

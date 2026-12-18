@@ -201,6 +201,28 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             owners.emplace(member, root);
         return root;
     };
+    std::map<ObjectId, Transform2D> path_bind_cache;
+    const auto path_bind = [&](ObjectId bone) -> std::optional<Transform2D> {
+        std::vector<const ObjectRecord*> chain;
+        auto current = bone;
+        while (kind(current) == 2 && !path_bind_cache.contains(current)) {
+            if (chain.size() >= records.size()) return {};
+            const auto* record = get(current);
+            chain.push_back(record);
+            current = record->parent;
+        }
+        Transform2D world;
+        if (const auto cached = path_bind_cache.find(current); cached != path_bind_cache.end())
+            world = cached->second;
+        else if (kind(current) == 1) world = get(current)->local;
+        else return {};
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+            const auto* record = *it;
+            world = inherited_transform(world, std::get<BoneDefinition>(record->rig).inheritance) * record->local;
+            path_bind_cache.emplace(record->id, world);
+        }
+        return world;
+    };
     const auto descendant = [&](ObjectId node, ObjectId ancestor) {
         for (std::size_t hop = 0; node && hop <= records.size(); ++hop) {
             if (node == ancestor)
@@ -280,7 +302,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return error(invalid_reference, "Skin members must be unique bones or constraints in the same rig");
             std::set<std::pair<ObjectId, std::string>> keys;
             for (const auto& entry : skin.entries) {
-                if (kind(entry.slot) != 3 || (kind(entry.region) != 4 && kind(entry.region) != 10 && kind(entry.region) != 19 && kind(entry.region) != 20) ||
+                if (kind(entry.slot) != 3 || (kind(entry.region) != 4 && kind(entry.region) != 10 && kind(entry.region) != 19 && kind(entry.region) != 20 && kind(entry.region) != 21) ||
                     get(entry.region)->parent != entry.slot || owner(entry.slot) != r.parent)
                     return error(invalid_reference, "Invalid skin mapping reference");
                 if (entry.key.empty() || !project_detail::valid_text(entry.key))
@@ -603,6 +625,39 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return std::unexpected(triangles.error());
             break;
         }
+        case 21: {
+            const auto& path = std::get<PathAttachmentDefinition>(r.rig);
+            if (parent_kind != 3 || r.asset)
+                return error(invalid_reference, "A path requires a slot parent and no image");
+            if (path.knots.size() < (path.closed ? 3U : 2U) || path.knots.size() > 256)
+                return error(malformed, "A path requires 2–256 knots, at least three when closed");
+            std::set<MeshVertexId> ids;
+            for (const auto& knot : path.knots) {
+                if (!knot.id || !ids.insert(knot.id).second)
+                    return error(malformed, "Path knots require unique stable IDs");
+                for (const auto* point : {&knot.position, &knot.incoming, &knot.outgoing}) {
+                    std::set<ObjectId> bones;
+                    double sum = 0;
+                    if (!finite(point->position))
+                        return error(malformed, "Path controls must be finite");
+                    for (const auto& influence : point->influences) {
+                        if (kind(influence.bone) != 2 || owner(influence.bone) != owner(r.id) ||
+                            !bones.insert(influence.bone).second || !std::isfinite(influence.weight) ||
+                            influence.weight < 0)
+                            return error(malformed, "Path weights require unique same-rig bones and finite nonnegative weights");
+                        if (influence.weight > 0) {
+                            const auto bind = path_bind(influence.bone);
+                            if (!bind || !bind->inverse())
+                                return error(invalid_transform, "Weighted path bone has a singular rest transform");
+                        }
+                        sum += influence.weight;
+                    }
+                    if (!point->influences.empty() && (!(sum > 0) || !std::isfinite(sum)))
+                        return error(malformed, "Weighted path controls require a positive finite weight sum");
+                }
+            }
+            break;
+        }
         default:
             return error(malformed, "Unknown rig node");
         }
@@ -726,6 +781,8 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
             descend(r.id);
         } else if (const auto region = std::get_if<RegionDefinition>(&r.rig)) {
             rig->regions_.emplace(r.id, CompiledRig::Region{r.id, r.parent, r.asset, r.local, *region});
+        } else if (const auto path = std::get_if<PathAttachmentDefinition>(&r.rig)) {
+            rig->path_attachments_.emplace(r.id, CompiledRig::PathAttachment{r.local, {}, *path, {}});
         } else if (const auto mask = std::get_if<ClippingAttachmentDefinition>(&r.rig)) {
             const auto triangles = triangulate_attachment(mask->vertices);
             if (!triangles) return std::unexpected(triangles.error());
@@ -764,6 +821,27 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
                               [](const SkinEntry& e) { return std::pair{e.slot, std::string_view{e.key}}; });
         } else if (std::holds_alternative<ConstraintDefinition>(r.rig))
             rig->constraints_.push_back(r);
+    }
+    std::vector<Transform2D> path_bind_world;
+    if (!rig->path_attachments_.empty()) {
+        path_bind_world.reserve(rig->bones_.size());
+        for (const auto& bone : rig->bones_) {
+            const auto parent = bone.parent ? path_bind_world[*bone.parent] : rig->origin_;
+            path_bind_world.push_back(inherited_transform(parent, bone.definition.inheritance) * bone.setup);
+        }
+        for (auto& [id, path] : rig->path_attachments_) {
+            const auto attachment = project.object(id);
+            const auto slot = project.object(attachment->parent);
+            path.bind = path_bind_world[rig->indices_.at(slot->parent)] * path.local;
+            for (const auto& knot : path.definition.knots)
+                for (const auto* point : {&knot.position, &knot.incoming, &knot.outgoing})
+                    for (const auto& weight : point->influences) {
+                        if (weight.weight == 0 || path.inverse_binds.contains(weight.bone)) continue;
+                        const auto inverse = path_bind_world[rig->indices_.at(weight.bone)].inverse();
+                        if (!inverse) return error(invalid_transform, "Weighted path bone has a singular rest transform");
+                        path.inverse_binds.emplace(weight.bone, *inverse);
+                    }
+        }
     }
     for (const auto& record : mesh_records) {
         const auto& geometry = std::get<MeshDefinition>(record.rig);
@@ -1561,6 +1639,7 @@ void RigPose::attachments() {
     recomputed_warp_stages_.clear();
     recomputed_stack_stages_.clear();
     clipping_masks_.clear();
+    paths_.clear();
     if (!definition_->clip_attachments_.empty())
         std::erase_if(diagnostics_, [](const auto& item) { return item.code == "invalid_clipping_range" ||
                                                                item.code == "overlapping_clipping_mask"; });
@@ -1604,6 +1683,34 @@ void RigPose::attachments() {
             id = region_id(fallback);
         if (!id)
             continue;
+        if (const auto found = definition_->path_attachments_.find(id); found != definition_->path_attachments_.end()) {
+            const auto& path = found->second;
+            EvaluatedPath evaluated{id, slot.id, {}, path.definition.closed};
+            const auto point = [&](const PathControl& control) {
+                if (control.influences.empty())
+                    return (world_[slot.bone] * path.local).local_to_world(control.position);
+                double total = 0;
+                for (const auto& influence : control.influences)
+                    total += influence.weight;
+                const auto rest = path.bind.local_to_world(control.position);
+                Vector2 world{};
+                for (const auto& influence : control.influences) {
+                    if (influence.weight == 0) continue;
+                    const auto index = definition_->indices_.at(influence.bone);
+                    if (!bone_active(index)) return Vector2{std::numeric_limits<double>::quiet_NaN(), 0};
+                    world = world + world_[index].local_to_world(
+                        path.inverse_binds.at(influence.bone).local_to_world(rest)) * (influence.weight / total);
+                }
+                return world;
+            };
+            for (const auto& knot : path.definition.knots) {
+                const auto p = point(knot.position), a = point(knot.incoming), b = point(knot.outgoing);
+                if (!finite(p) || !finite(a) || !finite(b)) { evaluated.knots.clear(); break; }
+                evaluated.knots.push_back({knot.id, {p}, {a}, {b}});
+            }
+            if (!evaluated.knots.empty()) paths_.push_back(std::move(evaluated));
+            continue;
+        }
         if (const auto found = definition_->clip_attachments_.find(id); found != definition_->clip_attachments_.end()) {
             const auto& mask = found->second;
             const auto transform = world_[slot.bone] * mask.local;

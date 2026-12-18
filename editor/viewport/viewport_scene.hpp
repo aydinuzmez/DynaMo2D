@@ -101,6 +101,7 @@ class ViewportScene {
     std::vector<TargetOverlay> targets;
     std::map<ObjectId, Transform2D> evaluated_points;
     std::vector<EvaluatedHitbox> evaluated_hitboxes;
+    std::vector<EvaluatedPath> evaluated_paths;
     std::deque<render::ClipMask> clipping_overlay;
     void pose_mode(bool value);
     [[nodiscard]] bool posed() const noexcept { return pose_mode_; }

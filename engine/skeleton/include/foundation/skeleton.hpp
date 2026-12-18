@@ -105,6 +105,12 @@ class CompiledRig {
     std::map<ObjectId, HitboxAttachment> hitbox_attachments_;
     struct ClipAttachment { Transform2D local; ClippingAttachmentDefinition definition; std::vector<std::uint32_t> indices; };
     std::map<ObjectId, ClipAttachment> clip_attachments_;
+    struct PathAttachment {
+        Transform2D local, bind;
+        PathAttachmentDefinition definition;
+        std::map<ObjectId, Transform2D> inverse_binds;
+    };
+    std::map<ObjectId, PathAttachment> path_attachments_;
     std::map<ObjectId, std::shared_ptr<const CompiledMesh>> meshes_;
     std::map<ObjectId, std::map<ObjectId, Transform2D>> mesh_bind_inverses_;
     std::map<ObjectId, std::vector<DeformerOperation>> mesh_stacks_;
@@ -156,6 +162,13 @@ struct EvaluatedClippingMask {
     std::vector<Vector2> vertices;
     bool inverse;
     std::span<const std::uint32_t> indices;
+};
+
+/// Evaluated world-space spline controls for an active slot.
+struct EvaluatedPath {
+    ObjectId id, slot;
+    std::vector<PathKnot> knots;
+    bool closed;
 };
 
 struct EvaluatedHitbox {
@@ -308,6 +321,7 @@ class RigPose {
     /// Evaluated world origin and basis of a point attachment in this pose.
     [[nodiscard]] std::optional<Transform2D> point_attachment_transform(ObjectId id) const;
     /// Selected masks before resolving overlapping painter ranges.
+    [[nodiscard]] std::span<const EvaluatedPath> paths() const noexcept { return paths_; }
     [[nodiscard]] std::span<const EvaluatedClippingMask> clipping_masks() const noexcept { return clipping_masks_; }
     /// Evaluated draw order including slots with no visible attachment, available when a mask is selected.
     [[nodiscard]] std::span<const ObjectId> painter_slots() const noexcept { return painter_slots_; }
@@ -481,6 +495,7 @@ class RigPose {
     std::vector<bool> active_bones_, active_constraints_;
     void update_skin_membership();
     std::vector<EvaluatedClippingMask> clipping_masks_;
+    std::vector<EvaluatedPath> paths_;
     std::vector<ObjectId> painter_slots_;
     std::vector<EvaluatedHitbox> hitboxes_;
     std::vector<EvaluatedRegion> regions_;

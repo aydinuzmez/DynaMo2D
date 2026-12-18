@@ -316,6 +316,8 @@ ProjectResult<std::unique_ptr<Project>> ProjectFormat::decode(std::string_view t
             }
             if (std::holds_alternative<CharacterDefinition>(target.objects.at(id).rig))
                 ++target.character_count;
+            if (std::holds_alternative<PathAttachmentDefinition>(target.objects.at(id).rig))
+                ++target.path_count;
             if (const auto animation = std::get_if<AnimationDefinition>(&target.objects.at(id).rig))
                 target.animation_identities.emplace(id, animation->last_identity);
             const auto is_skeleton = std::holds_alternative<SkeletonDefinition>(target.objects.at(id).rig);

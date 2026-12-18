@@ -157,6 +157,13 @@ std::size_t rig_bytes(const RigDefinition& definition) {
     }
     if (const auto* sequence = image_sequence(definition))
         return sequence->frames.capacity() * sizeof(AssetId);
+    if (const auto path = std::get_if<PathAttachmentDefinition>(&definition)) {
+        auto bytes = path->knots.capacity() * sizeof(PathKnot);
+        for (const auto& knot : path->knots)
+            for (const auto* point : {&knot.position, &knot.incoming, &knot.outgoing})
+                bytes += point->influences.capacity() * sizeof(MeshInfluence);
+        return bytes;
+    }
     if (const auto mask = std::get_if<ClippingAttachmentDefinition>(&definition))
         return mask->vertices.capacity() * sizeof(Vector2);
     if (const auto box = std::get_if<BoundingBoxAttachmentDefinition>(&definition))
@@ -401,6 +408,11 @@ struct Project::State::Draft {
                 if (!resolve(mesh)) return false;
         if (auto drive = std::get_if<DriveDefinition>(&definition))
             return resolve(drive->source) && resolve(drive->target);
+        if (auto path = std::get_if<PathAttachmentDefinition>(&definition))
+            for (auto& knot : path->knots)
+                for (auto* point : {&knot.position, &knot.incoming, &knot.outgoing})
+                    for (auto& influence : point->influences)
+                        if (!resolve(influence.bone)) return false;
         if (auto mask = std::get_if<ClippingAttachmentDefinition>(&definition))
             return resolve(mask->end_slot);
         if (auto attachment = std::get_if<MeshAttachmentDefinition>(&definition))
@@ -537,7 +549,9 @@ struct Project::State::Draft {
             return fail(invalid_transform, "Attachment transform must be invertible");
         auto value = *before;
         value.local = command.local;
-        rig_check |= base.character_count != 0 && std::holds_alternative<BoneDefinition>(value.rig);
+        const bool bone = std::holds_alternative<BoneDefinition>(value.rig);
+        rig_check |= (base.character_count != 0 && bone) ||
+            (base.path_count != 0 && (bone || std::holds_alternative<SkeletonDefinition>(value.rig)));
         put(command.id, std::move(value));
         return {};
     }
@@ -1074,7 +1088,8 @@ struct Project::State::Draft {
                             !std::holds_alternative<DriveDefinition>(record.rig) &&
                             !std::holds_alternative<StackStrengthDefinition>(record.rig) &&
                             !std::holds_alternative<BoundingBoxAttachmentDefinition>(record.rig) &&
-                            !std::holds_alternative<ClippingAttachmentDefinition>(record.rig));
+                            !std::holds_alternative<ClippingAttachmentDefinition>(record.rig) &&
+                            !std::holds_alternative<PathAttachmentDefinition>(record.rig));
                 }))
                 return fail(invalid_reference, "Invalid external skeleton subtree");
             std::set<ObjectId> visited{source};
@@ -1234,6 +1249,11 @@ struct Project::State::Draft {
                 drive->source = mapped(drive->source);
                 drive->target = mapped(drive->target);
             }
+            if (auto path = std::get_if<PathAttachmentDefinition>(&record.rig))
+                for (auto& knot : path->knots)
+                    for (auto* point : {&knot.position, &knot.incoming, &knot.outgoing})
+                        for (auto& influence : point->influences)
+                            influence.bone = mapped(influence.bone);
             if (auto mask = std::get_if<ClippingAttachmentDefinition>(&record.rig))
                 mask->end_slot = mapped(mask->end_slot);
             if (auto attachment = std::get_if<MeshAttachmentDefinition>(&record.rig)) {
@@ -1491,6 +1511,8 @@ ProjectChange Project::State::publish(const Journal& journal, EditKind kind) {
         const auto& after = reverse ? change.before : change.after;
         if (before && std::holds_alternative<CharacterDefinition>(before->rig)) --character_count;
         if (after && std::holds_alternative<CharacterDefinition>(after->rig)) ++character_count;
+        if (before && std::holds_alternative<PathAttachmentDefinition>(before->rig)) --path_count;
+        if (after && std::holds_alternative<PathAttachmentDefinition>(after->rig)) ++path_count;
         objects.erase(id);
     }
     objects.merge(replacements);

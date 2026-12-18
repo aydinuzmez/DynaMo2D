@@ -469,16 +469,16 @@
       "id": "PRO-020",
       "area": "Rigging and constraints",
       "requirement": "Path attachments",
-      "equivalent": "No spline attachment variant",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Editable weighted cubic Bézier path attachments",
+      "implementation_evidence": ["engine/skeleton/skeleton.cpp", "editor/application/rig_controls.hpp"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-020-weighted-bezier-paths"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-PATH"
       ],
-      "gap": "Author persistent editable and weighted spline paths with stable IDs.",
+      "gap": "Path constraints are tracked in PRO-021. Windows native remains NOT VERIFIED.",
       "acceptance": "Author persistent editable and weighted spline paths with stable IDs.",
       "dependencies": [
         "DYN-P07-AC11"
