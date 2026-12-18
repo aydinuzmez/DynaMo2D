@@ -611,6 +611,16 @@ class RigControls {
             [this] { edit_slot(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.slot_configure", "", "", QStringLiteral("Configure Slot…"),
             [this] { edit_slot(true); });
+        add(menu, "rig.reference_image", "", "", QStringLiteral("New Reference Image…"),
+            [this] { create_reference_image(); }, input::EditorMode::setup, [this] { return master_setup(); });
+        add(menu, "rig.reference_visibility", "", "", QStringLiteral("Toggle Reference Image Visibility"), [this] {
+            const auto row = selected();
+            if (!row || !master_setup() || viewport_.selected_objects().size() != 1) return;
+            const auto* image = std::get_if<ReferenceImageDefinition>(&row->rig);
+            if (image) edit(UpdateRig{row->id, ReferenceImageDefinition{!image->visible}});
+        }, input::EditorMode::setup, [this, reference = one_of({18})] {
+            return master_setup() && viewport_.selected_objects().size() == 1 && reference();
+        });
         add(menu, "rig.attachment_point", "", "", QStringLiteral("New Point Attachment…"),
             [this] { create_point_attachment(); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
@@ -3532,6 +3542,106 @@ class RigControls {
         return true;
     }
 
+    bool exercise_reference_image() {
+        const auto fail = [](int line) { qWarning() << "Native reference image failed" << line; return false; };
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        viewport_.new_project();
+        viewport_.set_pose_mode(false);
+        const auto path = directory.filePath("Reference.dynamo");
+        QFile png(directory.filePath("reference.png"));
+        render::Image fixture{32, 16, std::vector<std::uint8_t>(32 * 16 * 4, 255)};
+        for (std::size_t i = 1; i < fixture.rgba.size(); i += 4) fixture.rgba[i] = 0;
+        const auto pixels = render::encode_png(fixture);
+        if (pixels.empty() || !png.open(QIODevice::WriteOnly) ||
+            png.write(reinterpret_cast<const char*>(pixels.data()), static_cast<qint64>(pixels.size())) !=
+                static_cast<qint64>(pixels.size())) return fail(__LINE__);
+        png.close();
+        auto& project = viewport_.document();
+        const auto asset = project.execute(RegisterAsset{"reference.png", {}});
+        if (!asset || !viewport_.save_project(path)) return fail(__LINE__);
+        bool delivered = false;
+        QObject callbacks;
+        QTimer::singleShot(0, &callbacks, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* name = dialog->findChild<QLineEdit*>("reference.name");
+            auto* artwork = dialog->findChild<QComboBox*>("reference.artwork");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!name || !artwork || artwork->currentText() != "reference.png" || !buttons) {
+                dialog->reject();
+                return;
+            }
+            name->setText("Layout guide");
+            buttons->button(QDialogButtonBox::Ok)->click();
+            delivered = !dialog->isVisible();
+            if (!delivered) dialog->reject();
+        });
+        if (!actions_.invoke("rig.reference_image") || !delivered) return fail(__LINE__);
+        const auto id = viewport_.selected_object();
+        const auto initial = project.object(id);
+        const auto visible = [&] {
+            viewport_.prepare_authoring_frame();
+            return std::ranges::contains(viewport_.rendered_attachments(), id);
+        };
+        if (!initial || initial->name != "Layout guide" || !visible()) return fail(__LINE__);
+        refresh();
+        if (!numeric_[0]->isEnabled()) return fail(__LINE__);
+        numeric_[0]->setValue(14);
+        QMetaObject::invokeMethod(numeric_[0], "editingFinished", Qt::DirectConnection);
+        const auto moved = project.object(id);
+        const auto revision = project.revision();
+        const std::array preview{UpdateTransform{id, {{}, {28, 0}}}};
+        if (!viewport_.preview_numeric_transform(preview, true)) return fail(__LINE__);
+        viewport_.finish_numeric_transform(false);
+        if (project.revision() != revision || project.object(id) != moved ||
+            !viewport_.preview_numeric_transform(preview, true)) return fail(__LINE__);
+        viewport_.finish_numeric_transform(true);
+        if (project.revision() != revision + 1 || project.object(id)->local.translation != Vector2{28, 0} ||
+            !actions_.invoke("history.undo") || project.object(id) != moved) return fail(__LINE__);
+        if (!moved || moved->local.translation != Vector2{14, 0} ||
+            !actions_.invoke("rig.reference_visibility") || visible() ||
+            !actions_.invoke("history.undo") || !visible() || project.object(id) != moved ||
+            !actions_.invoke("history.redo") || visible()) return fail(__LINE__);
+        const auto hidden = project.object(id);
+        if (!viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(id) != hidden || visible()) return fail(__LINE__);
+        const auto runtime = viewport_.document().runtime_snapshot();
+        if (!runtime || std::ranges::any_of(runtime->nodes(), [&](const auto& node) { return node.id == id; }))
+            return fail(__LINE__);
+        viewport_.select_object(id);
+        if (!actions_.invoke("rig.reference_visibility") || !visible() || !actions_.invoke("viewport.frame_all"))
+            return fail(__LINE__);
+        viewport_.select_objects({});
+        QEventLoop capture;
+        const auto captured = std::make_shared<bool>(false);
+        const QPointer<QEventLoop> capture_loop(&capture);
+        const auto image_path = directory.filePath("reference-frame.png");
+        viewport_.capture(image_path, [captured, capture_loop](bool ok) {
+            *captured = ok;
+            if (capture_loop) capture_loop->quit();
+        });
+        QTimer::singleShot(2000, &capture, &QEventLoop::quit);
+        capture.exec();
+        if (!*captured) { qWarning("Reference framebuffer callback did not succeed"); return fail(__LINE__); }
+        QFile captured_png(image_path);
+        if (!captured_png.open(QIODevice::ReadOnly)) { qWarning("Reference framebuffer could not be read"); return fail(__LINE__); }
+        const auto bytes = captured_png.readAll();
+        const auto framebuffer = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                     static_cast<std::size_t>(bytes.size())});
+        if (!framebuffer) { qWarning("Reference framebuffer PNG did not decode"); return fail(__LINE__); }
+        const auto center = (static_cast<std::size_t>(framebuffer->height / 2) * framebuffer->width +
+                             framebuffer->width / 2) * 4;
+        if (framebuffer->rgba[center] < 200 || framebuffer->rgba[center + 2] < 200 ||
+            framebuffer->rgba[center + 1] > 60) {
+            qWarning() << "Reference framebuffer expected magenta at center, observed"
+                       << framebuffer->rgba[center] << framebuffer->rgba[center + 1] << framebuffer->rgba[center + 2];
+            return fail(__LINE__);
+        }
+        qInfo("Native reference image transform, visibility, history, framebuffer and reopen verified");
+        return true;
+    }
+
     bool exercise_point_attachment() {
         const auto fail = [](int line) { qWarning() << "Native point attachment failed" << line; return false; };
         if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
@@ -4693,7 +4803,7 @@ class RigControls {
         static constexpr std::array titles{
             "Object", "Skeleton", "Bone", "Slot", "Region Attachment", "Skin", "Constraint",
             "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
-            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment"};
+            "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image"};
         const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
             record ? QString::fromLatin1(titles.at(record->rig.index())) : QStringLiteral("Properties");
         const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
@@ -5251,7 +5361,8 @@ class RigControls {
     static std::optional<double> property_number(const ObjectRecord& record, std::size_t field) {
         const bool transformable = record.rig.index() <= 2 || std::holds_alternative<RegionDefinition>(record.rig) ||
                                    std::holds_alternative<MeshAttachmentDefinition>(record.rig) ||
-                                   std::holds_alternative<PointAttachmentDefinition>(record.rig);
+                                   std::holds_alternative<PointAttachmentDefinition>(record.rig) ||
+                                   std::holds_alternative<ReferenceImageDefinition>(record.rig);
         if (field >= 5 && transformable) {
             const auto components = editable_linear_transform(record.local.linear);
             if (!components) return std::nullopt;
@@ -6151,7 +6262,7 @@ class RigControls {
             constexpr std::array kinds{"Object", "Skeleton", "Bone",       "Slot",
                                        "Region", "Skin",     "Constraint", "Character", "Animation",
                                        "Mesh", "Mesh attachment", "FFD vertex", "Warp", "Warp point",
-                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment"};
+                                       "Rig control", "Driven parameter", "Stack strength", "Point attachment", "Reference image"};
             static_assert(kinds.size() == std::variant_size_v<RigDefinition>);
         item.setText(0, QString::fromStdString(record.name));
         item.setText(1, QString::fromLatin1(kinds[record.rig.index()]));
@@ -6896,7 +7007,8 @@ class RigControls {
                         return invalid(assignment->asset);
                     if (const auto* create = std::get_if<CreateObject>(&command))
                         return (std::holds_alternative<RegionDefinition>(create->rig) ||
-                                std::holds_alternative<MeshAttachmentDefinition>(create->rig)) && invalid(create->asset);
+                                std::holds_alternative<MeshAttachmentDefinition>(create->rig) ||
+                                std::holds_alternative<ReferenceImageDefinition>(create->rig)) && invalid(create->asset);
                     const auto* update = std::get_if<UpdateRig>(&command);
                     const auto* character_update = update ? std::get_if<CharacterDefinition>(&update->definition) : nullptr;
                     if (!character_update) return false;
@@ -7201,6 +7313,34 @@ class RigControls {
         });
         dialog.exec();
     }
+    void create_reference_image() {
+        if (!master_setup()) return;
+        QDialog dialog(&window_);
+        dialog.setWindowTitle("New Reference Image");
+        QFormLayout form(&dialog);
+        QLineEdit label("Reference");
+        label.setObjectName("reference.name");
+        QComboBox artwork;
+        artwork.setObjectName("reference.artwork");
+        std::vector<AssetId> assets;
+        const auto& project = viewport_.document();
+        for (const auto id : project.asset_ids()) {
+            if (!viewport_.can_load_artwork(id)) continue;
+            assets.push_back(id);
+            artwork.addItem(QString::fromStdString(project.asset(id)->path));
+        }
+        if (assets.empty()) {
+            window_.statusBar()->showMessage("Import a project PNG in Browse Project Assets first.", 4000);
+            return;
+        }
+        form.addRow("&Name", &label);
+        form.addRow("&Artwork", &artwork);
+        run_rig_form(dialog, form, [&] {
+            return std::vector<ProjectCommand>{CreateObject{label.text().trimmed().toStdString(), {}, {},
+                assets.at(static_cast<std::size_t>(artwork.currentIndex())), ReferenceImageDefinition{}}};
+        });
+    }
+
     void create_point_attachment() {
         const auto slot = selected();
         if (!master_setup() || viewport_.selected_objects().size() != 1 || !slot ||

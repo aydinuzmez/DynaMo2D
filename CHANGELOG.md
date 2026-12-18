@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added transformable editor reference images from project PNGs with undoable visibility.
+
 - Added persistent named selection groups with replacement, rename, deletion and additive recall.
 
 - Added named point attachments with editable local transforms and evaluated viewport coordinates.

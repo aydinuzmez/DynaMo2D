@@ -190,7 +190,7 @@ class ViewportScene {
     std::size_t previewed_weight_vertices_{};
     std::map<ObjectId, RigEntry> rigs_;
     std::map<ObjectId, ObjectId> owners_;
-    std::map<ObjectId, render::Mesh> region_meshes_;
+    std::map<ObjectId, render::Mesh> region_meshes_, reference_meshes_;
     std::map<ObjectId, Vector2> target_positions_;
     std::optional<TargetDrag> target_drag_;
     std::map<ObjectId, ObjectId> preview_skins_;

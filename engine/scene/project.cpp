@@ -1611,6 +1611,7 @@ ProjectResult<RuntimeSnapshot> Project::runtime_snapshot() const {
     std::vector<RuntimeSnapshot::Node> nodes;
     nodes.reserve(state_->objects.size());
     for (const auto id : traversal()) {
+        if (std::holds_alternative<ReferenceImageDefinition>(state_->objects.at(id).rig)) continue;
         const auto world = world_transform(id);
         if (!world) return std::unexpected(world.error());
         nodes.push_back({id, *world});

@@ -348,9 +348,14 @@ struct StackStrengthDefinition {
 
 struct PointAttachmentDefinition { bool operator==(const PointAttachmentDefinition&) const = default; };
 
+struct ReferenceImageDefinition {
+    bool visible = true;
+    bool operator==(const ReferenceImageDefinition&) const = default;
+};
+
 using RigDefinition=std::variant<std::monostate,SkeletonDefinition,BoneDefinition,SlotDefinition,
                                  RegionDefinition,SkinDefinition,ConstraintDefinition,CharacterDefinition,AnimationDefinition,
-                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition>;
+                                 MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition>;
 
 /// Refers to the object created by an earlier zero-based command in the same group.
 /// Valid only in typed rig creation, UpdateRig and rig reference fields.

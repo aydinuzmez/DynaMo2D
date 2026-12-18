@@ -332,6 +332,22 @@ void ViewportScene::read_assets() {
 void ViewportScene::extract() {
     const auto snapshot = project_->runtime_snapshot();
     items.clear();
+    reference_meshes_.clear();
+    for (const auto id : project_->ordered_children({})) {
+        const auto row = project_->object(id);
+        const auto* reference = row ? std::get_if<ReferenceImageDefinition>(&row->rig) : nullptr;
+        const auto style = styles_.find(id);
+        if (!reference || !reference->visible || style == styles_.end()) continue;
+        const auto bitmap = images.find(style->second.texture);
+        if (bitmap == images.end()) continue;
+        const auto& image = *bitmap->second;
+        auto& geometry = reference_meshes_.emplace(id,
+            render::quad(static_cast<float>(image.width), static_cast<float>(image.height))).first->second;
+        auto item = style->second;
+        item.mesh = &geometry;
+        item.transform = row->local;
+        items.push_back(item);
+    }
     if (!snapshot) {
         message_ = QString::fromStdString(snapshot.error().detail);
         return;
@@ -1161,7 +1177,8 @@ std::optional<ViewportScene::Drag> ViewportScene::prepare_drag(ObjectId id, Vect
     } else {
         if (!record || animation_ || pose_mode_ ||
             (record->rig.index() != 0 && !std::holds_alternative<RegionDefinition>(record->rig) &&
-             !std::holds_alternative<MeshAttachmentDefinition>(record->rig)))
+             !std::holds_alternative<MeshAttachmentDefinition>(record->rig) &&
+             !std::holds_alternative<ReferenceImageDefinition>(record->rig)))
             return std::nullopt;
         if (record->parent) {
             const auto transform = project_->world_transform(record->parent);

@@ -2270,3 +2270,11 @@ Core coverage is **47/87 (54%)**. Windows native and D3D12 runtime remain NOT VE
 Independent review and focused tests passed 2/2. The native Metal selection-groups fixture passed in 1.59 seconds, exercising the dialog, history, save/reopen, additive recall and unchanged member records. The native [Criterion 9 hierarchy evidence](#criterion-9--functional-hierarchy-authoring) covers filtering and hierarchy operations. The C++ hierarchy fixture also passed. Windows native and D3D12 remain NOT VERIFIED.
 
 Core coverage is **48/87 (55.1%)**.
+
+## PRO-007 reference images
+
+**Implemented / PASS in macOS ARM64 Release.** In Setup, New Reference Image uses a registered project PNG as an editor staging root, behind rig artwork. References support the normal Setup transform controls and an undoable visibility action. References persist with the project but are excluded from the runtime snapshot and compiled rigs. Files with reference images require a reader supporting the new record type.
+
+Independent review passed. The focused native Metal test verifies creation through the registered dialog, Inspector edits, preview cancellation and commit, visibility and history, save/reopen, absence from the runtime snapshot, and a direct framebuffer sample of the rendered reference. The initial framebuffer fixture used Qt image decoding and did not yield a sample. The corrected fixture uses the existing PNG decoder and requires a successful capture and the expected magenta pixel.
+
+Core coverage is **49/87 (56.3%)**. Windows native and D3D12 runtime remain NOT VERIFIED.

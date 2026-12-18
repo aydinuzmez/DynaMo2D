@@ -177,6 +177,10 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         const auto vertex = rig_id(j.at("vertex"), false, false);
         return FfdVertexDefinition{{vertex.scope, vertex.sequence}, pair(j.at("offset"))};
     }
+    if (type == "reference_image") {
+        fields(j, {"kind", "visible"});
+        return ReferenceImageDefinition{j.at("visible").get<bool>()};
+    }
     if (type == "point_attachment") {
         fields(j, {"kind"});
         return PointAttachmentDefinition{};
@@ -428,6 +432,8 @@ Json rig_definition(const RigDefinition& definition) {
         }
         return result;
     }
+    if (const auto* image = std::get_if<ReferenceImageDefinition>(&definition))
+        return {{"kind", "reference_image"}, {"visible", image->visible}};
     if (std::holds_alternative<PointAttachmentDefinition>(definition))
         return {{"kind", "point_attachment"}};
     if (const auto stack = std::get_if<StackStrengthDefinition>(&definition))

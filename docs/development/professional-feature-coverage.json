@@ -154,16 +154,21 @@
       "id": "PRO-007",
       "area": "Project and authoring",
       "requirement": "Reference images and visual organization",
-      "equivalent": "PNG attachment workflow only",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Editor-only project reference PNGs with transforms and visibility",
+      "implementation_evidence": [
+        "editor/application/rig_controls.hpp",
+        "engine/scene/project.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-007-reference-images"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-P07-AC32"
       ],
-      "gap": "Add non-exported transformable staging references and visibility controls.",
+      "gap": "Windows native remains NOT VERIFIED.",
       "acceptance": "Add non-exported transformable staging references and visibility controls.",
       "dependencies": [],
       "release": "Core v1.0",

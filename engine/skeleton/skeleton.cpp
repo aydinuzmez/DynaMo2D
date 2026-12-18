@@ -538,6 +538,10 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (!r.local.inverse())
                 return error(invalid_transform, "Point attachment orientation must be invertible");
             break;
+        case 18:
+            if (r.parent || !r.asset)
+                return error(invalid_reference, "Reference images must be project roots with an asset");
+            break;
         default:
             return error(malformed, "Unknown rig node");
         }
