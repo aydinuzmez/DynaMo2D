@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Animate can move a reusable slot selection group to the front or back and key its draw order as one edit.
+
 - Added transformable editor reference images from project PNGs with undoable visibility.
 
 - Added persistent named selection groups with replacement, rename, deletion and additive recall.

@@ -2278,3 +2278,11 @@ Core coverage is **48/87 (55.1%)**.
 Independent review passed. The focused native Metal test verifies creation through the registered dialog, Inspector edits, preview cancellation and commit, visibility and history, save/reopen, absence from the runtime snapshot, and a direct framebuffer sample of the rendered reference. The initial framebuffer fixture used Qt image decoding and did not yield a sample. The corrected fixture uses the existing PNG decoder and requires a successful capture and the expected magenta pixel.
 
 Core coverage is **49/87 (56.3%)**. Windows native and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-035 grouped draw order
+
+**Implemented / PASS on macOS ARM64 Release.** Artists can save and recall slot selections and use the existing Setup group order commands. Animate Group to Front and Animate Group to Back stage a stable ordering over the active clip at the playhead while keeping each group's relative order. Key Edited or Auto Key uses the existing batch transaction. Group orders are unavailable during active transitions or where a driven draw-order channel owns the result.
+
+Independent review and native focused tests passed 2/2. After Metal presentation, the fixture stores a noncontiguous selection, moves it in Setup, undoes, recalls it in Animate and previews the expected B/A/C render ordering. Key Edited creates three stepped keys in a single transaction and preserves all Setup slot records. Undo, Redo and save/reopen restore the expected rendered order and clip records. The separate selection group regression also passed.
+
+Core coverage is **50/87 (57.4%)**. Windows native and D3D12 runtime remain NOT VERIFIED.

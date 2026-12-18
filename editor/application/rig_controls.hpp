@@ -567,6 +567,12 @@ class RigControls {
             if (const auto parent = choose(QStringLiteral("New parent"), {1, 2}))
                 edit(ReparentObject{record->id, parent, ReparentMode::preserve_world});
         }, input::EditorMode::setup, one_of({2}));
+        add(menu, "rig.animate_order_top", "", "", QStringLiteral("Animate Group to Front"),
+            [this] { move_draw_order(std::numeric_limits<int>::max(), true); }, input::EditorMode::animate,
+            [this] { return draw_order(true).has_value(); });
+        add(menu, "rig.animate_order_bottom", "", "", QStringLiteral("Animate Group to Back"),
+            [this] { move_draw_order(std::numeric_limits<int>::min(), true); }, input::EditorMode::animate,
+            [this] { return draw_order(true).has_value(); });
         add(menu, "rig.draw_order", "", "", QStringLiteral("Slot Draw Order…"), [this] { edit_draw_order(); });
         for (const auto& [id, name, delta] : std::array{
                  std::tuple{"draw_order_down", "Draw Order Down", -1},
@@ -3542,6 +3548,84 @@ class RigControls {
         return true;
     }
 
+    bool exercise_draw_order_group() {
+        const auto fail = [](int line) { qWarning() << "Native draw order group failed" << line; return false; };
+        if (!property_animation_) return fail(__LINE__);
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        QFile png(directory.filePath("order.png"));
+        const auto pixels = render::encode_png({1, 1, {255, 0, 0, 255}});
+        if (pixels.empty() || !png.open(QIODevice::WriteOnly) ||
+            png.write(reinterpret_cast<const char*>(pixels.data()), static_cast<qint64>(pixels.size())) !=
+                static_cast<qint64>(pixels.size())) return fail(__LINE__);
+        png.close();
+        const auto asset = project.execute(RegisterAsset{"order.png", {}});
+        if (!asset) return fail(__LINE__);
+        const auto image = asset->created_assets.front();
+        const auto ref = rig_transaction_ref;
+        const auto fixture = project.execute(std::array<ProjectCommand, 10>{
+            CreateObject{"Order rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"A", ref(1), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"B", ref(1), {}, {}, SlotDefinition{1, "art"}},
+            CreateObject{"C", ref(1), {}, {}, SlotDefinition{2, "art"}},
+            CreateObject{"A image", ref(2), {}, image, RegionDefinition{}},
+            CreateObject{"B image", ref(3), {}, image, RegionDefinition{}},
+            CreateObject{"C image", ref(4), {}, image, RegionDefinition{}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true,
+                {{ref(2), "art", ref(5)}, {ref(3), "art", ref(6)}, {ref(4), "art", ref(7)}}}},
+            CreateObject{"Order clip", {}, {}, {}, AnimationDefinition{ref(0), 48000}}});
+        const auto path = directory.filePath("Order.dynamo");
+        if (!fixture || fixture->created_objects.size() != 10 || !viewport_.save_project(path))
+            return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const std::vector baseline{ids[5], ids[6], ids[7]}, grouped{ids[6], ids[5], ids[7]};
+        const auto order = [&](const auto& expected) {
+            viewport_.prepare_authoring_frame();
+            const auto actual = viewport_.rendered_attachments();
+            if (actual == expected) return true;
+            qWarning() << "Unexpected rendered attachment order, size" << actual.size();
+            return false;
+        };
+        const auto clip = project.object(ids[9]);
+        const std::array slots{project.object(ids[2]), project.object(ids[3]), project.object(ids[4])};
+        viewport_.select_objects({ids[4], ids[2]});
+        if (!order(baseline) || !actions_.invoke("selection.store.1") ||
+            !actions_.invoke("editor.selection.draw_order_top") || !order(grouped) ||
+            !actions_.invoke("history.undo") || !order(baseline)) return fail(__LINE__);
+        if (!property_animation_->exercise_ffd_reopened_clip(ids[9], 12000)) return fail(__LINE__);
+        viewport_.select_object(ids[3]);
+        if (!actions_.invoke("selection.set.1")) return fail(__LINE__);
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        if (!actions_.invoke("rig.animate_order_top") || !order(grouped) ||
+            project.revision() != revision || project.object(ids[9]) != clip ||
+            !actions_.invoke("animation.key_edited") || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
+        const auto keyed = project.object(ids[9]);
+        if (!keyed) return fail(__LINE__);
+        const auto& tracks = std::get<AnimationDefinition>(keyed->rig).tracks;
+        if (tracks.size() != 3) return fail(__LINE__);
+        const std::array expected{1., 0., 2.};
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            const auto track = std::ranges::find(tracks, ids[i + 2], &AnimationTrack::target);
+            if (track == tracks.end() || track->channel != AnimationChannel::draw_order ||
+                track->keys.size() != 1 || track->keys.front().time != 12000 ||
+                track->keys.front().interpolation != Interpolation::stepped ||
+                track->keys.front().value != std::variant<double, std::string>{expected[i]} ||
+                project.object(ids[i + 2]) != slots[i]) return fail(__LINE__);
+        }
+        if (!actions_.invoke("history.undo") || project.object(ids[9]) != clip || !order(baseline) ||
+            !actions_.invoke("history.redo") || project.object(ids[9]) != keyed || !order(grouped) ||
+            !viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(ids[9]) != keyed ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[9], 12000) || !order(grouped)) return fail(__LINE__);
+        qInfo("Native reusable draw order group, stepped key transaction, rendered order and reopen verified");
+        return true;
+    }
+
     bool exercise_reference_image() {
         const auto fail = [](int line) { qWarning() << "Native reference image failed" << line; return false; };
         QTemporaryDir directory;
@@ -5896,8 +5980,9 @@ class RigControls {
         std::vector<ObjectRecord> slots;
         std::set<ObjectId> selected;
     };
-    std::optional<DrawOrder> draw_order() const {
-        if (!master_setup()) return std::nullopt;
+    std::optional<DrawOrder> draw_order(bool animate = false) const {
+        if (animate ? (!animating_() || !property_animation_ ||
+            !property_animation_->hierarchy_clip() || property_animation_->transition_active()) : !master_setup()) return std::nullopt;
         auto& project = viewport_.document();
         DrawOrder result{{project.id(), project.revision()}, {}, {}};
         ObjectId rig{};
@@ -5924,8 +6009,20 @@ class RigControls {
                 pending.insert(pending.end(), children.begin(), children.end());
             }
         }
-        std::ranges::sort(result.slots, {}, [](const auto& object) {
-            return std::pair{std::get<SlotDefinition>(object.rig).order, object.id};
+        if (animate) {
+            if (property_animation_->hierarchy_clip()->clip().rig != rig) return std::nullopt;
+            for (const auto id : project.children(rig)) {
+                const auto row = project.object(id);
+                const auto* drive = row ? std::get_if<DriveDefinition>(&row->rig) : nullptr;
+                if (drive && drive->enabled && drive->property == AnimationChannel::draw_order)
+                    return std::nullopt;
+            }
+        }
+        std::ranges::sort(result.slots, {}, [&](const auto& object) {
+            const auto setup = std::get<SlotDefinition>(object.rig).order;
+            const auto order = animate ?
+                property_animation_->deformation_value(object.id, AnimationChannel::draw_order, setup) : setup;
+            return std::pair{order, object.id};
         });
         return result;
     }
@@ -5945,8 +6042,8 @@ class RigControls {
         }
         if (!commands.empty()) static_cast<void>(edit_batch(commands, draft.context));
     }
-    void move_draw_order(int delta) {
-        const auto draft = draw_order();
+    void move_draw_order(int delta, bool animate = false) {
+        const auto draft = draw_order(animate);
         if (!draft) return;
         std::vector<ObjectId> ids;
         for (const auto& slot : draft->slots) ids.push_back(slot.id);
@@ -5965,7 +6062,17 @@ class RigControls {
                 }
             }
         }
-        commit_draw_order(*draft, ids);
+        if (!animate) {
+            commit_draw_order(*draft, ids);
+            return;
+        }
+        if (std::ranges::equal(draft->slots, ids, {}, &ObjectRecord::id)) return;
+        std::vector<AnimationPreviewValue> values;
+        values.reserve(ids.size());
+        for (std::size_t index = 0; index < ids.size(); ++index)
+            values.push_back({ids[index], AnimationChannel::draw_order, static_cast<double>(index)});
+        property_animation_->pause_deformation_playback();
+        property_animation_->stage_inspector_values(values, true);
     }
     void edit_draw_order() {
         const auto draft = draw_order();

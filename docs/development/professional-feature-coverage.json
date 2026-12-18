@@ -815,20 +815,21 @@
       "id": "PRO-035",
       "area": "Attachments and appearance",
       "requirement": "Draw order and grouped sorting",
-      "equivalent": "Native slot reorder and keying",
+      "equivalent": "Reusable slot selection groups with atomic stepped draw-order keys",
       "implementation_evidence": [
-        "engine/scene/include/foundation/project.hpp"
+        "engine/scene/include/foundation/project.hpp",
+        "editor/application/rig_controls.hpp"
       ],
       "test_evidence": [
-        "tests/rig_format_tests.cpp"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-035-grouped-draw-order"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Author reusable grouped ordering and key group moves with predictable composition.",
+      "gap": "Animate group moves are unavailable during crossfade or with enabled draw-order drives. Windows native remains NOT VERIFIED.",
       "acceptance": "Author reusable grouped ordering and key group moves with predictable composition.",
       "dependencies": [
         "DYN-P07-AC12"

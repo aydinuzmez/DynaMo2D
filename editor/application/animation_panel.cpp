@@ -1932,6 +1932,8 @@ bool AnimationPanel::keyed_here(ObjectId target, AnimationChannel channel) const
            std::ranges::binary_search(track->keys, s.playback.time(), {}, &AnimationKey::time);
 }
 
+bool AnimationPanel::transition_active() const noexcept { return bool(state_->incoming); }
+
 void AnimationPanel::pause_deformation_playback() {
     state_->playback.pause();
     state_->timer.stop();

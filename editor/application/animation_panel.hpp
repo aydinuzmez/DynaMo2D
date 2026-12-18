@@ -21,6 +21,7 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] bool can_edit_inspector_channel(ObjectId target, AnimationChannel channel) const;
     [[nodiscard]] std::string inspector_attachment(ObjectId target, std::string setup) const;
     [[nodiscard]] bool keyed_here(ObjectId target, AnimationChannel channel) const;
+    [[nodiscard]] bool transition_active() const noexcept;
     void pause_deformation_playback();
     void stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
     void stage_inspector_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
