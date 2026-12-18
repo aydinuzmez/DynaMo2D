@@ -40,6 +40,28 @@ template <typename Enum> Enum enumeration(const Json& j, int maximum) {
         throw BadInput{"Invalid rig enum"};
     return static_cast<Enum>(value);
 }
+ImageSequence sequence(const Json& parent) {
+    if (!parent.contains("sequence")) return {};
+    const auto& value = parent.at("sequence");
+    fields(value, {"frames", "index", "rate", "mode"});
+    const auto& frames = value.at("frames");
+    const auto index = unsigned_number(value.at("index"));
+    if (!frames.is_array() || frames.empty() || frames.size() > max_sequence_frames || index >= frames.size())
+        throw BadInput{"Invalid image sequence frames or index"};
+    ImageSequence result;
+    for (const auto& frame : frames) result.frames.push_back(identifier<AssetId>(frame, parse_asset_id));
+    result.index = static_cast<std::uint32_t>(index);
+    result.rate = number(value.at("rate"));
+    result.mode = enumeration<SequenceMode>(value.at("mode"), 2);
+    return result;
+}
+void write_sequence(Json& parent, const ImageSequence& sequence_value) {
+    if (sequence_value.frames.empty()) return;
+    auto frames = Json::array();
+    for (auto frame : sequence_value.frames) frames.push_back(id_string(frame));
+    parent["sequence"] = {{"frames", std::move(frames)}, {"index", sequence_value.index},
+                           {"rate", sequence_value.rate}, {"mode", static_cast<unsigned>(sequence_value.mode)}};
+}
 } // namespace
 
 ObjectId rig_id(const Json& j, bool aliases, bool optional) {
@@ -75,9 +97,9 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
                               j.contains("secondary_tint") ? vector<3>(j.at("secondary_tint")) : std::array<double, 3>{}};
     }
     if (type == "region") {
-        fields(j, {"kind", "dimensions", "pivot", "uv", "tint", "visible"});
+        fields(j, {"kind", "dimensions", "pivot", "uv", "tint", "visible"}, {"sequence"});
         return RegionDefinition{pair(j.at("dimensions")), pair(j.at("pivot")), vector<4>(j.at("uv")),
-                                vector<4>(j.at("tint")), j.at("visible").get<bool>()};
+                                vector<4>(j.at("tint")), j.at("visible").get<bool>(), sequence(j)};
     }
     if (type == "mesh") {
         fields(j, {"kind", "topology_revision", "vertices", "triangles", "mesh_to_bind", "bones", "metadata"}, {"stack"});
@@ -209,10 +231,10 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         return StackStrengthDefinition{unsigned_number(j.at("operation"))};
     }
     if (type == "mesh_attachment") {
-        fields(j, {"kind", "mesh", "tint", "visible"}, {"uv_transform"});
+        fields(j, {"kind", "mesh", "tint", "visible"}, {"uv_transform", "sequence"});
         return MeshAttachmentDefinition{rig_id(j.at("mesh"), aliases, false), vector<4>(j.at("tint")),
                                         j.at("visible").get<bool>(), j.contains("uv_transform") ?
-                                            transform(j.at("uv_transform")) : Transform2D{}};
+                                            transform(j.at("uv_transform")) : Transform2D{}, sequence(j)};
     }
     if (type == "skin") {
         fields(j, {"kind", "fallback", "entries"});
@@ -360,7 +382,7 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         for (const auto& item : j.at("tracks")) {
             fields(item, {"target", "channel", "keys"});
             AnimationTrack track{rig_id(item.at("target"), aliases, false),
-                                 enumeration<AnimationChannel>(item.at("channel"), 27),
+                                 enumeration<AnimationChannel>(item.at("channel"), static_cast<int>(AnimationChannel::sequence_mode)),
                                  {}};
             if (!item.at("keys").is_array())
                 throw BadInput{"Expected key array"};
@@ -416,10 +438,13 @@ Json rig_definition(const RigDefinition& definition) {
         if (s->secondary_tint != std::array<double, 3>{}) result["secondary_tint"] = s->secondary_tint;
         return result;
     }
-    if (const auto r = std::get_if<RegionDefinition>(&definition))
-        return {{"kind", "region"},        {"dimensions", pair(r->dimensions)},
+    if (const auto r = std::get_if<RegionDefinition>(&definition)) {
+        Json result = {{"kind", "region"},        {"dimensions", pair(r->dimensions)},
                 {"pivot", pair(r->pivot)}, {"uv", r->uv},
                 {"tint", r->tint},         {"visible", r->visible}};
+        write_sequence(result, r->sequence);
+        return result;
+    }
     if (const auto mesh = std::get_if<MeshDefinition>(&definition)) {
         auto vertices = Json::array();
         for (const auto& vertex : mesh->vertices) {
@@ -510,6 +535,7 @@ Json rig_definition(const RigDefinition& definition) {
     if (const auto attachment = std::get_if<MeshAttachmentDefinition>(&definition)) {
         Json result = {{"kind", "mesh_attachment"}, {"mesh", id(attachment->mesh)},
                        {"tint", attachment->tint}, {"visible", attachment->visible}};
+        write_sequence(result, attachment->sequence);
         if (attachment->uv_transform != Transform2D{})
             result["uv_transform"] = transform(attachment->uv_transform);
         return result;

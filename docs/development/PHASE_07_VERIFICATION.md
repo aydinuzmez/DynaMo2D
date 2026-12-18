@@ -2318,3 +2318,11 @@ Core coverage is **53/87 (60.9%)**. Windows native and D3D12 runtime remain NOT 
 Independent review passed. Focused tests passed 5/5, including editor.clipping-attachment (1.38 s), hitbox, GPU deformation, the four-mode pixel regression, and the Rig oracle for transformed polygons, empty end slots, overlap rejection, and recovery following animated reorder. The native fixture verifies normal and inverse coverage of 80,802 red pixels each in Setup and an unchanged count of 161,604 blue pixels after the end slot. In Animate the fixture keys Hidden through the production action and checks the masked area against the full 78,390-red-pixel frame at the same extent. It repeats the paired comparison after reopen and checks exact mask and clip records. Earlier same-count comparisons across workspace or reopen camera changes failed. The final fixture checks geometry and color at matching extents within each session. The additional focused Rig and RigFormat regression run passed 28/28.
 
 Core coverage is **54/87 (62.0%)**. Runtime hosts, Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-033 image sequences
+
+**Implemented / PASS on macOS ARM64 Release.** Configure Image Sequence orders registered PNGs on region and mesh attachments. The Inspector keys zero-based frame index, frames per second and Hold, Once or Loop through stepped animation channels. Sampling uses the clip clock and the latest contributing sequence key. Character image overrides take precedence. Neutral attachments omit sequence fields and the format ceiling remains unchanged. Older readers may reject sequence records.
+
+Independent review passed. Focused Release tests passed 4/4, including editor.image-sequence (2.37 s), slot tint, animation and the Rig sequence oracle. Native evidence checks reordered frames, manual keying, exact colored pixels, reverse seek, Undo/Redo and reopen on regions and weighted meshes. The initial native attempt aborted in the sequence dialog; corrected widget ownership and independent review of layered channel merging preceded the final run. The Rig oracle checks timer anchors, character image override and invalid frame removal/shrink rejection.
+
+Core coverage is **55/87 (63.2%)**. Windows native and D3D12 remain NOT VERIFIED.

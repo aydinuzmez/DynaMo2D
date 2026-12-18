@@ -68,6 +68,8 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     finish_target(false);
     preview_skins_.clear();
     styled_assets_.clear();
+    sequence_assets_.clear();
+    sequence_images_.clear();
     character_ = {};
     character_cache_ = {};
     animation_.reset();
@@ -226,6 +228,12 @@ void ViewportScene::observe() {
             const auto record = project_->object(object.id);
             const auto asset = record && !std::holds_alternative<CharacterDefinition>(record->rig)
                 ? record->asset : AssetId{};
+            const auto sequence = record ? image_sequence(record->rig) : nullptr;
+            const auto prior = sequence_assets_.find(object.id);
+            const bool frames_changed = sequence && !sequence->frames.empty()
+                ? prior == sequence_assets_.end() || prior->second != sequence->frames
+                : prior != sequence_assets_.end();
+            if (frames_changed) return true;
             const auto styled = styled_assets_.find(object.id);
             return asset != (styled == styled_assets_.end() ? AssetId{} : styled->second);
         });
@@ -290,18 +298,23 @@ void ViewportScene::read_assets() {
     external_images_.clear();
     QStringList paths;
     std::set<QString> linked_paths;
+    sequence_assets_.clear();
+    sequence_images_.clear();
+    const auto add_path = [&](AssetId id) {
+        const auto asset = project_->asset(id);
+        if (!asset) return;
+        const auto path = QString::fromStdString(asset->path);
+        if (asset->linked) linked_paths.insert(path);
+        if (!paths.contains(path)) paths.push_back(path);
+    };
     for (const auto id : project_->traversal()) {
         const auto object = project_->object(id);
-        if (!object || !object->asset || std::holds_alternative<CharacterDefinition>(object->rig))
-            continue;
-        const auto asset = project_->asset(object->asset);
-        if (!asset)
-            continue;
-        const auto path = QString::fromStdString(asset->path);
-        if (asset->linked)
-            linked_paths.insert(path);
-        if (!paths.contains(path))
-            paths.push_back(path);
+        if (!object || std::holds_alternative<CharacterDefinition>(object->rig)) continue;
+        add_path(object->asset);
+        if (const auto sequence = image_sequence(object->rig); sequence && !sequence->frames.empty()) {
+            sequence_assets_.emplace(id, sequence->frames);
+            for (auto frame : sequence->frames) add_path(frame);
+        }
     }
     paths.sort(Qt::CaseSensitive);
     std::map<QString, render::TextureKey> keys;
@@ -317,6 +330,12 @@ void ViewportScene::read_assets() {
         keys.emplace(path, bytes ? key : missing_artwork_texture);
         if (bytes)
             images.emplace(key, std::move(bytes));
+    }
+    for (const auto& [attachment, frames] : sequence_assets_) {
+        static_cast<void>(attachment);
+        for (auto frame : frames)
+            if (const auto asset = project_->asset(frame))
+                sequence_images_.emplace(frame, keys.at(QString::fromStdString(asset->path)));
     }
     styles_.clear();
     styled_assets_.clear();
@@ -434,7 +453,7 @@ void ViewportScene::refresh_rigs() {
     region_meshes_.clear();
     for (const auto& [asset, key] : external_images_) {
         static_cast<void>(asset);
-        images.erase(key);
+        if (key != missing_artwork_texture) images.erase(key);
     }
     external_images_.clear();
     const auto linked = project_->object(character_);
@@ -492,20 +511,27 @@ void ViewportScene::refresh_rigs() {
         if (external) {
             const auto path = project_->asset(linked->asset)->path;
             const auto source = QFileInfo(QDir(root_).filePath(QString::fromStdString(path))).absolutePath();
-            for (const auto id : external->traversal()) {
-                const auto record = external->object(id);
-                if (!record || (!std::holds_alternative<RegionDefinition>(record->rig) &&
-                                !std::holds_alternative<MeshAttachmentDefinition>(record->rig)) ||
-                    external_images_.contains(record->asset))
-                    continue;
-                const auto asset = external->asset(record->asset);
-                if (!asset)
-                    continue;
-                const auto file = QDir(source).filePath(QString::fromStdString(asset->path));
-                if (auto bitmap = png(file)) {
+            const auto load_image = [&](AssetId id) {
+                if (external_images_.contains(id)) return;
+                const auto asset = external->asset(id);
+                if (!asset) return;
+                const auto canonical = QFileInfo(QDir(source).filePath(
+                    QString::fromStdString(asset->path))).canonicalFilePath();
+                const auto root = QFileInfo(source).canonicalFilePath();
+                auto bitmap = !canonical.isEmpty() && (asset->linked ||
+                    (!root.isEmpty() && canonical.startsWith(root + QStringLiteral("/")))) ? png(canonical) : nullptr;
+                if (bitmap) {
                     const auto key = images.empty() ? 5 : images.rbegin()->first + 1;
                     images.emplace(key, std::move(bitmap));
-                    external_images_.emplace(record->asset, key);
+                    external_images_.emplace(id, key);
+                } else external_images_.emplace(id, missing_artwork_texture);
+            };
+            for (const auto id : external->traversal()) {
+                const auto record = external->object(id);
+                if (!record) continue;
+                if (const auto sequence = image_sequence(record->rig)) {
+                    load_image(record->asset);
+                    for (auto frame : sequence->frames) load_image(frame);
                 }
             }
         }
@@ -754,6 +780,8 @@ void ViewportScene::evaluate_rigs() {
         const auto image_texture = [&](AssetId asset, ObjectId attachment) -> render::TextureKey {
             if (const auto image = external_images_.find(asset); image != external_images_.end())
                 return image->second;
+            if (const auto frame = sequence_images_.find(asset); frame != sequence_images_.end())
+                return frame->second;
             if (const auto style = styles_.find(attachment); style != styles_.end())
                 return style->second.texture;
             return missing_artwork_texture;

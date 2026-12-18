@@ -219,6 +219,14 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
     std::map<ObjectId, std::vector<const ObjectRecord*>> constraints;
     for (const auto& r : records) {
         const auto parent_kind = kind(r.parent);
+        if (const auto* sequence = image_sequence(r.rig)) {
+            if (sequence->frames.empty() ? *sequence != ImageSequence{} :
+                sequence->frames.size() > max_sequence_frames || sequence->index >= sequence->frames.size() ||
+                !std::isfinite(sequence->rate) || sequence->rate < 0 || sequence->rate > max_sequence_rate ||
+                static_cast<unsigned>(sequence->mode) > static_cast<unsigned>(SequenceMode::loop) ||
+                std::ranges::any_of(sequence->frames, [](AssetId asset_id) { return !asset_id; }))
+                return error(malformed, "Invalid image sequence settings");
+        }
         switch (r.rig.index()) {
         case 0:
             if (parent_kind)
@@ -384,6 +392,12 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 const auto* target = get(track.target);
                 if (!target || owner(track.target) != clip.rig || !animation_target_matches(track.channel, target->rig))
                     return error(invalid_reference, "Missing or incompatible animation channel target in clip " + r.name);
+                if (track.channel == AnimationChannel::sequence_index)
+                    for (const auto& key : track.keys) {
+                        const auto* value = std::get_if<double>(&key.value);
+                        if (!value || !(*value >= 0 && *value < static_cast<double>(image_sequence(target->rig)->frames.size())))
+                            return error(malformed, "Sequence key index exceeds the frame list");
+                    }
                 if (animation_channel_info(track.channel).target == AnimationTarget::control) {
                     const auto& control = std::get<ControlDefinition>(get(track.target)->rig);
                     if (control.kind != ControlValueKind::scalar)
@@ -501,6 +515,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             const auto* destination = get(drive.target);
             if (parent_kind != 1 || r.asset || kind(drive.source) != 14 || !destination ||
                 !animation_target_matches(drive.property, destination->rig) ||
+                animation_channel_info(drive.property).target == AnimationTarget::sequence ||
                 owner(drive.source) != r.parent || owner(drive.target) != r.parent)
                 return error(invalid_reference, "Driven parameters need supported targets in the same skeleton");
             using enum AnimationChannel;
@@ -876,6 +891,7 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
         case AnimationTarget::warp_point: target = position(rig->warp_points_, drive.target, &CompiledRig::WarpPoint::id); break;
         case AnimationTarget::control: target = position(rig->controls_, drive.target, &ObjectRecord::id); break;
         case AnimationTarget::stack: target = position(rig->stack_strengths_, drive.target, &CompiledRig::StackStrength::id); break;
+        case AnimationTarget::sequence:
         case AnimationTarget::invalid: return error(invalid_reference, "Invalid compiled drive target");
         }
         rig->drives_.push_back({drive_records[index].id, source, target, drive});
@@ -1166,7 +1182,28 @@ std::optional<Vector2> RigPose::animated_position(ObjectId id) const {
     return constraints[static_cast<std::size_t>(found - definition_->constraints_.begin())]
         .position;
 }
+AssetId RigPose::sequence_asset(ObjectId attachment, AssetId fallback, const ImageSequence& settings) const {
+    if (settings.frames.empty()) return fallback;
+    const auto found = animated_sequences_.find(attachment);
+    const auto index = found == animated_sequences_.end() ? settings.index : found->second.index.value_or(settings.index);
+    const auto rate = found == animated_sequences_.end() ? settings.rate : found->second.rate.value_or(settings.rate);
+    const auto mode = found == animated_sequences_.end() ? settings.mode : found->second.mode.value_or(settings.mode);
+    const auto elapsed = found == animated_sequences_.end() ? sequence_elapsed_ : found->second.elapsed;
+    const auto count = settings.frames.size();
+    const auto base = std::min<std::size_t>(index, count - 1);
+    if (mode == SequenceMode::hold) return settings.frames[base];
+    const auto steps = std::floor((static_cast<double>(elapsed) / static_cast<double>(animation_ticks_per_second)) * rate);
+    if (mode == SequenceMode::once) {
+        const auto remaining = count - 1 - base;
+        return settings.frames[base + static_cast<std::size_t>(std::min(steps, static_cast<double>(remaining)))];
+    }
+    const auto wrapped = static_cast<std::size_t>(std::fmod(steps, static_cast<double>(count)));
+    return settings.frames[(base + wrapped) % count];
+}
+
 void RigPose::clear_animation() {
+    animated_sequences_.clear();
+    sequence_elapsed_ = 0;
     if (animated_bones_.empty() && animated_slots_.empty() && animated_constraints_.empty() && animated_controls_.empty())
         return;
     animated_bones_.clear();
@@ -1478,7 +1515,7 @@ void RigPose::attachments() {
             const auto appearance = appearance_.find(id);
             const auto change = appearance == appearance_.end() ? nullptr : &appearance->second;
             const auto local = change && change->offset ? attachment.local * *change->offset : attachment.local;
-            const auto image = change && change->image ? change->image : attachment.asset;
+            const auto image = change && change->image ? change->image : sequence_asset(id, attachment.asset, attachment.definition.sequence);
             const auto uv = change && change->uv_transform ? *change->uv_transform : attachment.definition.uv_transform;
             const auto evaluated_ffd = [&](std::size_t index) {
                 if (!driven_ffd_.empty())
@@ -1843,7 +1880,7 @@ void RigPose::attachments() {
             continue;
         const auto adjustment = appearance_.find(id);
         const auto* change = adjustment == appearance_.end() ? nullptr : &adjustment->second;
-        const auto image = change && change->image ? change->image : region.asset;
+        const auto image = change && change->image ? change->image : sequence_asset(id, region.asset, region.definition.sequence);
         const auto local = change && change->offset ? region.local * *change->offset : region.local;
         regions_.push_back({id,
                             slot.id,

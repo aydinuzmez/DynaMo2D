@@ -74,12 +74,23 @@ struct SlotDefinition {
     std::array<double,3> secondary_tint{};
     bool operator==(const SlotDefinition&) const = default;
 };
+enum class SequenceMode { hold, once, loop };
+inline constexpr std::size_t max_sequence_frames = 1024;
+inline constexpr double max_sequence_rate = 1000;
+struct ImageSequence {
+    std::vector<AssetId> frames{};
+    std::uint32_t index{};
+    double rate{24};
+    SequenceMode mode{SequenceMode::hold};
+    bool operator==(const ImageSequence&) const = default;
+};
 struct RegionDefinition {
     Vector2 dimensions{64,64};
     Vector2 pivot{0.5,0.5};
     std::array<double,4> uv{0,0,1,1};
     std::array<double,4> tint{1,1,1,1};
     bool visible=true;
+    ImageSequence sequence{};
     bool operator==(const RegionDefinition&) const = default;
 };
 struct SkinEntry {
@@ -145,7 +156,7 @@ inline constexpr AnimationTick max_animation_tick = AnimationTick{1} << 52;
 enum class AnimationChannel { translation_x, translation_y, rotation, scale_x, scale_y, shear_x, shear_y,
                               tint_r, tint_g, tint_b, tint_a, attachment, draw_order, constraint_mix, ik_bend,
                               constraint_x, constraint_y, constraint_translation, constraint_rotation,
-                              constraint_scale, constraint_shear, ffd_x, ffd_y, warp_strength, warp_point_x, warp_point_y, control_value, stack_strength };
+                              constraint_scale, constraint_shear, ffd_x, ffd_y, warp_strength, warp_point_x, warp_point_y, control_value, stack_strength, sequence_index, sequence_rate, sequence_mode };
 enum class Interpolation { stepped, linear, bezier };
 struct AnimationKey {
     std::uint64_t id{};
@@ -266,6 +277,7 @@ struct MeshAttachmentDefinition {
     std::array<double, 4> tint{1, 1, 1, 1};
     bool visible = true;
     Transform2D uv_transform{};
+    ImageSequence sequence{};
     bool operator==(const MeshAttachmentDefinition&) const = default;
 };
 
@@ -371,6 +383,13 @@ struct ClippingAttachmentDefinition {
 using RigDefinition=std::variant<std::monostate,SkeletonDefinition,BoneDefinition,SlotDefinition,
                                  RegionDefinition,SkinDefinition,ConstraintDefinition,CharacterDefinition,AnimationDefinition,
                                  MeshDefinition,MeshAttachmentDefinition,FfdVertexDefinition,WarpDefinition,WarpPointDefinition,ControlDefinition,DriveDefinition,StackStrengthDefinition,PointAttachmentDefinition,ReferenceImageDefinition,BoundingBoxAttachmentDefinition,ClippingAttachmentDefinition>;
+
+/// Returns the sequence field on a region or mesh attachment.
+[[nodiscard]] inline const ImageSequence* image_sequence(const RigDefinition& definition) noexcept {
+    if (const auto* region = std::get_if<RegionDefinition>(&definition)) return &region->sequence;
+    if (const auto* mesh = std::get_if<MeshAttachmentDefinition>(&definition)) return &mesh->sequence;
+    return nullptr;
+}
 
 /// Refers to the object created by an earlier zero-based command in the same group.
 /// Valid only in typed rig creation, UpdateRig and rig reference fields.

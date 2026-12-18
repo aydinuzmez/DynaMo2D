@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added ordered PNG image sequences for region and mesh attachments with keyable frame index, rate and Hold, Once and Loop playback.
+
 - Added bone-following clipping attachments with an inclusive end slot, inverse clipping and stepped slot-key activation.
 
 - Added editable bounding box polygons in Setup with viewport bounds and stepped slot attachment switching in Animate.

@@ -204,6 +204,8 @@ class ViewportScene {
     ObjectId inspector_source_character_;
     std::optional<CharacterDefinition> active_configuration_;
     std::map<AssetId, render::TextureKey> external_images_;
+    std::map<AssetId, render::TextureKey> sequence_images_;
+    std::map<ObjectId, std::vector<AssetId>> sequence_assets_;
     bool pose_mode_ = false, ghosting_ = false;
     GhostOptions ghost_options_;
     std::shared_ptr<const CompiledAnimation> animation_;

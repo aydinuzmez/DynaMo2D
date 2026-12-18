@@ -17,6 +17,56 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, ImageSequenceModesAndKeyAnchorsAreDeterministic) {
+    Project project;
+    const auto register_image = [&](const char* path) {
+        return project.execute(RegisterAsset{path, {}}).value().created_assets.front();
+    };
+    const auto a = register_image("a.png"), b = register_image("b.png"), c = register_image("c.png");
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto bone = add(project, "Bone", rig, BoneDefinition{});
+    const auto slot = add(project, "Slot", bone, SlotDefinition{0, "image"});
+    RegionDefinition definition;
+    definition.sequence = {{a, b, c}, 0, 4, SequenceMode::loop};
+    const auto region = add(project, "Region", slot, definition, {}, a);
+    add(project, "Default", rig, SkinDefinition{true, {{slot, "image", region}}});
+    const auto clip = add(project, "Sequence", {}, AnimationDefinition{rig, 96000, 24, {},
+        {{region, AnimationChannel::sequence_index, {{1, 12000, 1., Interpolation::stepped}}},
+         {region, AnimationChannel::sequence_rate, {{2, 24000, 8., Interpolation::stepped}}},
+         {region, AnimationChannel::sequence_mode, {{3, 36000, 1., Interpolation::stepped},
+             {4, 60000, 0., Interpolation::stepped}}}}});
+    const auto revision = project.revision();
+    auto invalid = definition;
+    invalid.sequence.frames.resize(1);
+    EXPECT_FALSE(project.execute(UpdateRig{region, invalid}));
+    EXPECT_FALSE(project.execute(RemoveAsset{c}));
+    EXPECT_EQ(project.revision(), revision);
+    const auto runtime = compile_rig(project, rig);
+    ASSERT_TRUE(runtime);
+    const auto animation = compile_animation(project, clip);
+    ASSERT_TRUE(animation);
+    RigPose pose(*runtime);
+    CharacterRegionOverride change;
+    change.image = c;
+    RigPose override_pose(*runtime, {}, {{region, change}});
+    AnimationMixer mixer;
+    for (const auto& [tick, expected] : std::array<std::pair<AnimationTick, AssetId>, 12>{
+             {{0, a}, {11999, a}, {12000, b}, {23999, b}, {24000, b}, {30000, c},
+              {36000, b}, {42000, c}, {54000, c}, {60000, b}, {96000, b}, {30000, c}}}) {
+        const std::array layers{AnimationLayer{animation->get(), tick}};
+        ASSERT_TRUE(mixer.sample(pose, layers));
+        ASSERT_EQ(pose.regions().size(), 1);
+        EXPECT_EQ(pose.regions().front().asset, expected) << "tick " << tick;
+        ASSERT_TRUE(mixer.sample(override_pose, layers));
+        ASSERT_EQ(override_pose.regions().size(), 1);
+        EXPECT_EQ(override_pose.regions().front().asset, c);
+    }
+    pose.clear_animation();
+    pose.evaluate();
+    ASSERT_EQ(pose.regions().size(), 1);
+    EXPECT_EQ(pose.regions().front().asset, a);
+}
+
 TEST(Rig, ClippingResolvesInclusiveEmptyEndOverlapAndAnimatedOrder) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});

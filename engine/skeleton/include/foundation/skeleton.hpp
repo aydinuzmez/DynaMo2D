@@ -368,6 +368,16 @@ class RigPose {
     [[nodiscard]] ProjectResult<EditReceipt> commit_overrides(Project& project) const;
 
   private:
+    struct SequenceSample {
+        std::optional<std::uint32_t> index;
+        std::optional<double> rate;
+        std::optional<SequenceMode> mode;
+        AnimationTick elapsed{};
+    };
+    std::map<ObjectId, SequenceSample> animated_sequences_;
+    AnimationTick sequence_elapsed_{};
+    [[nodiscard]] AssetId sequence_asset(ObjectId attachment, AssetId fallback,
+                                         const ImageSequence& settings) const;
     friend class AnimationMixer;
     [[nodiscard]] double mesh_stage_strength(ObjectId mesh, const DeformerOperation& operation) const;
 

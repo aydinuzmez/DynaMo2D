@@ -1092,7 +1092,8 @@ struct AnimationPanel::State {
         if (!accepted)
             return;
         const bool discrete =
-            track.channel == AnimationChannel::draw_order || track.channel == AnimationChannel::ik_bend;
+            track.channel == AnimationChannel::draw_order || track.channel == AnimationChannel::ik_bend ||
+            track.channel >= AnimationChannel::sequence_index;
         auto key = existing == track.keys.end()
                        ? AnimationKey{next + 1, playback.time(), value,
                                       discrete ? Interpolation::stepped : Interpolation::linear}
@@ -1121,7 +1122,7 @@ struct AnimationPanel::State {
             auto key = existing ? *existing : AnimationKey{++watermark, playback.time(), value};
             key.value = value;
             if (channel == AnimationChannel::ik_bend || channel == AnimationChannel::draw_order ||
-                channel == AnimationChannel::attachment)
+                channel == AnimationChannel::attachment || channel >= AnimationChannel::sequence_index)
                 key.interpolation = Interpolation::stepped;
             if (channel == AnimationChannel::control_value) {
                 const auto record = viewport.document().object(bone);
@@ -1251,6 +1252,13 @@ struct AnimationPanel::State {
                     if (control->kind != ControlValueKind::scalar)
                         key.interpolation = Interpolation::stepped;
                 }
+                if (const auto sequence = image_sequence(record->rig);
+                    sequence && track.channel >= AnimationChannel::sequence_index) {
+                    neutral = track.channel == AnimationChannel::sequence_index ? sequence->index :
+                        track.channel == AnimationChannel::sequence_rate ? sequence->rate :
+                        static_cast<double>(sequence->mode);
+                    key.interpolation = Interpolation::stepped;
+                }
                 const auto changed = pending.find({track.target, track.channel});
                 key.value = changed == pending.end()
                                 ? sample_animation_number(track, playback.time()).value_or(neutral)
@@ -1290,7 +1298,7 @@ struct AnimationPanel::State {
         auto changed = *data;
         QStringList names;
         std::vector<AnimationChannel> properties;
-        for (unsigned i = 0; i <= static_cast<unsigned>(AnimationChannel::stack_strength); ++i) {
+        for (unsigned i = 0; i <= static_cast<unsigned>(AnimationChannel::sequence_mode); ++i) {
             const auto property = static_cast<AnimationChannel>(i);
             if (animation_target_matches(property, node->rig)) {
                 names.push_back(QString::fromLatin1(animation_channel_info(property).label));

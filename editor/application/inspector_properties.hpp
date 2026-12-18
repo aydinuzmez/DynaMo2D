@@ -104,6 +104,29 @@ Property constraint_offset(QString id, QString label, Group Transform2D::*group,
         }, [group, axis] { return std::optional<Value>{(Transform2D{}.*group).*axis}; }};
 }
 
+template <typename Member>
+Property sequence_property(QString id, QString label, Member ImageSequence::*field, double maximum,
+                           AnimationChannel channel, QStringList choices = {}) {
+    const auto value_of = [](Member value) -> Value {
+        if constexpr (std::is_same_v<Member, double>) return value;
+        else return static_cast<int>(value);
+    };
+    return {std::move(id), std::move(label), {}, 0, maximum, std::move(choices), channel,
+        [field, value_of](const ObjectRecord& record) -> std::optional<Value> {
+            const auto sequence = image_sequence(record.rig);
+            return sequence && !sequence->frames.empty() ?
+                std::optional<Value>{value_of(sequence->*field)} : std::nullopt;
+        },
+        [field](ObjectRecord& record, const Value& value) {
+            auto assign = [&](ImageSequence& sequence) {
+                if constexpr (std::is_same_v<Member, double>) sequence.*field = std::get<double>(value);
+                else sequence.*field = static_cast<Member>(std::get<int>(value));
+            };
+            if (auto* region = std::get_if<RegionDefinition>(&record.rig)) assign(region->sequence);
+            else if (auto* mesh = std::get_if<MeshAttachmentDefinition>(&record.rig)) assign(mesh->sequence);
+        }, [field, value_of] { return std::optional<Value>{value_of(ImageSequence{}.*field)}; }};
+}
+
 inline const std::vector<Property>& properties() {
     using enum AnimationChannel;
     static const std::vector<Property> rows{
@@ -122,6 +145,12 @@ inline const std::vector<Property>& properties() {
         tint<SlotDefinition>("slot.tint"),
         tint<RegionDefinition>("region.tint"),
         tint<MeshAttachmentDefinition>("mesh_attachment.tint"),
+        sequence_property("sequence.index", "Sequence frame index (0-based)", &ImageSequence::index, 1023,
+                          sequence_index),
+        sequence_property("sequence.rate", "Sequence frames per second", &ImageSequence::rate, 1000,
+                          sequence_rate),
+        sequence_property("sequence.mode", "Sequence playback", &ImageSequence::mode, 2,
+                          sequence_mode, {"Hold", "Once", "Loop"}),
         member("region.visible", "Region visibility", &RegionDefinition::visible),
         member("mesh_attachment.visible", "Mesh attachment visibility", &MeshAttachmentDefinition::visible),
         member("skin.fallback", "Fallback skin", &SkinDefinition::fallback),

@@ -155,6 +155,8 @@ std::size_t rig_bytes(const RigDefinition& definition) {
             bytes += vertex.influences.capacity() * sizeof(MeshInfluence);
         return bytes;
     }
+    if (const auto* sequence = image_sequence(definition))
+        return sequence->frames.capacity() * sizeof(AssetId);
     if (const auto mask = std::get_if<ClippingAttachmentDefinition>(&definition))
         return mask->vertices.capacity() * sizeof(Vector2);
     if (const auto box = std::get_if<BoundingBoxAttachmentDefinition>(&definition))
@@ -332,6 +334,16 @@ struct Project::State::Draft {
         if (previous != after) {
             if (previous) uses.insert_or_assign(previous, use_count(previous) - 1);
             if (after) uses.insert_or_assign(after, use_count(after) + 1);
+        }
+        const auto* before_frames = before ? image_sequence(before->rig) : nullptr;
+        const auto* after_frames = value ? image_sequence(value->rig) : nullptr;
+        if ((!before_frames || !after_frames || before_frames->frames != after_frames->frames)) {
+            if (before_frames)
+                for (auto frame : before_frames->frames)
+                    uses.insert_or_assign(frame, use_count(frame) - 1);
+            if (after_frames)
+                for (auto frame : after_frames->frames)
+                    uses.insert_or_assign(frame, use_count(frame) + 1);
         }
         if (before && (!value || before->parent != value->parent)) set_edge(before->parent, id, false);
         if (value && (!before || before->parent != value->parent)) set_edge(value->parent, id, true);
@@ -1070,9 +1082,9 @@ struct Project::State::Draft {
             records.push_back({ObjectId{0, 1}, "Character", {}, {}, {}, std::move(standalone)});
             if (auto valid = validate_rig(records); !valid) return std::unexpected(valid.error());
             records.pop_back();
-            for (auto& record : records) {
-                if (!record.asset) continue;
-                const auto image = lookup(external->images, record.asset);
+            const auto rebase_image = [&](AssetId& id) -> ProjectResult<void> {
+                if (!id) return {};
+                const auto image = lookup(external->images, id);
                 if (!image || !valid_asset_path(image->path, image->linked) || !valid_properties(image->metadata))
                     return fail(invalid_path, "External rig image path is invalid");
                 const auto staged_path = lookup(paths, image->path);
@@ -1086,7 +1098,21 @@ struct Project::State::Draft {
                     if (asset(used)) return fail(duplicate, "Asset identity collision");
                     put(used, AssetRecord{used, image->path, image->metadata, image->linked});
                 }
-                record.asset = used;
+                id = used;
+                return {};
+            };
+            for (auto& record : records) {
+                if (auto result = rebase_image(record.asset); !result) return std::unexpected(result.error());
+                const auto rebase_frames = [&](ImageSequence& settings) -> ProjectResult<void> {
+                    for (auto& frame : settings.frames)
+                        if (auto result = rebase_image(frame); !result) return result;
+                    return {};
+                };
+                if (auto* region = std::get_if<RegionDefinition>(&record.rig)) {
+                    if (auto result = rebase_frames(region->sequence); !result) return std::unexpected(result.error());
+                } else if (auto* mesh = std::get_if<MeshAttachmentDefinition>(&record.rig)) {
+                    if (auto result = rebase_frames(mesh->sequence); !result) return std::unexpected(result.error());
+                }
             }
         } else {
             const auto root = object(source);
@@ -1141,7 +1167,11 @@ struct Project::State::Draft {
             }
             if (character) {
                 if (const auto change = lookup(character->regions, record.id)) {
-                    if (change->image) record.asset = change->image;
+                    if (change->image) {
+                        record.asset = change->image;
+                        if (auto* region = std::get_if<RegionDefinition>(&record.rig)) region->sequence = {};
+                        if (auto* mesh = std::get_if<MeshAttachmentDefinition>(&record.rig)) mesh->sequence = {};
+                    }
                     if (change->offset) record.local = record.local * *change->offset;
                     if (change->uv_transform) {
                         auto* attachment = std::get_if<MeshAttachmentDefinition>(&record.rig);
@@ -1275,6 +1305,9 @@ struct Project::State::Draft {
             if (change.after) view.push_back(*change.after);
         }
         for (const auto& record : view) {
+            if (const auto* sequence = image_sequence(record.rig))
+                for (auto frame : sequence->frames)
+                    if (!asset(frame)) return fail(invalid_reference, "Sequence frame asset does not exist");
             if (const auto link = std::get_if<CharacterDefinition>(&record.rig))
                 for (const auto& [region, change] : link->regions) {
                     static_cast<void>(region);
@@ -1645,6 +1678,9 @@ ProjectResult<void> Project::validate() const {
         if (!valid_optional_id(record.parent) || (record.parent && !state_->objects.contains(record.parent))) {
             return fail(invalid_reference, "Parent does not exist");
         }
+        if (const auto* sequence = image_sequence(record.rig))
+            for (auto frame : sequence->frames)
+                if (!state_->assets.contains(frame)) return fail(invalid_reference, "Sequence frame asset does not exist");
         if (!valid_optional_id(record.asset) || (record.asset && !state_->assets.contains(record.asset))) {
             return fail(invalid_reference, "Asset does not exist");
         }

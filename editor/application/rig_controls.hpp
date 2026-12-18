@@ -673,6 +673,10 @@ class RigControls {
             [this] { edit_attachment(false, false); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.attachment_mesh", "", "", QStringLiteral("New Mesh Attachment…"),
             [this] { edit_attachment(false, true); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
+        add(menu, "rig.image_sequence", "", "", QStringLiteral("Configure Image Sequence…"),
+            [this] { edit_image_sequence(); }, input::EditorMode::setup, [this, attachment = one_of({4, 10})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && attachment();
+            });
         add(menu, "rig.attachment_configure", "", "", QStringLiteral("Configure Attachment…"),
             [this] { edit_attachment(true, false); });
         add(menu, "editor.new.new_skin", "New", "New Skin", QStringLiteral("New Skin…"),
@@ -3573,6 +3577,184 @@ class RigControls {
 #endif
         if (!viewport_.exercise_capture_teardown()) return fail(__LINE__);
         qInfo("Verified native attachment and skin authoring, painter-order Metal pixels, linked artwork isolation, animation and deterministic reopen");
+        return true;
+    }
+
+    bool exercise_image_sequence() {
+        return exercise_image_sequence_attachment(false) && exercise_image_sequence_attachment(true);
+    }
+
+    bool exercise_image_sequence_attachment(bool mesh) {
+        const auto fail = [mesh](int line) {
+            qWarning() << "Native image sequence failed" << line << "mesh" << mesh;
+            return false;
+        };
+        if (!property_animation_) return fail(__LINE__);
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const std::array names{"red.png", "green.png", "blue.png"};
+        std::array<AssetId, 3> images;
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            std::vector<std::uint8_t> bytes{0, 0, 0, 255};
+            bytes[i] = 255;
+            const auto png = render::encode_png({1, 1, std::move(bytes)});
+            QFile file(directory.filePath(names[i]));
+            if (png.empty() || !file.open(QIODevice::WriteOnly) ||
+                file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                    static_cast<qint64>(png.size())) return fail(__LINE__);
+            const auto registered = project.execute(RegisterAsset{names[i], {}});
+            if (!registered) return fail(__LINE__);
+            images[i] = registered->created_assets.front();
+        }
+        const auto ref = rig_transaction_ref;
+        std::vector<ProjectCommand> commands{
+            CreateObject{"Sequence rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Sequence slot", ref(1), {}, {}, SlotDefinition{0, "art"}}};
+        if (mesh) {
+            MeshDefinition geometry;
+            geometry.vertices = {{{2, 1}, {-32, -32}, {0, 1}, {{ref(1), 1}}},
+                                 {{2, 2}, {32, -32}, {1, 1}, {{ref(1), 1}}},
+                                 {{2, 3}, {32, 32}, {1, 0}, {{ref(1), 1}}},
+                                 {{2, 4}, {-32, 32}, {0, 0}, {{ref(1), 1}}}};
+            geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}},
+                                  {{3, 2}, {{{2, 1}, {2, 3}, {2, 4}}}}};
+            geometry.bones = {{ref(1), {}}};
+            commands.emplace_back(CreateObject{"Geometry", ref(0), {}, {}, geometry});
+            commands.emplace_back(CreateObject{"Artwork", ref(2), {}, images[0], MeshAttachmentDefinition{ref(3)}});
+        } else commands.emplace_back(CreateObject{"Artwork", ref(2), {}, images[0], RegionDefinition{}});
+        const auto attachment_index = commands.size() - 1;
+        commands.emplace_back(CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true,
+            {{ref(2), "art", ref(attachment_index)}}}});
+        commands.emplace_back(CreateObject{"Sequence clip", {}, {}, {}, AnimationDefinition{ref(0), 144000}});
+        const auto fixture = project.execute(commands);
+        const auto path = directory.filePath("Sequence.dynamo");
+        if (!fixture || !viewport_.save_project(path)) return fail(__LINE__);
+        const auto attachment = fixture->created_objects.at(attachment_index);
+        const auto clip = fixture->created_objects.back();
+        viewport_.select_object(attachment);
+        const auto original = project.object(attachment);
+        const auto before_edit = project.revision();
+        const auto depth = project.history_usage();
+        const auto frame_form = [&](bool accept) {
+            bool delivered = false;
+            QObject lifetime;
+            QTimer::singleShot(0, &lifetime, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "dynamo.image-sequence") return;
+                auto* assets = dialog->findChild<QComboBox*>("sequence.asset");
+                auto* frames = dialog->findChild<QListWidget*>("sequence.frames");
+                auto* add = dialog->findChild<QPushButton*>("sequence.add");
+                auto* up = dialog->findChild<QPushButton*>("sequence.up");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!assets || !frames || !add || !up || !buttons) { dialog->reject(); return; }
+                for (const auto* name : {names[0], names[2], names[1]}) {
+                    if (assets->findText(name) < 0) { dialog->reject(); return; }
+                    assets->setCurrentIndex(assets->findText(name));
+                    add->click();
+                }
+                up->click();
+                delivered = frames->count() == 3 && frames->item(1)->text() == names[1];
+                buttons->button(accept && delivered ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+                if (dialog->isVisible()) dialog->reject();
+            });
+            return actions_.invoke("rig.image_sequence") && delivered;
+        };
+        if (!frame_form(false) || project.revision() != before_edit || !frame_form(true) ||
+            project.revision() != before_edit + 1 || project.history_usage().undo_entries != depth.undo_entries + 1)
+            return fail(__LINE__);
+        const auto configured = project.object(attachment);
+        if (!configured || image_sequence(configured->rig)->frames != std::vector<AssetId>(images.begin(), images.end()) ||
+            !actions_.invoke("history.undo") || project.object(attachment) != original ||
+            !actions_.invoke("history.redo") || project.object(attachment) != configured) return fail(__LINE__);
+        const auto prepare = [&] {
+            viewport_.set_display_preferences({false, false, false});
+            viewport_.prepare_authoring_frame();
+            return actions_.invoke("viewport.frame_all");
+        };
+        const auto color = [&](std::size_t channel) {
+            const auto output = directory.filePath("frame.png");
+            auto captured = std::make_shared<bool>();
+            QEventLoop wait;
+            const QPointer<QEventLoop> loop(&wait);
+            viewport_.capture(output, [captured, loop](bool ok) { *captured = ok; if (loop) loop->quit(); });
+            QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+            if (!*captured) wait.exec();
+            QFile file(output);
+            if (!*captured || !file.open(QIODevice::ReadOnly)) return false;
+            const auto data = file.readAll();
+            const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(data.constData()),
+                                                   static_cast<std::size_t>(data.size())});
+            if (!image || !image->width || !image->height) return false;
+            const auto center = (std::size_t{image->height / 2} * image->width + image->width / 2) * 4;
+            for (std::size_t i = 0; i < 3; ++i) {
+                if (image->rgba[center + i] != (i == channel ? 255 : 0)) {
+                    qWarning() << "Expected color channel" << channel << "actual RGB"
+                               << image->rgba[center] << image->rgba[center + 1] << image->rgba[center + 2];
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (!prepare() || !color(0) || !property_animation_->exercise_ffd_reopened_clip(clip, 0) ||
+            !prepare()) return fail(__LINE__);
+        const auto select_property = [&](const char* title) {
+            viewport_.select_object(attachment);
+            refresh();
+            const auto index = property_selector_->findText(title);
+            if (index < 0) return false;
+            property_selector_->setCurrentIndex(index);
+            return property_input_->isEnabled();
+        };
+        const auto value = [&](const char* title, double number) {
+            if (!select_property(title)) return false;
+            property_number_->setValue(number);
+            return QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        };
+        const auto mode = [&](int index) {
+            if (!select_property("Sequence playback")) return false;
+            property_choice_->setCurrentIndex(index);
+            return QMetaObject::invokeMethod(property_choice_, "activated", Qt::DirectConnection, Q_ARG(int, index));
+        };
+        const auto prekey = project.object(clip);
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        if (!value("Sequence frame index (0-based)", 1) || !value("Sequence frames per second", 2) ||
+            !mode(2) || !color(1) || project.revision() != revision ||
+            !actions_.invoke("animation.key_edited") || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history.undo_entries + 1 ||
+            project.object(attachment) != configured) return fail(__LINE__);
+        const auto loop_clip = project.object(clip);
+        const auto& tracks = std::get<AnimationDefinition>(loop_clip->rig).tracks;
+        for (const auto& [channel, expected] : std::array{
+                std::pair{AnimationChannel::sequence_index, 1.}, std::pair{AnimationChannel::sequence_rate, 2.},
+                std::pair{AnimationChannel::sequence_mode, 2.}}) {
+            const auto track = std::ranges::find(tracks, channel, &AnimationTrack::channel);
+            if (tracks.size() != 3 || track == tracks.end() || track->target != attachment ||
+                track->keys.size() != 1 || track->keys[0].time != 0 ||
+                track->keys[0].interpolation != Interpolation::stepped ||
+                track->keys[0].value != std::variant<double, std::string>{expected}) return fail(__LINE__);
+        }
+        if (!actions_.invoke("history.undo") || project.object(clip) != prekey || !color(0) ||
+            !actions_.invoke("history.redo") || project.object(clip) != loop_clip || !color(1) ||
+            !property_animation_->exercise_ffd_reopened_clip(clip, 23999) || !color(1) ||
+            !property_animation_->exercise_ffd_reopened_clip(clip, 24000) || !color(2) ||
+            !property_animation_->exercise_ffd_reopened_clip(clip, 48000) || !color(0) ||
+            !property_animation_->exercise_ffd_reopened_clip(clip, 24000) || !color(2))
+            return fail(__LINE__);
+        if (!property_animation_->exercise_ffd_reopened_clip(clip, 60000) || !mode(1) ||
+            !actions_.invoke("animation.key_edited") || !color(1) ||
+            !property_animation_->exercise_ffd_reopened_clip(clip, 144000) || !color(2))
+            return fail(__LINE__);
+        const auto once_clip = project.object(clip);
+        if (!viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(attachment) != configured || viewport_.document().object(clip) != once_clip ||
+            !property_animation_->exercise_ffd_reopened_clip(clip, 144000) || !prepare() || !color(2))
+            return fail(__LINE__);
+        qInfo() << "Native image sequence frame order, Hold/Once/Loop, stepped keys, Undo/Redo and reopen verified, mesh" << mesh;
         return true;
     }
 
@@ -8090,6 +8272,99 @@ class RigControls {
             return commands;
         });
     }
+    void edit_image_sequence() {
+        const auto record = selected();
+        if (!record || !master_setup() || viewport_.selected_objects().size() != 1) return;
+        const auto original = image_sequence(record->rig);
+        if (!original) return;
+        auto frames = original->frames;
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.image-sequence");
+        dialog.setWindowTitle("Configure Image Sequence");
+        QFormLayout form(&dialog);
+        QComboBox images;
+        images.setObjectName("sequence.asset");
+        std::vector<std::pair<AssetId, QString>> assets;
+        for (auto id : viewport_.document().asset_ids()) {
+            const auto asset = viewport_.document().asset(id);
+            if (asset && QString::fromStdString(asset->path).endsWith(".png", Qt::CaseInsensitive))
+                assets.emplace_back(id, QString::fromStdString(asset->path));
+        }
+        fill_rig_choices(images, assets, AssetId{});
+        QListWidget list;
+        list.setObjectName("sequence.frames");
+        QWidget controls;
+        QPushButton append("Add Frame"), remove("Remove"), up("Move Up"), down("Move Down");
+        append.setObjectName("sequence.add");
+        remove.setObjectName("sequence.remove");
+        up.setObjectName("sequence.up");
+        down.setObjectName("sequence.down");
+        QHBoxLayout buttons(&controls);
+        buttons.setContentsMargins(0, 0, 0, 0);
+        for (auto* control : {&append, &remove, &up, &down}) buttons.addWidget(control);
+        QLabel status;
+        status.setWordWrap(true);
+        const auto refresh_list = [&](int current) {
+            list.clear();
+            for (auto id : frames) {
+                const auto asset = viewport_.document().asset(id);
+                list.addItem(asset ? QString::fromStdString(asset->path) : QStringLiteral("Missing frame"));
+            }
+            list.setCurrentRow(current);
+            append.setEnabled(!assets.empty() && frames.size() < 1024);
+        };
+        const auto sync = [&](int row) {
+            remove.setEnabled(row >= 0);
+            up.setEnabled(row > 0);
+            down.setEnabled(row >= 0 && row + 1 < list.count());
+        };
+        QObject::connect(&list, &QListWidget::currentRowChanged, &dialog, sync);
+        QObject::connect(&append, &QPushButton::clicked, &dialog, [&] {
+            const auto id = rig_choice(images, assets);
+            if (!id || !viewport_.can_load_artwork(id)) {
+                status.setText("Save the project and select an accessible PNG image.");
+                return;
+            }
+            frames.push_back(id);
+            status.clear();
+            refresh_list(static_cast<int>(frames.size()) - 1);
+        });
+        QObject::connect(&remove, &QPushButton::clicked, &dialog, [&] {
+            const auto row = list.currentRow();
+            if (row < 0) return;
+            frames.erase(frames.begin() + row);
+            refresh_list(std::min(row, static_cast<int>(frames.size()) - 1));
+            sync(list.currentRow());
+        });
+        const auto move = [&](int offset) {
+            const auto row = list.currentRow();
+            const auto next = row + offset;
+            if (row < 0 || next < 0 || next >= list.count()) return;
+            std::iter_swap(frames.begin() + row, frames.begin() + next);
+            refresh_list(next);
+        };
+        QObject::connect(&up, &QPushButton::clicked, &dialog, [&] { move(-1); });
+        QObject::connect(&down, &QPushButton::clicked, &dialog, [&] { move(1); });
+        refresh_list(frames.empty() ? -1 : 0);
+        sync(list.currentRow());
+        form.addRow("Registered PNG", &images);
+        form.addRow("Ordered frames", &list);
+        form.addRow(&controls);
+        form.addRow(&status);
+        run_rig_form(dialog, form, [&] {
+            auto sequence = *original;
+            sequence.frames = frames;
+            if (frames.empty()) sequence = {};
+            else sequence.index = std::min(sequence.index, static_cast<std::uint32_t>(frames.size() - 1));
+            auto definition = record->rig;
+            if (auto* region = std::get_if<RegionDefinition>(&definition)) region->sequence = std::move(sequence);
+            else std::get<MeshAttachmentDefinition>(definition).sequence = std::move(sequence);
+            std::vector<ProjectCommand> commands;
+            if (definition != record->rig) commands.emplace_back(UpdateRig{record->id, std::move(definition)});
+            return commands;
+        });
+    }
+
     void edit_attachment(bool configure, bool mesh) {
         if (!master_setup()) return;
         const auto record = selected();

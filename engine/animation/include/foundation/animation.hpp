@@ -4,7 +4,7 @@
 
 namespace foundation {
 
-enum class AnimationTarget { invalid, bone, slot, constraint, ffd, warp, warp_point, control, stack };
+enum class AnimationTarget { invalid, bone, slot, constraint, ffd, warp, warp_point, control, stack, sequence };
 struct AnimationChannelInfo {
     AnimationTarget target;
     std::string_view label;

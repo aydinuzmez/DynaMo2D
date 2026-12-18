@@ -328,6 +328,8 @@ ProjectResult<std::unique_ptr<Project>> ProjectFormat::decode(std::string_view t
             }
             target.edges.emplace(parent, id);
             if (asset) ++target.asset_uses[asset];
+            if (const auto* sequence = image_sequence(target.objects.at(id).rig))
+                for (auto frame : sequence->frames) ++target.asset_uses[frame];
         }
         while (target.issued_scopes.contains(target.identity_scope)) {
             ++target.identity_scope;
@@ -454,19 +456,23 @@ ProjectResult<EditReceipt> ProjectFormat::make_external_unique(
         copy.records.push_back(*(*loaded)->object(current));
         const auto children = (*loaded)->children(current);
         pending.insert(pending.end(), children.rbegin(), children.rend());
-        const auto image_id = copy.records.back().asset;
-        if (!image_id || copy.images.contains(image_id)) continue;
-        auto image = (*loaded)->asset(image_id).value();
-        const auto input = referenced / std::filesystem::path(std::u8string(image.path.begin(), image.path.end()));
-        const auto resolved = std::filesystem::canonical(input, ec);
-        if (ec || !std::filesystem::is_regular_file(resolved, ec) || ec)
-            return fail(io, "Missing external image: " + image.path);
-        const auto relative = resolved.lexically_relative(base).generic_u8string();
-        image.path.assign(relative.begin(), relative.end());
-        image.linked = image.path.starts_with("../");
-        if (!project_detail::valid_asset_path(image.path, image.linked))
-            return fail(invalid_path, "External image cannot be rebased");
-        copy.images.emplace(image_id, std::move(image));
+        std::vector<AssetId> image_ids{copy.records.back().asset};
+        if (const auto* sequence = image_sequence(copy.records.back().rig))
+            image_ids.insert(image_ids.end(), sequence->frames.begin(), sequence->frames.end());
+        for (auto image_id : image_ids) {
+            if (!image_id || copy.images.contains(image_id)) continue;
+            auto image = (*loaded)->asset(image_id).value();
+            const auto input = referenced / std::filesystem::path(std::u8string(image.path.begin(), image.path.end()));
+            const auto resolved = std::filesystem::canonical(input, ec);
+            if (ec || !std::filesystem::is_regular_file(resolved, ec) || ec)
+                return fail(io, "Missing external image: " + image.path);
+            const auto relative = resolved.lexically_relative(base).generic_u8string();
+            image.path.assign(relative.begin(), relative.end());
+            image.linked = image.path.starts_with("../");
+            if (!project_detail::valid_asset_path(image.path, image.linked))
+                return fail(invalid_path, "External image cannot be rebased");
+            copy.images.emplace(image_id, std::move(image));
+        }
     }
     return owner.execute(MakeUnique{id, std::move(name), std::move(copy)}, context);
 }

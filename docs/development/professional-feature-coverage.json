@@ -771,16 +771,16 @@
       "id": "PRO-033",
       "area": "Attachments and appearance",
       "requirement": "Image sequences",
-      "equivalent": "Static asset references",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Ordered PNG frames and stepped sequence playback",
+      "implementation_evidence": ["engine/skeleton/skeleton.cpp", "editor/application/rig_controls.hpp"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-033-image-sequences"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Assign ordered frames and key index, rate and playback behavior for regions and meshes.",
+      "gap": "Windows native remains NOT VERIFIED.",
       "acceptance": "Assign ordered frames and key index, rate and playback behavior for regions and meshes.",
       "dependencies": [
         "DYN-P07-AC12"

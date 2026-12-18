@@ -15,9 +15,25 @@ std::unexpected<ProjectError> invalid(std::string detail) {
     return std::unexpected(ProjectError{ProjectErrorCode::malformed, std::move(detail)});
 }
 
+bool sequence_channel(AnimationChannel c) {
+    return c >= AnimationChannel::sequence_index && c <= AnimationChannel::sequence_mode;
+}
+
+bool valid_sequence_value(AnimationChannel channel, double value) {
+    switch (channel) {
+    case AnimationChannel::sequence_index:
+        return value >= 0 && value <= std::numeric_limits<std::uint32_t>::max() && std::trunc(value) == value;
+    case AnimationChannel::sequence_rate:
+        return value >= 0 && value <= 1000;
+    case AnimationChannel::sequence_mode:
+        return value >= 0 && value <= static_cast<unsigned>(SequenceMode::loop) && std::trunc(value) == value;
+    default: return false;
+    }
+}
+
 bool discrete(AnimationChannel c) {
     return c == AnimationChannel::attachment || c == AnimationChannel::draw_order ||
-           c == AnimationChannel::ik_bend;
+           c == AnimationChannel::ik_bend || sequence_channel(c);
 }
 
 double cubic(double a, double b, double t) {
@@ -29,15 +45,16 @@ double cubic(double a, double b, double t) {
 
 AnimationChannelInfo animation_channel_info(AnimationChannel channel) noexcept {
     using enum AnimationTarget;
-    static constexpr std::array<AnimationChannelInfo, 28> channels{{
+    static constexpr std::array<AnimationChannelInfo, 31> channels{{
         {bone, "Translate X"}, {bone, "Translate Y"}, {bone, "Rotation"}, {bone, "Scale X"},
         {bone, "Scale Y"}, {bone, "Shear X"}, {bone, "Shear Y"},
         {slot, "Red"}, {slot, "Green"}, {slot, "Blue"}, {slot, "Alpha"}, {slot, "Attachment"}, {slot, "Draw order"},
         {constraint, "Constraint mix"}, {constraint, "IK bend"}, {constraint, "Target X"}, {constraint, "Target Y"},
         {constraint, "Constraint translation"}, {constraint, "Constraint rotation"}, {constraint, "Constraint scale"},
         {constraint, "Constraint shear"}, {ffd, "FFD X"}, {ffd, "FFD Y"}, {warp, "Warp strength"},
-        {warp_point, "Warp control X"}, {warp_point, "Warp control Y"}, {control, "Rig control"}, {stack, "Stack strength"}}};
-    static_assert(channels.size() == static_cast<unsigned>(AnimationChannel::stack_strength) + 1);
+        {warp_point, "Warp control X"}, {warp_point, "Warp control Y"}, {control, "Rig control"}, {stack, "Stack strength"},
+        {sequence, "Sequence index"}, {sequence, "Sequence rate"}, {sequence, "Sequence mode"}}};
+    static_assert(channels.size() == static_cast<unsigned>(AnimationChannel::sequence_mode) + 1);
     const auto index = static_cast<unsigned>(channel);
     return index < channels.size() ? channels[index] : AnimationChannelInfo{AnimationTarget::invalid, {}};
 }
@@ -52,6 +69,10 @@ bool animation_target_matches(AnimationChannel channel, const RigDefinition& tar
     case warp_point: return std::holds_alternative<WarpPointDefinition>(target);
     case control: return std::holds_alternative<ControlDefinition>(target);
     case stack: return std::holds_alternative<StackStrengthDefinition>(target);
+    case sequence:
+        if (const auto* region = std::get_if<RegionDefinition>(&target)) return !region->sequence.frames.empty();
+        if (const auto* mesh = std::get_if<MeshAttachmentDefinition>(&target)) return !mesh->sequence.frames.empty();
+        return false;
     case constraint:
         if (const auto* definition = std::get_if<ConstraintDefinition>(&target)) {
             if (channel >= AnimationChannel::constraint_translation)
@@ -97,6 +118,8 @@ ProjectResult<void> validate_animation(const AnimationDefinition& clip) {
                     return invalid("Attachment keys require a valid slot key");
             } else if (!number || !std::isfinite(*number)) {
                 return invalid("Expected a finite numeric animation key");
+            } else if (sequence_channel(track.channel) && !valid_sequence_value(track.channel, *number)) {
+                return invalid("Invalid image sequence index, rate or mode");
             } else if (track.channel == AnimationChannel::draw_order &&
                        (*number != std::trunc(*number) || *number < -2147483648.0 ||
                         *number > 2147483647.0)) {
@@ -197,6 +220,11 @@ ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const 
         case warp_point: index = resolve((*rig)->warp_points(), track.target, &CompiledRig::WarpPoint::id); break;
         case control: index = resolve((*rig)->controls(), track.target, &ObjectRecord::id); break;
         case stack: index = resolve((*rig)->stack_strengths(), track.target, &CompiledRig::StackStrength::id); break;
+        case sequence:
+            // Sequence sampling uses the persistent attachment ID, not a dense target.
+            if (const auto attachment = project.object(track.target);
+                attachment && animation_target_matches(track.channel, attachment->rig)) index = 0;
+            break;
         case AnimationTarget::invalid: break;
         }
         if (!index)
@@ -236,6 +264,8 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
     pose.animated_slots_.resize(rig.slots().size());
     pose.animated_constraints_.resize(rig.constraints().size());
     pose.animated_order_ = false;
+    pose.animated_sequences_.clear();
+    pose.sequence_elapsed_ = 0;
     pose.animated_ffd_.resize(rig.ffd_vertices().size());
     std::ranges::transform(rig.ffd_vertices(), pose.animated_ffd_.begin(), &CompiledRig::FfdVertex::setup);
     pose.animated_warp_strengths_.resize(rig.warps().size());
@@ -260,13 +290,34 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
         current = layer.blend == AnimationBlend::override_value ? std::lerp(current, sample, layer.weight)
                                                                 : current + (sample - neutral) * layer.weight;
     };
+    const auto assign_sequence = [](auto& sample, AnimationChannel channel, double value) {
+        switch (channel) {
+        case AnimationChannel::sequence_index: sample.index = static_cast<std::uint32_t>(value); break;
+        case AnimationChannel::sequence_rate: sample.rate = value; break;
+        case AnimationChannel::sequence_mode: sample.mode = static_cast<SequenceMode>(value); break;
+        default: break;
+        }
+    };
     for (const auto& layer : layers) {
         const auto& clip = layer.clip->clip_;
         const auto time = std::clamp(layer.time, AnimationTick{0}, clip.duration);
+        decltype(pose.animated_sequences_) sequences;
+        if (layer.weight >= 0.5) pose.sequence_elapsed_ = time;
         for (std::size_t i = 0; layer.weight > 0 && i < clip.tracks.size(); ++i) {
             const auto& track = clip.tracks[i];
             const auto index = layer.clip->targets_[i];
             const auto channel = static_cast<unsigned>(track.channel);
+            if (sequence_channel(track.channel)) {
+                if (layer.weight < 0.5) continue;
+                const auto next = std::ranges::upper_bound(track.keys, time, {}, &AnimationKey::time);
+                if (next == track.keys.begin()) continue;
+                const auto& key = *std::prev(next);
+                auto [entry, fresh] = sequences.try_emplace(track.target);
+                const auto elapsed = time - key.time;
+                entry->second.elapsed = fresh ? elapsed : std::min(entry->second.elapsed, elapsed);
+                assign_sequence(entry->second, track.channel, std::get<double>(key.value));
+                continue;
+            }
             if (track.channel == AnimationChannel::attachment) {
                 const auto next = std::ranges::upper_bound(track.keys, time, {}, &AnimationKey::time);
                 if (layer.weight >= 0.5 && next != track.keys.begin())
@@ -364,6 +415,13 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
                 influence = std::clamp(influence, 0.0, 1.0);
             }
         }
+        for (const auto& [target, sample] : sequences) {
+            auto& result = pose.animated_sequences_[target];
+            if (sample.index) result.index = sample.index;
+            if (sample.rate) result.rate = sample.rate;
+            if (sample.mode) result.mode = sample.mode;
+            result.elapsed = sample.elapsed;
+        }
     }
     for (const auto& value : preview) {
         if (!std::isfinite(value.value))
@@ -375,6 +433,13 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
         };
         using enum AnimationChannel;
         switch (value.channel) {
+        case sequence_index: case sequence_rate: case sequence_mode:
+            if (valid_sequence_value(value.channel, value.value)) {
+                auto& sample = pose.animated_sequences_[value.target];
+                sample.elapsed = 0;
+                assign_sequence(sample, value.channel, value.value);
+            }
+            break;
         case attachment:
             if (value.attachment)
                 if (const auto at = index(rig.slots(), &CompiledRig::Slot::id))
