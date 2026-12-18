@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In Setup, select a mesh edge and use Select Mesh Boundary Loop to select an entire outer or hole boundary. Interior edges leave the selection unchanged. Verified on macOS ARM64 Release.
+
 - Added undoable multi-channel key-time offset, key-time reversal, and stepped paste at the playhead.
 
 - Added keyboard-accessible Viewport Preferences for persistent display settings, with Cancel and Restore Defaults.

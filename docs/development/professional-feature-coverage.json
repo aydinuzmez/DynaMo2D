@@ -1041,20 +1041,20 @@
       "id": "PRO-045",
       "area": "Mesh and deformation",
       "requirement": "Mesh and vertex selection tools",
-      "equivalent": "Typed vertices, edges and faces",
+      "equivalent": "Typed mesh elements, marquee and boundary-loop selection",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L164"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-045-native-mesh-selection"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release with Metal presentation and forced CPU deformation fallback.",
       "roadmap_ids": [
         "DYN-P07-AC15"
       ],
-      "gap": "Verify region, edge-loop and geometry selection usable during authoring.",
+      "gap": "Interior edges preserve selection by design. Windows native verification remains open.",
       "acceptance": "Verify region, edge-loop and geometry selection usable during authoring.",
       "dependencies": [],
       "release": "Core v1.0",

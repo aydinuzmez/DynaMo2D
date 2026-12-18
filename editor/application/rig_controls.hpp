@@ -6149,7 +6149,7 @@ class RigControls {
             context.addSeparator();
             for (const auto* id : {"mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces",
                                    "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete",
-                                   "mesh.viewport_split", "mesh.viewport_flip", "mesh.viewport_triangulate",
+                                   "mesh.viewport_split", "mesh.viewport_flip", "mesh.viewport_select_boundary_loop", "mesh.viewport_triangulate",
                                    "mesh.viewport_triangulate_outline",
                                    "mesh.viewport_uv"})
                 add_action(id);

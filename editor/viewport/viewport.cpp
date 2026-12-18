@@ -2549,6 +2549,9 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             InputContext::viewport, EditorMode::setup,
             [this, operation] { return can_edit_mesh(operation); });
     }
+    add("mesh.viewport_select_boundary_loop", "Select Mesh Boundary Loop", {}, {},
+        [this] { select_mesh_boundary_loop(); }, InputContext::viewport, EditorMode::setup,
+        [this] { return can_edit_mesh(MeshEdit::split); });
     add("mesh.drag_attachment_uv", "Drag Attachment UV…", {}, {}, [this] { adjust_attachment_uv(true); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
     add("mesh.attachment_uv", "Adjust Attachment UV…", {}, {}, [this] { adjust_attachment_uv(); },

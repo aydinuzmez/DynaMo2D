@@ -340,6 +340,7 @@ class Viewport final : public QWindow {
     enum class MeshEdit { insert, face, remove, split, flip, triangulate, triangulate_outline, uv };
     [[nodiscard]] std::optional<ObjectRecord> viewport_mesh_record() const;
     [[nodiscard]] bool can_edit_mesh(MeshEdit operation) const;
+    void select_mesh_boundary_loop();
     void edit_viewport_mesh(MeshEdit operation);
     [[nodiscard]] bool can_generate_alpha_mesh() const;
     void generate_alpha_mesh(bool convex_hull);

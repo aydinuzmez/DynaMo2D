@@ -317,6 +317,34 @@ bool Viewport::can_edit_mesh(MeshEdit operation) const {
     }
 }
 
+void Viewport::select_mesh_boundary_loop() {
+    if (!can_edit_mesh(MeshEdit::split)) return;
+    const auto* item = mesh_item();
+    if (!item) return;
+
+    const auto seed = *mesh_selection_.begin();
+    const auto edges = render::mesh_boundary(item->mesh->indices);
+    if (!std::ranges::binary_search(edges, render::BoundaryEdge{seed[0], seed[1]})) return;
+
+    std::map<std::uint32_t, unsigned> degree;
+    for (const auto& edge : edges)
+        for (const auto vertex : edge) ++degree[vertex];
+    for (const auto& path : render::boundary_paths(edges)) {
+        if (path.size() < 4 || path.front() != path.back() ||
+            !std::ranges::all_of(path, [&](auto vertex) { return degree.at(vertex) == 2; }))
+            continue;
+        std::set<MeshElement> loop;
+        for (std::size_t i = 1; i < path.size(); ++i) {
+            const auto [a, b] = std::minmax(path[i - 1], path[i]);
+            loop.insert({a, b, b});
+        }
+        if (!loop.contains(seed)) continue;
+        mesh_selection_ = std::move(loop);
+        availability_dirty_ = true;
+        return;
+    }
+}
+
 void Viewport::edit_viewport_mesh(MeshEdit operation) {
     if (!can_edit_mesh(operation)) return;
     const auto record = viewport_mesh_record();
@@ -4980,7 +5008,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const auto history = document().history_usage();
         for (const auto* action : {"mesh.from_region", "mesh.trace_image", "mesh.generate_hull", "mesh.viewport_vertices", "mesh.viewport_edges",
                                    "mesh.viewport_faces", "mesh.viewport_insert", "mesh.viewport_add_face",
-                                   "mesh.viewport_delete", "mesh.viewport_split", "mesh.viewport_flip",
+                                   "mesh.viewport_delete", "mesh.viewport_split", "mesh.viewport_flip", "mesh.viewport_select_boundary_loop",
                                    "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", "mesh.viewport_uv", "mesh.attachment_uv", "mesh.drag_attachment_uv"})
             if (input_actions_->invoke(QString::fromLatin1(action))) return fail(__LINE__);
         const auto first = camera_.screen(mesh_world(*source, 0));
@@ -5189,6 +5217,51 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                         std::ranges::sort(edge);
                         ++edge_uses[edge];
                     }
+                const auto selection_revision = document().revision();
+                const auto selection_history = document().history_usage();
+                const auto selection_dirty = document().dirty();
+                // The mask contains four rectangular contours. Build expected edge sets
+                // from their known UV extents, independently of the boundary walker.
+                for (const auto& bounds : std::array{
+                         std::array{0, 0, 7, 7}, std::array{2, 2, 5, 5},
+                         std::array{3, 3, 4, 4}, std::array{9, 9, 11, 11}}) {
+                    const auto side = [&](Vector2 point, int axis, int line, int low, int high) {
+                        const double fixed = (axis == 0 ? point.x : point.y) * 12;
+                        const double varying = (axis == 0 ? point.y : point.x) * 12;
+                        return std::abs(fixed - line) < 1e-8 && varying >= low - 1e-8 && varying <= high + 1e-8;
+                    };
+                    std::set<MeshElement> expected;
+                    for (const auto& [edge, uses] : edge_uses) {
+                        if (uses != 1) continue;
+                        const auto a = mesh->vertices[edge[0]].uv;
+                        const auto b = mesh->vertices[edge[1]].uv;
+                        const auto on_side = [&](int axis, int line, int low, int high) {
+                            return side(a, axis, line, low, high) && side(b, axis, line, low, high);
+                        };
+                        if (on_side(0, bounds[0], bounds[1], bounds[3]) ||
+                            on_side(0, bounds[2], bounds[1], bounds[3]) ||
+                            on_side(1, bounds[1], bounds[0], bounds[2]) ||
+                            on_side(1, bounds[3], bounds[0], bounds[2]))
+                            expected.insert({edge[0], edge[1], edge[1]});
+                    }
+                    if (expected.size() != static_cast<std::size_t>(2 * (bounds[2] - bounds[0] + bounds[3] - bounds[1])))
+                        return fail(__LINE__);
+                    bool picked = false;
+                    for (const auto& edge : expected) {
+                        const auto midpoint = camera_.screen((mesh_world(*rendered, edge[0]) +
+                                                              mesh_world(*rendered, edge[1])) * 0.5);
+                        if (!click(midpoint)) return fail(__LINE__);
+                        if (mesh_selection_ == std::set{edge}) {
+                            picked = true;
+                            break;
+                        }
+                    }
+                    if (!picked || !menu_action("mesh.viewport_select_boundary_loop") || mesh_selection_ != expected)
+                        return fail(__LINE__);
+                    // Alternative authoring actions see the actual multi-edge selection.
+                    if (!input_actions_->available("mesh.viewport_delete") ||
+                        input_actions_->available("mesh.viewport_split")) return fail(__LINE__);
+                }
                 for (const auto& [edge, uses] : edge_uses) {
                     if (uses != 2) continue;
                     const auto a = camera_.screen(mesh_world(*rendered, edge[0]));
@@ -5205,6 +5278,13 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 if (mesh_selection_.size() != 1) return fail(__LINE__);
                 const auto segment = *mesh_selection_.begin();
                 if (edge_uses[std::array{segment[0], segment[1]}] != 2) return fail(__LINE__);
+                if (!menu_action("mesh.viewport_select_boundary_loop") || mesh_selection_ != std::set{segment} ||
+                    document().object(generated_id) != generated ||
+                    document().revision() != selection_revision || document().dirty() != selection_dirty ||
+                    document().history_usage().undo_entries != selection_history.undo_entries ||
+                    document().history_usage().redo_entries != selection_history.redo_entries)
+                    return fail(__LINE__);
+                qInfo("Native mesh boundary loops verified outer, hole, islands and unchanged interior selection");
                 const auto first = mesh->vertices[segment[0]].id;
                 const auto second = mesh->vertices[segment[1]].id;
                 std::vector<QStringList> authored_rings;
