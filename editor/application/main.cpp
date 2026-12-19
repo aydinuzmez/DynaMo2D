@@ -11,6 +11,9 @@
 #include "atlas_export.hpp"
 #include "animated_export.hpp"
 #include "psd_import.hpp"
+#ifdef FOUNDATION_PYTHON
+#include "python_console.hpp"
+#endif
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QFile>
@@ -410,6 +413,45 @@ class EditorWindow final : public QMainWindow {
         qInfo("Native offline PNG frame range, dimensions, transparency and document isolation verified");
         return true;
     }
+
+#ifdef FOUNDATION_PYTHON
+    bool exercise_python_console(const foundation::input::ActionRegistry& actions) {
+        auto& project = viewport->document();
+        const auto stamp = project.revision();
+        const auto depth = project.history_usage().undo_entries;
+        bool checked = false;
+        QObject lifetime;
+        QTimer::singleShot(0, &lifetime, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "python.console") return;
+            auto* script = dialog->findChild<QPlainTextEdit*>("python.script");
+            auto* output = dialog->findChild<QPlainTextEdit*>("python.history");
+            auto* run = dialog->findChild<QPushButton*>("python.run");
+            auto* apply = dialog->findChild<QPushButton*>("python.apply");
+            if (script && output && run && apply) {
+                script->setPlainText("print('preview')\nsubmit([{'type':'create','name':'Script object'}])");
+                run->click();
+                if (apply->isEnabled() && project.revision() == stamp && project.children().empty() &&
+                    output->toPlainText().contains("preview")) {
+                    apply->click();
+                    checked = project.children().size() == 1 && project.revision() == stamp + 1 &&
+                        project.history_usage().undo_entries == depth + 1 && !apply->isEnabled();
+                }
+            }
+            dialog->accept();
+        });
+        if (!actions.invoke("project.python_console") || !checked ||
+            !actions.invoke("history.undo") || !project.children().empty() ||
+            !actions.invoke("history.redo") || project.children().size() != 1) return false;
+        auto stale = foundation::prepare_python_script(project, "submit([{'type':'create','name':'Stale'}])");
+        if (!stale.ok || !actions.invoke("history.undo")) return false;
+        const auto undo_revision = project.revision();
+        if (foundation::apply_python_script(project, stale) || project.revision() != undo_revision ||
+            !project.children().empty() || !actions.invoke("history.redo")) return false;
+        qInfo("Native Python preview, explicit Apply and exact history verified");
+        return true;
+    }
+#endif
 
     bool exercise_psd_import(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
@@ -911,6 +953,11 @@ class EditorWindow final : public QMainWindow {
             dialog.exec();
         });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+#ifdef FOUNDATION_PYTHON
+        add("project.python_console", "Python Console…", {}, [this] {
+            foundation::editor::show_python_console(*this, *viewport);
+        });
+#endif
         add("project.psd_import", "Import Layered PSD…", {}, [this] {
             const auto session = viewport->project_session();
             const auto revision = viewport->document().revision();
@@ -1832,7 +1879,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool merge_smoke = arguments.contains(QStringLiteral("--project-merge-smoke"));
     const bool atlas_smoke = arguments.contains(QStringLiteral("--atlas-export-smoke"));
     const bool psd_smoke = arguments.contains(QStringLiteral("--psd-import-smoke"));
-    const bool workspace_smoke = psd_smoke || atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
+    const bool python_smoke = arguments.contains(QStringLiteral("--python-console-smoke"));
+    const bool workspace_smoke = python_smoke || psd_smoke || atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke || arguments.contains(QStringLiteral("--gpu-audio-smoke")))
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2652,6 +2700,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+#ifdef FOUNDATION_PYTHON
+            if (python_smoke) {
+                app.exit(fresh && window.exercise_python_console(actions) ? 0 : 1);
+                return;
+            }
+#endif
             if (psd_smoke) {
                 app.exit(fresh && window.exercise_psd_import(actions) ? 0 : 1);
                 return;

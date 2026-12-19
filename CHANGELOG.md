@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional trusted Python scripting with a console, command preview and explicit Apply.
+
 - Added PSD artwork reimport with automatic layer ID matching and manual mapping while preserving rigging.
 
 - Added layered RGB8 PSD import for flat Normal-blend artwork.

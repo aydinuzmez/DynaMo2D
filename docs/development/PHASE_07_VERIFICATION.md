@@ -2430,3 +2430,9 @@ Independent review passed. Focused native Release tests passed 2/2. The PSD fixt
 **Implemented / PASS on macOS ARM64 Release.** File → Reimport Layered PSD preselects unique PSD layer IDs. Legacy or ambiguous matches require manual selection. Unmatched records remain untouched. PNG relinking and provenance changes use one undoable transaction. Rigging, attachment IDs and asset IDs are preserved. Project format is unchanged.
 
 Independent review and focused native Release tests passed 2/2. The PSD fixture exercises manual and automatic mapping, exact rig record preservation, replacement pixels, Undo/Redo and save/reopen. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-088 trusted Python scripting
+
+**Implemented / PASS on macOS ARM64 Release with `FOUNDATION_PYTHON=ON`.** The Python console includes a script editor, output and command history, a command preview and explicit Apply. The headless host supports `script PROJECT SCRIPT --dry-run|--apply`. Both modes execute trusted code under host OS permissions. Dry-run withholds DynaMo project command application. Staged typed commands validate against a private snapshot and commit as one guarded transaction. File format is unchanged.
+
+Independent review passed. Focused macOS Release tests passed for native console, headless scripting and the existing project CLI. The fixtures verify isolated interpreter startup, preserved dry-run bytes, diagnostics, invalid batch rejection, stale Apply, exact Undo/Redo and clean process exit. Windows Python native and packaging remain NOT VERIFIED.

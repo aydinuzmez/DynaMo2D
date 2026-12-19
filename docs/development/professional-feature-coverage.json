@@ -2124,17 +2124,22 @@
       "area": "DynaMo Core extensions",
       "requirement": "Embedded Python",
       "reference": "docs/development/ROADMAP.md#release-scope",
-      "equivalent": "Binding architecture and ABI exploration",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Trusted embedded Python console and headless scripting",
+      "implementation_evidence": [
+        "engine/platform/project_cli.cpp",
+        "editor/application/python_console.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-088-trusted-python-scripting"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release with FOUNDATION_PYTHON enabled.",
       "roadmap_ids": [
         "DYN-P08-PLAN01",
         "DYN-P08-PLAN02"
       ],
-      "gap": "Ship validated transactional scripting, console, headless and diagnostic workflows.",
+      "gap": "Optional build feature. Windows Python native and packaging remain unverified.",
       "acceptance": "Ship validated transactional scripting, console, headless and diagnostic workflows.",
       "dependencies": [],
       "release": "Core v1.0",

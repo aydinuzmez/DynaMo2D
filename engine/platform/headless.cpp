@@ -13,6 +13,9 @@ int main(int argc, char** argv) {
 #ifdef FOUNDATION_PROJECT_CLI
     if (argc > 1) {
         const std::string_view action(argv[1]);
+#ifdef FOUNDATION_PYTHON
+        if (action == "script") return foundation::project_cli(argc, argv);
+#endif
         if (action == "new" || action == "inspect" || action == "validate" || action == "edit" || action == "save-as" || action == "refresh-rig" || action == "sample-animation") {
             return foundation::project_cli(argc, argv);
         }
@@ -23,6 +26,9 @@ int main(int argc, char** argv) {
 #ifdef FOUNDATION_PROJECT_CLI
         std::cerr << "       foundation_headless {new|inspect|validate|edit|save-as|refresh-rig} PROJECT [NAME|DESTINATION|CHARACTER_ID]\n";
         std::cerr << "       foundation_headless sample-animation PROJECT CLIP_ID TICK [CHARACTER_ID]\n";
+#ifdef FOUNDATION_PYTHON
+        std::cerr << "       foundation_headless script PROJECT SCRIPT --dry-run|--apply (trusted scripts execute in both modes)\n";
+#endif
 #endif
         return 2;
     }

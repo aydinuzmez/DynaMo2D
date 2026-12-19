@@ -36,3 +36,10 @@ target_sources(foundation_tests PRIVATE rig_tests.cpp animation_tests.cpp deform
 if(TARGET foundation_format_tests)
     target_sources(foundation_format_tests PRIVATE rig_format_tests.cpp)
 endif()
+
+if(TARGET foundation_python AND TARGET foundation_headless)
+    add_test(NAME headless.python_script
+        COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:foundation_headless>
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/python_script.cmake")
+    set_tests_properties(headless.python_script PROPERTIES LABELS background)
+endif()

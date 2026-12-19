@@ -2,6 +2,11 @@
 #include "../scene/project_json.hpp"
 #include "foundation/animation.hpp"
 #include <charconv>
+#ifdef FOUNDATION_PYTHON
+#include "python_script.hpp"
+#include <pybind11/embed.h>
+#include <fstream>
+#endif
 
 #include <array>
 #include <iostream>
@@ -259,10 +264,119 @@ int edit(Project& project, const std::filesystem::path& path) {
 
 } // namespace
 
+#ifdef FOUNDATION_PYTHON
+PythonScriptPlan prepare_python_script(const Project& project, std::string_view script) {
+    namespace py = pybind11;
+    PythonScriptPlan plan{false, {project.id(), project.revision()}, {}, {}};
+    if (script.size() > 1024 * 1024 || script.find('\0') != script.npos) {
+        plan.output = "Expected a trusted script of at most 1 MiB without NUL bytes";
+        return plan;
+    }
+    const auto snapshot = ProjectFormat::encode(project);
+    if (!snapshot) {
+        plan.output = snapshot.error().detail;
+        return plan;
+    }
+    std::optional<py::scoped_interpreter> interpreter;
+    try {
+        PyConfig config;
+        PyConfig_InitIsolatedConfig(&config);
+        config.site_import = 0;
+        config.install_signal_handlers = 0;
+        config.write_bytecode = 0;
+        interpreter.emplace(&config, 0, nullptr, false);
+        auto json = py::module_::import("json");
+        auto sys = py::module_::import("sys");
+        const auto stdout_before = sys.attr("stdout").cast<py::object>();
+        const auto stderr_before = sys.attr("stderr").cast<py::object>();
+        auto output = py::module_::import("io").attr("StringIO")();
+        py::dict scope;
+        py::list commands;
+        std::string encoded_commands;
+        scope["snapshot"] = json.attr("loads")(*snapshot);
+        scope["submit"] = py::cpp_function([json, commands](const py::list& items) {
+            if (items.size() > 4096 || commands.size() + items.size() > 4096)
+                throw py::value_error("A transaction may stage at most 4096 commands");
+            // Copy out user-owned containers so later script mutations cannot change staged commands.
+            commands.attr("extend")(json.attr("loads")(json.attr("dumps")(items)));
+        });
+        sys.attr("stdout") = output;
+        sys.attr("stderr") = output;
+        try {
+            py::exec(std::string(script), scope);
+            encoded_commands = json.attr("dumps")(commands).cast<std::string>();
+        } catch (...) {
+            sys.attr("stdout") = stdout_before;
+            sys.attr("stderr") = stderr_before;
+            plan.output = output.attr("getvalue")().cast<std::string>();
+            throw;
+        }
+        sys.attr("stdout") = stdout_before;
+        sys.attr("stderr") = stderr_before;
+        plan.output = output.attr("getvalue")().cast<std::string>();
+        if (encoded_commands.size() > ProjectFormat::max_bytes)
+            throw BadInput{"Staged transaction exceeds the size limit"};
+        plan.commands = std::move(encoded_commands);
+        const auto copy = ProjectFormat::decode(*snapshot);
+        if (!copy) throw BadInput{copy.error().detail};
+        if (!commands.empty()) {
+            const auto validated = operation(**copy, Json{{"commands", parse(plan.commands)}}, plan.context);
+            if (!validated) throw BadInput{validated.error().detail};
+        }
+        plan.ok = true;
+    } catch (const py::error_already_set& error) {
+        plan.output += error.what();
+    } catch (const BadInput& error) {
+        plan.output += error.detail;
+    } catch (const std::exception& error) {
+        plan.output += error.what();
+    }
+    return plan;
+}
+
+ProjectResult<EditReceipt> apply_python_script(Project& project, const PythonScriptPlan& plan) {
+    if (!plan.ok || !plan.context.document || !plan.context.revision)
+        return std::unexpected(ProjectError{ProjectErrorCode::malformed, "No validated script plan"});
+    try {
+        return operation(project, Json{{"commands", parse(plan.commands)}}, plan.context);
+    } catch (const BadInput& error) {
+        return std::unexpected(ProjectError{ProjectErrorCode::malformed, error.detail});
+    } catch (const Json::exception& error) {
+        return std::unexpected(ProjectError{ProjectErrorCode::malformed, error.what()});
+    }
+}
+#endif
+
 int project_cli(int argc, char** argv) {
     const std::string_view action = argv[1];
     const bool extra = action == "save-as" || action == "refresh-rig";
     const bool sample = action == "sample-animation";
+#ifdef FOUNDATION_PYTHON
+    if (action == "script") {
+        if (argc != 5 || (std::string_view(argv[4]) != "--dry-run" && std::string_view(argv[4]) != "--apply"))
+            return report({ProjectErrorCode::malformed, "Expected script PROJECT SCRIPT --dry-run|--apply"});
+        const auto project_file = std::filesystem::path(argv[2]);
+        const auto project = ProjectFormat::load(project_file);
+        if (!project) return report(project.error());
+        std::ifstream input(argv[3], std::ios::binary);
+        std::string script(1024 * 1024 + 1, '\0');
+        if (!input) return report({ProjectErrorCode::io, "Cannot open trusted script"});
+        input.read(script.data(), static_cast<std::streamsize>(script.size()));
+        if (input.bad()) return report({ProjectErrorCode::io, "Cannot read trusted script"});
+        script.resize(static_cast<std::size_t>(input.gcount()));
+        const auto plan = prepare_python_script(**project, script);
+        if (!plan.ok) return report({ProjectErrorCode::malformed, plan.output});
+        const bool apply = std::string_view(argv[4]) == "--apply";
+        if (apply && plan.commands != "[]") {
+            const auto applied = apply_python_script(**project, plan);
+            if (!applied) return report(applied.error());
+            const auto saved = ProjectFormat::save(**project, project_file);
+            if (!saved) return report(saved.error());
+        }
+        std::cout << Json{{"ok", true}, {"applied", apply}, {"output", plan.output}, {"commands", parse(plan.commands)}}.dump() << '\n';
+        return 0;
+    }
+#endif
     if (argc < (sample ? 5 : extra ? 4 : 3) || argc > (sample ? 6 : extra || action == "new" ? 4 : 3)) {
         return report({ProjectErrorCode::malformed, "Expected an action and project file"});
     }
