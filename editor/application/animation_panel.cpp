@@ -4210,6 +4210,58 @@ bool AnimationPanel::measure_timeline() {
         }
         report("graph_zoom_paint_ns", keys, samples);
     }
+    if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_LIVE_TIMELINE")) {
+        auto& s = *state_;
+        auto& project = s.viewport.document();
+        const auto clips = project.children();
+        const auto clip = std::ranges::find_if(clips, [&](ObjectId id) {
+            const auto object = project.object(id);
+            return object && object->name == "Torso Bend" && std::holds_alternative<AnimationDefinition>(object->rig);
+        });
+        if (clip == clips.end()) return false;
+        s.choose(*clip);
+        if (!s.animating()) s.mode();
+        refresh();
+        if (!s.compiled || !s.timeline->isVisible()) return false;
+        s.playback.seek(0);
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        QEventLoop loop;
+        unsigned samples = 0;
+        bool valid = true;
+        std::array<qint64, 20> timings{};
+        auto previous = s.playback.time();
+        s.viewport.observe_outline_frames([&] {
+            const auto tick = s.playback.time();
+            if (tick <= previous || samples == timings.size()) return;
+            previous = tick;
+            const QPointF anchor(s.timeline->width() / 2.0, 20);
+            const int direction = samples % 2 == 0 ? 1 : -1;
+            const auto zoom = s.timeline->zoom;
+            QWheelEvent wheel(anchor, s.timeline->mapToGlobal(anchor.toPoint()), {}, {0, direction * 120},
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QElapsedTimer elapsed;
+            elapsed.start();
+            QApplication::sendEvent(s.timeline, &wheel);
+            timings[samples++] = elapsed.nsecsElapsed();
+            valid = (s.timeline->zoom - zoom) * direction > 0 && project.revision() == revision;
+            if (!valid || samples == timings.size()) loop.quit();
+        });
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        const bool playing = s.actions.invoke("animation.play_forward");
+        if (playing) loop.exec();
+        s.viewport.observe_outline_frames({});
+        pause_deformation_playback();
+        if (!playing || !valid || samples != timings.size() || project.revision() != revision ||
+            project.history_usage().undo_entries != history.undo_entries ||
+            project.history_usage().redo_entries != history.redo_entries) {
+            qWarning() << "Live timeline probe failed" << playing << valid << samples << previous;
+            return false;
+        }
+        std::ranges::sort(timings);
+        qInfo() << "live_timeline_zoom_ns" << samples << (timings[9] + timings[10]) / 2
+                << timings[18] << timings[19];
+    }
     qInfo("Timeline scroll and Graph zoom measurements completed");
     return true;
 }

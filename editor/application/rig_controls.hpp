@@ -5642,6 +5642,22 @@ class RigControls {
         viewport_.select_object(ids[2]);
         refresh();
         QElapsedTimer timer;
+        if (qEnvironmentVariableIsSet("DYNAMO_MEASURE_HIERARCHY_EXPANSION")) {
+            std::array<qint64, 60> samples{};
+            for (auto& elapsed : samples) {
+                root->setExpanded(false);
+                timer.start();
+                root->setExpanded(true);
+                tree_->doItemsLayout();
+                elapsed = timer.nsecsElapsed();
+                if (!root->isExpanded() || !retained.isValid() || items_.at(ids.back()) != untouched ||
+                    !moved->isExpanded() || !items_.at(branch_id)->isExpanded())
+                    return false;
+            }
+            std::ranges::sort(samples);
+            qInfo() << "hierarchy_expand_ns" << count << samples.size()
+                    << (samples[29] + samples[30]) / 2 << samples[56] << samples[59];
+        }
         timer.start();
         const auto renamed = project.execute(RenameObject{ids[2], "Renamed scale row"});
         refresh();

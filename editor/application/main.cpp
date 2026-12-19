@@ -2139,6 +2139,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 return;
             }
             if (measure_timeline && animation_panel) {
+                if (stage != Stage::initial) return;
+                stage = Stage::finished;
                 const bool measured = animation_panel->measure_timeline();
                 QTimer::singleShot(0, &app, [&app, measured] { app.exit(measured ? 0 : 1); });
                 return;
