@@ -144,7 +144,11 @@ jobs:
             echo ::endgroup::
             echo ::group::CTest %%C
             set "DYNAMO_MERGE_TRACE=%GITHUB_WORKSPACE%\merge-trace-%%C.txt"
-            ctest --preset "%PRESET_PREFIX%%%C" --output-on-failure -R "^editor[.]project-merge$"
+            if "${{ matrix.suite }}"=="editor" (
+              ctest --preset "%PRESET_PREFIX%%%C" --output-on-failure -R "^editor[.]project-merge$"
+            ) else (
+              ctest --preset "%PRESET_PREFIX%%%C" --output-on-failure
+            )
             if errorlevel 1 set "DYNAMO_TEST_FAILURE=1"
             if exist "%GITHUB_WORKSPACE%\merge-trace-%%C.txt" type "%GITHUB_WORKSPACE%\merge-trace-%%C.txt"
             echo ::endgroup::

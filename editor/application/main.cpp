@@ -1,5 +1,5 @@
 #include <cstdlib>
-#include <cstdio>
+#include <fstream>
 #include "../input/input.hpp"
 #include "../viewport/viewport.hpp"
 #include "animation_panel.hpp"
@@ -55,12 +55,9 @@
 namespace {
 
 void trace_merge(const char* stage) {
-    if (const auto* path = std::getenv("DYNAMO_MERGE_TRACE")) {
-        if (auto* file = std::fopen(path, "a")) {
-            std::fprintf(file, "%s\n", stage);
-            std::fclose(file);
-        }
-    }
+    const auto path = qEnvironmentVariable("DYNAMO_MERGE_TRACE");
+    if (!path.isEmpty())
+        std::ofstream(std::filesystem::path(path.toStdU16String()), std::ios::app) << stage << '\n';
 }
 
 
