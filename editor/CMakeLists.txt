@@ -41,6 +41,11 @@ if(FOUNDATION_TESTS AND TARGET foundation_format)
     set_tests_properties(editor.atlas-export PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS native)
     add_test(NAME editor.project-merge COMMAND foundation_editor --project-merge-smoke)
     set_tests_properties(editor.project-merge PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS native)
+    if(WIN32)
+        # Match editor.input: use the pinned platform plugin for the current configuration.
+        set_tests_properties(editor.project-merge editor.atlas-export PROPERTIES ENVIRONMENT
+            "QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QWindowsIntegrationPlugin>")
+    endif()
     add_test(NAME editor.audio-reference COMMAND foundation_editor --gpu-audio-smoke)
     set_tests_properties(editor.audio-reference PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS "gpu;native")
     add_test(NAME editor.bone-transfer COMMAND foundation_editor --gpu-bone-transfer-smoke)
