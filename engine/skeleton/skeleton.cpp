@@ -1365,6 +1365,8 @@ bool RigPose::override_target(ObjectId id, Vector2 p) {
     constraint_inputs_dirty_ = true;
     return true;
 }
+void RigPose::clear_slot_override(ObjectId slot) { slot_overrides_.erase(slot); }
+
 bool RigPose::override_slot(ObjectId slot, std::string key) {
     if (std::ranges::find(definition_->slots_, slot, &CompiledRig::Slot::id) == definition_->slots_.end())
         return false;

@@ -49,6 +49,10 @@ public static class BuildPackagedRigSmoke
         var fixture = new GameObject("Runtime Fixture").AddComponent<PackagedRigSmoke>();
         fixture.json = AddPlayer("JSON", RequireRig(Json), 8);
         fixture.binary = AddPlayer("binary", RequireRig(Binary), 9);
+        fixture.appearanceJson = AddPlayer("Appearance JSON", RequireRig("Assets/Appearance/rig-json.dynrt"), 10);
+        fixture.appearanceBinary = AddPlayer("Appearance binary", RequireRig("Assets/Appearance/rig-binary.dynrt"), 11);
+        fixture.appearanceJsonPeer = AddPlayer("Appearance JSON peer", fixture.appearanceJson.Asset, 12);
+        fixture.appearanceBinaryPeer = AddPlayer("Appearance binary peer", fixture.appearanceBinary.Asset, 13);
         var camera = new GameObject("Runtime Camera").AddComponent<Camera>();
         fixture.cameraUnderTest = camera;
         camera.transform.position = new Vector3(0, 0, -10);

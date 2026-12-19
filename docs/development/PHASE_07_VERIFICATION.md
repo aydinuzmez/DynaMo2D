@@ -2488,3 +2488,7 @@ The tested renderer supports Normal-blended textured regions in the built-in ren
 **Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 Editor import and reimport passed. The packaged macOS ARM64 Player with Apple M4 Pro Metal passed both JSON and binary fixtures. Exact framebuffer checks covered reverse seek, full and authored loop boundaries, large elapsed advances, zero-duration clips and local affine override isolation, persistence through seek and loop, clear and disable/re-enable. Timed Update playback and rejected inputs were exercised. All six PRO-070 textured checkpoints passed again. Package and native bridge provenance checks and three format regressions passed. Independent review passed.
 
 Unreal host verification targets v1.1.
+
+## PRO-073 Unity instance appearance
+
+**Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 Editor import/reimport and packaged macOS ARM64 Metal Player passed. For each encoding, two players shared one imported asset. Exact framebuffer checks covered skin changes, fallback placeholder resolution, hide and clear, authored sequence advancement, manual frame hold across seek and restore, invalid input rejection and fresh Setup after re-enable. The peer retained its appearance. Both appearance markers and the PRO-070 and PRO-072 regressions passed. Four targeted CTests passed, package and bridge hashes matched, and independent review passed. Unreal targets v1.1.

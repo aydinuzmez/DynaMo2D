@@ -133,6 +133,34 @@ namespace DynaMo2D.Runtime
             Display(Native.dynamo_unity_clear_override(rig, index, IntPtr.Zero, CurrentClip, CurrentTick));
         }
 
+        /// Select a skin by stable ID. Null restores the package fallback.
+        public void SelectSkin(string stableId) => ApplyAppearance(0, stableId ?? "", null, -1);
+
+        /// Select a slot placeholder. Empty hides the slot; null restores animation or Setup.
+        public void SetAttachment(string slotId, string placeholder) =>
+            ApplyAppearance(1, slotId, placeholder, -1);
+
+        /// Hold an attachment on a sequence frame independently of the clip.
+        public void SetSequenceFrame(string attachmentId, int frame)
+        {
+            if (frame < 0) throw new ArgumentOutOfRangeException(nameof(frame));
+            ApplyAppearance(2, attachmentId, null, frame);
+        }
+
+        public void ClearSequenceFrame(string attachmentId) => ApplyAppearance(2, attachmentId, null, -1);
+
+        private void ApplyAppearance(int operation, string id, string key, int frame)
+        {
+            EnsureEnabled();
+            if (id == null || (id.Length != 32 && !(operation == 0 && id.Length == 0)) ||
+                (key != null && key.IndexOf('\0') >= 0))
+                throw new ArgumentException("Expected a stable object ID and a valid placeholder.", nameof(id));
+            rig ??= asset.Open();
+            int count = Native.dynamo_unity_appearance(rig, operation, id, key, frame, CurrentClip, CurrentTick);
+            if (count < 0) throw new ArgumentException("Appearance selection is unavailable in this rig.", nameof(id));
+            Display(count);
+        }
+
         private uint BoneIndex(string stableId)
         {
             EnsureEnabled();

@@ -8,6 +8,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
     public DynamoRigPlayer json;
     public DynamoRigPlayer binary;
     public Camera cameraUnderTest;
+    public DynamoRigPlayer appearanceJson, appearanceBinary, appearanceJsonPeer, appearanceBinaryPeer;
 
     private IEnumerator Start()
     {
@@ -45,6 +46,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckFrame(pixels, 24);
             cameraUnderTest.cullingMask = 1 << binary.gameObject.layer;
             CheckFrame(pixels, 40);
+            CheckAppearance(appearanceJson, appearanceJsonPeer, pixels);
+            CheckAppearance(appearanceBinary, appearanceBinaryPeer, pixels);
             CheckControls(json, binary, pixels);
             CheckControls(binary, json, pixels);
             json.Play(0, true);
@@ -96,6 +99,72 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             Destroy(target);
             Destroy(pixels);
         }
+    }
+
+    private void CheckAppearance(DynamoRigPlayer rig, DynamoRigPlayer peer, Texture2D pixels)
+    {
+        if (rig.Asset != peer.Asset) throw new Exception("Expected both players to share an imported asset.");
+        const string prefix = "bf29d7e4632e16f0" + "00000000000000";
+        string slot = prefix + "03", sequence = prefix + "04", skin = prefix + "0f";
+        void ColorAt(DynamoRigPlayer player, Color32 expected, int center = 32)
+        {
+            cameraUnderTest.cullingMask = 1 << player.gameObject.layer;
+            cameraUnderTest.Render();
+            var previous = RenderTexture.active;
+            RenderTexture.active = cameraUnderTest.targetTexture;
+            pixels.ReadPixels(new Rect(0, 0, 64, 32), 0, 0);
+            pixels.Apply();
+            RenderTexture.active = previous;
+            var frame = pixels.GetPixels32();
+            for (int i = 0; i < frame.Length; ++i)
+            {
+                bool inside = i % 64 >= center - 8 && i % 64 < center + 8 &&
+                              i / 64 >= 8 && i / 64 < 24;
+                var target = inside ? expected : new Color32(0, 0, 0, 255);
+                if (!frame[i].Equals(target)) throw new Exception($"Appearance pixel {i} on {player.name}: {frame[i]} vs {target}");
+            }
+        }
+        Color32 red = new Color32(255, 0, 0, 255), green = new Color32(0, 255, 0, 255),
+                blue = new Color32(0, 0, 255, 255), yellow = new Color32(255, 255, 0, 255),
+                black = new Color32(0, 0, 0, 255);
+        rig.ShowPose();
+        peer.ShowPose();
+        ColorAt(rig, red);
+        rig.SelectSkin(skin);
+        ColorAt(rig, yellow);
+        ColorAt(peer, red);
+        rig.SetAttachment(slot, "Alternate");
+        ColorAt(rig, blue);
+        rig.SetAttachment(slot, "");
+        ColorAt(rig, black);
+        rig.SetAttachment(slot, null);
+        ColorAt(rig, yellow);
+        rig.SelectSkin(null);
+        rig.Seek(0, 2400);
+        ColorAt(rig, green);
+        rig.SetSequenceFrame(sequence, 0);
+        ColorAt(rig, red);
+        rig.Seek(0, 4800);
+        ColorAt(rig, red, 40);
+        rig.SetSequenceFrame(sequence, 1);
+        ColorAt(rig, green, 40);
+        try { rig.SetSequenceFrame(sequence, 2); throw new Exception("Invalid sequence frame accepted."); }
+        catch (ArgumentException) {}
+        try { rig.SetAttachment(slot, "unknown"); throw new Exception("Invalid placeholder accepted."); }
+        catch (ArgumentException) {}
+        try { rig.SelectSkin(sequence); throw new Exception("Invalid skin accepted."); }
+        catch (ArgumentException) {}
+        if (rig.CurrentTick != 4800) throw new Exception("Rejected operation changed the tick.");
+        ColorAt(rig, green, 40);
+        ColorAt(peer, red);
+        rig.ClearSequenceFrame(sequence);
+        ColorAt(rig, red, 40);
+        rig.SetSequenceFrame(sequence, 1);
+        rig.enabled = false;
+        rig.enabled = true;
+        rig.ShowPose();
+        ColorAt(rig, red);
+        Debug.Log($"PRO-073 packaged {rig.name} skin, placeholder, sequence and instance isolation PASS");
     }
 
     private void CheckControls(DynamoRigPlayer rig, DynamoRigPlayer peer, Texture2D pixels)

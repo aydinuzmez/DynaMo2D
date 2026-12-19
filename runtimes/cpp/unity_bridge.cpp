@@ -46,6 +46,9 @@ struct UnityRig {
     std::map<AssetId, std::uint32_t> texture_indices;
     std::vector<RuntimeAtlasRegion> textures;
     std::vector<DrawRegion> frame;
+    ObjectId skin;
+    std::map<ObjectId, std::string> slots;
+    std::map<ObjectId, AssetId> sequence_frames;
 
     UnityRig(RuntimePackage input, std::shared_ptr<const CompiledRig> rig)
         : package(std::move(input)), definition(std::move(rig)), pose(definition) {
@@ -192,7 +195,9 @@ DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::i
             if (!state->mixer.sample(state->pose, std::span{&layer, 1})) return -1;
         }
         for (const auto& region : state->pose.regions()) {
-            const auto binding = state->texture_indices.find(region.asset);
+            const auto override = state->sequence_frames.find(region.id);
+            const auto binding = state->texture_indices.find(
+                override == state->sequence_frames.end() ? region.asset : override->second);
             if (binding == state->texture_indices.end()) return -1;
             const auto w = region.image.dimensions.x, h = region.image.dimensions.y;
             const auto left = -w * region.image.pivot.x, bottom = -h * region.image.pivot.y;
@@ -238,6 +243,68 @@ DYNAMO_UNITY_API int dynamo_unity_bone_override(UnityRig* state, unsigned index,
     else state->pose.clear_override(bone);
     static_cast<void>(dynamo_unity_sample(state, clip, tick));
     return -1;
+}
+
+DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const char* identity,
+                                          const char* key, int frame, int clip, std::int64_t tick) noexcept {
+    if (!state || !identity) return -1;
+    try {
+        const auto id = parse_object_id(identity);
+        if (kind == 0) {
+            if ((!id && *identity) || !state->pose.select_skin(id)) return -1;
+            const auto result = dynamo_unity_sample(state, clip, tick);
+            if (result >= 0) state->skin = id;
+            else {
+                static_cast<void>(state->pose.select_skin(state->skin));
+                static_cast<void>(dynamo_unity_sample(state, clip, tick));
+            }
+            return result;
+        }
+        if (kind == 1) {
+            if (!id || std::ranges::find(state->definition->slots(), id, &CompiledRig::Slot::id)
+                    == state->definition->slots().end()) return -1;
+            if (key && *key) {
+                const auto valid = std::ranges::any_of(state->definition->skins(), [&](const auto& record) {
+                    const auto& skin = std::get<SkinDefinition>(record.rig);
+                    return (record.id == state->skin || skin.fallback) &&
+                        std::ranges::any_of(skin.entries, [&](const auto& entry) {
+                            return entry.slot == id && entry.key == key;
+                        });
+                });
+                if (!valid) return -1;
+            }
+            if (key) {
+                if (!state->pose.override_slot(id, key)) return -1;
+            } else state->pose.clear_slot_override(id);
+            const auto result = dynamo_unity_sample(state, clip, tick);
+            if (result >= 0) {
+                if (key) state->slots.insert_or_assign(id, key);
+                else state->slots.erase(id);
+            } else {
+                if (const auto previous = state->slots.find(id); previous != state->slots.end())
+                    static_cast<void>(state->pose.override_slot(id, previous->second));
+                else state->pose.clear_slot_override(id);
+                static_cast<void>(dynamo_unity_sample(state, clip, tick));
+            }
+            return result;
+        }
+        if (kind != 2 || !id || frame < -1) return -1;
+        const auto object = state->package.project->object(id);
+        const auto* region = object ? std::get_if<RegionDefinition>(&object->rig) : nullptr;
+        if (!region || region->sequence.frames.empty() ||
+            (frame >= 0 && static_cast<std::size_t>(frame) >= region->sequence.frames.size())) return -1;
+        auto previous = state->sequence_frames.extract(id);
+        if (frame >= 0) state->sequence_frames.emplace(id, region->sequence.frames[static_cast<std::size_t>(frame)]);
+        const auto result = dynamo_unity_sample(state, clip, tick);
+        if (result < 0) {
+            state->sequence_frames.erase(id);
+            if (!previous.empty()) state->sequence_frames.insert(std::move(previous));
+            static_cast<void>(dynamo_unity_sample(state, clip, tick));
+        }
+        return result;
+    } catch (...) {
+        return -1;
+    }
 }
 
 DYNAMO_UNITY_API int dynamo_unity_region(const UnityRig* state, unsigned index, DrawRegion* output) noexcept {

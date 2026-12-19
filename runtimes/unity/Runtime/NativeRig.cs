@@ -96,6 +96,10 @@ namespace DynaMo2D.Runtime
         [DllImport(Library, EntryPoint = "dynamo_unity_bone_override", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int dynamo_unity_clear_override(NativeRig rig, uint index, IntPtr noTransform, int clip, long tick);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_appearance(NativeRig rig, int operation,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string id, [MarshalAs(UnmanagedType.LPUTF8Str)] string key,
+            int frame, int clip, long tick);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int dynamo_unity_region(NativeRig rig, uint index, out Region region);
     }
 }

@@ -287,6 +287,7 @@ class RigPose {
     [[nodiscard]] bool override_bone(ObjectId id, Transform2D value);
     void clear_target(ObjectId id);
     [[nodiscard]] bool override_target(ObjectId id, Vector2 position);
+    void clear_slot_override(ObjectId slot);
     [[nodiscard]] bool override_slot(ObjectId slot, std::string key);
     [[nodiscard]] bool select_skin(ObjectId id);
     void reset();

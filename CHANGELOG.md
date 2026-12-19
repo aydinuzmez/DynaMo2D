@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added per-player Unity skin, attachment placeholder and sequence frame switching.
+
 - Added Unity clip looping, exact tick stepping and per-player procedural bone pose overrides.
 
 - Added a Unity runtime package with JSON and binary rig import, atlas reimport and textured region playback.
