@@ -35,6 +35,7 @@
 #include <QPushButton>
 #include <QPointer>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -4126,7 +4127,11 @@ bool AnimationPanel::exercise_events() {
     return true;
 }
 
-void AnimationPanel::measure_timeline() {
+bool AnimationPanel::measure_timeline() {
+    const auto report = [](const char* label, int keys, std::array<qint64, 100> samples) {
+        std::ranges::sort(samples);
+        qInfo() << label << keys << (samples[49] + samples[50]) / 2 << samples[94] << samples[98];
+    };
     for (const int keys : {120, 1200}) {
         std::set<std::uint64_t> key_selection;
         AnimationCanvas canvas(false, nullptr, key_selection);
@@ -4151,10 +4156,62 @@ void AnimationPanel::measure_timeline() {
             canvas.render(&image);
             sample = clock.nsecsElapsed();
         }
-        std::ranges::sort(samples);
-        qInfo() << "timeline_paint_ns" << keys << (samples[49] + samples[50]) / 2 << samples[94]
-                << samples[98];
+        report("timeline_paint_ns", keys, samples);
+
+        // Keep the production scroll area and canvas, with a deterministic viewport size.
+        QScrollArea scroll;
+        scroll.resize(900, 300);
+        auto* sheet = new AnimationCanvas(false, &scroll, key_selection);
+        sheet->lanes = canvas.lanes;
+        sheet->track = canvas.track;
+        sheet->duration = canvas.duration;
+        sheet->resize(870, 25 + static_cast<int>(rows.size()) * 23);
+        scroll.setWidget(sheet);
+        scroll.render(&image);
+        auto* scrollbar = scroll.verticalScrollBar();
+        if (scrollbar->maximum() < 230) {
+            qWarning("Timeline benchmark did not create a scrollable range");
+            return false;
+        }
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            const auto next = i % 2 == 0 ? 230 : 0;
+            clock.start();
+            scrollbar->setValue(next);
+            scroll.viewport()->render(&image);
+            samples[i] = clock.nsecsElapsed();
+            if (scrollbar->value() != next || sheet->pos().y() != -next) {
+                qWarning("Timeline benchmark failed to scroll the canvas");
+                return false;
+            }
+        }
+        report("timeline_scroll_paint_ns", keys, samples);
+
+        for (int i = 0; i < keys; ++i)
+            rows.front().keys[static_cast<std::size_t>(i)].value = i % 2 == 0 ? -0.5 : 0.5;
+        AnimationCanvas graph(true, nullptr, key_selection);
+        graph.resize(900, 300);
+        graph.track = &rows.front();
+        graph.duration = canvas.duration;
+        graph.render(&image);
+        const QPointF anchor(450, 120);
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            const auto before = graph.zoom;
+            const auto direction = i % 2 == 0 ? 1 : -1;
+            QWheelEvent wheel(anchor, graph.mapToGlobal(anchor.toPoint()), {}, {0, direction * 120},
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            clock.start();
+            QApplication::sendEvent(&graph, &wheel);
+            graph.render(&image);
+            samples[i] = clock.nsecsElapsed();
+            if ((graph.zoom - before) * direction <= 0) {
+                qWarning("Graph benchmark did not change zoom");
+                return false;
+            }
+        }
+        report("graph_zoom_paint_ns", keys, samples);
     }
+    qInfo("Timeline scroll and Graph zoom measurements completed");
+    return true;
 }
 
 } // namespace foundation

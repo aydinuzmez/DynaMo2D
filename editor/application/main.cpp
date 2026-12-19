@@ -2139,8 +2139,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 return;
             }
             if (measure_timeline && animation_panel) {
-                animation_panel->measure_timeline();
-                QTimer::singleShot(0, &app, &QCoreApplication::quit);
+                const bool measured = animation_panel->measure_timeline();
+                QTimer::singleShot(0, &app, [&app, measured] { app.exit(measured ? 0 : 1); });
                 return;
             }
             if (character_pose_smoke) {

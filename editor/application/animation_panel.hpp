@@ -46,7 +46,7 @@ class AnimationPanel final : public QDockWidget {
         const std::function<bool(const std::function<bool()>&)>& interrupt_drag,
         const std::function<bool(const std::array<Vector2, 2>&)>& evaluate);
     [[nodiscard]] bool exercise_deformation(const std::function<bool(ObjectId)>& direct_edit = {});
-    void measure_timeline();
+    [[nodiscard]] bool measure_timeline();
 
   private:
     [[nodiscard]] bool exercise_events();

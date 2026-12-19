@@ -819,3 +819,18 @@ Values are median / nearest-rank P95 / nearest-rank P99 in milliseconds. With 30
 Qt synchronous timing covers the resize API call and layout activation. Request to changed draw additionally includes queued Qt delivery and scheduling before the first changed-size viewport draw. Surface timing covers the CPU calls to configure the surface and recreate its stencil attachment. The GPU sample is tied to the submitted changed-size frame through Dawn's queue completion callback. It includes submission overhead, queued work and notification polling, so it measures synchronization as observed by the CPU. Hardware render-pass duration and display scanout are outside this sample. The intervals overlap.
 
 Debug dock resize spent a median 25–26 ms in synchronous Qt work, compared with about 3 ms in Release. Debug request-to-draw medians were 47–49 ms for the dock. Surface reconfiguration stayed below 0.25 ms in every observed probe. This locates the largest measured Debug dock cost before the first changed-size draw. Broader performance and stability release acceptance remains separate.
+
+## Phase 07 Criterion 37 focused reconciliation
+
+Release macOS ARM64, Apple M4 Pro Metal. The existing workspace fixture passed with the 2,048-row hierarchy, 1,600-bone Tree and 400 keyed tracks, 24-bone Inspector and Setup/Animate switching enabled. The hierarchy preserved the unaffected index, selection, expansion, parent IDs and sibling order after reopen. One rename/reparent/insert/remove sequence measured 0.191/22.625/11.516/22.857 ms. Workspace switches measured 33.488/46.523/47.091 ms and Inspector refresh measured 0.664/0.750/0.895 ms (median/P95/P99). These are current observations. The slower workspace-switch sample requires a controlled comparison before attribution.
+
+`foundation_editor --measure-timeline` ran after Metal initialization and passed 100 scroll and Graph zoom samples per key count. Timing covers synchronous scrollbar movement or wheel dispatch plus Qt raster paint in the fixture. It excludes physical input, asynchronous display and concurrent playback.
+
+| Keys per lane | Dopesheet scroll and paint (ms) | Graph zoom and paint (ms) |
+| ---: | ---: | ---: |
+| 120 | 0.373 / 0.424 / 0.479 | 0.153 / 0.176 / 0.216 |
+| 1,200 | 1.857 / 2.042 / 2.061 | 0.526 / 0.585 / 0.602 |
+
+The existing dense Beacon fixture with `--character Beacon --clip 'Torso Bend' --benchmark-animation` returned 60 samples at 10 and 100 instances. Callback medians/P95/P99 were 8.217/8.474/8.931 ms and 8.217/8.910/16.427 ms. The corresponding process peak RSS was 143,687,680 and 180,584,448 bytes. The one-instance attempt timed out after Metal initialization and remains unresolved. This workload does not measure long-session allocation growth.
+
+[#236](https://github.com/aydinuzmez/DynaMo2D/issues/236) covers 2×/3× window and dock resize, Qt layout and scheduling, surface reconfiguration and queue completion notification. The existing deformation, linked-rig and native editing baselines cover representative complex mesh, nested warp, viewport manipulation and linked poses. Criterion 37 remains PARTIAL. Open evidence includes idle CPU, timed hierarchy expansion, simultaneous timeline and viewport interaction under playback, controlled baseline comparisons and stability follow-up.
