@@ -31,9 +31,36 @@ bool valid_sequence_value(AnimationChannel channel, double value) {
     }
 }
 
+bool constraint_parameter(AnimationChannel c) {
+    return c >= AnimationChannel::path_position && c <= AnimationChannel::physics_force_y;
+}
+
+template <class Settings>
+decltype(auto) constraint_parameter_value(Settings& settings, AnimationChannel channel) {
+    using enum AnimationChannel;
+    switch (channel) {
+    case path_position: return (settings.path_position);
+    case path_spacing: return (settings.path_spacing);
+    case path_rotation_mix: return (settings.path_rotation_mix);
+    case physics_inertia: return (settings.physics_inertia);
+    case physics_damping: return (settings.physics_damping);
+    case physics_strength: return (settings.physics_strength);
+    case physics_force_x: return (settings.physics_force.x);
+    default: return (settings.physics_force.y);
+    }
+}
+
+double clamp_constraint_parameter(AnimationChannel channel, double value) {
+    using enum AnimationChannel;
+    if (channel == path_rotation_mix) return std::clamp(value, 0.0, 1.0);
+    if (channel >= physics_inertia && channel <= physics_strength) return std::clamp(value, 0.0, 1000.0);
+    if (channel == physics_force_x || channel == physics_force_y) return std::clamp(value, -1e6, 1e6);
+    return value;
+}
+
 bool discrete(AnimationChannel c) {
     return c == AnimationChannel::attachment || c == AnimationChannel::draw_order ||
-           c == AnimationChannel::ik_bend || sequence_channel(c);
+           c == AnimationChannel::ik_bend || c == AnimationChannel::physics_reset || sequence_channel(c);
 }
 
 double cubic(double a, double b, double t) {
@@ -45,7 +72,7 @@ double cubic(double a, double b, double t) {
 
 AnimationChannelInfo animation_channel_info(AnimationChannel channel) noexcept {
     using enum AnimationTarget;
-    static constexpr std::array<AnimationChannelInfo, 31> channels{{
+    static constexpr std::array<AnimationChannelInfo, 40> channels{{
         {bone, "Translate X"}, {bone, "Translate Y"}, {bone, "Rotation"}, {bone, "Scale X"},
         {bone, "Scale Y"}, {bone, "Shear X"}, {bone, "Shear Y"},
         {slot, "Red"}, {slot, "Green"}, {slot, "Blue"}, {slot, "Alpha"}, {slot, "Attachment"}, {slot, "Draw order"},
@@ -53,8 +80,11 @@ AnimationChannelInfo animation_channel_info(AnimationChannel channel) noexcept {
         {constraint, "Constraint translation"}, {constraint, "Constraint rotation"}, {constraint, "Constraint scale"},
         {constraint, "Constraint shear"}, {ffd, "FFD X"}, {ffd, "FFD Y"}, {warp, "Warp strength"},
         {warp_point, "Warp control X"}, {warp_point, "Warp control Y"}, {control, "Rig control"}, {stack, "Stack strength"},
-        {sequence, "Sequence index"}, {sequence, "Sequence rate"}, {sequence, "Sequence mode"}}};
-    static_assert(channels.size() == static_cast<unsigned>(AnimationChannel::sequence_mode) + 1);
+        {sequence, "Sequence index"}, {sequence, "Sequence rate"}, {sequence, "Sequence mode"},
+        {constraint, "Path position"}, {constraint, "Path spacing"}, {constraint, "Path rotation mix"},
+        {constraint, "Physics inertia"}, {constraint, "Physics damping"}, {constraint, "Physics strength"},
+        {constraint, "Physics force X"}, {constraint, "Physics force Y"}, {constraint, "Physics reset"}}};
+    static_assert(channels.size() == static_cast<unsigned>(AnimationChannel::physics_reset) + 1);
     const auto index = static_cast<unsigned>(channel);
     return index < channels.size() ? channels[index] : AnimationChannelInfo{AnimationTarget::invalid, {}};
 }
@@ -75,6 +105,10 @@ bool animation_target_matches(AnimationChannel channel, const RigDefinition& tar
         return false;
     case constraint:
         if (const auto* definition = std::get_if<ConstraintDefinition>(&target)) {
+            if (channel >= AnimationChannel::physics_inertia)
+                return definition->kind == ConstraintKind::physics;
+            if (channel >= AnimationChannel::path_position)
+                return definition->kind == ConstraintKind::path;
             if (channel >= AnimationChannel::constraint_translation)
                 return definition->kind == ConstraintKind::transform;
             if (channel == AnimationChannel::ik_bend)
@@ -119,6 +153,11 @@ ProjectResult<void> validate_animation(const AnimationDefinition& clip) {
                     return invalid("Attachment keys require a valid slot key");
             } else if (!number || !std::isfinite(*number)) {
                 return invalid("Expected a finite numeric animation key");
+            } else if (track.channel == AnimationChannel::physics_reset && *number != 1) {
+                return invalid("Physics reset keys require value 1");
+            } else if (constraint_parameter(track.channel) &&
+                       clamp_constraint_parameter(track.channel, *number) != *number) {
+                return invalid("Constraint parameter key is out of range");
             } else if (sequence_channel(track.channel) && !valid_sequence_value(track.channel, *number)) {
                 return invalid("Invalid image sequence index, rate or mode");
             } else if (track.channel == AnimationChannel::draw_order &&
@@ -267,24 +306,49 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
             if (layer.weight > 0) elapsed = std::max(elapsed, std::clamp(layer.time, AnimationTick{0}, layer.clip->clip_.duration));
         if (elapsed > step * maximum_steps)
             return invalid("Physics replay exceeds the supported fixed-step budget");
+        std::map<AnimationTick, std::set<ObjectId>> resets;
+        for (const auto& layer : layers) {
+            if (layer.weight == 0) continue;
+            const auto time = std::clamp(layer.time, AnimationTick{0}, layer.clip->clip_.duration);
+            for (const auto& track : layer.clip->clip_.tracks) {
+                if (track.channel != AnimationChannel::physics_reset) continue;
+                for (const auto& key : track.keys) {
+                    if (key.time > time) break;
+                    resets[key.time + elapsed - time].insert(track.target);
+                }
+            }
+        }
+        if (resets.size() > maximum_steps)
+            return invalid("Physics reset timeline exceeds the supported replay budget");
         pose.physics_states_.clear();
         pose.physics_active_ = elapsed > 0;
         std::vector<AnimationLayer> historical(layers.begin(), layers.end());
         replaying_physics_ = true;
         AnimationTick previous = 0;
         ProjectResult<void> result;
-        for (AnimationTick tick = 0;; tick = std::min(elapsed, tick + step)) {
+        for (AnimationTick tick = 0;;) {
+            pose.physics_reset_targets_.clear();
+            if (const auto reset = resets.find(tick); reset != resets.end()) {
+                pose.physics_reset_targets_ = reset->second;
+                for (const auto constraint : reset->second)
+                    pose.physics_states_.erase(constraint);
+            }
             for (std::size_t i = 0; i < historical.size(); ++i) {
                 const auto time = std::clamp(layers[i].time, AnimationTick{0}, layers[i].clip->clip_.duration);
                 historical[i].time = std::max(AnimationTick{0}, time - (elapsed - tick));
             }
-            pose.physics_dt_ = static_cast<double>(tick - previous) / animation_ticks_per_second;
+            pose.physics_tick_ = tick;
+            pose.physics_integrate_ = tick % step == 0 || tick == elapsed;
             result = sample(pose, historical, tick == elapsed ? timing : nullptr,
                             tick == elapsed ? preview : std::span<const AnimationPreviewValue>{});
             if (!result || tick == elapsed) break;
             previous = tick;
+            tick = std::min(elapsed, (tick / step + 1) * step);
+            if (const auto reset = resets.upper_bound(previous); reset != resets.end())
+                tick = std::min(tick, reset->first);
         }
-        pose.physics_dt_ = 0;
+        pose.physics_integrate_ = false;
+        pose.physics_reset_targets_.clear();
         replaying_physics_ = false;
         return result;
     }
@@ -318,7 +382,7 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
     }
     for (std::size_t i = 0; i < rig.constraints().size(); ++i) {
         const auto& source = std::get<ConstraintDefinition>(rig.constraints()[i].rig);
-        pose.animated_constraints_[i] = {source.mix, source.bend, source.position, source.influences};
+        pose.animated_constraints_[i] = RigPose::AnimatedConstraint{source};
     }
     const auto continuous = [](double& current, double sample, double neutral, const AnimationLayer& layer) {
         current = layer.blend == AnimationBlend::override_value ? std::lerp(current, sample, layer.weight)
@@ -358,6 +422,7 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
                     pose.animated_slots_[index].key = std::get<std::string>(std::prev(next)->value);
                 continue;
             }
+            if (track.channel == AnimationChannel::physics_reset) continue;
             const auto value = sample_animation_number(track, time);
             if (!value)
                 continue;
@@ -395,6 +460,16 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
                     pose.evaluate();
                     return invalid("Animated constraint target exceeds finite range");
                 }
+            } else if (constraint_parameter(track.channel)) {
+                auto& setting = constraint_parameter_value(pose.animated_constraints_[index], track.channel);
+                const auto& setup = std::get<ConstraintDefinition>(rig.constraints()[index].rig);
+                continuous(setting, *value, constraint_parameter_value(setup, track.channel), layer);
+                if (!std::isfinite(setting)) {
+                    pose.clear_animation();
+                    pose.evaluate();
+                    return invalid("Animated constraint parameter exceeds finite range");
+                }
+                setting = clamp_constraint_parameter(track.channel, setting);
             } else if (track.channel == AnimationChannel::ffd_x || track.channel == AnimationChannel::ffd_y) {
                 auto& offset = pose.animated_ffd_[index];
                 const auto setup = rig.ffd_vertices()[index].setup;
@@ -505,6 +580,17 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
                     constraint.influences[component] = std::clamp(value.value, 0.0, 1.0);
                 }
             }
+            break;
+        case path_position: case path_spacing: case path_rotation_mix:
+        case physics_inertia: case physics_damping: case physics_strength:
+        case physics_force_x: case physics_force_y:
+            if (const auto at = index(rig.constraints(), &ObjectRecord::id))
+                constraint_parameter_value(pose.animated_constraints_[*at], value.channel) =
+                    clamp_constraint_parameter(value.channel, value.value);
+            break;
+        case physics_reset:
+            if (const auto at = index(rig.constraints(), &ObjectRecord::id))
+                pose.physics_states_.erase(rig.constraints()[*at].id);
             break;
         case ffd_x: case ffd_y:
             if (const auto at = index(rig.ffd_vertices(), &CompiledRig::FfdVertex::id)) {

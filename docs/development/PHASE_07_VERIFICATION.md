@@ -2374,3 +2374,11 @@ Core coverage is **60/87 (68.9%)**. PRO-023, PRO-024 and PRO-077 remain separate
 **Implemented / PASS on macOS ARM64 Release.** Independent numerical oracles verify path and physics half-mix in both legal orders, two-bone IK feeding a half-mixed Transform, and Aim feeding a half-mixed Transform. Invalid dependency reversals preserve revision and evaluated output. Existing native constraint authoring, path and physics workflows passed. The combined focused suite passed 8/8. Production evaluation and serialization are unchanged.
 
 Core coverage is **61/87 (70.1%)**. Windows native editor and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-024 keyable constraint properties
+
+**Implemented / PASS on macOS ARM64 Release.** Path position, spacing and rotation mix and Physics inertia, damping, strength and force are keyable from the existing Inspector. Physics Reset is a clip-local stepped event, applied at its authored tick in deterministic replay, deduplicated across positive-weight layers. Off-grid events preserve unrelated constraint integration state. Existing format version remains unchanged; older readers reject the new channel names.
+
+Independent review passed after corrections to off-grid peer isolation. The final focused Release suite passed 14/14, including ten CPU/background and four native editor checks. The native fixtures verify Path position and Physics force keying, Reset, evaluated position, Undo/Redo and reopen. Numerical oracles cover remaining parameters, layered Reset, seek and unrelated varying-inertia constraints.
+
+Foundation 50423593368 passed both Windows jobs on prior correction dd8767a. Core coverage is **62/87 (71.3%)**. Windows native editor and D3D12 runtime remain NOT VERIFIED.

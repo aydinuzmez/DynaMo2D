@@ -576,6 +576,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
             if (parent_kind != 1 || r.asset || kind(drive.source) != 14 || !destination ||
                 !animation_target_matches(drive.property, destination->rig) ||
                 animation_channel_info(drive.property).target == AnimationTarget::sequence ||
+                drive.property >= AnimationChannel::path_position ||
                 owner(drive.source) != r.parent || owner(drive.target) != r.parent)
                 return error(invalid_reference, "Driven parameters need supported targets in the same skeleton");
             using enum AnimationChannel;
@@ -1443,7 +1444,9 @@ void RigPose::clear_animation() {
     animated_sequences_.clear();
     sequence_elapsed_ = 0;
     physics_states_.clear();
-    physics_dt_ = 0;
+    physics_tick_ = 0;
+    physics_integrate_ = false;
+    physics_reset_targets_.clear();
     physics_active_ = false;
     if (animated_bones_.empty() && animated_slots_.empty() && animated_constraints_.empty() && animated_controls_.empty())
         return;
@@ -2254,7 +2257,7 @@ void RigPose::evaluate_drives() {
     driven_constraints_.resize(definition_->constraints_.size());
     for (std::size_t i = 0; i < driven_constraints_.size(); ++i) {
         const auto& c = std::get<ConstraintDefinition>(definition_->constraints_[i].rig);
-        driven_constraints_[i] = animated_constraints_.empty() ? AnimatedConstraint{c.mix, c.bend, c.position, c.influences}
+        driven_constraints_[i] = animated_constraints_.empty() ? AnimatedConstraint{c}
                                                                : animated_constraints_[i];
     }
     previous_evaluated_controls_.swap(evaluated_controls_);
@@ -2458,6 +2461,13 @@ ConstraintDefinition RigPose::constraint_settings(std::size_t index) const {
         c.bend = constraints[index].bend;
         c.position = constraints[index].position;
         c.influences = constraints[index].influences;
+        c.path_position = constraints[index].path_position;
+        c.path_spacing = constraints[index].path_spacing;
+        c.path_rotation_mix = constraints[index].path_rotation_mix;
+        c.physics_inertia = constraints[index].physics_inertia;
+        c.physics_damping = constraints[index].physics_damping;
+        c.physics_strength = constraints[index].physics_strength;
+        c.physics_force = constraints[index].physics_force;
     }
     return c;
 }
@@ -2655,15 +2665,18 @@ void RigPose::evaluate_impl(bool reference) {
                 const auto c = constraint_settings(i);
                 if (c.kind == ConstraintKind::physics) {
                     const auto id = definition_->constraints_[i].id;
-                    if (!physics_active_ || !c.enabled || c.physics_inertia == 0) {
+                    const bool advance = physics_integrate_ || physics_reset_targets_.contains(id);
+                    if (!physics_active_ || (advance && (!c.enabled || c.physics_inertia == 0))) {
                         physics_states_.erase(id);
                         continue;
                     }
+                    if (!advance && !physics_states_.contains(id)) continue;
                     const auto index = definition_->indices_.at(c.bone);
                     const auto target = world_[index].translation;
-                    auto [state, fresh] = physics_states_.try_emplace(id, PhysicsState{target, {}});
+                    auto [state, fresh] = physics_states_.try_emplace(id, PhysicsState{target, {}, physics_tick_});
                     if (fresh) continue;
-                    const auto dt = physics_dt_;
+                    const auto dt = physics_integrate_ ?
+                        static_cast<double>(physics_tick_ - state->second.tick) / animation_ticks_per_second : 0.0;
                     const auto& previous = state->second;
                     const auto denominator = c.physics_inertia + dt * c.physics_damping + dt * dt * c.physics_strength;
                     const auto numerator = previous.velocity * c.physics_inertia +
@@ -2675,7 +2688,7 @@ void RigPose::evaluate_impl(bool reference) {
                         diagnostics_.push_back({id, "nonfinite_physics_response"});
                         continue;
                     }
-                    state->second = {position, velocity};
+                    if (physics_integrate_) state->second = {position, velocity, physics_tick_};
                     if (c.mix == 0) continue;
                     const auto& bone = definition_->bones_[index];
                     const auto parent = inherited_transform(bone.parent ? world_[*bone.parent] : definition_->origin_,

@@ -28,11 +28,24 @@ TEST(RigFormat, PhysicsConstraintPersistsAndRestoresExactly) {
     const auto created = project.execute(CreateObject{"Spring", rig, {}, {}, settings});
     ASSERT_TRUE(created);
     const auto id = created->created_objects.front();
+    const AnimationDefinition clip{rig, 1600, 60, {},
+        {{id, AnimationChannel::physics_inertia, {{1, 0, 2.}}},
+         {id, AnimationChannel::physics_damping, {{2, 0, 3.}}},
+         {id, AnimationChannel::physics_strength, {{3, 0, 4.}}},
+         {id, AnimationChannel::physics_force_x, {{4, 0, -12.}}},
+         {id, AnimationChannel::physics_force_y, {{5, 0, 34.}}},
+         {id, AnimationChannel::physics_reset, {{6, 1200, 1., Interpolation::stepped}}}}};
+    const auto created_clip = project.execute(CreateObject{"Clip", {}, {}, {}, clip});
+    ASSERT_TRUE(created_clip);
+    const auto clip_id = created_clip->created_objects.front();
+
     const auto first = ProjectFormat::encode(project);
     ASSERT_TRUE(first);
     const auto reopened = ProjectFormat::decode(*first);
     ASSERT_TRUE(reopened);
     EXPECT_EQ(std::get<ConstraintDefinition>((*reopened)->object(id)->rig), settings);
+    EXPECT_EQ(std::get<AnimationDefinition>((*reopened)->object(clip_id)->rig),
+              std::get<AnimationDefinition>(project.object(clip_id)->rig));
     const auto reopened_bytes = ProjectFormat::encode(**reopened);
     ASSERT_TRUE(reopened_bytes);
     EXPECT_EQ(*reopened_bytes, *first);

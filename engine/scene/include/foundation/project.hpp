@@ -162,7 +162,9 @@ inline constexpr AnimationTick max_animation_tick = AnimationTick{1} << 52;
 enum class AnimationChannel { translation_x, translation_y, rotation, scale_x, scale_y, shear_x, shear_y,
                               tint_r, tint_g, tint_b, tint_a, attachment, draw_order, constraint_mix, ik_bend,
                               constraint_x, constraint_y, constraint_translation, constraint_rotation,
-                              constraint_scale, constraint_shear, ffd_x, ffd_y, warp_strength, warp_point_x, warp_point_y, control_value, stack_strength, sequence_index, sequence_rate, sequence_mode };
+                              constraint_scale, constraint_shear, ffd_x, ffd_y, warp_strength, warp_point_x, warp_point_y, control_value, stack_strength, sequence_index, sequence_rate, sequence_mode, path_position, path_spacing,
+                              path_rotation_mix, physics_inertia, physics_damping, physics_strength,
+                              physics_force_x, physics_force_y, physics_reset };
 enum class Interpolation { stepped, linear, bezier };
 struct AnimationKey {
     std::uint64_t id{};

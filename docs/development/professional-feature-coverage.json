@@ -559,22 +559,22 @@
       "id": "PRO-024",
       "area": "Rigging and constraints",
       "requirement": "Keyable constraint properties",
-      "equivalent": "Existing keyable constraint Inspector fields",
+      "equivalent": "Path and Physics Inspector channels and clip-local Reset events",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L175"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-024-keyable-constraint-properties"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-P07-AC26",
         "DYN-PRO-COVER-PATH",
         "DYN-PRO-COVER-PHYS"
       ],
-      "gap": "Persist and evaluate parameters and reset timelines for new families.",
+      "gap": "Windows native and runtime host agreement remain separately tracked.",
       "acceptance": "Persist and evaluate parameters and reset timelines for new families.",
       "dependencies": [
         "DYN-P07-AC11"

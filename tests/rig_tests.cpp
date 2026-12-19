@@ -17,6 +17,91 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, KeyedPhysicsResetUsesExactTickAndLayerWeight) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto bone = add(project, "Bone", rig, BoneDefinition{});
+    ConstraintDefinition settings;
+    settings.kind = ConstraintKind::physics;
+    settings.bone = bone;
+    settings.physics_damping = settings.physics_strength = 0;
+    const auto physics = add(project, "Physics", rig, settings);
+    const auto peer = add(project, "Peer", rig, BoneDefinition{});
+    auto peer_settings = settings;
+    peer_settings.bone = peer;
+    peer_settings.order = 1;
+    peer_settings.physics_force = {3600, 0};
+    const auto peer_physics = add(project, "Peer physics", rig, peer_settings);
+
+    const auto driver = add(project, "Force", {}, AnimationDefinition{rig, 2400, 60, {},
+        {{physics, AnimationChannel::physics_force_x, {{1, 0, 3600.}}},
+         {physics, AnimationChannel::physics_force_y, {{2, 0, 7200.}}},
+         {peer_physics, AnimationChannel::physics_inertia,
+          {{3, 0, 1.}, {4, 800, 1.}, {5, 1200, 0.}, {6, 1600, 1.}}}}});
+    const auto reset = add(project, "Reset", {}, AnimationDefinition{rig, 2400, 60, {},
+        {{physics, AnimationChannel::physics_reset, {{1, 1200, 1., Interpolation::stepped}}}}});
+    const auto compiled = compile_rig(project, rig);
+    const auto force_clip = compile_animation(project, driver);
+    const auto reset_clip = compile_animation(project, reset);
+    ASSERT_TRUE(compiled);
+    ASSERT_TRUE(force_clip);
+    ASSERT_TRUE(reset_clip);
+    RigPose pose(*compiled);
+    AnimationMixer mixer;
+    std::array layers{AnimationLayer{force_clip->get(), 1600},
+                      AnimationLayer{reset_clip->get(), 1600, 0.01},
+                      AnimationLayer{reset_clip->get(), 1600, 0.25}};
+    // Reset at 1200 erases position and velocity. The next 400-tick step
+    // contributes acceleration times (400/48000)^2 on each axis.
+    ASSERT_TRUE(mixer.sample(pose, layers));
+    near(pose.world()[0].translation, {0.25, 0.5});
+    near(pose.world()[1].translation, {3, 0});
+    layers[0].time = layers[1].time = layers[2].time = 1200;
+    ASSERT_TRUE(mixer.sample(pose, layers));
+    near(pose.world()[0].translation, {0, 0});
+    layers[0].time = layers[1].time = layers[2].time = 1600;
+    ASSERT_TRUE(mixer.sample(pose, layers));
+    near(pose.world()[0].translation, {0.25, 0.5});
+    layers[1].weight = layers[2].weight = 0;
+    ASSERT_TRUE(mixer.sample(pose, layers));
+    near(pose.world()[0].translation, {3, 6});
+    const AnimationPreviewValue pending{physics, AnimationChannel::physics_reset, 1.};
+    ASSERT_TRUE(mixer.sample(pose, layers, nullptr, std::span{&pending, 1}));
+    near(pose.world()[0].translation, {0, 0});
+    ASSERT_TRUE(mixer.sample(pose, layers));
+    near(pose.world()[0].translation, {3, 6});
+
+}
+
+TEST(Rig, KeyedPhysicsParametersInterpolate) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto bone = add(project, "Bone", rig, BoneDefinition{});
+    ConstraintDefinition settings;
+    settings.kind = ConstraintKind::physics;
+    settings.bone = bone;
+    const auto physics = add(project, "Physics", rig, settings);
+    const auto id = add(project, "Clip", {}, AnimationDefinition{rig, 1600, 60, {},
+        {{physics, AnimationChannel::physics_inertia, {{1, 0, 1.}, {2, 1600, 3.}}},
+         {physics, AnimationChannel::physics_damping, {{3, 0, 0.}, {4, 1600, 120.}}},
+         {physics, AnimationChannel::physics_strength, {{5, 0, 0.}, {6, 1600, 900.}}},
+         {physics, AnimationChannel::physics_force_x, {{7, 0, 0.}, {8, 1600, 7200.}}},
+         {physics, AnimationChannel::physics_force_y, {{9, 0, 0.}, {10, 1600, -3600.}}}}});
+    const auto compiled = compile_rig(project, rig);
+    const auto clip = compile_animation(project, id);
+    ASSERT_TRUE(compiled);
+    ASSERT_TRUE(clip);
+    RigPose pose(*compiled);
+    AnimationMixer mixer;
+    constexpr double dt = 1.0 / 60;
+    const AnimationLayer layer{clip->get(), 800};
+    ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+    // Midpoint parameters: mass 2, damping 60, stiffness 450, force (3600,-1800).
+    // Initial position equals target and initial velocity is zero.
+    const double scale = dt * dt / (2 + dt * 60 + dt * dt * 450);
+    near(pose.world()[0].translation, {3600 * scale, -1800 * scale});
+}
+
 TEST(Rig, PhysicsConstraintFixedStepAnimatedTargetSeekAndReset) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
@@ -218,6 +303,22 @@ TEST(Rig, PathConstraintDistanceRotationAndCycle) {
         near(pose.world()[1].linear * Vector2{1, 0}, direction);
     };
     compare({0,25}, {0,75}, {0,1});
+    const auto clip_id = add(project, "Path animation", {}, AnimationDefinition{rig, 2400, 60, {},
+        {{id, AnimationChannel::path_position, {{1, 0, 10.}, {2, 2400, 30.}}},
+         {id, AnimationChannel::path_spacing, {{3, 0, 10.}, {4, 2400, 30.}}},
+         {id, AnimationChannel::path_rotation_mix, {{5, 0, 0.}, {6, 2400, 1.}}}}});
+    const auto compiled = compile_rig(project, rig);
+    const auto clip = compile_animation(project, clip_id);
+    ASSERT_TRUE(compiled);
+    ASSERT_TRUE(clip);
+    RigPose animated(*compiled);
+    AnimationMixer mixer;
+    const AnimationLayer layer{clip->get(), 1200};
+    ASSERT_TRUE(mixer.sample(animated, std::span{&layer, 1}));
+    near(animated.world()[1].translation, {0, 20});
+    near(animated.world()[2].translation, {0, 40});
+    near(animated.world()[1].linear * Vector2{1, 0}, {std::sqrt(0.5), std::sqrt(0.5)});
+
     c.path_tangent = false;
     c.path_position_percent = c.path_spacing_percent = false;
     c.path_position = 90;

@@ -2,6 +2,7 @@
 
 #include "foundation/project.hpp"
 #include <tuple>
+#include <set>
 
 namespace foundation {
 
@@ -393,9 +394,11 @@ class RigPose {
     };
     std::map<ObjectId, SequenceSample> animated_sequences_;
     AnimationTick sequence_elapsed_{};
-    struct PhysicsState { Vector2 position{}, velocity{}; };
+    struct PhysicsState { Vector2 position{}, velocity{}; AnimationTick tick{}; };
     std::map<ObjectId, PhysicsState> physics_states_;
-    double physics_dt_{};
+    AnimationTick physics_tick_{};
+    bool physics_integrate_{};
+    std::set<ObjectId> physics_reset_targets_;
     bool physics_active_{};
     [[nodiscard]] AssetId sequence_asset(ObjectId attachment, AssetId fallback,
                                          const ImageSequence& settings) const;
@@ -413,6 +416,14 @@ class RigPose {
         int bend;
         Vector2 position;
         std::array<double, 4> influences;
+        double path_position, path_spacing, path_rotation_mix;
+        double physics_inertia, physics_damping, physics_strength;
+        Vector2 physics_force;
+        explicit AnimatedConstraint(const ConstraintDefinition& c = {})
+            : mix(c.mix), bend(c.bend), position(c.position), influences(c.influences),
+              path_position(c.path_position), path_spacing(c.path_spacing), path_rotation_mix(c.path_rotation_mix),
+              physics_inertia(c.physics_inertia), physics_damping(c.physics_damping),
+              physics_strength(c.physics_strength), physics_force(c.physics_force) {}
         bool operator==(const AnimatedConstraint&) const = default;
     };
     std::vector<Transform2D> animated_bones_;

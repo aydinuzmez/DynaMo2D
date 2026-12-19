@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added keyable Path and Physics parameters and clip-local Physics Reset events.
+
 - Added editable physics constraints for deterministic secondary motion, with inertia, damping, strength and world-space force.
 
 - Added ordered path constraints with distance or percentage positioning and spacing, tangent alignment and independent mixes.

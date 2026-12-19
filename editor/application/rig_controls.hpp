@@ -4443,6 +4443,30 @@ class RigControls {
         if (!directory.isValid() || !viewport_.save_project(path) || !viewport_.open_project(path) ||
             viewport_.document().object(id) != authored || !check(1600, 13))
             return fail(__LINE__);
+        if (!check(800, 11)) return fail(__LINE__);
+        viewport_.select_object(id);
+        refresh();
+        const auto force_field = property_selector_->findText("Physics force X");
+        if (force_field < 0) return fail(__LINE__);
+        property_selector_->setCurrentIndex(force_field);
+        const auto before_key = viewport_.document().revision();
+        property_number_->setValue(7200);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        if (viewport_.document().revision() != before_key) return fail(__LINE__);
+        if (!actions_.invoke("animation.key_edited")) return fail(__LINE__);
+        if (!keyed_here_(id, AnimationChannel::physics_force_x)) return fail(__LINE__);
+        if (!check(800, 12)) return fail(__LINE__);
+        if (!check(1600, 16)) return fail(__LINE__);
+        viewport_.select_object(id);
+        if (!actions_.invoke("animation.auto_key") || !actions_.invoke("animation.physics_reset") ||
+            !keyed_here_(id, AnimationChannel::physics_reset) ||
+            !check(1600, 10) || !check(2400, 12) ||
+            !actions_.invoke("history.undo") || !check(1600, 16) ||
+            !actions_.invoke("history.redo") || !check(2400, 12))
+            return fail(__LINE__);
+        if (!viewport_.save_project(path) || !viewport_.open_project(path) || !check(2400, 12))
+            return fail(__LINE__);
+        qInfo("Native physics parameter and Reset keying, history and reopen verified");
         qInfo("Native physics constraint authoring, fixed steps, deterministic seek/reset, history and reopen verified");
         return true;
     }
@@ -4519,6 +4543,24 @@ class RigControls {
         const auto file = directory.filePath("Constraint.dynamo");
         if (!directory.isValid() || !viewport_.save_project(file) || !viewport_.open_project(file) ||
             viewport_.document().object(constraint) != preserved || !check({10, 25}, {10, 75})) return fail(__LINE__);
+        const auto clip = viewport_.document().execute(
+            CreateObject{"Path Motion", {}, {}, {}, AnimationDefinition{ids[0], 48000}});
+        if (!clip || !property_animation_ ||
+            !property_animation_->exercise_ffd_reopened_clip(clip->created_objects.front(), 800))
+            return fail(__LINE__);
+        viewport_.select_object(constraint);
+        refresh();
+        const auto position = property_selector_->findText("Path position");
+        if (position < 0) return fail(__LINE__);
+        property_selector_->setCurrentIndex(position);
+        property_number_->setValue(10);
+        QMetaObject::invokeMethod(property_number_, "editingFinished", Qt::DirectConnection);
+        if (!check({10, 10}, {10, 60}) || !actions_.invoke("animation.key_edited") ||
+            !keyed_here_(constraint, AnimationChannel::path_position) ||
+            !actions_.invoke("history.undo") || !check({10, 25}, {10, 75}) ||
+            !actions_.invoke("history.redo") || !check({10, 10}, {10, 60}))
+            return fail(__LINE__);
+        qInfo("Native Path position preview, keying and history verified");
         qInfo("Native path constraint percentage positioning, spacing, rotation, history and reopen verified");
         return true;
     }

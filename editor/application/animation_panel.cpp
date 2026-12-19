@@ -1093,7 +1093,8 @@ struct AnimationPanel::State {
             return;
         const bool discrete =
             track.channel == AnimationChannel::draw_order || track.channel == AnimationChannel::ik_bend ||
-            track.channel >= AnimationChannel::sequence_index;
+            track.channel == AnimationChannel::physics_reset ||
+            (track.channel >= AnimationChannel::sequence_index && track.channel <= AnimationChannel::sequence_mode);
         auto key = existing == track.keys.end()
                        ? AnimationKey{next + 1, playback.time(), value,
                                       discrete ? Interpolation::stepped : Interpolation::linear}
@@ -1122,7 +1123,8 @@ struct AnimationPanel::State {
             auto key = existing ? *existing : AnimationKey{++watermark, playback.time(), value};
             key.value = value;
             if (channel == AnimationChannel::ik_bend || channel == AnimationChannel::draw_order ||
-                channel == AnimationChannel::attachment || channel >= AnimationChannel::sequence_index)
+                channel == AnimationChannel::attachment || channel == AnimationChannel::physics_reset ||
+                (channel >= AnimationChannel::sequence_index && channel <= AnimationChannel::sequence_mode))
                 key.interpolation = Interpolation::stepped;
             if (channel == AnimationChannel::control_value) {
                 const auto record = viewport.document().object(bone);
@@ -1191,6 +1193,7 @@ struct AnimationPanel::State {
                 continue;
             const auto index = static_cast<std::size_t>(channels->itemData(shown).toInt());
             const auto& track = data->tracks[index];
+            if (track.channel == AnimationChannel::physics_reset) continue;
             if (scope == 1 && std::ranges::find(viewport.selected_objects(), track.target) == viewport.selected_objects().end())
                 continue;
             const auto existing = std::ranges::find(track.keys, playback.time(), &AnimationKey::time);
@@ -1228,6 +1231,22 @@ struct AnimationPanel::State {
                         neutral = constraint->position.x;
                     else if (track.channel == AnimationChannel::constraint_y)
                         neutral = constraint->position.y;
+                    else if (track.channel == AnimationChannel::path_position)
+                        neutral = constraint->path_position;
+                    else if (track.channel == AnimationChannel::path_spacing)
+                        neutral = constraint->path_spacing;
+                    else if (track.channel == AnimationChannel::path_rotation_mix)
+                        neutral = constraint->path_rotation_mix;
+                    else if (track.channel == AnimationChannel::physics_inertia)
+                        neutral = constraint->physics_inertia;
+                    else if (track.channel == AnimationChannel::physics_damping)
+                        neutral = constraint->physics_damping;
+                    else if (track.channel == AnimationChannel::physics_strength)
+                        neutral = constraint->physics_strength;
+                    else if (track.channel == AnimationChannel::physics_force_x)
+                        neutral = constraint->physics_force.x;
+                    else if (track.channel == AnimationChannel::physics_force_y)
+                        neutral = constraint->physics_force.y;
                     else
                         neutral =
                             constraint->influences[channel - static_cast<unsigned>(
@@ -1253,7 +1272,7 @@ struct AnimationPanel::State {
                         key.interpolation = Interpolation::stepped;
                 }
                 if (const auto sequence = image_sequence(record->rig);
-                    sequence && track.channel >= AnimationChannel::sequence_index) {
+                    sequence && track.channel >= AnimationChannel::sequence_index && track.channel <= AnimationChannel::sequence_mode) {
                     neutral = track.channel == AnimationChannel::sequence_index ? sequence->index :
                         track.channel == AnimationChannel::sequence_rate ? sequence->rate :
                         static_cast<double>(sequence->mode);
@@ -1298,7 +1317,7 @@ struct AnimationPanel::State {
         auto changed = *data;
         QStringList names;
         std::vector<AnimationChannel> properties;
-        for (unsigned i = 0; i <= static_cast<unsigned>(AnimationChannel::sequence_mode); ++i) {
+        for (unsigned i = 0; i < static_cast<unsigned>(AnimationChannel::physics_reset); ++i) {
             const auto property = static_cast<AnimationChannel>(i);
             if (animation_target_matches(property, node->rig)) {
                 names.push_back(QString::fromLatin1(animation_channel_info(property).label));
@@ -1685,6 +1704,13 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         }
     }, input::EditorMode::animate);
     add("animation.key_edited", "Key Edited", "Keying", "Key Edited", [&s] { s.key_pending(); }, input::EditorMode::animate);
+    registry.menu(*menu, {"animation.physics_reset", "Key Physics Reset", "Keying", "Key Physics Reset",
+        input::InputContext::global, false, false, [&s](input::Trigger) {
+            const AnimationPreviewValue value{s.viewport.selected_object(), AnimationChannel::physics_reset, 1};
+            s.panel.stage_authoring_values(std::span{&value, 1}, true);
+        }, [&s] {
+            return s.panel.can_edit_inspector_channel(s.viewport.selected_object(), AnimationChannel::physics_reset);
+        }, input::EditorMode::animate});
     add("animation.key_active", "Key Active", "Keying", "Key Active", [&s] { s.key_scope(0); });
     add("animation.key_selected", "Key Selected", "Keying", "Key Selected", [&s] { s.key_scope(1); });
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });

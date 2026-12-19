@@ -438,7 +438,7 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         for (const auto& item : j.at("tracks")) {
             fields(item, {"target", "channel", "keys"});
             AnimationTrack track{rig_id(item.at("target"), aliases, false),
-                                 enumeration<AnimationChannel>(item.at("channel"), static_cast<int>(AnimationChannel::sequence_mode)),
+                                 enumeration<AnimationChannel>(item.at("channel"), static_cast<int>(AnimationChannel::physics_reset)),
                                  {}};
             if (!item.at("keys").is_array())
                 throw BadInput{"Expected key array"};
