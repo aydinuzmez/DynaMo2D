@@ -1,0 +1,85 @@
+using System;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+[assembly: InternalsVisibleTo("DynaMo2D.Runtime.Editor")]
+
+namespace DynaMo2D.Runtime
+{
+    internal sealed class NativeRig : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        internal NativeRig() : base(true) {}
+        protected override bool ReleaseHandle()
+        {
+            Native.dynamo_unity_destroy(handle);
+            return true;
+        }
+
+        internal static NativeRig Open(byte[] bytes)
+        {
+            var error = new byte[1024];
+            var rig = Native.dynamo_unity_create(bytes, (UIntPtr)bytes.Length, error, (UIntPtr)error.Length);
+            if (!rig.IsInvalid) return rig;
+            rig.Dispose();
+            throw new InvalidDataException(Message(error));
+        }
+
+        internal int Bind(byte[] manifest)
+        {
+            var error = new byte[1024];
+            var count = Native.dynamo_unity_bind_atlas(this, manifest, (UIntPtr)manifest.Length,
+                                                     error, (UIntPtr)error.Length);
+            if (count < 0) throw new InvalidDataException(Message(error));
+            return count;
+        }
+
+        private static string Message(byte[] bytes)
+        {
+            int end = Array.IndexOf(bytes, (byte)0);
+            return Encoding.UTF8.GetString(bytes, 0, end < 0 ? bytes.Length : end);
+        }
+    }
+
+    internal static class Native
+    {
+        private const string Library = "dynamo_runtime_bridge";
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct TextureBinding
+        {
+            internal IntPtr Page;
+            internal uint X, Y, Width, Height;
+            internal uint SourceWidth, SourceHeight, TrimX, TrimY, TrimWidth, TrimHeight, Rotated;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Region
+        {
+            internal uint Texture;
+            internal float X0, Y0, X1, Y1, X2, Y2, X3, Y3;
+            internal float U0, V0, U1, V1, R, G, B, A;
+        }
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern NativeRig dynamo_unity_create(byte[] data, UIntPtr length, [Out] byte[] error, UIntPtr capacity);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void dynamo_unity_destroy(IntPtr rig);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr dynamo_unity_atlas(NativeRig rig);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_bind_atlas(NativeRig rig, byte[] data, UIntPtr length, [Out] byte[] error, UIntPtr capacity);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_texture(NativeRig rig, uint index, out TextureBinding texture);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_clip_count(NativeRig rig);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr dynamo_unity_clip(NativeRig rig, uint index, out long duration);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_sample(NativeRig rig, int clip, long tick);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_region(NativeRig rig, uint index, out Region region);
+    }
+}

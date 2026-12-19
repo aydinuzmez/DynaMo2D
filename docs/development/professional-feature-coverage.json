@@ -1701,16 +1701,22 @@
       "id": "PRO-070",
       "area": "Runtime",
       "requirement": "Unity integration",
-      "equivalent": "Planned Phase 10 runtime",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Unity runtime package importer and textured region playback in Editor and Player",
+      "implementation_evidence": [
+        "runtimes/cpp/unity_bridge.cpp",
+        "runtimes/unity/Editor/DynamoRigImporter.cs",
+        "runtimes/unity/Runtime/DynamoRigPlayer.cs"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-070-unity-runtime-import-and-playback"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "Unity 6000.3.23f1 Editor and packaged macOS ARM64 Metal Player",
       "roadmap_ids": [
         "DYN-P10-PLAN01"
       ],
-      "gap": "Import and render animated assets in representative supported Unity builds.",
+      "gap": "Verified textured regions with Normal blending. Mesh, clipping and extended material behavior remain separately tracked.",
       "acceptance": "Import and render animated assets in representative supported Unity builds.",
       "dependencies": [
         "DYN-P10-PLAN02"

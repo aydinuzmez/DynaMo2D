@@ -1,0 +1,198 @@
+#include <foundation/animation.hpp>
+#include <foundation/runtime_package.hpp>
+#include <foundation/skeleton.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+#if defined(_WIN32)
+#define DYNAMO_UNITY_API __declspec(dllexport)
+#else
+#define DYNAMO_UNITY_API __attribute__((visibility("default")))
+#endif
+
+namespace {
+using namespace foundation;
+
+struct TextureBinding {
+    const char* page;
+    std::uint32_t x, y, width, height;
+    std::uint32_t source_width, source_height, trim_x, trim_y, trim_width, trim_height;
+    std::uint32_t rotated;
+};
+
+struct DrawRegion {
+    std::uint32_t texture;
+    float x0, y0, x1, y1, x2, y2, x3, y3;
+    float u0, v0, u1, v1;
+    float r, g, b, a;
+};
+
+struct UnityRig {
+    RuntimePackage package;
+    RigPose pose;
+    AnimationMixer mixer;
+    std::vector<std::shared_ptr<const CompiledAnimation>> clips;
+    std::vector<std::string> clip_names;
+    std::map<AssetId, std::uint32_t> texture_indices;
+    std::vector<RuntimeAtlasRegion> textures;
+    std::vector<DrawRegion> frame;
+
+    UnityRig(RuntimePackage input, std::shared_ptr<const CompiledRig> rig)
+        : package(std::move(input)), pose(std::move(rig)) {}
+};
+
+void diagnostic(char* output, std::size_t capacity, std::string_view message) noexcept {
+    if (!output || !capacity) return;
+    const auto size = std::min(capacity - 1, message.size());
+    std::memcpy(output, message.data(), size);
+    output[size] = '\0';
+}
+
+constexpr std::size_t input_limit = 64 * 1024 * 1024;
+
+} // namespace
+
+extern "C" {
+
+DYNAMO_UNITY_API UnityRig* dynamo_unity_create(const char* data, std::size_t length,
+                                             char* error, std::size_t capacity) noexcept {
+    const auto reject = [&](std::string_view message) -> UnityRig* {
+        diagnostic(error, capacity, message);
+        return nullptr;
+    };
+    if (!data || !length || length > input_limit) return reject("Invalid runtime payload size.");
+    try {
+        const std::string_view bytes(data, length);
+        auto package = RuntimePackage::decode(bytes,
+            bytes.starts_with("DYNRT") ? RuntimeEncoding::binary : RuntimeEncoding::json);
+        if (!package) return reject(package.error().detail);
+        for (const auto id : package->project->traversal()) {
+            const auto object = package->project->object(id);
+            const auto* slot = std::get_if<SlotDefinition>(&object->rig);
+            if (std::holds_alternative<MeshAttachmentDefinition>(object->rig) ||
+                std::holds_alternative<ClippingAttachmentDefinition>(object->rig) ||
+                (slot && (slot->blend != RigBlend::normal || slot->secondary_tint != std::array<double, 3>{})))
+                return reject("The Unity region renderer requires Normal slots without mesh, clip mask or secondary tint.");
+        }
+        auto compiled = compile_rig(*package->project, package->rig);
+        if (!compiled) return reject(compiled.error().detail);
+        auto state = std::make_unique<UnityRig>(std::move(*package), *compiled);
+        for (const auto id : state->package.clips) {
+            const auto clip = compile_animation(*state->package.project, id);
+            if (!clip) return reject(clip.error().detail);
+            state->clip_names.push_back(state->package.project->object(id)->name);
+            state->clips.push_back(*clip);
+        }
+        return state.release();
+    } catch (...) {
+        return reject("Cannot initialize the Unity runtime package.");
+    }
+}
+
+DYNAMO_UNITY_API void dynamo_unity_destroy(UnityRig* state) noexcept { delete state; }
+
+DYNAMO_UNITY_API const char* dynamo_unity_atlas(const UnityRig* state) noexcept {
+    return state ? state->package.atlas.c_str() : nullptr;
+}
+
+DYNAMO_UNITY_API int dynamo_unity_bind_atlas(UnityRig* state, const char* data, std::size_t length,
+                                           char* error, std::size_t capacity) noexcept {
+    const auto reject = [&](std::string_view message) {
+        diagnostic(error, capacity, message);
+        return -1;
+    };
+    if (!state || length > input_limit || (!data && length)) return reject("Invalid atlas payload size.");
+    try {
+        const auto assets = state->package.project->asset_ids();
+        if (assets.size() > 1024) return reject("The Unity package exceeds the texture limit.");
+        if (!data || !length) {
+            if (assets.empty() && state->package.atlas.empty()) return 0;
+            return reject("A textured Unity package requires its declared atlas manifest.");
+        }
+        if (state->package.atlas.empty()) return reject("The runtime package does not declare an atlas.");
+        auto atlas = state->package.resolve_atlas({data, length});
+        if (!atlas) return reject(atlas.error().detail);
+        std::map<AssetId, std::uint32_t> indices;
+        std::vector<RuntimeAtlasRegion> textures;
+        for (const auto& [id, region] : *atlas) {
+            indices.emplace(id, static_cast<std::uint32_t>(textures.size()));
+            textures.push_back(region);
+        }
+        state->texture_indices = std::move(indices);
+        state->textures = std::move(textures);
+        return static_cast<int>(state->textures.size());
+    } catch (...) {
+        return reject("Cannot resolve the Unity package atlas.");
+    }
+}
+
+DYNAMO_UNITY_API int dynamo_unity_texture(const UnityRig* state, unsigned index, TextureBinding* output) noexcept {
+    if (!state || !output || index >= state->textures.size()) return 0;
+    const auto& region = state->textures[index];
+    *output = {region.page.c_str(), region.x, region.y, region.width, region.height,
+        region.source_width, region.source_height, region.trim_x, region.trim_y,
+        region.trim_width, region.trim_height, region.rotated_clockwise ? 1U : 0U};
+    return 1;
+}
+
+DYNAMO_UNITY_API int dynamo_unity_clip_count(const UnityRig* state) noexcept {
+    return state ? static_cast<int>(state->clips.size()) : 0;
+}
+
+DYNAMO_UNITY_API const char* dynamo_unity_clip(const UnityRig* state, unsigned index, std::int64_t* duration) noexcept {
+    if (!state || !duration || index >= state->clips.size()) return nullptr;
+    *duration = state->clips[index]->clip().duration;
+    return state->clip_names[index].c_str();
+}
+
+DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::int64_t tick) noexcept {
+    if (!state || clip_index < -1 || tick < 0) return -1;
+    try {
+        state->frame.clear();
+        if (clip_index == -1) state->pose.reset();
+        else {
+            const auto index = static_cast<std::size_t>(clip_index);
+            if (index >= state->clips.size() || tick > state->clips[index]->clip().duration) return -1;
+            const AnimationLayer layer{state->clips[index].get(), tick};
+            if (!state->mixer.sample(state->pose, std::span{&layer, 1})) return -1;
+        }
+        for (const auto& region : state->pose.regions()) {
+            const auto binding = state->texture_indices.find(region.asset);
+            if (binding == state->texture_indices.end()) return -1;
+            const auto w = region.image.dimensions.x, h = region.image.dimensions.y;
+            const auto left = -w * region.image.pivot.x, bottom = -h * region.image.pivot.y;
+            const auto p0 = region.world.local_to_world({left, bottom});
+            const auto p1 = region.world.local_to_world({left + w, bottom});
+            const auto p2 = region.world.local_to_world({left + w, bottom + h});
+            const auto p3 = region.world.local_to_world({left, bottom + h});
+            constexpr double limit = std::numeric_limits<float>::max();
+            for (const auto p : {p0, p1, p2, p3})
+                if (!std::isfinite(p.x) || !std::isfinite(p.y) ||
+                    std::abs(p.x) > limit || std::abs(p.y) > limit) return -1;
+            const auto& uv = region.image.uv;
+            const auto tint = [&](std::size_t channel) {
+                return static_cast<float>(region.image.tint[channel] * region.material.tint[channel]);
+            };
+            state->frame.push_back({binding->second,
+                static_cast<float>(p0.x), static_cast<float>(p0.y), static_cast<float>(p1.x), static_cast<float>(p1.y),
+                static_cast<float>(p2.x), static_cast<float>(p2.y), static_cast<float>(p3.x), static_cast<float>(p3.y),
+                static_cast<float>(uv[0]), static_cast<float>(1 - uv[1]),
+                static_cast<float>(uv[2]), static_cast<float>(1 - uv[3]),
+                tint(0), tint(1), tint(2), tint(3)});
+        }
+        return static_cast<int>(state->frame.size());
+    } catch (...) {
+        return -1;
+    }
+}
+
+DYNAMO_UNITY_API int dynamo_unity_region(const UnityRig* state, unsigned index, DrawRegion* output) noexcept {
+    if (!state || !output || index >= state->frame.size()) return 0;
+    *output = state->frame[index];
+    return 1;
+}
+
+} // extern "C"

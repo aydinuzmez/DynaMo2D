@@ -1,0 +1,7 @@
+{
+  "name": "org.dynamo2d.runtime",
+  "displayName": "DynaMo2D Runtime",
+  "version": "0.1.0",
+  "unity": "6000.3",
+  "description": "Import and play version-one DynaMo2D skeletal region packages."
+}

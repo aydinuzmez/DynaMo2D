@@ -39,6 +39,8 @@ The project Asset Browser imports project-local PNGs and supports replacing artw
 
 Use **File → Preview Runtime Package** to inspect an exported JSON or binary rig, play its clips and diagnose missing atlas textures without opening the authoring project. Verified on macOS ARM64 Release. [Runtime preview evidence](docs/development/PHASE_07_VERIFICATION.md#pro-069-independent-runtime-preview)
 
+The [Unity runtime package](docs/development/UNITY_RUNTIME.md) imports version-one JSON and binary rigs and plays textured regions. Verified with Unity 6000.3.23f1 on macOS ARM64 Metal.
+
 ## Planned
 
 The independent v1.0 goal is comprehensive functional coverage of applicable stable professional 2D animation capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)

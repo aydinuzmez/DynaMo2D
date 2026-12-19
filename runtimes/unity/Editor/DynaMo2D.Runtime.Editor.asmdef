@@ -1,0 +1,1 @@
+{"name":"DynaMo2D.Runtime.Editor","rootNamespace":"DynaMo2D.Runtime.Editor","references":["DynaMo2D.Runtime"],"includePlatforms":["Editor"]}
