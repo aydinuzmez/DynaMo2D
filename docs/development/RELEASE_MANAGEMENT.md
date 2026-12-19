@@ -18,6 +18,22 @@ The Project retains the existing phase, category, workflow, verification and rel
 
 ## Release readiness
 
-The coverage and Core work gates are Partial. The macOS v1.0 gates require all 87 applicable professional requirements, Metal verification, runtime integration, performance and stability sign-off, distribution security and licensing review, macOS packaging and final release acceptance. The v1.1 Windows gate requires native Direct3D 12, physical keyboard and mouse input, full editor workflows and Windows packaging. Hosted Windows Debug and Release builds and applicable tests continue during v1.0 development. Existing component and source-publication evidence remains valid within its recorded scope.
+Professional coverage is 86 of 86 for v1.0. The remaining macOS v1.0 gates require Metal verification, runtime integration, performance and stability sign-off, distribution security and licensing review, macOS packaging and final release acceptance. The v1.1 Windows gate requires native Direct3D 12, physical keyboard and mouse input, full editor workflows and Windows packaging. Hosted Windows Debug and Release builds and applicable tests continue during v1.0 development. Existing component and source-publication evidence remains valid within its recorded scope.
 
 The website validation suite checks mappings, evidence, aggregation, release contradictions and export invariants. An unavailable live export leaves the previous Pages deployment in place. Run `npm test` and `npm run build` in the website directory to check the reviewed snapshot locally. Use `python3 scripts/sync_release_scope.py --views-only` to reconcile Project views without applying issue or workflow mutations.
+
+## macOS bundle load-path preflight
+
+For #237, run `python3 scripts/check_macos_bundle.py /path/to/DynaMo.app` on the staged bundle before attempting clean installation. The preflight checks the declared Mach-O executable, ARM64 slices, external symlinks and host-specific dependency and runpath declarations. It accepts relocatable `@rpath` references without resolving their full dependency graph. A passing preflight still requires clean installation and launch, embedded Python and MCP checks, native Metal presentation, physical input and final regression on the actual distribution artifact.
+
+| Open gate | Evidence still required |
+| --- | --- |
+| DynaMo-specific Core work | Reconcile remaining engineering items and their acceptance records separately from the professional coverage count. |
+| macOS ARM64 and Metal | Verify the packaged editor on a clean target with direct Metal presentation, physical input and the required editor workflows. |
+| Unity integration | Carry the verified packaged Player evidence into the release-candidate integration check. Unreal remains scoped to v1.1. |
+| Performance and stability | Complete #236 resize measurements and final stability sign-off. |
+| Distribution security and licensing | Review the bundled third-party binaries, Python files and notices. Establish signing and notarization for the distribution candidate. |
+| macOS packaging and distribution | Stage a relocatable app, including its Python runtime and standard library. Verify the delivery artifact on a clean Mac. |
+| Final regression and release acceptance | Run and sign off the release-candidate regressions and distribution checks. |
+
+The local Release bundle is linked to the developer machine's Homebrew Python framework. This is a packaging blocker for a clean machine without that dependency. The preflight provides an early, reproducible check while the Python distribution layout is prepared. No release gate is promoted by this check. Windows desktop and D3D12 runtime verification remain v1.1.
