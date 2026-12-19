@@ -34,3 +34,9 @@ For PRO-077, run `python3 tests/runtime_hosts/unity/Player/prepare_constraint_re
 For PRO-078, run `python3 tests/runtime_hosts/unity/Player/prepare_render_reference.py HEADLESS EDITOR UNITY_PROJECT/Assets/Render` and require all six PRO-078 Player markers.
 
 For PRO-079, reuse the PRO-077 constraint assets and require both instance-isolation markers from the packaged Player.
+
+### Runtime diagnostics
+
+Read `DynamoRigPlayer.LastFrameGeometry` for the drawable, vertex and index counts from the last successfully displayed pose. Counts include clipping geometry and clear when the player is disabled. In a profiling-enabled build, inspect `DynaMo.Runtime.Evaluate` for native animation evaluation and draw-data generation and `DynaMo.Runtime.Upload` for Unity mesh updates on the CPU.
+
+For PRO-080, reuse the PRO-076 mesh assets and run the packaged Player smoke. Require all three `PRO-080 instances=` measurements and `DYNAMO_UNITY_RUNTIME_DIAGNOSTICS_PASS`. See the [benchmark scope and measured results](PHASE_07_VERIFICATION.md#pro-080-unity-runtime-diagnostics-and-performance).

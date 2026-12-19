@@ -1956,12 +1956,12 @@
       "id": "PRO-080",
       "area": "Runtime",
       "requirement": "Runtime diagnostics and performance",
-      "equivalent": "Native test benchmarks only",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Unity Profiler markers, geometry counters and packaged Player scaling measurements",
+      "implementation_evidence": ["runtimes/unity/Runtime/DynamoRigPlayer.cs"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-080-unity-runtime-diagnostics-and-performance"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "Unity 6000.3.23f1 macOS ARM64 Metal Player",
       "roadmap_ids": [
         "DYN-P10-PLAN01",
         "DYN-P11-PLAN02"

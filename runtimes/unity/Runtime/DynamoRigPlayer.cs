@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Unity.Profiling;
 using System.Runtime.InteropServices;
 
 namespace DynaMo2D.Runtime
@@ -8,6 +9,26 @@ namespace DynaMo2D.Runtime
     [AddComponentMenu("DynaMo2D/Rig Player")]
     public sealed class DynamoRigPlayer : MonoBehaviour
     {
+        private static readonly ProfilerMarker EvaluateMarker = new("DynaMo.Runtime.Evaluate");
+        private static readonly ProfilerMarker UploadMarker = new("DynaMo.Runtime.Upload");
+
+        /// Geometry submitted by the last successfully displayed pose on this player.
+        public readonly struct FrameGeometry
+        {
+            public readonly int Drawables;
+            public readonly long Vertices, Indices;
+
+            internal FrameGeometry(int drawables, long vertices, long indices)
+            {
+                Drawables = drawables;
+                Vertices = vertices;
+                Indices = indices;
+            }
+        }
+
+        /// Counts include clipping geometry. Empty until the first pose or after disable.
+        public FrameGeometry LastFrameGeometry { get; private set; }
+
         public const long TicksPerSecond = 48000;
         [SerializeField] private DynamoRigAsset asset;
         [SerializeField] private int initialClip;
@@ -413,24 +434,32 @@ namespace DynaMo2D.Runtime
             foreach (var layer in layers)
                 mixBuffer[count++] = new Native.LayerInput { Clip = layer.Clip, Tick = layer.Tick,
                     Weight = layer.Weight, Additive = layer.Blend == BlendMode.Additive ? 1 : 0 };
-            Display(Native.dynamo_unity_mix(rig, mixBuffer, (uint)count));
+            int drawables;
+            using (EvaluateMarker.Auto())
+                drawables = Native.dynamo_unity_mix(rig, mixBuffer, (uint)count);
+            Display(drawables);
         }
 
         private void Display(int count)
         {
+            using var upload = UploadMarker.Auto();
             if (count < 0)
                 throw new InvalidOperationException("Could not evaluate the runtime frame.");
             if (!TryGetComponent<UnityEngine.Rendering.SortingGroup>(out _))
                 gameObject.AddComponent<UnityEngine.Rendering.SortingGroup>();
             while (views.Count < count) views.Add(new DrawableView(transform));
+            long vertices = 0, indices = 0;
             for (int i = 0; i < count; ++i)
             {
                 if (Native.dynamo_unity_draw(rig, (uint)i, out var region) != 1 ||
                     (region.Mask < 3 && region.Texture >= (uint)asset.MaterialCount))
                     throw new InvalidOperationException("The runtime frame has an invalid texture.");
                 views[i].Apply(rig, region, region.Mask < 3 ? asset.MaterialAt((int)region.Texture) : null, asset.RegionShader, i);
+                vertices += region.Vertices;
+                indices += region.Indices;
             }
             for (int i = count; i < views.Count; ++i) views[i].Object.SetActive(false);
+            LastFrameGeometry = new FrameGeometry(count, vertices, indices);
         }
 
         private void OnDisable() => Release();
@@ -450,6 +479,7 @@ namespace DynaMo2D.Runtime
                 Destroy(view.Object);
             }
             views.Clear();
+            LastFrameGeometry = default;
             CurrentTick = 0;
             CurrentClip = -1;
         }

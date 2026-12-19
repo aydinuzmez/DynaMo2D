@@ -70,6 +70,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckMesh(meshBinary, pixels);
             CheckEvents(json, binary);
             CheckEvents(binary, json);
+            CheckRuntimeScaling(meshJson.Asset);
             json.Play(0, true);
             binary.Play(1, true);
         }
@@ -125,6 +126,79 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             Destroy(target);
             Destroy(pixels);
         }
+    }
+
+    private static void CheckRuntimeScaling(DynamoRigAsset sharedAsset)
+    {
+        const int warmup = 32, samples = 128;
+        const long step = 10;
+        var clip = sharedAsset.GetClip(0);
+        var expectedTick = clip.LoopStartTick + (warmup + samples) * step;
+        if (expectedTick >= clip.LoopEndTick) throw new Exception("Benchmark must fit within the authored loop.");
+        var players = new DynamoRigPlayer[32];
+        var timings = new long[samples];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var baseUnity = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+        var baseManaged = GC.GetTotalMemory(false);
+        if (baseUnity <= 0 || baseManaged <= 0)
+            throw new Exception("Runtime memory counters unavailable.");
+        int created = 0;
+        try
+        {
+            foreach (int count in new[] { 1, 8, 32 })
+            {
+                for (; created < count; ++created)
+                {
+                    var root = new GameObject($"Benchmark rig {created}") { layer = 31 };
+                    players[created] = root.AddComponent<DynamoRigPlayer>();
+                    players[created].Asset = sharedAsset;
+                }
+                for (int index = 0; index < count; ++index) players[index].Play(0, true);
+                for (int frame = 0; frame < warmup; ++frame)
+                    for (int index = 0; index < count; ++index) players[index].AdvanceTicks(step);
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                for (int frame = 0; frame < samples; ++frame)
+                {
+                    var start = clock.ElapsedTicks;
+                    for (int index = 0; index < count; ++index) players[index].AdvanceTicks(step);
+                    timings[frame] = clock.ElapsedTicks - start;
+                }
+                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                var unityMemory = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+                var managedMemory = GC.GetTotalMemory(false);
+                Array.Sort(timings);
+                double median = timings[samples / 2] * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                double p95 = timings[(int)Math.Ceiling(samples * .95) - 1] * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (median <= 0 || p95 < median || unityMemory <= 0 || managedMemory <= 0 || allocated < 0)
+                    throw new Exception("Invalid runtime benchmark sample.");
+
+                for (int index = 0; index < count; ++index)
+                {
+                    var player = players[index];
+                    var geometry = player.LastFrameGeometry;
+                    if (!player.IsPlaying || player.CurrentTick != expectedTick || geometry.Drawables != 1 ||
+                        geometry.Vertices != 4 || geometry.Indices != 6)
+                        throw new Exception($"Unexpected benchmark workload at {count} players, instance {index}.");
+                }
+                Debug.Log(FormattableString.Invariant(
+                    $"PRO-080 instances={count} warmup={warmup} samples={samples} median_ms={median:F6} p95_ms={p95:F6} unity_bytes={unityMemory} unity_delta_bytes={unityMemory - baseUnity} managed_bytes={managedMemory} managed_delta_bytes={managedMemory - baseManaged} thread_alloc_bytes={allocated} PASS"));
+            }
+        }
+        finally
+        {
+            for (int index = 0; index < created; ++index)
+            {
+                players[index].enabled = false;
+                Destroy(players[index].gameObject);
+            }
+        }
+        foreach (var player in players)
+        {
+            var geometry = player.LastFrameGeometry;
+            if (geometry.Drawables != 0 || geometry.Vertices != 0 || geometry.Indices != 0)
+                throw new Exception("Disabled player retained diagnostic geometry.");
+        }
+        Debug.Log("DYNAMO_UNITY_RUNTIME_DIAGNOSTICS_PASS");
     }
 
     private void CheckRender(Texture2D pixels)

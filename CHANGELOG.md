@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Unity runtime geometry diagnostics, Profiler markers and a packaged Player scaling benchmark.
+
 - Reused immutable Unity rig data across players with independent playback, pose overrides and physics.
 
 - Added Unity runtime clipping, secondary tint, slot blend modes and animated draw-order rendering.

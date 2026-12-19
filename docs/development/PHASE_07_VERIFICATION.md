@@ -2516,3 +2516,15 @@ Unreal host verification targets v1.1.
 ## PRO-079 Unity instance isolation
 
 PASS on a packaged Unity 6000.3.23f1 macOS ARM64 Metal Player for both v1 runtime encodings. Two live players per encoding used the same imported asset. The native bridge shares immutable compiled rigs, clips and atlas bindings while constructing a fresh pose and mixer per player. The fixture independently checked playback ticks and bone coordinates while seeking one player, advancing the other through a keyed physics reset, applying and clearing a procedural override, and disabling and recreating one player. The other player retained its expected clock and evaluated pose. The packaged native plugin matched the Release build byte for byte, both PRO-079 markers were emitted and the Player exited successfully. Unreal remains a v1.1 target.
+
+## PRO-080 Unity runtime diagnostics and performance
+
+PASS on a packaged Unity 6000.3.23f1 Release Player, macOS ARM64, Apple M4 Pro Metal. The fixture creates 1, 8 and 32 players sharing the same imported animated mesh asset, warms up 32 batches per case and times 128 batches of exact 10-tick updates. Each batch advances all active players once. The fixture asserts the expected final tick and one drawable with four vertices and six indices per player, then checks that disabling the players clears the geometry diagnostics. The native plugin matches the verified Release bridge byte for byte. The three workload markers, runtime diagnostics completion marker and existing packaged playback completion markers were present. Player exit status was 0.
+
+| Players | Median CPU batch (ms) | P95 CPU batch (ms) | Unity allocated memory (bytes) | Managed heap estimate (bytes) | Managed bytes allocated on main thread (128 batches) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.002100 | 0.002600 | 34,591,415 | 942,080 | 0 |
+| 8 | 0.014800 | 0.018200 | 34,638,175 | 950,272 | 0 |
+| 32 | 0.069000 | 0.080800 | 34,804,471 | 892,928 | 0 |
+
+CPU timings include pose evaluation, native draw-data construction and Unity mesh updates. GPU render time, active event subscribers and more complex rigs are outside this workload. Memory columns are host-wide snapshots. The Unity tracker rose by 5,656, 52,416 and 218,712 bytes against the same pre-creation sample. Managed heap estimates can vary with collections. macOS reported peak process RSS of 131,203,072 bytes across the entire smoke run. The allocation column covers managed allocations on the measured thread. The benchmark does not count native allocation calls or establish a universal frame budget. Unreal validation remains v1.1. Packaging and release gates are tracked separately.
