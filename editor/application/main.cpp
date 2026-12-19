@@ -8,6 +8,7 @@
 #include "editor_style.hpp"
 #include "shortcut_settings.hpp"
 #include "renderer/png.hpp"
+#include "renderer/scene_renderer.hpp"
 #include "atlas_export.hpp"
 #include "animated_export.hpp"
 #include "psd_import.hpp"
@@ -2032,6 +2033,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     if (trace_mesh_start)
         QObject::connect(&app, &QGuiApplication::applicationStateChanged, &app,
                          [](Qt::ApplicationState state) { qInfo() << "Mesh smoke application state" << state; });
+    const auto resize_probe = smoke ? qEnvironmentVariable("DYNAMO_RESIZE_PROBE") : QString{};
+    if (!resize_probe.isEmpty() && resize_probe != "window" && resize_probe != "dock") return 1;
+    std::shared_ptr<foundation::ResizeTiming> resize_timing;
+    qint64 qt_resize_ns = 0;
+    int dock_before = 0, dock_after = 0;
+    QSize dock_host_size;
     QElapsedTimer operation;
     QSize first_frame;
     foundation::input::ActionRegistry actions;
@@ -2444,12 +2451,80 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 stage = Stage::resize;
                 qInfo() << "Presented first frame" << pixels << "startup_ns" << startup.nsecsElapsed();
                 QTimer::singleShot(300, &window, [&] {
+                    if (resize_probe.isEmpty()) {
+                        operation.start();
+                        window.resize(1020, 640);
+                        return;
+                    }
+                    const auto window_before = window.size();
+                    auto* dock = window.findChild<QDockWidget*>("hierarchy");
+                    resize_timing = std::make_shared<foundation::ResizeTiming>();
+                    viewport->measure_resize(first_frame, resize_timing);
                     operation.start();
-                    window.resize(1020, 640);
+                    resize_timing->requested_at = std::chrono::steady_clock::now();
+                    if (resize_probe == "dock") {
+                        if (!dock || !dock->isVisible()) {
+                            qCritical("The Hierarchy dock is unavailable for resize measurement");
+                            app.exit(1);
+                            return;
+                        }
+                        dock_host_size = window_before;
+                        dock_before = dock->width();
+                        window.resizeDocks({dock}, {dock_before + 64}, Qt::Horizontal);
+                    } else {
+                        window.resize(1020, 640);
+                    }
+                    window.layout()->activate();
+                    qt_resize_ns = operation.nsecsElapsed();
+                    if (resize_probe == "dock") {
+                        dock_after = dock->width();
+                        if (dock_after <= dock_before || window.size() != window_before) {
+                            qCritical() << "Dock resize failed" << dock_before << dock_after
+                                        << window_before << window.size();
+                            app.exit(1);
+                        }
+                    }
                 });
             } else if (stage == Stage::resize && operation.isValid() && pixels != first_frame) {
                 stage = Stage::minimize;
-                qInfo() << "Presented resized frame" << pixels << "resize_ns" << operation.nsecsElapsed();
+                const auto presented_ns = operation.nsecsElapsed();
+                qInfo() << "Presented resized frame" << pixels << "resize_ns" << presented_ns;
+                if (resize_timing) {
+                    if (resize_probe == "dock") {
+                        const auto* dock = window.findChild<QDockWidget*>("hierarchy");
+                        if (!dock || !dock->isVisible() || dock->width() != dock_after || window.size() != dock_host_size) {
+                            qCritical("Dock or host geometry changed before viewport presentation");
+                            app.exit(1);
+                            return;
+                        }
+                    }
+                    auto* poll = new QTimer(&window);
+                    QObject::connect(poll, &QTimer::timeout, poll, [&, poll, pixels, presented_ns] {
+                        viewport->poll_resize_timing();
+                        if (!resize_timing->failed && !resize_timing->completion_ns) return;
+                        poll->stop();
+                        if (resize_timing->failed || resize_timing->surface_ns <= 0 ||
+                            *resize_timing->completion_ns <= 0 || qt_resize_ns <= 0 ||
+                            resize_timing->draw_start_ns < qt_resize_ns) {
+                            qCritical("Resize timing did not receive valid measurements");
+                            app.exit(1);
+                            return;
+                        }
+                        qInfo().nospace().noquote()
+                            << "resize_probe=" << resize_probe << " dpr=" << viewport->devicePixelRatio()
+                            << " from=" << first_frame.width() << "x" << first_frame.height()
+                            << " to=" << pixels.width() << "x" << pixels.height()
+                            << " dock_before=" << dock_before << " dock_after=" << dock_after
+                            << " qt_ns=" << qt_resize_ns << " qt_to_draw_ns=" << resize_timing->draw_start_ns
+                            << " surface_ns=" << resize_timing->surface_ns
+                            << " gpu_completion_ns=" << *resize_timing->completion_ns
+                            << " presented_ns=" << presented_ns;
+                        stage = Stage::finished;
+                        app.exit(0);
+                    });
+                    poll->start(1);
+                    return;
+                }
                 QTimer::singleShot(300, &window, [&] {
                     window.showMinimized();
                     QTimer::singleShot(500, &window, [&] {
@@ -2567,7 +2642,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     }
     if (capture)
         viewport->capture(arguments.at(capture_at + 1), [&](bool ok) { app.exit(ok ? 0 : 1); });
-    if (!(smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke ||
+    if (resize_probe == "dock" ||
+        !(smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke ||
           rig_smoke || benchmark_rig || animation_bench)) {
         window.viewport = viewport;
         window.setup_files(actions);
@@ -2710,6 +2786,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 });
             }
         });
+    }
+    if (resize_probe == "dock") {
+        auto* dock = window.findChild<QDockWidget*>("hierarchy");
+        if (!dock) return 1;
+        dock->show();
     }
     window.show();
     if (workspace_capture)

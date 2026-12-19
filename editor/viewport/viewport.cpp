@@ -355,6 +355,11 @@ void Viewport::schedule_draw(int delay_ms) {
 void Viewport::draw() {
     if (pixel_test_) ++pixel_draw_attempts_;
     if (failed_permanently_) return;
+    if (resize_timing_ && resize_timing_->draw_start_ns == 0 && isExposed() && !size().isEmpty() &&
+        size() * devicePixelRatio() != resize_previous_pixels_) {
+        resize_timing_->draw_start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - resize_timing_->requested_at).count();
+    }
     if (!isExposed() || size().isEmpty()) {
         if (startup_draw_observer_ && !isExposed())
             startup_draw_observer_(StartupDraw::unexposed);
@@ -691,7 +696,9 @@ void Viewport::draw() {
     const QSize pixels = size() * devicePixelRatio();
     const auto frame = renderer_->draw(static_cast<std::uint32_t>(pixels.width()),
                                        static_cast<std::uint32_t>(pixels.height()), geometry_, camera_, scene_.images,
-                                       background);
+                                       background, pixels != resize_previous_pixels_ ? resize_timing_ : nullptr);
+    if (resize_timing_ && resize_timing_->submitted)
+        resize_timing_.reset();
     scene_.images.erase(bone_name_texture);
     switch (frame) {
     case FrameResult::waiting:
@@ -744,6 +751,15 @@ void Viewport::fail() {
 namespace {
 Vector2 point(QPointF position) { return {position.x(), position.y()}; }
 } // namespace
+
+void Viewport::measure_resize(QSize previous_pixels, std::shared_ptr<ResizeTiming> timing) {
+    resize_previous_pixels_ = previous_pixels;
+    resize_timing_ = std::move(timing);
+}
+
+void Viewport::poll_resize_timing() {
+    if (renderer_) renderer_->poll_resize_timing();
+}
 
 void Viewport::capture(const QString& path, std::function<void(bool)> done, std::uint64_t request) {
     capture_request_ = request ? request : reserve_capture_id();

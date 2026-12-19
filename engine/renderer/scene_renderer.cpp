@@ -300,7 +300,7 @@ std::optional<double> SceneRenderer::deformation_gpu_ms() const noexcept {
 
 FrameResult SceneRenderer::draw(std::uint32_t width, std::uint32_t height, const render::Geometry& geometry,
                                 const render::Camera& camera, const render::Images& images,
-                                wgpu::Color background) {
+                                wgpu::Color background, const std::shared_ptr<ResizeTiming>& resize_timing) {
     if (initialization_->failed) {
         return FrameResult::failed;
     }
@@ -360,13 +360,19 @@ FrameResult SceneRenderer::draw(std::uint32_t width, std::uint32_t height, const
     if (!ready_ || !surface_ || width == 0 || height == 0) {
         return FrameResult::waiting;
     }
+    const bool measure_resize = resize_timing && !resize_timing->submitted;
     if (reconfigure_ || width != width_ || height != height_) {
+        const auto resize_start = measure_resize ? std::chrono::steady_clock::now() :
+                                                  std::chrono::steady_clock::time_point{};
         configure(width, height);
         wgpu::TextureDescriptor stencil_spec{};
         stencil_spec.size = {width, height, 1};
         stencil_spec.usage = wgpu::TextureUsage::RenderAttachment;
         stencil_spec.format = wgpu::TextureFormat::Stencil8;
         stencil_ = device_.CreateTexture(&stencil_spec);
+        if (measure_resize)
+            resize_timing->surface_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - resize_start).count();
     }
 
     wgpu::SurfaceTexture frame{};
@@ -465,8 +471,21 @@ FrameResult SceneRenderer::draw(std::uint32_t width, std::uint32_t height, const
     }
     const auto commands = encoder.Finish();
     const auto submit_start =
-        profiling_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-    device_.GetQueue().Submit(1, &commands);
+        profiling_ || measure_resize ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const auto queue = device_.GetQueue();
+    queue.Submit(1, &commands);
+    if (measure_resize) {
+        resize_timing->submitted = true;
+        queue.OnSubmittedWorkDone(wgpu::CallbackMode::AllowProcessEvents,
+            [resize_timing, submit_start](wgpu::QueueWorkDoneStatus status, wgpu::StringView) {
+                if (status != wgpu::QueueWorkDoneStatus::Success) {
+                    resize_timing->failed = true;
+                    return;
+                }
+                resize_timing->completion_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - submit_start).count();
+            });
+    }
     if (profiling_)
         submit_ms_ =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - submit_start)

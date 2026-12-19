@@ -774,3 +774,48 @@ Apple M4 Pro macOS ARM64 Release, one fresh process per cell. Each process retai
 | 1,000 | 4,352 / 4,352,000 | 4,864,000 | 17,350,656 / 25,608,192 |
 
 Use `/usr/bin/time -l foundation_benchmarks --benchmark_filter='^BM_LinkedMemory/Shared/1000/iterations:1$'` and repeat with Duplicated and the other counts. These are memory observations from one process per cell. The resolution latency distribution and Inspector slowdown are tracked above.
+
+## Phase 11 window resize baseline
+
+For [#236](https://github.com/aydinuzmez/DynaMo2D/issues/236), run the existing `foundation_editor --gpu-smoke` in an active graphical session. On source checkpoint `6fa271c`, use 30 independent launches per configuration on Apple M4 Pro, macOS 26.6.1 ARM64 and Metal at 2×. Release used the previously verified relocated app. Debug used a fresh local editor build of the same source. All 60 launches observed the initial, resized and restored presentation callbacks and exited successfully. The drawable changed from 1700 × 1066 to 2040 × 1226 pixels.
+
+| Configuration | Samples | Minimum (ms) | Median (ms) | P95 (ms) | P99 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Release | 30 | 3.281 | 5.259 | 6.009 | 6.908 |
+| Debug | 30 | 6.522 | 7.374 | 8.358 | 8.463 |
+
+The interval starts before the Qt window resize call and ends at the first renderer presentation callback with the new drawable size. It includes intervening layout, event delivery and rendering work without attributing time to individual stages. P95 and P99 use nearest rank. P99 is the maximum of these 30 observations and is unsuitable as a general latency bound. Dock resize, separate Qt and surface-reconfiguration timing, GPU completion or scanout, and an alternate DPI remain open. The performance and stability release gate remains open.
+
+### Alternate effective Qt scale
+
+Repeat the same 30-launch protocol with `QT_SCALE_FACTOR=1.5` on the same physical 2× Retina screen. Qt rendered at an effective 3× scale, with the drawable changing from 2550 × 1599 to 3060 × 1839 at the same logical window sizes. Both binaries matched their prior measurements and all 60 runs presented the resized and restored frames and exited successfully.
+
+| Configuration | Samples | Minimum (ms) | Median (ms) | P95 (ms) | P99 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Release | 30 | 6.287 | 6.828 | 8.159 | 8.374 |
+| Debug | 30 | 8.725 | 10.055 | 11.015 | 12.416 |
+
+The 3× drawable has 2.25 times as many pixels as the 2× drawable. Median resize-to-presentation-callback latency increased by 1.569 ms in Release and 2.681 ms in Debug in this fixture. The scale comparison uses one panel. Dock resize and separately attributed Qt, surface and GPU completion timings remain unverified. The existing renderer timestamp benchmark reports asynchronous render-pass samples without associating them with a specific resize, so those samples cannot establish resize-specific GPU latency.
+
+### Window and Hierarchy dock resize timing
+
+[#236](https://github.com/aydinuzmez/DynaMo2D/issues/236) was verified locally on Apple M4 Pro, macOS 26.6.1 ARM64 and Metal. The opt-in probe runs with `DYNAMO_RESIZE_PROBE=window foundation_editor --gpu-smoke` or `DYNAMO_RESIZE_PROBE=dock foundation_editor --gpu-smoke`. Repeat at `QT_SCALE_FACTOR=1` and `QT_SCALE_FACTOR=1.5` for effective 2× and 3× on the same Retina panel. The ordinary smoke is unchanged and passed in both builds.
+
+Run 30 independent launches per configuration, scale and operation. All 240 probes exited successfully. Window resize changed the drawable from 1700 × 1066 to 2040 × 1226 at 2× and from 2550 × 1599 to 3060 × 1839 at 3×. Dock resize grew the production Hierarchy dock by 64 logical pixels with fixed host size. The viewport shrank from 1138 × 1066 to 1010 × 1066 at 2× and from 1707 × 1599 to 1515 × 1599 at 3×. The fixture checks both host and dock geometry again at the changed presentation.
+
+Values are median / nearest-rank P95 / nearest-rank P99 in milliseconds. With 30 observations, P99 is the sample maximum.
+
+| Build | Scale | Resize | Qt synchronous | Request to changed draw | Surface reconfiguration | Submit to GPU completion notification | Request to presentation callback |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Release | 2× | window | 1.469/1.789/1.865 | 4.691/5.290/5.399 | 0.091/0.209/0.237 | 2.366/4.639/5.081 | 5.438/6.071/6.209 |
+| Release | 2× | dock | 2.694/2.950/3.108 | 9.462/10.264/10.446 | 0.090/0.108/0.113 | 1.747/2.830/2.901 | 10.547/11.582/11.788 |
+| Release | 3× | window | 1.494/1.758/1.771 | 6.737/7.674/7.795 | 0.088/0.237/0.244 | 3.676/4.625/5.267 | 7.494/8.440/8.514 |
+| Release | 3× | dock | 2.819/3.050/3.108 | 10.913/12.286/12.655 | 0.076/0.096/0.108 | 3.407/6.522/6.772 | 12.097/13.929/14.038 |
+| Debug | 2× | window | 1.940/2.431/2.686 | 6.429/8.015/8.484 | 0.135/0.166/0.188 | 3.057/5.914/7.247 | 7.717/9.530/10.307 |
+| Debug | 2× | dock | 26.003/29.080/29.758 | 47.011/50.782/51.923 | 0.126/0.149/0.152 | 3.253/4.270/5.619 | 48.637/53.120/54.164 |
+| Debug | 3× | window | 1.925/2.263/2.341 | 9.115/10.603/11.192 | 0.137/0.188/0.229 | 5.348/7.894/8.736 | 10.427/12.307/13.086 |
+| Debug | 3× | dock | 25.414/29.805/30.305 | 48.509/54.925/55.424 | 0.136/0.157/0.161 | 4.749/5.678/6.133 | 50.576/56.182/56.940 |
+
+Qt synchronous timing covers the resize API call and layout activation. Request to changed draw additionally includes queued Qt delivery and scheduling before the first changed-size viewport draw. Surface timing covers the CPU calls to configure the surface and recreate its stencil attachment. The GPU sample is tied to the submitted changed-size frame through Dawn's queue completion callback. It includes submission overhead, queued work and notification polling, so it measures synchronization as observed by the CPU. Hardware render-pass duration and display scanout are outside this sample. The intervals overlap.
+
+Debug dock resize spent a median 25–26 ms in synchronous Qt work, compared with about 3 ms in Release. Debug request-to-draw medians were 47–49 ms for the dock. Surface reconfiguration stayed below 0.25 ms in every observed probe. This locates the largest measured Debug dock cost before the first changed-size draw. Broader performance and stability release acceptance remains separate.

@@ -14,6 +14,7 @@
 namespace foundation {
 
 class SceneRenderer;
+struct ResizeTiming;
 class AnimationPanel;
 
 /// Qt owns the native window. The renderer is released before the platform surface.
@@ -194,6 +195,8 @@ class Viewport final : public QWindow {
                               int fps, int frame);
     QString export_png_frames(const QString& directory, ObjectId clip, int width, int height,
                               int fps, int first, int last, bool transparent);
+    void measure_resize(QSize previous_pixels, std::shared_ptr<ResizeTiming> timing);
+    void poll_resize_timing();
     void capture(const QString& path, std::function<void(bool)> done, std::uint64_t request = 0);
     [[nodiscard]] std::size_t gpu_deformed_vertices() const noexcept;
     void use_cpu_deformation() noexcept { gpu_deformation_ = false; }
@@ -502,6 +505,8 @@ class Viewport final : public QWindow {
     std::unique_ptr<SceneRenderer> renderer_;
     std::function<void(QSize)> presented_;
     std::function<void(StartupDraw)> startup_draw_observer_;
+    QSize resize_previous_pixels_;
+    std::shared_ptr<ResizeTiming> resize_timing_;
     std::function<void()> failed_;
     QElapsedTimer retry_window_;
     bool test_device_failure_;

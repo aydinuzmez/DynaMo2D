@@ -2,12 +2,23 @@
 
 #include "renderer/gpu_scene.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 
 namespace foundation {
 
 enum class FrameResult { waiting, presented, lost, failed };
+
+/// One opt-in resize measurement, delivered by event polling on the presentation thread.
+struct ResizeTiming {
+    std::chrono::steady_clock::time_point requested_at;
+    std::int64_t draw_start_ns{};
+    std::int64_t surface_ns{};
+    std::optional<std::int64_t> completion_ns;
+    bool submitted{};
+    bool failed{};
+};
 
 /// Owns the Dawn resources for one native surface. Use from the presentation thread.
 class SceneRenderer {
@@ -24,7 +35,8 @@ class SceneRenderer {
     /// Pumps initialization and draws one frame at the supplied physical pixel size.
     [[nodiscard]] FrameResult draw(std::uint32_t width, std::uint32_t height,
                                    const render::Geometry& geometry, const render::Camera& camera,
-                                   const render::Images& images, wgpu::Color background);
+                                   const render::Images& images, wgpu::Color background,
+                                   const std::shared_ptr<ResizeTiming>& resize_timing = {});
 
     [[nodiscard]] const render::FrameStats& stats() const noexcept { return scene_.stats(); }
 
@@ -47,6 +59,7 @@ class SceneRenderer {
     [[nodiscard]] std::optional<double> deformation_gpu_ms() const noexcept;
     void gpu_deformation(bool enabled) noexcept { gpu_deformation_ = enabled; }
     [[nodiscard]] double submit_ms() const noexcept { return submit_ms_; }
+    void poll_resize_timing() { instance_.ProcessEvents(); }
     void profile(bool enabled) noexcept { profiling_ = enabled; }
     void simulate_loss() {
         if (device_)
