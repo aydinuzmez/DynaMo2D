@@ -2,7 +2,7 @@
 #include "../application/animation_panel.hpp"
 #include "../application/openraster.hpp"
 #include <QImage>
-#include "renderer/scene_renderer.hpp"
+#include "offline_render.hpp"
 #include "surface.hpp"
 #include <QApplication>
 #include <QMenu>
@@ -44,44 +44,10 @@
 
 namespace foundation {
 
-namespace {
-std::optional<render::Image> offline_frame(SceneRenderer& renderer, const render::Geometry& geometry,
-                                         const render::Camera& camera, const render::Images& images,
-                                         std::uint32_t width, std::uint32_t height, wgpu::Color background) {
-    auto frame = std::make_shared<std::optional<render::Image>>();
-    if (!renderer.render_offscreen(width, height, geometry, camera, images, background,
-                                   [frame](render::Image image) { *frame = std::move(image); }))
-        return {};
-    QElapsedTimer timer;
-    timer.start();
-    while (!*frame && timer.elapsed() < 2000) {
-        static_cast<void>(renderer.poll_capture());
-        if (!*frame) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    if (!*frame || (*frame)->width != width || (*frame)->height != height) return {};
-    return std::move(**frame);
-}
-}
-
 bool Viewport::prepare_batch_export(Vector2 center, double zoom, int width, int height) {
-#ifdef Q_OS_MACOS
-    constexpr auto backend = wgpu::BackendType::Metal;
-#else
-    constexpr auto backend = wgpu::BackendType::D3D12;
-#endif
-    renderer_ = std::make_unique<SceneRenderer>(backend);
+    renderer_ = make_offscreen_renderer();
     camera_ = {center, {static_cast<double>(width), static_cast<double>(height)}, zoom, false};
-    QElapsedTimer deadline;
-    deadline.start();
-    const render::Geometry geometry;
-    const render::Images images;
-    while (deadline.elapsed() < 5000) {
-        const auto state = renderer_->draw(0, 0, geometry, camera_, images, {});
-        if (state == FrameResult::failed || state == FrameResult::lost) return false;
-        if (renderer_->ready()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return false;
+    return static_cast<bool>(renderer_);
 }
 
 QString Viewport::export_openraster(const QString& destination, ObjectId clip, int width, int height,

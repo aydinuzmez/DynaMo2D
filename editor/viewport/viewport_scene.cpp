@@ -55,10 +55,12 @@ ViewportScene::ViewportScene(const QString& file) : project_(std::make_unique<Pr
     }
 }
 
-ViewportScene::ViewportScene(std::unique_ptr<Project> project, const QString& file)
+ViewportScene::ViewportScene(std::unique_ptr<Project> project, const QString& file,
+                             std::optional<TextureSources> preview_textures)
     : project_(std::make_unique<Project>()) {
     images.emplace(missing_artwork_texture, procedural(3));
     replace_project(std::move(project), file);
+    preview_textures_ = std::move(preview_textures);
 }
 
 bool ViewportScene::dirty() const {
@@ -299,7 +301,7 @@ QSize ViewportScene::artwork_size(AssetId id) const {
     return image ? QSize(static_cast<int>(image->width), static_cast<int>(image->height)) : QSize{};
 }
 void ViewportScene::read_assets() {
-    if (root_.isEmpty())
+    if (root_.isEmpty() && !preview_textures_)
         return;
     std::erase_if(images, [](const auto& entry) { return entry.first >= 5; });
     external_images_.clear();
@@ -326,13 +328,16 @@ void ViewportScene::read_assets() {
     paths.sort(Qt::CaseSensitive);
     std::map<QString, render::TextureKey> keys;
     for (const auto& path : paths) {
-        const auto full = QDir(root_).filePath(path);
-        const auto canonical = QFileInfo(full).canonicalFilePath();
-        const auto base = QFileInfo(root_).canonicalFilePath();
-        auto bytes = (linked_paths.contains(path) ||
-                      (!base.isEmpty() && canonical.startsWith(base + QStringLiteral("/"))))
-                         ? png(canonical)
-                         : nullptr;
+        std::shared_ptr<const Image> bytes;
+        if (preview_textures_) {
+            if (const auto found = preview_textures_->find(path); found != preview_textures_->end())
+                bytes = found->second;
+        } else {
+            const auto canonical = QFileInfo(QDir(root_).filePath(path)).canonicalFilePath();
+            const auto base = QFileInfo(root_).canonicalFilePath();
+            if (linked_paths.contains(path) || (!base.isEmpty() && canonical.startsWith(base + QStringLiteral("/"))))
+                bytes = png(canonical);
+        }
         const auto key = static_cast<render::TextureKey>(keys.size()) + 5;
         keys.emplace(path, bytes ? key : missing_artwork_texture);
         if (bytes)

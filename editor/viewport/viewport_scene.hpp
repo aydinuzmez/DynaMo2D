@@ -12,7 +12,9 @@ class ViewportScene {
   public:
     static constexpr render::TextureKey missing_artwork_texture = 4;
     explicit ViewportScene(const QString& file);
-    ViewportScene(std::unique_ptr<Project> project, const QString& file);
+    using TextureSources = std::map<QString, std::shared_ptr<const render::Image>>;
+    ViewportScene(std::unique_ptr<Project> project, const QString& file,
+                  std::optional<TextureSources> preview_textures = {});
     void prepare();
     void animate();
     struct BoneTransformEdit { ObjectId id; Transform2D setup, original, value; };
@@ -206,6 +208,7 @@ class ViewportScene {
     std::unique_ptr<Project> inspector_source_;
     ObjectId inspector_source_character_;
     std::optional<CharacterDefinition> active_configuration_;
+    std::optional<TextureSources> preview_textures_;
     std::map<AssetId, render::TextureKey> external_images_;
     std::map<AssetId, render::TextureKey> sequence_images_;
     std::map<ObjectId, std::vector<AssetId>> sequence_assets_;

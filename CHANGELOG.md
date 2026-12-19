@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a read-only runtime package preview for JSON and binary with atlas rendering, clip playback and exact tick inspection.
+
 - Added a windowless batch CLI with reusable settings for layered PSD import, atlas packing, media and Unity runtime export.
 
 - Added versioned JSON and binary skeletal runtime export with atlas region binding, verified in Unity for v1.0. Unreal integration targets v1.1.

@@ -1677,16 +1677,21 @@
       "id": "PRO-069",
       "area": "Import and export",
       "requirement": "Independent runtime validation preview",
-      "equivalent": "Editor viewport uses authoring data",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Read-only JSON and binary package preview with independent pose and texture evaluation",
+      "implementation_evidence": [
+        "editor/application/runtime_preview.cpp",
+        "engine/scene/runtime_package.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-069-independent-runtime-preview"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt and offscreen Metal",
       "roadmap_ids": [
         "DYN-P10-PLAN01"
       ],
-      "gap": "Load exported runtime packages independently to diagnose import or rendering differences.",
+      "gap": "Windows native and D3D12 runtime verification remain separate. Full Unity and Unreal integration are tracked independently.",
       "acceptance": "Load exported runtime packages independently to diagnose import or rendering differences.",
       "dependencies": [],
       "release": "Core v1.0",

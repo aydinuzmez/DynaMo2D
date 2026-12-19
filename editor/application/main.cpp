@@ -13,6 +13,7 @@
 #include "psd_import.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include "batch_pipeline.hpp"
+#include "runtime_preview.hpp"
 #endif
 #ifdef FOUNDATION_PYTHON
 #include "python_console.hpp"
@@ -984,6 +985,11 @@ class EditorWindow final : public QMainWindow {
         add("project.merge", "Merge Project…", {}, [this] { merge_project(); });
         add("project.png_export", "Export Frames or Animation…", {}, [this] { export_png_frames(); });
         add("project.atlas", "Export Texture Atlas…", {}, [this] { foundation::editor::choose_atlas_export(*this, *viewport); });
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        add("project.runtime_preview", "Preview Runtime Package…", {}, [this] {
+            foundation::editor::choose_runtime_preview(*this);
+        });
+#endif
         add("project.recover", "Recover Project…", {}, [this] {
             const QDir directory(recovery_root_);
             auto names = directory.entryList({"*.dynamo-recovery"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
@@ -1851,6 +1857,10 @@ QIcon load_application_icon() {
 
 int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTimer& shutdown) {
     QApplication app(argc, argv);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    if (app.arguments().contains(QStringLiteral("--runtime-preview-smoke")))
+        return foundation::editor::run_runtime_preview_smoke();
+#endif
     QApplication::setApplicationName(QStringLiteral("DynaMo"));
     QApplication::setApplicationDisplayName(QStringLiteral("DynaMo"));
     const auto branding_icon = load_application_icon();

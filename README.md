@@ -37,6 +37,8 @@ Weight binding and painting passed native macOS ARM64 acceptance, including exac
 
 The project Asset Browser imports project-local PNGs and supports replacing artwork while preserving attachment references. Verified on macOS ARM64 Release. [Asset workflow evidence](docs/development/PHASE_07_VERIFICATION.md#pro-059-png-import-and-replacement-acceptance)
 
+Use **File → Preview Runtime Package** to inspect an exported JSON or binary rig, play its clips and diagnose missing atlas textures without opening the authoring project. Verified on macOS ARM64 Release. [Runtime preview evidence](docs/development/PHASE_07_VERIFICATION.md#pro-069-independent-runtime-preview)
+
 ## Planned
 
 The independent v1.0 goal is comprehensive functional coverage of applicable stable professional 2D animation capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)

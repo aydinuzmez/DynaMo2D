@@ -2466,3 +2466,11 @@ PRO-070 covers full Unity integration separately. Unreal runtime and export veri
 The [focused integration test](../../tests/batch_pipeline.py) passed on Apple M4 Pro with Metal and FFmpeg 8.1. Two PSD imports produced two rigs and four portable assets. Repeated settings produced byte-identical atlas, runtime and PNG outputs. Both runtime encodings were decoded and bound to the staged atlas before publication. The test verified exact textured pixels at two animated positions, OpenRaster layers, APNG, WebM and decoded clip audio. Failure cases covered invalid settings, existing destinations, late import and media failure and missing runtime atlas. The source project and texture bytes stayed unchanged. Existing runtime, PSD import, atlas and media regression tests passed 6/6.
 
 Windows native media and D3D12 runtime remain separately unverified. Unreal integration targets v1.1.
+
+## PRO-069 independent runtime preview
+
+**Implemented / PASS on macOS ARM64 Release.** Use **File → Preview Runtime Package** to open exported version-one JSON or binary. The read-only dialog creates its own scene from the package, resolves local PNGs or the declared atlas, and exposes Setup pose, clip playback, scrubbing, precise tick entry and framing. It reports invalid packages, missing atlas pages and invalid bounds without changing the authoring document.
+
+`editor.runtime-preview` passed on Apple M4 Pro Metal. The native dialog loaded both formats without an authoring project or source sprite, reconstructed a trimmed and rotated atlas region, compared red and green orientation and transparent margins, and measured the expected horizontal displacement at ticks 0, 12000 and 24000. JSON and binary framebuffer pixels matched. Playback advanced in both dialogs and package bytes stayed exact. Corrupt binary, invalid atlas bounds and missing atlas pages were rejected. The first fixture used single-texel swatches and reached 253 alpha under linear sampling. The passing fixture uses 2×2 opaque interiors while retaining exact-alpha and displacement checks.
+
+Focused native and package tests passed 5/5. The PRO-068 windowless batch regression also passed. Independent review passed. Unity host integration remains tracked under PRO-070. Unreal targets v1.1 and Windows D3D12 runtime remains NOT VERIFIED.
