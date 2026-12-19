@@ -2358,3 +2358,5 @@ Core coverage is **58/87 (66.6%)**. Windows native and D3D12 remain NOT VERIFIED
 Independent review and final focused Release tests passed 22/22. The Rig oracle checks distance, percentage, rotation, mix, clamp/wrap, cyclic dependency and unsupported point override rejection. Native Qt/Metal verifies Setup dialog, percentage spacing, tangent and preserved rotation using evaluated bone tips, exact history and reopen. Path attachment, constraint authoring and RigFormat regressions passed.
 
 Core coverage is **59/87 (67.8%)**. Windows native and D3D12 remain NOT VERIFIED.
+
+Foundation 50356137246 at 6c9b435 failed both Windows jobs during MSVC compilation of skeleton.cpp (C1128, COFF section limit). A source-local /bigobj correction was independently reviewed. macOS configuration/build retained its existing options. Hosted correction verification follows.
