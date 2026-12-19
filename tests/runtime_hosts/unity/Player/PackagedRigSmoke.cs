@@ -12,6 +12,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
     public DynamoRigPlayer[] renderPlayers;
     public Texture2D[] renderFrames;
     public DynamoRigPlayer[] constraintPlayers;
+    public DynamoRigPlayer[] constraintPeers;
     public TextAsset[] constraintPoses;
     public DynamoRigPlayer meshJson, meshBinary;
     public DynamoRigPlayer appearanceJson, appearanceBinary, appearanceJsonPeer, appearanceBinaryPeer;
@@ -64,6 +65,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckMix(binary, json, pixels);
             CheckRender(pixels);
             CheckConstraints();
+            CheckInstanceIsolation();
             CheckMesh(meshJson, pixels);
             CheckMesh(meshBinary, pixels);
             CheckEvents(json, binary);
@@ -224,6 +226,56 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             player.Seek(0, 1600);
             Check(3);
             Debug.Log($"PRO-077 {player.name} ordered native affine parity, secondary motion and keyed reset PASS");
+        }
+    }
+
+    private void CheckInstanceIsolation()
+    {
+        const string driver = "bf29d7e4632e16f00000000000000002";
+        const string follower = "bf29d7e4632e16f00000000000000009";
+        const string anchor = "bf29d7e4632e16f00000000000000016";
+        if (constraintPeers.Length != 2) throw new Exception("Expected JSON and binary peers.");
+        for (int variant = 0; variant < constraintPeers.Length; ++variant)
+        {
+            var first = constraintPlayers[variant];
+            var second = constraintPeers[variant];
+            if (first == second || first.Asset != second.Asset)
+                throw new Exception("Expected distinct players sharing one imported rig.");
+
+            var matrix = new double[6];
+            void Check(DynamoRigPlayer player, long tick, string bone, double x)
+            {
+                player.CopyBoneTransform(bone, matrix);
+                if (player.CurrentTick != tick || !double.IsFinite(matrix[4]) || Math.Abs(matrix[4] - x) > 1e-9)
+                    throw new Exception($"{player.name}: tick {player.CurrentTick} vs {tick}, {bone} X={matrix[4]} vs {x}.");
+            }
+
+            first.Seek(0, 800);
+            second.Play(0);
+            second.AdvanceTicks(800);
+            Check(first, 800, follower, 2.2);
+            Check(second, 800, follower, 2.2);
+            first.SetBoneLocalOverride(anchor, Matrix4x4.Translate(new Vector3(10, 0, 0)));
+            Check(first, 800, anchor, 10);
+            Check(second, 800, anchor, 0);
+            first.Seek(0, 1200);
+            Check(first, 1200, driver, 0);
+            Check(first, 1200, anchor, 10);
+            Check(second, 800, driver, 1);
+            second.AdvanceTicks(400);
+            Check(second, 1200, driver, 0);
+            second.AdvanceTicks(400);
+            Check(second, 1600, driver, .25);
+            first.ClearBoneLocalOverride(anchor);
+            Check(first, 1200, anchor, 0);
+            Check(first, 1200, driver, 0);
+            first.enabled = false;
+            Check(second, 1600, driver, .25);
+            first.enabled = true;
+            first.Seek(0, 800);
+            Check(first, 800, follower, 2.2);
+            Check(second, 1600, driver, .25);
+            Debug.Log($"PRO-079 {first.name} shared asset and isolated clocks, overrides and physics PASS");
         }
     }
 

@@ -61,16 +61,29 @@ struct LayerInput {
     std::int32_t clip, additive;
 };
 
-struct UnityRig {
+struct UnityDefinition {
     RuntimePackage package;
-    std::shared_ptr<const CompiledRig> definition;
-    RigPose pose;
-    AnimationMixer mixer;
+    std::shared_ptr<const CompiledRig> rig;
     std::vector<std::shared_ptr<const CompiledAnimation>> clips;
     std::vector<std::string> clip_names;
     std::vector<std::string> bone_ids;
+
+    UnityDefinition(RuntimePackage input, std::shared_ptr<const CompiledRig> compiled)
+        : package(std::move(input)), rig(std::move(compiled)) {
+        for (const auto& bone : rig->bones()) bone_ids.push_back(id_string(bone.id));
+    }
+};
+
+struct UnityAtlas {
     std::map<AssetId, std::uint32_t> texture_indices;
     std::vector<RuntimeAtlasRegion> textures;
+};
+
+struct UnityRig {
+    std::shared_ptr<const UnityDefinition> definition;
+    std::shared_ptr<const UnityAtlas> atlas;
+    RigPose pose;
+    AnimationMixer mixer;
     std::vector<DrawMesh> frame;
     std::vector<AnimationLayer> layers;
     std::vector<AnimationEvent> events;
@@ -78,10 +91,9 @@ struct UnityRig {
     std::map<ObjectId, std::string> slots;
     std::map<ObjectId, AssetId> sequence_frames;
 
-    UnityRig(RuntimePackage input, std::shared_ptr<const CompiledRig> rig)
-        : package(std::move(input)), definition(std::move(rig)), pose(definition) {
-        for (const auto& bone : definition->bones()) bone_ids.push_back(id_string(bone.id));
-    }
+    explicit UnityRig(std::shared_ptr<const UnityDefinition> assets,
+                      std::shared_ptr<const UnityAtlas> textures = {})
+        : definition(std::move(assets)), atlas(std::move(textures)), pose(definition->rig) {}
 };
 
 void diagnostic(char* output, std::size_t capacity, std::string_view message) noexcept {
@@ -111,23 +123,32 @@ DYNAMO_UNITY_API UnityRig* dynamo_unity_create(const char* data, std::size_t len
         if (!package) return reject(package.error().detail);
         auto compiled = compile_rig(*package->project, package->rig);
         if (!compiled) return reject(compiled.error().detail);
-        auto state = std::make_unique<UnityRig>(std::move(*package), *compiled);
-        for (const auto id : state->package.clips) {
-            const auto clip = compile_animation(*state->package.project, id);
+        auto assets = std::make_shared<UnityDefinition>(std::move(*package), *compiled);
+        for (const auto id : assets->package.clips) {
+            const auto clip = compile_animation(*assets->package.project, id);
             if (!clip) return reject(clip.error().detail);
-            state->clip_names.push_back(state->package.project->object(id)->name);
-            state->clips.push_back(*clip);
+            assets->clip_names.push_back(assets->package.project->object(id)->name);
+            assets->clips.push_back(*clip);
         }
-        return state.release();
+        return new UnityRig(std::move(assets));
     } catch (...) {
         return reject("Cannot initialize the Unity runtime package.");
+    }
+}
+
+DYNAMO_UNITY_API UnityRig* dynamo_unity_instantiate(const UnityRig* source) noexcept {
+    if (!source) return nullptr;
+    try {
+        return new UnityRig(source->definition, source->atlas);
+    } catch (...) {
+        return nullptr;
     }
 }
 
 DYNAMO_UNITY_API void dynamo_unity_destroy(UnityRig* state) noexcept { delete state; }
 
 DYNAMO_UNITY_API const char* dynamo_unity_atlas(const UnityRig* state) noexcept {
-    return state ? state->package.atlas.c_str() : nullptr;
+    return state ? state->definition->package.atlas.c_str() : nullptr;
 }
 
 DYNAMO_UNITY_API int dynamo_unity_bind_atlas(UnityRig* state, const char* data, std::size_t length,
@@ -138,32 +159,30 @@ DYNAMO_UNITY_API int dynamo_unity_bind_atlas(UnityRig* state, const char* data, 
     };
     if (!state || length > input_limit || (!data && length)) return reject("Invalid atlas payload size.");
     try {
-        const auto assets = state->package.project->asset_ids();
+        const auto assets = state->definition->package.project->asset_ids();
         if (assets.size() > 1024) return reject("The Unity package exceeds the texture limit.");
         if (!data || !length) {
-            if (assets.empty() && state->package.atlas.empty()) return 0;
+            if (assets.empty() && state->definition->package.atlas.empty()) return 0;
             return reject("A textured Unity package requires its declared atlas manifest.");
         }
-        if (state->package.atlas.empty()) return reject("The runtime package does not declare an atlas.");
-        auto atlas = state->package.resolve_atlas({data, length});
+        if (state->definition->package.atlas.empty()) return reject("The runtime package does not declare an atlas.");
+        auto atlas = state->definition->package.resolve_atlas({data, length});
         if (!atlas) return reject(atlas.error().detail);
-        std::map<AssetId, std::uint32_t> indices;
-        std::vector<RuntimeAtlasRegion> textures;
+        auto binding = std::make_shared<UnityAtlas>();
         for (const auto& [id, region] : *atlas) {
-            indices.emplace(id, static_cast<std::uint32_t>(textures.size()));
-            textures.push_back(region);
+            binding->texture_indices.emplace(id, static_cast<std::uint32_t>(binding->textures.size()));
+            binding->textures.push_back(region);
         }
-        state->texture_indices = std::move(indices);
-        state->textures = std::move(textures);
-        return static_cast<int>(state->textures.size());
+        state->atlas = std::move(binding);
+        return static_cast<int>(state->atlas->textures.size());
     } catch (...) {
         return reject("Cannot resolve the Unity package atlas.");
     }
 }
 
 DYNAMO_UNITY_API int dynamo_unity_texture(const UnityRig* state, unsigned index, TextureBinding* output) noexcept {
-    if (!state || !output || index >= state->textures.size()) return 0;
-    const auto& region = state->textures[index];
+    if (!state || !output || !state->atlas || index >= state->atlas->textures.size()) return 0;
+    const auto& region = state->atlas->textures[index];
     *output = {region.page.c_str(), region.x, region.y, region.width, region.height,
         region.source_width, region.source_height, region.trim_x, region.trim_y,
         region.trim_width, region.trim_height, region.rotated_clockwise ? 1U : 0U};
@@ -171,19 +190,19 @@ DYNAMO_UNITY_API int dynamo_unity_texture(const UnityRig* state, unsigned index,
 }
 
 DYNAMO_UNITY_API int dynamo_unity_clip_count(const UnityRig* state) noexcept {
-    return state ? static_cast<int>(state->clips.size()) : 0;
+    return state ? static_cast<int>(state->definition->clips.size()) : 0;
 }
 
 DYNAMO_UNITY_API const char* dynamo_unity_clip(const UnityRig* state, unsigned index, std::int64_t* duration) noexcept {
-    if (!state || !duration || index >= state->clips.size()) return nullptr;
-    *duration = state->clips[index]->clip().duration;
-    return state->clip_names[index].c_str();
+    if (!state || !duration || index >= state->definition->clips.size()) return nullptr;
+    *duration = state->definition->clips[index]->clip().duration;
+    return state->definition->clip_names[index].c_str();
 }
 
 DYNAMO_UNITY_API int dynamo_unity_clip_loop(const UnityRig* state, unsigned index,
                                          std::int64_t* start, std::int64_t* end) noexcept {
-    if (!state || !start || !end || index >= state->clips.size()) return 0;
-    const auto& clip = state->clips[index]->clip();
+    if (!state || !start || !end || index >= state->definition->clips.size()) return 0;
+    const auto& clip = state->definition->clips[index]->clip();
     const auto range = clip.loop.value_or(std::pair{AnimationTick{0}, clip.duration});
     *start = range.first;
     *end = range.second;
@@ -191,14 +210,14 @@ DYNAMO_UNITY_API int dynamo_unity_clip_loop(const UnityRig* state, unsigned inde
 }
 
 DYNAMO_UNITY_API int dynamo_unity_bone_count(const UnityRig* state) noexcept {
-    return state ? static_cast<int>(state->bone_ids.size()) : 0;
+    return state ? static_cast<int>(state->definition->bone_ids.size()) : 0;
 }
 
 DYNAMO_UNITY_API const char* dynamo_unity_bone(const UnityRig* state, unsigned index,
                                             const char** name) noexcept {
-    if (!state || !name || index >= state->bone_ids.size()) return nullptr;
-    *name = state->definition->bones()[index].name.c_str();
-    return state->bone_ids[index].c_str();
+    if (!state || !name || index >= state->definition->bone_ids.size()) return nullptr;
+    *name = state->definition->rig->bones()[index].name.c_str();
+    return state->definition->bone_ids[index].c_str();
 }
 
 DYNAMO_UNITY_API int dynamo_unity_bone_world(const UnityRig* state, unsigned index,
@@ -217,9 +236,10 @@ static int render_layers(UnityRig* state, std::span<const AnimationLayer> layers
         std::vector<DrawMesh> frame;
         const auto texture = [&](ObjectId id, AssetId fallback) -> std::optional<std::uint32_t> {
             const auto override = state->sequence_frames.find(id);
-            const auto binding = state->texture_indices.find(
+            if (!state->atlas) return {};
+            const auto binding = state->atlas->texture_indices.find(
                 override == state->sequence_frames.end() ? fallback : override->second);
-            if (binding == state->texture_indices.end()) return {};
+            if (binding == state->atlas->texture_indices.end()) return {};
             return binding->second;
         };
         const auto vertex = [](Vector2 position, Vector2 uv) -> std::optional<DrawVertex> {
@@ -331,10 +351,10 @@ DYNAMO_UNITY_API int dynamo_unity_mix(UnityRig* state, const LayerInput* input, 
         layers.reserve(count);
         for (unsigned index = 0; index < count; ++index) {
             const auto& layer = input[index];
-            if (layer.clip < 0 || static_cast<std::size_t>(layer.clip) >= state->clips.size() ||
+            if (layer.clip < 0 || static_cast<std::size_t>(layer.clip) >= state->definition->clips.size() ||
                 !std::isfinite(layer.weight) || layer.weight < 0 || layer.weight > 1 ||
                 (layer.additive != 0 && layer.additive != 1)) return -1;
-            const auto& clip = state->clips[static_cast<std::size_t>(layer.clip)];
+            const auto& clip = state->definition->clips[static_cast<std::size_t>(layer.clip)];
             if (layer.tick < 0 || layer.tick > clip->clip().duration) return -1;
             layers.push_back({clip.get(), layer.tick, layer.weight,
                 layer.additive ? AnimationBlend::additive : AnimationBlend::override_value});
@@ -356,8 +376,8 @@ DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::i
 
 DYNAMO_UNITY_API int dynamo_unity_bone_override(UnityRig* state, unsigned index,
                                              const LocalTransform* local, int, std::int64_t) noexcept {
-    if (!state || index >= state->bone_ids.size()) return -1;
-    const auto bone = state->definition->bones()[index].id;
+    if (!state || index >= state->definition->bone_ids.size()) return -1;
+    const auto bone = state->definition->rig->bones()[index].id;
     const auto previous = state->pose.bone_override(bone);
     if (local) {
         const Transform2D value{{local->m00, local->m01, local->m10, local->m11}, {local->x, local->y}};
@@ -389,10 +409,10 @@ DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const ch
             return result;
         }
         if (kind == 1) {
-            if (!id || std::ranges::find(state->definition->slots(), id, &CompiledRig::Slot::id)
-                    == state->definition->slots().end()) return -1;
+            if (!id || std::ranges::find(state->definition->rig->slots(), id, &CompiledRig::Slot::id)
+                    == state->definition->rig->slots().end()) return -1;
             if (key && *key) {
-                const auto valid = std::ranges::any_of(state->definition->skins(), [&](const auto& record) {
+                const auto valid = std::ranges::any_of(state->definition->rig->skins(), [&](const auto& record) {
                     const auto& skin = std::get<SkinDefinition>(record.rig);
                     return (record.id == state->skin || skin.fallback) &&
                         std::ranges::any_of(skin.entries, [&](const auto& entry) {
@@ -417,7 +437,7 @@ DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const ch
             return result;
         }
         if (kind != 2 || !id || frame < -1) return -1;
-        const auto object = state->package.project->object(id);
+        const auto object = state->definition->package.project->object(id);
         const auto* region = object ? std::get_if<RegionDefinition>(&object->rig) : nullptr;
         if (!region || region->sequence.frames.empty() ||
             (frame >= 0 && static_cast<std::size_t>(frame) >= region->sequence.frames.size())) return -1;
@@ -438,10 +458,10 @@ DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const ch
 DYNAMO_UNITY_API int dynamo_unity_events(UnityRig* state, int clip, std::int64_t from,
                                            std::int64_t elapsed, int repeat) noexcept {
     if (!state || clip < 0 || elapsed < 0 || from < 0 ||
-        static_cast<std::size_t>(clip) >= state->clips.size()) return -1;
+        static_cast<std::size_t>(clip) >= state->definition->clips.size()) return -1;
     try {
         state->events.clear();
-        const auto& compiled = state->clips[static_cast<std::size_t>(clip)];
+        const auto& compiled = state->definition->clips[static_cast<std::size_t>(clip)];
         if (from > compiled->clip().duration) return -1;
         if (compiled->clip().events.empty() || elapsed == 0) return 0;
         AnimationPlayback clock;

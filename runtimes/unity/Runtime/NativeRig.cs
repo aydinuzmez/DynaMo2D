@@ -27,6 +27,14 @@ namespace DynaMo2D.Runtime
             throw new InvalidDataException(Message(error));
         }
 
+        internal NativeRig Instantiate()
+        {
+            var rig = Native.dynamo_unity_instantiate(this);
+            if (!rig.IsInvalid) return rig;
+            rig.Dispose();
+            throw new InvalidOperationException("Cannot instantiate the Unity runtime package.");
+        }
+
         internal int Bind(byte[] manifest)
         {
             var error = new byte[1024];
@@ -46,6 +54,9 @@ namespace DynaMo2D.Runtime
     internal static class Native
     {
         private const string Library = "dynamo_runtime_bridge";
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern NativeRig dynamo_unity_instantiate(NativeRig source);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int dynamo_unity_bone_world(NativeRig rig, uint index, [Out] double[] matrix);

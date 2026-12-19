@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reused immutable Unity rig data across players with independent playback, pose overrides and physics.
+
 - Added Unity runtime clipping, secondary tint, slot blend modes and animated draw-order rendering.
 
 - Exposed evaluated Unity rig bone transforms and verified ordered constraints and deterministic Physics Reset.

@@ -28,6 +28,8 @@ namespace DynaMo2D.Runtime
 
         [SerializeField, HideInInspector] private Bone[] bones = Array.Empty<Bone>();
 
+        [NonSerialized] private NativeRig template;
+
         public int BoneCount => bones.Length;
         public Bone GetBone(int index) => bones[index];
 
@@ -41,6 +43,7 @@ namespace DynaMo2D.Runtime
 
         internal void SetImportedData(byte[] payload, byte[] atlas, Material[] textures, Clip[] animations, Bone[] bindings)
         {
+            OnDisable();
             package = payload;
             manifest = atlas;
             materials = textures;
@@ -48,7 +51,15 @@ namespace DynaMo2D.Runtime
             bones = bindings;
         }
 
-        internal NativeRig Open()
+        internal NativeRig Open() => (template ??= OpenTemplate()).Instantiate();
+
+        private void OnDisable()
+        {
+            template?.Dispose();
+            template = null;
+        }
+
+        private NativeRig OpenTemplate()
         {
             var rig = NativeRig.Open(package);
             try

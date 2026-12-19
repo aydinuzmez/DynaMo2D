@@ -71,6 +71,8 @@ public static class BuildPackagedRigSmoke
         var variants = new[] { "json", "binary", "reversed" };
         fixture.constraintPlayers = variants.Select((name, index) => AddPlayer(name,
             RequireRig($"Assets/Constraints/{name}/rig.dynrt"), 16 + index)).ToArray();
+        fixture.constraintPeers = variants.Take(2).Select((name, index) => AddPlayer(
+            name + " peer", fixture.constraintPlayers[index].Asset, 16 + index)).ToArray();
         fixture.constraintPoses = variants.Select(name =>
             AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/Constraints/{name}/poses.txt")).ToArray();
         var renderVariants = new[] { "json", "binary", "inverse", "additive", "multiply", "screen" };
