@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using System.Runtime.InteropServices;
 
 namespace DynaMo2D.Runtime
 {
@@ -30,6 +31,38 @@ namespace DynaMo2D.Runtime
                 Blend = blend;
             }
         }
+
+        public enum EventPayloadKind { None, Boolean, Number, Text }
+
+        public readonly struct RuntimeEvent
+        {
+            public readonly int Clip;
+            public readonly ulong Id;
+            public readonly long Tick;
+            public readonly string Name;
+            public readonly EventPayloadKind PayloadKind;
+            public readonly bool Boolean;
+            public readonly double Number;
+            public readonly string Text;
+
+            internal RuntimeEvent(int clip, Native.EventView marker)
+            {
+                Clip = clip;
+                Id = marker.Id;
+                Tick = marker.Tick;
+                Name = Marshal.PtrToStringUTF8(marker.Name, checked((int)marker.NameSize));
+                PayloadKind = (EventPayloadKind)marker.Kind;
+                Boolean = marker.Boolean != 0;
+                Number = marker.Number;
+                Text = marker.Text == IntPtr.Zero ? null :
+                    Marshal.PtrToStringUTF8(marker.Text, checked((int)marker.TextSize));
+            }
+        }
+
+        /// Delivered in playback order after the new pose and clock are committed.
+        public event Action<RuntimeEvent> EventReceived;
+        private readonly Queue<(RuntimeEvent[] Events, Delegate[] Listeners)> eventQueue = new();
+        private bool dispatchingEvents;
 
         private sealed class Transition
         {
@@ -153,8 +186,9 @@ namespace DynaMo2D.Runtime
         public void AdvanceTicks(long elapsed)
         {
             if (elapsed < 0) throw new ArgumentOutOfRangeException(nameof(elapsed));
-            AdvancePlayback(elapsed);
+            var events = AdvancePlayback(elapsed);
             ResetClock();
+            Dispatch(events);
         }
 
         private void ResetClock()
@@ -163,14 +197,19 @@ namespace DynaMo2D.Runtime
             clockTicks = 0;
         }
 
-        private void AdvancePlayback(long elapsed)
+        private RuntimeEvent[] AdvancePlayback(long elapsed)
         {
-            if (!playing || elapsed == 0) return;
+            if (!playing || elapsed == 0) return null;
             if (transition != null)
             {
+                var fade = transition;
+                var endTick = asset.GetClip(fade.Target).DurationTicks;
+                var previous = Math.Min(endTick, fade.Elapsed);
+                var events = CollectEvents(fade.Target, previous, Math.Min(elapsed, endTick - previous), false);
                 AdvanceTransition(elapsed);
-                return;
+                return events;
             }
+            var crossed = CollectEvents(CurrentClip, CurrentTick, elapsed, repeating);
             var clip = asset.GetClip(CurrentClip);
             var end = repeating ? clip.LoopEndTick : clip.DurationTicks;
             var distance = end - CurrentTick;
@@ -181,6 +220,43 @@ namespace DynaMo2D.Runtime
             else tick = clip.LoopStartTick + 1 + (elapsed - distance - 1) % (end - clip.LoopStartTick);
             if (tick != CurrentTick) Present(CurrentClip, tick);
             if (!repeating && tick == end) Pause();
+            return crossed;
+        }
+
+        private RuntimeEvent[] CollectEvents(int clip, long from, long elapsed, bool repeat)
+        {
+            if (EventReceived == null || elapsed == 0) return null;
+            int count = Native.dynamo_unity_events(rig, clip, from, elapsed, repeat ? 1 : 0);
+            if (count < 0) throw new InvalidOperationException("Playback advance exceeds the runtime event budget.");
+            if (count == 0) return null;
+            var events = new RuntimeEvent[count];
+            for (int index = 0; index < count; ++index)
+            {
+                if (Native.dynamo_unity_event(rig, (uint)index, out var marker) != 1)
+                    throw new InvalidOperationException("Could not read a runtime event.");
+                events[index] = new RuntimeEvent(clip, marker);
+            }
+            return events;
+        }
+
+        private void Dispatch(RuntimeEvent[] events)
+        {
+            if (events == null || EventReceived == null) return;
+            eventQueue.Enqueue((events, EventReceived.GetInvocationList()));
+            if (dispatchingEvents) return;
+            dispatchingEvents = true;
+            try
+            {
+                while (eventQueue.Count != 0)
+                {
+                    var batch = eventQueue.Dequeue();
+                    foreach (var marker in batch.Events)
+                        foreach (Action<RuntimeEvent> listener in batch.Listeners)
+                            try { listener(marker); }
+                            catch (Exception error) { Debug.LogException(error, this); }
+                }
+            }
+            finally { dispatchingEvents = false; }
         }
 
         private void AdvanceTransition(long elapsed)
@@ -277,8 +353,9 @@ namespace DynaMo2D.Runtime
             if (elapsed <= clockTicks) return;
             try
             {
-                AdvancePlayback(elapsed - clockTicks);
+                var events = AdvancePlayback(elapsed - clockTicks);
                 clockTicks = elapsed;
+                Dispatch(events);
             }
             catch (Exception error)
             {

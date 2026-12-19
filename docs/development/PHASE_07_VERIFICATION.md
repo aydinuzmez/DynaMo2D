@@ -2496,3 +2496,7 @@ Unreal host verification targets v1.1.
 ## PRO-074 Unity animation mixing
 
 **Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 Editor import/reimport and packaged macOS ARM64 Metal Player passed. Exact framebuffer checks for both encodings covered noncommuting overlay order, additive deltas, linear and custom curves, complementary source-only X and target-only Y, elapsed carry into the target and timed Update completion. Invalid weights preserved the mixed frame. Seek canceled a fade, and procedural overrides restored the mixed frame when cleared. Earlier playback and appearance markers passed, as did four focused CTests and package/bridge hash checks. Unreal targets v1.1.
+
+## PRO-075 Unity runtime events
+
+**Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 Editor and packaged macOS ARM64 Metal Player passed. JSON and binary fixtures verified silent forward and reverse seek, Setup and overlay sampling, exact same-tick marker order, all four payload kinds, inclusive end ticks, loop-start and loop-end markers over multiple wraps, zero-duration clips, instance isolation, and event-budget rejection with unchanged time and no partial delivery. Timed Unity Update during and after a transition delivered incoming clip markers exactly once. Package and bridge hashes matched. Independent review and four focused CTests passed. Unreal targets v1.1.

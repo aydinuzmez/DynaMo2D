@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added typed Unity runtime event callbacks with exact playback and loop-boundary delivery.
+
 - Added Unity clip crossfades with custom weight curves and ordered override and additive animation overlays.
 
 - Added per-player Unity skin, attachment placeholder and sequence frame switching.

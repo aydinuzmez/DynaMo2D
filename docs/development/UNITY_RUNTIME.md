@@ -17,6 +17,8 @@ Use `CrossFade(clip, durationTicks, curve)` to transition from the current clip.
 
 Use `SetLayers` to set up to 16 ordered overlays, each with an explicit clip, sample tick, weight and Override or Additive mode. Overlay sample ticks stay fixed until the caller changes them. Overlays apply after the base or crossfade and remain local to the player. Call `SetLayers()` to clear them.
 
+Subscribe to `DynamoRigPlayer.EventReceived` for clip-local markers. The event carries clip index, marker ID, tick, name and a None, Boolean, Number or Text payload. Seek, Setup, initial Play and explicit overlays are silent. Playback delivers markers crossed in (previous tick, next tick], ordered by tick and ID. A loop emits its end marker when reached and its start marker once on each wrap. The incoming clip owns events during a fade. Callbacks run after pose and clock commit. A subscribed advance that exceeds the native event budget (1,024 markers per call) rejects before advancing or notifying listeners.
+
 ## Native Unity acceptance fixture
 
 Use a disposable Unity project with the package and bridge installed. The [fixture source and atlas](../../tests/runtime_hosts/unity/Player/Fixture) are synthetic. Export the source rig (`bf29d7e4632e16f00000000000000001`) using `foundation_headless export-runtime`, once with `json` and once with `binary`, both referencing `atlas.json`. Save the outputs in `Assets/Fixture` as `rig-json.dynrt` and `rig-binary.dynrt`. Copy the fixture atlas and PNG alongside them.

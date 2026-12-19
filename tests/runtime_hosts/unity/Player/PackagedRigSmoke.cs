@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Collections;
 using DynaMo2D.Runtime;
@@ -16,6 +17,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         var target = new RenderTexture(64, 32, 24, RenderTextureFormat.ARGB32);
         var pixels = new Texture2D(64, 32, TextureFormat.RGBA32, false);
         cameraUnderTest.targetTexture = target;
+        var timedJson = new List<DynamoRigPlayer.RuntimeEvent>();
+        var timedBinary = new List<DynamoRigPlayer.RuntimeEvent>();
         try
         {
             if (json.Asset.ClipCount != 4 || binary.Asset.ClipCount != 4 ||
@@ -52,6 +55,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckControls(binary, json, pixels);
             CheckMix(json, binary, pixels);
             CheckMix(binary, json, pixels);
+            CheckEvents(json, binary);
+            CheckEvents(binary, json);
             json.Play(0, true);
             binary.Play(1, true);
         }
@@ -67,6 +72,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             if (!json.IsPlaying || !binary.IsPlaying || json.CurrentTick < 0 || json.CurrentTick > 4800 ||
                 binary.CurrentTick < 1200 || binary.CurrentTick > 3600)
                 throw new Exception("Unity Update did not maintain the active loop ranges.");
+            json.EventReceived += timedJson.Add;
+            binary.EventReceived += timedBinary.Add;
             json.CrossFade(1, 2400);
             binary.CrossFade(1, 2400);
         }
@@ -86,6 +93,9 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckFrame(pixels, 40);
             cameraUnderTest.cullingMask = 1 << binary.gameObject.layer;
             CheckFrame(pixels, 40);
+            ExpectEvents(timedJson, 21, 22, 23, 24);
+            ExpectEvents(timedBinary, 21, 22, 23, 24);
+            Debug.Log("DYNAMO_UNITY_RUNTIME_EVENTS_PASS");
             Debug.Log("DYNAMO_UNITY_PACKAGED_RUNTIME_PASS");
             Debug.Log("DYNAMO_UNITY_SEEK_LOOP_OVERRIDE_PASS");
             Application.Quit(0);
@@ -101,6 +111,78 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             target.Release();
             Destroy(target);
             Destroy(pixels);
+        }
+    }
+
+    private static void ExpectEvents(List<DynamoRigPlayer.RuntimeEvent> events, params ulong[] expected)
+    {
+        var actual = events.ConvertAll(marker => marker.Id);
+        if (actual.Count != expected.Length || !System.Linq.Enumerable.SequenceEqual(actual, expected))
+            throw new Exception($"Events expected [{string.Join(",", expected)}], got [{string.Join(",", actual)}].");
+        events.Clear();
+    }
+
+    private static void CheckEvents(DynamoRigPlayer rig, DynamoRigPlayer peer)
+    {
+        var events = new List<DynamoRigPlayer.RuntimeEvent>();
+        var peerEvents = new List<DynamoRigPlayer.RuntimeEvent>();
+        rig.EventReceived += events.Add;
+        peer.EventReceived += peerEvents.Add;
+        try
+        {
+            rig.Seek(0, 4800);
+            rig.Seek(0, 1200);
+            rig.ShowPose();
+            rig.SetLayers(new DynamoRigPlayer.Layer(0, 1200, 1));
+            rig.SetLayers();
+            ExpectEvents(events);
+            rig.Play(0);
+            rig.AdvanceTicks(1199);
+            ExpectEvents(events);
+            rig.AdvanceTicks(1);
+            if (events.Count != 2 || events[0].Clip != 0 || events[0].Tick != 1200 ||
+                events[0].Name != "Cue" || events[0].PayloadKind != DynamoRigPlayer.EventPayloadKind.Boolean ||
+                !events[0].Boolean || events[1].PayloadKind != DynamoRigPlayer.EventPayloadKind.Number ||
+                events[1].Number != 3.25) throw new Exception("Typed event payload mismatch.");
+            ExpectEvents(events, 11, 12);
+            rig.AdvanceTicks(0);
+            ExpectEvents(events);
+            rig.AdvanceTicks(3600);
+            if (events.Count != 1 || events[0].PayloadKind != DynamoRigPlayer.EventPayloadKind.Text ||
+                events[0].Text != "fin ✓") throw new Exception("UTF-8 event payload mismatch.");
+            ExpectEvents(events, 13);
+            rig.AdvanceTicks(1);
+            ExpectEvents(events);
+
+            rig.Play(0, true);
+            rig.AdvanceTicks(4800);
+            ExpectEvents(events, 11, 12, 13);
+            rig.AdvanceTicks(1);
+            if (events.Count != 1 || events[0].PayloadKind != DynamoRigPlayer.EventPayloadKind.None ||
+                events[0].Tick != 0) throw new Exception("Loop-start event payload mismatch.");
+            ExpectEvents(events, 10);
+            rig.Play(1, true);
+            rig.AdvanceTicks(2400);
+            ExpectEvents(events, 22, 23);
+            rig.AdvanceTicks(4801);
+            ExpectEvents(events, 21, 22, 23, 21, 22, 23, 21);
+            var tick = rig.CurrentTick;
+            try { rig.AdvanceTicks(2400 * 2000); throw new Exception("Event overflow accepted."); }
+            catch (InvalidOperationException) {}
+            if (!rig.IsPlaying || rig.CurrentTick != tick) throw new Exception("Event overflow advanced playback.");
+            ExpectEvents(events);
+            rig.AdvanceTicks(1199);
+            ExpectEvents(events, 22);
+            rig.Play(2, true);
+            rig.AdvanceTicks(1);
+            ExpectEvents(events);
+            ExpectEvents(peerEvents);
+            Debug.Log($"PRO-075 packaged {rig.name} seek silence, ordered typed playback and loop events PASS");
+        }
+        finally
+        {
+            rig.EventReceived -= events.Add;
+            peer.EventReceived -= peerEvents.Add;
         }
     }
 

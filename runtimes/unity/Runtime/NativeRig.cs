@@ -48,6 +48,21 @@ namespace DynaMo2D.Runtime
         private const string Library = "dynamo_runtime_bridge";
 
         [StructLayout(LayoutKind.Sequential)]
+        internal struct EventView
+        {
+            internal ulong Id;
+            internal long Tick;
+            internal double Number;
+            internal IntPtr Name, Text;
+            internal uint NameSize, TextSize, Kind, Boolean;
+        }
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_events(NativeRig rig, int clip, long from, long elapsed, int repeat);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_event(NativeRig rig, uint index, out EventView marker);
+
+        [StructLayout(LayoutKind.Sequential)]
         internal struct LayerInput
         {
             internal long Tick;

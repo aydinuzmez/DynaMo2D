@@ -35,6 +35,15 @@ struct LocalTransform {
     float m00, m01, m10, m11, x, y;
 };
 
+struct EventView {
+    std::uint64_t id;
+    std::int64_t tick;
+    double number;
+    const char* name;
+    const char* text;
+    std::uint32_t name_size, text_size, kind, boolean;
+};
+
 struct LayerInput {
     std::int64_t tick;
     double weight;
@@ -53,6 +62,7 @@ struct UnityRig {
     std::vector<RuntimeAtlasRegion> textures;
     std::vector<DrawRegion> frame;
     std::vector<AnimationLayer> layers;
+    std::vector<AnimationEvent> events;
     ObjectId skin;
     std::map<ObjectId, std::string> slots;
     std::map<ObjectId, AssetId> sequence_frames;
@@ -334,6 +344,46 @@ DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const ch
     } catch (...) {
         return -1;
     }
+}
+
+DYNAMO_UNITY_API int dynamo_unity_events(UnityRig* state, int clip, std::int64_t from,
+                                           std::int64_t elapsed, int repeat) noexcept {
+    if (!state || clip < 0 || elapsed < 0 || from < 0 ||
+        static_cast<std::size_t>(clip) >= state->clips.size()) return -1;
+    try {
+        state->events.clear();
+        const auto& compiled = state->clips[static_cast<std::size_t>(clip)];
+        if (from > compiled->clip().duration) return -1;
+        if (compiled->clip().events.empty() || elapsed == 0) return 0;
+        AnimationPlayback clock;
+        clock.bind(compiled);
+        clock.seek(from);
+        clock.repeat(repeat != 0);
+        clock.play();
+        if (!clock.advance(elapsed, state->events)) {
+            state->events.clear();
+            return -1;
+        }
+        return static_cast<int>(state->events.size());
+    } catch (...) {
+        state->events.clear();
+        return -1;
+    }
+}
+
+DYNAMO_UNITY_API int dynamo_unity_event(const UnityRig* state, unsigned index, EventView* output) noexcept {
+    if (!state || !output || index >= state->events.size()) return 0;
+    const auto& event = state->events[index];
+    *output = {event.id, event.time, 0, event.name.data(), nullptr,
+        static_cast<std::uint32_t>(event.name.size()), 0,
+        static_cast<std::uint32_t>(event.payload.index()), 0};
+    if (const auto* value = std::get_if<bool>(&event.payload)) output->boolean = *value ? 1U : 0U;
+    if (const auto* value = std::get_if<double>(&event.payload)) output->number = *value;
+    if (const auto* value = std::get_if<std::string>(&event.payload)) {
+        output->text = value->data();
+        output->text_size = static_cast<std::uint32_t>(value->size());
+    }
+    return 1;
 }
 
 DYNAMO_UNITY_API int dynamo_unity_region(const UnityRig* state, unsigned index, DrawRegion* output) noexcept {
