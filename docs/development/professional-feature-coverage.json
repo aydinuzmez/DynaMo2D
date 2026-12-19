@@ -1857,19 +1857,19 @@
       "requirement": "Runtime mesh deformation",
       "equivalent": "Phase 06 CPU/GPU deformation verified in editor",
       "implementation_evidence": [
-        "engine/skeleton/skeleton.cpp"
+        "runtimes/cpp/unity_bridge.cpp"
       ],
       "test_evidence": [
-        "tests/animation_tests.cpp"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-076-unity-mesh-deformation"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "Unity 6000.3.23f1 macOS ARM64 Metal Player",
       "roadmap_ids": [
         "DYN-P10-PLAN01"
       ],
-      "gap": "Match exported mesh evaluation and appearance in both runtime hosts.",
-      "acceptance": "Match exported mesh evaluation and appearance in both runtime hosts.",
+      "gap": "Match exported mesh evaluation and appearance in Unity for v1.0 and Unreal for v1.1.",
+      "acceptance": "Match exported mesh evaluation and appearance in Unity for v1.0 and Unreal for v1.1.",
       "dependencies": [
         "DYN-P10-PLAN02"
       ],

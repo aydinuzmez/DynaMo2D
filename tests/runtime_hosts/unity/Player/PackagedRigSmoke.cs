@@ -9,7 +9,10 @@ public sealed class PackagedRigSmoke : MonoBehaviour
     public DynamoRigPlayer json;
     public DynamoRigPlayer binary;
     public Camera cameraUnderTest;
+    public DynamoRigPlayer meshJson, meshBinary;
     public DynamoRigPlayer appearanceJson, appearanceBinary, appearanceJsonPeer, appearanceBinaryPeer;
+    public TextAsset[] meshPoses;
+    public Texture2D[] meshFrames;
 
     private IEnumerator Start()
     {
@@ -55,6 +58,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckControls(binary, json, pixels);
             CheckMix(json, binary, pixels);
             CheckMix(binary, json, pixels);
+            CheckMesh(meshJson, pixels);
+            CheckMesh(meshBinary, pixels);
             CheckEvents(json, binary);
             CheckEvents(binary, json);
             json.Play(0, true);
@@ -111,6 +116,64 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             target.Release();
             Destroy(target);
             Destroy(pixels);
+        }
+    }
+
+    private void CheckMesh(DynamoRigPlayer rig, Texture2D pixels)
+    {
+        cameraUnderTest.cullingMask = 1 << rig.gameObject.layer;
+        for (int index = 0; index < 3; ++index)
+        {
+            rig.Seek(0, index * 2400);
+            var mesh = rig.GetComponentInChildren<MeshFilter>().sharedMesh;
+            var actual = mesh.vertices;
+            var expected = meshPoses[index].text.Split('\n');
+            var reference = meshFrames[index];
+            if (!System.Linq.Enumerable.SequenceEqual(mesh.triangles, new[] { 0, 1, 2, 0, 2, 3 }) ||
+                actual.Length != 4 || expected.Length != 4)
+                throw new Exception("Mesh topology or vertex count differs.");
+            for (int vertex = 0; vertex < actual.Length; ++vertex)
+            {
+                var point = Array.ConvertAll(expected[vertex].Split(','),
+                    value => double.Parse(value, System.Globalization.CultureInfo.InvariantCulture));
+                // Independent fixture oracle: two bone translations with different
+                // weights and an FFD X offset only on the upper-right vertex.
+                double t = index * .5;
+                double x = (vertex == 0 || vertex == 3 ? -1 : 1) +
+                    t * (vertex == 0 || vertex == 3 ? .5 : .25) + (vertex == 2 ? t * .5 : 0);
+                double y = (vertex < 2 ? -1 : 1) + t * (vertex == 0 || vertex == 3 ? .25 : .375);
+                if (Math.Abs(point[0] - x) > 1e-9 || Math.Abs(point[1] - y) > 1e-9 ||
+                    Math.Abs(actual[vertex].x - point[0]) > 1e-6 ||
+                    Math.Abs(actual[vertex].y - point[1]) > 1e-6 || actual[vertex].z != 0)
+                    throw new Exception($"Vertex {vertex} at tick {index * 2400}: {actual[vertex]}, native {point[0]},{point[1]}, oracle {x},{y}.");
+            }
+            if (reference == null || reference.width != 64 || reference.height != 32)
+                throw new Exception("Native mesh framebuffer is absent or invalid.");
+            cameraUnderTest.Render();
+            var previous = RenderTexture.active;
+            RenderTexture.active = cameraUnderTest.targetTexture;
+            pixels.ReadPixels(new Rect(0, 0, 64, 32), 0, 0);
+            pixels.Apply();
+            RenderTexture.active = previous;
+            var native = reference.GetPixels32();
+            var unity = pixels.GetPixels32();
+            int mismatched = 0, pure = 0, interpolated = 0;
+            for (int i = 0; i < native.Length; ++i)
+            {
+                bool colored = unity[i].r > 0 || unity[i].g > 0 || unity[i].b > 0;
+                if (colored != (native[i].a != 0)) ++mismatched;
+                var n = native[i];
+                if (n.a != 255 || !colored) continue;
+                if ((n.r == 255 || n.r == 0) && (n.g == 255 || n.g == 0) && (n.b == 255 || n.b == 0))
+                    ++pure;
+                else ++interpolated;
+                var u = unity[i];
+                if (Math.Abs(n.r-u.r) > 2 || Math.Abs(n.g-u.g) > 2 || Math.Abs(n.b-u.b) > 2)
+                    throw new Exception($"Mesh texture at tick {index * 2400}, pixel {i}: native {n}, Unity {u}.");
+            }
+            if (pure < 16 || interpolated < 16 || mismatched > 4)
+                throw new Exception($"Mesh texture/coverage oracle: {pure} stable pixels, {mismatched} edge differences.");
+            Debug.Log($"PRO-076 {rig.name} tick={index * 2400}: 4 vertices, {pure} solid and {interpolated} interpolated pixels, {mismatched} coverage differences PASS");
         }
     }
 

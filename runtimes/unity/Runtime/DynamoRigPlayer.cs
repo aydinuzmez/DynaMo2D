@@ -76,7 +76,7 @@ namespace DynaMo2D.Runtime
         private readonly Native.LayerInput[] mixBuffer = new Native.LayerInput[18];
         public bool IsTransitioning => transition != null;
 
-        private readonly List<RegionView> views = new List<RegionView>();
+        private readonly List<DrawableView> views = new List<DrawableView>();
         private NativeRig rig;
         private double clockStart;
         private long clockTicks;
@@ -409,13 +409,13 @@ namespace DynaMo2D.Runtime
         {
             if (count < 0)
                 throw new InvalidOperationException("Could not evaluate the runtime frame.");
-            while (views.Count < count) views.Add(new RegionView(transform));
+            while (views.Count < count) views.Add(new DrawableView(transform));
             for (int i = 0; i < count; ++i)
             {
-                if (Native.dynamo_unity_region(rig, (uint)i, out var region) != 1 ||
+                if (Native.dynamo_unity_draw(rig, (uint)i, out var region) != 1 ||
                     region.Texture >= (uint)asset.MaterialCount)
                     throw new InvalidOperationException("The runtime frame has an invalid texture.");
-                views[i].Apply(region, asset.MaterialAt((int)region.Texture), i);
+                views[i].Apply(rig, region, asset.MaterialAt((int)region.Texture), i);
             }
             for (int i = count; i < views.Count; ++i) views[i].Object.SetActive(false);
         }
@@ -440,42 +440,57 @@ namespace DynaMo2D.Runtime
             CurrentClip = -1;
         }
 
-        private sealed class RegionView
+        private sealed class DrawableView
         {
             internal readonly GameObject Object;
             internal readonly Mesh Mesh;
             private readonly MeshRenderer renderer;
-            private readonly Vector3[] vertices = new Vector3[4];
-            private readonly Vector2[] uv = new Vector2[4];
-            private readonly Color[] tint = new Color[4];
+            private Native.DrawVertex[] data = Array.Empty<Native.DrawVertex>();
+            private Vector3[] vertices = Array.Empty<Vector3>();
+            private Vector2[] uv = Array.Empty<Vector2>();
+            private Color[] tint = Array.Empty<Color>();
+            private int[] indices = Array.Empty<int>();
 
-            internal RegionView(Transform parent)
+            internal DrawableView(Transform parent)
             {
-                Object = new GameObject("DynaMo Region");
+                Object = new GameObject("DynaMo Attachment");
                 Object.transform.SetParent(parent, false);
                 Object.layer = parent.gameObject.layer;
-                Mesh = new Mesh { name = "DynaMo Region Geometry", vertices = vertices };
+                Mesh = new Mesh { name = "DynaMo Attachment Geometry" };
                 Mesh.MarkDynamic();
-                Mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
                 Object.AddComponent<MeshFilter>().sharedMesh = Mesh;
                 renderer = Object.AddComponent<MeshRenderer>();
             }
 
-            internal void Apply(Native.Region region, Material material, int order)
+            internal void Apply(NativeRig rig, Native.DrawInfo draw, Material material, int order)
             {
-                vertices[0] = new Vector3(region.X0, region.Y0);
-                vertices[1] = new Vector3(region.X1, region.Y1);
-                vertices[2] = new Vector3(region.X2, region.Y2);
-                vertices[3] = new Vector3(region.X3, region.Y3);
-                uv[0] = new Vector2(region.U0, region.V1);
-                uv[1] = new Vector2(region.U1, region.V1);
-                uv[2] = new Vector2(region.U1, region.V0);
-                uv[3] = new Vector2(region.U0, region.V0);
-                Array.Fill(tint, new Color(region.R, region.G, region.B, region.A));
+                bool resized = data.Length != draw.Vertices || indices.Length != draw.Indices;
+                if (resized)
+                {
+                    data = new Native.DrawVertex[checked((int)draw.Vertices)];
+                    vertices = new Vector3[data.Length];
+                    uv = new Vector2[data.Length];
+                    tint = new Color[data.Length];
+                    indices = new int[checked((int)draw.Indices)];
+                }
+                if (Native.dynamo_unity_geometry(rig, (uint)order, data, draw.Vertices, indices, draw.Indices) != 1)
+                    throw new InvalidOperationException("The runtime geometry could not be read.");
+                for (int i = 0; i < data.Length; ++i)
+                {
+                    vertices[i] = new Vector3(data[i].X, data[i].Y);
+                    uv[i] = new Vector2(data[i].U, data[i].V);
+                }
+                Array.Fill(tint, new Color(draw.R, draw.G, draw.B, draw.A));
+                if (resized)
+                {
+                    Mesh.Clear();
+                    Mesh.indexFormat = draw.Vertices > 65535 ? UnityEngine.Rendering.IndexFormat.UInt32 :
+                        UnityEngine.Rendering.IndexFormat.UInt16;
+                }
                 Mesh.vertices = vertices;
                 Mesh.uv = uv;
                 Mesh.colors = tint;
-                Mesh.RecalculateBounds();
+                Mesh.SetTriangles(indices, 0, true);
                 renderer.sharedMaterial = material;
                 renderer.sortingOrder = order;
                 Object.SetActive(true);

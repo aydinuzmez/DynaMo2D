@@ -88,11 +88,16 @@ namespace DynaMo2D.Runtime
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal struct Region
+        internal struct DrawInfo
         {
-            internal uint Texture;
-            internal float X0, Y0, X1, Y1, X2, Y2, X3, Y3;
-            internal float U0, V0, U1, V1, R, G, B, A;
+            internal uint Texture, Vertices, Indices;
+            internal float R, G, B, A;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct DrawVertex
+        {
+            internal float X, Y, U, V;
         }
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -126,6 +131,9 @@ namespace DynaMo2D.Runtime
             [MarshalAs(UnmanagedType.LPUTF8Str)] string id, [MarshalAs(UnmanagedType.LPUTF8Str)] string key,
             int frame, int clip, long tick);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int dynamo_unity_region(NativeRig rig, uint index, out Region region);
+        internal static extern int dynamo_unity_draw(NativeRig rig, uint index, out DrawInfo draw);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_geometry(NativeRig rig, uint index, [Out] DrawVertex[] vertices,
+            uint vertexCount, [Out] int[] indices, uint indexCount);
     }
 }

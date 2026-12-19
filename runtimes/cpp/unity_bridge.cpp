@@ -1,4 +1,5 @@
 #include <foundation/animation.hpp>
+#include <foundation/deformation.hpp>
 #include <foundation/runtime_package.hpp>
 #include <foundation/project_format.hpp>
 #include <foundation/skeleton.hpp>
@@ -24,11 +25,19 @@ struct TextureBinding {
     std::uint32_t rotated;
 };
 
-struct DrawRegion {
-    std::uint32_t texture;
-    float x0, y0, x1, y1, x2, y2, x3, y3;
-    float u0, v0, u1, v1;
+struct DrawVertex { float x, y, u, v; };
+
+struct DrawInfo {
+    std::uint32_t texture, vertices, indices;
     float r, g, b, a;
+};
+
+struct DrawMesh {
+    int order;
+    ObjectId slot;
+    DrawInfo info;
+    std::vector<DrawVertex> vertices;
+    std::vector<std::uint32_t> indices;
 };
 
 struct LocalTransform {
@@ -60,7 +69,7 @@ struct UnityRig {
     std::vector<std::string> bone_ids;
     std::map<AssetId, std::uint32_t> texture_indices;
     std::vector<RuntimeAtlasRegion> textures;
-    std::vector<DrawRegion> frame;
+    std::vector<DrawMesh> frame;
     std::vector<AnimationLayer> layers;
     std::vector<AnimationEvent> events;
     ObjectId skin;
@@ -101,10 +110,9 @@ DYNAMO_UNITY_API UnityRig* dynamo_unity_create(const char* data, std::size_t len
         for (const auto id : package->project->traversal()) {
             const auto object = package->project->object(id);
             const auto* slot = std::get_if<SlotDefinition>(&object->rig);
-            if (std::holds_alternative<MeshAttachmentDefinition>(object->rig) ||
-                std::holds_alternative<ClippingAttachmentDefinition>(object->rig) ||
+            if (std::holds_alternative<ClippingAttachmentDefinition>(object->rig) ||
                 (slot && (slot->blend != RigBlend::normal || slot->secondary_tint != std::array<double, 3>{})))
-                return reject("The Unity region renderer requires Normal slots without mesh, clip mask or secondary tint.");
+                return reject("The Unity region renderer requires Normal slots without clip masks or secondary tint.");
         }
         auto compiled = compile_rig(*package->project, package->rig);
         if (!compiled) return reject(compiled.error().detail);
@@ -201,33 +209,64 @@ DYNAMO_UNITY_API const char* dynamo_unity_bone(const UnityRig* state, unsigned i
 static int render_layers(UnityRig* state, std::span<const AnimationLayer> layers) noexcept {
     try {
         if (!state->mixer.sample(state->pose, layers)) return -1;
-        std::vector<DrawRegion> frame;
-        for (const auto& region : state->pose.regions()) {
-            const auto override = state->sequence_frames.find(region.id);
+        std::vector<DrawMesh> frame;
+        const auto texture = [&](ObjectId id, AssetId fallback) -> std::optional<std::uint32_t> {
+            const auto override = state->sequence_frames.find(id);
             const auto binding = state->texture_indices.find(
-                override == state->sequence_frames.end() ? region.asset : override->second);
-            if (binding == state->texture_indices.end()) return -1;
+                override == state->sequence_frames.end() ? fallback : override->second);
+            if (binding == state->texture_indices.end()) return {};
+            return binding->second;
+        };
+        const auto vertex = [](Vector2 position, Vector2 uv) -> std::optional<DrawVertex> {
+            constexpr double limit = std::numeric_limits<float>::max();
+            const auto fits = [=](double value) { return std::isfinite(value) && std::abs(value) <= limit; };
+            if (!fits(position.x) || !fits(position.y) || !fits(uv.x) || !fits(1 - uv.y)) return {};
+            return DrawVertex{static_cast<float>(position.x), static_cast<float>(position.y),
+                static_cast<float>(uv.x), static_cast<float>(1 - uv.y)};
+        };
+        for (const auto& region : state->pose.regions()) {
+            const auto binding = texture(region.id, region.asset);
+            if (!binding) return -1;
             const auto w = region.image.dimensions.x, h = region.image.dimensions.y;
             const auto left = -w * region.image.pivot.x, bottom = -h * region.image.pivot.y;
-            const auto p0 = region.world.local_to_world({left, bottom});
-            const auto p1 = region.world.local_to_world({left + w, bottom});
-            const auto p2 = region.world.local_to_world({left + w, bottom + h});
-            const auto p3 = region.world.local_to_world({left, bottom + h});
-            constexpr double limit = std::numeric_limits<float>::max();
-            for (const auto p : {p0, p1, p2, p3})
-                if (!std::isfinite(p.x) || !std::isfinite(p.y) ||
-                    std::abs(p.x) > limit || std::abs(p.y) > limit) return -1;
             const auto& uv = region.image.uv;
             const auto tint = [&](std::size_t channel) {
                 return static_cast<float>(region.image.tint[channel] * region.material.tint[channel]);
             };
-            frame.push_back({binding->second,
-                static_cast<float>(p0.x), static_cast<float>(p0.y), static_cast<float>(p1.x), static_cast<float>(p1.y),
-                static_cast<float>(p2.x), static_cast<float>(p2.y), static_cast<float>(p3.x), static_cast<float>(p3.y),
-                static_cast<float>(uv[0]), static_cast<float>(1 - uv[1]),
-                static_cast<float>(uv[2]), static_cast<float>(1 - uv[3]),
-                tint(0), tint(1), tint(2), tint(3)});
+            DrawMesh draw{region.order, region.slot, {*binding, 4, 6, tint(0), tint(1), tint(2), tint(3)},
+                {}, {0, 1, 2, 0, 2, 3}};
+            const std::array points{Vector2{left, bottom}, Vector2{left + w, bottom},
+                Vector2{left + w, bottom + h}, Vector2{left, bottom + h}};
+            const std::array coordinates{Vector2{uv[0], uv[3]}, Vector2{uv[2], uv[3]},
+                Vector2{uv[2], uv[1]}, Vector2{uv[0], uv[1]}};
+            for (std::size_t i = 0; i < points.size(); ++i) {
+                const auto v = vertex(region.world.local_to_world(points[i]), coordinates[i]);
+                if (!v) return -1;
+                draw.vertices.push_back(*v);
+            }
+            frame.push_back(std::move(draw));
         }
+        for (const auto& mesh : state->pose.meshes()) {
+            const auto binding = texture(mesh.id, mesh.asset);
+            const auto positions = state->pose.mesh_positions(mesh.id);
+            const auto rest = mesh.definition->vertices();
+            const auto indices = mesh.definition->indices();
+            if (!binding || positions.size() != rest.size() || positions.empty() ||
+                positions.size() > std::numeric_limits<int>::max() ||
+                indices.size() > std::numeric_limits<int>::max()) return -1;
+            DrawMesh draw{mesh.order, mesh.slot, {*binding, static_cast<std::uint32_t>(positions.size()),
+                static_cast<std::uint32_t>(indices.size()), static_cast<float>(mesh.tint[0]),
+                static_cast<float>(mesh.tint[1]), static_cast<float>(mesh.tint[2]), static_cast<float>(mesh.tint[3])},
+                {}, {indices.begin(), indices.end()}};
+            draw.vertices.reserve(positions.size());
+            for (std::size_t i = 0; i < positions.size(); ++i) {
+                const auto v = vertex(positions[i], mesh.uv_transform.local_to_world(rest[i].uv));
+                if (!v) return -1;
+                draw.vertices.push_back(*v);
+            }
+            frame.push_back(std::move(draw));
+        }
+        std::ranges::sort(frame, {}, [](const DrawMesh& draw) { return std::pair{draw.order, draw.slot}; });
         state->frame.swap(frame);
         return static_cast<int>(state->frame.size());
     } catch (...) {
@@ -386,9 +425,19 @@ DYNAMO_UNITY_API int dynamo_unity_event(const UnityRig* state, unsigned index, E
     return 1;
 }
 
-DYNAMO_UNITY_API int dynamo_unity_region(const UnityRig* state, unsigned index, DrawRegion* output) noexcept {
+DYNAMO_UNITY_API int dynamo_unity_draw(const UnityRig* state, unsigned index, DrawInfo* output) noexcept {
     if (!state || !output || index >= state->frame.size()) return 0;
-    *output = state->frame[index];
+    *output = state->frame[index].info;
+    return 1;
+}
+
+DYNAMO_UNITY_API int dynamo_unity_geometry(const UnityRig* state, unsigned index, DrawVertex* vertices,
+                                          unsigned vertex_count, std::uint32_t* indices, unsigned index_count) noexcept {
+    if (!state || !vertices || !indices || index >= state->frame.size()) return 0;
+    const auto& draw = state->frame[index];
+    if (vertex_count != draw.vertices.size() || index_count != draw.indices.size()) return 0;
+    std::ranges::copy(draw.vertices, vertices);
+    std::ranges::copy(draw.indices, indices);
     return 1;
 }
 

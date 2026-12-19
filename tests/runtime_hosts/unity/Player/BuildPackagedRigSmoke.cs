@@ -18,6 +18,8 @@ public static class BuildPackagedRigSmoke
     {
         AssetDatabase.ImportAsset(Json, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
         AssetDatabase.ImportAsset(Binary, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+        foreach (var name in new[] { "rig-json.dynrt", "rig-binary.dynrt" })
+            AssetDatabase.ImportAsset($"Assets/Mesh/{name}", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
         RequireRig(Json);
         RequireRig(Binary);
         var jsonId = AssetDatabase.AssetPathToGUID(Json);
@@ -53,6 +55,19 @@ public static class BuildPackagedRigSmoke
         fixture.appearanceBinary = AddPlayer("Appearance binary", RequireRig("Assets/Appearance/rig-binary.dynrt"), 11);
         fixture.appearanceJsonPeer = AddPlayer("Appearance JSON peer", fixture.appearanceJson.Asset, 12);
         fixture.appearanceBinaryPeer = AddPlayer("Appearance binary peer", fixture.appearanceBinary.Asset, 13);
+        fixture.meshJson = AddPlayer("Mesh JSON", RequireRig("Assets/Mesh/rig-json.dynrt"), 14);
+        fixture.meshBinary = AddPlayer("Mesh binary", RequireRig("Assets/Mesh/rig-binary.dynrt"), 15);
+        fixture.meshPoses = Enumerable.Range(0, 3).Select(index =>
+            AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/Mesh/pose-{index}.txt")).ToArray();
+        fixture.meshFrames = Enumerable.Range(0, 3).Select(index => {
+            var path = $"Assets/Mesh/frame-{index}.png";
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.isReadable = true;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.mipmapEnabled = false;
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }).ToArray();
         var camera = new GameObject("Runtime Camera").AddComponent<Camera>();
         fixture.cameraUnderTest = camera;
         camera.transform.position = new Vector3(0, 0, -10);
@@ -60,10 +75,13 @@ public static class BuildPackagedRigSmoke
         camera.orthographicSize = 2;
         camera.aspect = 2;
         camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.allowHDR = false;
+        camera.allowMSAA = false;
         camera.backgroundColor = Color.black;
         const string scenePath = "Assets/RuntimeFixture.unity";
         if (!EditorSceneManager.SaveScene(scene, scenePath))
             throw new Exception("Could not save the fixture scene.");
+        PlayerSettings.colorSpace = ColorSpace.Linear;
         PlayerSettings.SetArchitecture(NamedBuildTarget.Standalone, 1);
         var output = Environment.GetEnvironmentVariable("DYNAMO_UNITY_PLAYER_OUTPUT");
         if (string.IsNullOrEmpty(output)) throw new Exception("Missing disposable player output.");
@@ -81,7 +99,7 @@ public static class BuildPackagedRigSmoke
     private static DynamoRigAsset RequireRig(string path)
     {
         var asset = AssetDatabase.LoadAssetAtPath<DynamoRigAsset>(path);
-        if (asset == null || asset.ClipCount != (path.StartsWith("Assets/Appearance/") ? 3 : 4)) throw new Exception($"Rig import failed: {path}.");
+        if (asset == null || asset.ClipCount != (path.StartsWith("Assets/Appearance/") ? 3 : path.StartsWith("Assets/Mesh/") ? 1 : 4)) throw new Exception($"Rig import failed: {path}.");
         return asset;
     }
 

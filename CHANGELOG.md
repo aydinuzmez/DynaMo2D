@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added textured mesh deformation playback for Unity runtime packages.
+
 - Added typed Unity runtime event callbacks with exact playback and loop-boundary delivery.
 
 - Added Unity clip crossfades with custom weight curves and ordered override and additive animation overlays.

@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace DynaMo2D.Runtime.Editor
 {
-    [ScriptedImporter(2, "dynrt")]
+    [ScriptedImporter(3, "dynrt")]
     public sealed class DynamoRigImporter : ScriptedImporter
     {
         private const int FileLimit = 64 * 1024 * 1024;
@@ -176,7 +176,7 @@ namespace DynaMo2D.Runtime.Editor
                 }
             }
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, false) {
-                name = "DynaMo Texture", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point
+                name = "DynaMo Texture", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
             };
             texture.SetPixels32(pixels);
             texture.Apply();
