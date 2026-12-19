@@ -139,6 +139,54 @@ TEST(Rig, PhysicsConstraintOrderAndReplayBudget) {
     check(3);
 }
 
+TEST(Rig, OrderedPathAndPhysicsMix) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto owner = add(project, "Path owner", rig, BoneDefinition{});
+    const auto follower = add(project, "Follower", rig, BoneDefinition{});
+    const auto slot = add(project, "Path slot", owner, SlotDefinition{0, "path"});
+    PathAttachmentDefinition path;
+    path.knots = {{{1, 1}, {{0, 0}}, {{0, 0}}, {{0, 33}}},
+                  {{1, 2}, {{0, 100}}, {{0, 67}}, {{0, 100}}}};
+    const auto target = add(project, "Path", slot, path);
+    add(project, "Fallback", rig, SkinDefinition{true, {{slot, "path", target}}});
+    ConstraintDefinition follow;
+    follow.kind = ConstraintKind::path;
+    follow.bone = follower;
+    follow.target = target;
+    follow.path_bones = {follower};
+    follow.path_tangent = false;
+    follow.mix = 0.5;
+    const auto follow_id = add(project, "Follow", rig, follow);
+    ConstraintDefinition physics;
+    physics.kind = ConstraintKind::physics;
+    physics.bone = follower;
+    physics.order = 1;
+    physics.mix = 0.5;
+    physics.physics_damping = 0;
+    physics.physics_strength = 0;
+    physics.physics_force = {3600, 0};
+    add(project, "Physics", rig, physics);
+    const auto clip = add(project, "Clip", {}, AnimationDefinition{rig, 48000, 60});
+    const auto check = [&](double x) {
+        const auto compiled = compile_rig(project, rig);
+        ASSERT_TRUE(compiled);
+        const auto animation = compile_animation(project, clip);
+        ASSERT_TRUE(animation);
+        RigPose pose(*compiled);
+        AnimationMixer mixer;
+        AnimationLayer layer{animation->get(), 800};
+        ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+        near(pose.world()[1].translation, {x, 0});
+    };
+    // Unit mass and a 1/60-second step yield a unit displacement.
+    // Physics contributes one half; a subsequent path mix halves it again.
+    check(0.5);
+    follow.order = 2;
+    ASSERT_TRUE(project.execute(UpdateRig{follow_id, follow}));
+    check(0.25);
+}
+
 TEST(Rig, PathConstraintDistanceRotationAndCycle) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
@@ -864,6 +912,63 @@ TEST(Rig, BendMixAndUnsupportedTwoBoneAffine) {
     RigPose unsupported(compile_rig(fixture.project, fixture.root).value());
     EXPECT_EQ(unsupported.diagnostics().size(), 1U);
 }
+TEST(Rig, OrderedTwoBoneAndTransformMix) {
+    Limb limb;
+    const auto follower = add(limb.project, "Follower", limb.root, BoneDefinition{});
+    ConstraintDefinition ik{ConstraintKind::two_bone, limb.upper, limb.lower, {}, {0, 50}};
+    const auto ik_id = add(limb.project, "IK", limb.root, ik);
+    ConstraintDefinition copy{ConstraintKind::transform, follower, {}, limb.lower};
+    copy.order = 1;
+    copy.mix = 0.5;
+    add(limb.project, "Copy", limb.root, copy);
+    const auto check = [&](Vector2 expected) {
+        const auto compiled = compile_rig(limb.project, limb.root);
+        ASSERT_TRUE(compiled);
+        RigPose pose(*compiled);
+        ASSERT_TRUE(pose.diagnostics().empty());
+        near(pose.world()[1].translation, {0, 30});
+        near(pose.world()[2].translation, expected);
+    };
+    // A fully extended 30+20 chain aimed up places the elbow at (0, 30).
+    // The writer must precede any constraint reading its resulting elbow.
+    check({0, 15});
+    const auto revision = limb.project.revision();
+    ik.order = 2;
+    EXPECT_FALSE(limb.project.execute(UpdateRig{ik_id, ik}));
+    EXPECT_EQ(limb.project.revision(), revision);
+    check({0, 15});
+}
+
+TEST(Rig, OrderedAimAndTransformMix) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto aimed = add(project, "Aimed", rig, BoneDefinition{});
+    const auto follower = add(project, "Follower", rig, BoneDefinition{});
+    const auto guide = add(project, "Guide", rig, BoneDefinition{}, {{}, {0, 10}});
+    ConstraintDefinition aim{ConstraintKind::aim, aimed, {}, guide};
+    const auto aim_id = add(project, "Aim", rig, aim);
+    ConstraintDefinition copy{ConstraintKind::transform, follower, {}, aimed};
+    copy.order = 1;
+    copy.mix = 0.5;
+    add(project, "Copy", rig, copy);
+    const auto check = [&] {
+        const auto compiled = compile_rig(project, rig);
+        ASSERT_TRUE(compiled);
+        RigPose pose(*compiled);
+        ASSERT_TRUE(pose.diagnostics().empty());
+        near(pose.world()[0].linear * Vector2{1, 0}, {0, 1});
+        // Half of the quarter turn from +X toward +Y is 45 degrees.
+        near(pose.world()[1].linear * Vector2{1, 0},
+             {std::sqrt(0.5), std::sqrt(0.5)});
+    };
+    check();
+    const auto revision = project.revision();
+    aim.order = 2;
+    EXPECT_FALSE(project.execute(UpdateRig{aim_id, aim}));
+    EXPECT_EQ(project.revision(), revision);
+    check();
+}
+
 TEST(Rig, AimTransformOrderingAndDependencyRejection) {
     Limb fixture;
     const auto guide = add(fixture.project, "Guide", fixture.root, BoneDefinition{0},

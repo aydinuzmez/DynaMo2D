@@ -532,22 +532,22 @@
       "id": "PRO-023",
       "area": "Rigging and constraints",
       "requirement": "Constraint ordering and mixing",
-      "equivalent": "Ordered constraints tested for current types",
+      "equivalent": "Ordered evaluation across five constraint families",
       "implementation_evidence": [
         "engine/skeleton/skeleton.cpp"
       ],
       "test_evidence": [
-        "docs/development/PHASE_07_VERIFICATION.md#L160"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-023-constraint-ordering-and-mixing"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-P07-AC11",
         "DYN-PRO-COVER-PATH",
         "DYN-PRO-COVER-PHYS"
       ],
-      "gap": "Verify ordered composition across all supported constraint families.",
+      "gap": "New parameter keying and runtime agreement are tracked separately. Windows native remains NOT VERIFIED.",
       "acceptance": "Verify ordered composition across all supported constraint families.",
       "dependencies": [
         "DYN-P07-AC11"

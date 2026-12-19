@@ -2368,3 +2368,9 @@ Foundation 50356137246 at 6c9b435 failed both Windows jobs during MSVC compilati
 Independent review passed. Focused Release CTest passed 7/7, including four background cases and the native physics constraint, path constraint and GPU animation workflows. The physics cases cover an independent fixed-step oracle, exact zero-mix behavior, ordered evaluation, replay-budget rejection, native seek/reset, undo/redo and persistence.
 
 Core coverage is **60/87 (68.9%)**. PRO-023, PRO-024 and PRO-077 remain separate. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-023 constraint ordering and mixing
+
+**Implemented / PASS on macOS ARM64 Release.** Independent numerical oracles verify path and physics half-mix in both legal orders, two-bone IK feeding a half-mixed Transform, and Aim feeding a half-mixed Transform. Invalid dependency reversals preserve revision and evaluated output. Existing native constraint authoring, path and physics workflows passed. The combined focused suite passed 8/8. Production evaluation and serialization are unchanged.
+
+Core coverage is **61/87 (70.1%)**. Windows native editor and D3D12 runtime remain NOT VERIFIED.
