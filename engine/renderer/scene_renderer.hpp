@@ -15,6 +15,8 @@ class SceneRenderer {
     /// The opt-in smoke test requests an unsupported device limit.
     SceneRenderer(const wgpu::SurfaceDescriptor& surface, wgpu::BackendType backend,
                   bool test_device_failure = false);
+    explicit SceneRenderer(wgpu::BackendType backend);
+    [[nodiscard]] bool ready() const noexcept { return ready_; }
     ~SceneRenderer();
     SceneRenderer(const SceneRenderer&) = delete;
     SceneRenderer& operator=(const SceneRenderer&) = delete;
@@ -52,6 +54,7 @@ class SceneRenderer {
     }
 
   private:
+    SceneRenderer(const wgpu::SurfaceDescriptor* surface, wgpu::BackendType backend, bool test_device_failure);
     struct Initialization;
     [[nodiscard]] bool request_pipeline();
     void configure(std::uint32_t width, std::uint32_t height);

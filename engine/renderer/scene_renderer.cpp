@@ -35,6 +35,13 @@ struct SceneRenderer::Initialization {
 
 SceneRenderer::SceneRenderer(const wgpu::SurfaceDescriptor& descriptor, wgpu::BackendType backend,
                              bool test_device_failure)
+    : SceneRenderer(&descriptor, backend, test_device_failure) {}
+
+SceneRenderer::SceneRenderer(wgpu::BackendType backend)
+    : SceneRenderer(nullptr, backend, false) {}
+
+SceneRenderer::SceneRenderer(const wgpu::SurfaceDescriptor* descriptor, wgpu::BackendType backend,
+                             bool test_device_failure)
     : initialization_(std::make_shared<Initialization>()), instance_(wgpu::CreateInstance()),
       test_device_failure_(test_device_failure) {
     if (!instance_) {
@@ -42,8 +49,8 @@ SceneRenderer::SceneRenderer(const wgpu::SurfaceDescriptor& descriptor, wgpu::Ba
         initialization_->failed = true;
         return;
     }
-    surface_ = instance_.CreateSurface(&descriptor);
-    if (!surface_) {
+    if (descriptor) surface_ = instance_.CreateSurface(descriptor);
+    if (descriptor && !surface_) {
         report_error("surface", "Could not create native presentation surface");
         initialization_->failed = true;
         return;
@@ -90,6 +97,10 @@ SceneRenderer::~SceneRenderer() {
 }
 
 bool SceneRenderer::request_pipeline() {
+    if (!surface_) {
+        format_ = view_format_ = wgpu::TextureFormat::RGBA8UnormSrgb;
+        return scene_.initialize(device_, view_format_);
+    }
     wgpu::SurfaceCapabilities capabilities;
     if (surface_.GetCapabilities(initialization_->adapter, &capabilities) != wgpu::Status::Success ||
         capabilities.formatCount == 0) {
@@ -346,7 +357,7 @@ FrameResult SceneRenderer::draw(std::uint32_t width, std::uint32_t height, const
             return FrameResult::failed;
         }
     }
-    if (!ready_ || width == 0 || height == 0) {
+    if (!ready_ || !surface_ || width == 0 || height == 0) {
         return FrameResult::waiting;
     }
     if (reconfigure_ || width != width_ || height != height_) {

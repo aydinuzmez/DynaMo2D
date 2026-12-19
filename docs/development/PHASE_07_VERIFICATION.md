@@ -2458,3 +2458,11 @@ Core coverage is 73/87. Criterion 16 remains Testing / PARTIAL pending its separ
 Unity 6000.3.23f1 on macOS ARM64 with Metal loaded packages regenerated from the reconciled exporter. Both packages matched their retained bytes. [The Unity host fixture](../../tests/runtime_hosts/unity/RigSmoke.cs) validated the actual atlas PNG size and rendered the resolved atlas rectangle for one animated region. Ticks 0, 2400 and 4800 produced X positions -1, 0 and 1 and 64 red pixels at the expected bounds for each encoding. Six frame checks and the completion marker passed. The inputs, fixture and native bridge passed hash verification after execution. Independent review passed.
 
 PRO-070 covers full Unity integration separately. Unreal runtime and export verification target v1.1. Windows D3D12 runtime remains NOT VERIFIED.
+
+## PRO-068 batch pipeline
+
+**Implemented / PASS on macOS ARM64 Release.** The [batch CLI](BATCH_PIPELINE.md) runs versioned settings without a visible window. It reuses native PSD import, atlas packing, offscreen media renderers and the runtime v1 writer. Outputs are staged as a directory and published together.
+
+The [focused integration test](../../tests/batch_pipeline.py) passed on Apple M4 Pro with Metal and FFmpeg 8.1. Two PSD imports produced two rigs and four portable assets. Repeated settings produced byte-identical atlas, runtime and PNG outputs. Both runtime encodings were decoded and bound to the staged atlas before publication. The test verified exact textured pixels at two animated positions, OpenRaster layers, APNG, WebM and decoded clip audio. Failure cases covered invalid settings, existing destinations, late import and media failure and missing runtime atlas. The source project and texture bytes stayed unchanged. Existing runtime, PSD import, atlas and media regression tests passed 6/6.
+
+Windows native media and D3D12 runtime remain separately unverified. Unreal integration targets v1.1.

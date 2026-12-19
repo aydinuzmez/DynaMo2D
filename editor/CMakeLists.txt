@@ -8,6 +8,7 @@ target_link_libraries(foundation_renderer PUBLIC dawn::webgpu_dawn foundation_re
 foundation_target(foundation_renderer)
 
 qt6_add_executable(foundation_editor WIN32 MACOSX_BUNDLE application/main.cpp application/animation_panel.cpp application/mesh_editor.cpp application/workspaces.cpp application/editor_style.cpp application/shortcut_settings.cpp input/input.cpp viewport/viewport.cpp viewport/viewport_deformation.cpp viewport/viewport_scene.cpp)
+qt_import_plugins(foundation_editor INCLUDE Qt6::QMinimalIntegrationPlugin)
 if(FOUNDATION_TESTS)
     add_executable(foundation_atlas_tests ../tests/atlas_tests.cpp)
     target_link_libraries(foundation_atlas_tests PRIVATE foundation_renderer)

@@ -1648,21 +1648,23 @@
       "id": "PRO-068",
       "area": "Import and export",
       "requirement": "CLI and batch pipeline",
-      "equivalent": "Project CLI and reproducible headless fixtures",
+      "equivalent": "Versioned CLI batch settings for PSD import, atlas, media and runtime export",
       "implementation_evidence": [
-        "engine/scene/project_format.cpp"
+        "editor/application/batch_pipeline.hpp",
+        "engine/renderer/scene_renderer.cpp"
       ],
       "test_evidence": [
-        "tests/project_cli.cmake"
+        "tests/batch_pipeline.py",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-068-batch-pipeline"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release, offscreen Metal and FFmpeg 8.1",
       "roadmap_ids": [
         "DYN-PRO-COVER-OUTPUT",
         "DYN-P10-PLAN02"
       ],
-      "gap": "Batch import, atlas and media/runtime exports with stable diagnostics and reusable settings.",
+      "gap": "Windows native media verification remains separate. Unreal host verification targets v1.1.",
       "acceptance": "Batch import, atlas and media/runtime exports with stable diagnostics and reusable settings.",
       "dependencies": [
         "DYN-P07-AC25",

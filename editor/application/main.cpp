@@ -11,6 +11,9 @@
 #include "atlas_export.hpp"
 #include "animated_export.hpp"
 #include "psd_import.hpp"
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include "batch_pipeline.hpp"
+#endif
 #ifdef FOUNDATION_PYTHON
 #include "python_console.hpp"
 #endif
@@ -2786,6 +2789,13 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    if (argc > 1 && std::string_view(argv[1]) == "--batch") {
+        if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
+        QApplication app(argc, argv);
+        return foundation::editor::run_batch_pipeline(app.arguments());
+    }
+#endif
     QElapsedTimer startup;
     QElapsedTimer shutdown;
     startup.start();

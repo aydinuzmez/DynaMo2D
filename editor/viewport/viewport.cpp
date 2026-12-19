@@ -63,6 +63,27 @@ std::optional<render::Image> offline_frame(SceneRenderer& renderer, const render
 }
 }
 
+bool Viewport::prepare_batch_export(Vector2 center, double zoom, int width, int height) {
+#ifdef Q_OS_MACOS
+    constexpr auto backend = wgpu::BackendType::Metal;
+#else
+    constexpr auto backend = wgpu::BackendType::D3D12;
+#endif
+    renderer_ = std::make_unique<SceneRenderer>(backend);
+    camera_ = {center, {static_cast<double>(width), static_cast<double>(height)}, zoom, false};
+    QElapsedTimer deadline;
+    deadline.start();
+    const render::Geometry geometry;
+    const render::Images images;
+    while (deadline.elapsed() < 5000) {
+        const auto state = renderer_->draw(0, 0, geometry, camera_, images, {});
+        if (state == FrameResult::failed || state == FrameResult::lost) return false;
+        if (renderer_->ready()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
 QString Viewport::export_openraster(const QString& destination, ObjectId clip, int width, int height,
                                    int fps, int index) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT

@@ -189,6 +189,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString project_path() const { return scene_.path(); }
     [[nodiscard]] QString file_message() const { return scene_.message(); }
     [[nodiscard]] std::uint64_t reserve_capture_id() noexcept { return ++capture_sequence_; }
+    [[nodiscard]] bool prepare_batch_export(Vector2 center, double zoom, int width, int height);
     QString export_openraster(const QString& destination, ObjectId clip, int width, int height,
                               int fps, int frame);
     QString export_png_frames(const QString& directory, ObjectId clip, int width, int height,
