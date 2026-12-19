@@ -81,7 +81,7 @@ public static class BuildPackagedRigSmoke
     private static DynamoRigAsset RequireRig(string path)
     {
         var asset = AssetDatabase.LoadAssetAtPath<DynamoRigAsset>(path);
-        if (asset == null || asset.ClipCount != 3) throw new Exception($"Rig import failed: {path}.");
+        if (asset == null || asset.ClipCount != (path.StartsWith("Assets/Appearance/") ? 3 : 4)) throw new Exception($"Rig import failed: {path}.");
         return asset;
     }
 

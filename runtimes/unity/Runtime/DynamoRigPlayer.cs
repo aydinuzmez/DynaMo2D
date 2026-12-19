@@ -13,6 +13,36 @@ namespace DynaMo2D.Runtime
         [SerializeField] private bool playOnEnable = true;
         [SerializeField] private bool loopOnEnable;
 
+        public enum BlendMode { Override, Additive }
+
+        public readonly struct Layer
+        {
+            public readonly int Clip;
+            public readonly long Tick;
+            public readonly double Weight;
+            public readonly BlendMode Blend;
+
+            public Layer(int clip, long tick, double weight, BlendMode blend = BlendMode.Override)
+            {
+                Clip = clip;
+                Tick = tick;
+                Weight = weight;
+                Blend = blend;
+            }
+        }
+
+        private sealed class Transition
+        {
+            internal int Target;
+            internal long Duration, Elapsed;
+            internal AnimationCurve Curve;
+        }
+
+        private Transition transition;
+        private Layer[] overlays = Array.Empty<Layer>();
+        private readonly Native.LayerInput[] mixBuffer = new Native.LayerInput[18];
+        public bool IsTransitioning => transition != null;
+
         private readonly List<RegionView> views = new List<RegionView>();
         private NativeRig rig;
         private double clockStart;
@@ -54,13 +84,13 @@ namespace DynaMo2D.Runtime
 
         public void ShowPose()
         {
-            Present(-1, 0);
+            Present(-1, 0, discardTransition: true);
             Pause();
         }
 
         public void Seek(int clip, long tick)
         {
-            Present(clip, tick);
+            Present(clip, tick, discardTransition: true);
             Pause();
         }
 
@@ -72,9 +102,48 @@ namespace DynaMo2D.Runtime
             if (asset == null || clip < 0 || clip >= asset.ClipCount)
                 throw new ArgumentOutOfRangeException(nameof(clip));
             var range = asset.GetClip(clip);
-            Present(clip, loop ? range.LoopStartTick : 0);
+            Present(clip, loop ? range.LoopStartTick : 0, discardTransition: true);
             repeating = loop && range.LoopEndTick > range.LoopStartTick;
             playing = range.DurationTicks > 0;
+            ResetClock();
+        }
+
+        /// Replace the ordered overlays. Each layer has its own explicit sample tick.
+        public void SetLayers(params Layer[] layers)
+        {
+            EnsureEnabled();
+            if (layers == null || layers.Length > 16) throw new ArgumentOutOfRangeException(nameof(layers));
+            var candidate = (Layer[])layers.Clone();
+            foreach (var layer in candidate)
+            {
+                if (layer.Clip < 0 || layer.Clip >= asset.ClipCount ||
+                    layer.Tick < 0 || layer.Tick > asset.GetClip(layer.Clip).DurationTicks ||
+                    !double.IsFinite(layer.Weight) || layer.Weight < 0 || layer.Weight > 1 ||
+                    (layer.Blend != BlendMode.Override && layer.Blend != BlendMode.Additive))
+                    throw new ArgumentException("Invalid clip, tick, weight or blend mode.", nameof(layers));
+            }
+            Mix(CurrentClip, CurrentTick, candidate, transition, transition?.Elapsed ?? 0);
+            overlays = candidate;
+        }
+
+        /// Fade from the current clip into the target at tick zero. Both clips advance during the fade.
+        public void CrossFade(int clip, long durationTicks, AnimationCurve curve = null)
+        {
+            EnsureEnabled();
+            if (CurrentClip < 0 || transition != null)
+                throw new InvalidOperationException("Choose a source clip and finish or cancel the current fade first.");
+            if (clip < 0 || clip >= asset.ClipCount || durationTicks <= 0 || durationTicks > (1L << 52))
+                throw new ArgumentOutOfRangeException(nameof(durationTicks));
+            var candidate = new Transition { Target = clip, Duration = durationTicks,
+                Curve = curve == null ? null : new AnimationCurve(curve.keys) };
+            if (candidate.Curve != null &&
+                (candidate.Curve.length < 2 || candidate.Curve[0].time != 0 ||
+                 candidate.Curve[candidate.Curve.length - 1].time != 1 ||
+                 candidate.Curve.Evaluate(0) != 0 || candidate.Curve.Evaluate(1) != 1))
+                throw new ArgumentException("Fade curve must run from (0, 0) to (1, 1).", nameof(curve));
+            Mix(CurrentClip, CurrentTick, overlays, candidate, 0);
+            transition = candidate;
+            playing = true;
             ResetClock();
         }
 
@@ -97,6 +166,11 @@ namespace DynaMo2D.Runtime
         private void AdvancePlayback(long elapsed)
         {
             if (!playing || elapsed == 0) return;
+            if (transition != null)
+            {
+                AdvanceTransition(elapsed);
+                return;
+            }
             var clip = asset.GetClip(CurrentClip);
             var end = repeating ? clip.LoopEndTick : clip.DurationTicks;
             var distance = end - CurrentTick;
@@ -107,6 +181,31 @@ namespace DynaMo2D.Runtime
             else tick = clip.LoopStartTick + 1 + (elapsed - distance - 1) % (end - clip.LoopStartTick);
             if (tick != CurrentTick) Present(CurrentClip, tick);
             if (!repeating && tick == end) Pause();
+        }
+
+        private void AdvanceTransition(long elapsed)
+        {
+            var fade = transition;
+            long step = Math.Min(elapsed, fade.Duration - fade.Elapsed);
+            long progress = fade.Elapsed + step;
+            if (progress == fade.Duration)
+            {
+                var end = asset.GetClip(fade.Target).DurationTicks;
+                long target = Math.Min(end, progress);
+                target += Math.Min(elapsed - step, end - target);
+                Present(fade.Target, target, discardTransition: true);
+                repeating = false;
+                if (target == end) Pause();
+                return;
+            }
+            var clip = asset.GetClip(CurrentClip);
+            var endTick = repeating ? clip.LoopEndTick : clip.DurationTicks;
+            var distance = endTick - CurrentTick;
+            long tick = step <= distance || !repeating ? CurrentTick + Math.Min(step, distance) :
+                clip.LoopStartTick + 1 + (step - distance - 1) % (endTick - clip.LoopStartTick);
+            Mix(CurrentClip, tick, overlays, fade, progress);
+            CurrentTick = tick;
+            fade.Elapsed = progress;
         }
 
         /// Replace a bone's parent-local affine matrix before constraint evaluation.
@@ -194,16 +293,39 @@ namespace DynaMo2D.Runtime
                 throw new InvalidOperationException("Assign an imported rig to an enabled player.");
         }
 
-        private void Present(int clip, long tick)
+        private void Present(int clip, long tick, bool discardTransition = false)
         {
             EnsureEnabled();
             if (clip < -1 || clip >= asset.ClipCount || tick < 0 ||
                 (clip == -1 ? tick != 0 : tick > asset.GetClip(clip).DurationTicks))
                 throw new ArgumentOutOfRangeException(nameof(tick), "Choose a valid clip and tick.");
-            rig ??= asset.Open();
-            Display(Native.dynamo_unity_sample(rig, clip, tick));
+            Mix(clip, tick, overlays, null, 0);
+            if (discardTransition) transition = null;
             CurrentTick = tick;
             CurrentClip = clip;
+        }
+
+        private void Mix(int clip, long tick, Layer[] layers, Transition fade, long progress)
+        {
+            rig ??= asset.Open();
+            int count = 0;
+            if (clip >= 0) mixBuffer[count++] = new Native.LayerInput { Clip = clip, Tick = tick, Weight = 1 };
+            if (fade != null)
+            {
+                var fraction = (float)((double)progress / fade.Duration);
+                var weight = fade.Curve == null ? fraction : fade.Curve.Evaluate(fraction);
+                if (!float.IsFinite(weight)) throw new InvalidOperationException("Fade curve produced an invalid weight.");
+                weight = Mathf.Clamp01(weight);
+                // Both contributions are relative to Setup. Applying a second
+                // override would attenuate shared channels twice.
+                mixBuffer[0].Weight = 1.0 - weight;
+                mixBuffer[count++] = new Native.LayerInput { Clip = fade.Target,
+                    Tick = Math.Min(progress, asset.GetClip(fade.Target).DurationTicks), Weight = weight, Additive = 1 };
+            }
+            foreach (var layer in layers)
+                mixBuffer[count++] = new Native.LayerInput { Clip = layer.Clip, Tick = layer.Tick,
+                    Weight = layer.Weight, Additive = layer.Blend == BlendMode.Additive ? 1 : 0 };
+            Display(Native.dynamo_unity_mix(rig, mixBuffer, (uint)count));
         }
 
         private void Display(int count)
@@ -226,6 +348,8 @@ namespace DynaMo2D.Runtime
         private void Release()
         {
             playing = false;
+            transition = null;
+            overlays = Array.Empty<Layer>();
             rig?.Dispose();
             rig = null;
             foreach (var view in views)

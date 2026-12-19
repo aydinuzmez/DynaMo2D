@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Unity clip crossfades with custom weight curves and ordered override and additive animation overlays.
+
 - Added per-player Unity skin, attachment placeholder and sequence frame switching.
 
 - Added Unity clip looping, exact tick stepping and per-player procedural bone pose overrides.

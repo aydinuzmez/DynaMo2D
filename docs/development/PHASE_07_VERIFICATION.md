@@ -2492,3 +2492,7 @@ Unreal host verification targets v1.1.
 ## PRO-073 Unity instance appearance
 
 **Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 Editor import/reimport and packaged macOS ARM64 Metal Player passed. For each encoding, two players shared one imported asset. Exact framebuffer checks covered skin changes, fallback placeholder resolution, hide and clear, authored sequence advancement, manual frame hold across seek and restore, invalid input rejection and fresh Setup after re-enable. The peer retained its appearance. Both appearance markers and the PRO-070 and PRO-072 regressions passed. Four targeted CTests passed, package and bridge hashes matched, and independent review passed. Unreal targets v1.1.
+
+## PRO-074 Unity animation mixing
+
+**Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 Editor import/reimport and packaged macOS ARM64 Metal Player passed. Exact framebuffer checks for both encodings covered noncommuting overlay order, additive deltas, linear and custom curves, complementary source-only X and target-only Y, elapsed carry into the target and timed Update completion. Invalid weights preserved the mixed frame. Seek canceled a fade, and procedural overrides restored the mixed frame when cleared. Earlier playback and appearance markers passed, as did four focused CTests and package/bridge hash checks. Unreal targets v1.1.

@@ -18,7 +18,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         cameraUnderTest.targetTexture = target;
         try
         {
-            if (json.Asset.ClipCount != 3 || binary.Asset.ClipCount != 3 ||
+            if (json.Asset.ClipCount != 4 || binary.Asset.ClipCount != 4 ||
                 json.Asset.GetClip(0).Name != "Motion" || binary.Asset.GetClip(0).DurationTicks != 4800)
                 throw new Exception("Unexpected imported clip records.");
             foreach (var rig in new[] { json, binary })
@@ -50,6 +50,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckAppearance(appearanceBinary, appearanceBinaryPeer, pixels);
             CheckControls(json, binary, pixels);
             CheckControls(binary, json, pixels);
+            CheckMix(json, binary, pixels);
+            CheckMix(binary, json, pixels);
             json.Play(0, true);
             binary.Play(1, true);
         }
@@ -65,8 +67,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             if (!json.IsPlaying || !binary.IsPlaying || json.CurrentTick < 0 || json.CurrentTick > 4800 ||
                 binary.CurrentTick < 1200 || binary.CurrentTick > 3600)
                 throw new Exception("Unity Update did not maintain the active loop ranges.");
-            json.Play(0);
-            binary.Play(0);
+            json.CrossFade(1, 2400);
+            binary.CrossFade(1, 2400);
         }
         catch (Exception error)
         {
@@ -77,7 +79,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         yield return new WaitForSecondsRealtime(.2f);
         try
         {
-            if (json.CurrentTick != 4800 || binary.CurrentTick != 4800)
+            if (json.IsTransitioning || binary.IsTransitioning || json.CurrentClip != 1 || binary.CurrentClip != 1 ||
+                json.CurrentTick != 4800 || binary.CurrentTick != 4800)
                 throw new Exception("Packaged playback did not reach the final key.");
             cameraUnderTest.cullingMask = 1 << json.gameObject.layer;
             CheckFrame(pixels, 40);
@@ -99,6 +102,72 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             Destroy(target);
             Destroy(pixels);
         }
+    }
+
+    private void CheckMix(DynamoRigPlayer rig, DynamoRigPlayer peer, Texture2D pixels)
+    {
+        void Frame(int center)
+        {
+            cameraUnderTest.cullingMask = 1 << rig.gameObject.layer;
+            CheckFrame(pixels, center);
+        }
+        rig.Seek(0, 2400);
+        peer.Seek(0, 4800);
+        var replace = new DynamoRigPlayer.Layer(0, 0, .25);
+        var additive = new DynamoRigPlayer.Layer(0, 4800, .5, DynamoRigPlayer.BlendMode.Additive);
+        rig.SetLayers(replace, additive);
+        Frame(34);
+        rig.SetLayers(additive, replace);
+        Frame(33);
+        cameraUnderTest.cullingMask = 1 << peer.gameObject.layer;
+        CheckFrame(pixels, 40);
+        try {
+            rig.SetLayers(new DynamoRigPlayer.Layer(0, 0, double.NaN));
+            throw new Exception("Invalid mix weight accepted.");
+        }
+        catch (ArgumentException) {}
+        Frame(33);
+        rig.SetLayers();
+        Frame(32);
+
+        rig.CrossFade(1, 2400);
+        rig.AdvanceTicks(1200);
+        Frame(32);
+        rig.AdvanceTicks(1800);
+        if (rig.IsTransitioning || rig.CurrentClip != 1 || rig.CurrentTick != 3000)
+            throw new Exception("Fade completion did not carry excess ticks into the target.");
+        Frame(34);
+
+        rig.Seek(0, 2400);
+        cameraUnderTest.cullingMask = 1 << rig.gameObject.layer;
+        rig.CrossFade(3, 2400);
+        rig.AdvanceTicks(1200);
+        CheckFrame(pixels, 34, centerY: 20);
+        rig.AdvanceTicks(1200);
+        CheckFrame(pixels, 32, centerY: 24);
+        if (rig.IsTransitioning || rig.IsPlaying) throw new Exception("Fade to a static pose did not complete.");
+
+        rig.Seek(0, 2400);
+        var curve = new AnimationCurve(new Keyframe(0, 0), new Keyframe(.5f, .25f), new Keyframe(1, 1));
+        rig.CrossFade(1, 2400, curve);
+        curve.MoveKey(1, new Keyframe(.5f, .75f));
+        rig.AdvanceTicks(1200);
+        Frame(34);
+        rig.SetLayers(additive);
+        Frame(38);
+        rig.SetBoneLocalOverride("bf29d7e4632e16f00000000000000002",
+            Matrix4x4.Translate(new Vector3(-.5f, 0, 0)));
+        Frame(28);
+        rig.ClearBoneLocalOverride("bf29d7e4632e16f00000000000000002");
+        Frame(38);
+        rig.Pause();
+        rig.AdvanceTicks(1000);
+        Frame(38);
+        rig.SetLayers();
+        rig.Seek(0, 0);
+        if (rig.IsTransitioning || rig.IsPlaying) throw new Exception("Seek failed to cancel the transition.");
+        Frame(24);
+        Debug.Log($"PRO-074 packaged {rig.name} ordered layers, additive, curved fade and isolation PASS");
     }
 
     private void CheckAppearance(DynamoRigPlayer rig, DynamoRigPlayer peer, Texture2D pixels)
@@ -256,7 +325,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         CheckFrame(pixels, 36, 4, 12);
     }
 
-    private void CheckFrame(Texture2D pixels, int center, int halfWidth = 8, int halfHeight = 8)
+    private void CheckFrame(Texture2D pixels, int center, int halfWidth = 8, int halfHeight = 8, int centerY = 16)
     {
         cameraUnderTest.Render();
         var previous = RenderTexture.active;
@@ -269,7 +338,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         {
             var c = frame[index];
             bool expected = index % 64 >= center - halfWidth && index % 64 < center + halfWidth &&
-                            index / 64 >= 16 - halfHeight && index / 64 < 16 + halfHeight;
+                            index / 64 >= centerY - halfHeight && index / 64 < centerY + halfHeight;
             var red = c.r == 255 && c.g == 0 && c.b == 0;
             if (red != expected || (!expected && (c.r != 0 || c.g != 0 || c.b != 0)))
                 throw new Exception($"Texture oracle at center={center}, ({index % 64},{index / 64}): {c}.");

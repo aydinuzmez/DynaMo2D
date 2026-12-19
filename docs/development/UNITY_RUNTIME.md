@@ -13,6 +13,10 @@ Use `Play(clip, true)` for the authored loop range or the whole clip when no ran
 
 Use `SelectSkin(skinId)` with a stable package ID. Null restores the fallback. `SetAttachment(slotId, key)` selects a placeholder. An empty key hides the slot and null restores the animated or Setup key. Explicit keys persist across skin changes and hide the slot if neither skin resolves them. `SetSequenceFrame(attachmentId, index)` holds a zero-based frame. `ClearSequenceFrame(attachmentId)` restores authored playback. These selections are local to the player and clear on disable or asset replacement.
 
+Use `CrossFade(clip, durationTicks, curve)` to transition from the current clip. The target starts at tick zero. Both clips advance during the fade. Numeric channels blend relative to Setup, including channels keyed by only one clip. Discrete channels follow the native half-weight rule. The default curve is linear. A custom Unity `AnimationCurve` must start at (0, 0) and end at (1, 1). Seek, Play or ShowPose cancels an active transition.
+
+Use `SetLayers` to set up to 16 ordered overlays, each with an explicit clip, sample tick, weight and Override or Additive mode. Overlay sample ticks stay fixed until the caller changes them. Overlays apply after the base or crossfade and remain local to the player. Call `SetLayers()` to clear them.
+
 ## Native Unity acceptance fixture
 
 Use a disposable Unity project with the package and bridge installed. The [fixture source and atlas](../../tests/runtime_hosts/unity/Player/Fixture) are synthetic. Export the source rig (`bf29d7e4632e16f00000000000000001`) using `foundation_headless export-runtime`, once with `json` and once with `binary`, both referencing `atlas.json`. Save the outputs in `Assets/Fixture` as `rig-json.dynrt` and `rig-binary.dynrt`. Copy the fixture atlas and PNG alongside them.

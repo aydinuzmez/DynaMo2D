@@ -48,6 +48,17 @@ namespace DynaMo2D.Runtime
         private const string Library = "dynamo_runtime_bridge";
 
         [StructLayout(LayoutKind.Sequential)]
+        internal struct LayerInput
+        {
+            internal long Tick;
+            internal double Weight;
+            internal int Clip, Additive;
+        }
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_mix(NativeRig rig, [In] LayerInput[] layers, uint count);
+
+        [StructLayout(LayoutKind.Sequential)]
         internal struct TextureBinding
         {
             internal IntPtr Page;

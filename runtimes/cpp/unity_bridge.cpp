@@ -35,6 +35,12 @@ struct LocalTransform {
     float m00, m01, m10, m11, x, y;
 };
 
+struct LayerInput {
+    std::int64_t tick;
+    double weight;
+    std::int32_t clip, additive;
+};
+
 struct UnityRig {
     RuntimePackage package;
     std::shared_ptr<const CompiledRig> definition;
@@ -46,6 +52,7 @@ struct UnityRig {
     std::map<AssetId, std::uint32_t> texture_indices;
     std::vector<RuntimeAtlasRegion> textures;
     std::vector<DrawRegion> frame;
+    std::vector<AnimationLayer> layers;
     ObjectId skin;
     std::map<ObjectId, std::string> slots;
     std::map<ObjectId, AssetId> sequence_frames;
@@ -181,19 +188,10 @@ DYNAMO_UNITY_API const char* dynamo_unity_bone(const UnityRig* state, unsigned i
     return state->bone_ids[index].c_str();
 }
 
-DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::int64_t tick) noexcept {
-    if (!state || clip_index < -1 || tick < 0) return -1;
+static int render_layers(UnityRig* state, std::span<const AnimationLayer> layers) noexcept {
     try {
-        state->frame.clear();
-        if (clip_index == -1) {
-            if (tick != 0 || !state->mixer.sample(state->pose, std::span<const AnimationLayer>{})) return -1;
-        }
-        else {
-            const auto index = static_cast<std::size_t>(clip_index);
-            if (index >= state->clips.size() || tick > state->clips[index]->clip().duration) return -1;
-            const AnimationLayer layer{state->clips[index].get(), tick};
-            if (!state->mixer.sample(state->pose, std::span{&layer, 1})) return -1;
-        }
+        if (!state->mixer.sample(state->pose, layers)) return -1;
+        std::vector<DrawRegion> frame;
         for (const auto& region : state->pose.regions()) {
             const auto override = state->sequence_frames.find(region.id);
             const auto binding = state->texture_indices.find(
@@ -213,21 +211,52 @@ DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::i
             const auto tint = [&](std::size_t channel) {
                 return static_cast<float>(region.image.tint[channel] * region.material.tint[channel]);
             };
-            state->frame.push_back({binding->second,
+            frame.push_back({binding->second,
                 static_cast<float>(p0.x), static_cast<float>(p0.y), static_cast<float>(p1.x), static_cast<float>(p1.y),
                 static_cast<float>(p2.x), static_cast<float>(p2.y), static_cast<float>(p3.x), static_cast<float>(p3.y),
                 static_cast<float>(uv[0]), static_cast<float>(1 - uv[1]),
                 static_cast<float>(uv[2]), static_cast<float>(1 - uv[3]),
                 tint(0), tint(1), tint(2), tint(3)});
         }
+        state->frame.swap(frame);
         return static_cast<int>(state->frame.size());
     } catch (...) {
         return -1;
     }
 }
 
+DYNAMO_UNITY_API int dynamo_unity_mix(UnityRig* state, const LayerInput* input, unsigned count) noexcept {
+    if (!state || count > 18 || (count && !input)) return -1;
+    try {
+        std::vector<AnimationLayer> layers;
+        layers.reserve(count);
+        for (unsigned index = 0; index < count; ++index) {
+            const auto& layer = input[index];
+            if (layer.clip < 0 || static_cast<std::size_t>(layer.clip) >= state->clips.size() ||
+                !std::isfinite(layer.weight) || layer.weight < 0 || layer.weight > 1 ||
+                (layer.additive != 0 && layer.additive != 1)) return -1;
+            const auto& clip = state->clips[static_cast<std::size_t>(layer.clip)];
+            if (layer.tick < 0 || layer.tick > clip->clip().duration) return -1;
+            layers.push_back({clip.get(), layer.tick, layer.weight,
+                layer.additive ? AnimationBlend::additive : AnimationBlend::override_value});
+        }
+        const auto result = render_layers(state, layers);
+        if (result >= 0) state->layers.swap(layers);
+        else static_cast<void>(render_layers(state, state->layers));
+        return result;
+    } catch (...) {
+        return -1;
+    }
+}
+
+DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::int64_t tick) noexcept {
+    const LayerInput layer{tick, 1.0, clip_index, 0};
+    if (clip_index == -1) return tick == 0 ? dynamo_unity_mix(state, nullptr, 0) : -1;
+    return dynamo_unity_mix(state, &layer, 1);
+}
+
 DYNAMO_UNITY_API int dynamo_unity_bone_override(UnityRig* state, unsigned index,
-                                             const LocalTransform* local, int clip, std::int64_t tick) noexcept {
+                                             const LocalTransform* local, int, std::int64_t) noexcept {
     if (!state || index >= state->bone_ids.size()) return -1;
     const auto bone = state->definition->bones()[index].id;
     const auto previous = state->pose.bone_override(bone);
@@ -237,26 +266,26 @@ DYNAMO_UNITY_API int dynamo_unity_bone_override(UnityRig* state, unsigned index,
     } else {
         state->pose.clear_override(bone);
     }
-    const auto count = dynamo_unity_sample(state, clip, tick);
+    const auto count = render_layers(state, state->layers);
     if (count >= 0) return count;
     if (previous) static_cast<void>(state->pose.override_bone(bone, *previous));
     else state->pose.clear_override(bone);
-    static_cast<void>(dynamo_unity_sample(state, clip, tick));
+    static_cast<void>(render_layers(state, state->layers));
     return -1;
 }
 
 DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const char* identity,
-                                          const char* key, int frame, int clip, std::int64_t tick) noexcept {
+                                          const char* key, int frame, int, std::int64_t) noexcept {
     if (!state || !identity) return -1;
     try {
         const auto id = parse_object_id(identity);
         if (kind == 0) {
             if ((!id && *identity) || !state->pose.select_skin(id)) return -1;
-            const auto result = dynamo_unity_sample(state, clip, tick);
+            const auto result = render_layers(state, state->layers);
             if (result >= 0) state->skin = id;
             else {
                 static_cast<void>(state->pose.select_skin(state->skin));
-                static_cast<void>(dynamo_unity_sample(state, clip, tick));
+                static_cast<void>(render_layers(state, state->layers));
             }
             return result;
         }
@@ -276,7 +305,7 @@ DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const ch
             if (key) {
                 if (!state->pose.override_slot(id, key)) return -1;
             } else state->pose.clear_slot_override(id);
-            const auto result = dynamo_unity_sample(state, clip, tick);
+            const auto result = render_layers(state, state->layers);
             if (result >= 0) {
                 if (key) state->slots.insert_or_assign(id, key);
                 else state->slots.erase(id);
@@ -284,7 +313,7 @@ DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const ch
                 if (const auto previous = state->slots.find(id); previous != state->slots.end())
                     static_cast<void>(state->pose.override_slot(id, previous->second));
                 else state->pose.clear_slot_override(id);
-                static_cast<void>(dynamo_unity_sample(state, clip, tick));
+                static_cast<void>(render_layers(state, state->layers));
             }
             return result;
         }
@@ -295,11 +324,11 @@ DYNAMO_UNITY_API int dynamo_unity_appearance(UnityRig* state, int kind, const ch
             (frame >= 0 && static_cast<std::size_t>(frame) >= region->sequence.frames.size())) return -1;
         auto previous = state->sequence_frames.extract(id);
         if (frame >= 0) state->sequence_frames.emplace(id, region->sequence.frames[static_cast<std::size_t>(frame)]);
-        const auto result = dynamo_unity_sample(state, clip, tick);
+        const auto result = render_layers(state, state->layers);
         if (result < 0) {
             state->sequence_frames.erase(id);
             if (!previous.empty()) state->sequence_frames.insert(std::move(previous));
-            static_cast<void>(dynamo_unity_sample(state, clip, tick));
+            static_cast<void>(render_layers(state, state->layers));
         }
         return result;
     } catch (...) {
