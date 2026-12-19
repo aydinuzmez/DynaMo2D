@@ -915,7 +915,8 @@ TEST(Rig, BendMixAndUnsupportedTwoBoneAffine) {
 TEST(Rig, OrderedTwoBoneAndTransformMix) {
     Limb limb;
     const auto follower = add(limb.project, "Follower", limb.root, BoneDefinition{});
-    ConstraintDefinition ik{ConstraintKind::two_bone, limb.upper, limb.lower, {}, {0, 50}};
+    ConstraintDefinition ik{ConstraintKind::two_bone, limb.upper, limb.lower, {}, {20, 30}};
+    ik.bend = 1;
     const auto ik_id = add(limb.project, "IK", limb.root, ik);
     ConstraintDefinition copy{ConstraintKind::transform, follower, {}, limb.lower};
     copy.order = 1;
@@ -929,7 +930,7 @@ TEST(Rig, OrderedTwoBoneAndTransformMix) {
         near(pose.world()[1].translation, {0, 30});
         near(pose.world()[2].translation, expected);
     };
-    // A fully extended 30+20 chain aimed up places the elbow at (0, 30).
+    // The 30-by-20 right triangle places the positive-bend elbow at (0, 30).
     // The writer must precede any constraint reading its resulting elbow.
     check({0, 15});
     const auto revision = limb.project.revision();
