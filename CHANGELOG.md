@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added deterministic project and skin texture atlas export with PNG pages and region metadata.
+
 - Added selective native project merge for skeletons and clips, including compatible clip import into existing rigs.
 
 - Added clip-local PCM WAV audio references, editable timing, Dopesheet waveforms, scrubbing and timeline WAV export.

@@ -2394,3 +2394,9 @@ Independent review and six focused Release tests passed, including the Metal edi
 **Implemented / PASS on macOS ARM64 Release.** File → Merge Project imports selected skeletons and clips with new destination identities, deterministic names and rebased asset references. Clips can also target existing bind-compatible rigs through the bone-channel transfer contract. Unresolved dependencies reject the entire operation. A successful merge uses one Undo transaction and the project format remains version 6.
 
 Independent review and five focused tests passed. The native fixture verifies selection, collision handling, exact history and reopen. Core fixtures cover compatible clip retargeting, invalid bind and missing asset rejection, ordered siblings, forward references and sequence assets. Windows native editor and D3D12 remain NOT VERIFIED.
+
+## PRO-063 texture atlas export
+
+**Implemented / PASS on macOS ARM64 Release.** File → Export Texture Atlas writes a new directory with PNG pages and a versioned `atlas.json`. Project and skin export include sequence frames, with fallback entries resolved by slot and key for skins. Export supports transparent trim, edge-extruded padding, optional clockwise rotation and page limits. Region metadata records zero-based page index, pixel rectangle, original dimensions and trim bounds. Editor project serialization is unchanged.
+
+Independent review passed. Focused Release checks `renderer.atlas` and `editor.atlas-export` passed 2/2. Coverage is 65/87. Windows native editor and D3D12 runtime remain NOT VERIFIED.

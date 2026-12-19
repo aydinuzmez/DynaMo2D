@@ -1500,16 +1500,21 @@
       "id": "PRO-063",
       "area": "Import and export",
       "requirement": "Texture atlas generation",
-      "equivalent": "Standalone texture assets only",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Deterministic standalone PNG atlas export",
+      "implementation_evidence": [
+        "engine/renderer/atlas.cpp",
+        "editor/application/atlas_export.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-063-texture-atlas-export"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release.",
       "roadmap_ids": [
         "DYN-PRO-COVER-ATLAS"
       ],
-      "gap": "Pack deterministic per-project or per-skin atlas pages with region metadata.",
+      "gap": "Runtime packages and Windows native verification remain separate.",
       "acceptance": "Pack deterministic per-project or per-skin atlas pages with region metadata.",
       "dependencies": [
         "DYN-PRO-COVER-ART"

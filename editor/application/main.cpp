@@ -8,6 +8,7 @@
 #include "editor_style.hpp"
 #include "shortcut_settings.hpp"
 #include "renderer/png.hpp"
+#include "atlas_export.hpp"
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QFile>
@@ -170,6 +171,59 @@ class EditorWindow final : public QMainWindow {
     QSettings* editor_settings = nullptr;
 
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+    bool exercise_atlas_export(const foundation::input::ActionRegistry& actions) {
+        using namespace foundation;
+        QTemporaryDir directory;
+        if (!directory.isValid()) return false;
+        const auto save = directory.filePath("Atlas.dynamo");
+        const auto png = render::encode_png(render::Image{2, 1, {0, 0, 0, 0, 20, 40, 60, 255}});
+        QFile source(directory.filePath("Sprite.png"));
+        if (png.empty() || !source.open(QIODevice::WriteOnly) ||
+            source.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) != static_cast<qint64>(png.size()))
+            return false;
+        source.close();
+        if (!QFile::copy(source.fileName(), directory.filePath("Override.png"))) return false;
+        const auto fixture = viewport->document().execute(std::vector<ProjectCommand>{
+            RegisterAsset{"Sprite.png", {}},
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Bone", rig_transaction_ref(1), {}, {}, BoneDefinition{}},
+            CreateObject{"Slot", rig_transaction_ref(2), {}, {}, SlotDefinition{0, "Sprite"}},
+            CreateObject{"Sprite", rig_transaction_ref(3), {}, {}, RegionDefinition{}, {}, 0},
+            CreateObject{"Skin", rig_transaction_ref(1), {}, {}, SkinDefinition{true, {
+                {rig_transaction_ref(3), "Sprite", rig_transaction_ref(4)},
+                {rig_transaction_ref(3), "Alternate", rig_transaction_ref(4)}}}},
+            RegisterAsset{"Override.png", {}},
+            CreateObject{"Override", rig_transaction_ref(3), {}, {}, RegionDefinition{}, {}, 6},
+            CreateObject{"Variant", rig_transaction_ref(1), {}, {}, SkinDefinition{false, {
+                {rig_transaction_ref(3), "Alternate", rig_transaction_ref(7)}}}}});
+        if (!fixture || !viewport->save_project(save)) return false;
+        const auto revision = viewport->document().revision();
+        const auto verify = [&](const QString& name, int scope) {
+            QObject lifetime;
+            QTimer::singleShot(0, &lifetime, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "project.atlas.export") return;
+                auto* choices = dialog->findChild<QComboBox*>("atlas.scope");
+                auto* target = dialog->findChild<QLineEdit*>("atlas.destination");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!choices || !target || !buttons) { dialog->reject(); return; }
+                choices->setCurrentIndex(scope);
+                target->setText(directory.filePath(name));
+                buttons->button(QDialogButtonBox::Ok)->click();
+                if (dialog->isVisible()) dialog->reject();
+            });
+            QFile manifest(directory.filePath(name + "/atlas.json"));
+            if (!actions.invoke("project.atlas") || !manifest.open(QIODevice::ReadOnly)) return QByteArray{};
+            return manifest.readAll();
+        };
+        const auto whole = verify("ProjectAtlas", 0);
+        const auto skin = verify("SkinAtlas", 2);
+        if (whole.isEmpty() || skin != whole || viewport->document().revision() != revision ||
+            !QFileInfo::exists(directory.filePath("SkinAtlas/page-1.png"))) return false;
+        qInfo("Native project and skin atlas export verified");
+        return true;
+    }
+
     bool exercise_project_merge(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         const auto fail = [](int line) { qWarning() << "Native project merge failed" << line; return false; };
@@ -480,6 +534,7 @@ class EditorWindow final : public QMainWindow {
         });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
         add("project.merge", "Merge Project…", {}, [this] { merge_project(); });
+        add("project.atlas", "Export Texture Atlas…", {}, [this] { foundation::editor::choose_atlas_export(*this, *viewport); });
         add("project.recover", "Recover Project…", {}, [this] {
             const QDir directory(recovery_root_);
             auto names = directory.entryList({"*.dynamo-recovery"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
@@ -1376,7 +1431,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool welcome_smoke = arguments.contains(QStringLiteral("--welcome-smoke"));
     const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
     const bool merge_smoke = arguments.contains(QStringLiteral("--project-merge-smoke"));
-    const bool workspace_smoke = merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
+    const bool atlas_smoke = arguments.contains(QStringLiteral("--atlas-export-smoke"));
+    const bool workspace_smoke = atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke || arguments.contains(QStringLiteral("--gpu-audio-smoke")))
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2189,6 +2245,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (atlas_smoke) {
+                app.exit(fresh && window.exercise_atlas_export(actions) ? 0 : 1);
+                return;
+            }
             if (merge_smoke) {
                 app.exit(fresh && window.exercise_project_merge(actions) ? 0 : 1);
                 return;
