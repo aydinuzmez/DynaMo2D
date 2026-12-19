@@ -406,7 +406,10 @@ void Viewport::draw() {
     auto& items = scene_.items;
     for (auto& item : items)
         item.filter = nearest_ ? render::Filter::nearest : render::Filter::linear;
-    if (!framed_ && !items.empty()) {
+    const auto previous_layout = animate_layout_previous_size_;
+    const bool layout_shrank = previous_layout.isValid() &&
+        (width() < previous_layout.width() || height() < previous_layout.height());
+    if ((!framed_ || layout_shrank) && !items.empty()) {
         BoundingBox2D all;
         for (const auto& item : items) {
             const auto item_bounds = render::bounds(item);
@@ -418,9 +421,20 @@ void Viewport::draw() {
         for (const auto& hitbox : scene_.evaluated_hitboxes) {
             all.expand(hitbox.bounds.minimum); all.expand(hitbox.bounds.maximum);
         }
-        camera_.frame(all);
+        if (!framed_) {
+            camera_.frame(all);
+        } else if (!all.empty()) {
+            const auto a = camera_.screen(all.minimum), b = camera_.screen(all.maximum);
+            if (std::min(a.x, b.x) < 0 || std::max(a.x, b.x) > camera_.viewport.x ||
+                std::min(a.y, b.y) < 0 || std::max(a.y, b.y) > camera_.viewport.y) {
+                const auto zoom = camera_.zoom;
+                camera_.frame(all);
+                camera_.zoom = std::min(camera_.zoom, zoom);
+            }
+        }
         framed_ = true;
     }
+    if (previous_layout.isValid() && size() != previous_layout) animate_layout_previous_size_ = {};
     if (animated_)
         scene_.animate();
     geometry_.rebuild({});
@@ -751,6 +765,11 @@ void Viewport::fail() {
 namespace {
 Vector2 point(QPointF position) { return {position.x(), position.y()}; }
 } // namespace
+
+void Viewport::fit_animate_layout(bool timeline_opened, QSize previous_size) {
+    animate_layout_previous_size_ = timeline_opened ? previous_size : QSize{};
+    if (timeline_opened) schedule_draw();
+}
 
 void Viewport::measure_resize(QSize previous_pixels, std::shared_ptr<ResizeTiming> timing) {
     resize_previous_pixels_ = previous_pixels;

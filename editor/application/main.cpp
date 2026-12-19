@@ -2744,7 +2744,17 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         animation_panel->on_mode_change([&] {
             rig_controls->cancel_mode_gestures();
             router->interrupt();
-        }, workspaces ? std::function<void(bool)>{[&](bool animate) { workspaces->switch_mode(animate); }}
+        }, workspaces ? std::function<void(bool)>{[&](bool animate) {
+                            const bool was_docked = !animation_panel->isHidden() && !animation_panel->isFloating();
+                            const auto previous_size = viewport->size();
+                            workspaces->switch_mode(animate);
+                            if (window.layout()) window.layout()->activate();
+                            const auto target_size = window.centralWidget()->size();
+                            const bool shrank = target_size.width() < previous_size.width() ||
+                                                target_size.height() < previous_size.height();
+                            viewport->fit_animate_layout(animate && !was_docked && !animation_panel->isHidden() &&
+                                                         !animation_panel->isFloating() && shrank, previous_size);
+                        }}
                       : std::function<void(bool)>{});
     std::optional<MeshWindowTrace> mesh_window_trace;
     if (trace_first_frame)
