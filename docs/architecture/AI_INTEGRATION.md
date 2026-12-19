@@ -17,3 +17,9 @@ The [public API](../api/CORE_API.md) and [machine-readable command schema](../ap
 ## Rig automation
 
 The [project edit schema](../api/schemas/project-edit.schema.json) describes typed rig payloads and explicit `rig_update` and `duplicate_bone` commands. A rig reference may use `{"created": 0}` to address an earlier typed create by zero-based command index within the same request. The project resolves aliases before committing stable IDs. Use document identity and expected revision for optimistic concurrency. Future Python and MCP adapters can expose compiled rig inspection and pose diagnostics without requiring a displayed viewport. Interactive pose edits remain local until an explicit setup commit.
+
+## Local stdio host
+
+Build with `FOUNDATION_MCP=ON` and run `foundation_headless mcp PROJECT`. Use `--skill MANIFEST` for an explicitly selected JSON skill or `--project-skills` to discover manifests under the project's `.dynamo-skills` directory. Manifests declare a unique `name`, a `version`, a `prompt`, optional exact-version `dependencies` and an optional trusted Python `script`. Discovery exposes prompts without executing scripts.
+
+Use `--allow-apply` only when the connected client may write the selected project. Run this mode with a single project writer. The plan ID authorizes the client to apply the exact staged rename batch, subject to the stored document revision. It does not represent human approval. With Python enabled, `--allow-skill-script NAME` grants trusted code execution to the named startup-selected manifest. The script inherits host OS permissions even during preview. Transaction validation covers project commands.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional local MCP discovery, scoped transaction preview and Apply, and extensible skill manifests.
+
 - Added optional trusted Python scripting with a console, command preview and explicit Apply.
 
 - Added PSD artwork reimport with automatic layer ID matching and manual mapping while preserving rigging.

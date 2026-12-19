@@ -43,3 +43,9 @@ if(TARGET foundation_python AND TARGET foundation_headless)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/python_script.cmake")
     set_tests_properties(headless.python_script PROPERTIES LABELS background)
 endif()
+
+if(FOUNDATION_MCP AND FOUNDATION_PYTHON AND TARGET foundation_headless)
+    add_test(NAME headless.mcp_workflow COMMAND "${Python_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/mcp_workflow.py" $<TARGET_FILE:foundation_headless>)
+    set_tests_properties(headless.mcp_workflow PROPERTIES LABELS background TIMEOUT 20)
+endif()

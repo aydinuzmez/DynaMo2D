@@ -9,7 +9,16 @@ int project_cli(int argc, char** argv);
 }
 #endif
 
+#ifdef FOUNDATION_MCP
+#include <filesystem>
+namespace foundation { int mcp_server(int argc, char** argv); }
+#endif
+
 int main(int argc, char** argv) {
+#ifdef FOUNDATION_MCP
+    if (argc >= 2 && std::string_view(argv[1]) == "mcp")
+        return foundation::mcp_server(argc, argv);
+#endif
 #ifdef FOUNDATION_PROJECT_CLI
     if (argc > 1) {
         const std::string_view action(argv[1]);

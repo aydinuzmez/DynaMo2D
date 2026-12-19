@@ -2436,3 +2436,9 @@ Independent review and focused native Release tests passed 2/2. The PSD fixture 
 **Implemented / PASS on macOS ARM64 Release with `FOUNDATION_PYTHON=ON`.** The Python console includes a script editor, output and command history, a command preview and explicit Apply. The headless host supports `script PROJECT SCRIPT --dry-run|--apply`. Both modes execute trusted code under host OS permissions. Dry-run withholds DynaMo project command application. Staged typed commands validate against a private snapshot and commit as one guarded transaction. File format is unchanged.
 
 Independent review passed. Focused macOS Release tests passed for native console, headless scripting and the existing project CLI. The fixtures verify isolated interpreter startup, preserved dry-run bytes, diagnostics, invalid batch rejection, stale Apply, exact Undo/Redo and clean process exit. Windows Python native and packaging remain NOT VERIFIED.
+
+## PRO-089 local MCP and core skills
+
+**Implemented / PASS on macOS ARM64 Release with MCP and Python enabled.** The headless stdio server binds one project path at startup. Project inspection and skill discovery are available without write permission. Rename transactions preview on a private snapshot. Apply needs explicit `--allow-apply` and a current plan ID, and assumes exclusive project write ownership. Installed and project skill manifests are versioned and support exact-version dependency validation. Script discovery does not execute code. `--allow-skill-script NAME` independently grants execution to one trusted Python script under host OS permissions.
+
+The focused subprocess suite passes MCP discovery, skill dependency and permission checks, preview, plan ID rejection, one-shot Apply and persisted revision. Windows native and D3D12 remain NOT VERIFIED.

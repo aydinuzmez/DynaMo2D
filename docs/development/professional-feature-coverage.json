@@ -2150,19 +2150,23 @@
       "area": "DynaMo Core extensions",
       "requirement": "Provider-agnostic MCP and core skills",
       "reference": "docs/development/ROADMAP.md#release-scope",
-      "equivalent": "Planned capability and permission boundaries",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Scoped local MCP session and versioned skill manifests",
+      "implementation_evidence": [
+        "engine/platform/mcp_server.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-089-local-mcp-and-core-skills"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release with MCP and Python enabled.",
       "roadmap_ids": [
         "DYN-P09-PLAN01",
         "DYN-P09-PLAN02",
         "DYN-P09-PLAN03",
         "DYN-P09-PLAN04"
       ],
-      "gap": "Verify tool and resource discovery, transactional edit and extensible skill loading under scoped permissions.",
+      "gap": "Local stdio and scoped rename transactions. Windows MCP build and host verification remain open.",
       "acceptance": "Verify tool and resource discovery, transactional edit and extensible skill loading under scoped permissions.",
       "dependencies": [],
       "release": "Core v1.0",
