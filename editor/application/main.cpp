@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "../input/input.hpp"
 #include "../viewport/viewport.hpp"
 #include "animation_panel.hpp"
@@ -173,6 +174,8 @@ class EditorWindow final : public QMainWindow {
     bool exercise_project_merge(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         const auto fail = [](int line) { qWarning() << "Native project merge failed" << line; return false; };
+        std::fputs("PRO-062: fixture entered\n", stderr);
+        std::fflush(stderr);
         QTemporaryDir directory;
         if (!directory.isValid()) return fail(__LINE__);
         const auto destination = directory.filePath("Destination.dynamo");
@@ -189,9 +192,13 @@ class EditorWindow final : public QMainWindow {
         if (!original || !viewport->save_project(destination)) return fail(__LINE__);
         const auto revision = project.revision();
         const auto history = project.history_usage().undo_entries;
+        std::fputs("PRO-062: destination saved\n", stderr);
+        std::fflush(stderr);
         QObject lifetime;
         bool selected = false;
         QTimer::singleShot(0, &lifetime, [&] {
+        std::fputs("PRO-062: picker callback\n", stderr);
+        std::fflush(stderr);
             auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
             if (!picker) return;
             picker->setDirectory(directory.path());
@@ -199,6 +206,8 @@ class EditorWindow final : public QMainWindow {
             if (!filename) { picker->reject(); return; }
             filename->setText("Source.dynamo");
             QTimer::singleShot(0, &lifetime, [&] {
+        std::fputs("PRO-062: selection callback\n", stderr);
+        std::fflush(stderr);
                 auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 if (!dialog || dialog->objectName() != "project.merge.selection") return;
                 auto* rig = dialog->findChild<QCheckBox*>("project.merge.rig");
@@ -210,12 +219,18 @@ class EditorWindow final : public QMainWindow {
                     dialog->accept();
                 } else dialog->reject();
             });
+        std::fputs("PRO-062: picker accept\n", stderr);
+        std::fflush(stderr);
             QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection);
             if (picker->isVisible()) picker->reject();
         });
+        std::fputs("PRO-062: invoke merge action\n", stderr);
+        std::fflush(stderr);
         if (!actions.invoke("project.merge") || !selected || project.revision() != revision + 1 ||
             project.history_usage().undo_entries != history + 1 || project.traversal().size() != 4)
             return fail(__LINE__);
+        std::fputs("PRO-062: merge action returned\n", stderr);
+        std::fflush(stderr);
         ObjectId imported;
         for (const auto id : project.children()) {
             const auto record = project.object(id);
