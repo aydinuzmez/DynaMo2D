@@ -1431,16 +1431,21 @@
       "id": "PRO-060",
       "area": "Import and export",
       "requirement": "Layered PSD import",
-      "equivalent": "No layered artwork importer",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Layered RGB8 PSD import",
+      "implementation_evidence": [
+        "engine/renderer/psd.hpp",
+        "editor/application/psd_import.hpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-060-layered-psd-import"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt editor.",
       "roadmap_ids": [
         "DYN-PRO-COVER-ART"
       ],
-      "gap": "Import layer offsets, visibility and ordering to native attachments with deterministic naming.",
+      "gap": "Flat Normal-blend raster PSD subset. Reimport is tracked under PRO-061.",
       "acceptance": "Import layer offsets, visibility and ordering to native attachments with deterministic naming.",
       "dependencies": [
         "DYN-P07-AC32"

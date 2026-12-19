@@ -2418,3 +2418,9 @@ Independent review passed. The focused Release suite passed 6/6 with `DYNAMO_TES
 **Implemented / PASS on macOS ARM64 Release.** File → Export Frames or Animation writes an OpenRaster frame with named attachment layers in painter order, baked clipping, a merged reference image and a thumbnail. Normal blending is supported. Other blend modes reject without creating an output archive.
 
 Independent review and two focused native Release tests passed. The fixture checks ZIP integrity, top-first ordering, extracted PNG transparency and clipping, merged image entry presence, and atomic unsupported-blend rejection. The project format is unchanged. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-060 layered PSD import
+
+**Implemented / PASS on macOS ARM64 Release.** File → Import Layered PSD imports flat RGB8 raster layers with optional alpha into a saved project. Raw and PackBits pixel data, offsets, order, visibility and deterministic names are supported. Unsupported blends, masks, groups, effects and embedded color profiles reject. Undo removes imported project records and retains generated PNGs for Redo. Project format is unchanged.
+
+Independent review passed. Focused native Release tests passed 2/2. The PSD fixture asserts exact pixels, position, order, hidden state, raw and PackBits decoding, unsupported blend rejection, history and reopen. Windows native editor and D3D12 remain NOT VERIFIED.

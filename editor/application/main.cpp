@@ -10,6 +10,7 @@
 #include "renderer/png.hpp"
 #include "atlas_export.hpp"
 #include "animated_export.hpp"
+#include "psd_import.hpp"
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QFile>
@@ -410,6 +411,82 @@ class EditorWindow final : public QMainWindow {
         return true;
     }
 
+    bool exercise_psd_import(const foundation::input::ActionRegistry& actions) {
+        using namespace foundation;
+        QTemporaryDir directory;
+        if (!directory.isValid()) return false;
+        const auto save = directory.filePath("Art.dynamo");
+        if (!viewport->save_project(save)) return false;
+        QFile input(directory.filePath("Layers.psd"));
+        // Independent PSD v1 fixture with two one-pixel layers in top-first order.
+        const auto bytes = QByteArray::fromHex("38425053000100000000000000030000000400000006000800030000000000000000000000ae000000a60002000000010000000300000002000000040004000000000003000100000003000200000003ffff000000033842494d6e6f726dff0000000000000c000000000000000003496e6b000000020000000100000003000000020004000000000003000100000003000200000003ffff000000033842494d6e6f726dff0002000000000c000000000000000003496e6b0000c800001400002800008000000500006e00001e0000ff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+        if (!input.open(QIODevice::WriteOnly) || input.write(bytes) != bytes.size()) return false;
+        input.close();
+        auto& project = viewport->document();
+        const auto history = project.history_usage().undo_entries;
+        QObject lifetime;
+        QTimer::singleShot(0, &lifetime, [&] {
+            if (auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                picker->setDirectory(directory.path());
+                auto* filename = picker->findChild<QLineEdit*>("fileNameEdit");
+                if (!filename) { picker->reject(); return; }
+                filename->setText("Layers.psd");
+                QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection);
+                if (picker->isVisible()) picker->reject();
+            }
+        });
+        if (!actions.invoke("project.psd_import") || project.history_usage().undo_entries != history + 1 ||
+            project.asset_ids().size() != 2 || project.children().size() != 1) return false;
+        const auto root = project.children().front();
+        const auto bones = project.children(root);
+        std::map<int, std::pair<std::string, bool>> slots;
+        for (const auto bone : bones) {
+            for (const auto child : project.children(bone)) {
+                const auto record = project.object(child);
+                if (const auto* slot = std::get_if<SlotDefinition>(&record->rig))
+                    slots.emplace(slot->order, std::pair{record->name, slot->visible});
+            }
+        }
+        if (slots != std::map<int, std::pair<std::string, bool>>{{0, {"Ink", false}}, {1, {"Ink (2)", true}}})
+            return false;
+        const auto compiled = compile_rig(project, root);
+        if (!compiled) return false;
+        RigPose pose(*compiled);
+        if (pose.regions().size() != 1 || pose.regions().front().world.translation != Vector2{.5, .5})
+            return false;
+        const auto asset = project.asset(pose.regions().front().asset);
+        if (!asset) return false;
+        QFile png(directory.filePath(QString::fromStdString(asset->path)));
+        if (!png.open(QIODevice::ReadOnly)) return false;
+        const auto png_bytes = png.readAll();
+        const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(png_bytes.constData()),
+                                              static_cast<std::size_t>(png_bytes.size())});
+        if (!image || image->rgba != std::vector<std::uint8_t>{200, 20, 40, 128} ||
+            !actions.invoke("history.undo") || project.object(root) || !actions.invoke("history.redo") ||
+            !project.object(root) || !viewport->save_project(save) || !viewport->open_project(save) ||
+            !viewport->document().object(root)) return false;
+        auto rejected_bytes = bytes;
+        const auto blend = rejected_bytes.indexOf("8BIMnorm");
+        if (blend < 0) return false;
+        rejected_bytes.replace(blend + 4, 4, "mul ");
+        QFile rejected(directory.filePath("Unsupported.psd"));
+        if (!rejected.open(QIODevice::WriteOnly) || rejected.write(rejected_bytes) != rejected_bytes.size())
+            return false;
+        rejected.close();
+        const auto stamp = viewport->document().revision();
+        const auto folders = QDir(directory.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        if (editor::import_psd(*viewport, rejected.fileName()).isEmpty() ||
+            viewport->document().revision() != stamp ||
+            QDir(directory.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot) != folders) return false;
+        const auto rle = QByteArray::fromHex("384250530001000000000000000300000001000000010008000300000000000000000000005c0000005400010000000000000000000000010000000100030000000000060001000000060002000000063842494d6e6f726dff0000000000000c000000000000000003496e6b00010002000c0001000200220001000200380000000000000c2238");
+        const auto decoded = render::decode_psd({reinterpret_cast<const std::uint8_t*>(rle.constData()),
+                                                  static_cast<std::size_t>(rle.size())});
+        if (!decoded || decoded->layers.size() != 1 ||
+            decoded->layers.front().image.rgba != std::vector<std::uint8_t>{12, 34, 56, 255}) return false;
+        qInfo("Native PSD layer import, artwork, placement, visibility, history and reopen verified");
+        return true;
+    }
+
     bool exercise_atlas_export(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         QTemporaryDir directory;
@@ -772,6 +849,16 @@ class EditorWindow final : public QMainWindow {
             dialog.exec();
         });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+        add("project.psd_import", "Import Layered PSD…", {}, [this] {
+            const auto session = viewport->project_session();
+            const auto revision = viewport->document().revision();
+            const auto file = QFileDialog::getOpenFileName(this, "Import Layered PSD", {}, "Photoshop PSD (*.psd)");
+            if (file.isEmpty() || session != viewport->project_session() ||
+                revision != viewport->document().revision()) return;
+            const auto error = foundation::editor::import_psd(*viewport, file);
+            statusBar()->showMessage(error.isEmpty() ? QStringLiteral("PSD layers imported.") : error, 8000);
+            refresh_title();
+        });
         add("project.merge", "Merge Project…", {}, [this] { merge_project(); });
         add("project.png_export", "Export Frames or Animation…", {}, [this] { export_png_frames(); });
         add("project.atlas", "Export Texture Atlas…", {}, [this] { foundation::editor::choose_atlas_export(*this, *viewport); });
@@ -1672,7 +1759,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
     const bool merge_smoke = arguments.contains(QStringLiteral("--project-merge-smoke"));
     const bool atlas_smoke = arguments.contains(QStringLiteral("--atlas-export-smoke"));
-    const bool workspace_smoke = atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
+    const bool psd_smoke = arguments.contains(QStringLiteral("--psd-import-smoke"));
+    const bool workspace_smoke = psd_smoke || atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke || arguments.contains(QStringLiteral("--gpu-audio-smoke")))
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2492,6 +2580,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (psd_smoke) {
+                app.exit(fresh && window.exercise_psd_import(actions) ? 0 : 1);
+                return;
+            }
             if (atlas_smoke) {
                 app.exit(fresh && window.exercise_atlas_export(actions) ? 0 : 1);
                 return;

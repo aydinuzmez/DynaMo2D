@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added layered RGB8 PSD import for flat Normal-blend artwork.
+
 - Added editable OpenRaster export for Setup poses and sampled animation frames.
 
 - Added transparent APNG and VP9/Opus WebM export using a user-selected FFmpeg executable.
