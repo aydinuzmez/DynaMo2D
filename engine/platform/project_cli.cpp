@@ -12,6 +12,10 @@
 #include "python_script.hpp"
 #include <pybind11/embed.h>
 #include <fstream>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#include <filesystem>
+#endif
 #endif
 
 #include <array>
@@ -290,6 +294,19 @@ PythonScriptPlan prepare_python_script(const Project& project, std::string_view 
         config.site_import = 0;
         config.install_signal_handlers = 0;
         config.write_bytecode = 0;
+#ifdef __APPLE__
+        Dl_info python_image{};
+        if (dladdr(reinterpret_cast<const void*>(&Py_GetVersion), &python_image) && python_image.dli_fname) {
+            const auto home = std::filesystem::path(python_image.dli_fname).parent_path();
+            if (home.filename() == "DynaMoPython" && home.parent_path().filename() == "Resources") {
+                const auto status = PyConfig_SetBytesString(&config, &config.home, home.c_str());
+                if (PyStatus_Exception(status)) {
+                    PyConfig_Clear(&config);
+                    throw std::runtime_error(status.err_msg ? status.err_msg : "Cannot set bundled Python home");
+                }
+            }
+        }
+#endif
         interpreter.emplace(&config, 0, nullptr, false);
         auto json = py::module_::import("json");
         auto sys = py::module_::import("sys");

@@ -37,3 +37,24 @@ For #237, run `python3 scripts/check_macos_bundle.py /path/to/DynaMo.app` on the
 | Final regression and release acceptance | Run and sign off the release-candidate regressions and distribution checks. |
 
 The local Release bundle is linked to the developer machine's Homebrew Python framework. This is a packaging blocker for a clean machine without that dependency. The preflight provides an early, reproducible check while the Python distribution layout is prepared. No release gate is promoted by this check. Windows desktop and D3D12 runtime verification remain v1.1.
+
+### Embedded Python staging rehearsal
+
+Build the ARM64 Release editor with `FOUNDATION_PYTHON=ON` against a reviewed, versioned CPython framework. Stage into a new location with:
+
+```sh
+python3 scripts/stage_macos_python.py BUILD/editor/foundation_editor.app PYTHON_FRAMEWORK_VERSION_DIR STAGING/DynaMo.app
+```
+
+The stager checks that the editor links to the selected framework, copies the standard library without installed site packages or build configuration, and relocates native dependencies found within that framework. It applies a local ad hoc signature for the rehearsal. Distribution signing, notarization and dependency license review have separate gates.
+
+Copy the bundle to a different location on a clean ARM64 macOS host without the build checkout or Python framework. In the guest graphical session, verify the app signature, then launch the native Python fixture:
+
+```sh
+codesign --verify --deep --strict /path/to/DynaMo.app
+DYNAMO_EXPECT_BUNDLED_PYTHON=1 /path/to/DynaMo.app/Contents/MacOS/foundation_editor --python-console-smoke
+```
+
+Require exit 0 and both `Bundled Python standard library verified` and `Native Python preview, explicit Apply and exact history verified`. The fixture checks module paths, initializes Tcl using bundled scripts and exercises the existing Python console and transaction workflow. A local relocated launch covers only the rehearsal.
+
+**Checkout verification.** The owner accepted the relocated-bundle rehearsal on physical macOS 26.6.1 ARM64 for this development checkpoint. The archive and executable matched their recorded SHA-256 digests, strict ad hoc signature verification passed, and the native console fixture exited successfully with both completion markers. The same archive passed hash and signature verification in an ARM64 macOS 15.2 guest without Homebrew or an external Python framework. Launch there exited 134 before Python initialized. The executable declared a macOS 26.0 minimum and the older OS lacked the required libc++ symbol. Clean installation and launch on a supported macOS host remain open for v1.0 distribution. This artifact's deployment target does not establish the product's minimum supported macOS version.

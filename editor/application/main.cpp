@@ -433,13 +433,27 @@ class EditorWindow final : public QMainWindow {
             auto* run = dialog->findChild<QPushButton*>("python.run");
             auto* apply = dialog->findChild<QPushButton*>("python.apply");
             if (script && output && run && apply) {
-                script->setPlainText("print('preview')\nsubmit([{'type':'create','name':'Script object'}])");
+                const bool bundled = qEnvironmentVariableIsSet("DYNAMO_EXPECT_BUNDLED_PYTHON");
+                const QString probe = bundled ? QStringLiteral(
+                    "import _ssl, _sqlite3, encodings, os, sys, tkinter, zlib\n"
+                    "home = os.path.realpath(sys.prefix)\n"
+                    "assert home.endswith('/Contents/Resources/DynaMoPython'), home\n"
+                    "for module in (_ssl, _sqlite3, encodings, zlib):\n"
+                    "    assert os.path.commonpath([home, os.path.realpath(module.__file__)]) == home, module.__file__\n"
+                    "tcl = tkinter.Tcl()\n"
+                    "assert os.path.commonpath([home, os.path.realpath(tcl.eval('info library'))]) == home\n"
+                    "print('Bundled Python standard library verified')\n") : QString{};
+                script->setPlainText(probe + "print('preview')\nsubmit([{'type':'create','name':'Script object'}])");
                 run->click();
                 if (apply->isEnabled() && project.revision() == stamp && project.children().empty() &&
-                    output->toPlainText().contains("preview")) {
+                    output->toPlainText().contains("preview") &&
+                    (!bundled || output->toPlainText().contains("Bundled Python standard library verified"))) {
+                    if (bundled) qInfo("Bundled Python standard library verified");
                     apply->click();
                     checked = project.children().size() == 1 && project.revision() == stamp + 1 &&
                         project.history_usage().undo_entries == depth + 1 && !apply->isEnabled();
+                } else if (bundled) {
+                    qWarning().noquote() << "Bundled Python console probe failed:" << output->toPlainText();
                 }
             }
             dialog->accept();
