@@ -68,6 +68,11 @@ public static class BuildPackagedRigSmoke
             importer.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }).ToArray();
+        var variants = new[] { "json", "binary", "reversed" };
+        fixture.constraintPlayers = variants.Select((name, index) => AddPlayer(name,
+            RequireRig($"Assets/Constraints/{name}/rig.dynrt"), 16 + index)).ToArray();
+        fixture.constraintPoses = variants.Select(name =>
+            AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/Constraints/{name}/poses.txt")).ToArray();
         var camera = new GameObject("Runtime Camera").AddComponent<Camera>();
         fixture.cameraUnderTest = camera;
         camera.transform.position = new Vector3(0, 0, -10);
@@ -99,7 +104,7 @@ public static class BuildPackagedRigSmoke
     private static DynamoRigAsset RequireRig(string path)
     {
         var asset = AssetDatabase.LoadAssetAtPath<DynamoRigAsset>(path);
-        if (asset == null || asset.ClipCount != (path.StartsWith("Assets/Appearance/") ? 3 : path.StartsWith("Assets/Mesh/") ? 1 : 4)) throw new Exception($"Rig import failed: {path}.");
+        if (asset == null || asset.ClipCount != (path.StartsWith("Assets/Appearance/") ? 3 : (path.StartsWith("Assets/Mesh/") || path.StartsWith("Assets/Constraints/")) ? 1 : 4)) throw new Exception($"Rig import failed: {path}.");
         return asset;
     }
 

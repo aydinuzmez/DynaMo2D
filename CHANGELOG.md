@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Exposed evaluated Unity rig bone transforms and verified ordered constraints and deterministic Physics Reset.
+
 - Added textured mesh deformation playback for Unity runtime packages.
 
 - Added typed Unity runtime event callbacks with exact playback and loop-boundary delivery.

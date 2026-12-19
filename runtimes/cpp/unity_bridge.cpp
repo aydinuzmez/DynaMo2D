@@ -206,6 +206,16 @@ DYNAMO_UNITY_API const char* dynamo_unity_bone(const UnityRig* state, unsigned i
     return state->bone_ids[index].c_str();
 }
 
+DYNAMO_UNITY_API int dynamo_unity_bone_world(const UnityRig* state, unsigned index,
+                                           double* matrix) noexcept {
+    if (!state || !matrix || index >= state->pose.world().size()) return 0;
+    const auto& world = state->pose.world()[index];
+    const std::array values{world.linear.m00, world.linear.m01, world.linear.m10,
+        world.linear.m11, world.translation.x, world.translation.y};
+    std::ranges::copy(values, matrix);
+    return 1;
+}
+
 static int render_layers(UnityRig* state, std::span<const AnimationLayer> layers) noexcept {
     try {
         if (!state->mixer.sample(state->pose, layers)) return -1;

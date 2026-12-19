@@ -28,3 +28,5 @@ Place [PackagedRigSmoke.cs](../../tests/runtime_hosts/unity/Player/PackagedRigSm
 For PRO-073, export the [Appearance fixture](../../tests/runtime_hosts/unity/Player/Appearance) with the same rig ID and manifest name. Place both payloads, the atlas and PNG under `Assets/Appearance` using the filenames above. Require both PRO-073 Player markers.
 
 For PRO-076, run `python3 tests/runtime_hosts/unity/Player/prepare_mesh_reference.py HEADLESS EDITOR UNITY_PROJECT/Assets/Mesh` before building the fixture. The script stages both package encodings, native pose samples and Metal reference frames. Require all six PRO-076 Player markers.
+
+For PRO-077, run `python3 tests/runtime_hosts/unity/Player/prepare_constraint_reference.py HEADLESS UNITY_PROJECT/Assets/Constraints`. The packaged fixture compares the matrices exposed by `CopyBoneTransform` against native samples and independent solver expectations. The returned affine matrix is in rig space.

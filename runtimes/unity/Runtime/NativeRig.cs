@@ -47,6 +47,9 @@ namespace DynaMo2D.Runtime
     {
         private const string Library = "dynamo_runtime_bridge";
 
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_bone_world(NativeRig rig, uint index, [Out] double[] matrix);
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct EventView
         {

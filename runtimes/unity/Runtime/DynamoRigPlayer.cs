@@ -336,6 +336,17 @@ namespace DynaMo2D.Runtime
             Display(count);
         }
 
+        /// Copy the evaluated 2D affine matrix in rig space, before the Unity root transform.
+        /// The array contains m00, m01, m10, m11, x, y.
+        public void CopyBoneTransform(string stableId, double[] matrix)
+        {
+            var index = BoneIndex(stableId);
+            if (matrix == null || matrix.Length != 6)
+                throw new ArgumentException("Expected six affine matrix components.", nameof(matrix));
+            if (rig == null || Native.dynamo_unity_bone_world(rig, index, matrix) != 1)
+                throw new InvalidOperationException("The player has no evaluated pose.");
+        }
+
         private uint BoneIndex(string stableId)
         {
             EnsureEnabled();

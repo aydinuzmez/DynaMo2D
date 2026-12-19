@@ -9,6 +9,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
     public DynamoRigPlayer json;
     public DynamoRigPlayer binary;
     public Camera cameraUnderTest;
+    public DynamoRigPlayer[] constraintPlayers;
+    public TextAsset[] constraintPoses;
     public DynamoRigPlayer meshJson, meshBinary;
     public DynamoRigPlayer appearanceJson, appearanceBinary, appearanceJsonPeer, appearanceBinaryPeer;
     public TextAsset[] meshPoses;
@@ -58,6 +60,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckControls(binary, json, pixels);
             CheckMix(json, binary, pixels);
             CheckMix(binary, json, pixels);
+            CheckConstraints();
             CheckMesh(meshJson, pixels);
             CheckMesh(meshBinary, pixels);
             CheckEvents(json, binary);
@@ -116,6 +119,65 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             target.Release();
             Destroy(target);
             Destroy(pixels);
+        }
+    }
+
+    private void CheckConstraints()
+    {
+        var ids = new[] { 2, 9, 16, 18, 20, 21 };
+        // Aim, transform-after-aim, two-bone IK elbow and 25% path sample.
+        double[][] known = { new[] { 0d, 1 }, new[] { Math.Sqrt(.5), Math.Sqrt(.5) },
+                             new[] { 0d, 30 }, new[] { 0d, 25 } };
+        long[] ticks = { 0, 800, 1200, 1600 };
+        for (int variant = 0; variant < constraintPlayers.Length; ++variant)
+        {
+            var player = constraintPlayers[variant];
+            var rows = constraintPoses[variant].text.Split('\n');
+            var matrix = new double[6];
+            void Check(int checkpoint)
+            {
+                var expected = Array.ConvertAll(rows[checkpoint].Split(','),
+                    value => double.Parse(value, System.Globalization.CultureInfo.InvariantCulture));
+                for (int bone = 0; bone < ids.Length; ++bone)
+                {
+                    player.CopyBoneTransform($"bf29d7e4632e16f0{ids[bone]:x16}", matrix);
+                    for (int part = 0; part < 6; ++part)
+                        if (Math.Abs(expected[bone * 6 + part] - matrix[part]) > 1e-9)
+                            throw new Exception($"{player.name}, tick {player.CurrentTick}, bone {bone}, component {part}: {matrix[part]} vs native {expected[bone * 6 + part]}.");
+                    if (bone < 2 && checkpoint == 1 && Math.Abs(matrix[4] - (bone == 0 ? 1 : variant == 2 ? 3 : 2.2)) > 1e-9)
+                        throw new Exception("Independent order/force oracle mismatch.");
+                    if (bone == 0 && checkpoint == 2 && matrix[4] != 0)
+                        throw new Exception("Keyed reset did not restore the driver at the exact tick.");
+                    if (bone == 0 && checkpoint == 3 && Math.Abs(matrix[4] - .25) > 1e-9)
+                        throw new Exception("Secondary motion did not restart after reset.");
+                    if (bone >= 2)
+                    {
+                        var component = bone < 4 ? 0 : 4;
+                        var second = bone < 4 ? 2 : 5;
+                        if (Math.Abs(matrix[component] - known[bone - 2][0]) > 1e-8 ||
+                            Math.Abs(matrix[second] - known[bone - 2][1]) > 1e-8)
+                            throw new Exception($"Independent constraint oracle for bone {ids[bone]}: {string.Join(",", matrix)}.");
+                    }
+                }
+            }
+
+            player.Play(0);
+            for (int step = 0; step < ticks.Length; ++step)
+            {
+                if (step != 0) player.AdvanceTicks(ticks[step] - ticks[step - 1]);
+                Check(step);
+            }
+            for (int step = ticks.Length - 1; step >= 0; --step)
+            {
+                player.Seek(0, ticks[step]);
+                Check(step);
+            }
+            player.Seek(0, 1600);
+            player.ShowPose();
+            Check(0);
+            player.Seek(0, 1600);
+            Check(3);
+            Debug.Log($"PRO-077 {player.name} ordered native affine parity, secondary motion and keyed reset PASS");
         }
     }
 
