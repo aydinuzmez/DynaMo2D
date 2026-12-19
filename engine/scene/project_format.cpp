@@ -479,6 +479,214 @@ ProjectResult<EditReceipt> ProjectFormat::make_external_unique(
     return owner.execute(MakeUnique{id, std::move(name), std::move(copy)}, context);
 }
 
+ProjectResult<EditReceipt> ProjectFormat::merge(
+    Project& destination, const Project& source, const std::filesystem::path& source_directory,
+    const std::filesystem::path& destination_directory, std::span<const ObjectId> rigs,
+    std::span<const std::pair<ObjectId, ObjectId>> clips, EditContext context) {
+    if (const auto checked = destination.state_->check_context(context); !checked)
+        return std::unexpected(checked.error());
+    if (rigs.empty() && clips.empty()) return fail(invalid_reference, "Select at least one skeleton or clip");
+    const auto skeleton = [](const Project& project, ObjectId id) {
+        const auto record = project.object(id);
+        return record && std::holds_alternative<SkeletonDefinition>(record->rig);
+    };
+    std::vector<ProjectCommand> commands;
+    std::map<ObjectId, ObjectId> mapped;
+    std::map<ObjectId, std::size_t> create_indices;
+    // This plan contains only one-ID allocations. Capture the draft's next
+    // identity under the same edit context so forward rig references can be
+    // populated before the complete batch is validated and published.
+    auto next = destination.state_->next_id;
+    const auto scope = destination.state_->identity_scope;
+    std::map<AssetId, AssetId> assets;
+    std::map<std::string, AssetRecord> destination_assets;
+    for (const auto id : destination.asset_ids()) {
+        auto record = *destination.asset(id);
+        destination_assets.emplace(record.path, std::move(record));
+    }
+    std::set<std::string> names;
+    for (const auto id : destination.children()) names.insert(destination.object(id)->name);
+    const auto unique_name = [&](const std::string& name) {
+        auto candidate = name;
+        for (std::size_t suffix = 2; !names.insert(candidate).second; ++suffix)
+            candidate = name + " (" + std::to_string(suffix) + ")";
+        return candidate;
+    };
+    const auto asset_ref = [&](AssetId id) -> ProjectResult<AssetId> {
+        if (!id) return AssetId{};
+        if (const auto found = assets.find(id); found != assets.end()) return found->second;
+        const auto record = source.asset(id);
+        if (!record) return fail(invalid_reference, "Missing source asset registration");
+        std::error_code ec;
+        const auto base = std::filesystem::canonical(destination_directory, ec);
+        if (ec) return fail(io, "Cannot resolve destination asset directory");
+        const auto source_path = std::filesystem::canonical(
+            source_directory / std::filesystem::path(std::u8string(record->path.begin(), record->path.end())), ec);
+        if (ec || !std::filesystem::is_regular_file(source_path, ec) || ec)
+            return fail(io, "Cannot resolve merged asset: " + record->path);
+        const auto relative = source_path.lexically_relative(base).generic_u8string();
+        const std::string path(relative.begin(), relative.end());
+        const auto linked = path.starts_with("../");
+        if (!project_detail::valid_asset_path(path, linked))
+            return fail(invalid_path, "Merged asset cannot be rebased: " + record->path);
+        AssetId result;
+        if (const auto found = destination_assets.find(path); found != destination_assets.end()) {
+            if (found->second.metadata != record->metadata)
+                return fail(duplicate, "Merged asset metadata conflicts: " + path);
+            result = found->second.id;
+        } else {
+            if (next == std::numeric_limits<std::uint64_t>::max())
+                return fail(exhausted, "Identity space exhausted");
+            result = {scope, next++};
+            commands.emplace_back(RegisterAsset{path, record->metadata, linked});
+            destination_assets.emplace(path, AssetRecord{result, path, record->metadata, linked});
+        }
+        assets.emplace(id, result);
+        return result;
+    };
+    const auto create = [&](const ObjectRecord& record, std::string name, ObjectId parent,
+                            RigDefinition rig) -> ProjectResult<ObjectId> {
+        const auto asset = asset_ref(record.asset);
+        if (!asset) return std::unexpected(asset.error());
+        CreateObject command{std::move(name), parent, record.local, *asset, std::move(rig)};
+        if (next == std::numeric_limits<std::uint64_t>::max())
+            return fail(exhausted, "Identity space exhausted");
+        const ObjectId id{scope, next++};
+        create_indices.emplace(id, commands.size());
+        commands.emplace_back(std::move(command));
+        return id;
+    };
+    std::vector<ObjectRecord> records;
+    for (const auto rig : rigs) {
+        if (!skeleton(source, rig) || mapped.contains(rig))
+            return fail(invalid_reference, "Expected distinct source skeletons");
+        std::vector<ObjectId> queue{rig};
+        for (std::size_t i = 0; i < queue.size(); ++i) {
+            auto record = *source.object(queue[i]);
+            const auto root = !i;
+            const auto copy = create(record, root ? unique_name(record.name) : record.name,
+                                      root ? ObjectId{} : mapped.at(record.parent),
+                                      root ? record.rig : RigDefinition{});
+            if (!copy) return std::unexpected(copy.error());
+            mapped.emplace(record.id, *copy);
+            if (!root) records.push_back(std::move(record));
+            const auto children = source.ordered_children(queue[i]);
+            queue.insert(queue.end(), children.begin(), children.end());
+        }
+    }
+    for (auto& record : records) {
+        bool complete = true;
+        const auto map_id = [&](ObjectId& id) {
+            if (!id) return;
+            const auto found = mapped.find(id);
+            if (found == mapped.end()) complete = false;
+            else id = found->second;
+        };
+        std::visit([&]<class Type>(Type& value) {
+            if constexpr (std::is_same_v<Type, SkinDefinition>) {
+                for (auto& id : value.bones) map_id(id);
+                for (auto& id : value.constraints) map_id(id);
+                for (auto& entry : value.entries) { map_id(entry.slot); map_id(entry.region); }
+            } else if constexpr (std::is_same_v<Type, ConstraintDefinition>) {
+                map_id(value.bone); map_id(value.child); map_id(value.target);
+                for (auto& id : value.path_bones) map_id(id);
+            } else if constexpr (std::is_same_v<Type, MeshDefinition>) {
+                for (auto& bone : value.bones) map_id(bone.id);
+                for (auto& vertex : value.vertices)
+                    for (auto& influence : vertex.influences) map_id(influence.bone);
+            } else if constexpr (std::is_same_v<Type, WarpDefinition>) {
+                for (auto& id : value.additional_meshes) map_id(id);
+            } else if constexpr (std::is_same_v<Type, DriveDefinition>) {
+                map_id(value.source); map_id(value.target);
+            } else if constexpr (std::is_same_v<Type, PathAttachmentDefinition>) {
+                for (auto& knot : value.knots)
+                    for (auto* point : {&knot.position, &knot.incoming, &knot.outgoing})
+                        for (auto& influence : point->influences) map_id(influence.bone);
+            } else if constexpr (std::is_same_v<Type, ClippingAttachmentDefinition>) {
+                map_id(value.end_slot);
+            } else if constexpr (std::is_same_v<Type, MeshAttachmentDefinition>) {
+                map_id(value.mesh); map_id(value.source_attachment);
+            }
+        }, record.rig);
+        if (!complete) return fail(invalid_reference, "Merged skeleton has an unresolved object reference");
+        const auto resolve_sequence = [&](ImageSequence& sequence) -> ProjectResult<void> {
+            for (auto& id : sequence.frames) {
+                const auto ref = asset_ref(id);
+                if (!ref) return std::unexpected(ref.error());
+                id = *ref;
+            }
+            return {};
+        };
+        if (auto* region = std::get_if<RegionDefinition>(&record.rig)) {
+            if (const auto result = resolve_sequence(region->sequence); !result) return std::unexpected(result.error());
+        }
+        if (auto* mesh = std::get_if<MeshAttachmentDefinition>(&record.rig)) {
+            if (const auto result = resolve_sequence(mesh->sequence); !result) return std::unexpected(result.error());
+        }
+        std::get<CreateObject>(commands.at(create_indices.at(mapped.at(record.id)))).rig = std::move(record.rig);
+    }
+    using Paths = std::map<std::vector<std::string>, ObjectRecord>;
+    const auto bone_paths = [](const Project& project, ObjectId rig) -> std::optional<Paths> {
+        Paths paths;
+        std::vector<std::pair<ObjectId, std::vector<std::string>>> work{{rig, {}}};
+        while (!work.empty()) {
+            auto [parent, prefix] = std::move(work.back());
+            work.pop_back();
+            for (const auto id : project.children(parent)) {
+                const auto record = project.object(id);
+                if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
+                auto path = prefix;
+                path.push_back(record->name);
+                if (!paths.emplace(path, *record).second) return {};
+                work.emplace_back(id, std::move(path));
+            }
+        }
+        return paths;
+    };
+    std::set<ObjectId> selected_clips;
+    for (const auto& [clip_id, target] : clips) {
+        const auto record = source.object(clip_id);
+        const auto* definition = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+        if (!definition || !selected_clips.insert(clip_id).second)
+            return fail(invalid_reference, "Expected distinct source animation clips");
+        auto clip = *definition;
+        std::map<ObjectId, ObjectId> bone_mapping;
+        if (target) {
+            if (!skeleton(destination, target)) return fail(invalid_reference, "Invalid destination skeleton");
+            if (source.object(clip.rig)->local != destination.object(target)->local)
+                return fail(invalid_reference, "Clip transfer requires matching skeleton transforms");
+            const auto src = bone_paths(source, clip.rig), dst = bone_paths(destination, target);
+            if (!src || !dst || src->size() != dst->size())
+                return fail(invalid_reference, "Clip transfer requires matching unique bone paths");
+            for (const auto& [path, bone] : *src) {
+                const auto found = dst->find(path);
+                if (found == dst->end() || found->second.local != bone.local)
+                    return fail(invalid_reference, "Clip transfer requires matching bind transforms");
+                const auto& a = std::get<BoneDefinition>(bone.rig);
+                const auto& b = std::get<BoneDefinition>(found->second.rig);
+                if (a.inheritance != b.inheritance || a.length != b.length)
+                    return fail(invalid_reference, "Clip transfer requires matching bone inheritance and length");
+                bone_mapping.emplace(bone.id, found->second.id);
+            }
+            clip.rig = target;
+        } else {
+            const auto rig = mapped.find(clip.rig);
+            if (rig == mapped.end()) return fail(invalid_reference, "Select the source skeleton for this clip");
+            clip.rig = rig->second;
+        }
+        for (auto& track : clip.tracks) {
+            const auto& mapping = target ? bone_mapping : mapped;
+            const auto match = mapping.find(track.target);
+            if (match == mapping.end() || (target && track.channel > AnimationChannel::shear_y))
+                return fail(invalid_reference, "Clip has a channel without a compatible target");
+            track.target = match->second;
+        }
+        const auto copied = create(*record, unique_name(record->name), {}, std::move(clip));
+        if (!copied) return std::unexpected(copied.error());
+    }
+    return destination.execute(commands, {destination.id(), destination.revision()});
+}
+
 ProjectResult<std::unique_ptr<Project>> ProjectFormat::save_as(
     const Project& source, const std::filesystem::path& source_directory,
     const std::filesystem::path& destination) {

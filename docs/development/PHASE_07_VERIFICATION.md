@@ -2388,3 +2388,9 @@ Foundation 50423593368 passed both Windows jobs on prior correction dd8767a. Cor
 **Implemented / PASS on macOS ARM64 Release.** Save the project and place a mono or stereo PCM WAV (8, 16, 24 or 32 bit) inside its folder before importing it from the Animation menu. Each clip can reference one WAV with a signed delay. The Dopesheet shows its waveform. Playback and scrubbing share the sample grid used for timeline WAV export. Save/reopen preserves the relative reference and offset.
 
 Independent review and six focused Release tests passed, including the Metal editor fixture for import, exact waveform peaks, offset, output queue submission, short-loop recovery, exported samples, history and reopen. Audio device latency was not measured. Windows native audio and D3D12 remain NOT VERIFIED.
+
+## PRO-062 native project and clip merge
+
+**Implemented / PASS on macOS ARM64 Release.** File → Merge Project imports selected skeletons and clips with new destination identities, deterministic names and rebased asset references. Clips can also target existing bind-compatible rigs through the bone-channel transfer contract. Unresolved dependencies reject the entire operation. A successful merge uses one Undo transaction and the project format remains version 6.
+
+Independent review and five focused tests passed. The native fixture verifies selection, collision handling, exact history and reopen. Core fixtures cover compatible clip retargeting, invalid bind and missing asset rejection, ordered siblings, forward references and sequence assets. Windows native editor and D3D12 remain NOT VERIFIED.

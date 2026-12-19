@@ -1473,16 +1473,21 @@
       "id": "PRO-062",
       "area": "Import and export",
       "requirement": "Native project and clip merge",
-      "equivalent": "Native format supports open and save",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Selective native project merge and compatible clip import",
+      "implementation_evidence": [
+        "engine/scene/project_format.cpp",
+        "editor/application/main.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-062-native-project-and-clip-merge"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt editor.",
       "roadmap_ids": [
         "DYN-PRO-COVER-TRANSFER"
       ],
-      "gap": "Merge chosen skeletons and clips with collision handling, references and atomic undo.",
+      "gap": "Windows native editor workflow remains NOT VERIFIED.",
       "acceptance": "Merge chosen skeletons and clips with collision handling, references and atomic undo.",
       "dependencies": [
         "DYN-P07-AC13",

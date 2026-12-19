@@ -40,6 +40,13 @@ public:
     [[nodiscard]] static ProjectResult<EditReceipt>
     make_external_unique(Project& owner, ObjectId character, std::string name,
                          const std::filesystem::path& directory, EditContext context = {});
+    /// Atomically imports selected skeletons and clips. A clip target of zero
+    /// imports it with its selected source skeleton. Nonzero targets use
+    /// compatible bone-only transfer into an existing destination skeleton.
+    [[nodiscard]] static ProjectResult<EditReceipt>
+    merge(Project& destination, const Project& source, const std::filesystem::path& source_directory,
+          const std::filesystem::path& destination_directory, std::span<const ObjectId> rigs,
+          std::span<const std::pair<ObjectId, ObjectId>> clips, EditContext context = {});
     /// Saves a relocated authoring copy. The source session is untouched.
     [[nodiscard]] static ProjectResult<std::unique_ptr<Project>>
     save_as(const Project& source, const std::filesystem::path& source_directory,

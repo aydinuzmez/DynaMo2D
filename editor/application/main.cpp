@@ -38,6 +38,9 @@
 #include <QVBoxLayout>
 #include <QElapsedTimer>
 #include <QFileDialog>
+#include <QComboBox>
+#include <QScrollArea>
+#include <QFormLayout>
 #include <QFileInfo>
 #include <QMainWindow>
 #include <QMenuBar>
@@ -165,6 +168,167 @@ class EditorWindow final : public QMainWindow {
   public:
     foundation::Viewport* viewport = nullptr;
     QSettings* editor_settings = nullptr;
+
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    bool exercise_project_merge(const foundation::input::ActionRegistry& actions) {
+        using namespace foundation;
+        const auto fail = [](int line) { qWarning() << "Native project merge failed" << line; return false; };
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        const auto destination = directory.filePath("Destination.dynamo");
+        const auto source_path = directory.filePath("Source.dynamo");
+        Project source;
+        const auto fixture = source.execute(std::vector<ProjectCommand>{
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{10}},
+            CreateObject{"Walk", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 48000}}});
+        if (!fixture || !ProjectFormat::save(source, std::filesystem::path(source_path.toStdU16String())))
+            return fail(__LINE__);
+        auto& project = viewport->document();
+        const auto original = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}});
+        if (!original || !viewport->save_project(destination)) return fail(__LINE__);
+        const auto revision = project.revision();
+        const auto history = project.history_usage().undo_entries;
+        QObject lifetime;
+        bool selected = false;
+        QTimer::singleShot(0, &lifetime, [&] {
+            auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if (!picker) return;
+            picker->setDirectory(directory.path());
+            auto* filename = picker->findChild<QLineEdit*>("fileNameEdit");
+            if (!filename) { picker->reject(); return; }
+            filename->setText("Source.dynamo");
+            QTimer::singleShot(0, &lifetime, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "project.merge.selection") return;
+                auto* rig = dialog->findChild<QCheckBox*>("project.merge.rig");
+                auto* clip = dialog->findChild<QComboBox*>("project.merge.clip");
+                if (rig && clip) {
+                    rig->setChecked(true);
+                    clip->setCurrentIndex(1);
+                    selected = true;
+                    dialog->accept();
+                } else dialog->reject();
+            });
+            QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection);
+            if (picker->isVisible()) picker->reject();
+        });
+        if (!actions.invoke("project.merge") || !selected || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history + 1 || project.traversal().size() != 4)
+            return fail(__LINE__);
+        ObjectId imported;
+        for (const auto id : project.children()) {
+            const auto record = project.object(id);
+            if (record && std::holds_alternative<AnimationDefinition>(record->rig)) imported = id;
+        }
+        if (!imported) return fail(__LINE__);
+        const auto clip = project.object(imported);
+        const auto rig = project.object(std::get<AnimationDefinition>(clip->rig).rig);
+        if (!rig || rig->name == "Rig" || project.children(rig->id).size() != 1 ||
+            !actions.invoke("history.undo") || project.traversal().size() != 1 ||
+            !actions.invoke("history.redo") || project.object(imported) != clip ||
+            !viewport->save_project(destination) || !viewport->open_project(destination) ||
+            viewport->document().object(imported) != clip) return fail(__LINE__);
+        qInfo("Native project merge selection, naming, atomic history and reopen verified");
+        return true;
+    }
+
+    void merge_project() {
+        using namespace foundation;
+        const auto target_path = viewport->project_path();
+        if (target_path.isEmpty()) {
+            statusBar()->showMessage("Save the destination project before merging.", 5000);
+            return;
+        }
+        const auto session = viewport->project_session();
+        const EditContext context{viewport->document().id(), viewport->document().revision()};
+        const auto source_path = QFileDialog::getOpenFileName(this, "Merge Project", target_path, "DynaMo projects (*.dynamo)");
+        if (source_path.isEmpty()) return;
+        const auto path = [](const QString& value) { return std::filesystem::path(value.toStdU16String()); };
+        auto source = ProjectFormat::load(path(source_path));
+        if (!source) {
+            statusBar()->showMessage(QString::fromStdString(source.error().detail), 8000);
+            return;
+        }
+        const auto current = [&] {
+            return viewport->project_session() == session && viewport->project_path() == target_path &&
+                   viewport->document().revision() == context.revision;
+        };
+        if (!current()) return;
+        QDialog dialog(this);
+        dialog.setObjectName("project.merge.selection");
+        dialog.setWindowTitle("Merge Project");
+        QVBoxLayout layout(&dialog);
+        QLabel help("Select skeletons to import. For each clip, choose its imported skeleton or an existing compatible rig.", &dialog);
+        help.setWordWrap(true);
+        layout.addWidget(&help);
+        QScrollArea scroll(&dialog);
+        scroll.setWidgetResizable(true);
+        auto* contents = new QWidget(&scroll);
+        auto* form = new QFormLayout(contents);
+        std::vector<std::pair<ObjectId, QCheckBox*>> rigs;
+        std::vector<std::pair<ObjectId, QComboBox*>> clips;
+        std::vector<std::pair<ObjectId, QString>> targets;
+        for (const auto id : viewport->document().children()) {
+            const auto record = viewport->document().object(id);
+            if (record && std::holds_alternative<SkeletonDefinition>(record->rig))
+                targets.emplace_back(id, QString::fromStdString(record->name));
+        }
+        for (const auto id : (*source)->children()) {
+            const auto record = (*source)->object(id);
+            if (record && std::holds_alternative<SkeletonDefinition>(record->rig)) {
+                auto* box = new QCheckBox(QString::fromStdString(record->name), contents);
+                box->setObjectName("project.merge.rig");
+                rigs.emplace_back(id, box);
+                form->addRow("Skeleton", box);
+            }
+        }
+        for (const auto id : (*source)->children()) {
+            const auto record = (*source)->object(id);
+            const auto* clip = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+            if (!clip) continue;
+            auto* choices = new QComboBox(contents);
+            choices->setObjectName("project.merge.clip");
+            choices->addItem("Skip");
+            const auto owner = (*source)->object(clip->rig);
+            choices->addItem("Import with " + QString::fromStdString(owner->name));
+            for (const auto& [target, name] : targets) choices->addItem("Existing rig: " + name);
+            const auto name = QString::fromStdString(record->name);
+            choices->setAccessibleName(name);
+            auto* label = new QLabel(name, contents);
+            label->setTextFormat(Qt::PlainText);
+            label->setBuddy(choices);
+            form->addRow(label, choices);
+            clips.emplace_back(id, choices);
+        }
+        scroll.setWidget(contents);
+        layout.addWidget(&scroll);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        buttons.button(QDialogButtonBox::Ok)->setText("Merge");
+        layout.addWidget(&buttons);
+        connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        dialog.resize(570, 380);
+        if (dialog.exec() != QDialog::Accepted || !current()) return;
+        std::vector<ObjectId> selected_rigs;
+        std::vector<std::pair<ObjectId, ObjectId>> selected_clips;
+        for (const auto& [id, box] : rigs)
+            if (box->isChecked()) selected_rigs.push_back(id);
+        for (const auto& [id, choices] : clips) {
+            const auto index = choices->currentIndex();
+            if (index > 0) selected_clips.emplace_back(id, index == 1 ? ObjectId{} : targets.at(static_cast<std::size_t>(index - 2)).first);
+        }
+        const auto result = ProjectFormat::merge(viewport->document(), **source,
+            path(QFileInfo(source_path).absolutePath()), path(QFileInfo(target_path).absolutePath()),
+            selected_rigs, selected_clips, context);
+        if (!result) {
+            statusBar()->showMessage(QString::fromStdString(result.error().detail), 8000);
+            return;
+        }
+        refresh_title();
+        statusBar()->showMessage("Project selection merged.", 5000);
+    }
+#endif
 
     void setup_files(foundation::input::ActionRegistry& registry) {
         using namespace foundation::input;
@@ -315,6 +479,7 @@ class EditorWindow final : public QMainWindow {
             dialog.exec();
         });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+        add("project.merge", "Merge Project…", {}, [this] { merge_project(); });
         add("project.recover", "Recover Project…", {}, [this] {
             const QDir directory(recovery_root_);
             auto names = directory.entryList({"*.dynamo-recovery"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
@@ -1210,7 +1375,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool preferences_smoke = arguments.contains(QStringLiteral("--preferences-smoke"));
     const bool welcome_smoke = arguments.contains(QStringLiteral("--welcome-smoke"));
     const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
-    const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
+    const bool merge_smoke = arguments.contains(QStringLiteral("--project-merge-smoke"));
+    const bool workspace_smoke = merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke || arguments.contains(QStringLiteral("--gpu-audio-smoke")))
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2023,6 +2189,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+            if (merge_smoke) {
+                app.exit(fresh && window.exercise_project_merge(actions) ? 0 : 1);
+                return;
+            }
             if (preferences_smoke) {
                 app.exit(fresh && window.exercise_display_settings(actions) &&
                     foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) ? 0 : 1);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added selective native project merge for skeletons and clips, including compatible clip import into existing rigs.
+
 - Added clip-local PCM WAV audio references, editable timing, Dopesheet waveforms, scrubbing and timeline WAV export.
 
 - Added keyable Path and Physics parameters and clip-local Physics Reset events.

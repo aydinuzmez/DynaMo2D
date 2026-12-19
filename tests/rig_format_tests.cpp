@@ -12,6 +12,66 @@
 
 namespace foundation {
 namespace {
+TEST(RigFormat, MergeSelectedSkeletonAndCompatibleClipAtomically) {
+    Project source, destination;
+    const auto fixture = [](Project& project) {
+        return project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{12}},
+            CreateObject{"Motion", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 4800, 24, {},
+                {{rig_transaction_ref(1), AnimationChannel::translation_x, {{1, 1200, 7.}}}}}}});
+    };
+    const auto from = fixture(source), to = fixture(destination);
+    ASSERT_TRUE(from);
+    ASSERT_TRUE(to);
+    const auto source_ids = from->created_objects, destination_ids = to->created_objects;
+    const auto before = ProjectFormat::encode(destination);
+    const auto source_before = ProjectFormat::encode(source);
+    ASSERT_TRUE(before);
+    ASSERT_TRUE(source_before);
+    const auto history = destination.history_usage();
+    const std::array rigs{source_ids[0]};
+    const std::array clips{std::pair{source_ids[2], ObjectId{}}};
+    const auto merged = ProjectFormat::merge(destination, source, {}, {}, rigs, clips);
+    ASSERT_TRUE(merged) << merged.error().detail;
+    ASSERT_EQ(merged->created_objects.size(), 3);
+    const auto new_ids = merged->created_objects;
+    EXPECT_EQ(destination.object(new_ids[0])->name, "Rig (2)");
+    EXPECT_EQ(destination.object(new_ids[1])->parent, new_ids[0]);
+    EXPECT_EQ(destination.object(new_ids[2])->name, "Motion (2)");
+    const auto clip = std::get<AnimationDefinition>(destination.object(new_ids[2])->rig);
+    EXPECT_EQ(clip.rig, new_ids[0]);
+    ASSERT_EQ(clip.tracks.size(), 1);
+    EXPECT_EQ(clip.tracks.front().target, new_ids[1]);
+    EXPECT_EQ(destination.history_usage().undo_entries, history.undo_entries + 1);
+    ASSERT_TRUE(destination.undo());
+    EXPECT_FALSE(destination.object(new_ids[0]));
+    ASSERT_TRUE(destination.redo());
+    const auto encoded = ProjectFormat::encode(destination);
+    ASSERT_TRUE(encoded);
+    const auto reopened = ProjectFormat::decode(*encoded);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ((*reopened)->object(new_ids[2]), destination.object(new_ids[2]));
+    const std::array target{std::pair{source_ids[2], destination_ids[0]}};
+    const auto copied = ProjectFormat::merge(destination, source, {}, {}, {}, target);
+    ASSERT_TRUE(copied) << copied.error().detail;
+    const auto copied_clip = std::get<AnimationDefinition>(destination.object(copied->created_objects.front())->rig);
+    EXPECT_EQ(copied_clip.rig, destination_ids[0]);
+    EXPECT_EQ(copied_clip.tracks.front().target, destination_ids[1]);
+    EXPECT_EQ(*ProjectFormat::encode(source), *source_before);
+    ASSERT_TRUE(destination.execute(UpdateTransform{destination_ids[0], {{}, {8, 0}}}));
+    EXPECT_FALSE(ProjectFormat::merge(destination, source, {}, {}, {}, target));
+    ASSERT_TRUE(destination.undo());
+    ASSERT_TRUE(destination.execute(UpdateRig{destination_ids[1], BoneDefinition{13}}));
+    const auto reject_before = ProjectFormat::encode(destination);
+    const auto revision = destination.revision();
+    const auto undo_before = destination.history_usage().undo_entries;
+    EXPECT_FALSE(ProjectFormat::merge(destination, source, {}, {}, rigs, target));
+    EXPECT_EQ(destination.revision(), revision);
+    EXPECT_EQ(destination.history_usage().undo_entries, undo_before);
+    EXPECT_EQ(*ProjectFormat::encode(destination), *reject_before);
+}
+
 TEST(RigFormat, AudioReferenceAtomicHistoryAndPcmExport) {
     Project project;
     const auto rig = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}});
@@ -107,6 +167,59 @@ TEST(RigFormat, PcmWavWidthsStereoAndMalformedChunks) {
     EXPECT_FALSE(decode_pcm_wav(fixture(16,2,{1})));
     stereo[20]=std::byte{3}; // IEEE float instead of PCM.
     EXPECT_FALSE(decode_pcm_wav(stereo));
+}
+
+TEST(RigFormat, MergeRebasesAssetsAndRejectsMissingSequenceFrame) {
+    Project source, destination;
+    const auto root = std::filesystem::temp_directory_path() / ("dynamo-merge-" + id_string(source.id()));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup{root};
+    const auto origin = root / "source", target = root / "destination";
+    ASSERT_TRUE(std::filesystem::create_directories(origin));
+    ASSERT_TRUE(std::filesystem::create_directories(target));
+    std::ofstream(origin / "a.png").put('a');
+    const auto assets = source.execute(std::vector<ProjectCommand>{
+        RegisterAsset{"a.png", {}}, RegisterAsset{"b.png", {}}});
+    ASSERT_TRUE(assets);
+    RegionDefinition region;
+    region.sequence.frames = assets->created_assets;
+    const auto ref = rig_transaction_ref;
+    const auto fixture = source.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Slot", ref(1), {}, {}, SlotDefinition{0, "art"}},
+        CreateObject{"Art", ref(2), {}, assets->created_assets.front(), region},
+        CreateObject{"Skin", ref(0), {}, {}, SkinDefinition{true, {{ref(2), "art", ref(3)}}}},
+        CreateObject{"Second Bone", ref(0), {}, {}, BoneDefinition{}}});
+    ASSERT_TRUE(fixture) << fixture.error().detail;
+    ASSERT_TRUE(source.execute(OrderObjects{{fixture->created_objects.back()},
+                                           fixture->created_objects.front(), fixture->created_objects[1]}));
+    const std::array rigs{fixture->created_objects.front()};
+    EXPECT_FALSE(ProjectFormat::merge(destination, source, origin, target, rigs, {}));
+    EXPECT_TRUE(destination.children().empty());
+    EXPECT_TRUE(destination.asset_ids().empty());
+    EXPECT_EQ(destination.history_usage().undo_entries, 0);
+    std::ofstream(origin / "b.png").put('b');
+    const auto merged = ProjectFormat::merge(destination, source, origin, target, rigs, {});
+    ASSERT_TRUE(merged) << merged.error().detail;
+    ASSERT_EQ(merged->created_assets.size(), 2);
+    EXPECT_EQ(destination.asset(merged->created_assets[0])->path, "../source/a.png");
+    EXPECT_EQ(destination.asset(merged->created_assets[1])->path, "../source/b.png");
+    const auto ordered = destination.ordered_children(merged->created_objects.front());
+    ASSERT_EQ(ordered.size(), 3);
+    EXPECT_EQ(destination.object(ordered[0])->name, "Second Bone");
+    EXPECT_EQ(destination.object(ordered[1])->name, "Bone");
+    const auto skin = destination.object(ordered[2]);
+    const auto attachment = destination.object(std::get<SkinDefinition>(skin->rig).entries.front().region);
+    EXPECT_EQ(attachment->asset, merged->created_assets.front());
+    EXPECT_EQ(std::get<RegionDefinition>(attachment->rig).sequence.frames, merged->created_assets);
+    const auto duplicate = ProjectFormat::merge(destination, source, origin, target, rigs, {});
+    ASSERT_TRUE(duplicate) << duplicate.error().detail;
+    EXPECT_TRUE(duplicate->created_assets.empty());
+    ASSERT_TRUE(destination.undo());
+    EXPECT_EQ(destination.asset_ids(), merged->created_assets);
 }
 
 TEST(RigFormat, PhysicsConstraintPersistsAndRestoresExactly) {
