@@ -478,11 +478,73 @@ class EditorWindow final : public QMainWindow {
         if (editor::import_psd(*viewport, rejected.fileName()).isEmpty() ||
             viewport->document().revision() != stamp ||
             QDir(directory.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot) != folders) return false;
-        const auto rle = QByteArray::fromHex("384250530001000000000000000300000001000000010008000300000000000000000000005c0000005400010000000000000000000000010000000100030000000000060001000000060002000000063842494d6e6f726dff0000000000000c000000000000000003496e6b00010002000c0001000200220001000200380000000000000c2238");
+        const auto rle = QByteArray::fromHex("384250530001000000000000000300000001000000010008000300000000000000000000006c0000006400010000000000000000000000010000000100030000000000060001000000060002000000063842494d6e6f726dff0000000000001c000000000000000003496e6b3842494d6c796964000000040000004d00010002000c0001000200220001000200380000000000000c2238");
         const auto decoded = render::decode_psd({reinterpret_cast<const std::uint8_t*>(rle.constData()),
                                                   static_cast<std::size_t>(rle.size())});
         if (!decoded || decoded->layers.size() != 1 ||
             decoded->layers.front().image.rgba != std::vector<std::uint8_t>{12, 34, 56, 255}) return false;
+        // Reimport an ID-less legacy layer through explicit mapping.
+        auto& reopened = viewport->document();
+        const auto unchanged_objects = reopened.traversal();
+        std::vector<ObjectRecord> rig_before;
+        for (const auto id : unchanged_objects) rig_before.push_back(*reopened.object(id));
+        const auto old_asset = reopened.asset(asset->id);
+        if (!old_asset) return false;
+        QFile replacement(directory.filePath("Replacement.psd"));
+        if (!replacement.open(QIODevice::WriteOnly) || replacement.write(rle) != rle.size()) return false;
+        replacement.close();
+        const auto depth = reopened.history_usage().undo_entries;
+        const auto map_layer = [&](int expected) {
+            bool mapped = false;
+            QTimer::singleShot(0, &lifetime, [&] {
+                auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if (!picker) return;
+                picker->setDirectory(directory.path());
+                auto* field = picker->findChild<QLineEdit*>("fileNameEdit");
+                if (!field) { picker->reject(); return; }
+                field->setText("Replacement.psd");
+                QTimer::singleShot(0, &lifetime, [&] {
+                    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if (!dialog || dialog->objectName() != "psd.reimport.mapping") return;
+                    const auto choices = dialog->findChildren<QComboBox*>("psd.reimport.layer");
+                    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                    if (choices.size() != 2 || !buttons) { dialog->reject(); return; }
+                    const auto asset_ids = viewport->document().asset_ids();
+                    const auto index = asset_ids.front() == old_asset->id ? 0 : 1;
+                    if (choices[index]->currentIndex() != expected || choices[1 - index]->currentIndex() != 0) {
+                        dialog->reject(); return;
+                    }
+                    choices[index]->setCurrentIndex(1);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    mapped = !dialog->isVisible();
+                    if (!mapped) dialog->reject();
+                });
+                QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection);
+                if (picker->isVisible()) picker->reject();
+            });
+            return actions.invoke("project.psd_reimport") && mapped;
+        };
+        if (!map_layer(0) ||
+            reopened.history_usage().undo_entries != depth + 1 ||
+            reopened.traversal() != unchanged_objects || reopened.asset_ids().size() != 2) return false;
+        for (const auto& record : rig_before)
+            if (reopened.object(record.id) != record) return false;
+        const auto refreshed = reopened.asset(old_asset->id);
+        if (!refreshed || refreshed->path == old_asset->path) return false;
+        QFile replaced(directory.filePath(QString::fromStdString(refreshed->path)));
+        if (!replaced.open(QIODevice::ReadOnly)) return false;
+        const auto replacement_bytes = replaced.readAll();
+        const auto replacement_image = render::decode_png({
+            reinterpret_cast<const std::uint8_t*>(replacement_bytes.constData()),
+            static_cast<std::size_t>(replacement_bytes.size())});
+        if (!replacement_image || replacement_image->rgba != std::vector<std::uint8_t>{12, 34, 56, 255} ||
+            !actions.invoke("history.undo") || reopened.asset(old_asset->id) != old_asset ||
+            !actions.invoke("history.redo") || reopened.asset(old_asset->id) != refreshed ||
+            !viewport->save_project(save) || !viewport->open_project(save) ||
+            viewport->document().asset(old_asset->id) != refreshed) return false;
+        if (!map_layer(1) || !viewport->document().object(root) ||
+            viewport->document().asset(old_asset->id)->metadata.at("psd.layer_id") != "77") return false;
+        qInfo("Native PSD reimport mapping, exact rig and ID preservation, history and reopen verified");
         qInfo("Native PSD layer import, artwork, placement, visibility, history and reopen verified");
         return true;
     }
@@ -857,6 +919,16 @@ class EditorWindow final : public QMainWindow {
                 revision != viewport->document().revision()) return;
             const auto error = foundation::editor::import_psd(*viewport, file);
             statusBar()->showMessage(error.isEmpty() ? QStringLiteral("PSD layers imported.") : error, 8000);
+            refresh_title();
+        });
+        add("project.psd_reimport", "Reimport Layered PSD…", {}, [this] {
+            const auto session = viewport->project_session();
+            const auto revision = viewport->document().revision();
+            const auto file = QFileDialog::getOpenFileName(this, "Reimport Layered PSD", {}, "Photoshop PSD (*.psd)");
+            if (file.isEmpty() || session != viewport->project_session() ||
+                revision != viewport->document().revision()) return;
+            const auto error = foundation::editor::reimport_psd(*this, *viewport, file);
+            if (!error.isEmpty()) statusBar()->showMessage(error, 8000);
             refresh_title();
         });
         add("project.merge", "Merge Project…", {}, [this] { merge_project(); });

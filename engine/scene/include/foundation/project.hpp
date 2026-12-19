@@ -469,7 +469,7 @@ struct UpdateMetadata { ProjectMetadata value; };
 struct UpdateSettings { Properties value; };
 struct RegisterAsset { std::string path; Properties metadata; bool linked = false; };
 /// Changes a project-local asset path while retaining its identity and references.
-struct RelinkAsset { AssetId id; std::string path; };
+struct RelinkAsset { AssetId id; std::string path; std::optional<Properties> metadata{}; };
 struct RemoveAsset { AssetId id; }; // Rejects live references.
 struct UpdateRig { ObjectId id; RigDefinition definition; };
 /// Modify selected stable vertices without changing topology. Omitted properties remain unchanged.

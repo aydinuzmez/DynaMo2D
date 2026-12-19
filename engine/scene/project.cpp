@@ -687,13 +687,15 @@ struct Project::State::Draft {
                 return fail(invalid_reference, "Refresh external rig references separately");
         }
         if (!valid_asset_path(command.path, false)) return fail(invalid_path, "Expected a normalized project-relative path");
-        if (record->path == command.path) return {};
+        if (command.metadata && !valid_properties(*command.metadata)) return fail(invalid_name, "Invalid asset metadata");
+        if (record->path == command.path && (!command.metadata || *command.metadata == record->metadata)) return {};
         const auto path = lookup(paths, command.path);
-        if ((path && *path) || (!path && base.asset_paths.contains(command.path)))
+        if (record->path != command.path && ((path && *path) || (!path && base.asset_paths.contains(command.path))))
             return fail(duplicate, "An asset already uses this path");
         auto replacement = *record;
         replacement.path = command.path;
         replacement.linked = false;
+        if (command.metadata) replacement.metadata = *command.metadata;
         put(command.id, std::move(replacement));
         return {};
     }

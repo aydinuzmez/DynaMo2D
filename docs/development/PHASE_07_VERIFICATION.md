@@ -2424,3 +2424,9 @@ Independent review and two focused native Release tests passed. The fixture chec
 **Implemented / PASS on macOS ARM64 Release.** File → Import Layered PSD imports flat RGB8 raster layers with optional alpha into a saved project. Raw and PackBits pixel data, offsets, order, visibility and deterministic names are supported. Unsupported blends, masks, groups, effects and embedded color profiles reject. Undo removes imported project records and retains generated PNGs for Redo. Project format is unchanged.
 
 Independent review passed. Focused native Release tests passed 2/2. The PSD fixture asserts exact pixels, position, order, hidden state, raw and PackBits decoding, unsupported blend rejection, history and reopen. Windows native editor and D3D12 remain NOT VERIFIED.
+
+## PRO-061 layered artwork reimport
+
+**Implemented / PASS on macOS ARM64 Release.** File → Reimport Layered PSD preselects unique PSD layer IDs. Legacy or ambiguous matches require manual selection. Unmatched records remain untouched. PNG relinking and provenance changes use one undoable transaction. Rigging, attachment IDs and asset IDs are preserved. Project format is unchanged.
+
+Independent review and focused native Release tests passed 2/2. The PSD fixture exercises manual and automatic mapping, exact rig record preservation, replacement pixels, Undo/Redo and save/reopen. Windows native and D3D12 remain NOT VERIFIED.

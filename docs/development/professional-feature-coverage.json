@@ -1457,16 +1457,21 @@
       "id": "PRO-061",
       "area": "Import and export",
       "requirement": "Layered artwork reimport",
-      "equivalent": "No PSD refresh pipeline",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Identity-preserving PSD artwork reimport",
+      "implementation_evidence": [
+        "editor/application/psd_import.hpp",
+        "engine/scene/project.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-061-layered-artwork-reimport"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt editor.",
       "roadmap_ids": [
         "DYN-PRO-COVER-ART"
       ],
-      "gap": "Update matching images without losing stable attachment IDs, rigging or user overrides.",
+      "gap": "Windows native editor remains unverified.",
       "acceptance": "Update matching images without losing stable attachment IDs, rigging or user overrides.",
       "dependencies": [
         "DYN-P07-AC32"

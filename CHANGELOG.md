@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added PSD artwork reimport with automatic layer ID matching and manual mapping while preserving rigging.
+
 - Added layered RGB8 PSD import for flat Normal-blend artwork.
 
 - Added editable OpenRaster export for Setup poses and sampled animation frames.

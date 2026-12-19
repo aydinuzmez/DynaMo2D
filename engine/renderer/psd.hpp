@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <expected>
+#include <optional>
 #include <string_view>
 
 namespace foundation::render {
@@ -14,6 +15,7 @@ struct PsdLayer {
     std::int32_t left{}, top{};
     bool visible{};
     Image image;
+    std::optional<std::uint32_t> source_id{};
 };
 
 struct PsdDocument {
@@ -164,18 +166,24 @@ inline std::expected<PsdDocument, std::string> decode_psd(std::span<const std::u
             extra.take((4 - ((name_size + 1) % 4)) % 4);
             std::string name;
             for (auto byte : name_bytes) name.push_back(byte >= 32 && byte < 127 ? static_cast<char>(byte) : '_');
+            std::optional<std::uint32_t> source_id;
             while (extra.size()) {
                 if (extra.tag() != "8BIM") throw Invalid{"Invalid PSD layer metadata."};
                 const auto key = extra.tag();
                 const auto size = extra.number(4);
-                extra.take(size);
+                const auto payload = extra.take(size);
+                if (key == "lyid") {
+                    if (size != 4 || source_id) throw Invalid{"Invalid PSD layer identity."};
+                    Reader identity(payload);
+                    source_id = identity.number(4);
+                }
                 if (size % 2) extra.take(1);
                 if (key != "luni" && key != "lyid" && key != "lclr")
                     throw Invalid{"Unsupported PSD layer metadata, effect, or group."};
             }
             if (name.empty()) name = "Layer " + std::to_string(n + 1);
             document.layers.push_back({std::move(name), left, top, !(flags & 2U),
-                {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), std::vector<std::uint8_t>(pixels * 4, 255)}});
+                {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), std::vector<std::uint8_t>(pixels * 4, 255)}, source_id});
             records.push_back(std::move(record));
         }
         for (std::size_t i = 0; i < records.size(); ++i) {
