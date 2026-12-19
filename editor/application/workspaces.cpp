@@ -94,6 +94,8 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
     for (const auto& [id, label] : tools) {
         const auto found = actions.actions().find(QString::fromLatin1(id));
         if (found == actions.actions().end()) continue;
+        if (found->first == "tool.translate" || found->first == "workspace.maximize_viewport")
+            toolbar->addSeparator();
         auto* action = toolbar->addAction(QString::fromLatin1(label));
         action->setToolTip(found->second.label);
         toolbar_actions_.insert(found->first, action);
@@ -138,6 +140,12 @@ void Workspaces::apply_default(const QString& name) {
     if (auto* diagnostics = window_.findChild<QDockWidget*>("diagnostics"))
         diagnostics->hide();
 
+    if (authoring_default) {
+        // Size hints apply only to presets and Reset. Qt restores saved layouts independently.
+        window_.resizeDocks({docks_[0]}, {280}, Qt::Horizontal);
+        window_.resizeDocks({docks_[0], docks_[1]}, {window_.height() * 2 / 5, window_.height() * 3 / 5}, Qt::Vertical);
+        if (animate_) window_.resizeDocks({docks_[2]}, {240}, Qt::Vertical);
+    }
 }
 
 bool Workspaces::activate(const QString& name) {
@@ -515,7 +523,12 @@ bool Workspaces::exercise() {
     if (!docks_[2]->isFloating() || !activate("Rigging") || !activate("Animation") || !docks_[2]->isFloating())
         return false;
     reset();
-    if (docks_[2]->isFloating()) return false;
+    if (docks_[2]->isFloating() || window_.dockWidgetArea(docks_[2]) != Qt::BottomDockWidgetArea)
+        return false;
+    if (!activate("Rigging") || docks_[0]->isHidden() || docks_[1]->isHidden() || !docks_[2]->isHidden() ||
+        window_.dockWidgetArea(docks_[0]) != Qt::RightDockWidgetArea ||
+        window_.dockWidgetArea(docks_[1]) != Qt::RightDockWidgetArea)
+        return false;
     if (!activate("Weight Painting") || !docks_[0]->isHidden()) return false;
     if (!save_as("Custom Test") || !rename_custom("Renamed Test")) return false;
     maximize_viewport();

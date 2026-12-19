@@ -26,8 +26,12 @@ void apply_editor_style(QApplication& app) {
     app.setStyleSheet(QStringLiteral(
         "QMainWindow, QStatusBar { background: palette(window); color: palette(window-text); }"
         "QStatusBar { padding: 4px 8px; }"
-        "QToolBar { spacing: 4px; padding: 4px; }"
+        "QToolBar#authoringToolbar { spacing: 3px; padding: 5px 8px;"
+        " background: #20252d; border: 0; border-bottom: 1px solid #343d49; }"
+        "QToolBar#authoringToolbar::separator { width: 1px; background: #414d5b; margin: 3px 5px; }"
         "QDockWidget::title { padding: 5px; background: palette(button); }"
+        "QDockWidget#hierarchy::title, QDockWidget#inspector::title {"
+        " padding-left: 8px; background: #29323c; }"
         "QToolButton { padding: 4px 6px; }"
         "QToolButton:hover { background: palette(button); }"
         "QToolButton:focus { border: 1px solid palette(highlight); }"));
