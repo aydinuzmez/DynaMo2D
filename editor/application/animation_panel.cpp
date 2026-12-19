@@ -63,6 +63,10 @@ struct AnimationCanvas final : QWidget {
     std::vector<Lane> lanes;
     std::function<void(int)> choose_lane;
     AnimationTick duration = 1;
+    unsigned ruler_fps = 0;
+    double frame_number(AnimationTick tick) const {
+        return static_cast<double>(tick) * ruler_fps / animation_ticks_per_second;
+    }
     AnimationTick playhead{};
     std::span<const AnimationEvent> markers;
     std::vector<double> audio_peaks;
@@ -135,12 +139,33 @@ struct AnimationCanvas final : QWidget {
     void paintEvent(QPaintEvent* event) override {
         QPainter painter(this);
         painter.fillRect(rect(), QColor(28, 34, 42));
-        painter.setPen(QColor(126, 142, 162));
-        for (int i = 0; i <= 8; ++i) {
-            const auto tick = time(gutter() + i * (width() - gutter() - 11) / 8.0);
-            const auto px = x(tick);
-            painter.drawLine(QPointF(px, 20), QPointF(px, height() - 12));
-            painter.drawText(QPointF(px + 2, 15), QString::number(static_cast<double>(tick) / 48000, 'f', 2));
+        const auto ruler_width = width() - gutter() - 11;
+        if (ruler_fps && ruler_width > 0) {
+            painter.save();
+            painter.setClipRect(QRect(gutter(), 0, width() - gutter(), height()));
+            painter.fillRect(QRect(gutter(), 0, width() - gutter(), 20), QColor(38, 49, 62));
+            const auto first = frame_number(time(gutter()));
+            const auto last = frame_number(time(gutter() + ruler_width));
+            const auto label_width = std::max(48, painter.fontMetrics().horizontalAdvance(
+                QString::number(last, 'f', 0)) + 12);
+            const auto desired = std::max(1.0, (last - first) * label_width / ruler_width);
+            const auto decade = std::pow(10.0, std::floor(std::log10(desired)));
+            const auto ratio = desired / decade;
+            const auto stride = decade * (ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10);
+            const auto start = std::floor(first / stride) * stride;
+            const auto marks = static_cast<int>(std::ceil((last - first) / stride)) + 2;
+            for (int i = 0; i < marks; ++i) {
+                const auto frame = start + i * stride;
+                const auto tick = animation_time(frame, ruler_fps);
+                if (!tick || *tick > duration) break;
+                const auto px = x(*tick);
+                if (px < gutter()) continue;
+                painter.setPen(QColor(61, 75, 91));
+                painter.drawLine(QPointF(px, 17), QPointF(px, height()));
+                painter.setPen(QColor(174, 191, 207));
+                painter.drawText(QPointF(px + 4, 14), QString::number(frame, 'f', 0));
+            }
+            painter.restore();
         }
         if (graph) {
             const auto draw_curve = [&](const AnimationTrack& row, QColor color, int step) {
@@ -171,6 +196,17 @@ struct AnimationCanvas final : QWidget {
             }
             if (track) draw_curve(*track, QColor(122, 232, 196), 1);
         }
+        if (const auto cursor = x(playhead); cursor >= gutter() && cursor < width()) {
+            const QColor active(110, 228, 190);
+            painter.save();
+            painter.setClipRect(QRect(gutter(), 0, width() - gutter(), height()));
+            painter.setPen(QPen(active, 1.5));
+            painter.drawLine(QPointF(cursor, 20), QPointF(cursor, height()));
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(active);
+            painter.drawPolygon(QPolygonF{{cursor - 5, 15}, {cursor + 5, 15}, {cursor, 21}});
+            painter.restore();
+        }
         if (!graph) {
             painter.save();
             painter.setClipRect(QRect(gutter(), 16, width() - gutter(), 9));
@@ -182,8 +218,6 @@ struct AnimationCanvas final : QWidget {
             }
             painter.restore();
         }
-        painter.setPen(QColor(250, 186, 117));
-        painter.drawLine(QPointF(x(playhead), 20), QPointF(x(playhead), height()));
         if (!graph) {
             const auto exposed = event->rect();
             for (std::size_t i = 0; i < lanes.size(); ++i) {
@@ -445,6 +479,7 @@ struct AnimationPanel::State {
     static TrackId track_id(const AnimationTrack& track) { return {track.target, track.channel}; }
     std::vector<ObjectId> inspected_selection;
     QLabel* status{};
+    QPushButton* repeat_button{};
     AnimationCanvas *timeline{}, *curve{};
     QScrollArea* dope_scroll{};
     std::vector<ObjectId> ids;
@@ -812,7 +847,10 @@ struct AnimationPanel::State {
                                     static_cast<double>(transition_ticks));
         status->setText(
             (animating() ? QStringLiteral("Animate") : QStringLiteral("Setup")) +
-            QStringLiteral("   %1 s").arg(static_cast<double>(playback.time()) / 48000, 0, 'f', 3) +
+            QStringLiteral("   Frame %1   ·   %2 s")
+                .arg(static_cast<double>(playback.time()) * (data ? data->frames_per_second : 0) /
+                         animation_ticks_per_second, 0, 'f', 2)
+                .arg(static_cast<double>(playback.time()) / animation_ticks_per_second, 0, 'f', 3) +
             (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
         if (animating() && !event_notice.isEmpty())
@@ -825,6 +863,7 @@ struct AnimationPanel::State {
             canvas->track = track;
             canvas->duration = data ? std::max<AnimationTick>(1, data->duration) : 1;
             canvas->playhead = playback.time();
+            canvas->ruler_fps = data ? data->frames_per_second : 0;
             canvas->update();
         }
         curve->low = -1;
@@ -2002,6 +2041,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         if (s.animating()) {
             s.looping = !s.looping;
             s.playback.repeat(s.looping);
+            if (s.repeat_button) s.repeat_button->setChecked(s.looping);
         }
     });
     add("animation.stop", "Stop", "Playback", "Stop", [&s] {
@@ -2158,13 +2198,23 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     const auto button = [&](QString title, QString action) {
         auto* item = new QPushButton(title, panel);
         if (action == "animation.play_forward") item->setObjectName("dynamo.play");
+        else item->setObjectName(action);
         transport->addWidget(item);
         connect(item, &QPushButton::clicked, this,
-                [&registry, action] { static_cast<void>(registry.invoke(action)); });
+                [&registry, action, &s] {
+                    static_cast<void>(registry.invoke(action));
+                    if (s.repeat_button) s.repeat_button->setChecked(s.looping);
+                });
+        return item;
     };
+    button("Prev Frame", "animation.previous_frame");
     button("Play", "animation.play_forward");
     button("Reverse", "animation.play_reverse");
     button("Stop", "animation.stop");
+    button("Next Frame", "animation.next_frame");
+    s.repeat_button = button("Loop", "animation.repeat");
+    s.repeat_button->setCheckable(true);
+    s.repeat_button->setChecked(s.looping);
     transport->addSpacing(8);
     transport->addWidget(s.status, 1);
     for (auto* canvas : {s.timeline, s.curve}) {
@@ -3873,6 +3923,28 @@ bool AnimationPanel::exercise() {
         return failed(__LINE__);
     refresh();
     s.playback.seek(0);
+    const auto* loop_button = s.repeat_button;
+    auto* next_button = findChild<QPushButton*>("animation.next_frame");
+    auto* previous_button = findChild<QPushButton*>("animation.previous_frame");
+    const auto transport_revision = s.viewport.document().revision();
+    const auto transport_history = s.viewport.document().history_usage();
+    if (!next_button || !previous_button || !loop_button) return failed(__LINE__);
+    next_button->click();
+    if (s.timeline->playhead != animation_time(1, s.data->frames_per_second) ||
+        s.curve->playhead != s.timeline->playhead ||
+        s.timeline->ruler_fps != s.data->frames_per_second) return failed(__LINE__);
+    previous_button->click();
+    if (s.playback.time() != 0) return failed(__LINE__);
+    const bool was_looping = s.looping;
+    s.repeat_button->click();
+    if (s.looping == was_looping || loop_button->isChecked() != s.looping) return failed(__LINE__);
+    s.repeat_button->click();
+    const auto after_transport = s.viewport.document().history_usage();
+    if (s.looping != was_looping || loop_button->isChecked() != was_looping ||
+        s.viewport.document().revision() != transport_revision ||
+        after_transport.undo_entries != transport_history.undo_entries ||
+        after_transport.redo_entries != transport_history.redo_entries) return failed(__LINE__);
+    qInfo("Native Timeline transport, frame ruler and exact history verified");
     const auto send = [&](Qt::KeyboardModifiers modifiers, QString text) {
         QKeyEvent event(QEvent::KeyPress, Qt::Key_R, modifiers, std::move(text));
         QCoreApplication::sendEvent(&s.viewport, &event);
@@ -4153,6 +4225,7 @@ bool AnimationPanel::measure_timeline() {
         AnimationCanvas canvas(false, nullptr, key_selection);
         canvas.resize(900, 300);
         canvas.duration = static_cast<AnimationTick>(keys - 1) * 2000;
+        canvas.ruler_fps = 24;
         std::array<AnimationTrack, 32> rows;
         std::uint64_t identity = 0;
         for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -4181,6 +4254,7 @@ bool AnimationPanel::measure_timeline() {
         sheet->lanes = canvas.lanes;
         sheet->track = canvas.track;
         sheet->duration = canvas.duration;
+        sheet->ruler_fps = canvas.ruler_fps;
         sheet->resize(870, 25 + static_cast<int>(rows.size()) * 23);
         scroll.setWidget(sheet);
         scroll.render(&image);
@@ -4208,6 +4282,7 @@ bool AnimationPanel::measure_timeline() {
         graph.resize(900, 300);
         graph.track = &rows.front();
         graph.duration = canvas.duration;
+        graph.ruler_fps = canvas.ruler_fps;
         graph.render(&image);
         const QPointF anchor(450, 120);
         for (std::size_t i = 0; i < samples.size(); ++i) {
