@@ -11,6 +11,40 @@
 
 namespace foundation {
 namespace {
+TEST(RigFormat, PhysicsConstraintPersistsAndRestoresExactly) {
+    Project project;
+    const auto rig_result = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}});
+    ASSERT_TRUE(rig_result);
+    const auto rig = rig_result->created_objects.front();
+    const auto bone_result = project.execute(CreateObject{"Bone", rig, {}, {}, BoneDefinition{}});
+    ASSERT_TRUE(bone_result);
+    ConstraintDefinition settings;
+    settings.kind = ConstraintKind::physics;
+    settings.bone = bone_result->created_objects.front();
+    settings.physics_inertia = 2;
+    settings.physics_damping = 3;
+    settings.physics_strength = 4;
+    settings.physics_force = {-12, 34};
+    const auto created = project.execute(CreateObject{"Spring", rig, {}, {}, settings});
+    ASSERT_TRUE(created);
+    const auto id = created->created_objects.front();
+    const auto first = ProjectFormat::encode(project);
+    ASSERT_TRUE(first);
+    const auto reopened = ProjectFormat::decode(*first);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(std::get<ConstraintDefinition>((*reopened)->object(id)->rig), settings);
+    const auto reopened_bytes = ProjectFormat::encode(**reopened);
+    ASSERT_TRUE(reopened_bytes);
+    EXPECT_EQ(*reopened_bytes, *first);
+    const auto edited = settings;
+    settings.physics_force.x = 99;
+    ASSERT_TRUE(project.execute(UpdateRig{id, settings}));
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(std::get<ConstraintDefinition>(project.object(id)->rig), edited);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(std::get<ConstraintDefinition>(project.object(id)->rig), settings);
+}
+
 struct BoundaryWeldFixture {
     Project project;
     std::vector<ObjectId> ids;

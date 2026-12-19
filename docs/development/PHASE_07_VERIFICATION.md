@@ -2360,3 +2360,11 @@ Independent review and final focused Release tests passed 22/22. The Rig oracle 
 Core coverage is **59/87 (67.8%)**. Windows native and D3D12 remain NOT VERIFIED.
 
 Foundation 50356137246 at 6c9b435 failed both Windows jobs during MSVC compilation of skeleton.cpp (C1128, COFF section limit). A source-local /bigobj correction was independently reviewed. macOS configuration/build retained its existing options. Hosted correction verification follows.
+
+## PRO-022 physics constraints
+
+**Implemented / PASS on macOS ARM64 Release.** The Rig Controls workflow authors secondary motion with inertia, damping, strength and force. Evaluation reconstructs the motion at fixed 60 Hz from clip start and resets at clip start and in Setup. Seeks exceeding the supported replay budget reject without changing the pose. The project format version is unchanged.
+
+Independent review passed. Focused Release CTest passed 7/7, including four background cases and the native physics constraint, path constraint and GPU animation workflows. The physics cases cover an independent fixed-step oracle, exact zero-mix behavior, ordered evaluation, replay-budget rejection, native seek/reset, undo/redo and persistence.
+
+Core coverage is **60/87 (68.9%)**. PRO-023, PRO-024 and PRO-077 remain separate. Windows native and D3D12 remain NOT VERIFIED.

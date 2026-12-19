@@ -80,7 +80,8 @@ bool animation_target_matches(AnimationChannel channel, const RigDefinition& tar
             if (channel == AnimationChannel::ik_bend)
                 return definition->kind == ConstraintKind::two_bone;
             if (channel == AnimationChannel::constraint_x || channel == AnimationChannel::constraint_y)
-                return definition->kind != ConstraintKind::transform && !definition->target;
+                return (definition->kind == ConstraintKind::aim || definition->kind == ConstraintKind::two_bone) &&
+                    !definition->target;
             return true;
         }
         return false;
@@ -253,6 +254,39 @@ ProjectResult<void> AnimationMixer::sample(RigPose& pose, std::span<const Animat
                 ProjectError{ProjectErrorCode::invalid_reference, "Animation and pose rig revisions differ"});
         if (!(layer.weight >= 0 && layer.weight <= 1))
             return invalid("Expected animation weight in [0,1]");
+    }
+    if (!replaying_physics_ && std::ranges::any_of(rig.constraints(), [](const auto& record) {
+            const auto& constraint = std::get<ConstraintDefinition>(record.rig);
+            return constraint.kind == ConstraintKind::physics && constraint.enabled;
+        })) {
+        // Replay from the clip origin on integer ticks so seek and playback have identical results.
+        constexpr AnimationTick step = animation_ticks_per_second / 60;
+        constexpr AnimationTick maximum_steps = 36000;
+        AnimationTick elapsed = 0;
+        for (const auto& layer : layers)
+            if (layer.weight > 0) elapsed = std::max(elapsed, std::clamp(layer.time, AnimationTick{0}, layer.clip->clip_.duration));
+        if (elapsed > step * maximum_steps)
+            return invalid("Physics replay exceeds the supported fixed-step budget");
+        pose.physics_states_.clear();
+        pose.physics_active_ = elapsed > 0;
+        std::vector<AnimationLayer> historical(layers.begin(), layers.end());
+        replaying_physics_ = true;
+        AnimationTick previous = 0;
+        ProjectResult<void> result;
+        for (AnimationTick tick = 0;; tick = std::min(elapsed, tick + step)) {
+            for (std::size_t i = 0; i < historical.size(); ++i) {
+                const auto time = std::clamp(layers[i].time, AnimationTick{0}, layers[i].clip->clip_.duration);
+                historical[i].time = std::max(AnimationTick{0}, time - (elapsed - tick));
+            }
+            pose.physics_dt_ = static_cast<double>(tick - previous) / animation_ticks_per_second;
+            result = sample(pose, historical, tick == elapsed ? timing : nullptr,
+                            tick == elapsed ? preview : std::span<const AnimationPreviewValue>{});
+            if (!result || tick == elapsed) break;
+            previous = tick;
+        }
+        pose.physics_dt_ = 0;
+        replaying_physics_ = false;
+        return result;
     }
     if (layers.empty() && preview.empty()) {
         pose.clear_animation();

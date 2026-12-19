@@ -323,11 +323,18 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
                 return error(invalid_reference, "Only two-bone IK uses a child bone");
             if (c.kind == ConstraintKind::transform && !c.target)
                 return error(invalid_reference, "Transform constraint needs a target bone");
-            if (static_cast<unsigned>(c.kind) > 3 || !unit(c.mix) || (c.bend != 1 && c.bend != -1) ||
+            if (static_cast<unsigned>(c.kind) > 4 || !unit(c.mix) || (c.bend != 1 && c.bend != -1) ||
                 !finite(c.position) || !finite(c.offset) || !color(c.influences) ||
                 !std::isfinite(c.softness) || c.softness < 0 ||
                 (c.kind != ConstraintKind::two_bone && (c.compress || c.stretch || c.softness != 0)))
                 return error(malformed, "Invalid constraint values");
+            if (c.kind == ConstraintKind::physics) {
+                const auto parameter = [](double value) { return value >= 0 && value <= 1000; };
+                if (c.target || !parameter(c.physics_inertia) || !parameter(c.physics_damping) ||
+                    !parameter(c.physics_strength) || !finite(c.physics_force) ||
+                    std::abs(c.physics_force.x) > 1e6 || std::abs(c.physics_force.y) > 1e6)
+                    return error(malformed, "Invalid physics constraint settings");
+            }
             if (c.kind == ConstraintKind::path) {
                 if (!c.target || c.path_bones.empty() || c.path_bones.front() != c.bone ||
                     !std::isfinite(c.path_position) || !std::isfinite(c.path_spacing) ||
@@ -949,10 +956,11 @@ ProjectResult<std::shared_ptr<const CompiledRig>> compile_rig(const Project& pro
     std::ranges::sort(rig->constraints_, {}, [](const auto& r) {
         return std::pair{std::get<ConstraintDefinition>(r.rig).order, r.id};
     });
-    rig->ordered_path_constraints_ = std::ranges::any_of(rig->constraints_, [](const auto& record) {
-        return std::get<ConstraintDefinition>(record.rig).kind == ConstraintKind::path;
+    rig->ordered_constraints_ = std::ranges::any_of(rig->constraints_, [](const auto& record) {
+        const auto kind = std::get<ConstraintDefinition>(record.rig).kind;
+        return kind == ConstraintKind::path || kind == ConstraintKind::physics;
     });
-    if (!rig->constraints_.empty() && !rig->ordered_path_constraints_) {
+    if (!rig->constraints_.empty() && !rig->ordered_constraints_) {
         using Operation = CompiledRig::PoseOperation;
         constexpr auto none = CompiledRig::no_transform;
         const auto count = rig->bones_.size();
@@ -1349,7 +1357,8 @@ bool RigPose::override_target(ObjectId id, Vector2 p) {
     const auto it = std::ranges::find(definition_->constraints_, id, &ObjectRecord::id);
     if (it == definition_->constraints_.end() ||
         (std::get<ConstraintDefinition>(it->rig).kind == ConstraintKind::transform ||
-         std::get<ConstraintDefinition>(it->rig).kind == ConstraintKind::path))
+         std::get<ConstraintDefinition>(it->rig).kind == ConstraintKind::path ||
+         std::get<ConstraintDefinition>(it->rig).kind == ConstraintKind::physics))
         return false;
     targets_[static_cast<std::size_t>(it - definition_->constraints_.begin())] = p;
     constraint_inputs_dirty_ = true;
@@ -1433,6 +1442,9 @@ AssetId RigPose::sequence_asset(ObjectId attachment, AssetId fallback, const Ima
 void RigPose::clear_animation() {
     animated_sequences_.clear();
     sequence_elapsed_ = 0;
+    physics_states_.clear();
+    physics_dt_ = 0;
+    physics_active_ = false;
     if (animated_bones_.empty() && animated_slots_.empty() && animated_constraints_.empty() && animated_controls_.empty())
         return;
     animated_bones_.clear();
@@ -2617,7 +2629,7 @@ void RigPose::evaluate_path_constraint(const ConstraintDefinition& c) {
 }
 
 void RigPose::evaluate_impl(bool reference) {
-    if (definition_->ordered_path_constraints_) {
+    if (definition_->ordered_constraints_) {
         reference = true;
         first_dirty_ = 0;
         last_dirty_ = local_.size();
@@ -2641,6 +2653,40 @@ void RigPose::evaluate_impl(bool reference) {
             fk(first_dirty_, last_dirty_, reference);
             for (std::size_t i = 0; i < definition_->constraints_.size(); ++i) {
                 const auto c = constraint_settings(i);
+                if (c.kind == ConstraintKind::physics) {
+                    const auto id = definition_->constraints_[i].id;
+                    if (!physics_active_ || !c.enabled || c.physics_inertia == 0) {
+                        physics_states_.erase(id);
+                        continue;
+                    }
+                    const auto index = definition_->indices_.at(c.bone);
+                    const auto target = world_[index].translation;
+                    auto [state, fresh] = physics_states_.try_emplace(id, PhysicsState{target, {}});
+                    if (fresh) continue;
+                    const auto dt = physics_dt_;
+                    const auto& previous = state->second;
+                    const auto denominator = c.physics_inertia + dt * c.physics_damping + dt * dt * c.physics_strength;
+                    const auto numerator = previous.velocity * c.physics_inertia +
+                        ((target - previous.position) * c.physics_strength + c.physics_force) * dt;
+                    const auto velocity = dt == 0 ? previous.velocity :
+                        Vector2{numerator.x / denominator, numerator.y / denominator};
+                    const auto position = previous.position + velocity * dt;
+                    if (!finite(position) || !finite(velocity)) {
+                        diagnostics_.push_back({id, "nonfinite_physics_response"});
+                        continue;
+                    }
+                    state->second = {position, velocity};
+                    if (c.mix == 0) continue;
+                    const auto& bone = definition_->bones_[index];
+                    const auto parent = inherited_transform(bone.parent ? world_[*bone.parent] : definition_->origin_,
+                                                            bone.definition.inheritance);
+                    if (const auto inverse = parent.inverse()) {
+                        local_[index].translation = inverse->local_to_world(lerp(target, position, c.mix));
+                        fk(index, bone.subtree_end, true);
+                        recomputed_constraints_.push_back(id);
+                    } else diagnostics_.push_back({id, "unsupported_or_degenerate_transform"});
+                    continue;
+                }
                 if (!c.enabled) continue;
                 if (c.kind == ConstraintKind::path) {
                     evaluate_path_constraint(c);

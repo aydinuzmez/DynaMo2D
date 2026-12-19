@@ -511,16 +511,16 @@
       "id": "PRO-022",
       "area": "Rigging and constraints",
       "requirement": "Physics constraints and secondary motion",
-      "equivalent": "No rig physics constraint variant",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Ordered fixed-step secondary motion",
+      "implementation_evidence": ["engine/skeleton/skeleton.cpp", "editor/application/rig_controls.hpp"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-022-physics-constraints"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-PHYS"
       ],
-      "gap": "Author inertia, damping, strength and force settings with deterministic stepping and reset.",
+      "gap": "Constraint-family composition, parameter keying and runtime agreement are separately tracked. Windows native remains NOT VERIFIED.",
       "acceptance": "Author inertia, damping, strength and force settings with deterministic stepping and reset.",
       "dependencies": [
         "DYN-P07-AC11"

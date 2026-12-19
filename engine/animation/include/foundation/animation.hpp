@@ -69,6 +69,7 @@ class AnimationMixer {
 
   private:
     std::vector<std::array<double, 7>> bones_;
+    bool replaying_physics_{};
 };
 
 /// Per-instance integer tick clock. Seek is silent. Advancing reports ordered markers.

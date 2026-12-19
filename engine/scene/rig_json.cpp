@@ -285,8 +285,8 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
     }
     if (type == "constraint") {
         fields(j, {"kind", "solver", "bone", "child", "target", "position", "order", "enabled", "mix", "bend",
-                   "local", "offset", "influences"}, {"compress", "stretch", "softness", "path"});
-        ConstraintDefinition c{enumeration<ConstraintKind>(j.at("solver"), 3),
+                   "local", "offset", "influences"}, {"compress", "stretch", "softness", "path", "physics"});
+        ConstraintDefinition c{enumeration<ConstraintKind>(j.at("solver"), 4),
                                     rig_id(j.at("bone"), aliases, false),
                                     rig_id(j.at("child"), aliases, true),
                                     rig_id(j.at("target"), aliases, true),
@@ -312,6 +312,15 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
             c.path_spacing_percent = path.at("spacing_percent").get<bool>();
             c.path_tangent = path.at("tangent").get<bool>();
         }
+        if (j.contains("physics")) {
+            const auto& physics = j.at("physics");
+            fields(physics, {"inertia", "damping", "strength", "force"});
+            if (c.kind != ConstraintKind::physics) throw BadInput{"Unexpected physics settings"};
+            c.physics_inertia = number(physics.at("inertia"));
+            c.physics_damping = number(physics.at("damping"));
+            c.physics_strength = number(physics.at("strength"));
+            c.physics_force = pair(physics.at("force"));
+        } else if (c.kind == ConstraintKind::physics) throw BadInput{"Missing physics settings"};
         return c;
     }
     if (type == "character") {
@@ -641,6 +650,9 @@ Json rig_definition(const RigDefinition& definition) {
                 {"position_percent", c->path_position_percent}, {"spacing_percent", c->path_spacing_percent},
                 {"tangent", c->path_tangent}};
         }
+        if (c->kind == ConstraintKind::physics)
+            result["physics"] = {{"inertia", c->physics_inertia}, {"damping", c->physics_damping},
+                {"strength", c->physics_strength}, {"force", pair(c->physics_force)}};
         if (c->compress) result["compress"] = true;
         if (c->stretch) result["stretch"] = true;
         if (c->softness != 0) result["softness"] = c->softness;

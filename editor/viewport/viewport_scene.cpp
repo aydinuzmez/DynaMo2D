@@ -737,7 +737,7 @@ void ViewportScene::evaluate_rigs() {
                 if (!rig.pose->constraint_active(index)) continue;
                 const auto& c = constraints[index];
                 const auto& constraint = std::get<ConstraintDefinition>(c.rig);
-                if (!constraint.enabled || constraint.kind == ConstraintKind::path)
+                if (!constraint.enabled || constraint.kind == ConstraintKind::path || constraint.kind == ConstraintKind::physics)
                     continue;
                 const auto bone = std::ranges::find(definitions, constraint.bone, &CompiledRig::Bone::id);
                 if (bone == definitions.end())
@@ -1090,7 +1090,7 @@ void ViewportScene::benchmark_pose() {
         static_cast<void>(id);
         for (const auto& entry : rig.definition->constraints()) {
             const auto& c = std::get<ConstraintDefinition>(entry.rig);
-            if (c.kind == ConstraintKind::transform || c.target)
+            if (c.kind == ConstraintKind::transform || c.kind == ConstraintKind::physics || c.target)
                 continue;
             phase_ += 0.18;
             const auto p = c.position + Vector2{8 * std::sin(phase_), 12 * std::cos(phase_)};

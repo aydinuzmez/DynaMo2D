@@ -153,7 +153,7 @@ class CompiledRig {
     std::vector<PoseOperation> pose_operations_;
     std::vector<std::size_t> pose_edges_, pose_edge_offsets_, published_pose_values_;
     std::vector<std::size_t> constraint_operations_;
-    bool ordered_path_constraints_{};
+    bool ordered_constraints_{};
     std::size_t pose_fk_operations_{};
 };
 
@@ -393,6 +393,10 @@ class RigPose {
     };
     std::map<ObjectId, SequenceSample> animated_sequences_;
     AnimationTick sequence_elapsed_{};
+    struct PhysicsState { Vector2 position{}, velocity{}; };
+    std::map<ObjectId, PhysicsState> physics_states_;
+    double physics_dt_{};
+    bool physics_active_{};
     [[nodiscard]] AssetId sequence_asset(ObjectId attachment, AssetId fallback,
                                          const ImageSequence& settings) const;
     friend class AnimationMixer;

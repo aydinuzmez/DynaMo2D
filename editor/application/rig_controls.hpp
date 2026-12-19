@@ -610,6 +610,8 @@ class RigControls {
         add(menu, "rig.constraint_create", "New", "New Transform Constraint",
             QStringLiteral("Add Transform Constraint…"),
             [this] { add_constraint(ConstraintKind::transform); }, input::EditorMode::setup, bone_on_master);
+        add(menu, "rig.physics_constraint_create", "", "", QStringLiteral("Add Physics Constraint…"),
+            [this] { edit_physics_constraint(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.path_constraint_create", "", "", QStringLiteral("Add Path Constraint…"),
             [this] { edit_path_constraint(false); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.constraint_configure", "", "", QStringLiteral("Configure Constraint…"),
@@ -4379,6 +4381,72 @@ class RigControls {
         return true;
     }
 
+    bool exercise_physics_constraint() {
+        const auto fail = [](int line) { qWarning() << "Native physics constraint failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto ref = rig_transaction_ref;
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Physics rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Follower", ref(0), {}, {}, BoneDefinition{10}},
+            CreateObject{"Motion", {}, {}, {}, AnimationDefinition{ref(0), 48000}}});
+        if (!fixture || !property_animation_) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        viewport_.select_object(ids[1]);
+        bool delivered = false;
+        QObject lifetime;
+        QTimer::singleShot(0, &lifetime, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "dynamo.physics-constraint") return;
+            auto* inertia = dialog->findChild<QDoubleSpinBox*>("physics.inertia");
+            auto* damping = dialog->findChild<QDoubleSpinBox*>("physics.damping");
+            auto* strength = dialog->findChild<QDoubleSpinBox*>("physics.strength");
+            auto* force = dialog->findChild<QDoubleSpinBox*>("physics.force-x");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (inertia && damping && strength && force && buttons) {
+                inertia->setValue(1);
+                damping->setValue(0);
+                strength->setValue(0);
+                force->setValue(3600);
+                buttons->button(QDialogButtonBox::Ok)->click();
+                delivered = !dialog->isVisible();
+                if (!delivered)
+                    if (const auto* problem = dialog->findChild<QLabel*>("rig.problem"))
+                        qWarning() << problem->text();
+            }
+            if (dialog->isVisible()) dialog->reject();
+        });
+        const auto revision = project.revision();
+        const auto depth = project.history_usage().undo_entries;
+        if (!actions_.invoke("rig.physics_constraint_create") || !delivered ||
+            project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
+            return fail(__LINE__);
+        const auto id = viewport_.selected_object();
+        const auto authored = project.object(id);
+        if (!authored || !actions_.invoke("history.undo") || project.object(id) ||
+            !actions_.invoke("history.redo") || project.object(id) != authored) return fail(__LINE__);
+        const auto check = [&](AnimationTick tick, double expected) {
+            if (!property_animation_->exercise_ffd_reopened_clip(ids[2], tick)) return false;
+            viewport_.prepare_authoring_frame();
+            const auto tip = viewport_.inspector_bone_tip(ids[1]);
+            if (!tip || std::abs(tip->x - expected) > 1e-6 || std::abs(tip->y) > 1e-6) {
+                if (tip) qWarning() << "Physics bone tip at tick" << tick << "expected" << expected << "actual" << tip->x << tip->y;
+                return false;
+            }
+            return true;
+        };
+        if (!check(0, 10) || !check(800, 11) || !check(1600, 13) ||
+            !check(800, 11) || !check(0, 10) || !check(1600, 13))
+            return fail(__LINE__);
+        QTemporaryDir directory;
+        const auto path = directory.filePath("Physics.dynamo");
+        if (!directory.isValid() || !viewport_.save_project(path) || !viewport_.open_project(path) ||
+            viewport_.document().object(id) != authored || !check(1600, 13))
+            return fail(__LINE__);
+        qInfo("Native physics constraint authoring, fixed steps, deterministic seek/reset, history and reopen verified");
+        return true;
+    }
+
     bool exercise_path_constraint() {
         const auto fail = [](int line) { qWarning() << "Native path constraint failed" << line; return false; };
         viewport_.new_project();
@@ -7437,7 +7505,7 @@ class RigControls {
             : QStringLiteral("Point (%1, %2)").arg(constraint.position.x).arg(constraint.position.y);
         const auto chain = constraint.child ? name(constraint.bone) + " → " + name(constraint.child)
                                             : name(constraint.bone);
-        const std::array kinds{"Aim / One-Bone IK", "Two-Bone IK", "Transform", "Path"};
+        const std::array kinds{"Aim / One-Bone IK", "Two-Bone IK", "Transform", "Path", "Physics"};
         return QStringLiteral("%1 · Order %2\n%3 → %4")
             .arg(QString::fromLatin1(kinds.at(static_cast<std::size_t>(constraint.kind))))
             .arg(constraint.order).arg(chain, target);
@@ -9233,6 +9301,82 @@ class RigControls {
         for (const auto id : roots) commands.emplace_back(DeleteObject{id});
         return commands;
     }
+    void edit_physics_constraint(bool configure) {
+        if (!master_setup()) return;
+        const auto record = selected();
+        if (!record) return;
+        const auto source = std::get_if<ConstraintDefinition>(&record->rig);
+        if (configure ? !source || source->kind != ConstraintKind::physics :
+                        !std::holds_alternative<BoneDefinition>(record->rig)) return;
+        const auto rig = configure ? record->parent : skeleton_owner(record->id);
+        ConstraintDefinition value = configure ? *source : ConstraintDefinition{};
+        if (!configure) {
+            value.kind = ConstraintKind::physics;
+            value.bone = record->id;
+            for (const auto& existing : rig_records<ConstraintDefinition>(rig)) {
+                const auto order = std::get<ConstraintDefinition>(existing.rig).order;
+                if (order < std::numeric_limits<int>::max()) value.order = std::max(value.order, order + 1);
+            }
+        }
+        QDialog dialog(&window_);
+        dialog.setObjectName("dynamo.physics-constraint");
+        dialog.setWindowTitle(configure ? "Configure Physics Constraint" : "Add Physics Constraint");
+        QFormLayout form(&dialog);
+        QLineEdit name(configure ? QString::fromStdString(record->name) : QStringLiteral("Physics constraint"));
+        QDoubleSpinBox inertia, damping, strength, force_x, force_y, mix;
+        inertia.setObjectName("physics.inertia");
+        damping.setObjectName("physics.damping");
+        strength.setObjectName("physics.strength");
+        force_x.setObjectName("physics.force-x");
+        force_y.setObjectName("physics.force-y");
+        mix.setObjectName("physics.mix");
+        for (auto* field : {&inertia, &damping, &strength, &force_x, &force_y, &mix}) field->setDecimals(6);
+        inertia.setRange(0, 1000);
+        damping.setRange(0, 1000);
+        strength.setRange(0, 1000);
+        force_x.setRange(-1000000, 1000000);
+        force_y.setRange(-1000000, 1000000);
+        mix.setRange(0, 1);
+        inertia.setValue(value.physics_inertia);
+        damping.setValue(value.physics_damping);
+        strength.setValue(value.physics_strength);
+        force_x.setValue(value.physics_force.x);
+        force_y.setValue(value.physics_force.y);
+        mix.setValue(value.mix);
+        QSpinBox order;
+        order.setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+        order.setValue(value.order);
+        QCheckBox enabled("Enabled");
+        enabled.setChecked(value.enabled);
+        form.addRow("Name", &name);
+        form.addRow("Inertia", &inertia);
+        form.addRow("Damping", &damping);
+        form.addRow("Strength", &strength);
+        form.addRow("Force X", &force_x);
+        form.addRow("Force Y", &force_y);
+        form.addRow("Mix", &mix);
+        form.addRow("Evaluation order", &order);
+        form.addRow(&enabled);
+        run_rig_form(dialog, form, [&] {
+            auto edited = value;
+            edited.physics_inertia = inertia.value();
+            edited.physics_damping = damping.value();
+            edited.physics_strength = strength.value();
+            edited.physics_force = {force_x.value(), force_y.value()};
+            edited.mix = mix.value();
+            edited.enabled = enabled.isChecked();
+            edited.order = order.value();
+            const auto label = name.text().trimmed().toStdString();
+            std::vector<ProjectCommand> commands;
+            if (!configure) commands.emplace_back(CreateObject{label, rig, {}, {}, edited});
+            else {
+                if (label != record->name) commands.emplace_back(RenameObject{record->id, label});
+                if (edited != *source) commands.emplace_back(UpdateRig{record->id, edited});
+            }
+            return commands;
+        });
+    }
+
     void edit_path_constraint(bool configure) {
         if (!master_setup()) return;
         const auto record = selected();
@@ -9374,7 +9518,8 @@ class RigControls {
         const auto record = selected();
         if (!record || viewport_.selected_objects().size() != 1) return;
         const auto* value = std::get_if<ConstraintDefinition>(&record->rig);
-        if (value && value->kind == ConstraintKind::path) edit_path_constraint(true);
+        if (value && value->kind == ConstraintKind::physics) edit_physics_constraint(true);
+        else if (value && value->kind == ConstraintKind::path) edit_path_constraint(true);
         else if (value) configure_constraint_dialog(record->parent, record->id, record->name, *value);
     }
     void configure_constraint_dialog(ObjectId rig, ObjectId id, const std::string& original_name,

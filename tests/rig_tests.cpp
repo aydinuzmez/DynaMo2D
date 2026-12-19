@@ -17,6 +17,128 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(Rig, PhysicsConstraintFixedStepAnimatedTargetSeekAndReset) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto bone = add(project, "Bone", rig, BoneDefinition{});
+    const auto child = add(project, "Child", bone, BoneDefinition{}, {{}, {2, 0}});
+    ConstraintDefinition settings;
+    settings.kind = ConstraintKind::physics;
+    settings.bone = bone;
+    settings.physics_inertia = 1;
+    settings.physics_damping = 15;
+    settings.physics_strength = 900;
+    settings.physics_force = {3600, 0};
+    const auto constraint = add(project, "Spring", rig, settings);
+    const auto clip = add(project, "Movement", {}, AnimationDefinition{rig, 1600, 60, {},
+        {{bone, AnimationChannel::translation_x, {{1, 0, 0.}, {2, 1600, 4.}}}}});
+    const auto compiled = compile_rig(project, rig);
+    ASSERT_TRUE(compiled);
+    const auto animation = compile_animation(project, clip);
+    ASSERT_TRUE(animation);
+    RigPose pose(*compiled);
+    AnimationMixer mixer;
+    AnimationLayer layer{animation->get(), 800};
+    ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+    // dt=1/60; target=2, force=3600, spring=900, damping=15, mass=1.
+    // Velocity=90/1.5=60 and displacement=1.
+    near(pose.world()[0].translation, {1, 0});
+    near(pose.world()[1].translation, {3, 0});
+    layer.time = 1600;
+    ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+    // Second step target=4, prior position=1 and velocity=60.
+    // Velocity=(60+105)/1.5=110 and position=1+110/60.
+    near(pose.world()[0].translation, {17.0 / 6.0, 0});
+    RigPose fresh(*compiled);
+    ASSERT_TRUE(mixer.sample(fresh, std::span{&layer, 1}));
+    EXPECT_EQ(pose.world()[0], fresh.world()[0]);
+    pose.evaluate();
+    EXPECT_EQ(pose.world()[0], fresh.world()[0]);
+    layer.time = 800;
+    ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+    near(pose.world()[0].translation, {1, 0});
+    pose.reset();
+    near(pose.world()[0].translation, {0, 0});
+    EXPECT_FALSE(pose.override_target(constraint, {1, 2}));
+    const auto revision = project.revision();
+    settings.physics_damping = -1;
+    EXPECT_FALSE(project.execute(UpdateRig{constraint, settings}));
+    EXPECT_EQ(project.revision(), revision);
+    EXPECT_TRUE(project.object(child));
+}
+
+TEST(Rig, PhysicsConstraintZeroMixPreservesExactLocalTransform) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto root = add(project, "Root", rig, BoneDefinition{}, {{}, {1e16, 0}});
+    const Transform2D authored{{}, {1, 3}};
+    const auto child = add(project, "Child", root, BoneDefinition{}, authored);
+    ConstraintDefinition settings;
+    settings.kind = ConstraintKind::physics;
+    settings.bone = child;
+    settings.mix = 0;
+    settings.physics_force = {3600, 3600};
+    const auto constraint = add(project, "Spring", rig, settings);
+    const auto clip = add(project, "Clip", {}, AnimationDefinition{rig, 800, 60});
+    const auto compiled = compile_rig(project, rig);
+    ASSERT_TRUE(compiled);
+    const auto animation = compile_animation(project, clip);
+    ASSERT_TRUE(animation);
+    RigPose pose(*compiled);
+    AnimationMixer mixer;
+    const AnimationLayer layer{animation->get(), 800};
+    ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+    EXPECT_EQ(pose.local()[1], authored);
+    EXPECT_TRUE(std::ranges::find(pose.recomputed_constraints(), constraint) == pose.recomputed_constraints().end());
+}
+
+TEST(Rig, PhysicsConstraintOrderAndReplayBudget) {
+    Project project;
+    const auto rig = add(project, "Rig", {}, SkeletonDefinition{});
+    const auto root = add(project, "Root", rig, BoneDefinition{});
+    const auto child = add(project, "Child", root, BoneDefinition{}, {{}, {2, 0}});
+    ConstraintDefinition driver;
+    driver.kind = ConstraintKind::physics;
+    driver.bone = root;
+    driver.physics_damping = 0;
+    driver.physics_strength = 0;
+    driver.physics_force = {3600, 0};
+    const auto root_constraint = add(project, "Driver", rig, driver);
+    auto follower = driver;
+    follower.bone = child;
+    follower.order = 1;
+    follower.physics_strength = 900;
+    follower.physics_force = {};
+    add(project, "Follower", rig, follower);
+    constexpr auto outside_budget = AnimationTick{600} * animation_ticks_per_second + 1;
+    const auto clip = add(project, "Clip", {}, AnimationDefinition{rig, outside_budget, 60});
+    const auto check = [&](double child_x) {
+        const auto compiled = compile_rig(project, rig);
+        ASSERT_TRUE(compiled);
+        const auto animation = compile_animation(project, clip);
+        ASSERT_TRUE(animation);
+        RigPose pose(*compiled);
+        AnimationMixer mixer;
+        AnimationLayer layer{animation->get(), 800};
+        ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+        near(pose.world()[0].translation, {1, 0});
+        near(pose.world()[1].translation, {child_x, 0});
+        const auto previous = pose.world()[1];
+        layer.time = outside_budget;
+        EXPECT_FALSE(mixer.sample(pose, std::span{&layer, 1}));
+        EXPECT_EQ(pose.world()[1], previous);
+        pose.evaluate();
+        EXPECT_EQ(pose.world()[1], previous);
+    };
+    // The first writer shifts the child's target to 3. A quarter-mass spring
+    // contribution yields 2 + (3 - 2) * 0.25 / 1.25 at the first step.
+    check(2.2);
+    driver.order = 2;
+    ASSERT_TRUE(project.execute(UpdateRig{root_constraint, driver}));
+    // The child starts at its equilibrium, then receives the parent's movement.
+    check(3);
+}
+
 TEST(Rig, PathConstraintDistanceRotationAndCycle) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});

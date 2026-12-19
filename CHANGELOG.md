@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added editable physics constraints for deterministic secondary motion, with inertia, damping, strength and world-space force.
+
 - Added ordered path constraints with distance or percentage positioning and spacing, tangent alignment and independent mixes.
 
 - Added open and closed weighted Bézier path attachments with editable knots and viewport outlines.

@@ -105,7 +105,7 @@ struct SkinDefinition {
     std::vector<ObjectId> bones{}, constraints{};
     bool operator==(const SkinDefinition&) const = default;
 };
-enum class ConstraintKind { aim, two_bone, transform, path };
+enum class ConstraintKind { aim, two_bone, transform, path, physics };
 struct ConstraintDefinition {
     ConstraintKind kind=ConstraintKind::aim;
     ObjectId bone;
@@ -125,6 +125,8 @@ struct ConstraintDefinition {
     std::vector<ObjectId> path_bones{};
     double path_position{}, path_spacing{}, path_rotation_mix{1};
     bool path_position_percent{}, path_spacing_percent{}, path_tangent{true};
+    double physics_inertia{1}, physics_damping{0.5}, physics_strength{10};
+    Vector2 physics_force{};
     bool operator==(const ConstraintDefinition&) const = default;
 };
 /// Sparse setup replacements keyed by a persistent source bone ID.
