@@ -96,10 +96,15 @@ std::int64_t audio_offset_frame(AnimationTick tick, unsigned rate) {
 }
 
 ProjectResult<std::vector<std::byte>> encode_timeline_wav(const PcmWave& wave, AnimationTick offset, AnimationTick duration) {
+    return encode_timeline_wav(wave, offset, 0, duration);
+}
+
+ProjectResult<std::vector<std::byte>> encode_timeline_wav(const PcmWave& wave, AnimationTick offset,
+                                                         AnimationTick first, AnimationTick end) {
     if (!valid_wave(wave) || offset < -max_animation_tick || offset > max_animation_tick ||
-        duration<0 || duration>max_animation_tick) return fail("Invalid audio timeline");
-    const auto frames=static_cast<std::uint64_t>(duration/animation_ticks_per_second)*wave.sample_rate +
-        static_cast<std::uint64_t>(duration%animation_ticks_per_second)*wave.sample_rate/animation_ticks_per_second;
+        first < 0 || end < first || end > max_animation_tick) return fail("Invalid audio timeline");
+    const auto first_frame = audio_timeline_frame(first, wave.sample_rate);
+    const auto frames = static_cast<std::uint64_t>(audio_timeline_frame(end, wave.sample_rate) - first_frame);
     if (frames > (byte_limit-44)/(wave.channels*2)) return fail("Audio export exceeds size limit");
     const auto data_bytes=static_cast<unsigned>(frames*wave.channels*2);
     // Round the reference offset to the nearest source-frame boundary.
@@ -111,7 +116,7 @@ ProjectResult<std::vector<std::byte>> encode_timeline_wav(const PcmWave& wave, A
     append(out,wave.sample_rate,4); append(out,wave.sample_rate*wave.channels*2,4);
     append(out,wave.channels*2,2); append(out,16,2); append_tag(out,"data"); append(out,data_bytes,4);
     for (std::uint64_t frame=0;frame<frames;++frame) {
-        const auto source=static_cast<std::int64_t>(frame)-start;
+        const auto source=first_frame + static_cast<std::int64_t>(frame) - start;
         for (unsigned channel=0;channel<wave.channels;++channel) {
             const auto value=source>=0 && static_cast<std::uint64_t>(source)<wave.samples.size()/wave.channels ?
                 wave.samples[static_cast<std::size_t>(source)*wave.channels+channel] : 0;

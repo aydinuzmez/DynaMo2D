@@ -112,6 +112,19 @@ TEST(RigFormat, AudioReferenceAtomicHistoryAndPcmExport) {
     EXPECT_FALSE(encode_timeline_wav(wave, 0, max_animation_tick));
 }
 
+TEST(RigFormat, PcmWavCroppedRangeRetainsAbsoluteSampleGrid) {
+    PcmWave wave{44100, 1, std::vector<std::int16_t>(500)};
+    wave.samples[182] = 123;
+    wave.samples[183] = -456;
+    const auto bytes = encode_timeline_wav(wave, 1, 200, 400);
+    ASSERT_TRUE(bytes);
+    const auto cropped = decode_pcm_wav(*bytes);
+    ASSERT_TRUE(cropped);
+    ASSERT_EQ(cropped->samples.size(), 184);
+    EXPECT_EQ(cropped->samples[0], 123);
+    EXPECT_EQ(cropped->samples[1], -456);
+}
+
 TEST(RigFormat, PcmWavFractionalOffsetUsesSharedSampleGrid) {
     const PcmWave wave{44100, 1, {123, -456}};
     EXPECT_EQ(audio_timeline_frame(1, 44100), 0);

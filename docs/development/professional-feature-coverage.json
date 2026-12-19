@@ -1577,16 +1577,21 @@
       "id": "PRO-066",
       "area": "Import and export",
       "requirement": "Video and animated image export",
-      "equivalent": "PNG capture only",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Transparent APNG and VP9/Opus WebM export",
+      "implementation_evidence": [
+        "editor/application/animated_export.hpp",
+        "engine/animation/audio.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-066-animated-media-export"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release with external FFmpeg.",
       "roadmap_ids": [
         "DYN-PRO-COVER-OUTPUT"
       ],
-      "gap": "Export common video and animated image deliverables with documented codec support.",
+      "gap": "Windows native and batch export are tracked separately.",
       "acceptance": "Export common video and animated image deliverables with documented codec support.",
       "dependencies": [
         "DYN-P07-AC25",

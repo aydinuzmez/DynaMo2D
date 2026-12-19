@@ -2406,3 +2406,9 @@ Independent review passed. Focused Release checks `renderer.atlas` and `editor.a
 **Implemented / PASS on macOS ARM64 Release.** File → Export PNG Frames renders a Setup still or an inclusive sample range from a saved clip using fixed viewport framing, output dimensions, FPS and optional transparency. Export evaluates a snapshot of the current document and publishes the completed output directory atomically. Project format is unchanged.
 
 Independent review and three focused native tests passed. The PNG fixture verifies a textured animated sprite moving between frames, straight alpha, transparent pixels, exact dimensions and range, unchanged document revision, and no published output after animation sampling failure. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-066 animated media export
+
+**Implemented / PASS on macOS ARM64 Release.** File → Export Frames or Animation exports transparent APNG or VP9 WebM with Opus when the clip has a PCM WAV reference. Select an absolute path to an installed FFmpeg executable with the `apng`, `libvpx-vp9` and `libopus` encoders. DynaMo does not bundle FFmpeg. Export uses the selected inclusive frame range, fixed camera and timeline-aligned audio. WebM pads odd dimensions to even dimensions for YUV420.
+
+Independent review passed. The focused Release suite passed 6/6 with `DYNAMO_TEST_FFMPEG` set to the installed executable. The native fixture decodes both outputs and checks the APNG frame count and alpha, and VP9 and Opus stream presence. The 44.1 kHz oracle verifies nonzero-range cropping on the absolute sample grid. Windows native and D3D12 remain NOT VERIFIED.

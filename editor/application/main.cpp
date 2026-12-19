@@ -9,6 +9,7 @@
 #include "shortcut_settings.hpp"
 #include "renderer/png.hpp"
 #include "atlas_export.hpp"
+#include "animated_export.hpp"
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QFile>
@@ -194,7 +195,20 @@ class EditorWindow final : public QMainWindow {
         for (auto* frame : {&first, &last}) frame->setRange(0, 1000000);
         QCheckBox transparent("Transparent background", &dialog);
         transparent.setChecked(true);
-        form.addRow("New output directory", &destination);
+        QComboBox format(&dialog);
+        format.addItems({"PNG frames", "Transparent APNG", "WebM (VP9 / Opus)"});
+        QLineEdit encoder(&dialog);
+        encoder.setPlaceholderText("Absolute path to an installed FFmpeg executable");
+        form.addRow("Format", &format);
+        form.addRow("Output path", &destination);
+        form.addRow("FFmpeg executable", &encoder);
+        form.setRowVisible(&encoder, false);
+        connect(&format, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
+            form.setRowVisible(&encoder, index != 0);
+            transparent.setEnabled(index == 0);
+            destination.setText(QFileInfo(viewport->project_path()).absoluteDir().filePath(
+                index == 0 ? "Frames" : index == 1 ? "Animation.png" : "Animation.webm"));
+        });
         form.addRow("Clip", &clips);
         form.addRow("Width", &width);
         form.addRow("Height", &height);
@@ -217,8 +231,12 @@ class EditorWindow final : public QMainWindow {
                 feedback.setText("The project changed. Reopen the export dialog.");
                 return;
             }
-            const auto error = viewport->export_png_frames(destination.text(), ids.at(static_cast<std::size_t>(clips.currentIndex())),
-                width.value(), height.value(), fps.value(), first.value(), last.value(), transparent.isChecked());
+            const auto clip = ids.at(static_cast<std::size_t>(clips.currentIndex()));
+            const auto kind = format.currentIndex();
+            const auto error = kind == 0 ? viewport->export_png_frames(destination.text(), clip,
+                width.value(), height.value(), fps.value(), first.value(), last.value(), transparent.isChecked()) :
+                foundation::editor::export_animated(*viewport, destination.text(), encoder.text(), clip,
+                    width.value(), height.value(), fps.value(), first.value(), last.value(), kind == 2);
             if (error.isEmpty()) dialog.accept();
             else feedback.setText(error);
         });
@@ -276,6 +294,41 @@ class EditorWindow final : public QMainWindow {
             centers[frame] /= visible;
         }
         if (!(centers[0] < centers[1]) || project.revision() != stamp || QDir(path).entryList(QDir::Files).size() != 2) return false;
+        if (const auto encoder = qEnvironmentVariable("DYNAMO_TEST_FFMPEG"); !encoder.isEmpty()) {
+            const auto clip = fixture->created_objects.back();
+            const PcmWave wave{48000, 1, std::vector<std::int16_t>(48000, 4096)};
+            const auto samples = encode_timeline_wav(wave, 0, 48000);
+            QFile audio(directory.filePath("Audio.wav"));
+            if (!samples || !audio.open(QIODevice::WriteOnly) ||
+                audio.write(reinterpret_cast<const char*>(samples->data()), static_cast<qint64>(samples->size())) !=
+                    static_cast<qint64>(samples->size())) return false;
+            audio.close();
+            if (!project.execute(std::vector<ProjectCommand>{RegisterAsset{"Audio.wav", {}}, AssignAsset{clip, {}, 0}}))
+                return false;
+            for (const bool webm : {false, true}) {
+                const auto output = directory.filePath(webm ? "Animation.webm" : "Animation.png");
+                const auto problem = editor::export_animated(*viewport, output, encoder, clip, 64, 32, 24, 2, 4, webm);
+                if (!problem.isEmpty()) { qWarning() << problem; return false; }
+                QProcess decoder;
+                decoder.start(encoder, webm ? QStringList{"-v", "info", "-i", output, "-map", "0:v", "-map", "0:a", "-f", "null", "-"}
+                                            : QStringList{"-v", "info", "-i", output, "-f", "rawvideo", "-pix_fmt", "rgba", "-"});
+                if (!decoder.waitForFinished(5000) || decoder.exitStatus() != QProcess::NormalExit || decoder.exitCode() != 0)
+                    return false;
+                const auto report = decoder.readAllStandardError();
+                if (webm) {
+                    if (!report.contains("Video: vp9") || !report.contains("Audio: opus")) return false;
+                } else {
+                    const auto pixels = decoder.readAllStandardOutput();
+                    if (!report.contains("Video: apng") || pixels.size() != 3 * 64 * 32 * 4 || pixels.at(3) != 0)
+                        return false;
+                    bool partial_alpha = false;
+                    for (qsizetype i = 3; i < pixels.size(); i += 4)
+                        partial_alpha |= static_cast<unsigned char>(pixels.at(i)) == 128;
+                    if (!partial_alpha) return false;
+                }
+            }
+            qInfo("Native transparent APNG and VP9/Opus WebM export verified");
+        }
         ConstraintDefinition physics;
         physics.kind = ConstraintKind::physics;
         physics.bone = fixture->created_objects[1];
@@ -652,7 +705,7 @@ class EditorWindow final : public QMainWindow {
         });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
         add("project.merge", "Merge Project…", {}, [this] { merge_project(); });
-        add("project.png_export", "Export PNG Frames…", {}, [this] { export_png_frames(); });
+        add("project.png_export", "Export Frames or Animation…", {}, [this] { export_png_frames(); });
         add("project.atlas", "Export Texture Atlas…", {}, [this] { foundation::editor::choose_atlas_export(*this, *viewport); });
         add("project.recover", "Recover Project…", {}, [this] {
             const QDir directory(recovery_root_);

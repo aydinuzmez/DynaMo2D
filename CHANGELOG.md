@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added transparent APNG and VP9/Opus WebM export using a user-selected FFmpeg executable.
+
 - Added offline PNG still and sequence export with fixed viewport framing and transparent backgrounds.
 
 - Added deterministic project and skin texture atlas export with PNG pages and region metadata.

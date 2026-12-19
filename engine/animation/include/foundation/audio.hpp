@@ -21,4 +21,7 @@ std::int64_t audio_offset_frame(AnimationTick tick, unsigned rate);
 /// Export the clip interval as PCM16, padding any uncovered duration with silence.
 ProjectResult<std::vector<std::byte>> encode_timeline_wav(const PcmWave& wave, AnimationTick offset,
                                                          AnimationTick duration);
+/// Export the half-open timeline interval on the same sample grid as playback.
+ProjectResult<std::vector<std::byte>> encode_timeline_wav(const PcmWave& wave, AnimationTick offset,
+                                                         AnimationTick first, AnimationTick end);
 }
