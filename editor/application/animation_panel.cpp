@@ -1848,8 +1848,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     auto* panel = new QWidget(this);
     auto* layout = new QVBoxLayout(panel);
-    auto* row = new QHBoxLayout;
-    layout->addLayout(row);
+    layout->setContentsMargins(8, 6, 8, 6);
+    layout->setSpacing(5);
+    auto* tracks = new QHBoxLayout;
+    auto* transport = new QHBoxLayout;
+    layout->addLayout(tracks);
+    layout->addLayout(transport);
     s.clips = new QComboBox(panel);
     s.channels = new QComboBox(panel);
     s.filter = new QLineEdit(panel);
@@ -1861,12 +1865,22 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.hierarchy->setSelectionMode(QAbstractItemView::ExtendedSelection);
     s.status = new QLabel(panel);
     s.status->setTextFormat(Qt::PlainText);
-    row->addWidget(s.clips);
-    row->addWidget(s.channels);
-    row->addWidget(s.filter);
-    row->addWidget(s.selected_only);
-    row->addWidget(s.animated_only);
-    row->addWidget(s.status);
+    s.clips->setAccessibleName("Animation clip");
+    s.channels->setAccessibleName("Animation track");
+    s.filter->setAccessibleName("Filter animation tracks");
+    s.filter->setMinimumWidth(s.filter->fontMetrics().horizontalAdvance("Filter tracks") + 24);
+    s.status->setWordWrap(true);
+    auto* clip_label = new QLabel("Clip", panel);
+    clip_label->setBuddy(s.clips);
+    auto* track_label = new QLabel("Track", panel);
+    track_label->setBuddy(s.channels);
+    tracks->addWidget(clip_label);
+    tracks->addWidget(s.clips, 1);
+    tracks->addWidget(track_label);
+    tracks->addWidget(s.channels, 2);
+    tracks->addWidget(s.filter, 1);
+    tracks->addWidget(s.selected_only);
+    tracks->addWidget(s.animated_only);
     auto* tabs = new QTabWidget(panel);
     s.dope_scroll = new QScrollArea(tabs);
     s.dope_scroll->setWidgetResizable(true);
@@ -2144,13 +2158,15 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     const auto button = [&](QString title, QString action) {
         auto* item = new QPushButton(title, panel);
         if (action == "animation.play_forward") item->setObjectName("dynamo.play");
-        row->addWidget(item);
+        transport->addWidget(item);
         connect(item, &QPushButton::clicked, this,
                 [&registry, action] { static_cast<void>(registry.invoke(action)); });
     };
     button("Play", "animation.play_forward");
     button("Reverse", "animation.play_reverse");
     button("Stop", "animation.stop");
+    transport->addSpacing(8);
+    transport->addWidget(s.status, 1);
     for (auto* canvas : {s.timeline, s.curve}) {
         canvas->seek = [&s](AnimationTick at) {
             s.seek(at);
