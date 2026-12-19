@@ -2482,3 +2482,9 @@ Focused native and package tests passed 5/5. The PRO-068 windowless batch regres
 The packaged macOS ARM64 Player ran on Apple M4 Pro Metal. Both encodings rendered the exact 256-pixel textured region at ticks 0, 2400 and 4800. The Player also checked Setup, independent seeks, invalid playback selection, disable and re-enable, and timed playback through the final key. The Player and Editor used the same native bridge bytes. Editor import/reimport, Player build and Player completion markers passed. The earlier import failure exposed a missing shader artifact dependency. An early Player fixture retained asset references across scene replacement, producing null scene references. The passing fixture reloads and serializes those references explicitly after scene creation. Package-format regressions passed 3/3 and independent review passed.
 
 The tested renderer supports Normal-blended textured regions in the built-in render pipeline. Mesh and clipping acceptance remain separate. Unreal targets v1.1. Windows D3D12 runtime remains NOT VERIFIED.
+
+## PRO-072 Unity playback and procedural pose
+
+**Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 Editor import and reimport passed. The packaged macOS ARM64 Player with Apple M4 Pro Metal passed both JSON and binary fixtures. Exact framebuffer checks covered reverse seek, full and authored loop boundaries, large elapsed advances, zero-duration clips and local affine override isolation, persistence through seek and loop, clear and disable/re-enable. Timed Update playback and rejected inputs were exercised. All six PRO-070 textured checkpoints passed again. Package and native bridge provenance checks and three format regressions passed. Independent review passed.
+
+Unreal host verification targets v1.1.

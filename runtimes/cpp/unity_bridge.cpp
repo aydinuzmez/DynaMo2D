@@ -1,5 +1,6 @@
 #include <foundation/animation.hpp>
 #include <foundation/runtime_package.hpp>
+#include <foundation/project_format.hpp>
 #include <foundation/skeleton.hpp>
 
 #include <algorithm>
@@ -30,18 +31,26 @@ struct DrawRegion {
     float r, g, b, a;
 };
 
+struct LocalTransform {
+    float m00, m01, m10, m11, x, y;
+};
+
 struct UnityRig {
     RuntimePackage package;
+    std::shared_ptr<const CompiledRig> definition;
     RigPose pose;
     AnimationMixer mixer;
     std::vector<std::shared_ptr<const CompiledAnimation>> clips;
     std::vector<std::string> clip_names;
+    std::vector<std::string> bone_ids;
     std::map<AssetId, std::uint32_t> texture_indices;
     std::vector<RuntimeAtlasRegion> textures;
     std::vector<DrawRegion> frame;
 
     UnityRig(RuntimePackage input, std::shared_ptr<const CompiledRig> rig)
-        : package(std::move(input)), pose(std::move(rig)) {}
+        : package(std::move(input)), definition(std::move(rig)), pose(definition) {
+        for (const auto& bone : definition->bones()) bone_ids.push_back(id_string(bone.id));
+    }
 };
 
 void diagnostic(char* output, std::size_t capacity, std::string_view message) noexcept {
@@ -148,11 +157,34 @@ DYNAMO_UNITY_API const char* dynamo_unity_clip(const UnityRig* state, unsigned i
     return state->clip_names[index].c_str();
 }
 
+DYNAMO_UNITY_API int dynamo_unity_clip_loop(const UnityRig* state, unsigned index,
+                                         std::int64_t* start, std::int64_t* end) noexcept {
+    if (!state || !start || !end || index >= state->clips.size()) return 0;
+    const auto& clip = state->clips[index]->clip();
+    const auto range = clip.loop.value_or(std::pair{AnimationTick{0}, clip.duration});
+    *start = range.first;
+    *end = range.second;
+    return 1;
+}
+
+DYNAMO_UNITY_API int dynamo_unity_bone_count(const UnityRig* state) noexcept {
+    return state ? static_cast<int>(state->bone_ids.size()) : 0;
+}
+
+DYNAMO_UNITY_API const char* dynamo_unity_bone(const UnityRig* state, unsigned index,
+                                            const char** name) noexcept {
+    if (!state || !name || index >= state->bone_ids.size()) return nullptr;
+    *name = state->definition->bones()[index].name.c_str();
+    return state->bone_ids[index].c_str();
+}
+
 DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::int64_t tick) noexcept {
     if (!state || clip_index < -1 || tick < 0) return -1;
     try {
         state->frame.clear();
-        if (clip_index == -1) state->pose.reset();
+        if (clip_index == -1) {
+            if (tick != 0 || !state->mixer.sample(state->pose, std::span<const AnimationLayer>{})) return -1;
+        }
         else {
             const auto index = static_cast<std::size_t>(clip_index);
             if (index >= state->clips.size() || tick > state->clips[index]->clip().duration) return -1;
@@ -187,6 +219,25 @@ DYNAMO_UNITY_API int dynamo_unity_sample(UnityRig* state, int clip_index, std::i
     } catch (...) {
         return -1;
     }
+}
+
+DYNAMO_UNITY_API int dynamo_unity_bone_override(UnityRig* state, unsigned index,
+                                             const LocalTransform* local, int clip, std::int64_t tick) noexcept {
+    if (!state || index >= state->bone_ids.size()) return -1;
+    const auto bone = state->definition->bones()[index].id;
+    const auto previous = state->pose.bone_override(bone);
+    if (local) {
+        const Transform2D value{{local->m00, local->m01, local->m10, local->m11}, {local->x, local->y}};
+        if (!state->pose.override_bone(bone, value)) return -1;
+    } else {
+        state->pose.clear_override(bone);
+    }
+    const auto count = dynamo_unity_sample(state, clip, tick);
+    if (count >= 0) return count;
+    if (previous) static_cast<void>(state->pose.override_bone(bone, *previous));
+    else state->pose.clear_override(bone);
+    static_cast<void>(dynamo_unity_sample(state, clip, tick));
+    return -1;
 }
 
 DYNAMO_UNITY_API int dynamo_unity_region(const UnityRig* state, unsigned index, DrawRegion* output) noexcept {

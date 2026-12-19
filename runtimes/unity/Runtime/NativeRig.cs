@@ -56,6 +56,12 @@ namespace DynaMo2D.Runtime
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        internal struct LocalTransform
+        {
+            internal float M00, M01, M10, M11, X, Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         internal struct Region
         {
             internal uint Texture;
@@ -79,6 +85,16 @@ namespace DynaMo2D.Runtime
         internal static extern IntPtr dynamo_unity_clip(NativeRig rig, uint index, out long duration);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int dynamo_unity_sample(NativeRig rig, int clip, long tick);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_clip_loop(NativeRig rig, uint index, out long start, out long end);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_bone_count(NativeRig rig);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr dynamo_unity_bone(NativeRig rig, uint index, out IntPtr name);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_bone_override(NativeRig rig, uint index, in LocalTransform local, int clip, long tick);
+        [DllImport(Library, EntryPoint = "dynamo_unity_bone_override", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int dynamo_unity_clear_override(NativeRig rig, uint index, IntPtr noTransform, int clip, long tick);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int dynamo_unity_region(NativeRig rig, uint index, out Region region);
     }

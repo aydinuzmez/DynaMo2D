@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Unity clip looping, exact tick stepping and per-player procedural bone pose overrides.
+
 - Added a Unity runtime package with JSON and binary rig import, atlas reimport and textured region playback.
 
 - Added a read-only runtime package preview for JSON and binary with atlas rendering, clip playback and exact tick inspection.

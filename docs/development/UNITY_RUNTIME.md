@@ -5,9 +5,11 @@ The DynaMo2D Unity package supports Runtime v1 JSON and binary packages in the b
 1. Configure DynaMo2D with `FOUNDATION_PROJECT_FORMAT=ON` and `FOUNDATION_RUNTIME_BRIDGE=ON`. Build the `dynamo_runtime_bridge` target for the Unity host architecture.
 2. In Unity Package Manager, add [the local DynaMo2D package](../../runtimes/unity/package.json). Place the matching native bridge in the Unity project's `Assets/Plugins` and enable it for the Editor and Player platform and architecture.
 3. Copy the runtime export and its declared atlas manifest and PNG pages into a folder under Unity `Assets`. Preserve their relative paths. Name the package payload with the extension `.dynrt`; the importer detects JSON or binary from its contents. The imported asset contains the native payload, clip metadata and materials. Unity reimports it when its atlas manifest or page changes.
-4. Add **DynaMo2D → Rig Player** to a GameObject and assign the imported rig asset. Select the initial clip by its zero-based index and enter Play Mode. The component also exposes `ShowPose()`, `Seek(clip, tick)` and `Play(clip)`. The clock uses 48,000 ticks per second, and Play stops at the final tick.
+4. Add **DynaMo2D → Rig Player** to a GameObject and assign the imported rig asset. Select the initial clip by its zero-based index and enter Play Mode. The component also exposes `ShowPose()`, `Seek(clip, tick)` and `Play(clip)`. The clock uses 48,000 ticks per second, and Play stops at the final tick unless looping is enabled.
 
 The importer consumes the package with its declared atlas. It restores trimmed and rotated regions and uses independent native pose state for each player. This checkpoint supports textured region rendering with Normal blending. Mesh attachments, clipping and extended material behavior have separate roadmap acceptance. Unreal integration targets v1.1.
+
+Use `Play(clip, true)` for the authored loop range or the whole clip when no range is authored. The end tick is inclusive. `Seek` pauses at an exact tick, `Pause` retains the current frame, and `AdvanceTicks` steps active playback by an exact elapsed interval. Bone metadata exposes stable IDs. `SetBoneLocalOverride` replaces the bone’s parent-local affine transform before constraint evaluation for that player only. The override survives seek, loop and Setup sampling. Use `ClearBoneLocalOverride` to restore animation input. Disabling the player or replacing its asset clears overrides.
 
 ## Native Unity acceptance fixture
 

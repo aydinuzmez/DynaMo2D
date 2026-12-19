@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace DynaMo2D.Runtime.Editor
 {
-    [ScriptedImporter(1, "dynrt")]
+    [ScriptedImporter(2, "dynrt")]
     public sealed class DynamoRigImporter : ScriptedImporter
     {
         private const int FileLimit = 64 * 1024 * 1024;
@@ -67,14 +67,25 @@ namespace DynaMo2D.Runtime.Editor
                 for (int index = 0; index < clips.Length; ++index)
                 {
                     var clip = Native.dynamo_unity_clip(native, (uint)index, out long duration);
-                    clips[index] = new DynamoRigAsset.Clip { Name = Marshal.PtrToStringUTF8(clip), DurationTicks = duration };
+                    if (Native.dynamo_unity_clip_loop(native, (uint)index, out long start, out long end) != 1)
+                        throw new InvalidDataException("The package clip loop range is missing.");
+                    clips[index] = new DynamoRigAsset.Clip { Name = Marshal.PtrToStringUTF8(clip),
+                        DurationTicks = duration, LoopStartTick = start, LoopEndTick = end };
+                }
+                var bones = new DynamoRigAsset.Bone[Native.dynamo_unity_bone_count(native)];
+                for (int index = 0; index < bones.Length; ++index)
+                {
+                    var id = Native.dynamo_unity_bone(native, (uint)index, out var boneName);
+                    if (id == IntPtr.Zero) throw new InvalidDataException("The package bone identity is missing.");
+                    bones[index] = new DynamoRigAsset.Bone { StableId = Marshal.PtrToStringUTF8(id),
+                        Name = Marshal.PtrToStringUTF8(boneName) };
                 }
                 if (Native.dynamo_unity_sample(native, -1, 0) < 0)
                     throw new InvalidDataException("The package Setup pose cannot be rendered.");
                 var asset = ScriptableObject.CreateInstance<DynamoRigAsset>();
                 created.Add(asset);
                 asset.name = Path.GetFileNameWithoutExtension(context.assetPath);
-                asset.SetImportedData(payload, manifest, materials, clips);
+                asset.SetImportedData(payload, manifest, materials, clips, bones);
                 for (int index = 0; index < materials.Length; ++index)
                 {
                     context.AddObjectToAsset($"texture-{index}", materials[index].mainTexture);

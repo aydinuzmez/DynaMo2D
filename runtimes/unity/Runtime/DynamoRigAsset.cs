@@ -10,6 +10,15 @@ namespace DynaMo2D.Runtime
         {
             public string Name;
             public long DurationTicks;
+            public long LoopStartTick;
+            public long LoopEndTick;
+        }
+
+        [Serializable]
+        public struct Bone
+        {
+            public string StableId;
+            public string Name;
         }
 
         [SerializeField, HideInInspector] private byte[] package;
@@ -17,18 +26,24 @@ namespace DynaMo2D.Runtime
         [SerializeField, HideInInspector] private Material[] materials;
         [SerializeField, HideInInspector] private Clip[] clips = Array.Empty<Clip>();
 
+        [SerializeField, HideInInspector] private Bone[] bones = Array.Empty<Bone>();
+
+        public int BoneCount => bones.Length;
+        public Bone GetBone(int index) => bones[index];
+
         public int ClipCount => clips.Length;
         public Clip GetClip(int index) => clips[index];
 
         internal int MaterialCount => materials.Length;
         internal Material MaterialAt(int index) => materials[index];
 
-        internal void SetImportedData(byte[] payload, byte[] atlas, Material[] textures, Clip[] animations)
+        internal void SetImportedData(byte[] payload, byte[] atlas, Material[] textures, Clip[] animations, Bone[] bindings)
         {
             package = payload;
             manifest = atlas;
             materials = textures;
             clips = animations;
+            bones = bindings;
         }
 
         internal NativeRig Open()

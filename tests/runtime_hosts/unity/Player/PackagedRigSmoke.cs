@@ -17,7 +17,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         cameraUnderTest.targetTexture = target;
         try
         {
-            if (json.Asset.ClipCount != 1 || binary.Asset.ClipCount != 1 ||
+            if (json.Asset.ClipCount != 3 || binary.Asset.ClipCount != 3 ||
                 json.Asset.GetClip(0).Name != "Motion" || binary.Asset.GetClip(0).DurationTicks != 4800)
                 throw new Exception("Unexpected imported clip records.");
             foreach (var rig in new[] { json, binary })
@@ -45,6 +45,23 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckFrame(pixels, 24);
             cameraUnderTest.cullingMask = 1 << binary.gameObject.layer;
             CheckFrame(pixels, 40);
+            CheckControls(json, binary, pixels);
+            CheckControls(binary, json, pixels);
+            json.Play(0, true);
+            binary.Play(1, true);
+        }
+        catch (Exception error)
+        {
+            Debug.LogException(error);
+            Application.Quit(1);
+            yield break;
+        }
+        yield return new WaitForSecondsRealtime(.2f);
+        try
+        {
+            if (!json.IsPlaying || !binary.IsPlaying || json.CurrentTick < 0 || json.CurrentTick > 4800 ||
+                binary.CurrentTick < 1200 || binary.CurrentTick > 3600)
+                throw new Exception("Unity Update did not maintain the active loop ranges.");
             json.Play(0);
             binary.Play(0);
         }
@@ -64,6 +81,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             cameraUnderTest.cullingMask = 1 << binary.gameObject.layer;
             CheckFrame(pixels, 40);
             Debug.Log("DYNAMO_UNITY_PACKAGED_RUNTIME_PASS");
+            Debug.Log("DYNAMO_UNITY_SEEK_LOOP_OVERRIDE_PASS");
             Application.Quit(0);
         }
         catch (Exception error)
@@ -80,7 +98,96 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         }
     }
 
-    private void CheckFrame(Texture2D pixels, int center)
+    private void CheckControls(DynamoRigPlayer rig, DynamoRigPlayer peer, Texture2D pixels)
+    {
+        void ExpectTick(int clip, long tick, int center)
+        {
+            if (rig.CurrentClip != clip || rig.CurrentTick != tick)
+                throw new Exception($"{rig.name}: expected clip {clip} tick {tick}, got {rig.CurrentClip}/{rig.CurrentTick}.");
+            cameraUnderTest.cullingMask = 1 << rig.gameObject.layer;
+            CheckFrame(pixels, center);
+        }
+
+        rig.Seek(0, 4800);
+        ExpectTick(0, 4800, 40);
+        rig.Seek(0, 1200);
+        ExpectTick(0, 1200, 28);
+        rig.Play(0, true);
+        ExpectTick(0, 0, 24);
+        rig.AdvanceTicks(4800);
+        ExpectTick(0, 4800, 40);
+        rig.AdvanceTicks(6000);
+        ExpectTick(0, 1200, 28);
+
+        rig.Play(1, true);
+        ExpectTick(1, 1200, 28);
+        rig.AdvanceTicks(2400);
+        ExpectTick(1, 3600, 36);
+        rig.AdvanceTicks(24000002400L);
+        ExpectTick(1, 3600, 36);
+        rig.AdvanceTicks(1200);
+        ExpectTick(1, 2400, 32);
+        try { rig.Seek(1, 4801); throw new Exception("Out-of-range seek was accepted."); }
+        catch (ArgumentOutOfRangeException) {}
+        if (!rig.IsPlaying) throw new Exception("Rejected seek stopped playback.");
+        ExpectTick(1, 2400, 32);
+        rig.Pause();
+        rig.AdvanceTicks(1200);
+        ExpectTick(1, 2400, 32);
+        rig.Play(2, true);
+        if (rig.IsPlaying) throw new Exception("Zero-duration loop kept playing.");
+        ExpectTick(2, 0, 32);
+
+        const string BoneId = "bf29d7e4632e16f00000000000000002";
+        if (rig.Asset.BoneCount != 1 || rig.Asset.GetBone(0).StableId != BoneId ||
+            rig.Asset.GetBone(0).Name != "Bone")
+            throw new Exception("Stable bone metadata did not survive import.");
+        rig.Seek(0, 0);
+        peer.Seek(0, 4800);
+        var pose = Matrix4x4.TRS(new Vector3(.5f, 0, 0), Quaternion.identity, new Vector3(.5f, 1.5f, 1));
+        rig.SetBoneLocalOverride(BoneId, pose);
+        CheckOverride(rig, pixels);
+        cameraUnderTest.cullingMask = 1 << peer.gameObject.layer;
+        CheckFrame(pixels, 40);
+        rig.Seek(0, 4800);
+        CheckOverride(rig, pixels);
+        rig.ShowPose();
+        CheckOverride(rig, pixels);
+        rig.Play(1, true);
+        rig.AdvanceTicks(7200);
+        CheckOverride(rig, pixels);
+
+        var invalid = pose;
+        invalid.m03 = float.NaN;
+        try { rig.SetBoneLocalOverride(BoneId, invalid); throw new Exception("Non-finite override was accepted."); }
+        catch (ArgumentException) {}
+        try { rig.SetBoneLocalOverride("missing", pose); throw new Exception("Unresolved bone was accepted."); }
+        catch (ArgumentException) {}
+        invalid = pose;
+        invalid.m00 = invalid.m03 = float.MaxValue;
+        try { rig.SetBoneLocalOverride(BoneId, invalid); throw new Exception("Overflowing evaluated pose was accepted."); }
+        catch (InvalidOperationException) {}
+        rig.AdvanceTicks(1);
+        CheckOverride(rig, pixels);
+
+        rig.Seek(0, 2400);
+        rig.ClearBoneLocalOverride(BoneId);
+        ExpectTick(0, 2400, 32);
+        rig.SetBoneLocalOverride(BoneId, pose);
+        rig.enabled = false;
+        rig.enabled = true;
+        rig.Seek(0, 2400);
+        ExpectTick(0, 2400, 32);
+        Debug.Log($"PRO-072 packaged {rig.name} reverse seek, full and authored loop, invalid input and isolated override PASS");
+    }
+
+    private void CheckOverride(DynamoRigPlayer rig, Texture2D pixels)
+    {
+        cameraUnderTest.cullingMask = 1 << rig.gameObject.layer;
+        CheckFrame(pixels, 36, 4, 12);
+    }
+
+    private void CheckFrame(Texture2D pixels, int center, int halfWidth = 8, int halfHeight = 8)
     {
         cameraUnderTest.Render();
         var previous = RenderTexture.active;
@@ -92,8 +199,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
         for (int index = 0; index < frame.Length; ++index)
         {
             var c = frame[index];
-            bool expected = index % 64 >= center - 8 && index % 64 < center + 8 &&
-                            index / 64 >= 8 && index / 64 < 24;
+            bool expected = index % 64 >= center - halfWidth && index % 64 < center + halfWidth &&
+                            index / 64 >= 16 - halfHeight && index / 64 < 16 + halfHeight;
             var red = c.r == 255 && c.g == 0 && c.b == 0;
             if (red != expected || (!expected && (c.r != 0 || c.g != 0 || c.b != 0)))
                 throw new Exception($"Texture oracle at center={center}, ({index % 64},{index / 64}): {c}.");
