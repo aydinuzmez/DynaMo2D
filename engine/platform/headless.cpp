@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
 #ifdef FOUNDATION_PYTHON
         if (action == "script") return foundation::project_cli(argc, argv);
 #endif
-        if (action == "new" || action == "inspect" || action == "validate" || action == "edit" || action == "save-as" || action == "refresh-rig" || action == "sample-animation") {
+        if (action == "new" || action == "inspect" || action == "validate" || action == "edit" || action == "save-as" || action == "refresh-rig" || action == "sample-animation" || action == "export-runtime") {
             return foundation::project_cli(argc, argv);
         }
     }
@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
 #ifdef FOUNDATION_PYTHON
         std::cerr << "       foundation_headless script PROJECT SCRIPT --dry-run|--apply (trusted scripts execute in both modes)\n";
 #endif
+        std::cerr << "       foundation_headless export-runtime PROJECT RIG_ID {json|binary} ATLAS_RELATIVE_PATH\n";
 #endif
         return 2;
     }

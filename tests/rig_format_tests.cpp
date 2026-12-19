@@ -4,6 +4,7 @@
 #include <random>
 #include <fstream>
 #include "foundation/project_format.hpp"
+#include "foundation/runtime_package.hpp"
 #include "foundation/animation.hpp"
 #include "foundation/audio.hpp"
 #include "foundation/deformation.hpp"
@@ -12,6 +13,96 @@
 
 namespace foundation {
 namespace {
+TEST(RigFormat, RuntimePackageResolvesRotatedAtlasRegion) {
+    auto project = std::make_unique<Project>();
+    const auto registered = project->execute(RegisterAsset{"sprite.png", {}});
+    ASSERT_TRUE(registered);
+    const auto id = registered->created_assets.front();
+    const auto text = id_string(id);
+    const auto key = text.substr(0, 16) + ":" + text.substr(16);
+    const RuntimePackage package{std::move(project), {}, {}, "atlas/atlas.json"};
+    const auto manifest = std::string{R"({"version":1,"pages":["page-1.png"],"regions":[{"asset":")"} +
+        key + R"(","page":0,"x":2,"y":3,"width":4,"height":6,"sourceWidth":10,"sourceHeight":10,"trimX":1,"trimY":2,"trimWidth":6,"trimHeight":4,"rotatedClockwise":true}]})";
+    const auto mapped = package.resolve_atlas(manifest);
+    ASSERT_TRUE(mapped);
+    const auto& region = mapped->at(id);
+    EXPECT_EQ(region.page, "page-1.png");
+    EXPECT_EQ(region.width, 4);
+    EXPECT_EQ(region.trim_width, 6);
+    EXPECT_TRUE(region.rotated_clockwise);
+    const auto dimensions = [](std::string_view) {
+        return std::optional{std::pair{6U, 9U}};
+    };
+    EXPECT_TRUE(package.resolve_atlas(manifest, dimensions));
+    EXPECT_FALSE(package.resolve_atlas(manifest, [](std::string_view) {
+        return std::optional{std::pair{6U, 8U}};
+    }));
+    EXPECT_FALSE(package.resolve_atlas(R"({"version":1,"pages":["page-1.png"],"regions":[]})"));
+    EXPECT_FALSE(package.resolve_atlas(R"({"version":1,"pages":["../page.png"],"regions":[]})"));
+}
+
+TEST(RigFormat, RuntimeV1GoldenSkeletonLoads) {
+    constexpr std::string_view golden = R"({
+        "format":"dynamo-runtime","version":1,
+        "document":"00000000000000010000000000000002",
+        "rig":"00000000000000030000000000000001","atlas":"","assets":[],
+        "objects":[
+            {"id":"00000000000000030000000000000001","name":"Rig","parent":null,
+             "transform":[1,0,0,1,2,0],"asset":null,"rig":{"kind":"skeleton"}},
+            {"id":"00000000000000030000000000000002","name":"Bone","parent":"00000000000000030000000000000001",
+             "transform":[1,0,0,1,3,0],"asset":null,
+             "rig":{"kind":"bone","length":12,"inheritance":0,"visible":true,"display_rgb":8421504}}
+        ]
+    })";
+    const auto package = RuntimePackage::decode(golden, RuntimeEncoding::json);
+    ASSERT_TRUE(package) << package.error().detail;
+    const auto rig = compile_rig(*package->project, package->rig);
+    ASSERT_TRUE(rig);
+    RigPose pose(*rig);
+    EXPECT_DOUBLE_EQ(pose.world().front().translation.x, 5);
+}
+
+TEST(RigFormat, RuntimePackageEncodingsEvaluateTheSameClip) {
+    Project source;
+    const auto created = source.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{12}},
+        CreateObject{"Clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 4800, 24, {},
+            {{rig_transaction_ref(1), AnimationChannel::translation_x, {{1, 0, 0.}, {2, 4800, 14.}}}}}}});
+    ASSERT_TRUE(created);
+    const auto rig = created->created_objects.front();
+    const auto unrelated = source.execute(CreateObject{"Other rig", {}, {}, {}, SkeletonDefinition{}});
+    ASSERT_TRUE(unrelated);
+    const auto revision = source.revision();
+    for (const auto encoding : {RuntimeEncoding::json, RuntimeEncoding::binary}) {
+        const auto bytes = RuntimePackage::encode(source, rig, "atlas/atlas.json", encoding);
+        ASSERT_TRUE(bytes) << bytes.error().detail;
+        const auto repeated = RuntimePackage::encode(source, rig, "atlas/atlas.json", encoding);
+        ASSERT_TRUE(repeated);
+        EXPECT_EQ(*repeated, *bytes);
+        auto package = RuntimePackage::decode(*bytes, encoding);
+        ASSERT_TRUE(package) << package.error().detail;
+        ASSERT_EQ(package->rig, rig);
+        EXPECT_FALSE(package->project->object(unrelated->created_objects.front()));
+        EXPECT_EQ(source.revision(), revision);
+        ASSERT_EQ(package->clips.size(), 1);
+        ASSERT_EQ(package->atlas, "atlas/atlas.json");
+        const auto compiled = compile_rig(*package->project, package->rig);
+        ASSERT_TRUE(compiled);
+        const auto clip = compile_animation(*package->project, package->clips.front());
+        ASSERT_TRUE(clip);
+        RigPose pose(*compiled);
+        AnimationMixer mixer;
+        const AnimationLayer layer{clip->get(), 2400};
+        ASSERT_TRUE(mixer.sample(pose, std::span{&layer, 1}));
+        EXPECT_DOUBLE_EQ(pose.world().front().translation.x, 7);
+        EXPECT_FALSE(RuntimePackage::decode(bytes->substr(0, bytes->size() / 2), encoding));
+        EXPECT_FALSE(RuntimePackage::encode(source, rig, "../outside.json", encoding));
+        EXPECT_FALSE(RuntimePackage::encode(source, rig, "atlas/CON.png", encoding));
+        EXPECT_FALSE(RuntimePackage::encode(source, rig, "LPT9/atlas.json", encoding));
+    }
+}
+
 TEST(RigFormat, MergeSelectedSkeletonAndCompatibleClipAtomically) {
     Project source, destination;
     const auto fixture = [](Project& project) {

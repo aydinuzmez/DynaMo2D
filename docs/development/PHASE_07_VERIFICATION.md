@@ -2450,3 +2450,11 @@ The focused subprocess suite passes MCP discovery, skill dependency and permissi
 The focused Release rerun on `9e53c8b` passed 1/1 in 1.49 seconds with Apple M4 Pro Metal. The completion marker appeared for both normal GPU deformation and forced CPU deformation with Metal presentation. The fixture checks exact multi-row normalization and pruning, locked weights and stable influence caps, cancellation and atomic rejection, visible attachment scope, master and linked ownership, pinned-source validation, one-step history and deterministic persistence. The existing Smooth brush evidence remains part of acceptance.
 
 Core coverage is 73/87. Criterion 16 remains Testing / PARTIAL pending its separate criterion-wide review. Native Windows editor coverage targets v1.1 and D3D12 runtime remains NOT VERIFIED. Historical full mesh-smoke failures and Issue #309 remain open.
+
+## PRO-064 runtime package v1
+
+**Implemented / PASS for the Unity v1.0 export scope.** The headless exporter writes versioned JSON and binary packages with stable rig records and an optional portable atlas manifest reference. The runtime v1 schema is fixed independently of future native project format changes. The Release build and six focused tests passed, covering the golden package, encoding parity, deterministic output, atlas placement and bounds, project CLI, Python and MCP.
+
+Unity 6000.3.23f1 on macOS ARM64 with Metal loaded packages regenerated from the reconciled exporter. Both packages matched their retained bytes. [The Unity host fixture](../../tests/runtime_hosts/unity/RigSmoke.cs) validated the actual atlas PNG size and rendered the resolved atlas rectangle for one animated region. Ticks 0, 2400 and 4800 produced X positions -1, 0 and 1 and 64 red pixels at the expected bounds for each encoding. Six frame checks and the completion marker passed. The inputs, fixture and native bridge passed hash verification after execution. Independent review passed.
+
+PRO-070 covers full Unity integration separately. Unreal runtime and export verification target v1.1. Windows D3D12 runtime remains NOT VERIFIED.

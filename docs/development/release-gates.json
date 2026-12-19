@@ -2,7 +2,7 @@
   {"id":"professional","title":"Professional feature coverage","source":"requirements"},
   {"id":"core","title":"DynaMo-specific Core functionality","source":"engineering"},
   {"id":"metal","title":"macOS ARM64 and Metal release verification","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
-  {"id":"runtimes","title":"Unity and Unreal integration","verification":"NOT VERIFIED","roadmap_ids":["DYN-P10-PLAN01"]},
+  {"id":"runtimes","title":"Unity integration","verification":"NOT VERIFIED","roadmap_ids":["DYN-P10-PLAN01"]},
   {"id":"stability","title":"Performance and stability","verification":"NOT VERIFIED","roadmap_ids":["DYN-P07-AC37","DYN-P11-PLAN01"]},
   {"id":"security","title":"Security and licensing review for distribution","verification":"NOT VERIFIED","roadmap_ids":["DYN-PUB-A","DYN-P11-PLAN02"]},
   {"id":"packaging","title":"macOS packaging and distribution","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},

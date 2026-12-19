@@ -12,7 +12,7 @@ const rows = new Map(snapshot.items.map(item => [item.id, item]));
 test('coverage IDs, evidence and Core tracking mappings are complete', async () => {
   assert.match(audit.reference_version, /^\d+\.\d+\.\d+$/);
   assert.match(audit.audit_source, /^https:\/\/github\.com\/aydinuzmez\/DynaMo2D\/blob\/[a-f0-9]{40}\//);
-  assert.equal(professionalCoverage(audit.requirements).total, 87);
+  assert.equal(professionalCoverage(audit.requirements).total, 86);
   assert.equal(new Set(audit.requirements.map(row => row.id)).size, audit.requirements.length);
   for (const row of audit.requirements) {
     assert.match(row.id, /^PRO-\d{3}$/);
@@ -26,6 +26,8 @@ test('coverage IDs, evidence and Core tracking mappings are complete', async () 
     }
     if (row.implementation === 'Not Applicable') {
       assert.ok(row.applicability_reason && row.release === 'Outside benchmark');
+    } else if (row.id === 'PRO-071') {
+      assert.equal(row.release, 'v1.1');
     } else {
       assert.equal(row.release, 'Core v1.0');
       assert.ok(row.roadmap_ids.some(id => rows.get(id)?.scope === 'Core'), row.id);

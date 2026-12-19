@@ -1,6 +1,12 @@
 #include <foundation/deformation.hpp>
 #include "../scene/project_json.hpp"
 #include "foundation/animation.hpp"
+#include "foundation/runtime_package.hpp"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <cstdio>
+#endif
 #include <charconv>
 #ifdef FOUNDATION_PYTHON
 #include "python_script.hpp"
@@ -377,7 +383,9 @@ int project_cli(int argc, char** argv) {
         return 0;
     }
 #endif
-    if (argc < (sample ? 5 : extra ? 4 : 3) || argc > (sample ? 6 : extra || action == "new" ? 4 : 3)) {
+    const bool runtime_export = action == "export-runtime";
+    if (argc < (runtime_export ? 6 : sample ? 5 : extra ? 4 : 3) ||
+        argc > (runtime_export || sample ? 6 : extra || action == "new" ? 4 : 3)) {
         return report({ProjectErrorCode::malformed, "Expected an action and project file"});
     }
     const std::filesystem::path path(argv[2]);
@@ -401,6 +409,20 @@ int project_cli(int argc, char** argv) {
         auto& project = **loaded;
         if (action == "edit") return edit(project, path);
         const auto directory = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+        if (runtime_export) {
+            const std::string_view format = argv[4];
+            if (format != "json" && format != "binary")
+                return report({ProjectErrorCode::malformed, "Expected json or binary runtime encoding"});
+            const auto bytes = RuntimePackage::encode(project, parse_object_id(argv[3]), argv[5],
+                format == "json" ? RuntimeEncoding::json : RuntimeEncoding::binary);
+            if (!bytes) return report(bytes.error());
+#ifdef _WIN32
+            if (_setmode(_fileno(stdout), _O_BINARY) == -1)
+                return report({ProjectErrorCode::io, "Cannot select binary output mode"});
+#endif
+            std::cout.write(bytes->data(), static_cast<std::streamsize>(bytes->size()));
+            return std::cout ? 0 : 1;
+        }
         if (sample) {
             const auto clip = compile_animation(project, parse_object_id(argv[3]));
             if (!clip) return report(clip.error());

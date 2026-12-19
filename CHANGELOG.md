@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added versioned JSON and binary skeletal runtime export with atlas region binding, verified in Unity for v1.0. Unreal integration targets v1.1.
+
 - Added optional local MCP discovery, scoped transaction preview and Apply, and extensible skill manifests.
 
 - Added optional trusted Python scripting with a console, command preview and explicit Apply.

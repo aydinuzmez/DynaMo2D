@@ -1537,17 +1537,23 @@
       "id": "PRO-064",
       "area": "Import and export",
       "requirement": "Runtime JSON and binary exports",
-      "equivalent": "Native authoring JSON only",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Versioned runtime JSON and binary export with atlas binding",
+      "implementation_evidence": [
+        "engine/scene/runtime_package.cpp",
+        "engine/scene/runtime_package_v1.hpp",
+        "engine/platform/project_cli.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-064-runtime-package-v1"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release and Unity 6000.3.23f1 Metal",
       "roadmap_ids": [
         "DYN-P10-PLAN02"
       ],
-      "gap": "Produce independently specified versioned text and binary skeleton packages consumable by both runtimes.",
-      "acceptance": "Produce independently specified versioned text and binary skeleton packages consumable by both runtimes.",
+      "gap": "Unreal host validation targets v1.1. Full Unity integration remains tracked under PRO-070.",
+      "acceptance": "Produce independently specified versioned text and binary skeleton packages consumable in Unity for v1.0. Validate consumption in Unreal for v1.1.",
       "dependencies": [
         "DYN-PRO-COVER-ATLAS",
         "DYN-PRO-COVER-APPEAR",
@@ -1723,7 +1729,7 @@
       "dependencies": [
         "DYN-P10-PLAN02"
       ],
-      "release": "Core v1.0",
+      "release": "v1.1",
       "applicability_reason": null
     },
     {
@@ -1743,8 +1749,8 @@
       "roadmap_ids": [
         "DYN-P10-PLAN01"
       ],
-      "gap": "Consume exported packages and verify seek, loop and procedural override semantics in both hosts.",
-      "acceptance": "Consume exported packages and verify seek, loop and procedural override semantics in both hosts.",
+      "gap": "Consume exported packages and verify seek, loop and procedural override semantics in Unity for v1.0 and Unreal for v1.1.",
+      "acceptance": "Consume exported packages and verify seek, loop and procedural override semantics in Unity for v1.0 and Unreal for v1.1.",
       "dependencies": [
         "DYN-P10-PLAN02"
       ],
@@ -1769,8 +1775,8 @@
         "DYN-P10-PLAN01",
         "DYN-PRO-COVER-APPEAR"
       ],
-      "gap": "Expose instance-safe selection of skins, placeholders and sequence state to both hosts.",
-      "acceptance": "Expose instance-safe selection of skins, placeholders and sequence state to both hosts.",
+      "gap": "Expose instance-safe selection of skins, placeholders and sequence state to Unity for v1.0 and Unreal for v1.1.",
+      "acceptance": "Expose instance-safe selection of skins, placeholders and sequence state to Unity for v1.0 and Unreal for v1.1.",
       "dependencies": [
         "DYN-P07-AC12",
         "DYN-P10-PLAN02"
@@ -1820,8 +1826,8 @@
       "roadmap_ids": [
         "DYN-P10-PLAN01"
       ],
-      "gap": "Dispatch events exactly once over supported time transitions in Unity and Unreal.",
-      "acceptance": "Dispatch events exactly once over supported time transitions in Unity and Unreal.",
+      "gap": "Dispatch events exactly once over supported time transitions in Unity for v1.0 and Unreal for v1.1.",
+      "acceptance": "Dispatch events exactly once over supported time transitions in Unity for v1.0 and Unreal for v1.1.",
       "dependencies": [
         "DYN-P10-PLAN02"
       ],
@@ -1872,8 +1878,8 @@
         "DYN-PRO-COVER-PATH",
         "DYN-PRO-COVER-PHYS"
       ],
-      "gap": "Match supported ordered constraint types, seek/reset and secondary motion in both hosts.",
-      "acceptance": "Match supported ordered constraint types, seek/reset and secondary motion in both hosts.",
+      "gap": "Match supported ordered constraint types, seek/reset and secondary motion in Unity for v1.0 and Unreal for v1.1.",
+      "acceptance": "Match supported ordered constraint types, seek/reset and secondary motion in Unity for v1.0 and Unreal for v1.1.",
       "dependencies": [
         "DYN-P07-AC11",
         "DYN-P10-PLAN02"

@@ -4568,7 +4568,7 @@
           "tasks": [
             {
               "id": "DYN-P10-PLAN01",
-              "title": "Build independent Unity and Unreal runtimes",
+              "title": "Build the Unity runtime for v1.0 and Unreal runtime for v1.1",
               "workflow": "Backlog",
               "verification": "NOT VERIFIED",
               "evidence": [
@@ -4646,7 +4646,7 @@
               "release": "v1.0",
               "release_blocker": "Yes",
               "core_requirements": [
-                "Export standard skeletal animation for the Unity and Unreal runtimes. Verify essential export interoperability and performance."
+                "Export standard skeletal animation for Unity in v1.0. Verify essential export interoperability and performance. Verify Unreal consumption separately in v1.1."
               ]
             }
           ],
