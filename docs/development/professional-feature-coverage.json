@@ -992,15 +992,16 @@
       ],
       "test_evidence": [
         "docs/development/PHASE_07_VERIFICATION.md#stage-1-visual-acceptance",
-        "docs/development/PHASE_07_VERIFICATION.md#pro-042-stage-1-weight-cleanup"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-042-stage-1-weight-cleanup",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-042-core-v10-acceptance"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
+      "implementation": "Implemented",
+      "verification": "PASS",
       "platform": "macOS ARM64 native editor (Debug, Release and ASan/UBSan)",
       "roadmap_ids": [
         "DYN-P07-AC16"
       ],
-      "gap": "Complete verification of the full requirement beyond the recorded Stage 1 scope on macOS ARM64. Native Windows editor coverage targets v1.1.",
+      "gap": "Native Windows editor coverage targets v1.1.",
       "acceptance": "Add controlled smoothing, pruning and stable influence limits across locked bones.",
       "dependencies": [],
       "release": "Core v1.0",

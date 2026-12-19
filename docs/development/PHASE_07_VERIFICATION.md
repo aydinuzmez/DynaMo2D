@@ -2442,3 +2442,11 @@ Independent review passed. Focused macOS Release tests passed for native console
 **Implemented / PASS on macOS ARM64 Release with MCP and Python enabled.** The headless stdio server binds one project path at startup. Project inspection and skill discovery are available without write permission. Rename transactions preview on a private snapshot. Apply needs explicit `--allow-apply` and a current plan ID, and assumes exclusive project write ownership. Installed and project skill manifests are versioned and support exact-version dependency validation. Script discovery does not execute code. `--allow-skill-script NAME` independently grants execution to one trusted Python script under host OS permissions.
 
 The focused subprocess suite passes MCP discovery, skill dependency and permission checks, preview, plan ID rejection, one-shot Apply and persisted revision. Windows native and D3D12 remain NOT VERIFIED.
+
+## PRO-042 Core v1.0 acceptance
+
+**Implemented / PASS on macOS ARM64.** The independent review matched the full production-dock fixture at `9e53c8b212a5a06d25997316600c9fee41403377` to the archived reviewed fixture. The original Debug, Release and ASan/UBSan native runs each passed 1/1 with both deformation paths. Independent Release CPU/background verification passed 98/98 on the archived candidate.
+
+The focused Release rerun on `9e53c8b` passed 1/1 in 1.49 seconds with Apple M4 Pro Metal. The completion marker appeared for both normal GPU deformation and forced CPU deformation with Metal presentation. The fixture checks exact multi-row normalization and pruning, locked weights and stable influence caps, cancellation and atomic rejection, visible attachment scope, master and linked ownership, pinned-source validation, one-step history and deterministic persistence. The existing Smooth brush evidence remains part of acceptance.
+
+Core coverage is 73/87. Criterion 16 remains Testing / PARTIAL pending its separate criterion-wide review. Native Windows editor coverage targets v1.1 and D3D12 runtime remains NOT VERIFIED. Historical full mesh-smoke failures and Issue #309 remain open.
