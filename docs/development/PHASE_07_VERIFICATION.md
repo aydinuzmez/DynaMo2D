@@ -2508,3 +2508,7 @@ Unreal host verification targets v1.1.
 ## PRO-077 Unity constraints and secondary motion
 
 **Implemented / PASS for Unity v1.0.** The packaged Unity 6000.3.23f1 macOS ARM64 Metal Player passed JSON, binary and a reordered Physics control package. Six bone matrices matched native CLI results at ticks 0, 800, 1200 and 1600 during stepped playback and reverse seek, within 1e-9. Independent checks covered Aim, Transform after Aim, two-bone IK, Path, and ordered Physics. Reordering changed the follower from X=2.2 to X=3 at tick 800. The keyed reset restored driver X=0 at tick 1200 and secondary motion resumed at X=0.25 at tick 1600. Setup and subsequent seek reproduced the reference. Package manifests matched, earlier Player regressions passed, and focused CTests passed 12/12. Unreal targets v1.1.
+
+## PRO-078 Unity rendering parity
+
+**Implemented / PASS for Unity v1.0.** Unity 6000.3.23f1 macOS ARM64 Metal Player matched native Metal framebuffer RGB within two 8-bit sRGB levels at ticks 0 and 4800. Six packaged variants exercised JSON and binary, ordinary and inverse clipping, primary and secondary tint, translucent texture interpolation, four blend modes and animated draw order. The fixture independently checks that inverse masking flips coverage and that the draw-order key changes visible pixels. All twelve comparisons, six focused CTests, provenance checks, preceding Player regressions and independent review passed. The verified host uses the built-in pipeline, Linear color space and a stencil-enabled camera target. Unreal targets v1.1.

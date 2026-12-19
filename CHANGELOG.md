@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Unity runtime clipping, secondary tint, slot blend modes and animated draw-order rendering.
+
 - Exposed evaluated Unity rig bone transforms and verified ordered constraints and deterministic Physics Reset.
 
 - Added textured mesh deformation playback for Unity runtime packages.

@@ -30,6 +30,8 @@ struct DrawVertex { float x, y, u, v; };
 struct DrawInfo {
     std::uint32_t texture, vertices, indices;
     float r, g, b, a;
+    float sr{}, sg{}, sb{};
+    std::uint32_t blend{}, mask{};
 };
 
 struct DrawMesh {
@@ -107,13 +109,6 @@ DYNAMO_UNITY_API UnityRig* dynamo_unity_create(const char* data, std::size_t len
         auto package = RuntimePackage::decode(bytes,
             bytes.starts_with("DYNRT") ? RuntimeEncoding::binary : RuntimeEncoding::json);
         if (!package) return reject(package.error().detail);
-        for (const auto id : package->project->traversal()) {
-            const auto object = package->project->object(id);
-            const auto* slot = std::get_if<SlotDefinition>(&object->rig);
-            if (std::holds_alternative<ClippingAttachmentDefinition>(object->rig) ||
-                (slot && (slot->blend != RigBlend::normal || slot->secondary_tint != std::array<double, 3>{})))
-                return reject("The Unity region renderer requires Normal slots without clip masks or secondary tint.");
-        }
         auto compiled = compile_rig(*package->project, package->rig);
         if (!compiled) return reject(compiled.error().detail);
         auto state = std::make_unique<UnityRig>(std::move(*package), *compiled);
@@ -245,6 +240,10 @@ static int render_layers(UnityRig* state, std::span<const AnimationLayer> layers
             };
             DrawMesh draw{region.order, region.slot, {*binding, 4, 6, tint(0), tint(1), tint(2), tint(3)},
                 {}, {0, 1, 2, 0, 2, 3}};
+            draw.info.blend = static_cast<std::uint32_t>(region.material.blend);
+            draw.info.sr = static_cast<float>(region.material.secondary_tint[0]);
+            draw.info.sg = static_cast<float>(region.material.secondary_tint[1]);
+            draw.info.sb = static_cast<float>(region.material.secondary_tint[2]);
             const std::array points{Vector2{left, bottom}, Vector2{left + w, bottom},
                 Vector2{left + w, bottom + h}, Vector2{left, bottom + h}};
             const std::array coordinates{Vector2{uv[0], uv[3]}, Vector2{uv[2], uv[3]},
@@ -268,6 +267,10 @@ static int render_layers(UnityRig* state, std::span<const AnimationLayer> layers
                 static_cast<std::uint32_t>(indices.size()), static_cast<float>(mesh.tint[0]),
                 static_cast<float>(mesh.tint[1]), static_cast<float>(mesh.tint[2]), static_cast<float>(mesh.tint[3])},
                 {}, {indices.begin(), indices.end()}};
+            draw.info.blend = static_cast<std::uint32_t>(mesh.blend);
+            draw.info.sr = static_cast<float>(mesh.secondary_tint[0]);
+            draw.info.sg = static_cast<float>(mesh.secondary_tint[1]);
+            draw.info.sb = static_cast<float>(mesh.secondary_tint[2]);
             draw.vertices.reserve(positions.size());
             for (std::size_t i = 0; i < positions.size(); ++i) {
                 const auto v = vertex(positions[i], mesh.uv_transform.local_to_world(rest[i].uv));
@@ -277,6 +280,43 @@ static int render_layers(UnityRig* state, std::span<const AnimationLayer> layers
             frame.push_back(std::move(draw));
         }
         std::ranges::sort(frame, {}, [](const DrawMesh& draw) { return std::pair{draw.order, draw.slot}; });
+        if (!state->pose.clipping_masks().empty()) {
+            const auto slots = state->pose.painter_slots();
+            std::vector<DrawMesh> masked;
+            auto next = frame.begin();
+            const EvaluatedClippingMask* active = nullptr;
+            const auto write_mask = [&](const EvaluatedClippingMask& mask, std::uint32_t operation) {
+                DrawMesh draw{0, mask.slot, {0, static_cast<std::uint32_t>(mask.vertices.size()),
+                    static_cast<std::uint32_t>(mask.indices.size()), 1, 1, 1, 1},
+                    {}, {mask.indices.begin(), mask.indices.end()}};
+                draw.info.mask = operation;
+                for (const auto point : mask.vertices) {
+                    const auto v = vertex(point, {});
+                    if (!v) return false;
+                    draw.vertices.push_back(*v);
+                }
+                masked.push_back(std::move(draw));
+                return true;
+            };
+            for (const auto slot : slots) {
+                while (next != frame.end() && next->slot == slot) {
+                    if (active) next->info.mask = active->inverse ? 2U : 1U;
+                    masked.push_back(std::move(*next++));
+                }
+                if (active && slot == active->end_slot) {
+                    if (!write_mask(*active, 4)) return -1;
+                    active = nullptr;
+                }
+                const auto mask = std::ranges::find(state->pose.clipping_masks(), slot, &EvaluatedClippingMask::slot);
+                if (!active && mask != state->pose.clipping_masks().end()) {
+                    if (!write_mask(*mask, 3)) return -1;
+                    active = &*mask;
+                }
+            }
+            if (next != frame.end() || active) return -1;
+            frame.swap(masked);
+        }
+        if (frame.size() > 32768) return -1;
         state->frame.swap(frame);
         return static_cast<int>(state->frame.size());
     } catch (...) {

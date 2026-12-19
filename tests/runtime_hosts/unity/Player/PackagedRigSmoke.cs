@@ -9,6 +9,8 @@ public sealed class PackagedRigSmoke : MonoBehaviour
     public DynamoRigPlayer json;
     public DynamoRigPlayer binary;
     public Camera cameraUnderTest;
+    public DynamoRigPlayer[] renderPlayers;
+    public Texture2D[] renderFrames;
     public DynamoRigPlayer[] constraintPlayers;
     public TextAsset[] constraintPoses;
     public DynamoRigPlayer meshJson, meshBinary;
@@ -60,6 +62,7 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             CheckControls(binary, json, pixels);
             CheckMix(json, binary, pixels);
             CheckMix(binary, json, pixels);
+            CheckRender(pixels);
             CheckConstraints();
             CheckMesh(meshJson, pixels);
             CheckMesh(meshBinary, pixels);
@@ -119,6 +122,49 @@ public sealed class PackagedRigSmoke : MonoBehaviour
             target.Release();
             Destroy(target);
             Destroy(pixels);
+        }
+    }
+
+    private void CheckRender(Texture2D pixels)
+    {
+        Color32[] normal = null;
+        for (int variant = 0; variant < renderPlayers.Length; ++variant)
+        {
+            var player = renderPlayers[variant];
+            var samples = new Color32[2][];
+            cameraUnderTest.cullingMask = 1 << player.gameObject.layer;
+            for (int step = 0; step < 2; ++step)
+            {
+                player.Seek(0, step * 4800);
+                cameraUnderTest.Render();
+                var previous = RenderTexture.active;
+                RenderTexture.active = cameraUnderTest.targetTexture;
+                pixels.ReadPixels(new Rect(0, 0, 64, 32), 0, 0);
+                pixels.Apply();
+                RenderTexture.active = previous;
+                var actual = pixels.GetPixels32();
+                var expected = renderFrames[variant * 2 + step].GetPixels32();
+                samples[step] = actual;
+                for (int i = 0; i < actual.Length; ++i)
+                {
+                    var e = expected[i];
+                    var a = actual[i];
+                    if (Math.Abs(a.r - e.r) > 2 || Math.Abs(a.g - e.g) > 2 || Math.Abs(a.b - e.b) > 2)
+                        throw new Exception($"{player.name} at {step * 4800}, pixel ({i % 64},{i / 64}): Unity {a}, native {e}.");
+                }
+            }
+            if (variant == 0) normal = samples[0];
+            if (variant == 2)
+            {
+                // Outside the foreground, inverse must swap which side reaches the backing layer.
+                const int left = 16 * 64 + 25, right = 16 * 64 + 38;
+                if (normal[left].Equals(samples[0][left]) || normal[right].Equals(samples[0][right]) ||
+                    !normal[right].Equals(samples[0][left]))
+                    throw new Exception("Inverse mask did not invert visible coverage.");
+            }
+            if (System.Linq.Enumerable.SequenceEqual(samples[0], samples[1]))
+                throw new Exception("Draw-order key did not visibly change the render.");
+            Debug.Log($"PRO-078 {player.name} clipping/tint/order native framebuffer parity PASS");
         }
     }
 

@@ -1908,12 +1908,12 @@
       "id": "PRO-078",
       "area": "Runtime",
       "requirement": "Runtime clipping, tint and rendering",
-      "equivalent": "No host renderer or clipping attachment",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Unity stencil clipping and native-equivalent tint, blending and draw order",
+      "implementation_evidence": ["runtimes/cpp/unity_bridge.cpp", "runtimes/unity/Runtime/DynamoRegion.shader"],
+      "test_evidence": ["docs/development/PHASE_07_VERIFICATION.md#pro-078-unity-rendering-parity"],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "Unity 6000.3.23f1 macOS ARM64 Metal Player",
       "roadmap_ids": [
         "DYN-P10-PLAN01",
         "DYN-PRO-COVER-APPEAR"

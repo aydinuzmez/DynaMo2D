@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace DynaMo2D.Runtime.Editor
 {
-    [ScriptedImporter(3, "dynrt")]
+    [ScriptedImporter(4, "dynrt")]
     public sealed class DynamoRigImporter : ScriptedImporter
     {
         private const int FileLimit = 64 * 1024 * 1024;
@@ -85,6 +85,7 @@ namespace DynaMo2D.Runtime.Editor
                 var asset = ScriptableObject.CreateInstance<DynamoRigAsset>();
                 created.Add(asset);
                 asset.name = Path.GetFileNameWithoutExtension(context.assetPath);
+                asset.RegionShader = shader;
                 asset.SetImportedData(payload, manifest, materials, clips, bones);
                 for (int index = 0; index < materials.Length; ++index)
                 {
@@ -172,7 +173,14 @@ namespace DynaMo2D.Runtime.Editor
                     int px = (int)region.X + (region.Rotated == 0 ? x : (int)region.TrimHeight - 1 - y);
                     int py = (int)region.Y + (region.Rotated == 0 ? y : x);
                     int tx = (int)region.TrimX + x, ty = (int)region.TrimY + y;
-                    pixels[(height - 1 - ty) * width + tx] = source[(page.height - 1 - py) * page.width + px];
+                    var rgba = source[(page.height - 1 - py) * page.width + px];
+                    if (rgba.a != 255)
+                    {
+                        byte Premultiply(byte channel) => (byte)Mathf.RoundToInt(255 *
+                            Mathf.LinearToGammaSpace(Mathf.GammaToLinearSpace(channel / 255f) * (rgba.a / 255f)));
+                        rgba = new Color32(Premultiply(rgba.r), Premultiply(rgba.g), Premultiply(rgba.b), rgba.a);
+                    }
+                    pixels[(height - 1 - ty) * width + tx] = rgba;
                 }
             }
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, false) {

@@ -420,13 +420,15 @@ namespace DynaMo2D.Runtime
         {
             if (count < 0)
                 throw new InvalidOperationException("Could not evaluate the runtime frame.");
+            if (!TryGetComponent<UnityEngine.Rendering.SortingGroup>(out _))
+                gameObject.AddComponent<UnityEngine.Rendering.SortingGroup>();
             while (views.Count < count) views.Add(new DrawableView(transform));
             for (int i = 0; i < count; ++i)
             {
                 if (Native.dynamo_unity_draw(rig, (uint)i, out var region) != 1 ||
-                    region.Texture >= (uint)asset.MaterialCount)
+                    (region.Mask < 3 && region.Texture >= (uint)asset.MaterialCount))
                     throw new InvalidOperationException("The runtime frame has an invalid texture.");
-                views[i].Apply(rig, region, asset.MaterialAt((int)region.Texture), i);
+                views[i].Apply(rig, region, region.Mask < 3 ? asset.MaterialAt((int)region.Texture) : null, asset.RegionShader, i);
             }
             for (int i = count; i < views.Count; ++i) views[i].Object.SetActive(false);
         }
@@ -443,6 +445,7 @@ namespace DynaMo2D.Runtime
             foreach (var view in views)
             {
                 view.Object.SetActive(false);
+                if (view.Material != null) Destroy(view.Material);
                 Destroy(view.Mesh);
                 Destroy(view.Object);
             }
@@ -456,6 +459,8 @@ namespace DynaMo2D.Runtime
             internal readonly GameObject Object;
             internal readonly Mesh Mesh;
             private readonly MeshRenderer renderer;
+            internal Material Material { get; private set; }
+            private readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
             private Native.DrawVertex[] data = Array.Empty<Native.DrawVertex>();
             private Vector3[] vertices = Array.Empty<Vector3>();
             private Vector2[] uv = Array.Empty<Vector2>();
@@ -473,7 +478,7 @@ namespace DynaMo2D.Runtime
                 renderer = Object.AddComponent<MeshRenderer>();
             }
 
-            internal void Apply(NativeRig rig, Native.DrawInfo draw, Material material, int order)
+            internal void Apply(NativeRig rig, Native.DrawInfo draw, Material material, Shader shader, int order)
             {
                 bool resized = data.Length != draw.Vertices || indices.Length != draw.Indices;
                 if (resized)
@@ -502,7 +507,19 @@ namespace DynaMo2D.Runtime
                 Mesh.uv = uv;
                 Mesh.colors = tint;
                 Mesh.SetTriangles(indices, 0, true);
-                renderer.sharedMaterial = material;
+                if (Material == null) Material = new Material(shader);
+                Material.mainTexture = material != null ? material.mainTexture : Texture2D.whiteTexture;
+                Material.SetInt("_Src", (int)(draw.Blend == 2 ? UnityEngine.Rendering.BlendMode.DstColor : UnityEngine.Rendering.BlendMode.One));
+                Material.SetInt("_Dst", (int)(draw.Blend == 1 ? UnityEngine.Rendering.BlendMode.One :
+                    draw.Blend == 3 ? UnityEngine.Rendering.BlendMode.OneMinusSrcColor : UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+                Material.SetInt("_Mask", draw.Mask >= 3 ? 0 : 15);
+                Material.SetInt("_StencilRef", draw.Mask == 1 || draw.Mask == 3 ? 1 : 0);
+                Material.SetInt("_StencilComp", draw.Mask == 1 || draw.Mask == 2 ? 3 : 8);
+                Material.SetInt("_StencilWrite", draw.Mask >= 3 ? 1 : 0);
+                Material.SetInt("_StencilPass", draw.Mask >= 3 ? 2 : 0);
+                properties.SetVector("_Secondary", new Vector4(draw.Sr, draw.Sg, draw.Sb, 0));
+                renderer.SetPropertyBlock(properties);
+                renderer.sharedMaterial = Material;
                 renderer.sortingOrder = order;
                 Object.SetActive(true);
             }

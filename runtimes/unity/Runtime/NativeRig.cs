@@ -94,7 +94,8 @@ namespace DynaMo2D.Runtime
         internal struct DrawInfo
         {
             internal uint Texture, Vertices, Indices;
-            internal float R, G, B, A;
+            internal float R, G, B, A, Sr, Sg, Sb;
+            internal uint Blend, Mask;
         }
 
         [StructLayout(LayoutKind.Sequential)]

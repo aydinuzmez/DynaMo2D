@@ -31,6 +31,8 @@ namespace DynaMo2D.Runtime
         public int BoneCount => bones.Length;
         public Bone GetBone(int index) => bones[index];
 
+        [SerializeField, HideInInspector] internal Shader RegionShader;
+
         public int ClipCount => clips.Length;
         public Clip GetClip(int index) => clips[index];
 
