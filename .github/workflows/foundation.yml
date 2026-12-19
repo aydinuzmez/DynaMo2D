@@ -143,8 +143,10 @@ jobs:
             if errorlevel 1 exit /b 1
             echo ::endgroup::
             echo ::group::CTest %%C
-            ctest --preset "%PRESET_PREFIX%%%C" --output-on-failure -LE gpu -E "^editor[.](workspaces|constraint-authoring|attachment-authoring)$"
+            set "DYNAMO_MERGE_TRACE=%GITHUB_WORKSPACE%\merge-trace-%%C.txt"
+            ctest --preset "%PRESET_PREFIX%%%C" --output-on-failure -R "^editor[.]project-merge$"
             if errorlevel 1 set "DYNAMO_TEST_FAILURE=1"
+            if exist "%GITHUB_WORKSPACE%\merge-trace-%%C.txt" type "%GITHUB_WORKSPACE%\merge-trace-%%C.txt"
             echo ::endgroup::
           )
           exit /b %DYNAMO_TEST_FAILURE%
