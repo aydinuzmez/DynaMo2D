@@ -1279,16 +1279,21 @@
       "id": "PRO-054",
       "area": "Animation",
       "requirement": "Audio reference and synchronization",
-      "equivalent": "Phase 07 Views report records absence of Audio view",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Clip-local PCM WAV reference and timeline waveform",
+      "implementation_evidence": [
+        "engine/animation/audio.cpp",
+        "editor/application/animation_panel.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-054-audio-reference"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal and AudioToolbox.",
       "roadmap_ids": [
         "DYN-PRO-COVER-MEDIA"
       ],
-      "gap": "Import and synchronize audio, waveform and timeline references with explicit supported formats.",
+      "gap": "Windows native audio is not verified. Video container export is tracked separately.",
       "acceptance": "Import and synchronize audio, waveform and timeline references with explicit supported formats.",
       "dependencies": [
         "DYN-P07-AC25"

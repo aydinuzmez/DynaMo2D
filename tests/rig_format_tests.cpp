@@ -5,12 +5,110 @@
 #include <fstream>
 #include "foundation/project_format.hpp"
 #include "foundation/animation.hpp"
+#include "foundation/audio.hpp"
 #include "foundation/deformation.hpp"
 #include "foundation/skeleton.hpp"
 #include <gtest/gtest.h>
 
 namespace foundation {
 namespace {
+TEST(RigFormat, AudioReferenceAtomicHistoryAndPcmExport) {
+    Project project;
+    const auto rig = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}});
+    ASSERT_TRUE(rig);
+    AnimationDefinition clip{rig->created_objects.front(), 24, 24};
+    const auto created = project.execute(CreateObject{"Clip", {}, {}, {}, clip});
+    ASSERT_TRUE(created);
+    const auto id = created->created_objects.front();
+    clip.audio_offset = 6;
+    const std::vector<ProjectCommand> edits{RegisterAsset{"voice.wav", {}},
+        AssignAsset{id, {}, 0}, UpdateRig{id, clip}};
+    ASSERT_TRUE(project.execute(edits));
+    const auto authored = project.object(id);
+    ASSERT_TRUE(authored);
+    ASSERT_TRUE(authored->asset);
+    EXPECT_FALSE(project.execute(RemoveAsset{authored->asset}));
+    ASSERT_TRUE(project.undo());
+    EXPECT_FALSE(project.object(id)->asset);
+    EXPECT_EQ(std::get<AnimationDefinition>(project.object(id)->rig).audio_offset, 0);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.object(id), authored);
+    const auto bytes = ProjectFormat::encode(project);
+    ASSERT_TRUE(bytes);
+    const auto loaded = ProjectFormat::decode(*bytes);
+    ASSERT_TRUE(loaded);
+    EXPECT_EQ((*loaded)->object(id), authored);
+    const auto saved = ProjectFormat::encode(**loaded);
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(*bytes, *saved);
+    const PcmWave wave{8000, 1, {100, -32768, 200}};
+    const auto output = encode_timeline_wav(wave, 6, 30);
+    ASSERT_TRUE(output);
+    const auto decoded = decode_pcm_wav(*output);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded->samples, (std::vector<std::int16_t>{0,100,-32768,200,0}));
+    EXPECT_EQ(decoded->waveform_peaks(1), std::vector<double>{1});
+    EXPECT_FALSE(decode_pcm_wav(std::span{*output}.first(10)));
+    EXPECT_FALSE(encode_timeline_wav(wave, 0, max_animation_tick));
+}
+
+TEST(RigFormat, PcmWavFractionalOffsetUsesSharedSampleGrid) {
+    const PcmWave wave{44100, 1, {123, -456}};
+    EXPECT_EQ(audio_timeline_frame(1, 44100), 0);
+    EXPECT_EQ(audio_timeline_frame(2, 44100), 1);
+    EXPECT_EQ(audio_timeline_frame(-1, 44100), -1);
+    EXPECT_EQ(audio_offset_frame(1, 44100), 1);
+    EXPECT_EQ(audio_offset_frame(-1, 44100), -1);
+    const auto encoded = encode_timeline_wav(wave, 1, 5);
+    ASSERT_TRUE(encoded);
+    const auto decoded = decode_pcm_wav(*encoded);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded->samples, (std::vector<std::int16_t>{0, 123, -456, 0}));
+}
+
+TEST(RigFormat, PcmWavWidthsStereoAndMalformedChunks) {
+    const auto fixture = [](unsigned bits, unsigned channels, std::vector<unsigned> samples) {
+        std::vector<std::byte> bytes;
+        const auto append = [&](unsigned value, unsigned count) {
+            for (unsigned i=0; i<count; ++i) bytes.push_back(static_cast<std::byte>((value >> (8*i)) & 255u));
+        };
+        const auto tag = [&](const char* value) {
+            for (unsigned i=0; i<4; ++i) bytes.push_back(static_cast<std::byte>(value[i]));
+        };
+        const unsigned length = static_cast<unsigned>(samples.size())*bits/8;
+        tag("RIFF"); append(36+length+(length&1),4); tag("WAVE");
+        tag("fmt "); append(16,4); append(1,2); append(channels,2);
+        append(8000,4); append(8000*channels*bits/8,4); append(channels*bits/8,2); append(bits,2);
+        tag("data"); append(length,4);
+        for (const auto sample : samples) append(sample,bits/8);
+        if (length&1) append(0,1);
+        return bytes;
+    };
+    const auto check = [&](unsigned bits, std::vector<unsigned> samples, std::vector<std::int16_t> expected) {
+        const auto bytes = fixture(bits,1,std::move(samples));
+        const auto decoded = decode_pcm_wav(bytes);
+        ASSERT_TRUE(decoded);
+        EXPECT_EQ(decoded->samples, expected);
+    };
+    check(8,{0,128,255},{-32768,0,32512});
+    check(16,{0x8000,0,0x7fff},{-32768,0,32767});
+    check(24,{0x800000,0x123456,0x7fffff},{-32768,0x1234,32767});
+    check(32,{0x80000000,0x12345678,0x7fffffff},{-32768,0x1234,32767});
+    auto stereo = fixture(16,2,{0,0x8000,0x4000,0});
+    const auto decoded = decode_pcm_wav(stereo);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded->waveform_peaks(2), (std::vector<double>{1,.5}));
+    const auto negative = encode_timeline_wav(*decoded,-6,12);
+    ASSERT_TRUE(negative);
+    const auto trimmed = decode_pcm_wav(*negative);
+    ASSERT_TRUE(trimmed);
+    EXPECT_EQ(trimmed->samples, (std::vector<std::int16_t>{0x4000,0,0,0}));
+    EXPECT_FALSE(decode_pcm_wav(fixture(16,3,{1,2,3})));
+    EXPECT_FALSE(decode_pcm_wav(fixture(16,2,{1})));
+    stereo[20]=std::byte{3}; // IEEE float instead of PCM.
+    EXPECT_FALSE(decode_pcm_wav(stereo));
+}
+
 TEST(RigFormat, PhysicsConstraintPersistsAndRestoresExactly) {
     Project project;
     const auto rig_result = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}});

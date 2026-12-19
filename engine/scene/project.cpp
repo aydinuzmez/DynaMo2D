@@ -1041,7 +1041,7 @@ struct Project::State::Draft {
         const auto source = object(command.clip);
         if (!source || !std::holds_alternative<AnimationDefinition>(source->rig))
             return fail(invalid_reference, "Expected an animation to duplicate");
-        return apply(CreateObject{command.name, {}, {}, {}, source->rig});
+        return apply(CreateObject{command.name, {}, {}, source->asset, source->rig});
     }
     [[nodiscard]] ProjectResult<void> apply(const DuplicateBone& command) {
         const auto record=object(command.id);
@@ -1359,7 +1359,13 @@ struct Project::State::Draft {
         return validate_rig(view);
     }
 
-    [[nodiscard]] ProjectResult<void> apply(const AssignAsset& command) {
+    [[nodiscard]] ProjectResult<void> apply(AssignAsset command) {
+        if (command.asset_command) {
+            const auto registered = registered_assets.find(*command.asset_command);
+            if (command.asset || registered == registered_assets.end())
+                return fail(invalid_reference, "Unknown asset transaction reference");
+            command.asset = registered->second;
+        }
         const auto before = object(command.id);
         if (!before) return fail(invalid_id, "Object does not exist");
         if (!valid_optional_id(command.asset) || (command.asset && !asset(command.asset))) {

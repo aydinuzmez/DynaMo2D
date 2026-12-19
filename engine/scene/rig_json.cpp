@@ -415,7 +415,7 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         return character;
     }
     if (type == "animation") {
-        fields(j, {"kind", "rig", "duration", "fps", "loop", "tracks", "events"}, {"last_identity"});
+        fields(j, {"kind", "rig", "duration", "fps", "loop", "tracks", "events"}, {"last_identity", "audio_offset"});
         const auto tick = [](const Json& value) {
             const auto parsed = unsigned_number(value);
             if (parsed > static_cast<std::uint64_t>(max_animation_tick))
@@ -427,6 +427,12 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
             throw BadInput{"Invalid animation frame rate"};
         AnimationDefinition clip{rig_id(j.at("rig"), aliases, false), tick(j.at("duration")),
                                  static_cast<unsigned>(fps)};
+        if (j.contains("audio_offset")) {
+            const auto& offset = j.at("audio_offset");
+            if (!offset.is_number_integer() || offset.get<double>() < -max_animation_tick || offset.get<double>() > max_animation_tick)
+                throw BadInput{"Invalid audio offset"};
+            clip.audio_offset = offset.get<AnimationTick>();
+        }
         const auto& loop = j.at("loop");
         if (!loop.is_null()) {
             if (!loop.is_array() || loop.size() != 2)
@@ -761,7 +767,7 @@ Json rig_definition(const RigDefinition& definition) {
                               {"name", event.name},
                               {"payload", std::move(payload)}});
         }
-        return {{"kind", "animation"},
+        Json result = {{"kind", "animation"},
                 {"rig", id(clip->rig)},
                 {"duration", clip->duration},
                 {"fps", clip->frames_per_second},
@@ -769,6 +775,8 @@ Json rig_definition(const RigDefinition& definition) {
                 {"tracks", std::move(tracks)},
                 {"events", std::move(events)},
                 {"last_identity", clip->last_identity}};
+        if (clip->audio_offset != 0) result["audio_offset"] = clip->audio_offset;
+        return result;
     }
     return nullptr;
 }

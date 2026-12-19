@@ -125,6 +125,8 @@ bool animation_target_matches(AnimationChannel channel, const RigDefinition& tar
 }
 
 ProjectResult<void> validate_animation(const AnimationDefinition& clip) {
+    if (clip.audio_offset < -max_animation_tick || clip.audio_offset > max_animation_tick)
+        return invalid("Audio offset exceeds supported tick range");
     if (clip.duration < 0 || clip.duration > max_animation_tick || clip.frames_per_second == 0 ||
         clip.frames_per_second > 1000)
         return invalid("Invalid animation duration or frame rate");

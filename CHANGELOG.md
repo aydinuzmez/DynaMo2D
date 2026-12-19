@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added clip-local PCM WAV audio references, editable timing, Dopesheet waveforms, scrubbing and timeline WAV export.
+
 - Added keyable Path and Physics parameters and clip-local Physics Reset events.
 
 - Added editable physics constraints for deterministic secondary motion, with inertia, damping, strength and world-space force.

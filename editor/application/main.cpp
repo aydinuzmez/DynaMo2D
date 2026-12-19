@@ -1212,7 +1212,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool diagnostics_smoke = arguments.contains(QStringLiteral("--diagnostics-smoke"));
     const bool workspace_smoke = attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
-    if (workspace_smoke) QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    if (workspace_smoke || arguments.contains(QStringLiteral("--gpu-audio-smoke")))
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     const auto restart_at = arguments.indexOf(QStringLiteral("--workspace-restart-smoke"));
     const bool restart_smoke = restart_at >= 0 && restart_at + 2 < arguments.size();
     const bool integration_smoke = restart_smoke && arguments.contains(QStringLiteral("--mode-integration"));
@@ -1227,7 +1228,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool dopesheet_smoke = arguments.contains(QStringLiteral("--gpu-dopesheet-smoke"));
     const bool mix_preview_smoke = arguments.contains(QStringLiteral("--gpu-mix-preview-smoke"));
     const bool bone_transfer_smoke = arguments.contains(QStringLiteral("--gpu-bone-transfer-smoke"));
-    const bool animation_smoke = bone_transfer_smoke || ghost_smoke || dopesheet_smoke || mix_preview_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
+    const bool audio_smoke = arguments.contains(QStringLiteral("--gpu-audio-smoke"));
+    const bool animation_smoke = audio_smoke || bone_transfer_smoke || ghost_smoke || dopesheet_smoke || mix_preview_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
     const bool cpu_deformation = arguments.contains(QStringLiteral("--cpu-deformation"));
     const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
@@ -1464,6 +1466,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (animation_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
+                if (audio_smoke) {
+                    QTimer::singleShot(0, &app, [&] {
+                        app.exit(animation_panel && viewport->isExposed() && animation_panel->exercise_audio() ? 0 : 1);
+                    });
+                    return;
+                }
                 if (bone_transfer_smoke) {
                     QTimer::singleShot(0, &app, [&] {
                         app.exit(animation_panel && viewport->isExposed() && animation_panel->exercise_bone_transfer() ? 0 : 1);

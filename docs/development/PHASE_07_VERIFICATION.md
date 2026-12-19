@@ -2382,3 +2382,9 @@ Core coverage is **61/87 (70.1%)**. Windows native editor and D3D12 runtime rema
 Independent review passed after corrections to off-grid peer isolation. The final focused Release suite passed 14/14, including ten CPU/background and four native editor checks. The native fixtures verify Path position and Physics force keying, Reset, evaluated position, Undo/Redo and reopen. Numerical oracles cover remaining parameters, layered Reset, seek and unrelated varying-inertia constraints.
 
 Foundation 50423593368 passed both Windows jobs on prior correction dd8767a. Core coverage is **62/87 (71.3%)**. Windows native editor and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-054 audio reference
+
+**Implemented / PASS on macOS ARM64 Release.** Save the project and place a mono or stereo PCM WAV (8, 16, 24 or 32 bit) inside its folder before importing it from the Animation menu. Each clip can reference one WAV with a signed delay. The Dopesheet shows its waveform. Playback and scrubbing share the sample grid used for timeline WAV export. Save/reopen preserves the relative reference and offset.
+
+Independent review and six focused Release tests passed, including the Metal editor fixture for import, exact waveform peaks, offset, output queue submission, short-loop recovery, exported samples, history and reopen. Audio device latency was not measured. Windows native audio and D3D12 remain NOT VERIFIED.

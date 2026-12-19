@@ -1,4 +1,10 @@
 #include <QEventLoop>
+#include <QDir>
+#include <QFileInfo>
+#include <QFileDialog>
+#include <QSaveFile>
+#include "audio_output.hpp"
+#include <foundation/audio.hpp>
 #include <QFile>
 #include "animation_panel.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -58,6 +64,11 @@ struct AnimationCanvas final : QWidget {
     AnimationTick duration = 1;
     AnimationTick playhead{};
     std::span<const AnimationEvent> markers;
+    std::vector<double> audio_peaks;
+    AnimationTick audio_offset{}, audio_duration{};
+    QString audio_name;
+    int audio_row() const { return 34 + static_cast<int>(lanes.size()) * 23; }
+
     std::set<std::uint64_t>& selected;
     std::optional<AnimationKey> preview;
     std::optional<std::size_t> handle;
@@ -199,6 +210,22 @@ struct AnimationCanvas final : QWidget {
                     painter.drawRect(QRectF(px - 3, center - 3, 6, 6));
                 }
             }
+        }
+        if (!graph && !audio_name.isEmpty()) {
+            const auto center = audio_row();
+            painter.setPen(QColor(151, 164, 183));
+            painter.drawText(QPointF(6, center + 4), painter.fontMetrics().elidedText(audio_name, Qt::ElideLeft, gutter() - 12));
+            painter.save();
+            painter.setClipRect(QRect(gutter(), center - 10, width() - gutter(), 20));
+            painter.setPen(QColor(107, 199, 168));
+            for (std::size_t i = 0; i < audio_peaks.size(); ++i) {
+                const auto tick = audio_offset + static_cast<AnimationTick>(
+                    static_cast<double>(i) * static_cast<double>(audio_duration) / static_cast<double>(audio_peaks.size()));
+                const auto px = x(tick);
+                const auto amplitude = audio_peaks[i] * 9;
+                painter.drawLine(QPointF(px, center - amplitude), QPointF(px, center + amplitude));
+            }
+            painter.restore();
         }
         if (marquee) {
             painter.setPen(QColor(124, 195, 250));
@@ -432,6 +459,12 @@ struct AnimationPanel::State {
     AnimationTick clock_ticks{};
     QTimer timer;
     bool looping = false, snap = true, auto_key = false, ghosting = false;
+    std::optional<PcmWave> audio;
+    editor::AudioOutput audio_output;
+    QString audio_error;
+    bool audio_reverse{}, audio_started{};
+    AnimationTick last_audio_tick{};
+
     ViewportScene::GhostOptions ghost_options;
     std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>> pending;
     AnimationTick pending_time{};
@@ -604,6 +637,163 @@ struct AnimationPanel::State {
         if (!scope.isEmpty())
             status->setText(status->text() + QStringLiteral("   FFD clipboard"));
     }
+    std::optional<PcmWave> read_audio(const QString& file) {
+        QFile source(file);
+        if (!source.open(QIODevice::ReadOnly) || source.size() > 256LL * 1024 * 1024) return {};
+        const auto bytes = source.readAll();
+        const auto result = decode_pcm_wav(std::as_bytes(std::span(bytes.constData(), static_cast<std::size_t>(bytes.size()))));
+        return result ? std::optional<PcmWave>{std::move(*result)} : std::nullopt;
+    }
+    void stop_audio() {
+        audio_output.stop();
+        audio_started = false;
+    }
+    void load_audio() {
+        stop_audio();
+        audio.reset();
+        audio_error.clear();
+        timeline->audio_name.clear();
+        timeline->audio_peaks.clear();
+        const auto record = viewport.document().object(id);
+        if (!data || !record || !record->asset) return;
+        const auto asset = viewport.document().asset(record->asset);
+        if (!asset) return;
+        const auto path = QDir(QFileInfo(viewport.project_path()).absolutePath()).absoluteFilePath(
+            QString::fromStdString(asset->path));
+        timeline->audio_name = QFileInfo(path).fileName();
+        audio = read_audio(path);
+        if (!audio) {
+            audio_error = "Audio unavailable or unsupported";
+            return;
+        }
+        timeline->audio_peaks = audio->waveform_peaks(2048);
+        timeline->audio_offset = data->audio_offset;
+        timeline->audio_duration = static_cast<AnimationTick>(
+            static_cast<long double>(audio->samples.size() / audio->channels) * animation_ticks_per_second / audio->sample_rate);
+    }
+    bool emit_audio(AnimationTick tick, bool reverse, bool scrub) {
+        if (!audio || !data) return false;
+        const auto frames = audio->samples.size() / audio->channels;
+        const auto frame = audio_timeline_frame(tick, audio->sample_rate) -
+                           audio_offset_frame(data->audio_offset, audio->sample_rate);
+        if (frame < 0 || frame >= static_cast<std::int64_t>(frames)) return false;
+        auto count = reverse ? static_cast<std::size_t>(frame + 1) : frames - static_cast<std::size_t>(frame);
+        const auto start = looping && data->loop ? data->loop->first : AnimationTick{0};
+        const auto end = looping && data->loop ? data->loop->second : data->duration;
+        const auto limit = scrub ? AnimationTick{3840} : reverse ? tick - start : end - tick;
+        count = std::min(count, static_cast<std::size_t>(std::max(0.L,
+            static_cast<long double>(limit) * audio->sample_rate / animation_ticks_per_second)));
+        if (!count) return false;
+        const auto channel_count = audio->channels;
+        if (reverse) {
+            std::vector<std::int16_t> samples;
+            samples.reserve(count * channel_count);
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto first = audio->samples.data() + (static_cast<std::size_t>(frame) - i) * channel_count;
+                samples.insert(samples.end(), first, first + channel_count);
+            }
+            if (!audio_output.play(samples, audio->sample_rate, channel_count)) {
+                audio_error = "Audio output unavailable";
+                return false;
+            }
+        } else if (!audio_output.play(std::span<const std::int16_t>{audio->samples}.subspan(
+                       static_cast<std::size_t>(frame) * channel_count, count * channel_count), audio->sample_rate, channel_count)) {
+            audio_error = "Audio output unavailable";
+            return false;
+        }
+        return true;
+    }
+    bool sync_audio(AnimationTick elapsed = 0) {
+        if (!audio || !data || !animating() || !timer.isActive()) return false;
+        const auto tick = playback.time();
+        const auto start = data->loop ? data->loop->first : AnimationTick{0};
+        const auto end = data->loop ? data->loop->second : data->duration;
+        const auto to_boundary = audio_reverse ? last_audio_tick - start : end - last_audio_tick;
+        const bool wrapped = looping && elapsed > 0 && elapsed >= std::max(AnimationTick{0}, to_boundary);
+        if (wrapped || (audio_reverse && tick > last_audio_tick) || (!audio_reverse && tick < last_audio_tick))
+            stop_audio();
+        const bool queued = !audio_started && emit_audio(tick, audio_reverse, false);
+        audio_started |= queued;
+        last_audio_tick = tick;
+        return queued;
+    }
+    bool set_audio_reference(const QString& path, AnimationTick offset) {
+        if (!master_clip_context() || !data) return false;
+        if (!path.isEmpty() && (viewport.project_path().isEmpty() || !read_audio(path))) return false;
+        auto changed = *data;
+        changed.audio_offset = path.isEmpty() ? 0 : offset;
+        auto& project = viewport.document();
+        std::vector<ProjectCommand> commands;
+        if (path.isEmpty()) commands.emplace_back(AssignAsset{id, {}});
+        else {
+            const auto base = QFileInfo(viewport.project_path()).absoluteDir().canonicalPath();
+            const auto canonical = QFileInfo(path).canonicalFilePath();
+            if (base.isEmpty() || !canonical.startsWith(base + "/")) return false;
+            const auto relative = QDir(base).relativeFilePath(canonical).toStdString();
+            AssetId existing;
+            for (const auto asset : project.asset_ids())
+                if (project.asset(asset)->path == relative) { existing = asset; break; }
+            if (existing) commands.emplace_back(AssignAsset{id, existing});
+            else {
+                commands.emplace_back(RegisterAsset{relative, {}});
+                commands.emplace_back(AssignAsset{id, {}, 0});
+            }
+        }
+        commands.emplace_back(UpdateRig{id, changed});
+        const auto result = project.execute(commands, {project.id(), project.revision()});
+        if (!result) {
+            status->setText(QString::fromStdString(result.error().detail));
+            return false;
+        }
+        panel.refresh();
+        return true;
+    }
+    void import_audio() {
+        if (!master_clip_context()) return;
+        if (viewport.project_path().isEmpty()) {
+            status->setText("Save the project before importing audio");
+            return;
+        }
+        const auto session = viewport.project_session();
+        const auto stamp = viewport.document().revision();
+        const auto clip = id;
+        QFileDialog chooser(&panel, "Import Audio Reference", QFileInfo(viewport.project_path()).absolutePath(),
+                            "PCM WAV (*.wav)");
+        chooser.setFileMode(QFileDialog::ExistingFile);
+        const auto path = chooser.exec() == QDialog::Accepted ? chooser.selectedFiles().value(0) : QString{};
+        if (session != viewport.project_session() || stamp != viewport.document().revision() || clip != id) return;
+        if (path.isEmpty()) return;
+        if (!set_audio_reference(path, 0)) status->setText("Audio import failed: choose a readable PCM WAV inside the project directory");
+    }
+    void offset_audio() {
+        if (!master_clip_context() || !data) return;
+        const auto record = viewport.document().object(id);
+        if (!record || !record->asset) return;
+        const auto session = viewport.project_session();
+        const auto stamp = viewport.document().revision();
+        const auto clip = id;
+        bool accepted = false;
+        const auto seconds = QInputDialog::getDouble(&panel, "Audio Timing", "Start time (seconds)",
+            static_cast<double>(data->audio_offset) / animation_ticks_per_second, -86400, 86400, 6, &accepted);
+        if (!accepted || session != viewport.project_session() || stamp != viewport.document().revision() || clip != id) return;
+        auto changed = *data;
+        changed.audio_offset = static_cast<AnimationTick>(std::llround(seconds * animation_ticks_per_second));
+        edit(UpdateRig{id, changed});
+    }
+    void export_audio() {
+        if (!audio || !data) return;
+        const auto bytes = encode_timeline_wav(*audio, data->audio_offset, data->duration);
+        if (!bytes) {
+            status->setText(QString::fromStdString(bytes.error().detail));
+            return;
+        }
+        const auto path = QFileDialog::getSaveFileName(&panel, "Export Timeline Audio", {}, "PCM WAV (*.wav)");
+        if (path.isEmpty()) return;
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(reinterpret_cast<const char*>(bytes->data()),
+            static_cast<qint64>(bytes->size())) != static_cast<qint64>(bytes->size()) || !file.commit())
+            status->setText("Audio export failed");
+    }
     void draw() {
         if (pending_time != playback.time())
             pending.clear();
@@ -626,6 +816,7 @@ struct AnimationPanel::State {
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
         if (animating() && !event_notice.isEmpty())
             status->setText(status->text() + QStringLiteral("   ") + event_notice);
+        if (!audio_error.isEmpty()) status->setText(status->text() + "   " + audio_error);
         show_ffd_key_scope();
         timeline->markers = data ? std::span<const AnimationEvent>(data->events) : std::span<const AnimationEvent>{};
         const auto* track = active_track();
@@ -713,7 +904,7 @@ struct AnimationPanel::State {
         }
         for (const auto& [group_id, item] : groups)
             item->setExpanded(!collapsed.contains(group_id));
-        timeline->setMinimumHeight(std::max(140, 25 + static_cast<int>(timeline->lanes.size()) * 23));
+        timeline->setMinimumHeight(std::max(140, 25 + static_cast<int>(timeline->lanes.size()) * 23 + (timeline->audio_name.isEmpty() ? 0 : 23)));
         const auto index = channels->findData(selected);
         if (index >= 0)
             channels->setCurrentIndex(index);
@@ -725,7 +916,10 @@ struct AnimationPanel::State {
             viewport.cancel_animated_mesh_gesture();
     }
     void seek(AnimationTick target) {
+        stop_audio();
         change_playhead([&] { playback.seek(target); });
+        if (timer.isActive()) sync_audio();
+        else if (animating()) static_cast<void>(emit_audio(playback.time(), false, true));
     }
     void choose(ObjectId next) {
         if (id != next) {
@@ -741,6 +935,7 @@ struct AnimationPanel::State {
         auto compiled_result = compile_animation(viewport.document(), id);
         compiled = compiled_result ? *compiled_result : nullptr;
         data = compiled ? std::optional{compiled->clip()} : std::nullopt;
+        load_audio();
         if (data) {
             std::erase_if(selected_tracks, [&](const auto& target) {
                 return std::ranges::none_of(data->tracks, [&](const auto& track) { return track_id(track) == target; });
@@ -775,6 +970,7 @@ struct AnimationPanel::State {
         } else {
             playback.pause();
             timer.stop();
+            stop_audio();
         }
         if (mode_changed) mode_changed(animating());
         draw();
@@ -788,16 +984,20 @@ struct AnimationPanel::State {
         if (timer.isActive()) {
             playback.pause();
             timer.stop();
+            stop_audio();
             return;
         }
         if (!reverse && playback.time() == compiled->clip().duration)
             seek(0);
         if (reverse && playback.time() == 0)
             seek(compiled->clip().duration);
+        stop_audio();
+        audio_reverse = reverse;
         playback.play(reverse);
         clock.restart();
         clock_ticks = 0;
         timer.start(16);
+        sync_audio();
     }
     bool mix_preview_available() const {
         return animating() && compiled && !timer.isActive() && !incoming;
@@ -1718,6 +1918,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     registry.menu(*menu, {"animation.events", "Animation Events…", {}, {}, input::InputContext::global,
         false, false, [&s](input::Trigger) { s.edit_events(); }, [&s] { return s.data.has_value(); },
         input::EditorMode::animate});
+    add("animation.audio_import", "Import Audio Reference…", {}, {}, [&s] { s.import_audio(); });
+    add("animation.audio_offset", "Audio Timing…", {}, {}, [&s] { s.offset_audio(); });
+    add("animation.audio_remove", "Remove Audio Reference", {}, {}, [&s] { s.set_audio_reference({}, 0); });
+    add("animation.audio_export", "Export Timeline Audio…", {}, {}, [&s] { s.export_audio(); });
     add("animation.track", "New Bone Track…", {}, {}, [&s] { s.track(); });
     add("animation.key", "Insert or Update Key…", {}, {}, [&s] { s.insert(); });
     add("animation.curve", "Edit Interpolation…", {}, {}, [&s] { s.change_curve(); });
@@ -1787,6 +1991,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     add("animation.stop", "Stop", "Playback", "Stop", [&s] {
         s.timer.stop();
+        s.stop_audio();
         s.change_playhead([&] { s.playback.stop(); });
         s.incoming.reset();
         s.draw();
@@ -2006,6 +2211,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         } else if (!s.looping && delta > 0 && s.playback.time() == before) {
             s.timer.stop();
         }
+        if (s.timer.isActive()) s.sync_audio(delta);
+        else s.stop_audio();
         s.draw();
     });
     refresh();
@@ -2108,6 +2315,7 @@ bool AnimationPanel::transition_active() const noexcept { return bool(state_->in
 void AnimationPanel::pause_deformation_playback() {
     state_->playback.pause();
     state_->timer.stop();
+    state_->stop_audio();
 }
 
 void AnimationPanel::stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key) {
@@ -2345,6 +2553,103 @@ bool AnimationPanel::exercise_ffd_key_paste_rejected(ObjectId clip, bool incompa
     static_cast<void>(time);
     return false;
 #endif
+}
+
+bool AnimationPanel::exercise_audio() {
+    auto& s = *state_;
+    const auto fail = [](int line) { qWarning() << "Native audio reference failed" << line; return false; };
+    s.viewport.new_project();
+    QTemporaryDir directory;
+    const auto project_path = directory.filePath("Audio.dynamo");
+    const auto wave_path = directory.filePath("Reference.wav");
+    if (!directory.isValid() || !s.viewport.save_project(project_path)) return fail(__LINE__);
+    PcmWave wave{48000, 1, std::vector<std::int16_t>(48000)};
+    for (std::size_t i = 0; i < wave.samples.size(); ++i)
+        wave.samples[i] = i % 120 < 60 ? 8192 : -8192;
+    const auto bytes = encode_timeline_wav(wave, 0, 48000);
+    QSaveFile file(wave_path);
+    if (!bytes || !file.open(QIODevice::WriteOnly) ||
+        file.write(reinterpret_cast<const char*>(bytes->data()), static_cast<qint64>(bytes->size())) !=
+            static_cast<qint64>(bytes->size()) || !file.commit()) return fail(__LINE__);
+    const auto fixture = s.viewport.document().execute(std::vector<ProjectCommand>{
+        CreateObject{"Audio rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Bone", rig_transaction_ref(0), {}, {}, BoneDefinition{10}},
+        CreateObject{"Audio clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(0), 96000}}});
+    if (!fixture) return fail(__LINE__);
+    const auto clip = fixture->created_objects.back();
+    if (!exercise_ffd_reopened_clip(clip, 0)) return fail(__LINE__);
+    const auto before = s.viewport.document().history_usage().undo_entries;
+    bool delivered = false;
+    QObject lifetime;
+    QTimer::singleShot(0, &lifetime, [&] {
+        if (auto* chooser = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            chooser->setDirectory(QFileInfo(wave_path).absolutePath());
+            if (auto* filename = chooser->findChild<QLineEdit*>("fileNameEdit"))
+                filename->setText(QFileInfo(wave_path).fileName());
+            else { chooser->reject(); return; }
+            QMetaObject::invokeMethod(chooser, "accept", Qt::DirectConnection);
+            if (chooser->isVisible()) chooser->reject();
+            delivered = true;
+        }
+    });
+    if (!s.actions.invoke("animation.audio_import") || !delivered || !s.audio ||
+        s.audio->samples != wave.samples || s.timeline->audio_peaks.empty() ||
+        !std::ranges::all_of(s.timeline->audio_peaks, [](double peak) { return peak == 0.25; }) ||
+        s.viewport.document().history_usage().undo_entries != before + 1) return fail(__LINE__);
+    const auto attached = s.viewport.document().object(clip);
+    if (!attached || !attached->asset || !s.actions.invoke("history.undo") ||
+        s.viewport.document().object(clip)->asset || !s.actions.invoke("history.redo") ||
+        s.viewport.document().object(clip) != attached) return fail(__LINE__);
+    refresh();
+    if (!s.audio || !s.emit_audio(0, false, true) || !s.emit_audio(24000, true, true)) return fail(__LINE__);
+    QTimer::singleShot(0, &lifetime, [] {
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setDoubleValue(0.25);
+            dialog->accept();
+        }
+    });
+    if (!s.actions.invoke("animation.audio_offset") || !s.data || s.data->audio_offset != 12000 ||
+        s.timeline->audio_offset != 12000 || s.emit_audio(0, false, true) ||
+        !s.emit_audio(12000, false, true)) return fail(__LINE__);
+    const auto timed = s.viewport.document().object(clip);
+    const auto export_path = directory.filePath("Export.wav");
+    QTimer::singleShot(0, &lifetime, [&] {
+        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            dialog->setDirectory(QFileInfo(export_path).absolutePath());
+            if (auto* filename = dialog->findChild<QLineEdit*>("fileNameEdit"))
+                filename->setText(QFileInfo(export_path).fileName());
+            else { dialog->reject(); return; }
+            QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+            if (dialog->isVisible()) dialog->reject();
+        }
+    });
+    if (!s.actions.invoke("animation.audio_export")) return fail(__LINE__);
+    const auto exported = s.read_audio(export_path);
+    if (!exported || exported->samples.size() != 96000 ||
+        !std::ranges::all_of(std::span(exported->samples).first(12000), [](auto sample) { return sample == 0; }) ||
+        !std::ranges::equal(std::span(exported->samples).subspan(12000, 48000), wave.samples)) return fail(__LINE__);
+    s.stop_audio();
+    s.seek(24000);
+    if (!s.actions.invoke("animation.play_forward") || !s.audio_started) return fail(__LINE__);
+    if (!s.actions.invoke("animation.stop") || s.audio_started) return fail(__LINE__);
+    auto short_loop = *s.data;
+    short_loop.loop = std::pair<AnimationTick, AnimationTick>{12000, 12480};
+    s.edit(UpdateRig{clip, short_loop});
+    if (!s.actions.invoke("animation.repeat") || !s.looping) return fail(__LINE__);
+    s.seek(12000);
+    if (!s.actions.invoke("animation.play_forward") || !s.audio_started) return fail(__LINE__);
+    std::vector<AnimationEvent> events;
+    if (!s.playback.advance(768, events) || s.playback.time() != 12288 ||
+        !s.sync_audio(768) || !s.audio_started ||
+        !s.playback.advance(480, events) || s.playback.time() != 12288 ||
+        !s.sync_audio(480) || !s.actions.invoke("animation.stop") ||
+        !s.actions.invoke("animation.repeat") || !s.actions.invoke("history.undo") ||
+        s.viewport.document().object(clip) != timed) return fail(__LINE__);
+    if (!s.viewport.save_project(project_path) || !s.viewport.open_project(project_path) ||
+        !exercise_ffd_reopened_clip(clip, 0) || !s.audio || s.audio->samples != wave.samples ||
+        s.viewport.document().object(clip) != timed) return fail(__LINE__);
+    qInfo("Native audio reference import, waveform, forward/reverse output, history and reopen verified");
+    return true;
 }
 
 bool AnimationPanel::exercise_ffd_reopened_clip(ObjectId clip, std::int64_t time) {

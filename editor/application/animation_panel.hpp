@@ -32,6 +32,7 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] bool exercise_wait_for_document_revision();
     [[nodiscard]] bool is_animating() const noexcept;
     [[nodiscard]] bool exercise();
+    [[nodiscard]] bool exercise_audio();
     [[nodiscard]] bool exercise_ghosting();
     [[nodiscard]] bool exercise_bone_transfer();
     [[nodiscard]] bool exercise_dopesheet_scale();

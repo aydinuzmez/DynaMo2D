@@ -195,6 +195,7 @@ struct AnimationDefinition {
     std::vector<AnimationTrack> tracks{};
     std::vector<AnimationEvent> events{};
     std::uint64_t last_identity{};
+    AnimationTick audio_offset{};
     bool operator==(const AnimationDefinition&) const = default;
 };
 
@@ -550,7 +551,7 @@ struct AnimationKeyEdit {
 struct EditAnimationKeys { ObjectId clip; std::vector<AnimationKeyEdit> edits; };
 struct DuplicateAnimation { ObjectId clip; std::string name; };
 struct DuplicateBone { ObjectId id; std::string name; };
-struct AssignAsset { ObjectId id; AssetId asset; }; // An empty asset clears the link.
+struct AssignAsset { ObjectId id; AssetId asset; std::optional<std::size_t> asset_command{}; }; // An empty asset clears the link.
 
 using ProjectCommand = std::variant<CreateObject, DeleteObject, RenameObject, UpdateTransform, ReparentObject,
                                     OrderObjects, UpdateMetadata, UpdateSettings, RegisterAsset, RemoveAsset, AssignAsset, UpdateRig, DuplicateBone, DuplicateRig, DuplicateHierarchy, MakeUnique, EditAnimationKeys, DuplicateAnimation, EditMeshVertices, SplitMeshEdge, FlipMeshEdge, AddMeshVertex, AddMeshFace, RemoveMeshElements, TriangulateMesh, WeldMeshBoundary, RelinkAsset>;

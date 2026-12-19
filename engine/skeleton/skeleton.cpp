@@ -436,7 +436,7 @@ ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
         }
         case 8: {
             const auto& clip = std::get<AnimationDefinition>(r.rig);
-            if (r.parent || r.asset || kind(clip.rig) != 1)
+            if (r.parent || kind(clip.rig) != 1)
                 return error(invalid_reference, "Animation must reference an embedded rig");
             for (const auto& track : clip.tracks) {
                 const auto* target = get(track.target);
