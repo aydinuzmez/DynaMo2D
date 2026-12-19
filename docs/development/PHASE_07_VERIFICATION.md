@@ -2400,3 +2400,9 @@ Independent review and five focused tests passed. The native fixture verifies se
 **Implemented / PASS on macOS ARM64 Release.** File → Export Texture Atlas writes a new directory with PNG pages and a versioned `atlas.json`. Project and skin export include sequence frames, with fallback entries resolved by slot and key for skins. Export supports transparent trim, edge-extruded padding, optional clockwise rotation and page limits. Region metadata records zero-based page index, pixel rectangle, original dimensions and trim bounds. Editor project serialization is unchanged.
 
 Independent review passed. Focused Release checks `renderer.atlas` and `editor.atlas-export` passed 2/2. Coverage is 65/87. Windows native editor and D3D12 runtime remain NOT VERIFIED.
+
+## PRO-065 offline PNG export
+
+**Implemented / PASS on macOS ARM64 Release.** File → Export PNG Frames renders a Setup still or an inclusive sample range from a saved clip using fixed viewport framing, output dimensions, FPS and optional transparency. Export evaluates a snapshot of the current document and publishes the completed output directory atomically. Project format is unchanged.
+
+Independent review and three focused native tests passed. The PNG fixture verifies a textured animated sprite moving between frames, straight alpha, transparent pixels, exact dimensions and range, unchanged document revision, and no published output after animation sampling failure. Windows native and D3D12 remain NOT VERIFIED.

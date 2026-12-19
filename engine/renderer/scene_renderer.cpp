@@ -1,5 +1,7 @@
 #include "renderer/scene_renderer.hpp"
 #include <chrono>
+#include <cmath>
+#include <algorithm>
 
 #include <cstring>
 #include <iostream>
@@ -115,6 +117,97 @@ bool SceneRenderer::request_pipeline() {
         return false;
     }
     return scene_.initialize(device_, view_format_);
+}
+
+bool SceneRenderer::render_offscreen(std::uint32_t width, std::uint32_t height,
+                                    const render::Geometry& geometry, const render::Camera& camera,
+                                    const render::Images& images, wgpu::Color background, Capture callback) {
+    if (!ready_ || !callback || capture_pending() || initialization_->failed || initialization_->lost ||
+        width == 0 || height == 0 || width > 4096 || height > 4096)
+        return false;
+    wgpu::TextureDescriptor texture_spec{};
+    texture_spec.size = {width, height, 1};
+    texture_spec.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::CopySrc;
+    texture_spec.format = view_format_;
+    auto texture = device_.CreateTexture(&texture_spec);
+    texture_spec.usage = wgpu::TextureUsage::RenderAttachment;
+    texture_spec.format = wgpu::TextureFormat::Stencil8;
+    auto stencil_texture = device_.CreateTexture(&texture_spec);
+    auto encoder = device_.CreateCommandEncoder();
+    if (!scene_.prepare(encoder, geometry, nullptr, gpu_deformation_)) return false;
+    wgpu::RenderPassColorAttachment color{};
+    color.view = texture.CreateView();
+    color.loadOp = wgpu::LoadOp::Clear;
+    color.storeOp = wgpu::StoreOp::Store;
+    color.clearValue = background;
+    wgpu::RenderPassDepthStencilAttachment stencil{};
+    stencil.view = stencil_texture.CreateView();
+    stencil.stencilLoadOp = wgpu::LoadOp::Clear;
+    stencil.stencilStoreOp = wgpu::StoreOp::Discard;
+    wgpu::RenderPassDescriptor pass_description{};
+    pass_description.colorAttachmentCount = 1;
+    pass_description.colorAttachments = &color;
+    pass_description.depthStencilAttachment = &stencil;
+    auto pass = encoder.BeginRenderPass(&pass_description);
+    const auto encoded = scene_.encode(pass, geometry, camera, images);
+    pass.End();
+    if (!encoded) return false;
+
+    const auto stride = (width * 4 + 255) & ~255U;
+    const auto size = std::size_t{stride} * height;
+    wgpu::BufferDescriptor buffer_spec{};
+    buffer_spec.size = size;
+    buffer_spec.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
+    auto buffer = device_.CreateBuffer(&buffer_spec);
+    wgpu::TexelCopyTextureInfo source{};
+    source.texture = texture;
+    wgpu::TexelCopyBufferInfo destination{};
+    destination.buffer = buffer;
+    destination.layout.bytesPerRow = stride;
+    destination.layout.rowsPerImage = height;
+    const wgpu::Extent3D extent{width, height, 1};
+    encoder.CopyTextureToBuffer(&source, &destination, &extent);
+    const auto commands = encoder.Finish();
+    device_.GetQueue().Submit(1, &commands);
+
+    initialization_->capture_inflight = true;
+    const std::weak_ptr<Initialization> weak = initialization_;
+    const bool bgra = view_format_ == wgpu::TextureFormat::BGRA8UnormSrgb;
+    buffer.MapAsync(wgpu::MapMode::Read, 0, size, wgpu::CallbackMode::AllowProcessEvents,
+        [weak, buffer, width, height, stride, size, bgra, callback = std::move(callback)](
+            wgpu::MapAsyncStatus status, wgpu::StringView) {
+            const auto state = weak.lock();
+            if (!state) return;
+            render::Image image{};
+            if (status == wgpu::MapAsyncStatus::Success) {
+                const auto* bytes = static_cast<const std::uint8_t*>(buffer.GetConstMappedRange(0, size));
+                if (bytes) {
+                    image.width = width;
+                    image.height = height;
+                    image.rgba.resize(std::size_t{width} * height * 4);
+                    for (std::size_t row = 0; row < height; ++row)
+                        std::memcpy(image.rgba.data() + row * width * 4, bytes + row * stride, std::size_t{width} * 4);
+                    for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+                        auto* pixel = image.rgba.data() + i;
+                        if (bgra) std::swap(pixel[0], pixel[2]);
+                        if (pixel[3] == 255) continue;
+                        for (std::size_t channel = 0; channel < 3; ++channel) {
+                            const auto srgb = static_cast<double>(pixel[channel]) / 255;
+                            const auto linear = srgb <= 0.04045 ? srgb / 12.92 :
+                                std::pow((srgb + 0.055) / 1.055, 2.4);
+                            const auto straight = pixel[3] ? std::min(1.0, linear * 255 / pixel[3]) : 0.0;
+                            const auto encoded_channel = straight <= 0.0031308 ? straight * 12.92 :
+                                1.055 * std::pow(straight, 1 / 2.4) - 0.055;
+                            pixel[channel] = static_cast<std::uint8_t>(std::lround(encoded_channel * 255));
+                        }
+                    }
+                }
+                buffer.Unmap();
+            }
+            state->capture_inflight = false;
+            callback(std::move(image));
+        });
+    return true;
 }
 
 void SceneRenderer::capture(Capture callback, std::uint64_t trace_id) {

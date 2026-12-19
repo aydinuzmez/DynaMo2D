@@ -12,6 +12,7 @@ class ViewportScene {
   public:
     static constexpr render::TextureKey missing_artwork_texture = 4;
     explicit ViewportScene(const QString& file);
+    ViewportScene(std::unique_ptr<Project> project, const QString& file);
     void prepare();
     void animate();
     struct BoneTransformEdit { ObjectId id; Transform2D setup, original, value; };
@@ -141,6 +142,7 @@ class ViewportScene {
     void reload_images() { assets_dirty_ = dirty_ = true; }
     [[nodiscard]] bool dragging() const noexcept { return !drags_.empty(); }
     [[nodiscard]] Project* document() const noexcept { return project_.get(); }
+    [[nodiscard]] const QString& animation_error() const noexcept { return animation_error_; }
     [[nodiscard]] QString message() const { return message_; }
 
     render::Mesh sprite = render::quad(172, 144);
@@ -237,6 +239,7 @@ class ViewportScene {
     Vector2 drag_pivot_;
     Matrix2 drag_basis_;
     TransformAxis drag_axis_ = TransformAxis::free;
+    QString animation_error_;
     void replace_project(std::unique_ptr<Project> project, const QString& path);
     void observe();
     Revision demo_revision_ = 0;

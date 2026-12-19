@@ -27,6 +27,11 @@ class SceneRenderer {
     [[nodiscard]] const render::FrameStats& stats() const noexcept { return scene_.stats(); }
 
     using Capture = std::function<void(render::Image)>;
+    /// Render an initialized scene to a texture without acquiring a drawable.
+    /// Poll with poll_capture until callback receives straight-alpha sRGB RGBA.
+    [[nodiscard]] bool render_offscreen(std::uint32_t width, std::uint32_t height,
+        const render::Geometry& geometry, const render::Camera& camera,
+        const render::Images& images, wgpu::Color background, Capture callback);
     /// A nonzero trace ID correlates capture diagnostics across submission and mapping.
     void capture(Capture callback, std::uint64_t trace_id = 0);
     [[nodiscard]] bool capture_pending() const noexcept;

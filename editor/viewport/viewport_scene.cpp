@@ -55,6 +55,12 @@ ViewportScene::ViewportScene(const QString& file) : project_(std::make_unique<Pr
     }
 }
 
+ViewportScene::ViewportScene(std::unique_ptr<Project> project, const QString& file)
+    : project_(std::make_unique<Project>()) {
+    images.emplace(missing_artwork_texture, procedural(3));
+    replace_project(std::move(project), file);
+}
+
 bool ViewportScene::dirty() const {
     return recovered_copy_ || (path_.isEmpty() ? project_->revision() != demo_revision_ : project_->dirty());
 }
@@ -627,6 +633,7 @@ void ViewportScene::profile_animation_frame(std::size_t instances) {
     evaluate_rigs();
 }
 void ViewportScene::evaluate_rigs() {
+    animation_error_.clear();
     ++pose_generation_;
     previewed_weight_vertices_ = 0;
     bones.clear();
@@ -677,7 +684,7 @@ void ViewportScene::evaluate_rigs() {
             if (auto result =
                     animation_mixer_.sample(*rig.pose, layers, animation_instances ? &timing : nullptr, overrides);
                 !result) {
-                message_ = QString::fromStdString(result.error().detail);
+                animation_error_ = message_ = QString::fromStdString(result.error().detail);
                 rig.pose->clear_animation();
                 rig.pose->evaluate();
             }

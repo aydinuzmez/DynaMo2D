@@ -1550,20 +1550,21 @@
       "id": "PRO-065",
       "area": "Import and export",
       "requirement": "Still and image sequence export",
-      "equivalent": "Native viewport PNG capture",
+      "equivalent": "Offline PNG still and sequence export",
       "implementation_evidence": [
-        "engine/scene/project_format.cpp"
+        "engine/renderer/scene_renderer.cpp",
+        "editor/viewport/viewport.cpp"
       ],
       "test_evidence": [
-        "tests/project_cli.cmake"
+        "docs/development/PHASE_07_VERIFICATION.md#pro-065-offline-png-export"
       ],
-      "implementation": "Partial",
-      "verification": "PARTIAL",
-      "platform": "Existing cited editor or headless evidence only",
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-OUTPUT"
       ],
-      "gap": "Render offline frames with camera, duration, resolution, frame range and transparent background.",
+      "gap": "Headless batch export and Windows native runtime remain separately tracked.",
       "acceptance": "Render offline frames with camera, duration, resolution, frame range and transparent background.",
       "dependencies": [
         "DYN-P07-AC25",

@@ -189,6 +189,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString project_path() const { return scene_.path(); }
     [[nodiscard]] QString file_message() const { return scene_.message(); }
     [[nodiscard]] std::uint64_t reserve_capture_id() noexcept { return ++capture_sequence_; }
+    QString export_png_frames(const QString& directory, ObjectId clip, int width, int height,
+                              int fps, int first, int last, bool transparent);
     void capture(const QString& path, std::function<void(bool)> done, std::uint64_t request = 0);
     [[nodiscard]] std::size_t gpu_deformed_vertices() const noexcept;
     void use_cpu_deformation() noexcept { gpu_deformation_ = false; }

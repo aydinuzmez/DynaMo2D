@@ -25,6 +25,8 @@
 #include <QEventLoop>
 #include <QPointer>
 #include <QTemporaryDir>
+#include <QDir>
+#include <thread>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -39,6 +41,79 @@
 #include <utility>
 
 namespace foundation {
+
+QString Viewport::export_png_frames(const QString& destination, ObjectId clip, int width, int height,
+                                   int fps, int first, int last, bool transparent) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    if (!renderer_ || renderer_->capture_pending()) return "The renderer is unavailable or busy.";
+    if (width < 1 || height < 1 || width > 4096 || height > 4096 ||
+        fps < 1 || fps > 240 || first < 0 || last < first || last - first >= 1000 ||
+        (!clip && (first != 0 || last != 0)))
+        return "Invalid frame range or resolution.";
+    const QFileInfo target(destination);
+    auto parent = target.absoluteDir();
+    if (destination.trimmed().isEmpty() || target.fileName().isEmpty() || target.exists() || target.isSymLink())
+        return "Choose a new output directory.";
+    const auto snapshot = ProjectFormat::encode(document());
+    if (!snapshot) return QString::fromStdString(snapshot.error().detail);
+    auto frozen = ProjectFormat::decode(*snapshot);
+    if (!frozen) return QString::fromStdString(frozen.error().detail);
+    ViewportScene scene(std::move(*frozen), project_path());
+    std::shared_ptr<const CompiledAnimation> animation;
+    if (clip) {
+        const auto compiled = compile_animation(*scene.document(), clip);
+        if (!compiled) return QString::fromStdString(compiled.error().detail);
+        animation = *compiled;
+        if (static_cast<AnimationTick>(last) * animation_ticks_per_second / fps > animation->clip().duration)
+            return "The last frame is outside the clip.";
+    }
+    QTemporaryDir stage(parent.filePath(".dynamo-frames-XXXXXX"));
+    if (!stage.isValid()) return "Cannot create an output staging directory.";
+    auto camera = camera_;
+    camera.zoom *= std::min(width / std::max(1.0, camera.viewport.x),
+                            height / std::max(1.0, camera.viewport.y));
+    camera.viewport = {static_cast<double>(width), static_cast<double>(height)};
+    const wgpu::Color clear = transparent ? wgpu::Color{0, 0, 0, 0} : wgpu::Color{0.04, 0.05, 0.07, 1};
+    render::Geometry geometry;
+    QElapsedTimer budget;
+    budget.start();
+    for (int index = first; index <= last; ++index) {
+        if (budget.elapsed() > 60000) return "Frame export exceeded its execution budget.";
+        scene.animate_clip(animation, static_cast<AnimationTick>(index) * animation_ticks_per_second / fps);
+        scene.prepare();
+        if (!scene.animation_error().isEmpty()) return scene.animation_error();
+        geometry.rebuild(scene.items);
+        auto frame = std::make_shared<std::optional<render::Image>>();
+        if (!renderer_->render_offscreen(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
+                                         geometry, camera, scene.images, clear,
+                                         [frame](render::Image image) { *frame = std::move(image); }))
+            return "Cannot submit an offline frame.";
+        QElapsedTimer readback;
+        readback.start();
+        while (!*frame && readback.elapsed() < 2000) {
+            static_cast<void>(renderer_->poll_capture());
+            if (!*frame) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!*frame || (*frame)->width != static_cast<std::uint32_t>(width) ||
+            (*frame)->height != static_cast<std::uint32_t>(height)) return "Offline frame readback failed.";
+        const auto png = render::encode_png(**frame);
+        QSaveFile output(stage.filePath(QStringLiteral("frame-%1.png").arg(index, 6, 10, QLatin1Char('0'))));
+        const auto bytes = static_cast<qint64>(png.size());
+        if (!bytes || !output.open(QIODevice::WriteOnly) ||
+            output.write(reinterpret_cast<const char*>(png.data()), bytes) != bytes || !output.commit())
+            return "Cannot write an exported PNG frame.";
+        if (index == last) break;
+    }
+    if (target.exists() || target.isSymLink() || !parent.rename(QFileInfo(stage.path()).fileName(), target.fileName()))
+        return "Cannot publish the exported frame directory.";
+    return {};
+#else
+    static_cast<void>(destination); static_cast<void>(clip); static_cast<void>(width); static_cast<void>(height);
+    static_cast<void>(fps); static_cast<void>(first); static_cast<void>(last); static_cast<void>(transparent);
+    return "Project format support is unavailable.";
+#endif
+}
+
 
 namespace {
 constexpr auto bone_name_texture = std::numeric_limits<render::TextureKey>::max();

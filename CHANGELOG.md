@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added offline PNG still and sequence export with fixed viewport framing and transparent backgrounds.
+
 - Added deterministic project and skin texture atlas export with PNG pages and region metadata.
 
 - Added selective native project merge for skeletons and clips, including compatible clip import into existing rigs.

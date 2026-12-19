@@ -171,6 +171,124 @@ class EditorWindow final : public QMainWindow {
     QSettings* editor_settings = nullptr;
 
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+    void export_png_frames() {
+        using namespace foundation;
+        QDialog dialog(this);
+        dialog.setWindowTitle("Export PNG Frames");
+        QFormLayout form(&dialog);
+        QLineEdit destination(QFileInfo(viewport->project_path()).absoluteDir().filePath("Frames"), &dialog);
+        QComboBox clips(&dialog);
+        std::vector<ObjectId> ids{{}};
+        clips.addItem("Setup still");
+        for (const auto id : viewport->document().children()) {
+            const auto record = viewport->document().object(id);
+            if (record && std::holds_alternative<AnimationDefinition>(record->rig)) {
+                ids.push_back(id);
+                clips.addItem(QString::fromStdString(record->name));
+            }
+        }
+        QSpinBox width(&dialog), height(&dialog), fps(&dialog), first(&dialog), last(&dialog);
+        for (auto* size : {&width, &height}) size->setRange(1, 4096);
+        width.setValue(1920); height.setValue(1080);
+        fps.setRange(1, 240); fps.setValue(24);
+        for (auto* frame : {&first, &last}) frame->setRange(0, 1000000);
+        QCheckBox transparent("Transparent background", &dialog);
+        transparent.setChecked(true);
+        form.addRow("New output directory", &destination);
+        form.addRow("Clip", &clips);
+        form.addRow("Width", &width);
+        form.addRow("Height", &height);
+        form.addRow("Frames per second", &fps);
+        form.addRow("First frame (inclusive)", &first);
+        form.addRow("Last frame (inclusive)", &last);
+        form.addRow(&transparent);
+        QLabel feedback(&dialog);
+        feedback.setTextFormat(Qt::PlainText);
+        feedback.setWordWrap(true);
+        form.addRow(&feedback);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        buttons.button(QDialogButtonBox::Ok)->setText("Export");
+        form.addRow(&buttons);
+        const auto session = viewport->project_session();
+        const auto stamp = viewport->document().revision();
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            if (session != viewport->project_session() || stamp != viewport->document().revision()) {
+                feedback.setText("The project changed. Reopen the export dialog.");
+                return;
+            }
+            const auto error = viewport->export_png_frames(destination.text(), ids.at(static_cast<std::size_t>(clips.currentIndex())),
+                width.value(), height.value(), fps.value(), first.value(), last.value(), transparent.isChecked());
+            if (error.isEmpty()) dialog.accept();
+            else feedback.setText(error);
+        });
+        dialog.exec();
+    }
+
+    bool exercise_png_export() {
+        using namespace foundation;
+        QTemporaryDir directory;
+        if (!directory.isValid()) return false;
+        viewport->new_project();
+        auto& project = viewport->document();
+        const auto project_file = directory.filePath("Export.dynamo");
+        const auto texture = render::encode_png(render::Image{1, 1, {200, 80, 40, 128}});
+        QFile source(directory.filePath("Sprite.png"));
+        if (texture.empty() || !source.open(QIODevice::WriteOnly) ||
+            source.write(reinterpret_cast<const char*>(texture.data()), static_cast<qint64>(texture.size())) !=
+                static_cast<qint64>(texture.size())) return false;
+        source.close();
+        RegionDefinition region;
+        region.dimensions = {12, 12};
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            RegisterAsset{"Sprite.png", {}},
+            CreateObject{"Export rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Bone", rig_transaction_ref(1), {}, {}, BoneDefinition{}},
+            CreateObject{"Slot", rig_transaction_ref(2), {}, {}, SlotDefinition{0, "Sprite"}},
+            CreateObject{"Sprite", rig_transaction_ref(3), {}, {}, region, {}, 0},
+            CreateObject{"Skin", rig_transaction_ref(1), {}, {}, SkinDefinition{true, {
+                {rig_transaction_ref(3), "Sprite", rig_transaction_ref(4)}}}},
+            CreateObject{"Clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(1), 48000, 24, {}, {
+                {rig_transaction_ref(2), AnimationChannel::translation_x, {{1, 4000, -20.}, {2, 6000, 20.}}}}}}});
+        if (!fixture || !viewport->save_project(project_file)) return false;
+        const auto stamp = project.revision();
+        const auto path = directory.filePath("frames");
+        const auto error = viewport->export_png_frames(path, fixture->created_objects.back(), 64, 32, 24, 2, 3, true);
+        if (!error.isEmpty()) { qWarning() << error; return false; }
+        std::array<double, 2> centers{};
+        for (std::size_t frame = 0; frame < centers.size(); ++frame) {
+            const auto name = frame == 0 ? "frame-000002.png" : "frame-000003.png";
+            QFile png(QDir(path).filePath(QString::fromLatin1(name)));
+            if (!png.open(QIODevice::ReadOnly)) return false;
+            const auto bytes = png.readAll();
+            const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+                                                  static_cast<std::size_t>(bytes.size())});
+            if (!image || image->width != 64 || image->height != 32 || image->rgba[3] != 0) return false;
+            unsigned visible = 0;
+            for (std::size_t i = 0; i < image->rgba.size(); i += 4) {
+                if (image->rgba[i + 3] == 0) continue;
+                if (std::abs(static_cast<int>(image->rgba[i + 3]) - 128) > 1 ||
+                    std::abs(static_cast<int>(image->rgba[i]) - 200) > 3) return false;
+                centers[frame] += static_cast<double>((i / 4) % image->width);
+                ++visible;
+            }
+            if (!visible) return false;
+            centers[frame] /= visible;
+        }
+        if (!(centers[0] < centers[1]) || project.revision() != stamp || QDir(path).entryList(QDir::Files).size() != 2) return false;
+        ConstraintDefinition physics;
+        physics.kind = ConstraintKind::physics;
+        physics.bone = fixture->created_objects[1];
+        const auto long_clip = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Physics", fixture->created_objects.front(), {}, {}, physics},
+            CreateObject{"Long clip", {}, {}, {}, AnimationDefinition{fixture->created_objects.front(), 602 * animation_ticks_per_second}}});
+        const auto rejected = directory.filePath("rejected");
+        if (!long_clip || !viewport->export_png_frames(rejected, long_clip->created_objects.back(),
+            64, 32, 1, 601, 601, true).contains("fixed-step budget") || QFileInfo::exists(rejected)) return false;
+        qInfo("Native offline PNG frame range, dimensions, transparency and document isolation verified");
+        return true;
+    }
+
     bool exercise_atlas_export(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         QTemporaryDir directory;
@@ -534,6 +652,7 @@ class EditorWindow final : public QMainWindow {
         });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
         add("project.merge", "Merge Project…", {}, [this] { merge_project(); });
+        add("project.png_export", "Export PNG Frames…", {}, [this] { export_png_frames(); });
         add("project.atlas", "Export Texture Atlas…", {}, [this] { foundation::editor::choose_atlas_export(*this, *viewport); });
         add("project.recover", "Recover Project…", {}, [this] {
             const QDir directory(recovery_root_);
@@ -1451,7 +1570,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool mix_preview_smoke = arguments.contains(QStringLiteral("--gpu-mix-preview-smoke"));
     const bool bone_transfer_smoke = arguments.contains(QStringLiteral("--gpu-bone-transfer-smoke"));
     const bool audio_smoke = arguments.contains(QStringLiteral("--gpu-audio-smoke"));
-    const bool animation_smoke = audio_smoke || bone_transfer_smoke || ghost_smoke || dopesheet_smoke || mix_preview_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
+    const bool png_export_smoke = arguments.contains(QStringLiteral("--gpu-png-export-smoke"));
+    const bool animation_smoke = png_export_smoke || audio_smoke || bone_transfer_smoke || ghost_smoke || dopesheet_smoke || mix_preview_smoke || arguments.contains(QStringLiteral("--gpu-animation-smoke"));
     const bool cpu_deformation = arguments.contains(QStringLiteral("--cpu-deformation"));
     const auto mesh_capture = arguments.indexOf(QStringLiteral("--capture-weight-editor"));
     const bool external_weight_smoke = arguments.contains(QStringLiteral("--gpu-external-weight-smoke"));
@@ -1688,6 +1808,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (animation_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
+                if (png_export_smoke) {
+                    QTimer::singleShot(0, &app, [&] {
+                        app.exit(window.exercise_png_export() ? 0 : 1);
+                    });
+                    return;
+                }
                 if (audio_smoke) {
                     QTimer::singleShot(0, &app, [&] {
                         app.exit(animation_panel && viewport->isExposed() && animation_panel->exercise_audio() ? 0 : 1);
