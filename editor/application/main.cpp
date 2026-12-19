@@ -175,7 +175,7 @@ class EditorWindow final : public QMainWindow {
     void export_png_frames() {
         using namespace foundation;
         QDialog dialog(this);
-        dialog.setWindowTitle("Export PNG Frames");
+        dialog.setWindowTitle("Export Frames or Animation");
         QFormLayout form(&dialog);
         QLineEdit destination(QFileInfo(viewport->project_path()).absoluteDir().filePath("Frames"), &dialog);
         QComboBox clips(&dialog);
@@ -196,7 +196,7 @@ class EditorWindow final : public QMainWindow {
         QCheckBox transparent("Transparent background", &dialog);
         transparent.setChecked(true);
         QComboBox format(&dialog);
-        format.addItems({"PNG frames", "Transparent APNG", "WebM (VP9 / Opus)"});
+        format.addItems({"PNG frames", "Transparent APNG", "WebM (VP9 / Opus)", "OpenRaster layered frame"});
         QLineEdit encoder(&dialog);
         encoder.setPlaceholderText("Absolute path to an installed FFmpeg executable");
         form.addRow("Format", &format);
@@ -204,10 +204,11 @@ class EditorWindow final : public QMainWindow {
         form.addRow("FFmpeg executable", &encoder);
         form.setRowVisible(&encoder, false);
         connect(&format, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
-            form.setRowVisible(&encoder, index != 0);
+            form.setRowVisible(&encoder, index == 1 || index == 2);
+            last.setEnabled(index != 3);
             transparent.setEnabled(index == 0);
             destination.setText(QFileInfo(viewport->project_path()).absoluteDir().filePath(
-                index == 0 ? "Frames" : index == 1 ? "Animation.png" : "Animation.webm"));
+                index == 0 ? "Frames" : index == 1 ? "Animation.png" : index == 2 ? "Animation.webm" : "Frame.ora"));
         });
         form.addRow("Clip", &clips);
         form.addRow("Width", &width);
@@ -235,6 +236,7 @@ class EditorWindow final : public QMainWindow {
             const auto kind = format.currentIndex();
             const auto error = kind == 0 ? viewport->export_png_frames(destination.text(), clip,
                 width.value(), height.value(), fps.value(), first.value(), last.value(), transparent.isChecked()) :
+                kind == 3 ? viewport->export_openraster(destination.text(), clip, width.value(), height.value(), fps.value(), first.value()) :
                 foundation::editor::export_animated(*viewport, destination.text(), encoder.text(), clip,
                     width.value(), height.value(), fps.value(), first.value(), last.value(), kind == 2);
             if (error.isEmpty()) dialog.accept();
@@ -245,8 +247,9 @@ class EditorWindow final : public QMainWindow {
 
     bool exercise_png_export() {
         using namespace foundation;
+        const auto fail = [](int line) { qWarning() << "PNG/OpenRaster export smoke failed at" << line; return false; };
         QTemporaryDir directory;
-        if (!directory.isValid()) return false;
+        if (!directory.isValid()) return fail(__LINE__);
         viewport->new_project();
         auto& project = viewport->document();
         const auto project_file = directory.filePath("Export.dynamo");
@@ -254,7 +257,7 @@ class EditorWindow final : public QMainWindow {
         QFile source(directory.filePath("Sprite.png"));
         if (texture.empty() || !source.open(QIODevice::WriteOnly) ||
             source.write(reinterpret_cast<const char*>(texture.data()), static_cast<qint64>(texture.size())) !=
-                static_cast<qint64>(texture.size())) return false;
+                static_cast<qint64>(texture.size())) return fail(__LINE__);
         source.close();
         RegionDefinition region;
         region.dimensions = {12, 12};
@@ -268,32 +271,32 @@ class EditorWindow final : public QMainWindow {
                 {rig_transaction_ref(3), "Sprite", rig_transaction_ref(4)}}}},
             CreateObject{"Clip", {}, {}, {}, AnimationDefinition{rig_transaction_ref(1), 48000, 24, {}, {
                 {rig_transaction_ref(2), AnimationChannel::translation_x, {{1, 4000, -20.}, {2, 6000, 20.}}}}}}});
-        if (!fixture || !viewport->save_project(project_file)) return false;
+        if (!fixture || !viewport->save_project(project_file)) return fail(__LINE__);
         const auto stamp = project.revision();
         const auto path = directory.filePath("frames");
         const auto error = viewport->export_png_frames(path, fixture->created_objects.back(), 64, 32, 24, 2, 3, true);
-        if (!error.isEmpty()) { qWarning() << error; return false; }
+        if (!error.isEmpty()) { qWarning() << error; return fail(__LINE__); }
         std::array<double, 2> centers{};
         for (std::size_t frame = 0; frame < centers.size(); ++frame) {
             const auto name = frame == 0 ? "frame-000002.png" : "frame-000003.png";
             QFile png(QDir(path).filePath(QString::fromLatin1(name)));
-            if (!png.open(QIODevice::ReadOnly)) return false;
+            if (!png.open(QIODevice::ReadOnly)) return fail(__LINE__);
             const auto bytes = png.readAll();
             const auto image = render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
                                                   static_cast<std::size_t>(bytes.size())});
-            if (!image || image->width != 64 || image->height != 32 || image->rgba[3] != 0) return false;
+            if (!image || image->width != 64 || image->height != 32 || image->rgba[3] != 0) return fail(__LINE__);
             unsigned visible = 0;
             for (std::size_t i = 0; i < image->rgba.size(); i += 4) {
                 if (image->rgba[i + 3] == 0) continue;
                 if (std::abs(static_cast<int>(image->rgba[i + 3]) - 128) > 1 ||
-                    std::abs(static_cast<int>(image->rgba[i]) - 200) > 3) return false;
+                    std::abs(static_cast<int>(image->rgba[i]) - 200) > 3) return fail(__LINE__);
                 centers[frame] += static_cast<double>((i / 4) % image->width);
                 ++visible;
             }
-            if (!visible) return false;
+            if (!visible) return fail(__LINE__);
             centers[frame] /= visible;
         }
-        if (!(centers[0] < centers[1]) || project.revision() != stamp || QDir(path).entryList(QDir::Files).size() != 2) return false;
+        if (!(centers[0] < centers[1]) || project.revision() != stamp || QDir(path).entryList(QDir::Files).size() != 2) return fail(__LINE__);
         if (const auto encoder = qEnvironmentVariable("DYNAMO_TEST_FFMPEG"); !encoder.isEmpty()) {
             const auto clip = fixture->created_objects.back();
             const PcmWave wave{48000, 1, std::vector<std::int16_t>(48000, 4096)};
@@ -301,34 +304,99 @@ class EditorWindow final : public QMainWindow {
             QFile audio(directory.filePath("Audio.wav"));
             if (!samples || !audio.open(QIODevice::WriteOnly) ||
                 audio.write(reinterpret_cast<const char*>(samples->data()), static_cast<qint64>(samples->size())) !=
-                    static_cast<qint64>(samples->size())) return false;
+                    static_cast<qint64>(samples->size())) return fail(__LINE__);
             audio.close();
             if (!project.execute(std::vector<ProjectCommand>{RegisterAsset{"Audio.wav", {}}, AssignAsset{clip, {}, 0}}))
-                return false;
+                return fail(__LINE__);
             for (const bool webm : {false, true}) {
                 const auto output = directory.filePath(webm ? "Animation.webm" : "Animation.png");
                 const auto problem = editor::export_animated(*viewport, output, encoder, clip, 64, 32, 24, 2, 4, webm);
-                if (!problem.isEmpty()) { qWarning() << problem; return false; }
+                if (!problem.isEmpty()) { qWarning() << problem; return fail(__LINE__); }
                 QProcess decoder;
                 decoder.start(encoder, webm ? QStringList{"-v", "info", "-i", output, "-map", "0:v", "-map", "0:a", "-f", "null", "-"}
                                             : QStringList{"-v", "info", "-i", output, "-f", "rawvideo", "-pix_fmt", "rgba", "-"});
                 if (!decoder.waitForFinished(5000) || decoder.exitStatus() != QProcess::NormalExit || decoder.exitCode() != 0)
-                    return false;
+                    return fail(__LINE__);
                 const auto report = decoder.readAllStandardError();
                 if (webm) {
-                    if (!report.contains("Video: vp9") || !report.contains("Audio: opus")) return false;
+                    if (!report.contains("Video: vp9") || !report.contains("Audio: opus")) return fail(__LINE__);
                 } else {
                     const auto pixels = decoder.readAllStandardOutput();
                     if (!report.contains("Video: apng") || pixels.size() != 3 * 64 * 32 * 4 || pixels.at(3) != 0)
-                        return false;
+                        return fail(__LINE__);
                     bool partial_alpha = false;
                     for (qsizetype i = 3; i < pixels.size(); i += 4)
                         partial_alpha |= static_cast<unsigned char>(pixels.at(i)) == 128;
-                    if (!partial_alpha) return false;
+                    if (!partial_alpha) return fail(__LINE__);
                 }
             }
             qInfo("Native transparent APNG and VP9/Opus WebM export verified");
         }
+        const auto rig_id = fixture->created_objects[0];
+        const auto clip_id = fixture->created_objects.back();
+        const auto asset_id = fixture->created_assets.front();
+        const auto skin_id = fixture->created_objects[4];
+        auto skin = std::get<SkinDefinition>(project.object(skin_id)->rig);
+        skin.entries.push_back({rig_transaction_ref(1), "Mask", rig_transaction_ref(3)});
+        skin.entries.push_back({rig_transaction_ref(2), "Top", rig_transaction_ref(4)});
+        const auto layers = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Mask bone", rig_id, {}, {}, BoneDefinition{}},
+            CreateObject{"Mask slot", rig_transaction_ref(0), {}, {}, SlotDefinition{1, "Mask"}},
+            CreateObject{"Top slot", fixture->created_objects[1], {}, {}, SlotDefinition{2, "Top"}},
+            CreateObject{"Mask", rig_transaction_ref(1), {}, {}, ClippingAttachmentDefinition{
+                {{-100, -100}, {-20, -100}, {-20, 100}, {-100, 100}}, rig_transaction_ref(2)}},
+            CreateObject{"Top artwork", rig_transaction_ref(2), {}, asset_id, region},
+            UpdateRig{skin_id, skin}});
+        if (!layers) { qWarning() << QString::fromStdString(layers.error().detail); return fail(__LINE__); }
+        const auto ora_revision = project.revision();
+        const auto ora = directory.filePath("Frame.ora");
+        if (const auto problem = viewport->export_openraster(ora, clip_id, 512, 256, 24, 2);
+            !problem.isEmpty()) { qWarning() << problem; return fail(__LINE__); }
+        QFile archive(ora);
+        if (!archive.open(QIODevice::ReadOnly)) return fail(__LINE__);
+        const auto entries = archive.readAll();
+        if (!entries.startsWith("PK") || !entries.contains("image/openraster") ||
+            !entries.contains("mergedimage.png") || !entries.contains("stack.xml") ||
+            !entries.contains("Sprite") || !entries.contains("svg:src-over") ||
+            entries.indexOf("Top artwork") < 0 || entries.indexOf("Top artwork") > entries.indexOf("Sprite") ||
+            project.revision() != ora_revision) return fail(__LINE__);
+#ifdef __APPLE__
+        QProcess unzip;
+        unzip.start("/usr/bin/unzip", {"-t", ora});
+        if (!unzip.waitForFinished(3000) || unzip.exitStatus() != QProcess::NormalExit || unzip.exitCode() != 0)
+            return fail(__LINE__);
+        unzip.start("/usr/bin/unzip", {"-p", ora, "data/layer0.png"});
+        if (!unzip.waitForFinished(3000) || unzip.exitStatus() != QProcess::NormalExit || unzip.exitCode() != 0)
+            return fail(__LINE__);
+        const auto png = unzip.readAllStandardOutput();
+        const auto layer = render::decode_png({reinterpret_cast<const std::uint8_t*>(png.constData()),
+                                               static_cast<std::size_t>(png.size())});
+        if (!layer || layer->width != 512 || layer->height != 256 || layer->rgba[3] != 0) return fail(__LINE__);
+        const auto alpha_count = [](const render::Image& image) {
+            unsigned count = 0;
+            for (std::size_t pixel = 3; pixel < image.rgba.size(); pixel += 4)
+                count += image.rgba[pixel] == 128;
+            return count;
+        };
+        unzip.start("/usr/bin/unzip", {"-p", ora, "data/layer1.png"});
+        if (!unzip.waitForFinished(3000) || unzip.exitStatus() != QProcess::NormalExit || unzip.exitCode() != 0)
+            return fail(__LINE__);
+        const auto full_png = unzip.readAllStandardOutput();
+        const auto full = render::decode_png({reinterpret_cast<const std::uint8_t*>(full_png.constData()),
+                                              static_cast<std::size_t>(full_png.size())});
+        if (!full || alpha_count(*layer) == 0 || alpha_count(*layer) >= alpha_count(*full)) {
+            qWarning() << "OpenRaster clipped and unclipped pixel counts" << alpha_count(*layer) << (full ? alpha_count(*full) : 0);
+            return fail(__LINE__);
+        }
+#endif
+        const auto top_slot = layers->created_objects[2];
+        auto blend = std::get<SlotDefinition>(project.object(top_slot)->rig);
+        blend.blend = RigBlend::multiply;
+        const auto unsupported = directory.filePath("Unsupported.ora");
+        if (!project.execute(UpdateRig{top_slot, blend}) ||
+            !viewport->export_openraster(unsupported, clip_id, 64, 32, 24, 2).contains("Normal blending") ||
+            QFileInfo::exists(unsupported) || !project.undo()) return fail(__LINE__);
+        qInfo("Native OpenRaster evaluated layer, merged image and archive verified");
         ConstraintDefinition physics;
         physics.kind = ConstraintKind::physics;
         physics.bone = fixture->created_objects[1];
@@ -337,7 +405,7 @@ class EditorWindow final : public QMainWindow {
             CreateObject{"Long clip", {}, {}, {}, AnimationDefinition{fixture->created_objects.front(), 602 * animation_ticks_per_second}}});
         const auto rejected = directory.filePath("rejected");
         if (!long_clip || !viewport->export_png_frames(rejected, long_clip->created_objects.back(),
-            64, 32, 1, 601, 601, true).contains("fixed-step budget") || QFileInfo::exists(rejected)) return false;
+            64, 32, 1, 601, 601, true).contains("fixed-step budget") || QFileInfo::exists(rejected)) return fail(__LINE__);
         qInfo("Native offline PNG frame range, dimensions, transparency and document isolation verified");
         return true;
     }

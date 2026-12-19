@@ -1604,16 +1604,21 @@
       "id": "PRO-067",
       "area": "Import and export",
       "requirement": "Layered pose or frame export",
-      "equivalent": "No layered PSD export",
-      "implementation_evidence": [],
-      "test_evidence": [],
-      "implementation": "Missing",
-      "verification": "NOT VERIFIED",
-      "platform": "None",
+      "equivalent": "Editable OpenRaster pose and animation frame export",
+      "implementation_evidence": [
+        "editor/application/openraster.hpp",
+        "editor/viewport/viewport.cpp"
+      ],
+      "test_evidence": [
+        "docs/development/PHASE_07_VERIFICATION.md#pro-067-layered-openraster-export"
+      ],
+      "implementation": "Implemented",
+      "verification": "PASS",
+      "platform": "macOS ARM64 Release Qt/Metal.",
       "roadmap_ids": [
         "DYN-PRO-COVER-OUTPUT"
       ],
-      "gap": "Export editable layered pose and animation imagery through a supported layered format.",
+      "gap": "Normal blending only. Windows native and batch export remain separate.",
       "acceptance": "Export editable layered pose and animation imagery through a supported layered format.",
       "dependencies": [
         "DYN-P07-AC25",

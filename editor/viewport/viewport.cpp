@@ -1,5 +1,7 @@
 #include "viewport.hpp"
 #include "../application/animation_panel.hpp"
+#include "../application/openraster.hpp"
+#include <QImage>
 #include "renderer/scene_renderer.hpp"
 #include "surface.hpp"
 #include <QApplication>
@@ -42,6 +44,97 @@
 
 namespace foundation {
 
+namespace {
+std::optional<render::Image> offline_frame(SceneRenderer& renderer, const render::Geometry& geometry,
+                                         const render::Camera& camera, const render::Images& images,
+                                         std::uint32_t width, std::uint32_t height, wgpu::Color background) {
+    auto frame = std::make_shared<std::optional<render::Image>>();
+    if (!renderer.render_offscreen(width, height, geometry, camera, images, background,
+                                   [frame](render::Image image) { *frame = std::move(image); }))
+        return {};
+    QElapsedTimer timer;
+    timer.start();
+    while (!*frame && timer.elapsed() < 2000) {
+        static_cast<void>(renderer.poll_capture());
+        if (!*frame) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (!*frame || (*frame)->width != width || (*frame)->height != height) return {};
+    return std::move(**frame);
+}
+}
+
+QString Viewport::export_openraster(const QString& destination, ObjectId clip, int width, int height,
+                                   int fps, int index) {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    if (!renderer_ || renderer_->capture_pending()) return "The renderer is unavailable or busy.";
+    if (width < 1 || height < 1 || width > 4096 || height > 4096 || fps < 1 || fps > 240 ||
+        index < 0 || (!clip && index != 0)) return "Invalid frame or resolution.";
+    const QFileInfo target(destination);
+    if (target.suffix().compare("ora", Qt::CaseInsensitive) != 0 || target.exists() || target.isSymLink())
+        return "Choose a new OpenRaster (.ora) file.";
+    const auto snapshot = ProjectFormat::encode(document());
+    if (!snapshot) return QString::fromStdString(snapshot.error().detail);
+    auto frozen = ProjectFormat::decode(*snapshot);
+    if (!frozen) return QString::fromStdString(frozen.error().detail);
+    ViewportScene scene(std::move(*frozen), project_path());
+    if (clip) {
+        const auto compiled = compile_animation(*scene.document(), clip);
+        if (!compiled) return QString::fromStdString(compiled.error().detail);
+        const auto tick = static_cast<AnimationTick>(index) * animation_ticks_per_second / fps;
+        if (tick > (*compiled)->clip().duration) return "The frame is outside the clip.";
+        scene.animate_clip(*compiled, tick);
+    }
+    scene.prepare();
+    if (!scene.animation_error().isEmpty()) return scene.animation_error();
+    auto camera = camera_;
+    camera.zoom *= std::min(width / std::max(1.0, camera.viewport.x),
+                            height / std::max(1.0, camera.viewport.y));
+    camera.viewport = {static_cast<double>(width), static_cast<double>(height)};
+    render::Geometry geometry;
+    const auto render_frame = [&](std::span<const render::Item> items) {
+        geometry.rebuild(items);
+        return offline_frame(*renderer_, geometry, camera, scene.images,
+                             static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), {});
+    };
+    if (std::ranges::any_of(scene.items, [](const auto& item) {
+            return item.visible && item.blend != render::Blend::normal;
+        })) return "OpenRaster export currently requires Normal blending on all visible attachments.";
+    if (scene.items.size() > 256) return "The frame exceeds the OpenRaster layer limit.";
+    const auto merged = render_frame(scene.items);
+    if (!merged) return "Cannot render the merged frame.";
+    const auto png_bytes = [](const render::Image& image) {
+        const auto png = render::encode_png(image);
+        return QByteArray(reinterpret_cast<const char*>(png.data()), static_cast<qsizetype>(png.size()));
+    };
+    const QImage source(merged->rgba.data(), width, height, QImage::Format_RGBA8888);
+    const auto thumb = source.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    render::Image thumbnail{static_cast<std::uint32_t>(thumb.width()), static_cast<std::uint32_t>(thumb.height()), {}};
+    for (int row = 0; row < thumb.height(); ++row)
+        thumbnail.rgba.insert(thumbnail.rgba.end(), thumb.constScanLine(row), thumb.constScanLine(row) + thumb.width() * 4);
+    std::vector<editor::OraLayer> layers;
+    qsizetype total = 0;
+    QElapsedTimer budget;
+    budget.start();
+    for (auto item : scene.items | std::views::reverse) {
+        if (!item.visible) continue;
+        if (budget.elapsed() > 60000) return "Layer export exceeded its execution budget.";
+        const auto name = scene.document()->object(item.id);
+        const auto frame = render_frame(std::span{&item, 1});
+        if (!frame) return "Cannot render an attachment layer.";
+        auto png = png_bytes(*frame);
+        total += png.size();
+        if (png.isEmpty() || total > 256LL * 1024 * 1024) return "Layer output exceeds the archive budget.";
+        layers.push_back({name ? QString::fromStdString(name->name) : QStringLiteral("Attachment"), std::move(png), QStringLiteral("svg:src-over")});
+    }
+    if (layers.empty()) return "No visible attachments to export.";
+    return editor::write_openraster(destination, width, height, layers, png_bytes(*merged), png_bytes(thumbnail));
+#else
+    static_cast<void>(destination); static_cast<void>(clip); static_cast<void>(width);
+    static_cast<void>(height); static_cast<void>(fps); static_cast<void>(index);
+    return "Project format support is unavailable.";
+#endif
+}
+
 QString Viewport::export_png_frames(const QString& destination, ObjectId clip, int width, int height,
                                    int fps, int first, int last, bool transparent) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -83,20 +176,10 @@ QString Viewport::export_png_frames(const QString& destination, ObjectId clip, i
         scene.prepare();
         if (!scene.animation_error().isEmpty()) return scene.animation_error();
         geometry.rebuild(scene.items);
-        auto frame = std::make_shared<std::optional<render::Image>>();
-        if (!renderer_->render_offscreen(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
-                                         geometry, camera, scene.images, clear,
-                                         [frame](render::Image image) { *frame = std::move(image); }))
-            return "Cannot submit an offline frame.";
-        QElapsedTimer readback;
-        readback.start();
-        while (!*frame && readback.elapsed() < 2000) {
-            static_cast<void>(renderer_->poll_capture());
-            if (!*frame) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        if (!*frame || (*frame)->width != static_cast<std::uint32_t>(width) ||
-            (*frame)->height != static_cast<std::uint32_t>(height)) return "Offline frame readback failed.";
-        const auto png = render::encode_png(**frame);
+        const auto frame = offline_frame(*renderer_, geometry, camera, scene.images,
+                                         static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), clear);
+        if (!frame) return "Offline frame readback failed.";
+        const auto png = render::encode_png(*frame);
         QSaveFile output(stage.filePath(QStringLiteral("frame-%1.png").arg(index, 6, 10, QLatin1Char('0'))));
         const auto bytes = static_cast<qint64>(png.size());
         if (!bytes || !output.open(QIODevice::WriteOnly) ||
