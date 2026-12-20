@@ -129,8 +129,9 @@ elseif(WIN32)
     target_sources(foundation_editor PRIVATE viewport/surface_windows.cpp $<TARGET_OBJECTS:dynamo_windows_icon>)
     target_link_libraries(foundation_editor PRIVATE user32 winmm)
     if(MSVC)
-        # The editor entry point exceeds the standard COFF section limit.
-        set_property(SOURCE application/main.cpp APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+        # These editor translation units exceed the standard COFF section limit.
+        set_property(SOURCE application/main.cpp application/animation_panel.cpp
+            APPEND PROPERTY COMPILE_OPTIONS /bigobj)
     endif()
 else()
     message(FATAL_ERROR "The editor requires a macOS or Windows surface adapter.")
