@@ -766,6 +766,10 @@ struct AnimationCanvas final : QWidget {
     void paintEvent(QPaintEvent* event) override {
         QPainter painter(this);
         painter.fillRect(rect(), QColor(28, 34, 42));
+        if (hasFocus() && show_keyboard_focus) {
+            painter.setPen(palette().highlight().color());
+            painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        }
         if (!profile->top_views && !graph) {
             for (int row = 1; row < hierarchy_rows; row += 2) {
                 const auto y = header_height() + row * TimelineLayoutProfile::row_height;
@@ -1297,7 +1301,17 @@ struct AnimationCanvas final : QWidget {
         pan.reset();
         update();
     }
-    void focusOutEvent(QFocusEvent*) override { cancel_gesture(); }
+    bool show_keyboard_focus{};
+    void focusInEvent(QFocusEvent* event) override {
+        show_keyboard_focus = event->reason() == Qt::TabFocusReason ||
+            event->reason() == Qt::BacktabFocusReason || event->reason() == Qt::ShortcutFocusReason;
+        QWidget::focusInEvent(event);
+        update();
+    }
+    void focusOutEvent(QFocusEvent* event) override {
+        QWidget::focusOutEvent(event);
+        cancel_gesture();
+    }
     void wheelEvent(QWheelEvent* event) override {
         if (!profile->top_views && !graph && !event->modifiers().testFlag(input::primary_modifier())) {
             event->ignore();
@@ -4266,18 +4280,14 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.draw();
         }
     });
-    add("animation.show_dopesheet", "Dopesheet", "Views", "Dopesheet View", [this, tabs] {
+    const auto focus_view = [this, tabs, &s](int index) {
         show();
-        tabs->setCurrentIndex(0);
-    });
-    add("animation.show_graph", "Graph", "Views", "Graph View", [this, tabs] {
-        show();
-        tabs->setCurrentIndex(1);
-    });
-    add("animation.show_timeline", "Timeline", "Views", "Timeline View", [this, tabs] {
-        show();
-        tabs->setCurrentIndex(0);
-    });
+        tabs->setCurrentIndex(index);
+        (index == 0 ? s.timeline : s.curve)->setFocus(Qt::ShortcutFocusReason);
+    };
+    add("animation.show_dopesheet", "Dopesheet", "Views", "Dopesheet View", [focus_view] { focus_view(0); });
+    add("animation.show_graph", "Graph", "Views", "Graph View", [focus_view] { focus_view(1); });
+    add("animation.show_timeline", "Timeline", "Views", "Timeline View", [focus_view] { focus_view(0); });
     for (const auto context : {input::InputContext::dopesheet, input::InputContext::graph}) {
         const auto group =
             context == input::InputContext::graph ? QStringLiteral("graph") : QStringLiteral("dopesheet");
@@ -4600,7 +4610,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.scale_box_times(anchor, edge, destination, unsnapped, overview);
         };
         canvas->reject_outside_clip = [&s] { s.reject_timing("Keys cannot be moved outside the clip."); };
-        canvas->setFocusPolicy(Qt::ClickFocus);
+        canvas->setAccessibleName(canvas == s.timeline ? "Dopesheet keys" : "Animation curves");
+        canvas->setFocusPolicy(Qt::StrongFocus);
         canvas->selection_changed = [&s] {
             if (s.offset_gesture && s.offset_gesture->selection != s.selected_keys)
                 s.offset_gesture.reset();
@@ -6655,6 +6666,54 @@ bool AnimationPanel::exercise_timeline_layout() {
             add_property->isVisible() || s.hierarchy->columnCount() != 1 || range->zoom_handles ||
             s.id != clip || s.viewport.document().revision() != revision_before_switch)
             return fail(__LINE__);
+        const auto send_key = [](Qt::Key key, Qt::KeyboardModifiers modifiers = {}) {
+            auto* focus = QApplication::focusWidget();
+            if (!focus) return false;
+            QKeyEvent event(QEvent::KeyPress, key, modifiers, key == Qt::Key_R ? QStringLiteral("r") : QString{});
+            QApplication::sendEvent(focus, &event);
+            return true;
+        };
+        const auto tab_to = [&](QWidget* destination) {
+            for (int step = 0; step < 100; ++step) {
+                if (QApplication::focusWidget() == destination) return true;
+                if (!send_key(Qt::Key_Tab)) return false;
+            }
+            return false;
+        };
+        auto* spine_tabs = findChild<QTabBar*>("dynamo.timeline.views");
+        if (!spine_tabs) return fail(__LINE__);
+        for (const bool unity : {false, true}) {
+            (unity ? unity_choice : spine_choice)->trigger();
+            auto* view_selector = unity ? views : spine_tabs;
+            for (const int width : {480, 1200}) {
+                widget()->setFixedWidth(width);
+                s.seek(0);
+                s.draw();
+                QCoreApplication::processEvents();
+                s.timeline->window()->activateWindow();
+                QCoreApplication::processEvents();
+                view_selector->setFocus(Qt::TabFocusReason);
+                const auto on_sheet = [&] { return QApplication::focusWidget() == s.timeline; };
+                const auto on_curve = [&] { return QApplication::focusWidget() == s.curve; };
+                if (!send_key(Qt::Key_D, Qt::AltModifier) || !on_sheet()) return fail(__LINE__);
+                view_selector->setFocus(Qt::TabFocusReason);
+                s.selected_keys.clear();
+                if (!tab_to(s.timeline)) return fail(__LINE__);
+                if (!send_key(Qt::Key_A, input::primary_modifier()) || s.selected_keys.empty()) return fail(__LINE__);
+                if (!send_key(Qt::Key_R) || s.playback.time() != animation_time(1, s.data->frames_per_second))
+                    return fail(__LINE__);
+                if (!send_key(Qt::Key_G, Qt::AltModifier) || !on_curve()) return fail(__LINE__);
+                view_selector->setFocus(Qt::TabFocusReason);
+                s.selected_keys.clear();
+                if (!tab_to(s.curve) || !send_key(Qt::Key_A, input::primary_modifier()) ||
+                    s.selected_keys.empty() || !send_key(Qt::Key_R) ||
+                    s.playback.time() != animation_time(2, s.data->frames_per_second) ||
+                    !send_key(Qt::Key_D, Qt::AltModifier) || !on_sheet()) return fail(__LINE__);
+                qInfo() << "Native Timeline keyboard focus, Tab and view/frame shortcuts verified"
+                        << (unity ? "Unity" : "Spine") << width;
+            }
+        }
+        if (s.viewport.document().revision() != revision_before_switch) return fail(__LINE__);
         qInfo("Native Timeline profiles switch without changing the animation document");
         return true;
     }
