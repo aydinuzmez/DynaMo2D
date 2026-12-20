@@ -52,6 +52,20 @@
 namespace foundation {
 namespace {
 
+constexpr int dopesheet_header_height = 22;
+constexpr int dopesheet_row_height = 23;
+
+struct DopesheetChannels final : QTreeWidget {
+    using QTreeWidget::QTreeWidget;
+
+    bool shared_scroll = true;
+
+    void wheelEvent(QWheelEvent* event) override {
+        if (shared_scroll) event->ignore();
+        else QTreeWidget::wheelEvent(event);
+    }
+};
+
 struct AnimationCanvas final : QWidget {
     bool graph{};
     const AnimationTrack* track{};
@@ -59,6 +73,7 @@ struct AnimationCanvas final : QWidget {
         const AnimationTrack* track;
         QString label;
         int channel;
+        int row = -1;
     };
     std::vector<Lane> lanes;
     std::function<void(int)> choose_lane;
@@ -72,7 +87,8 @@ struct AnimationCanvas final : QWidget {
     std::vector<double> audio_peaks;
     AnimationTick audio_offset{}, audio_duration{};
     QString audio_name;
-    int audio_row() const { return 34 + static_cast<int>(lanes.size()) * 23; }
+    int hierarchy_rows{};
+    int audio_row() const { return dopesheet_header_height + hierarchy_rows * dopesheet_row_height + 12; }
 
     std::set<std::uint64_t>& selected;
     std::optional<AnimationKey> preview;
@@ -91,8 +107,11 @@ struct AnimationCanvas final : QWidget {
         : QWidget(parent), graph(curve), selected(keys) {
         setMinimumHeight(140);
     }
-    int gutter() const { return graph ? 34 : 170; }
-    double lane_center(std::size_t index) const { return 34 + static_cast<double>(index) * 23; }
+    int gutter() const { return graph ? 34 : 9; }
+    int lane_center(std::size_t index) const {
+        const auto row = lanes[index].row < 0 ? static_cast<int>(index) : lanes[index].row;
+        return dopesheet_header_height + row * dopesheet_row_height + 11;
+    }
     double track_center() const {
         const auto lane = std::ranges::find(lanes, track, &Lane::track);
         return lane == lanes.end() ? 34.0 : lane_center(static_cast<std::size_t>(lane - lanes.begin()));
@@ -220,16 +239,17 @@ struct AnimationCanvas final : QWidget {
         }
         if (!graph) {
             const auto exposed = event->rect();
+            painter.setPen(QColor(70, 83, 99));
+            for (int row = 0; row < hierarchy_rows; ++row) {
+                const auto bottom = dopesheet_header_height + (row + 1) * dopesheet_row_height - 1;
+                if (bottom >= exposed.top() && bottom <= exposed.bottom())
+                    painter.drawLine(0, bottom, width(), bottom);
+            }
             for (std::size_t i = 0; i < lanes.size(); ++i) {
                 const auto& row = lanes[i];
                 const auto center = lane_center(i);
                 if (!exposed.isEmpty() && (center < exposed.top() - 12 || center > exposed.bottom() + 12))
                     continue;
-                painter.setPen(QColor(151, 164, 183));
-                const auto label = painter.fontMetrics().elidedText(row.label, Qt::ElideLeft, gutter() - 12);
-                painter.drawText(QPointF(6, center + 4), label);
-                painter.setPen(QColor(70, 83, 99));
-                painter.drawLine(QPointF(0, center + 11), QPointF(width(), center + 11));
                 if (row.track == track)
                     continue;
                 const auto start =
@@ -249,7 +269,7 @@ struct AnimationCanvas final : QWidget {
         if (!graph && !audio_name.isEmpty()) {
             const auto center = audio_row();
             painter.setPen(QColor(151, 164, 183));
-            painter.drawText(QPointF(6, center + 4), painter.fontMetrics().elidedText(audio_name, Qt::ElideLeft, gutter() - 12));
+            painter.drawText(QPointF(gutter() + 4, center + 9), painter.fontMetrics().elidedText(audio_name, Qt::ElideRight, width() - gutter() - 8));
             painter.save();
             painter.setClipRect(QRect(gutter(), center - 10, width() - gutter(), 20));
             painter.setPen(QColor(107, 199, 168));
@@ -267,7 +287,7 @@ struct AnimationCanvas final : QWidget {
             painter.setBrush(QColor(124, 195, 250, 35));
             painter.drawRect(marquee->normalized());
         }
-        if (!track)
+        if (!track || (!graph && std::ranges::find(lanes, track, &Lane::track) == lanes.end()))
             return;
         if (const auto segment = bezier_handles()) {
             painter.setPen(QColor(250, 186, 117));
@@ -307,10 +327,12 @@ struct AnimationCanvas final : QWidget {
             return;
         preview.reset();
         handle.reset();
-        if (!graph && event->position().y() >= 22 && !lanes.empty()) {
-            const auto row = static_cast<std::size_t>((event->position().y() - 22) / 23);
-            if (row < lanes.size() && lanes[row].track != track)
-                choose_lane(lanes[row].channel);
+        if (!graph && event->position().y() >= dopesheet_header_height) {
+            const auto row = static_cast<int>((event->position().y() - dopesheet_header_height) /
+                                              dopesheet_row_height);
+            const auto lane = std::ranges::find(lanes, row, &Lane::row);
+            if (lane != lanes.end() && lane->track != track)
+                choose_lane(lane->channel);
         }
         if (const auto segment = bezier_handles()) {
             for (std::size_t i = 0; i < segment->handles.size(); ++i) {
@@ -482,6 +504,7 @@ struct AnimationPanel::State {
     QPushButton* repeat_button{};
     AnimationCanvas *timeline{}, *curve{};
     QScrollArea* dope_scroll{};
+    QWidget* graph_page{};
     std::vector<ObjectId> ids;
     std::optional<AnimationDefinition> data;
     std::shared_ptr<const CompiledAnimation> compiled;
@@ -896,12 +919,14 @@ struct AnimationPanel::State {
         const QSignalBlocker block_tree(hierarchy);
         channels->clear();
         timeline->lanes.clear();
+        timeline->hierarchy_rows = 0;
         hierarchy->clear();
         if (!data) {
             timeline->setMinimumHeight(140);
             return;
         }
         std::map<ObjectId, QTreeWidgetItem*> groups;
+        std::map<QTreeWidgetItem*, int> track_rows;
         for (std::size_t i = 0; i < data->tracks.size(); ++i) {
             const auto& track = data->tracks[i];
             if ((selected_only->isChecked() && std::ranges::find(viewport.selected_objects(), track.target) == viewport.selected_objects().end()) ||
@@ -918,33 +943,41 @@ struct AnimationPanel::State {
             if (!label.contains(filter->text(), Qt::CaseInsensitive))
                 continue;
             QTreeWidgetItem* parent = nullptr;
-            bool hidden = false;
             for (const auto& object : std::views::reverse(ancestors)) {
                 const auto [position, added] = groups.try_emplace(object.id, nullptr);
                 if (added) {
                     auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(hierarchy);
                     item->setText(0, QString::fromStdString(object.name));
+                    item->setSizeHint(0, QSize(0, dopesheet_row_height));
                     item->setData(0, Qt::UserRole, static_cast<qulonglong>(object.id.scope));
                     item->setData(0, Qt::UserRole + 1, static_cast<qulonglong>(object.id.sequence));
                     position->second = item;
                 }
                 parent = position->second;
-                hidden |= collapsed.contains(object.id);
             }
-            if (parent) {
-                auto* item = new QTreeWidgetItem(parent);
-                item->setText(0, channel);
-                item->setData(0, Qt::UserRole + 2, static_cast<int>(i));
-                item->setSelected(selected_tracks.contains(track_id(track)));
-            }
-            if (!hidden) {
-                timeline->lanes.push_back({&track, label, channels->count()});
-                channels->addItem(label, static_cast<int>(i));
-            }
+            auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(hierarchy);
+            item->setText(0, channel);
+            item->setSizeHint(0, QSize(0, dopesheet_row_height));
+            item->setData(0, Qt::UserRole + 2, static_cast<int>(i));
+            item->setSelected(selected_tracks.contains(track_id(track)));
+            item->setToolTip(0, label);
+            track_rows.emplace(item, static_cast<int>(i));
         }
         for (const auto& [group_id, item] : groups)
             item->setExpanded(!collapsed.contains(group_id));
-        timeline->setMinimumHeight(std::max(140, 25 + static_cast<int>(timeline->lanes.size()) * 23 + (timeline->audio_name.isEmpty() ? 0 : 23)));
+        for (auto* item = hierarchy->topLevelItem(0); item; item = hierarchy->itemBelow(item)) {
+            const auto row = timeline->hierarchy_rows++;
+            const auto entry = track_rows.find(item);
+            if (entry == track_rows.end()) continue;
+            const auto& track = data->tracks[static_cast<std::size_t>(entry->second)];
+            const auto label = item->toolTip(0);
+            timeline->lanes.push_back({&track, label, channels->count(), row});
+            channels->addItem(label, entry->second);
+            if (entry->second == selected)
+                hierarchy->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+        }
+        timeline->setMinimumHeight(std::max(140, dopesheet_header_height +
+            (timeline->hierarchy_rows + (timeline->audio_name.isEmpty() ? 0 : 1)) * dopesheet_row_height));
         const auto index = channels->findData(selected);
         if (index >= 0)
             channels->setCurrentIndex(index);
@@ -1899,8 +1932,14 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.filter->setPlaceholderText(QStringLiteral("Filter tracks"));
     s.selected_only = new QCheckBox("Selected", panel);
     s.animated_only = new QCheckBox("Animated", panel);
-    s.hierarchy = new QTreeWidget(panel);
-    s.hierarchy->setHeaderLabel("Track hierarchy");
+    auto* channel_tree = new DopesheetChannels(panel);
+    s.hierarchy = channel_tree;
+    s.hierarchy->setAccessibleName("Animation channels");
+    s.hierarchy->setHeaderHidden(true);
+    s.hierarchy->setFrameShape(QFrame::NoFrame);
+    s.hierarchy->setUniformRowHeights(true);
+    s.hierarchy->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    s.hierarchy->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     s.hierarchy->setSelectionMode(QAbstractItemView::ExtendedSelection);
     s.status = new QLabel(panel);
     s.status->setTextFormat(Qt::PlainText);
@@ -1932,14 +1971,55 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.refresh_channels();
         s.draw();
     };
-    s.dope_scroll->setWidget(s.timeline);
-    s.curve = new AnimationCanvas(true, tabs, s.selected_keys);
+    auto* sheet = new QWidget(s.dope_scroll);
+    auto* sheet_layout = new QHBoxLayout(sheet);
+    sheet_layout->setContentsMargins(0, 0, 0, 0);
+    sheet_layout->setSpacing(1);
+    auto* channel_pane = new QWidget(sheet);
+    auto* channel_column = new QVBoxLayout(channel_pane);
+    channel_column->setContentsMargins(0, 0, 0, 0);
+    channel_column->setSpacing(0);
+    auto* channel_header = new QLabel("Channels", channel_pane);
+    channel_header->setMargin(4);
+    channel_header->setFixedHeight(dopesheet_header_height);
+    channel_header->setBuddy(s.hierarchy);
+    channel_column->addWidget(channel_header);
+    s.hierarchy->setMinimumWidth(162);
+    s.hierarchy->setMaximumWidth(220);
+    channel_column->addWidget(s.hierarchy, 1);
+    sheet_layout->addWidget(channel_pane);
+    sheet_layout->addWidget(s.timeline, 1);
+    s.dope_scroll->setWidget(sheet);
+    connect(s.hierarchy, &QTreeWidget::currentItemChanged, this, [&s, sheet](auto* item) {
+        if (!item || !s.hierarchy->hasFocus() || !s.dope_scroll->isVisible()) return;
+        const auto rect = s.hierarchy->visualItemRect(item);
+        if (rect.isEmpty()) return;
+        const auto point = s.hierarchy->viewport()->mapTo(sheet, rect.center());
+        s.dope_scroll->ensureVisible(point.x(), point.y(), 0, dopesheet_row_height);
+    });
+    s.graph_page = new QWidget(tabs);
+    auto* graph_layout = new QHBoxLayout(s.graph_page);
+    graph_layout->setContentsMargins(0, 0, 0, 0);
+    graph_layout->setSpacing(1);
+    s.curve = new AnimationCanvas(true, s.graph_page, s.selected_keys);
+    graph_layout->addWidget(s.curve, 1);
     tabs->addTab(s.dope_scroll, "Dopesheet");
-    tabs->addTab(s.curve, "Graph");
-    auto* body = new QHBoxLayout;
-    body->addWidget(s.hierarchy, 1);
-    body->addWidget(tabs, 4);
-    layout->addLayout(body);
+    tabs->addTab(s.graph_page, "Graph");
+    connect(tabs, &QTabWidget::currentChanged, this,
+            [=, &s] {
+        const bool graph = tabs->currentWidget() == s.graph_page;
+        auto* destination = graph ? graph_layout : sheet_layout;
+        destination->insertWidget(0, channel_pane);
+        channel_pane->show();
+        channel_tree->shared_scroll = !graph;
+        channel_tree->setVerticalScrollBarPolicy(graph ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+        if (!graph) channel_tree->verticalScrollBar()->setValue(0);
+        track_label->setVisible(graph);
+        s.channels->setVisible(graph);
+    });
+    track_label->hide();
+    s.channels->hide();
+    layout->addWidget(tabs, 1);
     setWidget(panel);
     setObjectName("animation");
     owner.addDockWidget(Qt::BottomDockWidgetArea, this);
@@ -3899,7 +3979,7 @@ bool AnimationPanel::exercise() {
     auto* tabs = findChild<QTabWidget*>();
     if (!tabs)
         return failed(__LINE__);
-    tabs->setCurrentWidget(s.curve);
+    tabs->setCurrentWidget(s.graph_page);
     s.curve->selected = {first.id};
     const auto controls = s.curve->bezier_handles();
     if (!controls)
@@ -3974,10 +4054,41 @@ bool AnimationPanel::exercise() {
     tabs->setCurrentWidget(s.dope_scroll);
     if (s.timeline->lanes.size() < 2)
         return failed(__LINE__);
+    const auto aligned_rows = [&] {
+        std::size_t index = 0;
+        for (auto* item = s.hierarchy->topLevelItem(0); item; item = s.hierarchy->itemBelow(item)) {
+            if (!item->data(0, Qt::UserRole + 2).isValid()) continue;
+            if (index >= s.timeline->lanes.size()) return false;
+            const auto& lane = s.timeline->lanes[index];
+            const auto bounds = s.hierarchy->visualItemRect(item);
+            const auto center = s.hierarchy->viewport()->mapToGlobal(bounds.center()).y();
+            if (bounds.height() != dopesheet_row_height ||
+                lane.track != &s.data->tracks[static_cast<std::size_t>(item->data(0, Qt::UserRole + 2).toInt())] ||
+                center != s.timeline->mapToGlobal(QPoint(0, s.timeline->lane_center(index))).y())
+                return false;
+            ++index;
+        }
+        return index == s.timeline->lanes.size();
+    };
+    const auto original_height = s.timeline->minimumHeight();
+    s.timeline->setMinimumHeight(std::max(original_height, s.dope_scroll->viewport()->height() + 69));
+    QCoreApplication::processEvents();
+    auto* scroll = s.dope_scroll->verticalScrollBar();
+    const auto scroll_end = scroll->maximum();
+    const auto origin = s.timeline->mapToGlobal(QPoint()).y();
+    if (scroll_end < dopesheet_row_height || !aligned_rows())
+        return failed(__LINE__);
+    scroll->setValue(dopesheet_row_height);
+    if (s.timeline->mapToGlobal(QPoint()).y() != origin - dopesheet_row_height || !aligned_rows())
+        return failed(__LINE__);
+    scroll->setValue(0);
+    s.timeline->setMinimumHeight(original_height);
     const auto left = s.timeline->x(0);
-    synthesize(QEvent::MouseButtonPress, {left + 2, 23}, Qt::LeftButton, Qt::LeftButton);
-    synthesize(QEvent::MouseMove, {left + 6, 65}, Qt::NoButton, Qt::LeftButton);
-    synthesize(QEvent::MouseButtonRelease, {left + 6, 65}, Qt::LeftButton, {});
+    const auto top = s.timeline->lane_center(0) - 11.0;
+    const auto bottom = s.timeline->lane_center(1) + 8.0;
+    synthesize(QEvent::MouseButtonPress, {left + 2, top}, Qt::LeftButton, Qt::LeftButton);
+    synthesize(QEvent::MouseMove, {left + 6, bottom}, Qt::NoButton, Qt::LeftButton);
+    synthesize(QEvent::MouseButtonRelease, {left + 6, bottom}, Qt::LeftButton, {});
     if (s.selection().size() != 2 || s.timeline->selected != s.curve->selected)
         return failed(__LINE__);
     const auto group = s.selection();
