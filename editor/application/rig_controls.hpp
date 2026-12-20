@@ -131,6 +131,21 @@ class RigControls {
         tree_->header()->setStretchLastSection(false);
         tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        tree_->setIndentation(12);
+        tree_->setTextElideMode(Qt::ElideRight);
+        const auto reserve_name_column = [tree = tree_] {
+            constexpr int name_minimum = 120;
+            const auto* header = tree->header();
+            const auto kind = std::max(header->sectionSize(1), header->sectionSizeHint(1));
+            const auto keys = tree->isColumnHidden(2) ? 0 : header->sectionSize(2);
+            const auto frame_and_scrollbar = tree->verticalScrollBar()->sizeHint().width() + 2 * tree->frameWidth();
+            tree->setMinimumWidth(name_minimum + kind + keys + frame_and_scrollbar);
+        };
+        QObject::connect(tree_->header(), &QHeaderView::sectionResized, tree_,
+                         [reserve_name_column](int column, int, int) {
+            if (column != 0) reserve_name_column();
+        }, Qt::QueuedConnection);
+        reserve_name_column();
         auto* controls_dock = new QDockWidget("Rig Controls", &window);
         controls_dock->setObjectName("rigControls");
         auto* controls_panel = new QWidget(controls_dock);
@@ -1309,11 +1324,36 @@ class RigControls {
         tree_->setCurrentItem(parent_row);
         row->setSelected(true);
         const auto expected = std::array{parent, bone};
-        if (!std::ranges::equal(viewport_.selected_objects(), expected) || !tree_->isColumnHidden(2))
-            return fail(__LINE__);
+        auto* hierarchy_dock = window_.findChild<QDockWidget*>("hierarchy");
+        if (!hierarchy_dock) return fail(__LINE__);
+        const auto readable_columns = [&](bool animate) {
+            const auto previous_width = hierarchy_dock->width();
+            window_.resizeDocks({hierarchy_dock}, {160}, Qt::Horizontal);
+            QCoreApplication::processEvents();
+            const auto* header = tree_->header();
+            const auto name = header->sectionSize(0);
+            const auto kind = header->sectionSize(1);
+            const auto keys = header->sectionSize(2);
+            const auto name_rect = tree_->visualItemRect(row);
+            const bool readable = header->sectionResizeMode(0) == QHeaderView::Stretch &&
+                header->sectionResizeMode(1) == QHeaderView::ResizeToContents &&
+                header->sectionResizeMode(2) == QHeaderView::Fixed &&
+                name >= 120 && kind > 0 && keys == (animate ? 72 : 0) &&
+                tree_->minimumWidth() >= 120 + kind + keys + tree_->verticalScrollBar()->sizeHint().width() +
+                    2 * tree_->frameWidth() &&
+                name_rect.isValid() && name_rect.left() < name;
+            qInfo() << "Native Rig Hierarchy columns" << (animate ? "Animate" : "Setup")
+                    << "Name" << name << "Kind" << kind << "Keys" << keys
+                    << "dock" << hierarchy_dock->width() << "minimum" << tree_->minimumWidth()
+                    << "nested item x" << name_rect.left();
+            window_.resizeDocks({hierarchy_dock}, {previous_width}, Qt::Horizontal);
+            return readable;
+        };
+        if (!std::ranges::equal(viewport_.selected_objects(), expected) || !tree_->isColumnHidden(2) ||
+            !readable_columns(false)) return fail(__LINE__);
         if (!actions_.invoke("animation.mode")) return fail(__LINE__);
         synchronize();
-        if (tree_->isColumnHidden(2) || row->text(2) != "2 / 2" || !row->toolTip(2).contains("key at playhead") ||
+        if (!readable_columns(true) || tree_->isColumnHidden(2) || row->text(2) != "2 / 2" || !row->toolTip(2).contains("key at playhead") ||
             items_.at(created[0])->text(2) != "Active" || tree_->currentItem() != parent_row ||
             !std::ranges::equal(viewport_.selected_objects(), expected) || !parent_row->isExpanded())
             return fail(__LINE__);
