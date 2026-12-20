@@ -650,7 +650,7 @@ struct AnimationCanvas final : QWidget {
     std::set<std::uint64_t> scale_selection;
     bool scale_overview{};
     std::function<void(AnimationTick, AnimationTick, AnimationTick, bool, bool)> scale_range;
-    std::function<void()> reject_outside_clip;
+    std::function<void(std::optional<std::uint64_t>, AnimationTick, bool, bool)> reject_outside_clip;
     AnimationTick drag_delta{};
     std::function<void(AnimationTick)> seek;
     std::function<void()> time_view_changed;
@@ -1205,7 +1205,7 @@ struct AnimationCanvas final : QWidget {
             const auto anchor = time(*left ? bounds.right() : bounds.left());
             const auto edge = time(*left ? bounds.left() : bounds.right());
             const auto destination = time(event->position().x());
-            if (outside_clip(event->position().x())) reject_outside_clip();
+            if (outside_clip(event->position().x())) reject_outside_clip({}, edge, scale_overview, false);
             else if (scale_range && scale_selection == selected && destination != edge)
                 scale_range(anchor, edge, destination, event->modifiers().testFlag(Qt::ShiftModifier), scale_overview);
             update();
@@ -1216,7 +1216,7 @@ struct AnimationCanvas final : QWidget {
             const auto position = event->position().x();
             const auto target = time(position);
             if (position == ripple_press_x) { update(); return; }
-            if (outside_clip(position)) reject_outside_clip();
+            if (outside_clip(position)) reject_outside_clip(move->key, move->anchor, move->overview, false);
             else if (target != move->anchor && move_ripple)
                 move_ripple(*move, target, event->modifiers().testFlag(Qt::ShiftModifier), cyclic_drag, selected);
             update();
@@ -1224,7 +1224,7 @@ struct AnimationCanvas final : QWidget {
         }
         if (std::exchange(event_pressed, false)) {
             const auto target = std::exchange(event_drag, std::nullopt);
-            if (target && outside_clip(event->position().x())) reject_outside_clip();
+            if (target && outside_clip(event->position().x())) reject_outside_clip(selected_event, *target, false, true);
             else if (target && selected_event && edit_event) edit_event(*selected_event, time(event->position().x()));
             return;
         }
@@ -1276,7 +1276,7 @@ struct AnimationCanvas final : QWidget {
         if (track) {
             const auto original = std::ranges::find(track->keys, key->id, &AnimationKey::id);
             if (original != track->keys.end() && *original != *key) {
-                if (outside_key_drag) reject_outside_clip();
+                if (outside_key_drag) reject_outside_clip(key->id, original->time, false, false);
                 else edit(std::move(*key), selected, graph, duplicate_drag, unsnapped_drag);
             }
         }
@@ -1593,6 +1593,40 @@ struct AnimationPanel::State {
         if (auto* window = qobject_cast<QMainWindow*>(panel.window()))
             window->statusBar()->showMessage(message, 4500);
     }
+    void reject_at(const QString& message, const QString& channel, AnimationTick tick, bool source_frame = false) {
+        const auto frame = static_cast<double>(tick) * data->frames_per_second / animation_ticks_per_second;
+        reject_timing(QStringLiteral("%1 · %2 · %3 %4").arg(message, channel,
+            source_frame ? QStringLiteral("Source frame") : QStringLiteral("Frame"), QString::number(frame, 'g', 15)));
+    }
+    void reject_at(const QString& message, TrackId track, AnimationTick tick, bool source_frame = false) {
+        const auto object = viewport.document().object(track.first);
+        const auto channel = QString::fromLatin1(animation_channel_info(track.second).label);
+        reject_at(message, object ? QString::fromStdString(object->name) + " : " + channel : channel, tick, source_frame);
+    }
+    void retime(EditAnimationKeys edits) {
+        auto& project = viewport.document();
+        const auto result = project.execute(edits, {project.id(), project.revision()});
+        if (result) {
+            panel.refresh();
+            return;
+        }
+        const auto message = QString::fromStdString(result.error().detail);
+        // Compare final positions, allowing selected keys to vacate their original frames.
+        std::map<TrackId, std::set<std::uint64_t>> moving;
+        std::map<TrackId, std::set<AnimationTick>> occupied;
+        for (const auto& entry : edits.edits)
+            moving[{entry.target, entry.channel}].insert(entry.id);
+        for (const auto& track : data->tracks)
+            if (const auto moved = moving.find(track_id(track)); moved != moving.end())
+                for (const auto& key : track.keys)
+                    if (!moved->second.contains(key.id)) occupied[moved->first].insert(key.time);
+        for (const auto& entry : edits.edits) {
+            const TrackId track{entry.target, entry.channel};
+            if (!occupied[track].insert(entry.value->time).second)
+                return reject_at("Keys would collide. No keys were moved.", track, entry.value->time);
+        }
+        reject_timing(message);
+    }
     void shift_keys(AnimationCanvas::Ripple gesture, AnimationTick destination, bool unsnapped,
                     const std::set<std::uint64_t>& selected) {
         if (!animating() || !data) return;
@@ -1615,17 +1649,17 @@ struct AnimationPanel::State {
                 std::ranges::any_of(row.keys, [&](const auto& key) { return selected.contains(key.id); });
             if (!chosen) continue;
             for (auto key = anchor; key != row.keys.end(); ++key) {
-                if (!shift(key->time)) return reject_timing("Shift rejected: a key would move outside the clip.");
+                if (!shift(key->time)) return reject_at("Shift rejected: a key would move outside the clip.", track_id(row), key->time, true);
             }
             if (anchor != row.keys.begin() && std::prev(anchor)->time >= anchor->time)
-                return reject_timing("Shift rejected: keys would collide or cross.");
+                return reject_at("Shift rejected: keys would collide or cross.", track_id(row), anchor->time);
         }
         if (gesture.overview && std::ranges::any_of(changed.events, [&](const auto& event) {
                 return event.time == gesture.anchor;
             })) {
             for (auto& event : changed.events)
                 if (event.time >= gesture.anchor && !shift(event.time))
-                    return reject_timing("Shift rejected: an event would move outside the clip.");
+                    return reject_at("Shift rejected: an event would move outside the clip.", QStringLiteral("Events"), event.time, true);
             std::ranges::sort(changed.events, {}, [](const auto& event) { return std::pair{event.time, event.id}; });
         }
         if (changed != *data) edit(UpdateRig{id, std::move(changed)});
@@ -1661,11 +1695,11 @@ struct AnimationPanel::State {
             return std::pair{AnimationTick{}, last};
         }());
         if (source == saved.source.tracks.end() || finish <= start || gesture.anchor < start || gesture.anchor > finish)
-            return reject_timing("Offset rejected: the key is outside the loop range.");
+            return reject_at("Offset rejected: the key is outside the loop range.", target, gesture.anchor);
         const auto first = std::ranges::find(source->keys, start, &AnimationKey::time);
         const auto last = std::ranges::find(source->keys, finish, &AnimationKey::time);
         if (first == source->keys.end() || last == source->keys.end() || first->value != last->value)
-            return reject_timing("Offset rejected: the loop requires matching keys at both endpoints.");
+            return reject_at("Offset rejected: the loop requires matching keys at both endpoints.", target, first == source->keys.end() ? start : finish);
         const auto period = finish - start;
         const auto wrap = [period](AnimationTick value) {
             const auto remainder = value % period;
@@ -1686,11 +1720,11 @@ struct AnimationPanel::State {
                 seam.interpolation = predecessor.interpolation;
                 seam.handles = predecessor.handles;
                 if (!split_offset_curve(predecessor, seam, *successor))
-                    return reject_timing("Offset rejected: the seam curve cannot be represented exactly.");
+                    return reject_at("Offset rejected: the seam curve cannot be represented exactly.", target, cut);
                 if (!saved.seam_id || std::ranges::find(targets.front()->keys, *saved.seam_id, &AnimationKey::id) == targets.front()->keys.end()) {
                     const auto watermark = viewport.document().animation_key_watermark(id);
                     if (watermark == std::numeric_limits<std::uint64_t>::max())
-                        return reject_timing("Offset rejected: no key identity is available.");
+                        return reject_at("Offset rejected: no key identity is available.", target, start);
                     saved.seam_id = watermark + 1;
                 }
                 auto seam_start = seam;
@@ -1714,7 +1748,7 @@ struct AnimationPanel::State {
         }
         if (changed == *data) return;
         if (!validate_animation(changed))
-            return reject_timing("Offset rejected: the wrapped keys or seam are invalid.");
+            return reject_at("Offset rejected: the wrapped keys or seam are invalid.", target, start);
         edit(UpdateRig{id, std::move(changed)});
         if (viewport.document().revision() != stamp) {
             saved.revision = viewport.document().revision();
@@ -3132,7 +3166,8 @@ struct AnimationPanel::State {
                     continue;
                 auto updated = source;
                 if ((delta > 0 && delta > data->duration - source.time) ||
-                    (delta < 0 && source.time < -delta)) return;
+                    (delta < 0 && source.time < -delta))
+                    return reject_at("Keys cannot be moved outside the clip.", track_id(row), source.time, true);
                 updated.time += delta;
                 if (duplicate) {
                     if (watermark == std::numeric_limits<std::uint64_t>::max()) return;
@@ -3147,7 +3182,7 @@ struct AnimationPanel::State {
             }
         if (edits.edits.empty()) return;
         const auto before = viewport.document().revision();
-        edit(std::move(edits));
+        retime(std::move(edits));
         if (duplicate && viewport.document().revision() != before) {
             selected_keys = std::move(new_selection);
             draw();
@@ -3287,12 +3322,13 @@ struct AnimationPanel::State {
         for (auto& entry : edits.edits) {
             auto& time = entry.value->time;
             if (*magnitude > (frames < 0 ? time : data->duration - time)) {
-                status->setText("Offset keys would move outside the animation. No keys were moved.");
+                reject_at("Offset keys would move outside the animation. No keys were moved.",
+                          TrackId{entry.target, entry.channel}, time, true);
                 return;
             }
             time += frames < 0 ? -*magnitude : *magnitude;
         }
-        edit(std::move(edits));
+        retime(std::move(edits));
     }
     void reverse_key_times() {
         auto edits = selected_timing_edits();
@@ -3304,7 +3340,7 @@ struct AnimationPanel::State {
         const auto last = bounds.max->value->time;
         for (auto& entry : edits.edits)
             entry.value->time = first + (last - entry.value->time);
-        edit(std::move(edits));
+        retime(std::move(edits));
     }
     void scale_box_times(AnimationTick anchor, AnimationTick edge, AnimationTick destination,
                          bool unsnapped, bool whole_clip) {
@@ -3328,12 +3364,13 @@ struct AnimationPanel::State {
         for (auto& entry : edits.edits) {
             const auto mapped = map(entry.value->time);
             if (!mapped) {
-                reject_timing("Scaled keys would move outside the animation. No keys were moved.");
+                reject_at("Scaled keys would move outside the animation. No keys were moved.",
+                          TrackId{entry.target, entry.channel}, entry.value->time, true);
                 return;
             }
             entry.value->time = *mapped;
         }
-        if (!edits.edits.empty()) edit(std::move(edits));
+        if (!edits.edits.empty()) retime(std::move(edits));
     }
     void scale_key_times() {
         if (!animating() || !data || selection().empty()) return;
@@ -3365,12 +3402,13 @@ struct AnimationPanel::State {
             const auto whole = delta / precision;
             const auto fraction = ((delta % precision) * units + precision / 2) / precision;
             if (fraction > limit || whole > (limit - fraction) / units) {
-                status->setText("Scaled keys would move outside the animation. No keys were moved.");
+                reject_at("Scaled keys would move outside the animation. No keys were moved.",
+                          TrackId{entry.target, entry.channel}, entry.value->time, true);
                 return;
             }
             entry.value->time = anchor + whole * units + fraction;
         }
-        edit(std::move(edits));
+        retime(std::move(edits));
     }
     void duration() {
         if (!animating() || !data)
@@ -4706,7 +4744,28 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                                    bool unsnapped, bool overview) {
             s.scale_box_times(anchor, edge, destination, unsnapped, overview);
         };
-        canvas->reject_outside_clip = [&s] { s.reject_timing("Keys cannot be moved outside the clip."); };
+        canvas->reject_outside_clip = [&s](std::optional<std::uint64_t> key_id, AnimationTick tick,
+                                         bool overview, bool event) {
+            const auto message = QStringLiteral("Keys cannot be moved outside the clip.");
+            if (!s.data) return s.reject_timing(message);
+            if (event) {
+                const auto marker = std::ranges::find(s.data->events, key_id.value_or(0), &AnimationEvent::id);
+                return s.reject_at(message, QStringLiteral("Events"),
+                                   marker == s.data->events.end() ? tick : marker->time, true);
+            }
+            for (const auto& row : s.data->tracks)
+                for (const auto& key : row.keys)
+                    if (key_id ? key.id == *key_id : overview ? key.time == tick : s.selected_keys.contains(key.id))
+                        return s.reject_at(message, State::track_id(row), key.time, true);
+            if (overview) {
+                if (std::ranges::find(s.data->events, tick, &AnimationEvent::time) != s.data->events.end())
+                    return s.reject_at(message, QStringLiteral("Events"), tick, true);
+                // An overview box edge can sit between keys and still affect all channels.
+                for (const auto& row : s.data->tracks)
+                    if (!row.keys.empty()) return s.reject_at(message, State::track_id(row), row.keys.front().time, true);
+            }
+            s.reject_timing(message);
+        };
         canvas->setAccessibleName(canvas == s.timeline ? "Dopesheet keys" : "Animation curves");
         canvas->setFocusPolicy(Qt::StrongFocus);
         canvas->selection_changed = [&s] {
@@ -6219,9 +6278,16 @@ bool AnimationPanel::exercise_dopesheet_scale() {
     };
     select_keys();
     if (!scale(0.5, false) || !unchanged()) return fail("Cancel");
-    if (!scale(3, true) || !unchanged() || !s.status->text().contains("outside the animation"))
-        return fail("range rejection");
-    if (!scale(2, true) || !unchanged()) return fail("collision rejection");
+    auto* main_window = qobject_cast<QMainWindow*>(this->window());
+    const auto reports = [&](const QString& reason, const QString& location) {
+        return main_window && s.status->text().contains(reason) && s.status->text().endsWith(location) &&
+            main_window->statusBar()->currentMessage() == s.status->text();
+    };
+    if (!scale(3, true) || !unchanged() ||
+        !reports("outside the animation", "Torso : Translate Y · Source frame 24")) return fail("range rejection");
+    if (!scale(2, true) || !unchanged() ||
+        !reports("collide", "Torso : Translate Y · Frame 48")) return fail("collision rejection");
+    qInfo("Native retiming rejection identifies the first channel and frame, preserving clip, dirty state and history");
     auto expected = *before;
     for (auto& track : std::get<AnimationDefinition>(expected.rig).tracks) track.keys[1].time = 24000;
     const auto selected = s.selected_keys;
