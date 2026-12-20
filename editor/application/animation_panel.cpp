@@ -691,6 +691,23 @@ struct AnimationCanvas final : QWidget {
     double value(double position) const {
         return low + (height() - 19 - position) / (height() - 34) * (high - low);
     }
+    const AnimationKey* graph_key_at(QPointF point) const {
+        if (!graph || !track || !rect().contains(point.toPoint())) return nullptr;
+        const AnimationKey* nearest = nullptr;
+        double tolerance = 8;
+        const auto first = std::ranges::lower_bound(track->keys, time(gutter()), {}, &AnimationKey::time);
+        const auto last = std::ranges::upper_bound(track->keys, time(width()), {}, &AnimationKey::time);
+        for (auto it = first; it != last; ++it) {
+            const auto* number = std::get_if<double>(&it->value);
+            if (!number) continue;
+            const auto distance = std::hypot(x(it->time) - point.x(), y(*number) - point.y());
+            if (distance < tolerance) {
+                nearest = &*it;
+                tolerance = distance;
+            }
+        }
+        return nearest;
+    }
     struct HandlePair {
         const AnimationKey* key;
         const AnimationKey* next;
@@ -1083,14 +1100,14 @@ struct AnimationCanvas final : QWidget {
                 }
             }
         }
-        if (track && event->position().y() > 20 && event->position().x() >= gutter() &&
-            (graph || std::abs(event->position().y() - track_center()) <= 8)) {
+        if (graph) {
+            if (const auto* key = graph_key_at(event->position())) preview = *key;
+        } else if (track && event->position().y() > 20 && event->position().x() >= gutter() &&
+                   std::abs(event->position().y() - track_center()) <= 8) {
             auto tolerance = 8.0;
             for (const auto& key : track->keys) {
                 const auto horizontal = x(key.time) - event->position().x();
-                const auto* value = std::get_if<double>(&key.value);
-                const auto vertical = graph ? y(value ? *value : 0) - event->position().y() : 0.0;
-                const auto distance = std::hypot(horizontal, vertical);
+                const auto distance = std::abs(horizontal);
                 if (distance < tolerance) {
                     preview = key;
                     tolerance = distance;
@@ -3938,7 +3955,14 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         target->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(target, &QWidget::customContextMenuRequested, this, [=, &s](QPoint at) {
             if (!s.unity_layout) return;
-            if (target == s.timeline) {
+            if (target == s.curve) {
+                if (s.curve->preview || !s.curve->adjust_preview.empty() || s.curve->drag_delta) return;
+                if (const auto* key = s.curve->graph_key_at(at); key && !s.selected_keys.contains(key->id)) {
+                    s.selected_keys = {key->id};
+                    s.timeline->selected_event.reset();
+                    s.timeline->selection_changed();
+                }
+            } else if (target == s.timeline) {
                 for (std::size_t index = 0; index < s.timeline->lanes.size(); ++index) {
                     if (std::abs(s.timeline->lane_center(index) - at.y()) > 7) continue;
                     const auto& lane = s.timeline->lanes[index];
@@ -6496,7 +6520,59 @@ bool AnimationPanel::exercise_timeline_layout() {
         qInfo("Native Unity Timeline controls remain on two rows and the clip name elides at minimum width");
         views->setCurrentIndex(1);
         if (!s.curve->isVisible()) return fail(__LINE__);
+        auto* graph_context = findChild<QMenu*>("dynamo.timeline.context");
+        if (!graph_context) return fail(__LINE__);
+        QAction* linear = nullptr;
+        for (auto* section : graph_context->actions())
+            if (section->menu())
+                for (auto* action : section->menu()->actions())
+                    if (action->text() == "Linear") linear = action;
+        if (!linear) return fail(__LINE__);
+        for (const int width : {480, 1200}) {
+            widget()->setFixedWidth(width);
+            QCoreApplication::processEvents();
+            if (!s.curve->track || s.curve->track->keys.size() < 2) return fail(__LINE__);
+            const auto first_key = s.curve->track->keys[0];
+            const auto target_key = s.curve->track->keys[1];
+            if (target_key.interpolation == Interpolation::linear) return fail(__LINE__);
+            const auto target_at = QPointF(s.curve->x(target_key.time),
+                s.curve->y(std::get<double>(target_key.value))).toPoint();
+            const auto popup = [&](QPoint at) {
+                QContextMenuEvent event(QContextMenuEvent::Mouse, at, s.curve->mapToGlobal(at));
+                QApplication::sendEvent(s.curve, &event);
+                return graph_context->isVisible();
+            };
+            const auto before = s.viewport.document().object(s.id);
+            const auto stamp = s.viewport.document().revision();
+            const auto history = s.viewport.document().history_usage();
+            const std::set multi{first_key.id, target_key.id};
+            s.selected_keys = multi;
+            if (!popup(target_at) || s.selected_keys != multi) return fail(__LINE__);
+            graph_context->hide();
+            const QPoint blank(s.curve->gutter() + 12, 24);
+            if (s.curve->graph_key_at(blank) || !popup(blank) || s.selected_keys != multi ||
+                s.viewport.document().revision() != stamp ||
+                s.viewport.document().history_usage().undo_entries != history.undo_entries ||
+                s.viewport.document().history_usage().redo_entries != history.redo_entries) return fail(__LINE__);
+            graph_context->hide();
+            s.selected_keys = {first_key.id};
+            if (!popup(target_at) || s.selected_keys != std::set{target_key.id} || !linear->isEnabled())
+                return fail(__LINE__);
+            linear->trigger();
+            graph_context->hide();
+            if (!before) return fail(__LINE__);
+            auto expected = *before;
+            for (auto& track : std::get<AnimationDefinition>(expected.rig).tracks)
+                for (auto& key : track.keys)
+                    if (key.id == target_key.id) key.interpolation = Interpolation::linear;
+            if (s.viewport.document().object(s.id) != expected || s.viewport.document().revision() != stamp + 1 ||
+                s.viewport.document().history_usage().undo_entries != history.undo_entries + 1 ||
+                !s.actions.invoke("history.undo") || s.viewport.document().object(s.id) != before)
+                return fail(__LINE__);
+            qInfo() << "Native Unity Curves context target, multiple selection, empty space and single Undo verified at" << width;
+        }
         views->setCurrentIndex(0);
+        widget()->setFixedWidth(480);
         if (!s.timeline->isVisible() || !range->zoom_handles) return fail(__LINE__);
         const auto old_minimum = s.dope_scroll->minimumHeight();
         const auto old_maximum = s.dope_scroll->maximumHeight();
@@ -6570,12 +6646,14 @@ bool AnimationPanel::exercise_timeline_layout() {
                 !s.actions.invoke("history.undo")) return fail(__LINE__);
             s.unity_record->click();
         }
+        if (evidence.isEmpty() && s.viewport.document().revision() != revision + 4) return fail(__LINE__);
+        const auto revision_before_switch = s.viewport.document().revision();
         spine_choice->trigger();
         QCoreApplication::processEvents();
         if (settings.value(profile_key).toString() != "spine" || s.unity_layout ||
             header->isVisible() || !tools->isVisible() || views->isVisible() ||
             add_property->isVisible() || s.hierarchy->columnCount() != 1 || range->zoom_handles ||
-            s.id != clip || (evidence.isEmpty() && s.viewport.document().revision() != revision))
+            s.id != clip || s.viewport.document().revision() != revision_before_switch)
             return fail(__LINE__);
         qInfo("Native Timeline profiles switch without changing the animation document");
         return true;
