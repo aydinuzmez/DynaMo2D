@@ -48,6 +48,7 @@
 #include <QSplitter>
 #include <QSlider>
 #include <QStyleOptionSlider>
+#include <QStylePainter>
 #include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QTabBar>
@@ -84,7 +85,8 @@ struct TimelineLayoutProfile {
     static constexpr auto exclusive_timing_setting = "timeline/exclusiveTimingModes";
     static constexpr auto profile_setting = "timeline/layoutProfile";
     static constexpr auto unity_width_setting = "timeline/unityChannelWidth";
-    static constexpr int unity_full_header_width = 250;
+    static constexpr int unity_clip_max_width = 220;
+    static constexpr int unity_clip_min_width = 42;
     static constexpr int unity_left_inset = 8;
     static constexpr int unity_header_row_height = 24;
     static constexpr int channel_default_width = 200;
@@ -413,20 +415,49 @@ public:
     }
 };
 
-class TimelineHeader final : public QWidget {
+class TimelineClipPicker final : public QComboBox {
 public:
-    using QWidget::QWidget;
-    std::vector<QWidget*> optional_fields;
-    bool compact() const { return width() < TimelineLayoutProfile::unity_full_header_width; }
+    using QComboBox::QComboBox;
+    bool unity_layout{};
 
-    void fit() {
-        for (auto* field : optional_fields) field->setVisible(!compact());
+    QSize sizeHint() const override {
+        auto hint = QComboBox::sizeHint();
+        if (unity_layout) {
+            QStyleOptionComboBox option;
+            initStyleOption(&option);
+            const QSize text_size(fontMetrics().horizontalAdvance(option.currentText), fontMetrics().height());
+            hint.setWidth(std::min(TimelineLayoutProfile::unity_clip_max_width,
+                style()->sizeFromContents(QStyle::CT_ComboBox, &option, text_size, this).width()));
+        }
+        return hint;
+    }
+
+    QSize minimumSizeHint() const override {
+        auto hint = QComboBox::minimumSizeHint();
+        if (unity_layout) hint.setWidth(TimelineLayoutProfile::unity_clip_min_width);
+        return hint;
+    }
+
+    QString visible_label() const {
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        const auto field = style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                   QStyle::SC_ComboBoxEditField, this);
+        return fontMetrics().elidedText(option.currentText, Qt::ElideRight, std::max(0, field.width() - 2));
     }
 
 protected:
-    void resizeEvent(QResizeEvent* event) override {
-        QWidget::resizeEvent(event);
-        fit();
+    void paintEvent(QPaintEvent* event) override {
+        if (!unity_layout) {
+            QComboBox::paintEvent(event);
+            return;
+        }
+        QStylePainter painter(this);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        option.currentText = visible_label();
+        painter.drawComplexControl(QStyle::CC_ComboBox, option);
+        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
     }
 };
 
@@ -3436,7 +3467,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     transport->setSpacing(TimelineLayoutProfile::compact_transport_spacing);
     transport_bar->setFixedSize(TimelineLayoutProfile::transport_width, TimelineLayoutProfile::ruler_height);
 
-    s.clips = new QComboBox(panel);
+    s.clips = new TimelineClipPicker(panel);
     s.channels = new QComboBox(panel);
     s.filter = new QLineEdit(panel);
     s.filter->setPlaceholderText(QStringLiteral("Filter"));
@@ -3459,6 +3490,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.clips->setAccessibleName("Animation clip");
     s.clips->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     s.clips->setMinimumContentsLength(3);
+    connect(s.clips, &QComboBox::currentTextChanged, s.clips, [picker = s.clips](const QString& text) {
+        picker->setToolTip(text);
+        picker->updateGeometry();
+    });
     s.clips->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     s.channels->setAccessibleName("Animation track");
     s.filter->setAccessibleName("Filter animation tracks");
@@ -3527,7 +3562,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     channel_column->setContentsMargins(0, 0, 0, 0);
     channel_column->setSpacing(0);
     channel_column->addWidget(transport_bar, 0, Qt::AlignLeft);
-    auto* unity_header = new TimelineHeader(channel_pane);
+    auto* unity_header = new QWidget(channel_pane);
     unity_header->setObjectName("dynamo.timeline.unity.header");
     auto* unity_rows = new QVBoxLayout(unity_header);
     unity_rows->setContentsMargins(0, 0, 0, 0);
@@ -3535,7 +3570,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* unity_top = new QHBoxLayout;
     auto* unity_clip_row = new QHBoxLayout;
     unity_top->setSpacing(2);
-    unity_clip_row->setSpacing(2);
+    unity_clip_row->setSpacing(1);
     unity_rows->addLayout(unity_top);
     unity_rows->addLayout(unity_clip_row);
     unity_header->setFixedHeight(TimelineLayoutProfile::unity.header_rows * TimelineLayoutProfile::unity_header_row_height);
@@ -3570,9 +3605,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.unity_samples = new QSpinBox(unity_header);
     s.unity_samples->setAccessibleName("Samples (frames per second)");
     s.unity_samples->setRange(1, 1000);
-    s.unity_samples->setFixedWidth(42);
+    s.unity_samples->setFixedWidth(38);
     s.unity_samples->setButtonSymbols(QAbstractSpinBox::NoButtons);
     s.unity_samples->setKeyboardTracking(false);
+    unity_clip_row->addStretch();
     unity_clip_row->addWidget(samples_label);
     unity_clip_row->addWidget(s.unity_samples);
     const auto change_samples = [&s](int fps) {
@@ -3587,8 +3623,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* focus_playhead = icon_button("⌖", "Center playhead", "animation.focus_playhead");
     auto* insert_key = icon_button("◇", "Key selected channels", "animation.key_tracks");
     auto* insert_event = icon_button("⚑", "Add event at playhead", "animation.events");
-    for (auto* control : {focus_playhead, insert_key, insert_event}) unity_clip_row->addWidget(control);
-    unity_header->optional_fields = {samples_label, s.unity_samples, focus_playhead, insert_key, insert_event};
+    for (auto* control : {focus_playhead, insert_key, insert_event}) {
+        control->setFixedWidth(18);
+        unity_clip_row->addWidget(control);
+    }
+
 
     s.overview = new QPushButton(channel_pane);
     s.overview->setObjectName("dynamo.timeline.overview");
@@ -3968,11 +4007,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         }
         for (auto* control : std::array<QWidget*, 4>{zoom_out, zoom_slider, zoom_in, zoom_fit})
             control->setVisible(preset.zoom_controls);
+        static_cast<TimelineClipPicker*>(s.clips)->unity_layout = unity;
+        s.clips->setSizePolicy(unity ? QSizePolicy::Preferred : QSizePolicy::Ignored, QSizePolicy::Fixed);
         if (unity) {
             unity_top->insertWidget(2, transport_bar);
-            unity_clip_row->insertWidget(0, s.clips, 1);
+            unity_clip_row->insertWidget(0, s.clips);
             s.animations_panel->hide();
-            unity_header->fit();
         } else {
             channel_column->insertWidget(0, transport_bar, 0, Qt::AlignLeft);
             clip_dock_layout->addWidget(s.clips);
@@ -3982,6 +4022,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         for (auto* button : transport_bar->findChildren<QToolButton*>())
             button->setVisible(!unity || (button->objectName() != "animation.play_reverse" &&
                                            button->objectName() != "animation.repeat"));
+        transport_bar->setFixedHeight(unity ? TimelineLayoutProfile::unity_header_row_height :
+                                              TimelineLayoutProfile::ruler_height);
         transport_bar->setFixedWidth(unity ? 5 * (TimelineLayoutProfile::transport_button_width +
                                                    TimelineLayoutProfile::compact_transport_spacing)
                                           : TimelineLayoutProfile::transport_width);
@@ -6403,12 +6445,55 @@ bool AnimationPanel::exercise_timeline_layout() {
         group_choice->setChecked(true);
         if (s.hierarchy->topLevelItem(0)->text(0).contains(" : ")) return fail(__LINE__);
         group_choice->setChecked(false);
+        auto* picker = static_cast<TimelineClipPicker*>(s.clips);
+        const int clip_index = picker->currentIndex();
+        const auto original_name = picker->itemText(clip_index);
+        picker->setItemText(clip_index, "Beacon Idle Animation");
+        picker->updateGeometry();
+        const auto header_evidence = qEnvironmentVariable("DYNAMO_TIMELINE_HEADER_EVIDENCE");
+        for (const auto [width, channel_width] : {std::pair{480, TimelineLayoutProfile::unity.channel_min},
+                                                  std::pair{1200, 480}}) {
+            widget()->setFixedWidth(width);
+            QCoreApplication::processEvents();
+            split->setSizes({channel_width, width - channel_width - split->handleWidth()});
+            QCoreApplication::processEvents();
+            const auto fits_row = [header](QWidget* control, bool second) {
+                if (!control->isVisible()) return false;
+                const QRect bounds(control->mapTo(header, QPoint{}), control->size());
+                const int middle = TimelineLayoutProfile::unity_header_row_height;
+                return header->rect().contains(bounds) && (second ? bounds.top() >= middle : bounds.bottom() < middle);
+            };
+            if (split->sizes().front() < TimelineLayoutProfile::unity.channel_min ||
+                !fits_row(s.unity_frame, false) || !fits_row(s.unity_record, false) ||
+                !fits_row(s.unity_samples, true) || !fits_row(picker, true) ||
+                (width == 480 ? !picker->visible_label().endsWith(QChar(0x2026))
+                              : picker->visible_label() != picker->currentText())) {
+                qWarning() << "Unity header geometry" << width << split->sizes() << header->size()
+                           << s.unity_frame->geometry() << s.unity_record->geometry()
+                           << s.unity_samples->geometry() << picker->geometry()
+                           << picker->visible_label() << picker->currentText();
+                return fail(__LINE__);
+            }
+            for (auto* button : header->findChildren<QToolButton*>()) {
+                if (button->isHidden() && (button->objectName() == "animation.repeat" ||
+                                           button->objectName() == "animation.play_reverse")) continue;
+                const bool second = button->parentWidget() == header && button != s.unity_record;
+                if (!fits_row(button, second)) {
+                    qWarning() << "Unity header button outside its row" << button->objectName()
+                               << button->accessibleName() << button->mapTo(header, QPoint{})
+                               << button->size() << header->size();
+                    return fail(__LINE__);
+                }
+            }
+            if (!header_evidence.isEmpty() &&
+                !write_timeline_capture(QDir(header_evidence).filePath(QString("unity-header-%1.png").arg(width)),
+                                        widget()->grab().toImage())) return fail(__LINE__);
+        }
+        picker->setItemText(clip_index, original_name);
         widget()->setFixedWidth(480);
+        split->setSizes({TimelineLayoutProfile::unity.channel_min, 480 - TimelineLayoutProfile::unity.channel_min});
         QCoreApplication::processEvents();
-        if (split->sizes().front() < TimelineLayoutProfile::unity.channel_min ||
-            s.unity_samples->isVisible() || !s.unity_frame->isVisible() ||
-            s.unity_frame->mapTo(header, s.unity_frame->rect().topRight()).x() >= header->width())
-            return fail(__LINE__);
+        qInfo("Native Unity Timeline controls remain on two rows and the clip name elides at minimum width");
         views->setCurrentIndex(1);
         if (!s.curve->isVisible()) return fail(__LINE__);
         views->setCurrentIndex(0);
