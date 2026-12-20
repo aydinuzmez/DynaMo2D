@@ -335,11 +335,16 @@ struct TimelineSplit final : QSplitter {
     }
 
     std::function<void(int)> channel_resized;
+    std::function<int()> shared_channel_limit;
 
     void apply_channel_width() {
         if (count() != 2) return;
         const auto available = width() - handleWidth();
-        const auto max_channel = std::max(profile->channel_min, available - TimelineLayoutProfile::timeline_min_width);
+        auto max_channel = std::max(profile->channel_min, available - TimelineLayoutProfile::timeline_min_width);
+        if (shared_channel_limit && profile == &TimelineLayoutProfile::unity) {
+            max_channel = std::min(max_channel, shared_channel_limit());
+            widget(0)->setMaximumWidth(max_channel);
+        }
         const auto default_width = profile->channel_fraction > 0
             ? static_cast<int>(std::lround(available * profile->channel_fraction))
             : TimelineLayoutProfile::channel_default_width;
@@ -3698,17 +3703,46 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     graph_layout->setSpacing(1);
     s.curve = new AnimationCanvas(true, s.graph_page, s.selected_keys);
     graph_layout->addWidget(s.curve, 1);
+    auto* curve_split = new TimelineSplit(s.graph_page);
+    curve_split->setObjectName("dynamo.timeline.curves_split");
+    curve_split->hide();
+    graph_layout->addWidget(curve_split, 1);
+    // Reserve the possible Dopesheet scrollbar in both views' resize limits.
+    const auto shared_channel_limit = [tabs, &s] {
+        return std::max(TimelineLayoutProfile::unity.channel_min,
+            tabs->contentsRect().width() - TimelineLayoutProfile::divider_width -
+            TimelineLayoutProfile::timeline_min_width - s.dope_scroll->verticalScrollBar()->sizeHint().width());
+    };
+    sheet->shared_channel_limit = shared_channel_limit;
+    curve_split->shared_channel_limit = shared_channel_limit;
+    const auto place_channels = [=, &s](bool graph) {
+        if (graph && s.unity_layout) {
+            curve_split->insertWidget(0, channel_pane);
+            curve_split->addWidget(s.curve);
+            curve_split->show();
+            s.curve->show();
+            curve_split->set_profile(TimelineLayoutProfile::unity);
+        } else {
+            if (s.curve->parentWidget() == curve_split) {
+                graph_layout->addWidget(s.curve, 1);
+                s.curve->show();
+            }
+            curve_split->hide();
+            if (graph) graph_layout->insertWidget(0, channel_pane);
+            else {
+                sheet->insertWidget(0, channel_pane);
+                if (s.unity_layout) sheet->set_profile(TimelineLayoutProfile::unity);
+                else sheet->apply_channel_width();
+            }
+        }
+        channel_pane->show();
+    };
     tabs->addTab(s.dope_scroll, "Dopesheet");
     tabs->addTab(s.graph_page, "Graph");
     connect(tabs, &QTabWidget::currentChanged, this,
             [=, &s] {
         const bool graph = tabs->currentWidget() == s.graph_page;
-        if (graph) graph_layout->insertWidget(0, channel_pane);
-        else {
-            sheet->insertWidget(0, channel_pane);
-            sheet->apply_channel_width();
-        }
-        channel_pane->show();
+        place_channels(graph);
         if (graph && s.timeline->selected_event) {
             s.timeline->selected_event.reset();
             if (s.timeline->selection_changed) s.timeline->selection_changed();
@@ -3733,7 +3767,13 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     unity_views->addTab("Curves");
     unity_view_row->addWidget(unity_views);
     footer->addWidget(unity_footer);
-    sheet->channel_resized = [unity_footer](int width) { unity_footer->setFixedWidth(width); };
+    unity_footer->setObjectName("dynamo.timeline.unity.footer");
+    sheet->channel_resized = [unity_footer, tabs](int width) {
+        if (tabs->currentIndex() == 0) unity_footer->setFixedWidth(width);
+    };
+    curve_split->channel_resized = [unity_footer, tabs](int width) {
+        if (tabs->currentIndex() == 1) unity_footer->setFixedWidth(width);
+    };
     connect(unity_views, &QTabBar::currentChanged, tabs, &QTabWidget::setCurrentIndex);
     connect(tabs, &QTabWidget::currentChanged, unity_views, &QTabBar::setCurrentIndex);
 
@@ -4072,7 +4112,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.dope_scroll->setMinimumHeight(s.timeline->header_height() +
             (TimelineLayoutProfile::initial_rows + (unity ? 1 : 0)) * TimelineLayoutProfile::row_height);
         channel_pane->setMinimumWidth(preset.channel_min);
+        if (!unity) channel_pane->setMaximumWidth(QWIDGETSIZE_MAX);
+        s.curve->setMinimumWidth(unity ? TimelineLayoutProfile::timeline_min_width : 0);
         sheet->set_profile(preset);
+        place_channels(tabs->currentWidget() == s.graph_page);
         s.refresh_channels();
         s.draw();
     };
@@ -6712,6 +6755,67 @@ bool AnimationPanel::exercise_timeline_layout() {
                 qInfo() << "Native Timeline keyboard focus, Tab and view/frame shortcuts verified"
                         << (unity ? "Unity" : "Spine") << width;
             }
+        }
+        auto* curve_split = static_cast<TimelineSplit*>(findChild<QSplitter*>("dynamo.timeline.curves_split"));
+        auto* unity_footer = findChild<QWidget*>("dynamo.timeline.unity.footer");
+        if (!curve_split || !unity_footer) return fail(__LINE__);
+        const auto width_key = TimelineLayoutProfile::unity_width_setting;
+        const auto prior_width = settings.value(width_key);
+        const auto restore_width = qScopeGuard([&] {
+            if (prior_width.isValid()) settings.setValue(width_key, prior_width);
+            else settings.remove(width_key);
+        });
+        const auto aligned = [&](TimelineSplit* active) {
+            return active->count() == 2 && active->handle(1)->isVisible() &&
+                active->sizes().front() == unity_footer->width() &&
+                active->handle(1)->mapToGlobal(QPoint{}).x() ==
+                    unity_footer->mapToGlobal(QPoint(unity_footer->width(), 0)).x();
+        };
+        const auto drag_handle = [](TimelineSplit* active, int delta) {
+            auto* handle = active->handle(1);
+            const auto start = handle->mapToGlobal(handle->rect().center());
+            const auto send = [&](QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+                QMouseEvent event(type, handle->mapFromGlobal(at), at, button, buttons, {});
+                QApplication::sendEvent(handle, &event);
+            };
+            send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+            send(QEvent::MouseMove, start + QPoint(delta, 0), Qt::NoButton, Qt::LeftButton);
+            send(QEvent::MouseButtonRelease, start + QPoint(delta, 0), Qt::LeftButton, {});
+        };
+        for (const int width : {480, 1200}) {
+            widget()->setFixedWidth(width);
+            settings.setValue(width_key, TimelineLayoutProfile::unity.channel_min);
+            split->set_profile(TimelineLayoutProfile::unity);
+            QCoreApplication::processEvents();
+            if (!aligned(split)) return fail(__LINE__);
+            const auto minimum = split->sizes().front();
+            drag_handle(split, 22);
+            const auto sheet_width = split->sizes().front();
+            if (sheet_width <= minimum || !aligned(split)) return fail(__LINE__);
+            views->setCurrentIndex(1);
+            QCoreApplication::processEvents();
+            if (!aligned(curve_split) || curve_split->sizes().front() != sheet_width) return fail(__LINE__);
+            drag_handle(curve_split, 14);
+            const auto curve_width = curve_split->sizes().front();
+            if (curve_width <= sheet_width || !aligned(curve_split) || settings.value(width_key).toInt() != curve_width)
+                return fail(__LINE__);
+            views->setCurrentIndex(0);
+            QCoreApplication::processEvents();
+            if (!aligned(split) || split->sizes().front() != curve_width) return fail(__LINE__);
+            const auto scroll_height = s.dope_scroll->maximumHeight();
+            s.dope_scroll->setMaximumHeight(s.dope_scroll->minimumHeight());
+            QCoreApplication::processEvents();
+            if (!s.dope_scroll->verticalScrollBar()->isVisible()) return fail(__LINE__);
+            views->setCurrentIndex(1);
+            QCoreApplication::processEvents();
+            drag_handle(curve_split, width);
+            const auto maximum = curve_split->sizes().front();
+            if (maximum <= curve_width || !aligned(curve_split)) return fail(__LINE__);
+            views->setCurrentIndex(0);
+            QCoreApplication::processEvents();
+            if (!aligned(split) || split->sizes().front() != maximum) return fail(__LINE__);
+            s.dope_scroll->setMaximumHeight(scroll_height);
+            qInfo() << "Native Unity Timeline shared channel width, divider and footer alignment verified at" << width;
         }
         if (s.viewport.document().revision() != revision_before_switch) return fail(__LINE__);
         qInfo("Native Timeline profiles switch without changing the animation document");
