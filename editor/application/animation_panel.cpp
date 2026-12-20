@@ -1409,6 +1409,8 @@ struct AnimationPanel::State {
     std::function<void(bool)> select_layout;
     QPushButton* overview{};
     QPushButton* add_property_button{};
+    QLabel* add_property_scope{};
+    QAction* add_property_menu{};
     QDockWidget* animations_panel{};
     std::vector<QAction*> key_toolbar_actions;
     QToolButton* repeat_button{};
@@ -1897,6 +1899,7 @@ struct AnimationPanel::State {
             status->setText("Audio export failed");
     }
     void draw() {
+        refresh_add_property();
         if (pending_time != playback.time())
             pending.clear();
         std::vector<AnimationPreviewValue> deformation_preview;
@@ -2867,9 +2870,54 @@ struct AnimationPanel::State {
         }
         return key;
     }
+    QString add_property_blocker() const {
+        if (!animating()) return "Switch to Animate.";
+        if (!data || !compiled) return "Choose an animation clip.";
+        if (incoming) return "Stop playback to end the transition.";
+        if (timer.isActive()) return "Pause playback.";
+        if (const auto actor = viewport.previewed_character()) {
+            const auto record = viewport.document().object(actor);
+            const auto* character = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+            return character && character->external ? "Pinned source. Open the writable master."
+                                                    : "Exit character preview to edit the master.";
+        }
+        bool has_property = false;
+        for (const auto object : viewport.selected_objects()) {
+            for (unsigned i = 0; i < static_cast<unsigned>(AnimationChannel::physics_reset); ++i) {
+                const auto channel = static_cast<AnimationChannel>(i);
+                if (!panel.can_edit_inspector_channel(object, channel)) continue;
+                has_property = true;
+                if (std::ranges::none_of(data->tracks, [&](const auto& track) {
+                        return track_id(track) == TrackId{object, channel};
+                    })) return {};
+            }
+        }
+        return has_property ? "All selected properties already have channels."
+                            : "Select an animatable object in this rig.";
+    }
+
+    void refresh_add_property() {
+        if (!add_property_scope || !add_property_menu) return;
+        const auto clip = viewport.document().object(id);
+        const auto target = clip ? QString::fromStdString(clip->name) : QStringLiteral("No clip selected");
+        const auto blocker = add_property_blocker();
+        const auto scope = QStringLiteral("Clip: %1").arg(target);
+        const auto detail = blocker.isEmpty() ? scope : scope + '\n' + blocker;
+        if (add_property_scope->text() != detail) {
+            add_property_scope->setText(detail);
+            add_property_scope->setAccessibleName(detail);
+            add_property_button->setToolTip(detail);
+            auto menu_detail = blocker.isEmpty() ? target : target + QStringLiteral(" · ") + blocker;
+            menu_detail.replace(QStringLiteral("&"), QStringLiteral("&&"));
+            add_property_menu->setText(QStringLiteral("Add Property (%1)").arg(menu_detail));
+        }
+        add_property_button->setEnabled(blocker.isEmpty());
+        add_property_menu->setEnabled(blocker.isEmpty());
+    }
+
     void add_property() {
-        if (!master_clip_context())
-            return reject_timing("Add Property requires a paused, writable master clip.");
+        if (const auto blocker = add_property_blocker(); !blocker.isEmpty())
+            return reject_timing(blocker);
         const auto& project = viewport.document();
         const auto session = viewport.project_session();
         const EditContext context{project.id(), project.revision()};
@@ -3684,6 +3732,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         static_cast<void>(registry.invoke("animation.add_property"));
     });
     add_property->setMinimumHeight(std::max(30, add_property->sizeHint().height()));
+    s.add_property_scope = new QLabel(channel_pane);
+    s.add_property_scope->setObjectName("dynamo.timeline.add_property_scope");
+    s.add_property_scope->setTextFormat(Qt::PlainText);
+    s.add_property_scope->setWordWrap(true);
+    channel_column->addWidget(s.add_property_scope);
     channel_column->addWidget(add_property);
     s.hierarchy->setMinimumSize(0, 0);
     s.hierarchy->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
@@ -4068,6 +4121,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         unity_header->setVisible(unity);
         unity_footer->setVisible(preset.bottom_views);
         add_property->setVisible(unity);
+        s.add_property_scope->setVisible(unity);
         grouping->setVisible(unity);
         ruler_menu->menuAction()->setVisible(unity);
         time_scroll->zoom_handles = unity;
@@ -4163,9 +4217,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         }, [&s] {
             return s.panel.can_edit_inspector_channel(s.viewport.selected_object(), AnimationChannel::physics_reset);
         }, input::EditorMode::animate});
-    auto* add_property_menu = registry.menu(*menu, {"animation.add_property", "Add Property", {}, {},
-        input::InputContext::global, false, false, [&s](input::Trigger) { s.add_property(); }, {}, input::EditorMode::animate});
-    add_property_menu->setObjectName("dynamo.timeline.add_property_menu");
+    s.add_property_menu = registry.menu(*menu, {"animation.add_property", "Add Property", {}, {},
+        input::InputContext::global, false, false, [&s](input::Trigger) { s.add_property(); }, {}});
+    s.add_property_menu->setObjectName("dynamo.timeline.add_property_menu");
     add("animation.key_active", "Key Active", "Keying", "Key Active", [&s] { s.key_scope(0); });
     add("animation.key_selected", "Key Selected", "Keying", "Key Selected", [&s] { s.key_scope(1); });
     add("animation.key_tracks", "Key Selected Channels", {}, {}, [&s] { s.key_scope(3); });
@@ -4915,6 +4969,7 @@ void AnimationPanel::refresh() {
         s.pending.clear();
     }
     if (!source_changed && s.revision == project.revision()) {
+        s.refresh_add_property();
         if (selection_changed && s.selected_only->isChecked()) {
             s.refresh_channels();
             s.draw();
@@ -6293,13 +6348,31 @@ bool AnimationPanel::exercise_dopesheet_scale() {
             return true;
         })) return fail("fractional edge reversal preserves both IDs and exact history");
     if (s.timeline->lanes.empty()) return fail("edge drag lane");
+    const auto minimum_width = widget()->minimumWidth();
+    const auto maximum_width = widget()->maximumWidth();
+    const auto restore_size = qScopeGuard([&] {
+        widget()->setMinimumWidth(minimum_width);
+        widget()->setMaximumWidth(maximum_width);
+    });
+    widget()->setFixedWidth(850);
+    QCoreApplication::processEvents();
+    auto* divider = static_cast<TimelineSplit*>(s.dope_scroll->widget());
+    divider->setSizes({240, 610});
+    QCoreApplication::processEvents();
+    s.timeline->zoom = 1;
+    s.timeline->offset = 0;
+    s.timeline->time_view_changed();
     const auto y = s.timeline->lane_center(0);
     const QPointF left(s.timeline->x(22000), y - 8);
     const QPointF right(s.timeline->x(43000), y + 8);
     send_pointer(QEvent::MouseButtonPress, left);
     send_pointer(QEvent::MouseMove, right);
     send_pointer(QEvent::MouseButtonRelease, right);
-    if (!s.timeline->scale_box || s.selected_keys.size() != 2) return fail("box selects keys and retains edges");
+    if (!s.timeline->scale_box || s.selected_keys.size() != 2) {
+        qWarning() << "Box selection geometry" << left << right << s.timeline->size()
+                   << "selected keys" << s.selected_keys.size() << "retained box" << bool(s.timeline->scale_box);
+        return fail("box selects keys and retains edges");
+    }
     const QPointF edge(right.x(), y);
     const QPointF end(s.timeline->x(48000), y);
     const auto pointer_revision = project.revision();
@@ -6381,6 +6454,16 @@ bool AnimationPanel::exercise_dopesheet_scale() {
         open_picker();
         return checked;
     };
+    if (!property_button->isEnabled() || !property_menu || !property_menu->isEnabled() ||
+        s.add_property_scope->text() != "Clip: Idle" || !property_menu->text().contains("Idle"))
+        return fail("Add Property shows the exact writable clip before invocation");
+    s.viewport.select_object({});
+    s.panel.refresh();
+    if (property_button->isEnabled() || property_menu->isEnabled() ||
+        !s.add_property_scope->text().contains("Select an animatable object"))
+        return fail("Add Property explains missing selection before invocation");
+    s.viewport.select_object(target_object);
+    s.panel.refresh();
     if (!choose_property(false)) return fail("Add Property picker");
     const auto added_record = project.object(source_id);
     if (!added_record || project.revision() != first_key_revision + 1 ||
@@ -6424,13 +6507,17 @@ bool AnimationPanel::exercise_dopesheet_scale() {
             dialog->reject();
         }
     });
+    if (property_button->isEnabled() || property_menu->isEnabled() ||
+        !s.add_property_scope->text().contains("Pinned source") || !property_menu->text().contains("Pinned source"))
+        return fail("Add Property explains the pin before invocation");
     open_picker();
     QCoreApplication::processEvents();
     if (opened_on_pin || project.revision() != pin_revision || project.object(source_id) != added_record ||
         project.history_usage().undo_entries != pin_history.undo_entries ||
         project.history_usage().redo_entries != pin_history.redo_entries ||
-        !s.status->text().contains("writable master clip"))
+        !s.add_property_scope->text().contains("Clip: Idle"))
         return fail("Add Property pinned write is rejected");
+    qInfo("Native Add Property clip and blockers are visible before invocation");
     qInfo("Native Add Property first key, exact Undo/Redo, duplicate and external pin rejection verified");
     qInfo("Native Timeline box edge scaling, fractional reversal and atomic collision verified");
     qInfo("Native key offset, reversal, stepped cross-clip paste and exact history verified");
@@ -6482,7 +6569,7 @@ bool AnimationPanel::exercise_timeline_layout() {
         const auto clip = s.id;
         if (capture.isNull() || settings.value(profile_key).toString() != "unity" ||
             !header->isVisible() || tools->isVisible() || !views->isVisible() ||
-            !add_property->isVisible() || !add_property->isEnabled() ||
+            !add_property->isVisible() || !s.add_property_scope->isVisible() ||
             s.hierarchy->columnCount() != 2 || !s.hierarchy->alternatingRowColors() ||
             !s.hierarchy->topLevelItem(0)->text(0).contains(" : ") ||
             s.timeline->ruler_label(25).isEmpty()) return fail(__LINE__);
