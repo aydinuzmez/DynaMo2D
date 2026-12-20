@@ -1379,6 +1379,28 @@ class RigControls {
         };
         if (!std::ranges::equal(viewport_.selected_objects(), expected) || !tree_->isColumnHidden(2) ||
             !readable_columns(false)) return fail(__LINE__);
+        const auto selection_context = [&](bool animate, ObjectId character) {
+            const bool viewport_matches = viewport_.selected_object() == parent &&
+                std::ranges::equal(viewport_.selected_objects(), expected);
+            const bool hierarchy_matches = tree_->currentItem() == parent_row &&
+                parent_row->isSelected() && row->isSelected() && tree_->selectedItems().size() == expected.size();
+            const bool inspector_matches = inspected_ == parent &&
+                std::ranges::equal(inspected_objects_, expected) && inspector_character_ == character &&
+                inspector_animate_ == animate &&
+                inspector_->text() == QStringLiteral("2 objects selected");
+            if (!viewport_matches || !hierarchy_matches || !inspector_matches ||
+                viewport_.previewed_character() != character || animating_() != animate) {
+                qWarning() << "Hierarchy mode selection mismatch"
+                           << "Animate" << animate << "Viewport" << viewport_matches
+                           << "Hierarchy" << hierarchy_matches << "Inspector" << inspector_matches
+                           << "linked character preserved" << (viewport_.previewed_character() == character);
+                return false;
+            }
+            qInfo() << "Native linked multi-selection primary agrees across Viewport, Hierarchy and Inspector"
+                    << (animate ? "Animate" : "Setup") << "character" << character.sequence;
+            return true;
+        };
+        if (!selection_context(false, created[2])) return fail(__LINE__);
         const auto reveal_check = [&] {
             const auto stamp = project.revision();
             const auto history = project.history_usage();
@@ -1421,7 +1443,7 @@ class RigControls {
         qInfo("Native Hierarchy Reveal Selection preserves Setup selection and history");
         if (!actions_.invoke("animation.mode")) return fail(__LINE__);
         synchronize();
-        if (!reveal_check()) return fail(__LINE__);
+        if (!selection_context(true, created[2]) || !reveal_check()) return fail(__LINE__);
         qInfo("Native Hierarchy Reveal Selection preserves Animate selection and history");
         if (!readable_columns(true) || tree_->isColumnHidden(2) || row->text(2) != "2 / 2" || !row->toolTip(2).contains("key at playhead") ||
             items_.at(created[0])->text(2) != "Active" || tree_->currentItem() != parent_row ||
@@ -1460,8 +1482,10 @@ class RigControls {
             parent_transform->translation.y != 5.0 || child_transform->translation.x != 0.0)
             return fail(__LINE__);
         qInfo("Native Hierarchy Inspector reads the new character and clip before viewport draw");
+        if (!selection_context(true, created[3])) return fail(__LINE__);
         if (!actions_.invoke("animation.mode")) return fail(__LINE__);
         synchronize();
+        if (!selection_context(false, created[3])) return fail(__LINE__);
         const auto temporary = project.execute(CreateObject{"Temporary Tree node", other, {}, {}, BoneDefinition{}});
         if (!temporary) return fail(__LINE__);
         const auto added = temporary->created_objects.front();
