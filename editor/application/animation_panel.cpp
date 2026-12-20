@@ -371,6 +371,17 @@ struct DopesheetChannels final : QTreeWidget {
 
     bool shared_scroll = true;
     std::function<void(QString, QString, bool)> move_channel;
+    std::function<bool()> open_keyboard_menu;
+
+    void keyPressEvent(QKeyEvent* event) override {
+        const bool menu_key = (event->key() == Qt::Key_Menu && event->modifiers() == Qt::NoModifier) ||
+            (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier);
+        if (menu_key && open_keyboard_menu && open_keyboard_menu()) {
+            event->accept();
+            return;
+        }
+        QTreeWidget::keyPressEvent(event);
+    }
     static constexpr int order_role = Qt::UserRole + 4;
 
     void mousePressEvent(QMouseEvent* event) override {
@@ -2088,6 +2099,7 @@ struct AnimationPanel::State {
                         auto* item = new QTreeWidgetItem(hierarchy, {title, "⋯"});
                         item->setIcon(0, channel_icon);
                         item->setToolTip(0, label.first(label.size() - channel.size()) + channel.first(axis));
+                        item->setToolTip(1, "Channel actions (Shift+F10)");
                         item->setData(0, DopesheetChannels::order_role, component);
                         item->setSizeHint(0, QSize(0, TimelineLayoutProfile::row_height));
                         item->setData(0, Qt::UserRole + 3, component);
@@ -2125,7 +2137,7 @@ struct AnimationPanel::State {
                         .arg(track.target.scope).arg(track.target.sequence).arg(static_cast<unsigned>(track.channel)));
                 item->setIcon(0, channel_icon);
                 item->setText(1, "⋯");
-                item->setToolTip(1, "Channel actions");
+                item->setToolTip(1, "Channel actions (Shift+F10)");
             }
             item->setSizeHint(0, QSize(0, TimelineLayoutProfile::row_height));
             item->setData(0, Qt::UserRole + 2, static_cast<int>(i));
@@ -4128,6 +4140,25 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     context_for(s.timeline);
     context_for(s.curve);
     context_for(channel_tree->viewport());
+    channel_tree->open_keyboard_menu = [channel_tree, unity_context, &s] {
+        auto* row = channel_tree->currentItem();
+        if (!s.unity_layout || !row || row->text(1).isEmpty() || unity_context->isVisible()) return false;
+        const QPersistentModelIndex anchored_row(channel_tree->currentIndex().siblingAtColumn(0));
+        const auto menu_cell = channel_tree->visualRect(channel_tree->currentIndex().siblingAtColumn(1));
+        if (!menu_cell.intersects(channel_tree->viewport()->rect())) return false;
+        QObject::connect(unity_context, &QMenu::aboutToHide, channel_tree, [channel_tree, anchored_row] {
+            QTimer::singleShot(0, channel_tree, [channel_tree, anchored_row] {
+                if (!anchored_row.isValid() || !channel_tree->isVisible() || !channel_tree->window()->isActiveWindow() ||
+                    channel_tree->currentIndex().siblingAtColumn(0) != anchored_row || QApplication::activePopupWidget())
+                    return;
+                const auto* focus = QApplication::focusWidget();
+                if (!focus || focus == channel_tree || channel_tree->isAncestorOf(focus))
+                    channel_tree->setFocus(Qt::PopupFocusReason);
+            });
+        }, Qt::SingleShotConnection);
+        unity_context->popup(channel_tree->viewport()->mapToGlobal(menu_cell.bottomLeft()));
+        return true;
+    };
     connect(channel_tree, &QTreeWidget::itemClicked, this, [=, &s](QTreeWidgetItem*, int column) {
         if (s.unity_layout && column == 1) unity_context->popup(QCursor::pos());
     });
@@ -6905,6 +6936,33 @@ bool AnimationPanel::exercise_timeline_layout() {
                     s.selected_keys.empty() || !send_key(Qt::Key_R) ||
                     s.playback.time() != animation_time(2, s.data->frames_per_second) ||
                     !send_key(Qt::Key_D, Qt::AltModifier) || !on_sheet()) return fail(__LINE__);
+                if (unity) {
+                    auto* tree = s.hierarchy;
+                    auto* row = tree->topLevelItem(0);
+                    auto* peer = tree->topLevelItem(1);
+                    if (!row || !peer || row->text(1).isEmpty()) return fail(__LINE__);
+                    tree->setFocus(Qt::TabFocusReason);
+                    tree->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect);
+                    peer->setSelected(true);
+                    const QPersistentModelIndex current(tree->currentIndex());
+                    const auto selected_rows = tree->selectionModel()->selectedRows();
+                    const auto selection = s.selected_keys;
+                    const auto selected_tracks = s.selected_tracks;
+                    const auto revision_at_menu = s.viewport.document().revision();
+                    for (const auto shortcut : {Qt::Key_F10, Qt::Key_Menu}) {
+                        if (!send_key(shortcut, shortcut == Qt::Key_F10 ? Qt::ShiftModifier : Qt::NoModifier) ||
+                            !graph_context->isVisible() || QApplication::activePopupWidget() != graph_context)
+                            return fail(__LINE__);
+                        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                        QApplication::sendEvent(QApplication::activePopupWidget(), &escape);
+                        QCoreApplication::processEvents();
+                        if (graph_context->isVisible() || !tree->hasFocus() || tree->currentIndex() != current ||
+                            tree->selectionModel()->selectedRows() != selected_rows || s.selected_keys != selection ||
+                            s.selected_tracks != selected_tracks || s.viewport.document().revision() != revision_at_menu)
+                            return fail(__LINE__);
+                    }
+                    qInfo() << "Native Unity channel menu keyboard access and Escape focus/selection verified at" << width;
+                }
                 qInfo() << "Native Timeline keyboard focus, Tab and view/frame shortcuts verified"
                         << (unity ? "Unity" : "Spine") << width;
             }
