@@ -89,6 +89,19 @@ class RigControls {
                                "FFD vertex", "Warp", "Warp point", "Rig control", "Driven parameter",
                                "Stack strength", "Attachments"});
         layout->addWidget(kind_filter_);
+        selection_visibility_ = new QLabel("0 selected", panel);
+        selection_visibility_->setObjectName("dynamo.hierarchy.selection_visibility");
+        selection_visibility_->setWordWrap(true);
+        layout->addWidget(selection_visibility_);
+        reveal_selection_ = new QPushButton("Reveal Selection", panel);
+        reveal_selection_->setObjectName("dynamo.hierarchy.reveal_selection");
+        reveal_selection_->setProperty("dynamo.localInput", true);
+        reveal_selection_->setToolTip("Clear filters and reveal the selected objects");
+        reveal_selection_->setEnabled(false);
+        layout->addWidget(reveal_selection_);
+        QObject::connect(reveal_selection_, &QPushButton::clicked, &connection_context_, [this] {
+            reveal_selection();
+        });
         QObject::connect(kind_filter_, &QComboBox::currentIndexChanged, &connection_context_,
                          [this](int) { filter(); });
 
@@ -1293,6 +1306,21 @@ class RigControls {
 
     bool exercise_mode_tree() {
         const auto fail = [](int line) { qWarning() << "Mode-aware Tree workflow failed" << line; return false; };
+        // Establish native keyboard focus before creating the fixture document.
+        if (!window_.isActiveWindow()) {
+            QEventLoop activation;
+            QObject::connect(qApp, &QApplication::focusChanged, &activation,
+                [&](QWidget*, QWidget*) {
+                    if (window_.isActiveWindow()) activation.quit();
+                });
+            QTimer::singleShot(2000, &activation, &QEventLoop::quit);
+            window_.activateWindow();
+            if (!window_.isActiveWindow()) activation.exec();
+        }
+        if (!window_.isActiveWindow()) {
+            qWarning() << "Hierarchy fixture requires an active window" << QApplication::activeWindow();
+            return fail(__LINE__);
+        }
         viewport_.new_project();
         auto& project = viewport_.document();
         const auto rig = project.execute(std::array<ProjectCommand, 4>{
@@ -1351,8 +1379,50 @@ class RigControls {
         };
         if (!std::ranges::equal(viewport_.selected_objects(), expected) || !tree_->isColumnHidden(2) ||
             !readable_columns(false)) return fail(__LINE__);
+        const auto reveal_check = [&] {
+            const auto stamp = project.revision();
+            const auto history = project.history_usage();
+            const auto dirty = project.dirty();
+            search_->setText("Tracked child");
+            if (selection_visibility_->text() != "2 selected · 0 hidden by filters") return false;
+            search_->setText("Parent bone");
+            if (selection_visibility_->text() != "2 selected · 1 hidden by filters") return false;
+            search_->clear();
+            kind_filter_->setCurrentText("Slot");
+            if (selection_visibility_->text() != "2 selected · 2 hidden by filters") return false;
+            kind_filter_->setCurrentIndex(0);
+            search_->setText("No matching selected row");
+            if (selection_visibility_->text() != "2 selected · 2 hidden by filters" ||
+                !reveal_selection_->isEnabled()) return false;
+            reveal_selection_->setFocus(Qt::TabFocusReason);
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
+            QApplication::sendEvent(reveal_selection_, &press);
+            QApplication::sendEvent(reveal_selection_, &release);
+            const auto check = [](bool pass, const char* name) {
+                if (!pass) qWarning() << "Reveal Selection first failed check:" << name
+                    << "active window" << QApplication::activeWindow()
+                    << "focus widget" << QApplication::focusWidget();
+                return pass;
+            };
+            return check(search_->text().isEmpty(), "search cleared") &&
+                check(kind_filter_->currentIndex() == 0, "kind cleared") &&
+                check(!row->isHidden() && !parent_row->isHidden() && parent_row->isExpanded(), "rows visible") &&
+                check(tree_->currentItem() == parent_row, "primary row") &&
+                check(tree_->hasFocus(), "tree keyboard focus") &&
+                check(row->isSelected() && parent_row->isSelected() && tree_->selectedItems().size() == 2, "tree selection") &&
+                check(std::ranges::equal(viewport_.selected_objects(), expected), "ordered viewport selection") &&
+                check(selection_visibility_->text() == "2 selected · 0 hidden by filters", "visibility count") &&
+                check(project.revision() == stamp && project.dirty() == dirty, "document state") &&
+                check(project.history_usage().undo_entries == history.undo_entries &&
+                      project.history_usage().redo_entries == history.redo_entries, "history");
+        };
+        if (!reveal_check()) return fail(__LINE__);
+        qInfo("Native Hierarchy Reveal Selection preserves Setup selection and history");
         if (!actions_.invoke("animation.mode")) return fail(__LINE__);
         synchronize();
+        if (!reveal_check()) return fail(__LINE__);
+        qInfo("Native Hierarchy Reveal Selection preserves Animate selection and history");
         if (!readable_columns(true) || tree_->isColumnHidden(2) || row->text(2) != "2 / 2" || !row->toolTip(2).contains("key at playhead") ||
             items_.at(created[0])->text(2) != "Active" || tree_->currentItem() != parent_row ||
             !std::ranges::equal(viewport_.selected_objects(), expected) || !parent_row->isExpanded())
@@ -1384,6 +1454,12 @@ class RigControls {
             items_.at(created[1])->text(2) != "Active" || viewport_.previewed_character() != created[3] ||
             !std::ranges::equal(viewport_.selected_objects(), expected))
             return fail(__LINE__);
+        const auto parent_transform = viewport_.authoring_transform(parent);
+        const auto child_transform = viewport_.authoring_transform(bone);
+        if (!parent_transform || !child_transform ||
+            parent_transform->translation.y != 5.0 || child_transform->translation.x != 0.0)
+            return fail(__LINE__);
+        qInfo("Native Hierarchy Inspector reads the new character and clip before viewport draw");
         if (!actions_.invoke("animation.mode")) return fail(__LINE__);
         synchronize();
         const auto temporary = project.execute(CreateObject{"Temporary Tree node", other, {}, {}, BoneDefinition{}});
@@ -5964,6 +6040,7 @@ class RigControls {
                 if (const auto row = items_.find(selected_id); row != items_.end())
                     row->second->setSelected(true);
         }
+        update_selection_visibility();
         inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
@@ -7638,8 +7715,43 @@ class RigControls {
         item.setToolTip(1, constraint ? describe_constraint(*constraint) : source);
         if (link && link->external) item.setText(1, QStringLiteral("External character"));
     }
+    void update_selection_visibility() {
+        const auto selection = viewport_.selected_objects();
+        const auto hidden = std::ranges::count_if(selection, [&](ObjectId id) {
+            const auto item = items_.find(id);
+            return item != items_.end() && item->second->isHidden();
+        });
+        const auto text = QStringLiteral("%1 selected · %2 hidden by filters")
+            .arg(static_cast<qulonglong>(selection.size())).arg(hidden);
+        if (selection_visibility_->text() != text) selection_visibility_->setText(text);
+        reveal_selection_->setEnabled(std::ranges::any_of(selection, [&](ObjectId id) {
+            return items_.contains(id);
+        }));
+    }
+
+    void reveal_selection() {
+        const QSignalBlocker block_search(search_);
+        const QSignalBlocker block_kind(kind_filter_);
+        const QSignalBlocker block_tree(tree_);
+        search_->clear();
+        kind_filter_->setCurrentIndex(0);
+        filter();
+        for (const auto id : viewport_.selected_objects()) {
+            if (const auto row = items_.find(id); row != items_.end())
+                for (auto* parent = row->second->parent(); parent; parent = parent->parent())
+                    parent->setExpanded(true);
+        }
+        if (const auto primary = items_.find(viewport_.selected_object()); primary != items_.end()) {
+            tree_->setCurrentItem(primary->second, 0, QItemSelectionModel::NoUpdate);
+            tree_->scrollToItem(primary->second);
+            tree_->setFocus(Qt::OtherFocusReason);
+        }
+        update_selection_visibility();
+    }
+
     void filter() {
         const QSignalBlocker blocked(tree_);
+        const auto update_visibility = qScopeGuard([&] { update_selection_visibility(); });
         const auto query = search_->text().trimmed();
         const auto kind = kind_filter_->currentIndex();
         const bool active = !query.isEmpty() || kind != 0;
@@ -9877,6 +9989,8 @@ class RigControls {
     QComboBox* inheritance_{};
     QCheckBox* enabled_{};
     QComboBox* kind_filter_{};
+    QLabel* selection_visibility_{};
+    QPushButton* reveal_selection_{};
     std::optional<std::set<ObjectId>> filter_expansion_;
     int filter_scroll_{};
     std::vector<ObjectId> search_matches_;
