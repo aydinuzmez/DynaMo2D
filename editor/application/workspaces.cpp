@@ -1,3 +1,4 @@
+#include <QScopeGuard>
 #include "workspaces.hpp"
 #include "../input/input.hpp"
 #include "../viewport/viewport.hpp"
@@ -75,6 +76,24 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
         if (!name.isEmpty() && !rename_custom(name))
             window_.statusBar()->showMessage(QStringLiteral("That workspace name is already in use."), 4000);
     });
+    auto* corners = menu->addMenu("Animation Dock Width");
+    auto* full = corners->addAction("Full window");
+    auto* viewport_only = corners->addAction("Under viewport");
+    for (auto* option : {full, viewport_only}) option->setCheckable(true);
+    QObject::connect(corners, &QMenu::aboutToShow, &window_, [this, full, viewport_only] {
+        const bool under_viewport = window_.corner(Qt::BottomRightCorner) == Qt::RightDockWidgetArea;
+        full->setChecked(!under_viewport);
+        viewport_only->setChecked(under_viewport);
+    });
+    for (const auto& [option, area] : {std::pair{full, Qt::BottomDockWidgetArea},
+                                      {viewport_only, Qt::RightDockWidgetArea}}) {
+        QObject::connect(option, &QAction::triggered, &window_, [this, area] {
+            if (!maximized_layout_.isEmpty()) maximize_viewport();
+            window_.setCorner(Qt::BottomRightCorner, area);
+            layouts_[active_] = current_layout();
+            persist();
+        });
+    }
     add("workspace.reset", "Restore Default Layout", [this] { reset(); });
     add("workspace.maximize_viewport", "Toggle Viewport Focus", [this] { maximize_viewport(); });
 
@@ -132,6 +151,7 @@ void Workspaces::apply_default(const QString& name) {
     window_.addDockWidget(mesh_layout ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea, docks_[1]);
     if (authoring_default) window_.splitDockWidget(docks_[0], docks_[1], Qt::Vertical);
     window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
+    window_.setCorner(Qt::BottomRightCorner, animate_ ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
     window_.addDockWidget(Qt::RightDockWidgetArea, docks_[3]);
     docks_[3]->setVisible(name == "Rig Controls");
     docks_[0]->setVisible(name != "Weight Painting");
@@ -270,6 +290,16 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, c
                     viewport.select_object(id);
                     break;
                 }
+            }
+        }
+        const auto original_corner = window_.corner(Qt::BottomRightCorner);
+        const auto restore_corner = qScopeGuard([&] { window_.setCorner(Qt::BottomRightCorner, original_corner); });
+        if (name == "Animate Mode") {
+            const auto corner = qEnvironmentVariable("DYNAMO_CAPTURE_ANIMATION_CORNER");
+            if (corner == "viewport" || corner == "full") {
+                window_.setCorner(Qt::BottomRightCorner, corner == "viewport" ? Qt::RightDockWidgetArea
+                                                                               : Qt::BottomDockWidgetArea);
+                QCoreApplication::processEvents();
             }
         }
         const auto raw = temporary.filePath("viewport.png");

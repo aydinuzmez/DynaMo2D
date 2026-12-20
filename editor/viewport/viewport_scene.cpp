@@ -1320,7 +1320,7 @@ std::optional<Vector2> ViewportScene::transform_pivot(std::span<const ObjectId> 
     return pivot * (1.0 / static_cast<double>(count));
 }
 void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
-                                    char mode, bool world_axes, TransformAxis axis) {
+                                    char mode, bool world_axes, TransformAxis axis, bool interactive) {
     if (!drags_.empty()) finish(false);
     const auto first = prepare_drag(primary, world, mode, world_axes);
     if (!first) return;
@@ -1339,6 +1339,8 @@ void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectI
     for (const auto& entry : drags_)
         drag_pivot_ = drag_pivot_ + entry.parent.local_to_world(entry.before.translation);
     drag_pivot_ = drag_pivot_ * (1.0 / static_cast<double>(drags_.size()));
+    adjusting_animation_ = interactive && animation_ && animation_adjust &&
+        (mode == 'g' || mode == 'r' || mode == 's') && animation_adjust(AdjustPhase::begin, mode, {});
 }
 std::optional<Transform2D> ViewportScene::transform_gizmo(ObjectId id) const {
     if (const auto entry = prepare_drag(id, {}, 'g', true))
@@ -1482,6 +1484,20 @@ void ViewportScene::preview(Vector2 world) {
         }
     }
     evaluate_drag_preview();
+    if (adjusting_animation_)
+        static_cast<void>(animation_adjust(AdjustPhase::preview, gesture.mode, animation_drag_edits()));
+}
+std::vector<ViewportScene::BoneTransformEdit> ViewportScene::animation_drag_edits() const {
+    std::vector<BoneTransformEdit> edits;
+    for (const auto& entry : drags_) {
+        if (entry.staged == entry.before) continue;
+        const auto owner = owners_.find(entry.id);
+        if (owner == owners_.end()) continue;
+        const auto definitions = rigs_.at(owner->second).definition->bones();
+        const auto bone = std::ranges::find(definitions, entry.id, &CompiledRig::Bone::id);
+        if (bone != definitions.end()) edits.push_back({entry.id, bone->setup, entry.before, entry.staged});
+    }
+    return edits;
 }
 void ViewportScene::evaluate_drag_preview() {
     bool rig_changed = false;
@@ -1514,6 +1530,14 @@ void ViewportScene::finish(bool commit) {
     if (drags_.empty()) return;
     const auto revision = drags_.front().revision;
     commit &= project_->revision() == revision;
+    if (std::exchange(adjusting_animation_, false)) {
+        const auto mode = drags_.front().mode;
+        auto edits = animation_drag_edits();
+        // Undo the temporary pose override before using the committed clip.
+        finish(false);
+        static_cast<void>(animation_adjust(commit ? AdjustPhase::commit : AdjustPhase::cancel, mode, edits));
+        return;
+    }
     if (animation_ && commit && animation_edit) {
         std::vector<BoneTransformEdit> edits;
         for (const auto& entry : drags_) {

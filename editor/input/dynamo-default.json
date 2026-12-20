@@ -761,6 +761,34 @@
       ]
     },
     {
+      "category": "Interpolation",
+      "action": "Stepped",
+      "bindings": [
+        "cmd + alt + 1"
+      ]
+    },
+    {
+      "category": "Interpolation",
+      "action": "Linear",
+      "bindings": [
+        "cmd + alt + 2"
+      ]
+    },
+    {
+      "category": "Interpolation",
+      "action": "Bezier",
+      "bindings": [
+        "cmd + alt + 3"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Cut",
+      "bindings": [
+        "cmd + X"
+      ]
+    },
+    {
       "category": "Selection",
       "action": "Delete",
       "bindings": [

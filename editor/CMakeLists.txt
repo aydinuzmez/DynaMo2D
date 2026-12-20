@@ -257,6 +257,35 @@ if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headl
                 "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py" -DDOPESHEET=ON
                 -P "${PROJECT_SOURCE_DIR}/tests/editor_animation_smoke.cmake")
         set_tests_properties(editor.gpu-dopesheet-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 45)
+        add_test(NAME editor.gpu-timeline-layout-smoke
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py" -DTIMELINE_LAYOUT=ON
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_animation_smoke.cmake")
+        set_tests_properties(editor.gpu-timeline-layout-smoke PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 45)
+        add_test(NAME editor.gpu-timeline-profile-switch
+            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py" -DTIMELINE_PROFILE_SWITCH=ON
+                -P "${PROJECT_SOURCE_DIR}/tests/editor_animation_smoke.cmake")
+        set_tests_properties(editor.gpu-timeline-profile-switch PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 45)
+        if(APPLE)
+            add_test(NAME editor.gpu-timeline-golden
+                COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                    "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                    "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py"
+                    "-DTIMELINE_GOLDENS=${PROJECT_SOURCE_DIR}/tests/fixtures/timeline-macos"
+                    -P "${PROJECT_SOURCE_DIR}/tests/editor_animation_smoke.cmake")
+            set_tests_properties(editor.gpu-timeline-golden PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 45)
+            add_test(NAME editor.gpu-timeline-unity-golden
+                COMMAND "${CMAKE_COMMAND}" -E env DYNAMO_TIMELINE_PROFILE=unity
+                    "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                    "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
+                    "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py"
+                    "-DTIMELINE_GOLDENS=${PROJECT_SOURCE_DIR}/tests/fixtures/timeline-unity-macos"
+                    -P "${PROJECT_SOURCE_DIR}/tests/editor_animation_smoke.cmake")
+            set_tests_properties(editor.gpu-timeline-unity-golden PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 45)
+        endif()
         add_test(NAME editor.gpu-animation-smoke
             COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
                 "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"

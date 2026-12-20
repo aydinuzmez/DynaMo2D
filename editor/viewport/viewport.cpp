@@ -2535,7 +2535,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
             } else if (pressed_object_ && mode_ != 'n') {
                 if (std::ranges::find(selected_, pressed_object_) == selected_.end())
                     change_selection({pressed_object_});
-                scene_.begin_transform(selected_, pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_);
+                scene_.begin_transform(selected_, pressed_object_, camera_.world(press_at_), mode_, world_axes_, pressed_axis_, true);
             }
         }
     }

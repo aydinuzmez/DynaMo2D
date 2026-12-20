@@ -20,6 +20,9 @@ class ViewportScene {
     struct BoneTransformEdit { ObjectId id; Transform2D setup, original, value; };
     using AnimationEdit = std::function<bool(std::span<const BoneTransformEdit>)>;
     AnimationEdit animation_edit;
+    enum class AdjustPhase { begin, preview, commit, cancel };
+    using AnimationAdjust = std::function<bool(AdjustPhase, char, std::span<const BoneTransformEdit>)>;
+    AnimationAdjust animation_adjust;
     void clear_animation_edits();
     void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                       std::span<const AnimationPreviewValue> preview = {});
@@ -56,7 +59,7 @@ class ViewportScene {
     void begin(ObjectId id, Vector2 world, char mode, bool world_axes);
     enum class TransformAxis { free, x, y };
     void begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
-                         char mode, bool world_axes, TransformAxis axis = TransformAxis::free);
+                         char mode, bool world_axes, TransformAxis axis = TransformAxis::free, bool interactive = false);
     [[nodiscard]] std::optional<Vector2> transform_pivot(std::span<const ObjectId> selection) const;
     [[nodiscard]] std::optional<Transform2D> transform_gizmo(ObjectId) const;
     [[nodiscard]] std::optional<Vector2> active_transform_pivot() const;
@@ -153,6 +156,8 @@ class ViewportScene {
     std::vector<render::Item> items;
 
   private:
+    bool adjusting_animation_{};
+    [[nodiscard]] std::vector<BoneTransformEdit> animation_drag_edits() const;
     struct Drag {
         ObjectId id;
         Revision revision;

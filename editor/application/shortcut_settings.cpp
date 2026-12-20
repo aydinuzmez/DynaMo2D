@@ -81,6 +81,17 @@ void edit_shortcuts(QMainWindow& window, const input::ActionRegistry& registry,
     auto pending = manager.profile();
     const auto default_name = manager.defaults().name;
     QMap<QString, QByteArray> library;
+    auto reference = manager.defaults();
+    reference.name = "Spine Animation";
+    auto cut = std::ranges::find_if(reference.actions, [](const auto& entry) {
+        return entry.category == "Selection" && entry.name == "Cut";
+    });
+    auto reference_cut = input::ShortcutProfile::import_text(
+        "--- Selection ---\nCut: cmd + X\nCut: shift + DELETE\n");
+    if (cut != reference.actions.end() && reference_cut.diagnostics.empty() && reference_cut.actions.size() == 1) {
+        *cut = std::move(reference_cut.actions.front());
+        library.insert(reference.name, reference.serialize());
+    }
     const auto stored = settings.value("input/v1/profiles").toMap();
     for (auto entry = stored.cbegin(); entry != stored.cend(); ++entry) {
         const auto profile = input::ShortcutProfile::deserialize(entry.value().toByteArray());
@@ -379,6 +390,15 @@ bool exercise_shortcut_settings(const input::ActionRegistry& actions, const inpu
             return accept(dialog);
         }) || !check_key(Qt::Key_Z, "history.undo") || !check_key(Qt::Key_F11, nullptr))
         return fail("restore default");
+    if (!open([&](QDialog& dialog) {
+            return switch_to(dialog, "Spine Animation") && accept(dialog);
+        })) return fail("activate Spine Animation preset");
+    const QKeyEvent cut_key(QEvent::KeyPress, Qt::Key_Delete, Qt::ShiftModifier);
+    const auto* cut_action = manager.match(cut_key, input::InputContext::dopesheet);
+    if (!cut_action || cut_action->id != "animation.cut.dopesheet") return fail("preset alternate Cut");
+    if (!open([&](QDialog& dialog) {
+            return switch_to(dialog, manager.defaults().name) && accept(dialog);
+        })) return fail("restore DynaMo after preset");
     const QSettings reopened(settings.fileName(), QSettings::IniFormat);
     const auto library = reopened.value("input/v1/profiles").toMap();
     const auto preserved = input::ShortcutProfile::deserialize(library.value("Imported").toByteArray());

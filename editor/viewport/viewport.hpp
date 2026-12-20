@@ -123,6 +123,9 @@ class Viewport final : public QWindow {
     void select_objects(std::vector<ObjectId> ids);
     void preview_character(ObjectId id);
     [[nodiscard]] ObjectId previewed_character() const noexcept { return scene_.previewed_character(); }
+    void set_animation_adjust(ViewportScene::AnimationAdjust handler) {
+        scene_.animation_adjust = std::move(handler);
+    }
     void set_animation_edit(ViewportScene::AnimationEdit handler) {
         scene_.animation_edit = std::move(handler);
     }
