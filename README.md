@@ -16,6 +16,25 @@ DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in
 
 **v1.0.0 targets the first stable macOS ARM64 release, with all 86 applicable Core professional 2D animation requirements.** Windows x64 desktop support targets v1.1.0. Windows builds and applicable hosted tests continue through v1.0 development. Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. Build the desktop editor from source. Downloadable desktop binaries have yet to be published. [Live progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/roadmap/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
 
+## Installation (macOS)
+
+Downloadable desktop binaries are published on the [GitHub Releases](https://github.com/aydinuzmez/DynaMo2D/releases) page. The macOS build is an unsigned DMG.
+
+1. Download `DynaMo-*.dmg` from the latest release.
+2. Open the DMG and drag **DynaMo** into **Applications**.
+3. On first launch macOS Gatekeeper will warn that the developer cannot be verified. To open:
+   - **Right-click** the app → **Open** → **Open**, or
+   - **System Settings → Privacy & Security → Open Anyway**.
+4. Subsequent launches work normally.
+
+Alternatively, install via Homebrew:
+
+```bash
+brew install --cask dynamo
+```
+
+Windows (v1.1) and Linux desktop targets are not available yet.
+
 ## What’s available
 
 - **Rigging and skeletal animation** — bones, IK and transform constraints, shared character rigs, linked instances, character-specific overrides and shared animation clips.
