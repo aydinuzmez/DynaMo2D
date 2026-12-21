@@ -138,6 +138,8 @@ else()
 endif()
 
 if(FOUNDATION_GPU_TESTS)
+    add_test(NAME editor.authoring-context COMMAND foundation_editor --authoring-context-smoke)
+    set_tests_properties(editor.authoring-context PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS "gpu;native")
     add_executable(foundation_gpu_deformation_test ../tests/gpu_deformation_smoke.cpp)
     target_link_libraries(foundation_gpu_deformation_test PRIVATE foundation_renderer)
     foundation_target(foundation_gpu_deformation_test)

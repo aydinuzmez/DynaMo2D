@@ -105,9 +105,14 @@ item; Shortcut Settings still lists and rebinds them, and the Tools panel is the
 | Paint | Inline row | `tool.weights` | Weights |
 | View | Heading and grid | `animation.play_forward`, `workspace.maximize_viewport` | Play, Focus View |
 
-The Mode button is checkable and reflects Setup/Animate mode (checked in Animate). Section headings
-have accessible names (`"<Section> tools"`); every button exposes the action's full label as tooltip
-and accessible name. Views menu entries `view.tools` toggles the panel.
+The Mode button is checkable and reflects Setup/Animate mode (checked in Animate). Directly beneath the
+Mode row, a non-focusable, single-line authoring context label (`dynamo.authoring-context`) shows the
+selected rig, preview character, active clip and any selection or compatibility qualifier. The label
+uses plain text, elides at the panel width, and exposes the full context through its tooltip and
+accessible name; the Mode button's tooltip and accessible name combine the current mode, full context
+and destination mode. Section headings have accessible names (`"<Section> tools"`); every button
+exposes the action's full label as tooltip and accessible name. Views menu entries `view.tools`
+toggles the panel.
 
 ## Viewport panel
 
@@ -155,6 +160,9 @@ Synchronization:
 - **Tool button**: text-only `QToolButton` with full-width grid sizing, 22 px minimum height, accent
   border on keyboard focus, accent fill and border when checked/pressed, muted fill when disabled.
   Icons are intentionally omitted until an icon set is designed.
+- **Authoring context label**: non-interactive plain-text `QLabel` directly beneath the Mode row;
+  single-line with right elision and bounded size hint (260 px), skipped by keyboard focus, full plain
+  text retained in the tooltip and accessible metadata.
 - **Viewport panel checkbox**: label text, 8 px indicator spacing, keyboard focusable, state owned by
   `Viewport` preferences (not by the checkbox).
 - **Secondary/reset button**: panel-wide `QPushButton` with button fill, border, 4 px radius and
@@ -167,7 +175,7 @@ Synchronization:
 
 | Surface | What belongs there | Examples |
 |---|---|---|
-| Tools panel | Persistent controls switched repeatedly while authoring | Move, Rotate, Create, Vertices, Weights, Setup/Animate, Focus View |
+| Tools panel | Persistent controls switched repeatedly while authoring | Move, Rotate, Create, Vertices, Weights, Setup/Animate with context, Focus View |
 | Viewport panel | Display switches and quick framing commands | Grid, Bones, Wireframe, Zoom To Fit, 100% |
 | Side dock panels | Document structure, typed properties, controls and timeline | Hierarchy, Inspector, Animation, Rig Controls |
 | Viewport | Object and gesture state drawn over the character | Gizmos, FFD lattice, weight brush radius, selections, bone names, ghosting |
@@ -257,6 +265,10 @@ Workspace) and `dynamo.views.<section>` for Views. The UI inventory records each
   deduplication (single Settings menu, no duplicate panel actions in View/Animation/Workspace
   menus) and the grouped structure and entry counts of Animation, File, View, Rig, Mesh, Workspace
   and Views menus.
+- `foundation_editor --authoring-context-smoke` verifies the Setup/Animate context label, bounded
+  plain-text rendering, accessible metadata, context refresh across selection, clip, preview, pose,
+  rename and document-replacement paths, and unchanged selection/history. It passed on native macOS
+  ARM64 Release Metal at the default scale and `QT_SCALE_FACTOR=0.5`.
 - `foundation_editor --preferences-smoke` verifies keyboard access, Cancel, persistence and Restore
   Defaults for viewport preferences.
 - `python3 tools/dynamo_ui_designer.py inventory` and `findings` regenerate the inventory and

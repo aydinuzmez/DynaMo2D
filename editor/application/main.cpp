@@ -47,6 +47,7 @@
 #include <QEventLoop>
 #include <QPointer>
 #include <QLabel>
+#include <QToolButton>
 #include <QInputDialog>
 #include <QImage>
 #include <QPixmap>
@@ -1165,6 +1166,144 @@ class EditorWindow final : public QMainWindow {
         return true;
     }
 
+    bool exercise_authoring_context(foundation::AnimationPanel& animation,
+                                    const foundation::input::ActionRegistry& actions) {
+        using namespace foundation;
+        const auto fail = [](const char* step) {
+            qWarning() << "Setup/Animate context fixture failed at" << step;
+            return false;
+        };
+        auto* mode = findChild<QToolButton*>("dynamo.mode-button");
+        auto* context = findChild<QLabel*>("dynamo.authoring-context");
+        if (!mode || !context) return fail("mode controls");
+
+        const auto wait_context = [&](const QString& expected) {
+            if (context->text() == expected) return true;
+            QEventLoop events;
+            QTimer poll;
+            QObject::connect(&poll, &QTimer::timeout, &events, [&] {
+                if (context->text() == expected) events.quit();
+            });
+            QTimer::singleShot(2000, &events, &QEventLoop::quit);
+            poll.start(10);
+            events.exec();
+            if (context->text() == expected) return true;
+            qWarning() << "Authoring context expected" << expected << "observed" << context->text();
+            return false;
+        };
+        if (mode->text() != "Setup" || !wait_context(QStringLiteral("No rig selected")) ||
+            context->textFormat() != Qt::PlainText || context->focusPolicy() != Qt::NoFocus)
+            return fail("initial empty Setup");
+
+        auto& project = viewport->document();
+        const auto rigs = project.execute(std::array<ProjectCommand, 4>{
+            CreateObject{"First rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Second rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", rig_transaction_ref(2), {}, {}, BoneDefinition{}}});
+        if (!rigs) return fail("duplicate bone fixture");
+        const auto& ids = rigs->created_objects;
+        const auto clips = project.execute(std::array<ProjectCommand, 3>{
+            CreateObject{"Idle", {}, {}, {}, AnimationDefinition{ids[0], 48000, 24}},
+            CreateObject{"Idle", {}, {}, {}, AnimationDefinition{ids[2], 48000, 24}},
+            CreateObject{"Linked preview", {}, {}, {}, CharacterDefinition{ids[2], {}, {}}}});
+        if (!clips) return fail("duplicate clip fixture");
+
+        const auto& clip_ids = clips->created_objects;
+        viewport->select_object(clip_ids[1]);
+        if (!wait_context(QStringLiteral("Rig: Second rig"))) return fail("Setup selected clip owner");
+        viewport->select_objects({ids[1], ids[3]});
+        if (!wait_context(QStringLiteral("Multiple rigs: First rig, Second rig"))) return fail("multi-rig Setup");
+        viewport->select_object(ids[3]);
+        if (!wait_context(QStringLiteral("Rig: Second rig"))) return fail("Setup stable rig identity");
+
+        const auto revision = project.revision();
+        const auto history = project.history_usage();
+        if (auto* current = layout()) current->activate();
+        QCoreApplication::processEvents();
+        const auto setup_width = mode->width();
+        const auto unchanged = [&](ObjectId selected) {
+            return viewport->selected_object() == selected && project.revision() == revision &&
+                project.history_usage().undo_entries == history.undo_entries &&
+                project.history_usage().redo_entries == history.redo_entries;
+        };
+        viewport->set_pose_mode(true);
+        if (!wait_context(QStringLiteral("Pose Mode (temporary) · Rig: Second rig")) || !unchanged(ids[3]))
+            return fail("unlinked transient Setup pose context");
+        viewport->set_pose_mode(false);
+        if (!wait_context(QStringLiteral("Rig: Second rig")) || !unchanged(ids[3]))
+            return fail("leaving transient Setup pose");
+
+        mode->click();
+        if (!wait_context(QStringLiteral("First rig · Idle · Selection: Second rig")))
+            return fail("mode switch context");
+        if (auto* current = layout()) current->activate();
+        QCoreApplication::processEvents();
+        if (mode->text() != "Animate" || mode->width() != setup_width || !unchanged(ids[3])) {
+            qWarning() << "Mode switch check" << mode->text() << "width" << setup_width << "->" << mode->width()
+                       << "selection retained" << (viewport->selected_object() == ids[3])
+                       << "revision unchanged" << (project.revision() == revision)
+                       << "history unchanged" << (project.history_usage().undo_entries == history.undo_entries &&
+                                                  project.history_usage().redo_entries == history.redo_entries);
+            return fail("mode switch state and mismatched bone owner");
+        }
+
+        viewport->select_object(clip_ids[0]);
+        if (!wait_context(QStringLiteral("First rig · Idle"))) return fail("selection matches active clip");
+        viewport->select_object(clip_ids[1]);
+        const auto clip_stays_active = [&] {
+            const auto active = animation.hierarchy_clip();
+            return active && active->id() == clip_ids[0];
+        };
+        if (!wait_context(QStringLiteral("First rig · Idle · Selection: Second rig")) ||
+            !clip_stays_active() || !unchanged(clip_ids[1]))
+            return fail("Animate selected clip owner differs from active clip");
+
+        if (!actions.invoke("animation.next_clip") || !wait_context(QStringLiteral("Second rig · Idle")) ||
+            mode->accessibleName() != QStringLiteral("Animate. Second rig · Idle. Switch to Setup."))
+            return fail("active clip identity");
+        const auto tick = viewport->authoring_tick();
+        if (!actions.invoke("animation.next_frame") || viewport->authoring_tick() == tick ||
+            context->text() != QStringLiteral("Second rig · Idle") || !unchanged(clip_ids[1]))
+            return fail("stable context while seeking");
+
+        if (!actions.invoke("animation.mode") || !wait_context(QStringLiteral("Rig: Second rig")) ||
+            mode->text() != "Setup" || !unchanged(clip_ids[1]))
+            return fail("registered action mode switch");
+
+        viewport->preview_character(clip_ids[2]);
+        if (!wait_context(QStringLiteral("Rig: Second rig · Preview: Linked preview")))
+            return fail("linked preview context");
+        mode->click();
+        if (!wait_context(QStringLiteral("Second rig · Idle · Preview: Linked preview")) || !unchanged(clip_ids[2]))
+            return fail("compatible linked preview");
+        if (!actions.invoke("animation.previous_clip") ||
+            !wait_context(QStringLiteral("First rig · Idle · Clip cannot animate preview · Selection: Second rig · Preview: Linked preview")) ||
+            !clip_stays_active() || !unchanged(clip_ids[2]))
+            return fail("incompatible linked preview");
+        if (!actions.invoke("animation.mode") ||
+            !wait_context(QStringLiteral("Rig: Second rig · Preview: Linked preview")) || !unchanged(clip_ids[2]))
+            return fail("return to linked Setup preview");
+        viewport->set_pose_mode(true);
+        if (!wait_context(QStringLiteral("Character: Linked preview"))) return fail("linked pose context");
+
+        const std::string long_name = "<b>Linked preview</b> " + std::string(100, 'W');
+        const auto full_name = QString::fromStdString(long_name);
+        if (!project.execute(RenameObject{clip_ids[2], long_name}) ||
+            !wait_context(QStringLiteral("Character: %1").arg(full_name))) return fail("rename");
+        if (context->sizeHint().width() > 260 || !mode->accessibleName().contains(full_name) ||
+            context->accessibleName() != QStringLiteral("Character: %1").arg(full_name) ||
+            !mode->toolTip().contains("&lt;b&gt;Linked preview&lt;/b&gt;")) return fail("bounded label with full plain text");
+
+        viewport->new_project();
+        if (!wait_context(QStringLiteral("Pose Mode (temporary) · No rig selected")) || !viewport->authoring_pose())
+            return fail("document replacement clears identities and retains Pose Mode");
+        mode->click();
+        if (!wait_context(QStringLiteral("No active clip · No rig selected"))) return fail("empty Animate");
+        qInfo() << "Setup/Animate mode context verified";
+        return true;
+    }
+
     bool exercise_selection_groups(const foundation::input::ActionRegistry& actions) {
         using namespace foundation;
         const auto fail = [](const char* step) {
@@ -1924,7 +2063,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool psd_smoke = arguments.contains(QStringLiteral("--psd-import-smoke"));
     const bool python_smoke = arguments.contains(QStringLiteral("--python-console-smoke"));
     const bool hierarchy_columns_smoke = arguments.contains(QStringLiteral("--hierarchy-columns-smoke"));
-    const bool workspace_smoke = hierarchy_columns_smoke || python_smoke || psd_smoke || atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
+    const bool authoring_context_smoke = arguments.contains(QStringLiteral("--authoring-context-smoke"));
+    const bool workspace_smoke = authoring_context_smoke || hierarchy_columns_smoke || python_smoke || psd_smoke || atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke || arguments.contains(QStringLiteral("--gpu-audio-smoke")))
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2801,6 +2941,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             };
             bind_dock_sync(bind_dock_sync, views);
         }
+        rig_controls->on_authoring_context([&workspaces](const QString& context) {
+            workspaces->set_authoring_context(context);
+        });
 
         if (profile_at < 0)
             if (auto profile = foundation::input::ShortcutProfile::deserialize(
@@ -2901,6 +3044,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                                viewport->document().traversal().empty() && !viewport->project_dirty();
             if (hierarchy_columns_smoke) {
                 app.exit(fresh && rig_controls && rig_controls->exercise_mode_tree() ? 0 : 1);
+                return;
+            }
+            if (authoring_context_smoke) {
+                app.exit(fresh && animation_panel && rig_controls &&
+                    window.exercise_authoring_context(*animation_panel, actions) ? 0 : 1);
                 return;
             }
 #ifdef FOUNDATION_VIEWPORT_FORMAT

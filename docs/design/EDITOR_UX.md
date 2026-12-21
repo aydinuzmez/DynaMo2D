@@ -1,7 +1,8 @@
 # Editor UX model
 
-Status: implemented and verified on native macOS ARM64 Release for the current editor panels and
-grouped menus. Windows physical keyboard and mnemonic behavior remain NOT VERIFIED. This document
+Status: implemented and verified on native macOS ARM64 Release for the current editor panels,
+grouped menus and Setup/Animate context candidate. Windows physical keyboard and mnemonic behavior
+remain NOT VERIFIED. This document
 records the UX decisions that complement [the editor visual system](EDITOR_VISUAL_SYSTEM.md); the
 surface placement and visual tokens stay with UI design.
 
@@ -40,9 +41,18 @@ default shortcut bindings or the centralized `InputRouter` input model.
 
 ### Switch Setup / Animate
 
-- The Mode button shows the compact label `Setup` or `Animate` and remains checkable; its accessible
-  name is the full action label `Setup / Animate`, so assistive technology can address both states
-  while the visible label changes with the current mode.
+- The Mode button shows the compact label `Setup` or `Animate` and remains checkable. Directly beneath
+  the Mode row, a read-only single-line context label identifies the selected rig, preview character,
+  active clip and any selection or compatibility qualifier. Setup distinguishes an edit rig from a
+  linked or temporary pose preview; Animate identifies the active clip and owning rig and explains
+  when the clip cannot animate an embedded preview.
+- The context label is plain text, skipped by keyboard focus and right-elided at the panel width. Its
+  tooltip and accessible name retain the full context. The Mode button's accessible name combines
+  current mode, full context and destination, for example
+  `Animate. Second rig · Idle. Switch to Setup.`, while its accessible description keeps the
+  `Setup / Animate. Shortcut: <chord>` hint. Context refresh leaves the active clip, selection,
+  project revision and undo/redo history unchanged; document replacement clears old identities and
+  preserves the temporary Pose Mode preference.
 - `Animation > Setup/Animate Mode` is absent from the menu because the panel owns the control;
   the action stays on `ActionRegistry`, keeps the default `cmd + TAB` binding and is listed in
   Shortcut Settings.
@@ -72,7 +82,7 @@ disabled controls are skipped by Qt at runtime.
 
 | Panel | Focus order |
 |---|---|
-| Tools | Mode -> Transform (Move, Rotate, Scale, Shear, Create) -> Mesh (Vertices, Edges, Faces, UV, Split Edge, Warp) -> Paint (Weights) -> View (Play Forward, Focus View), skipping controls hidden by the preset or disabled by availability |
+| Tools | Mode -> Transform (Move, Rotate, Scale, Shear, Create) -> Mesh (Vertices, Edges, Faces, UV, Split Edge, Warp) -> Paint (Weights) -> View (Play Forward, Focus View), skipping the non-focusable context label and controls hidden by the preset or disabled by availability |
 | Viewport | Grid -> Overlays -> Bones -> Bone Names -> Wireframe -> Nearest -> Light Background -> Restore Defaults -> Zoom To Fit -> Zoom To 100% -> Frame Selection -> Flip View Horizontally -> Reload Images |
 
 Focus rings remain visible on every panel button, checkbox, reset button and dock header through the
@@ -84,7 +94,8 @@ native window; Windows focus behavior and screen-reader announcements remain pen
 | Control | Accessible name | Accessible description |
 |---|---|---|
 | Tool / quick view button (non-checkable) | Visible short label, e.g. `Move` | Full action label, then `. Shortcut: <chord>` when assigned, e.g. `Translate. Shortcut: V` |
-| Setup / Animate mode button | Full action label `Setup / Animate` | Full action label plus active shortcut hint, e.g. `Setup / Animate. Shortcut: cmd + TAB` |
+| Setup / Animate mode button | Current mode, full context and destination, e.g. `Animate. Second rig · Idle. Switch to Setup.` | Action label plus active shortcut hint, e.g. `Setup / Animate. Shortcut: cmd + TAB` |
+| Authoring context label | Full plain-text context, e.g. `Rig: Second rig` | Non-interactive single-line label, skipped by Tab; tooltip carries the full mode/context/destination summary |
 | Display checkbox | Visible option label, e.g. `Grid` | `Viewport display option.` plus `. Shortcut: <chord>` when assigned |
 | Restore Defaults | `Restore Defaults` (matches visible label) | `Restore viewport display defaults` |
 | Section headings | Descriptive heading text | Non-interactive label, skipped by Tab |
@@ -113,6 +124,12 @@ Native macOS ARM64 Release evidence for this pass:
   deduplication and grouped top-level menu structure.
 - `foundation_editor --preferences-smoke` exit 0: keyboard access, Cancel, persistence and Restore
   Defaults for viewport preferences.
+- `foundation_editor --authoring-context-smoke` exit 0 at the default scale and
+  `QT_SCALE_FACTOR=0.5`: duplicate rig/clip names, multi-rig selection, stable active clip
+  ownership, temporary pose and linked preview contexts, incompatible clip preview feedback,
+  long HTML-like plain-text names, bounded label width, full accessible metadata, document
+  replacement and unchanged revision/history. This is Qt accessible-property coverage; a
+  screen-reader announcement audit is not claimed by this test.
 - `foundation_input_tests`: `Input.ShortcutHintMatchesReferenceAndUpdatesWithProfile` passes,
   covering reference matching, empty lookups, profile updates and reset alongside the existing
   input tests.
@@ -133,8 +150,12 @@ Limits and unverified areas:
 
 - `editor/input/input.hpp` / `input.cpp`: `ShortcutManager::binding_text` for active-profile hint
   lookup.
-- `editor/application/workspaces.cpp` / `.hpp`: panel `make_button` accessible properties, explicit
-  `setTabOrder` chains, `sync_shortcut_hints`, reset feedback and `exercise_panels` UX checks.
+- `editor/application/workspaces.cpp` / `.hpp`: panel `make_button` accessible properties,
+  `AuthoringContextLabel`, `set_authoring_context`, explicit `setTabOrder` chains,
+  `sync_shortcut_hints`, reset feedback and `exercise_panels` UX checks.
+- `editor/application/rig_controls.hpp`: `publish_authoring_context` from the Inspector/clip refresh
+  path and `on_authoring_context` callback wiring.
+- `editor/application/main.cpp`: `exercise_authoring_context` native fixture and callback registration.
 - `editor/application/shortcut_settings.cpp` / `.hpp`: optional profile-change callback after the
   shortcut dialog closes.
 - `editor/application/main.cpp`: initial hint sync after saved-profile load and callback wiring.

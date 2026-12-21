@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a read-only authoring context beneath the Tools panel Setup/Animate control, showing the selected rig, preview character, active clip and compatibility feedback without changing selection, revision or history. Verified on native macOS ARM64 Release at the default scale and half scale; hardware keyboard, screen-reader and Windows native verification remain open.
+
 - Enabled soft selection for FFD world X and Y axis scaling in Animate, with weighted coordinate tests and native macOS ARM64 Release verification.
 
 - Added dockable Tools and Viewport panels, a stable preset dock map, task-grouped top-level menus, accessible panel labels, explicit keyboard focus order, active-profile shortcut hints and Restore Defaults feedback. Verified on native macOS ARM64 Release; Windows keyboard and screen-reader verification remains open.

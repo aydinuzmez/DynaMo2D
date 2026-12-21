@@ -5788,7 +5788,31 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     const auto history = project.history_usage();
     const auto dirty = project.dirty();
     if (!s.actions.invoke("mesh.viewport_bind_overlay")) return false;
-    const auto observe = [&](bool reverse, const QString& framebuffer = {}) {
+    const auto bring_host_forward = [&] {
+        if (auto* host = s.panel.window()) {
+            host->show();
+            host->raise();
+            host->activateWindow();
+            QT_WARNING_PUSH
+            QT_WARNING_DISABLE_DEPRECATED
+            QApplication::setActiveWindow(host);
+            QT_WARNING_POP
+        }
+    };
+    const auto ensure_exposed = [&] {
+        if (s.viewport.isExposed()) return true;
+        bring_host_forward();
+        QEventLoop wait;
+        QTimer poll;
+        QObject::connect(&poll, &QTimer::timeout, &wait, [&] {
+            if (s.viewport.isExposed()) wait.quit();
+        });
+        poll.start(10);
+        QTimer::singleShot(1000, &wait, &QEventLoop::quit);
+        wait.exec();
+        return s.viewport.isExposed();
+    };
+    const auto observe_once = [&](bool reverse, const QString& framebuffer = {}) {
         QEventLoop loop;
         auto previous = s.playback.time();
         int frames = 0;
@@ -5869,6 +5893,13 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
                                             s.viewport.isExposed() && frames > samples_at_hide);
         if (probe) qInfo() << "Mesh playback exposure probe result" << probe_passed << frames;
         return valid && frames == 5 && *captured && probe_passed;
+    };
+    const auto observe = [&](bool reverse, const QString& framebuffer = {}) {
+        if (!ensure_exposed()) return false;
+        if (observe_once(reverse, framebuffer)) return true;
+        if (s.viewport.isExposed()) return false;
+        qInfo() << "Outline playback retrying after restored viewport exposure" << reverse;
+        return ensure_exposed() && observe_once(reverse, framebuffer);
     };
     s.playback.seek(s.compiled->clip().duration / 2);
     if (!observe(false) || !observe(true)) return false;
@@ -5957,7 +5988,10 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     constexpr Transform2D affine{{-1, 0.35, 0, 1}, {}};
     if (!project.execute(UpdateTransform{selected, affine})) return false;
     refresh();
-    if (!s.compiled || !s.actions.invoke("mesh.viewport_vertices")) return false;
+    const auto activate_vertices = [&] {
+        return s.actions.invoke("tool.translate") && s.actions.invoke("mesh.viewport_vertices");
+    };
+    if (!s.compiled || !activate_vertices()) return false;
     const auto affine_revision = project.revision();
     const auto affine_history = project.history_usage();
     const auto affine_attachment = project.object(selected);
@@ -5995,6 +6029,7 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     // Hold the clock, artwork and camera fixed so unrelated pixels cannot satisfy
     // the overlay check. Capture through the same Metal framebuffer readback.
     const auto capture_frame = [&](const QString& path) {
+        if (!ensure_exposed()) return std::shared_ptr<const render::Image>{};
         QEventLoop loop;
         const auto saved = std::make_shared<bool>(false);
         s.viewport.capture(path, [saved, guard = QPointer(&loop)](bool ok) {
@@ -6017,6 +6052,7 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
     qInfo() << "Reflected shear bind-only framebuffer pixels" << added;
     if (added < 500) return false;
 
+    if (!ensure_exposed()) return false;
     QEventLoop owner_loop;
     const auto owner_start = s.playback.time();
     auto owner_tick = owner_start;
@@ -6045,7 +6081,7 @@ bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& d
             owner_valid &= s.timer.isActive() && s.viewport.previewed_character() == owner &&
                 s.viewport.selected_object() == selected && s.viewport.exercise_bind_overlay_frame(false) &&
                 s.viewport.exercise_visible_mesh(selected) && !s.viewport.exercise_visible_mesh(peer_attachment) &&
-                s.actions.invoke("mesh.viewport_vertices");
+                activate_vertices();
         } else {
             owner_valid &= s.timer.isActive() && s.viewport.previewed_character() == owner &&
                 s.viewport.selected_object() == selected &&

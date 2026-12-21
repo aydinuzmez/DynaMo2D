@@ -964,6 +964,7 @@ class RigControls {
             qInfo("Native Create Bone document replacement and fresh gesture verified");
             if (!viewport_.exercise_mesh_viewport({}, {}, true)) return fail(__LINE__);
             qInfo("Integration project reopened with the authored bone pose");
+            refresh();
             return true;
         }
 
@@ -1117,7 +1118,9 @@ class RigControls {
         const auto geometry = project.object(mesh);
         if (std::get<MeshDefinition>(geometry->rig).vertices.size() !=
             std::get<MeshDefinition>(original_geometry->rig).vertices.size() + 1) return fail(__LINE__);
-        if (!viewport_.exercise_mesh_viewport({}, ember)) return fail(__LINE__);
+        const auto session = viewport_.project_session();
+        if (!viewport_.exercise_mesh_viewport({}, ember) || viewport_.project_session() != session)
+            return fail(__LINE__);
         const auto switched_revision = project.revision();
         viewport_.preview_character(ember);
         viewport_.prepare_authoring_frame();
@@ -1459,8 +1462,9 @@ class RigControls {
             kind_filter_->setCurrentIndex(0);
             search_->setText("No matching selected row");
             if (selection_visibility_->text() != "2 selected · 2 hidden by filters" ||
-                !reveal_selection_->isEnabled()) return false;
+                !reveal_selection_->isEnabled() || !await_hierarchy_focus()) return false;
             reveal_selection_->setFocus(Qt::TabFocusReason);
+            if (!reveal_selection_->hasFocus()) return false;
             QKeyEvent press(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
             QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
             QApplication::sendEvent(reveal_selection_, &press);
@@ -5902,6 +5906,13 @@ class RigControls {
         return true;
     }
 
+    /// Receives the context from the same selection and clip refresh that updates the Inspector.
+    void on_authoring_context(std::function<void(const QString&)> callback) {
+        authoring_context_changed_ = std::move(callback);
+        publish_authoring_context(animating_(), viewport_.authoring_pose(),
+                                  property_animation_ ? property_animation_->hierarchy_clip() : nullptr);
+    }
+
     void refresh() {
         auto& project = viewport_.document();
         const auto id = viewport_.selected_object();
@@ -6111,6 +6122,7 @@ class RigControls {
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
         if (refresh_layout) {
+            publish_authoring_context(animate, posed, clip);
             auto scopes = QStringList{};
             if (!animate) {
                 if (posed && character) scopes.append(rig_edit_scope(character));
@@ -8027,6 +8039,63 @@ class RigControls {
     static ObjectId item_id(const QTreeWidgetItem& item) {
         return {item.data(0, Qt::UserRole).toULongLong(), item.data(0, Qt::UserRole + 1).toULongLong()};
     }
+    void publish_authoring_context(bool animate, bool posed,
+                                   const std::shared_ptr<const CompiledAnimation>& clip) const {
+        if (!authoring_context_changed_) return;
+        const auto& project = viewport_.document();
+        const auto preview = project.object(viewport_.previewed_character());
+        const auto* link = preview ? std::get_if<CharacterDefinition>(&preview->rig) : nullptr;
+        QString preview_context;
+        if (link) {
+            const auto format = !animate && posed ? QStringLiteral("Character: %1") : QStringLiteral("Preview: %1");
+            preview_context = format.arg(QString::fromStdString(preview->name));
+            if (link->external)
+                preview_context += QStringLiteral(" (external read-only source)");
+        }
+
+        std::set<ObjectId> owners;
+        for (const auto id : viewport_.selected_objects()) {
+            const auto record = project.object(id);
+            auto owner = ObjectId{};
+            if (const auto* animation = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr)
+                owner = animation->rig;
+            else if (const auto* character = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr)
+                owner = character->skeleton;
+            else
+                owner = skeleton_owner(id);
+            if (owner) owners.insert(owner);
+        }
+        QStringList selected_rigs;
+        for (const auto owner : owners)
+            if (const auto rig = viewport_.inspector_source(owner))
+                selected_rigs.append(QString::fromStdString(rig->name));
+
+        const auto selection_context = selected_rigs.isEmpty() ? QStringLiteral("No rig selected")
+            : selected_rigs.size() == 1 ? QStringLiteral("Rig: %1").arg(selected_rigs.front())
+            : QStringLiteral("Multiple rigs: %1").arg(selected_rigs.join(QStringLiteral(", ")));
+        QStringList context;
+        if (animate) {
+            const auto record = clip ? project.object(clip->id()) : std::nullopt;
+            const auto rig = clip ? project.object(clip->clip().rig) : std::nullopt;
+            if (record && rig) {
+                context.append(QStringLiteral("%1 · %2").arg(QString::fromStdString(rig->name),
+                                                             QString::fromStdString(record->name)));
+                if (link && !link->external && link->skeleton != clip->clip().rig)
+                    context.append(QStringLiteral("Clip cannot animate preview"));
+                if (!selected_rigs.isEmpty() && (owners.size() != 1 || !owners.contains(rig->id)))
+                    context.append(QStringLiteral("Selection: %1").arg(selected_rigs.join(QStringLiteral(", "))));
+            } else {
+                context.append(QStringLiteral("No active clip"));
+                context.append(selection_context);
+            }
+        } else if (!posed || !link) {
+            if (posed) context.append(QStringLiteral("Pose Mode (temporary)"));
+            context.append(selection_context);
+        }
+        if (!preview_context.isEmpty()) context.append(preview_context);
+        authoring_context_changed_(context.join(QStringLiteral(" · ")));
+    }
+
     QString rig_edit_scope(ObjectId target) const {
         const auto& project = viewport_.document();
         const auto row = project.object(target);
@@ -10081,6 +10150,7 @@ class RigControls {
     Revision property_revision_{};
     std::uint64_t property_session_{};
     AnimationPanel* property_animation_{};
+    std::function<void(const QString&)> authoring_context_changed_;
     QLabel *inspector_ = nullptr, *inspector_context_ = nullptr, *inspector_edit_scope_ = nullptr;
     QGroupBox *transform_group_{}, *property_group_{};
     QFormLayout *transform_fields_{}, *property_fields_{};

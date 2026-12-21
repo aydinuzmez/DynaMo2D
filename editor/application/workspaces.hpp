@@ -17,6 +17,7 @@ class QMainWindow;
 class QAction;
 class QDockWidget;
 class QSettings;
+class QToolButton;
 class QWidget;
 
 namespace foundation::input { class ActionRegistry; class ShortcutManager; }
@@ -36,6 +37,8 @@ class Workspaces {
     void reset();
     void maximize_viewport();
     void switch_mode(bool animate);
+    /// Updates the read-only authoring context beneath the mode action.
+    void set_authoring_context(const QString& context);
     void set_main_window_minimized(bool minimized);
     void sync_panels();
     void sync_shortcut_hints(const input::ShortcutManager& shortcuts);
@@ -75,6 +78,8 @@ class Workspaces {
     QMap<QString, QWidget*> tool_widgets_;
     QMap<QString, QLabel*> tool_sections_;
     QMap<QString, QStringList> section_actions_;
+    QLabel* authoring_context_{};
+    QToolButton* mode_button_{};
 };
 
 } // namespace foundation

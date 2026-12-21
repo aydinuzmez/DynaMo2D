@@ -37,6 +37,7 @@
 #include <QFocusEvent>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QSaveFile>
 #include <QTemporaryDir>
@@ -229,6 +230,34 @@ using MeshElement = std::array<std::uint32_t, 3>;
 Vector2 mesh_world(const render::Item& item, std::uint32_t index) {
     const auto& vertex = item.mesh->vertices[index];
     return item.transform.local_to_world({vertex.x, vertex.y});
+}
+void raise_fixture_host(QWidget& window) {
+    window.show();
+    window.raise();
+    window.activateWindow();
+    QT_WARNING_PUSH
+    QT_WARNING_DISABLE_DEPRECATED
+    QApplication::setActiveWindow(&window);
+    QT_WARNING_POP
+}
+bool ensure_fixture_exposed(QWidget& window, QWindow& viewport) {
+    if (viewport.isExposed()) return true;
+    raise_fixture_host(window);
+    QEventLoop wait;
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, &wait, [&] {
+        if (viewport.isExposed()) wait.quit();
+    });
+    poll.start(10);
+    QTimer::singleShot(1000, &wait, &QEventLoop::quit);
+    wait.exec();
+    return viewport.isExposed();
+}
+void watch_fixture_exposure(QWidget& window, QWindow& viewport, QTimer& timer) {
+    QObject::connect(&timer, &QTimer::timeout, &timer, [&window, &viewport] {
+        if (!viewport.isExposed()) raise_fixture_host(window);
+    });
+    timer.start(100);
 }
 std::set<MeshElement> mesh_elements(const render::Mesh& mesh, bool edges, bool faces) {
     std::set<MeshElement> result;
@@ -8539,8 +8568,8 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         item = mesh_item();
         if (!item || item->mesh->indices.size() < 3)
             return false;
-        const auto at = camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
-            mesh_world(*item, item->mesh->indices[1]) + mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0));
+        // Keep the deterministic stroke probe on a mesh vertex across viewport layouts.
+        const auto at = camera_.screen(mesh_world(*item, item->mesh->indices[0]));
         const auto revision = document().revision();
         const auto before_stroke = document().history_usage();
         const auto linked_owner = previewed_character();
@@ -8636,8 +8665,7 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
         const auto initial_brush = weight_brush_;
         const auto before_bone_change = document().revision();
         const auto before_bone_history = document().history_usage();
-        const auto weight_center = camera_.screen((mesh_world(*item, item->mesh->indices[0]) +
-            mesh_world(*item, item->mesh->indices[1]) + mesh_world(*item, item->mesh->indices[2])) * (1.0 / 3.0));
+        const auto weight_center = camera_.screen(mesh_world(*item, item->mesh->indices[0]));
         if (!send(QEvent::MouseButtonPress, weight_center, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_)
             return false;
         bones->setCurrentIndex(other_bone);
@@ -8884,42 +8912,45 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             return false;
         qInfo("Native Weights dock controlled exposure loss rejected late release");
 #ifdef FOUNDATION_VIEWPORT_FORMAT
-        const auto path = project_path();
-        QFile saved(path);
-        if (!saved.open(QIODevice::ReadOnly)) return false;
-        const auto bytes = saved.readAll();
-        saved.close();
-        const auto baseline = ProjectFormat::decode(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
-        if (!baseline) return false;
-        const auto expected_reopen = ProjectFormat::encode(**baseline);
-        const auto session = project_session();
-        scene_.prepare();
-        item = mesh_item();
-        if (!expected_reopen || !item || item->mesh->indices.empty()) return false;
-        const auto old_point = camera_.screen(mesh_world(*item, item->mesh->indices.front()));
-        if (!send(QEvent::MouseButtonPress, old_point, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_ ||
-            !open_project(path) || project_session() == session)
-            return false;
-        send(QEvent::MouseButtonRelease, old_point, Qt::LeftButton, {});
-        const auto reopened = ProjectFormat::encode(document());
-        if (paint_gesture_ || scene_.previewed_weight_vertices() != 0 || !reopened ||
-            *reopened != *expected_reopen || document().history_usage().undo_entries != 0 ||
-            document().history_usage().redo_entries != 0)
-            return false;
-        preview_character(linked_owner);
-        if (!restore_weights()) return false;
-        const auto reopened_revision = document().revision();
-        const auto* reopened_item = mesh_item();
-        if (!reopened_item || reopened_item->mesh->indices.size() < 3) return false;
-        const auto& indices = reopened_item->mesh->indices;
-        const auto reopened_point = camera_.screen((mesh_world(*reopened_item, indices[0]) +
-            mesh_world(*reopened_item, indices[1]) + mesh_world(*reopened_item, indices[2])) * (1.0 / 3.0));
-        if (!send(QEvent::MouseButtonPress, reopened_point, Qt::LeftButton, Qt::LeftButton) ||
-            !paint_gesture_ || !send(QEvent::MouseButtonRelease, reopened_point, Qt::LeftButton, {}) ||
-            document().revision() != reopened_revision + 1 || document().history_usage().undo_entries != 1 ||
-            !document().undo())
-            return false;
-        qInfo("Native Weights dock document replacement rejected late release and recovered editing");
+        // The integration run owns unsaved edits and its caller keeps the current document.
+        if (!interrupt_character) {
+            const auto path = project_path();
+            QFile saved(path);
+            if (!saved.open(QIODevice::ReadOnly)) return false;
+            const auto bytes = saved.readAll();
+            saved.close();
+            const auto baseline = ProjectFormat::decode(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+            if (!baseline) return false;
+            const auto expected_reopen = ProjectFormat::encode(**baseline);
+            const auto session = project_session();
+            scene_.prepare();
+            item = mesh_item();
+            if (!expected_reopen || !item || item->mesh->indices.empty()) return false;
+            const auto old_point = camera_.screen(mesh_world(*item, item->mesh->indices.front()));
+            if (!send(QEvent::MouseButtonPress, old_point, Qt::LeftButton, Qt::LeftButton) || !paint_gesture_ ||
+                !open_project(path) || project_session() == session)
+                return false;
+            send(QEvent::MouseButtonRelease, old_point, Qt::LeftButton, {});
+            const auto reopened = ProjectFormat::encode(document());
+            if (paint_gesture_ || scene_.previewed_weight_vertices() != 0 || !reopened ||
+                *reopened != *expected_reopen || document().history_usage().undo_entries != 0 ||
+                document().history_usage().redo_entries != 0)
+                return false;
+            preview_character(linked_owner);
+            if (!restore_weights()) return false;
+            const auto reopened_revision = document().revision();
+            const auto* reopened_item = mesh_item();
+            if (!reopened_item || reopened_item->mesh->indices.size() < 3) return false;
+            const auto& indices = reopened_item->mesh->indices;
+            const auto reopened_point = camera_.screen((mesh_world(*reopened_item, indices[0]) +
+                mesh_world(*reopened_item, indices[1]) + mesh_world(*reopened_item, indices[2])) * (1.0 / 3.0));
+            if (!send(QEvent::MouseButtonPress, reopened_point, Qt::LeftButton, Qt::LeftButton) ||
+                !paint_gesture_ || !send(QEvent::MouseButtonRelease, reopened_point, Qt::LeftButton, {}) ||
+                document().revision() != reopened_revision + 1 || document().history_usage().undo_entries != 1 ||
+                !document().undo())
+                return false;
+            qInfo("Native Weights dock document replacement rejected late release and recovered editing");
+        }
 #endif
         if (!dock->close() || dock->isVisible()) return false;
         qInfo("Native Weights dock selected-vertex numeric assignment verified");
@@ -9119,7 +9150,7 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
     };
     QTemporaryDir captures;
     if (!captures.isValid()) return fail(__LINE__);
-    const auto capture_frame = [&](const QString& name) -> std::shared_ptr<const render::Image> {
+    const auto capture_frame_once = [&](const QString& name) -> std::shared_ptr<const render::Image> {
         const auto filename = captures.filePath(name);
         QEventLoop loop;
         auto completed = std::make_shared<bool>(false);
@@ -9127,6 +9158,9 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
             *completed = success;
             if (guard) guard->quit();
         });
+        QTimer watch;
+        watch_fixture_exposure(window, *this, watch);
+        const auto stop_watch = qScopeGuard([&watch] { watch.stop(); });
         QTimer::singleShot(5000, &loop, &QEventLoop::quit);
         loop.exec();
         QFile file(filename);
@@ -9134,6 +9168,14 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
         const auto bytes = file.readAll();
         return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
                                    static_cast<std::size_t>(bytes.size())});
+    };
+    const auto capture_frame = [&](const QString& name) -> std::shared_ptr<const render::Image> {
+        if (!ensure_fixture_exposed(window, *this)) return {};
+        auto frame = capture_frame_once(name);
+        if (frame || isExposed()) return frame;
+        qInfo() << "Pinned weight capture retrying after restored viewport exposure" << name;
+        return ensure_fixture_exposed(window, *this) ? capture_frame_once(name) :
+            std::shared_ptr<const render::Image>{};
     };
     const auto feedback_color_error = [&](const render::Image& frame, Vector2 projected, double influence) {
         const auto srgb = [](double linear) { return 255 * (1.055 * std::pow(linear, 1.0 / 2.4) - 0.055); };
@@ -9290,6 +9332,8 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
             return fail(__LINE__);
         falloff_frames[probe] = capture_frame(probe == 0 ? QStringLiteral("falloff-linear.png") :
                                                         QStringLiteral("falloff-quartic.png"));
+        // The fixture sends Escape straight to the viewport, as a click would focus it.
+        if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
         QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
         QCoreApplication::sendEvent(this, &cancel);
         if (!falloff_frames[probe] || paint_gesture_ || document().object(owner) != authored ||
@@ -9418,8 +9462,15 @@ bool Viewport::exercise_pinned_weight_dock(QWidget& window) {
     if (!paint_gesture_ || paint_gesture_->changes.empty()) return fail(__LINE__);
     paint_at_vertex(QEvent::MouseButtonRelease);
     if (document().revision() != rejected_revision + 1 || document().object(owner) != painted ||
-        document().history_usage().undo_entries != rejected_history.undo_entries + 1 || !same_sources())
+        document().history_usage().undo_entries != rejected_history.undo_entries + 1 || !same_sources()) {
+        qWarning() << "Pinned repeated smooth stroke" << "revision delta"
+                   << (document().revision() - rejected_revision) << "object matches"
+                   << (document().object(owner) == painted) << "history delta"
+                   << (document().history_usage().undo_entries - rejected_history.undo_entries)
+                   << "sources match" << same_sources() << "gesture" << bool(paint_gesture_)
+                   << mesh_edit_message_;
         return fail(__LINE__);
+    }
     scene_.prepare();
     item = mesh_item();
     if (!item || !painted_geometry || item->mesh->vertices.size() != painted_geometry->geometry.vertices.size())
@@ -9910,7 +9961,7 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
             for (std::uint32_t i = 0; i < item->mesh->vertices.size(); ++i) result.push_back(mesh_world(*item, i));
         return result;
     };
-    const auto capture_pixels = [&]() -> std::shared_ptr<const render::Image> {
+    const auto capture_pixels_once = [&]() -> std::shared_ptr<const render::Image> {
         const auto file = files.filePath("viewport.png");
         QEventLoop loop;
         auto completed = std::make_shared<bool>(false);
@@ -9918,11 +9969,22 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
             *completed = ok;
             if (guard) guard->quit();
         });
+        QTimer watch;
+        watch_fixture_exposure(window, *this, watch);
+        const auto stop_watch = qScopeGuard([&watch] { watch.stop(); });
         QTimer::singleShot(2000, &loop, &QEventLoop::quit);
         if (!*completed) loop.exec();
         const auto bytes = read(file);
         return *completed ? render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.data()),
                                                 static_cast<std::size_t>(bytes.size())}) : nullptr;
+    };
+    const auto capture_pixels = [&]() -> std::shared_ptr<const render::Image> {
+        if (!ensure_fixture_exposed(window, *this)) return {};
+        auto pixels = capture_pixels_once();
+        if (pixels || isExposed()) return pixels;
+        qInfo() << "Weight copy capture retrying after restored viewport exposure";
+        return ensure_fixture_exposed(window, *this) ? capture_pixels_once() :
+            std::shared_ptr<const render::Image>{};
     };
     const auto pixel_delta = [&](const auto& left, const auto& right, double x) -> std::optional<std::size_t> {
         if (!left || !right || left->width != right->width || left->height != right->height) return {};
@@ -10136,6 +10198,7 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
         !wait_for([&] { return !apply->isEnabled(); })) return fail(__LINE__);
 
     // Keep the ordinary viewport Deselect check after focus loss clears the preview.
+    if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
     QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
     QCoreApplication::sendEvent(this, &escape);
     if (!mesh_selection_.empty()) return fail(__LINE__);
@@ -10263,7 +10326,15 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
     const auto selection_before_escape = mesh_selection_;
     for (auto* control : std::array<QWidget*, 3>{preview, mapping, status}) {
         if (projection && control == mapping) continue;
-        control->setFocus();
+        control->setFocus(Qt::OtherFocusReason);
+        if (QApplication::activeWindow() != control->window() || QApplication::focusWidget() != control) {
+            // The fixture sends Qt key events directly, so activate its host even when another app is in front.
+            QT_WARNING_PUSH
+            QT_WARNING_DISABLE_DEPRECATED
+            QApplication::setActiveWindow(control->window());
+            QT_WARNING_POP
+            control->setFocus(Qt::OtherFocusReason);
+        }
         if (!wait_for([&] { return QApplication::focusWidget() == control; }) ||
             !weight_copy_ready() || !apply->isEnabled()) return fail(__LINE__);
         auto* const focused = QApplication::focusWidget();
@@ -10484,6 +10555,8 @@ bool Viewport::exercise_weight_binding_dock(QWidget& window) {
         return mesh_selection_.size() == 1 && mesh_selection_.contains({index, index, index});
     };
     const auto clear_vertices = [&] {
+        // The fixture sends Escape straight to the viewport, as a click would focus it.
+        if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QCoreApplication::sendEvent(this, &escape);
         pick->setChecked(false);
@@ -10530,11 +10603,22 @@ bool Viewport::exercise_weight_binding_dock(QWidget& window) {
     auto master_all = master_selected;
     master_all.vertices[1].influences = rigid_row;
     master_all.vertices[2].influences = excluded_lock_row;
-    if (!open_dock({}) || !set_lock(true) || !click_vertex(0) ||
-        !transact(*automatic, mesh_id, master_selected, owner, owner_before) || !clear_vertices() ||
-        !transact(*automatic, mesh_id, master_all, owner, owner_before) ||
-        !reopen(files.filePath("master-reopen.dynamo"), {}, master_all))
+    if (!open_dock({})) { qWarning() << "Auto Weights master open"; return fail(__LINE__); }
+    if (!set_lock(true)) { qWarning() << "Auto Weights master lock"; return fail(__LINE__); }
+    if (!click_vertex(0)) { qWarning() << "Auto Weights master select"; return fail(__LINE__); }
+    if (!transact(*automatic, mesh_id, master_selected, owner, owner_before)) {
+        qWarning() << "Auto Weights master first reset";
         return fail(__LINE__);
+    }
+    if (!clear_vertices()) { qWarning() << "Auto Weights master clear"; return fail(__LINE__); }
+    if (!transact(*automatic, mesh_id, master_all, owner, owner_before)) {
+        qWarning() << "Auto Weights master all reset";
+        return fail(__LINE__);
+    }
+    if (!reopen(files.filePath("master-reopen.dynamo"), {}, master_all)) {
+        qWarning() << "Auto Weights master reopen";
+        return fail(__LINE__);
+    }
     dock->close();
     if (!open_project(fixture) || !open_dock(owner) || !set_lock(true) || !click_vertex(1))
         return fail(__LINE__);
@@ -11293,6 +11377,17 @@ bool Viewport::exercise_boundary_weld_dock(QWidget& window) {
         !same_bytes("pinned preview master file", original_bytes.toStdString(), read(master_path).toStdString()) ||
         !expect("open master after pinned refusal", true, open_project(master_path)) ||
         !activate("activate master after pinned refusal", {})) return false;
+    const auto* host = qobject_cast<QMainWindow*>(&window);
+    auto* container = host ? host->centralWidget() : nullptr;
+    if (!expect("found viewport container", true, container != nullptr)) return false;
+    const auto minimum = container->minimumSize(), maximum = container->maximumSize();
+    const auto capture_size = container->size();
+    // Compare the same framebuffer coordinates while dock contents and layouts change.
+    container->setFixedSize(capture_size);
+    const auto restore_container = qScopeGuard([container, minimum, maximum] {
+        container->setMinimumSize(minimum);
+        container->setMaximumSize(maximum);
+    });
     const auto before = state();
 
     const auto rgba = [](const render::Image& image, int x, int y) {
@@ -11329,6 +11424,9 @@ bool Viewport::exercise_boundary_weld_dock(QWidget& window) {
     };
     const auto capture_pixels = [&](const char* checkpoint, bool hide_weight_indicators = true)
         -> std::shared_ptr<const render::Image> {
+        if (!expect(checkpoint, capture_size, this->size())) return {};
+        const auto scale = devicePixelRatio();
+        const auto camera = camera_;
         // The selection outline follows mesh connectivity and loses the internal seam after welding.
         // Keep the Weights tool active so the dedicated weld preview markers still draw.
         const QScopedValueRollback hide_outlines(overlays_, false);
@@ -11365,6 +11463,13 @@ bool Viewport::exercise_boundary_weld_dock(QWidget& window) {
                                                  static_cast<std::size_t>(bytes.size())});
         if (!decoded) qWarning() << "Boundary weld framebuffer PNG decode failed" << checkpoint
                                  << "bytes read" << bytes.size();
+        else if (!expect(checkpoint, capture_size * scale, image_size(*decoded)) ||
+                 !expect(checkpoint, scale, devicePixelRatio()) ||
+                 camera.viewport != camera_.viewport || camera.center != camera_.center ||
+                 camera.zoom != camera_.zoom || camera.flipped_x != camera_.flipped_x) {
+            qWarning() << "Boundary weld framebuffer coordinates changed during capture" << checkpoint;
+            return {};
+        }
         return decoded;
     };
     const auto compare_pixels = [&](const char* checkpoint, const auto& left, const auto& right,

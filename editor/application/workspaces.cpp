@@ -51,6 +51,36 @@ namespace foundation {
 namespace {
 const QStringList presets{"Rigging", "Animation", "Mesh Editing", "Weight Painting", "Deformation", "Rig Controls"};
 
+class AuthoringContextLabel final : public QLabel {
+  public:
+    explicit AuthoringContextLabel(QWidget* parent) : QLabel(parent) {
+        setTextFormat(Qt::PlainText);
+        // The label elides to the available panel width and must not widen the dock.
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setContentsMargins(5, 0, 5, 0);
+        setObjectName(QStringLiteral("dynamo.authoring-context"));
+    }
+
+    QSize sizeHint() const override {
+        auto size = QLabel::sizeHint();
+        size.setWidth(std::min(size.width(), 260));
+        return size;
+    }
+
+    QSize minimumSizeHint() const override {
+        return {0, QLabel::minimumSizeHint().height()};
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        const auto area = contentsRect();
+        QPainter painter(this);
+        const auto visible = fontMetrics().elidedText(text(), Qt::ElideRight, area.width());
+        style()->drawItemText(&painter, area, Qt::AlignLeading | Qt::AlignVCenter,
+                             palette(), isEnabled(), visible, foregroundRole());
+    }
+};
+
 bool save_workspace_image(const QPixmap& pixmap, const QString& path) {
     if (pixmap.isNull()) return false;
     const auto rgba = pixmap.toImage().convertToFormat(QImage::Format_RGBA8888);
@@ -239,9 +269,10 @@ void Workspaces::build_panels(input::ActionRegistry& actions) {
         const auto found = actions.actions().find(id);
         if (found == actions.actions().end()) return nullptr;
         auto* button = new QToolButton(&parent);
-        button->setObjectName(QStringLiteral("dynamo.tool.") + id);
-        button->setProperty("actionId", id);
         const bool mode = id == QStringLiteral("animation.mode");
+        button->setObjectName(mode ? QStringLiteral("dynamo.mode-button")
+                                   : QStringLiteral("dynamo.tool.") + id);
+        button->setProperty("actionId", id);
         const auto visible_label = short_label(id);
         const auto full_label = found->second.label;
         button->setText(visible_label);
@@ -260,6 +291,7 @@ void Workspaces::build_panels(input::ActionRegistry& actions) {
         button->setDefaultAction(action);
         toolbar_actions_.insert(id, action);
         tool_widgets_.insert(id, button);
+        if (mode) mode_button_ = button;
         return button;
     };
 
@@ -325,6 +357,9 @@ void Workspaces::build_panels(input::ActionRegistry& actions) {
     };
     auto* mode_row = section_row("mode", "Mode");
     place_row(mode_row, "mode", "animation.mode");
+    authoring_context_ = new AuthoringContextLabel(tools_content);
+    tools_layout->addWidget(authoring_context_);
+    set_authoring_context(QStringLiteral("No rig selected"));
     auto* transform_grid = section("transform", "Transform");
     place(transform_grid, "transform", "tool.translate", 0, 0);
     place(transform_grid, "transform", "tool.rotate", 0, 1);
@@ -445,11 +480,12 @@ void Workspaces::sync_shortcut_hints(const input::ShortcutManager& shortcuts) {
         const auto hint = shortcuts.binding_text(it.key());
         const auto tooltip = hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint;
         const auto description = hint.isEmpty() ? label : label + QStringLiteral(". Shortcut: ") + hint;
+        const bool mode = it.key() == QStringLiteral("animation.mode");
         if (auto* button = qobject_cast<QToolButton*>(it.value())) {
-            button->setToolTip(tooltip);
+            if (!mode) button->setToolTip(tooltip);
             button->setAccessibleDescription(description);
         }
-        if (auto* action = toolbar_actions_.value(it.key())) action->setToolTip(tooltip);
+        if (auto* action = toolbar_actions_.value(it.key()); action && !mode) action->setToolTip(tooltip);
     }
     for (std::size_t i = 0; i < display_checks_.size(); ++i) {
         auto* box = display_checks_[i];
@@ -606,6 +642,24 @@ void Workspaces::switch_mode(bool animate) {
         mode->setText(animate ? QStringLiteral("Animate") : QStringLiteral("Setup"));
         if (mode->isCheckable()) mode->setChecked(animate);
     }
+    set_authoring_context(authoring_context_ ? authoring_context_->text()
+                                             : QStringLiteral("No rig selected"));
+}
+
+void Workspaces::set_authoring_context(const QString& context) {
+    auto* action = toolbar_actions_.value("animation.mode");
+    if (!action || !mode_button_ || !authoring_context_) return;
+    const auto destination = animate_ ? QStringLiteral("Setup") : QStringLiteral("Animate");
+    const auto accessible_name = QStringLiteral("%1. %2. Switch to %3.").arg(action->text(), context, destination);
+    if (mode_button_->accessibleName() == accessible_name) return;
+
+    authoring_context_->setText(context);
+    authoring_context_->setAccessibleName(context);
+    const auto tooltip = QStringLiteral("<p>%1</p>").arg(accessible_name.toHtmlEscaped());
+    authoring_context_->setToolTip(tooltip);
+    action->setToolTip(tooltip);
+    mode_button_->setToolTip(tooltip);
+    mode_button_->setAccessibleName(accessible_name);
 }
 
 void Workspaces::update_toolbar() {
@@ -750,8 +804,10 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     auto* dopesheet = item("animation.show_dopesheet");
     auto* animations = item("view.animations");
     auto* ghosting = item("animation.ghosting");
+    const auto* animation_browser = window_.findChild<QDockWidget*>("animations");
     auto* tabs = docks_[2]->findChild<QTabWidget*>();
-    if (!tree || !graph || !dopesheet || !animations || !ghosting || !tabs) return fail(__LINE__);
+    if (!tree || !graph || !dopesheet || !animations || !ghosting || !animation_browser || !tabs)
+        return fail(__LINE__);
     const auto* colors = item("view.slot_color");
     const auto* weights = item("mesh.show_weights");
     if (!colors || !weights || item("view.audio") || colors->isEnabled() || weights->isEnabled() ||
@@ -767,11 +823,9 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     docks_[2]->setFloating(true);
     docks_[2]->hide();
     if (graph->isChecked() || !actions.invoke("animation.mode")) return fail(__LINE__);
-    if (!actions.invoke("view.animations") || !actions.invoke("view.playback")) return fail(__LINE__);
-    if (animations->isChecked() != !docks_[2]->isHidden()) {
-        qWarning() << "Animation visibility mismatch" << animations->isChecked() << docks_[2]->isHidden();
+    if (!actions.invoke("view.animations") || animations->isChecked() != !animation_browser->isHidden())
         return fail(__LINE__);
-    }
+    if (!actions.invoke("view.playback") || docks_[2]->isHidden()) return fail(__LINE__);
     if (!actions.invoke("animation.ghosting") || !actions.invoke("animation.mode")) {
         qWarning() << "Animation mode restore action failed";
         return fail(__LINE__);
@@ -1075,10 +1129,20 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     const auto focus_sequence = [&](QWidget* first, const std::vector<QWidget*>& expected) {
         if (!first || expected.empty() || expected.front() != first) return false;
         window_.activateWindow();
+        if (QApplication::activeWindow() != &window_) {
+            // The fixture sends Qt Tab events directly, so activate its host even when another app is in front.
+            QT_WARNING_PUSH
+            QT_WARNING_DISABLE_DEPRECATED
+            QApplication::setActiveWindow(&window_);
+            QT_WARNING_POP
+        }
         QCoreApplication::processEvents();
         first->setFocus(Qt::TabFocusReason);
         QCoreApplication::processEvents();
-        if (QApplication::focusWidget() != first) return false;
+        if (QApplication::focusWidget() != first) {
+            qWarning() << "Panel focus seed mismatch" << first->objectName() << QApplication::focusWidget();
+            return false;
+        }
         for (std::size_t i = 1; i < expected.size(); ++i) {
             if (!send_tab(QApplication::focusWidget()) || QApplication::focusWidget() != expected[i]) {
                 qWarning() << "Panel focus order mismatch at" << i << expected[i]->objectName()

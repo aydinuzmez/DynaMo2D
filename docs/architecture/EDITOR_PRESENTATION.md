@@ -10,13 +10,17 @@ Setup and Animate share the existing document, selection and undo history. The A
 
 Menu, toolbar and hierarchy context menu actions bind through the ActionRegistry. Mode restrictions apply to those surfaces, shortcut matching and direct action dispatch. A momentary action can still receive its release after becoming unavailable. Editor-specific checks such as whether the selected bone can accept a new child and whether the active clip supports a property continue to guard its authoring path.
 
-The authoring toolbar invokes existing action IDs through the ActionRegistry. The native shell palette and common style rules live in one editor module. Viewport rendering and existing custom canvas colors remain under their own presentation code.
+The docked Tools panel invokes existing action IDs through the ActionRegistry. The native shell palette and common style rules live in one editor module. Viewport rendering and existing custom canvas colors remain under their own presentation code.
+
+The Setup and Animate control is followed by a read-only plain-text context label in the Tools panel. Setup identifies the selected rig or linked character pose target, distinguishes a character preview from an edit target, and labels temporary rig poses. Animate identifies the active clip and its owning rig. The label identifies a selection from another rig separately and explains when the active clip cannot animate an embedded character preview. Pinned previews identify their external read-only source. Updates come from the existing Inspector refresh path and leave the active clip, selection and history intact. Long labels elide within the panel, while the tooltip and mode button's accessible name retain the full context and destination mode. Selection, clip and document changes update the label.
 
 Mode and editor-context predicates live on registered actions and drive both Qt enabled state and execution. The registry reevaluates predicates before shortcut and direct dispatch. Selection, project revision, authoring scope and mode transitions refresh bound actions. Viewport bone creation checks for one eligible parent and an invertible placement frame. New Skeleton creates an independent root. The separate New Bone dialog and slot, attachment, skin and constraint actions retain their own command-specific prerequisites. Runtime command validation still checks persistent edits.
 
 ## Views
 
 The Views menu binds existing action IDs through the ActionRegistry. Tree, Inspector, Rig Controls and Metrics use the existing Qt docks. Dock visibility signals update the menu checkmarks, including after workspace restore. Animation views share one dock. Dopesheet and Timeline point to its timeline tab, and Graph and Curves point to its graph tab. Setup can open those tabs on request. Animations, Playback Controls and Ghosting are available from the Views menu in Animate.
+
+In the classic Timeline layout, Views uses the Animations browser dock for the Animations checkmark. Playback Controls opens or focuses the Timeline. The alternate Timeline layout opens its clip selector through the Animations action.
 
 Skins and character preview open their existing choosers. Slot Color reveals the supported tint property in the Inspector. Mesh Tools and Weights open the existing geometry and weights controls when a mesh is selected. Weight editing is Setup-only. Outline uses the viewport selection-overlays action. These entries reuse the current document, authoring rules and user layouts.
 
@@ -71,7 +75,7 @@ The viewport weight tool starts from effective weights in an embedded linked-cha
 
 ## Mode-aware transform tools
 
-Mode availability flows from the ActionRegistry to the View and Rig menu actions and the authoring toolbar. Setup Pose Mode reflects the viewport's pose state. Its commit and reset commands remain Setup actions. The viewport validates each transform gesture against the current selection and target. Selecting a transform tool cancels an in-flight mesh preview before leaving mesh editing. Animate uses existing clip-scoped transforms and stages manual edits for Key Edited or commits Auto Key as a single batch. See the [tool matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6).
+Mode availability flows from the ActionRegistry to the View and Rig menu actions and the Tools panel. Setup Pose Mode reflects the viewport's pose state. Its commit and reset commands remain Setup actions. The viewport validates each transform gesture against the current selection and target. Selecting a transform tool cancels an in-flight mesh preview before leaving mesh editing. Animate uses existing clip-scoped transforms and stages manual edits for Key Edited or commits Auto Key as a single batch. See the [tool matrix](../design/MODE_AWARE_EDITOR_WORKSPACE.md#work-item-6).
 
 ## Mode-aware constraint Inspector
 

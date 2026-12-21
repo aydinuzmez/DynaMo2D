@@ -43,6 +43,7 @@ All persistent edits stay on the Command API and every action stays on the Actio
 - Presets change visibility and the active tab only. Hierarchy, Inspector, Tools and Viewport stay visible in every preset; Weight Painting keeps the hierarchy for weight-focused object selection.
 - Animation opens in Animation and Deformation; Rig Controls opens and raises Rig Controls. Animation timeline height hint is 220 px in Setup and 240 px in Animate.
 - The former top authoring toolbar is the dockable Tools panel with the same actions and per-preset visibility; Viewport display checkboxes and quick view actions live in the Viewport panel.
+- The Tools panel Mode row is followed by a read-only, non-focusable single-line context label (`dynamo.authoring-context`) that identifies the selected rig, preview character, active clip and compatibility feedback; full text is retained in its tooltip and accessible metadata.
 - Panel-owned tool and display actions are registered on the ActionRegistry without duplicate menu items; shortcuts and Shortcut Settings keep them reachable. Menus keep one-shot commands and Views panel toggles.
 - One top-level Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences; shortcut_settings.cpp extends the menu created by animation_panel.cpp and main.cpp adds display settings.
 
@@ -68,6 +69,9 @@ the section labels hide when all their tools are hidden.
 | Paint | `tool.weights` | Weights |
 | View | `animation.play_forward` | Play |
 | View | `workspace.maximize_viewport` | Focus View |
+
+The Mode control is followed by a non-focusable, plain-text, right-elided authoring context
+label (`dynamo.authoring-context`). Its tooltip and accessible name retain the full context.
 
 ## Viewport panel
 
@@ -286,23 +290,23 @@ Total: **296** registered actions across **8** menus or groups.
 
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1076` | menu |
-| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:987` | dialog |
-| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:850` | dialog |
-| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:985` | dialog |
-| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:828` | menu |
-| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:846` | dialog |
-| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:847` | dialog |
-| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:834` | dialog |
-| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:986` | dialog |
-| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:965` | dialog |
-| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:975` | dialog |
-| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:961` | dialog |
-| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:993` | dialog |
-| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:989` | dialog |
-| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:848` | menu |
-| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:849` | dialog |
-| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:827` | dialog |
+| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1077` | menu |
+| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:988` | dialog |
+| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:851` | dialog |
+| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:986` | dialog |
+| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:829` | menu |
+| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:847` | dialog |
+| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:848` | dialog |
+| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:835` | dialog |
+| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:987` | dialog |
+| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:966` | dialog |
+| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:976` | dialog |
+| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:962` | dialog |
+| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:994` | dialog |
+| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:990` | dialog |
+| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:849` | menu |
+| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:850` | dialog |
+| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:828` | dialog |
 
 #### Mesh
 
@@ -411,7 +415,7 @@ Total: **296** registered actions across **8** menus or groups.
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
 | `settings.shortcuts` | Keyboard Shortcuts… | existing | yes |  |  |  |  | `editor/application/shortcut_settings.cpp:426` | dialog |
-| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:126` | dialog |
+| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:127` | dialog |
 
 #### View
 
@@ -509,28 +513,28 @@ Total: **296** registered actions across **8** menus or groups.
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
 | `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5041` | menu |
-| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2691` | menu |
+| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2820` | menu |
 | `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5054` | menu |
-| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2694` | menu |
-| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2692` | menu |
-| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2690` | menu |
-| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2693` | menu |
+| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2823` | menu |
+| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2821` | menu |
+| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2819` | menu |
+| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2822` | menu |
 
 #### Workspace
 
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:91` | menu |
-| `workspace.deformation` | Deformation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:91` | menu |
-| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no | yes |  |  |  | `editor/application/workspaces.cpp:144` | tools-panel |
-| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:91` | menu |
-| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:96` | dialog |
-| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:118` | dialog |
-| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:143` | menu |
-| `workspace.rig_controls` | Rig Controls | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:91` | menu |
-| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:91` | menu |
-| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:113` | dialog |
-| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:91` | menu |
+| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
+| `workspace.deformation` | Deformation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
+| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no | yes |  |  |  | `editor/application/workspaces.cpp:173` | tools-panel |
+| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
+| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:125` | dialog |
+| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:147` | dialog |
+| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:172` | menu |
+| `workspace.rig_controls` | Rig Controls | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
+| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
+| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:142` | dialog |
+| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
 
 ## Dynamic action groups
 
@@ -551,6 +555,7 @@ Total: **296** registered actions across **8** menus or groups.
 - [x] Long top-level menus keep root commands at the top and organize the remaining actions into task submenus: Animation, File, View, Rig, Mesh, Workspace and Views; all action ids and shortcuts stay unchanged.
 - [x] The Diagnostics dock toggle lives in Views > Docks instead of a duplicate one-item top-level menu.
 - [x] UX flows, explicit focus order, accessible names/states, profile-refreshed shortcut hints and Restore Defaults feedback are recorded in `docs/design/EDITOR_UX.md` and covered by `exercise_panels`.
+- [x] The Tools panel Mode row is followed by a read-only, non-focusable elided context label with full tooltip and accessible text; `editor.authoring-context` covers its refresh and metadata.
 - [ ] Moving dialog-driven property editors into Inspector sections remains a future UI follow-up.
 
 ## Sources

@@ -123,6 +123,9 @@ LAYOUT_FACTS = (
     "timeline height hint is 220 px in Setup and 240 px in Animate.",
     "The former top authoring toolbar is the dockable Tools panel with the same actions and per-preset "
     "visibility; Viewport display checkboxes and quick view actions live in the Viewport panel.",
+    "The Tools panel Mode row is followed by a read-only, non-focusable single-line context label "
+    "(`dynamo.authoring-context`) that identifies the selected rig, preview character, active clip and "
+    "compatibility feedback; full text is retained in its tooltip and accessible metadata.",
     "Panel-owned tool and display actions are registered on the ActionRegistry without duplicate menu items; "
     "shortcuts and Shortcut Settings keep them reachable. Menus keep one-shot commands and Views panel toggles.",
     "One top-level Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences; "
@@ -1099,7 +1102,10 @@ def render_markdown(snapshot: dict) -> str:
               "the section labels hide when all their tools are hidden.", "",
               "| Section | Action | Button label |", "|---|---|---|"]
     lines += [f"| {t['section']} | `{t['id']}` | {t['label']} |" for t in snapshot["toolbar"]]
-    lines += ["", "## Viewport panel", "",
+    lines += ["",
+              "The Mode control is followed by a non-focusable, plain-text, right-elided authoring context",
+              "label (`dynamo.authoring-context`). Its tooltip and accessible name retain the full context.",
+              "", "## Viewport panel", "",
               "Docked right below Inspector, tabbed with Rig Controls. Display checkboxes mirror the viewport",
               "preference callback and persist to QSettings; quick view commands are momentary actions.", "",
               "| Group | Preference or action | Label |", "|---|---|---|"]
@@ -1180,6 +1186,7 @@ def render_markdown(snapshot: dict) -> str:
         "- [x] Long top-level menus keep root commands at the top and organize the remaining actions into task submenus: Animation, File, View, Rig, Mesh, Workspace and Views; all action ids and shortcuts stay unchanged.",
         "- [x] The Diagnostics dock toggle lives in Views > Docks instead of a duplicate one-item top-level menu.",
         "- [x] UX flows, explicit focus order, accessible names/states, profile-refreshed shortcut hints and Restore Defaults feedback are recorded in `docs/design/EDITOR_UX.md` and covered by `exercise_panels`.",
+        "- [x] The Tools panel Mode row is followed by a read-only, non-focusable elided context label with full tooltip and accessible text; `editor.authoring-context` covers its refresh and metadata.",
         "- [ ] Moving dialog-driven property editors into Inspector sections remains a future UI follow-up.",
         "",
         "## Sources",
@@ -1292,6 +1299,7 @@ def findings(snapshot: dict, report: dict, output: Path) -> str:
         "",
         "- Menu homes still carry dialog and one-shot commands: " + ", ".join(f"`{m}`" for m in snapshot["menus"]) + ".",
         f"- The Tools panel hosts {len(snapshot['toolbar'])} actions in Mode, Transform, Mesh, Paint and View sections; visibility is per preset.",
+        "- The Mode row is followed by a read-only, non-focusable authoring context label for the selected rig, preview character and active clip.",
         "- The Viewport panel hosts seven display checkboxes and five quick view commands, synced with viewport preferences.",
         f"- {sum(not a['menu_entry'] for a in snapshot['actions'])} panel-owned actions are registered on the ActionRegistry without duplicate menu items.",
         "- One Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences.",

@@ -16,6 +16,7 @@ for later UI and UX passes.
 
 - Menu homes still carry dialog and one-shot commands: `Animation`, `File`, `Mesh`, `Rig`, `Settings`, `View`, `Views`, `Workspace`.
 - The Tools panel hosts 15 actions in Mode, Transform, Mesh, Paint and View sections; visibility is per preset.
+- The Mode row is followed by a read-only, non-focusable authoring context label for the selected rig, preview character and active clip.
 - The Viewport panel hosts seven display checkboxes and five quick view commands, synced with viewport preferences.
 - 27 panel-owned actions are registered on the ActionRegistry without duplicate menu items.
 - One Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences.

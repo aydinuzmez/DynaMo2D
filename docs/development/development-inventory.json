@@ -3381,14 +3381,15 @@
             {
               "id": "DYN-P07-AC22",
               "title": "Setup and Animate separation",
-              "workflow": "Backlog",
+              "workflow": "Testing",
               "verification": "PARTIAL",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L171"
+                "docs/development/PHASE_07_VERIFICATION.md#criterion-22-setup-and-animate-edit-context",
+                "docs/design/EDITOR_UX.md"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The toolbar displays current mode. The Inspector disables Setup authoring fields in Animate. Expanded context availability and feedback remain open.",
+              "acceptance_evidence": "The Tools panel Setup/Animate control is paired with a read-only, non-focusable plain-text authoring context label for the selected rig, preview character, active clip and selection or compatibility qualifiers. Native macOS ARM64 Release editor.authoring-context passed at the default scale and QT_SCALE_FACTOR=0.5, and the focused workspace, input, workspace-restart, mode-integration and full mesh smoke checks passed. Criterion 22 remains Testing / PARTIAL pending hardware keyboard, screen-reader and native Windows verification.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
