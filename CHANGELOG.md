@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Completed native macOS ARM64 window and Hierarchy dock resize profiling with 240 Debug and Release probes at effective 2× and 3× scales; broader release stability and packaging remain open.
+
 - Added a read-only authoring context beneath the Tools panel Setup/Animate control, showing the selected rig, preview character, active clip and compatibility feedback without changing selection, revision or history. Verified on native macOS ARM64 Release at the default scale and half scale; hardware keyboard, screen-reader and Windows native verification remain open.
 
 - Enabled soft selection for FFD world X and Y axis scaling in Animate, with weighted coordinate tests and native macOS ARM64 Release verification.

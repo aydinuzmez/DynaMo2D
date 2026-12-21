@@ -1673,10 +1673,11 @@
             {
               "id": "DYN-P05-AC13",
               "title": "Timeline and Dopesheet",
-              "workflow": "Backlog",
-              "verification": "PARTIAL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
-                "docs/development/PHASE_05_VERIFICATION.md#L21"
+                "docs/development/PHASE_05_VERIFICATION.md#L21",
+                "docs/development/PHASE_05_1_VERIFICATION.md#L43"
               ],
               "subtasks": [
                 {
@@ -1695,7 +1696,7 @@
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Scrubbing, key editing, snap, zoom, selection, batch retiming and clip/channel selection work. Filtered multi-track lanes use rig hierarchy labels. Cross-track selection and a collapsible hierarchy are open.",
+              "acceptance_evidence": "Phase 05.1 reassessment PASS: functional parent/child collapse, visibility filters and stable cross-track selection and edits extend the original timeline. The historical Phase 05 PARTIAL result is preserved.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -4677,13 +4678,15 @@
             {
               "id": "DYN-P11-PLAN01",
               "title": "Investigate window resize performance",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
+                "docs/development/PERFORMANCE_BASELINE.md#window-and-hierarchy-dock-resize-timing",
                 "docs/development/ROADMAP.md"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
+              "acceptance_evidence": "Native macOS ARM64 Metal verification on Apple M4 Pro recorded 240 probes (30 launches per build, scale and operation) for window and Hierarchy dock resize at effective 2x and 3x in Debug and Release. Qt synchronous, request-to-draw, surface reconfiguration, GPU completion and presentation latencies are reported. Broader release stability and packaging remain separate.",
               "requirements": [
                 "Measure window and dock resizing, viewport surface reconfiguration, Qt layout and event processing.",
                 "Investigate GPU synchronization, Retina and high-DPI behavior.",
