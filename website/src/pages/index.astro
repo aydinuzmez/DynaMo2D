@@ -31,29 +31,8 @@ const open = currentDevelopment(snapshot.items);
     <span>{coverage.verified} of {coverage.total} applicable Core requirements verified</span>
    </div>
   </div>
-  <progress value={coverage.percentage} max="100" aria-label="Verified feature coverage" aria-describedby="phase-progress-metric"></progress>
-  <p>{coverage.implemented} implemented · {coverage.partial} partial · {coverage.missing} missing · {coverage.notApplicable} not applicable</p>
+  <progress value={coverage.percentage} max="100" aria-label="Verified feature coverage"></progress>
   <p>{progress.completed} of {progress.total} historical Core phases complete · <a href={base+'/roadmap/#release-overview'}>{readiness.ready ? 'Release gates passed' : 'Release gates open'}</a></p>
-  {active.map(({phase, total, percentage, label, segments}) => (
-   <div class="active-phase">
-    <div class="release-progress-row">
-     <h3>{phase.title}</h3>
-     {total > 0 && <span><strong>{percentage}%</strong> {label.toLowerCase()}</span>}
-    </div>
-    {total > 0 ? <>
-     <div class="progress-segments" aria-hidden="true">
-      {segments.filter(segment => segment.count > 0).map(({style, count}) => (
-       <span class={style} style={`flex-grow: ${count}`}></span>
-      ))}
-     </div>
-     <ul class="progress-legend" aria-label={`${phase.title} progress breakdown`}>
-      {segments.filter(({style, count}) => style !== 'failed' || count > 0).map(({style, label, count}) => (
-       <li><span class={style} aria-hidden="true"></span><strong>{count}</strong> {label}</li>
-      ))}
-     </ul>
-    </> : <p>No tracked tasks yet.</p>}
-   </div>
-  ))}
   <section class="current-development" aria-labelledby="current-development-title">
    <h3 id="current-development-title">Current development</h3>
    {open.length ? <ul>
