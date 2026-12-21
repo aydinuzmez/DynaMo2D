@@ -6,6 +6,9 @@
 #include "rig_controls.hpp"
 #include "workspaces.hpp"
 #include "editor_style.hpp"
+#ifdef Q_OS_MACOS
+#include "dock_reopen_macos.hpp"
+#endif
 #include "shortcut_settings.hpp"
 #include "renderer/png.hpp"
 #include "renderer/scene_renderer.hpp"
@@ -59,7 +62,6 @@
 #include <QStatusBar>
 #include <QTimer>
 #include <algorithm>
-#include <utility>
 
 namespace {
 
@@ -179,6 +181,7 @@ class EditorWindow final : public QMainWindow {
   public:
     foundation::Viewport* viewport = nullptr;
     QSettings* editor_settings = nullptr;
+    foundation::Workspaces* workspace_controller = nullptr;
 
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     void export_png_frames() {
@@ -1031,6 +1034,7 @@ class EditorWindow final : public QMainWindow {
         setWindowModified(false);
         auto* dock = new QDockWidget("Diagnostics", this);
         dock->setObjectName("diagnostics");
+        dock->setTitleBarWidget(new foundation::DockTabHeader(*this, *dock));
         auto* content = new QWidget(dock);
         auto* layout = new QVBoxLayout(content);
         project_metrics_ = new QLabel(content);
@@ -1709,6 +1713,16 @@ class EditorWindow final : public QMainWindow {
     }
 
   protected:
+#ifdef Q_OS_MACOS
+    void changeEvent(QEvent* event) override {
+        QMainWindow::changeEvent(event);
+        if (event->type() != QEvent::WindowStateChange) return;
+        const bool was_minimized = static_cast<QWindowStateChangeEvent*>(event)->oldState()
+            .testFlag(Qt::WindowMinimized);
+        if (isMinimized() == was_minimized) return;
+        if (workspace_controller) workspace_controller->set_main_window_minimized(isMinimized());
+    }
+#endif
     void closeEvent(QCloseEvent* event) override {
         if (viewport && !confirm_changes())
             event->ignore();
@@ -2136,6 +2150,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                         (!integration_smoke || (rig_controls && viewport->gpu_deformed_vertices() > 0 &&
                                                 rig_controls->exercise_mode_integration(writing))) &&
                         workspaces->exercise_restart(writing, actions);
+                    if (ok && qEnvironmentVariableIsSet("DYNAMO_DOCK_GESTURE_LIVE")) return;
                     app.exit(ok ? 0 : 1);
                 });
                 return;
@@ -2697,6 +2712,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         bind_view("mesh.show_weights", "Weights…");
         bind_view("rig.skin_select", "Skins…");
         bind_view("view.slot_color", "Slot Color");
+#ifdef FOUNDATION_PYTHON
+        if (auto* console = window.findChild<QDockWidget*>("pythonConsole"))
+            views->addAction(console->toggleViewAction());
+#endif
         bind_view("character.preview", "Preview Character…");
         auto* outline = bind_view("viewport.overlays", "Outline and Selection Overlays");
         outline->setCheckable(true);
@@ -2737,6 +2756,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (!data.isEmpty()) window.enable_recovery(QDir(data).filePath("Recovery"));
         }
         workspaces = std::make_unique<foundation::Workspaces>(window, actions, *workspace_settings);
+        window.workspace_controller = workspaces.get();
 
         if (profile_at < 0)
             if (auto profile = foundation::input::ShortcutProfile::deserialize(
@@ -2813,6 +2833,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         dock->show();
     }
     window.show();
+#ifdef Q_OS_MACOS
+    foundation::install_main_window_reopen(window);
+#endif
     if (workspace_capture)
         QTimer::singleShot(0, &app, [&] {
             const bool ok = workspaces && workspaces->capture_presets(*viewport, arguments.at(workspace_capture_at + 1), actions);
@@ -2912,6 +2935,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         });
     }
     const int result = app.exec();
+    window.workspace_controller = nullptr;
     return smoke && stage != Stage::finished && result == 0 ? 1 : result;
 }
 

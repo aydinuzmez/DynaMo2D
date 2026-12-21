@@ -2,8 +2,11 @@
 
 #include <QByteArray>
 #include <QMap>
+#include <QPointer>
+#include <QRect>
 #include <QString>
 #include <array>
+#include <utility>
 
 class QMainWindow;
 class QAction;
@@ -27,6 +30,7 @@ class Workspaces {
     void reset();
     void maximize_viewport();
     void switch_mode(bool animate);
+    void set_main_window_minimized(bool minimized);
     bool exercise_restart(bool writing, const input::ActionRegistry& actions);
     bool exercise_views(Viewport& viewport, const input::ActionRegistry& actions, const input::ShortcutManager& shortcuts);
     bool exercise_modes(const input::ActionRegistry& actions);
@@ -49,6 +53,8 @@ class Workspaces {
     QString active_;
     bool animate_ = false;
     QByteArray maximized_layout_;
+    QByteArray pre_minimize_layout_;
+    QList<std::pair<QPointer<QDockWidget>, QRect>> suspended_docks_;
     QMap<QString, QAction*> toolbar_actions_;
 };
 

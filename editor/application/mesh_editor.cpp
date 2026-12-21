@@ -1,3 +1,4 @@
+#include "dock_tab_header.hpp"
 #include "mesh_editor.hpp"
 
 #include "animation_panel.hpp"
@@ -1241,6 +1242,7 @@ class DeformerStackDock final : public QDockWidget {
     DeformerStackDock(QMainWindow& owner, Viewport& viewport, input::ActionRegistry& actions)
         : QDockWidget(QStringLiteral("Deformer Stack"), &owner), viewport_(viewport), actions_(actions) {
         setObjectName(QStringLiteral("dynamo.deformer-stack"));
+        setTitleBarWidget(new DockTabHeader(owner, *this));
         auto* content = new QWidget(this);
         auto* layout = new QVBoxLayout(content);
         mesh_label_ = new QLabel(content);
@@ -3444,6 +3446,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         input::InputContext::global, false, false, [open](input::Trigger) { open(MeshCanvasTool::vertex); }, mesh_selected});
     auto* weights_dock = new QDockWidget(QStringLiteral("Viewport Weights"), &window);
     weights_dock->setObjectName(QStringLiteral("dynamo.viewport-weights"));
+    weights_dock->setTitleBarWidget(new DockTabHeader(window, *weights_dock));
     auto* controls = new QWidget(weights_dock);
     auto* weights_form = new QFormLayout(controls);
     weights_dock->setWidget(controls);

@@ -1,4 +1,6 @@
 #pragma once
+
+#include "dock_tab_header.hpp"
 #include "../viewport/viewport.hpp"
 #include "../transform_components.hpp"
 #include "inspector_properties.hpp"
@@ -75,6 +77,7 @@ class RigControls {
         menu->setObjectName(QStringLiteral("dynamo.rig-menu"));
         auto* dock = new QDockWidget(QStringLiteral("Rig hierarchy"), &window);
         dock->setObjectName("hierarchy");
+        dock->setTitleBarWidget(new DockTabHeader(window, *dock));
         auto* panel = new QWidget(dock);
         auto* layout = new QVBoxLayout(panel);
         search_ = new QLineEdit(panel);
@@ -161,6 +164,7 @@ class RigControls {
         reserve_name_column();
         auto* controls_dock = new QDockWidget("Rig Controls", &window);
         controls_dock->setObjectName("rigControls");
+        controls_dock->setTitleBarWidget(new DockTabHeader(window, *controls_dock));
         auto* controls_panel = new QWidget(controls_dock);
         auto* controls_layout = new QVBoxLayout(controls_panel);
         auto* control_buttons = new QHBoxLayout;
@@ -202,6 +206,7 @@ class RigControls {
         });
         auto* inspector_dock = new QDockWidget(QStringLiteral("Inspector"), &window);
         inspector_dock->setObjectName("inspector");
+        inspector_dock->setTitleBarWidget(new DockTabHeader(window, *inspector_dock));
         auto* scroll = new QScrollArea(inspector_dock);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);

@@ -1,5 +1,8 @@
 #include <QScopeGuard>
 #include "workspaces.hpp"
+#ifdef Q_OS_MACOS
+#include "dock_reopen_macos.hpp"
+#endif
 #include "../input/input.hpp"
 #include "../viewport/viewport.hpp"
 #include "renderer/png.hpp"
@@ -24,12 +27,38 @@
 #include <QScrollBar>
 #include <QTreeWidget>
 #include <QTabWidget>
+#include <QTabBar>
+#include <QRubberBand>
+#include <QApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QLabel>
+#include <QPushButton>
 #include <QVariantMap>
 #include <algorithm>
 
 namespace foundation {
 namespace {
 const QStringList presets{"Rigging", "Animation", "Mesh Editing", "Weight Painting", "Deformation", "Rig Controls"};
+
+bool save_workspace_image(const QPixmap& pixmap, const QString& path) {
+    if (pixmap.isNull()) return false;
+    const auto rgba = pixmap.toImage().convertToFormat(QImage::Format_RGBA8888);
+    render::Image image{static_cast<std::uint32_t>(rgba.width()),
+                        static_cast<std::uint32_t>(rgba.height()), {}};
+    const auto stride = static_cast<std::size_t>(image.width) * 4;
+    image.rgba.reserve(stride * image.height);
+    for (int y = 0; y < rgba.height(); ++y) {
+        const auto* row = rgba.constScanLine(y);
+        image.rgba.insert(image.rgba.end(), row, row + stride);
+    }
+    const auto png = render::encode_png(image);
+    QSaveFile file(path);
+    const auto size = static_cast<qint64>(png.size());
+    return !png.empty() && file.open(QIODevice::WriteOnly) &&
+           file.write(reinterpret_cast<const char*>(png.data()), size) == size && file.commit();
+}
+
 }
 
 Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSettings& settings)
@@ -37,6 +66,7 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
       window.findChild<QDockWidget*>("inspector"), window.findChild<QDockWidget*>("animation"),
       window.findChild<QDockWidget*>("rigControls")} {
     window_.setDockNestingEnabled(true);
+    window_.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Workspace"));
     using namespace input;
     const auto add = [&](QString id, QString label, auto run) {
@@ -137,7 +167,28 @@ bool Workspaces::restore(const QByteArray& layout) {
 }
 
 QByteArray Workspaces::current_layout() const {
+    if (!pre_minimize_layout_.isEmpty()) return pre_minimize_layout_;
     return maximized_layout_.isEmpty() ? window_.saveState(layout_version) : maximized_layout_;
+}
+
+void Workspaces::set_main_window_minimized(bool minimized) {
+    if (minimized) {
+        for (auto* dock : window_.findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
+            if (dock->isFloating() && !dock->isHidden()) suspended_docks_.append({dock, dock->geometry()});
+        }
+        if (suspended_docks_.isEmpty()) return;
+        pre_minimize_layout_ = current_layout();
+        for (const auto& [dock, geometry] : suspended_docks_)
+            if (dock) dock->hide();
+        return;
+    }
+    const auto docks = std::exchange(suspended_docks_, {});
+    pre_minimize_layout_.clear();
+    for (const auto& [dock, geometry] : docks) {
+        if (!dock || !dock->isFloating()) continue;
+        dock->setGeometry(geometry);
+        dock->show();
+    }
 }
 
 void Workspaces::apply_default(const QString& name) {
@@ -151,12 +202,21 @@ void Workspaces::apply_default(const QString& name) {
     window_.addDockWidget(mesh_layout ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea, docks_[1]);
     if (authoring_default) window_.splitDockWidget(docks_[0], docks_[1], Qt::Vertical);
     window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
+    if (auto* console = window_.findChild<QDockWidget*>("pythonConsole")) {
+        console->setFloating(false);
+        window_.removeDockWidget(console);
+        window_.addDockWidget(Qt::BottomDockWidgetArea, console);
+        window_.tabifyDockWidget(docks_[2], console);
+        console->setVisible(name == "Animation");
+        docks_[2]->raise();
+    }
     window_.setCorner(Qt::BottomRightCorner, animate_ ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
     window_.addDockWidget(Qt::RightDockWidgetArea, docks_[3]);
     docks_[3]->setVisible(name == "Rig Controls");
     docks_[0]->setVisible(name != "Weight Painting");
     docks_[1]->setVisible(animate_ || name != "Animation");
     docks_[2]->setVisible(name == "Animation" || name == "Deformation");
+    if (!docks_[2]->isHidden()) docks_[2]->raise();
     if (auto* diagnostics = window_.findChild<QDockWidget*>("diagnostics"))
         diagnostics->hide();
 
@@ -330,25 +390,8 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, c
         QPainter painter(&shell);
         painter.drawImage(window_.centralWidget()->geometry(), rendered);
         painter.end();
-        const auto save_image = [&](const QPixmap& pixmap, const QString& filename) {
-            if (pixmap.isNull()) return false;
-            const auto rgba = pixmap.toImage().convertToFormat(QImage::Format_RGBA8888);
-            render::Image image{static_cast<std::uint32_t>(rgba.width()),
-                                static_cast<std::uint32_t>(rgba.height()), {}};
-            const auto stride = static_cast<std::size_t>(image.width) * 4;
-            image.rgba.reserve(stride * image.height);
-            for (int y = 0; y < rgba.height(); ++y) {
-                const auto* row = rgba.constScanLine(y);
-                image.rgba.insert(image.rgba.end(), row, row + stride);
-            }
-            const auto png = render::encode_png(image);
-            QSaveFile file(output.filePath(filename));
-            const auto size = static_cast<qint64>(png.size());
-            return !png.empty() && file.open(QIODevice::WriteOnly) &&
-                   file.write(reinterpret_cast<const char*>(png.data()), size) == size && file.commit();
-        };
         const auto basename = name.toLower().replace(' ', '-');
-        if (!save_image(shell, basename + ".png")) return false;
+        if (!save_workspace_image(shell, output.filePath(basename + ".png"))) return false;
         if (name == "Setup Mode" || name == "Animate Mode") {
             auto* views = window_.findChild<QMenu*>("dynamo.views");
             if (!views) return false;
@@ -356,7 +399,7 @@ bool Workspaces::capture_presets(Viewport& viewport, const QString& directory, c
             QCoreApplication::processEvents();
             const auto menu_image = views->grab();
             views->hide();
-            if (!save_image(menu_image, basename + "-views.png")) {
+            if (!save_workspace_image(menu_image, output.filePath(basename + "-views.png"))) {
                 qWarning() << "Could not capture Views menu";
                 return false;
             }
@@ -400,7 +443,10 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     if (!actions.invoke("view.animations") || !actions.invoke("view.playback")) return fail(__LINE__);
     if (animations->isChecked() != !docks_[2]->isHidden() ||
         !actions.invoke("animation.ghosting") || !actions.invoke("animation.mode") ||
-        !docks_[2]->isFloating() || !docks_[2]->isHidden()) return fail(__LINE__);
+        !docks_[2]->isFloating() || !docks_[2]->isHidden()) {
+        qWarning() << "Animation after mode restore" << docks_[2]->isFloating() << docks_[2]->isHidden();
+        return fail(__LINE__);
+    }
     reset();
     if (docks_[2]->isFloating() || tree->isChecked() != !docks_[0]->isHidden()) return fail(__LINE__);
     auto& document = viewport.document();
@@ -435,6 +481,562 @@ bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& act
         if (!accepted) qWarning() << "Workspace restart assertion failed:" << phase;
         return accepted;
     };
+    const auto inspector_evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_DOCK_EVIDENCE");
+    if (!inspector_evidence.isEmpty()) {
+        const auto target_name = qEnvironmentVariable("DYNAMO_DOCK_HEADER_TARGET");
+        auto* target = target_name.isEmpty() ? docks_[1] : window_.findChild<QDockWidget*>(target_name);
+        if (!check(target, "target dock exists")) return false;
+        const auto grouped_workspace = target->windowTitle() + " Group";
+        const auto floating_workspace = target->windowTitle() + " Floating";
+        const auto standalone_group = target->windowTitle() + " from Standalone";
+        const auto standalone_edge = target->windowTitle() + " Standalone Edge";
+        auto* animation = docks_[2];
+        auto* console = window_.findChild<QDockWidget*>("pythonConsole");
+        auto* anchor = target == animation ? docks_[1] : animation;
+        auto* companion = target == console ? docks_[1] : console;
+        auto* title = target->titleBarWidget();
+        if (!check(console && title, "target and Console docks")) return false;
+        const auto native_tabs = [&]() -> QTabBar* {
+            for (auto* bar : window_.findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
+                QStringList names;
+                for (int tab = 0; tab < bar->count(); ++tab) names.append(bar->tabText(tab));
+                if (bar->isVisible() && names.contains(target->windowTitle()) &&
+                    names.contains(anchor->windowTitle()) && names.contains(companion->windowTitle())) return bar;
+            }
+            return nullptr;
+        };
+        const std::array edge_workspaces{
+            std::pair{Qt::LeftDockWidgetArea, QStringLiteral("Left")},
+            std::pair{Qt::RightDockWidgetArea, QStringLiteral("Right")},
+            std::pair{Qt::TopDockWidgetArea, QStringLiteral("Top")},
+            std::pair{Qt::BottomDockWidgetArea, QStringLiteral("Bottom")}
+        };
+        const auto edge_workspace_name = [&](Qt::DockWidgetArea area, bool full) {
+            const auto entry = std::ranges::find(edge_workspaces, area, &decltype(edge_workspaces)::value_type::first);
+            return QStringLiteral("Inspector %1 %2").arg(entry->second, full ? "Full" : "Viewport");
+        };
+        const auto save_edge_workspace = [&](Qt::DockWidgetArea area, bool full) {
+            return save_as(edge_workspace_name(area, full)) && activate("Rigging");
+        };
+        if (!writing && qEnvironmentVariable("DYNAMO_DOCK_GESTURE_LIVE") == "1") {
+            for (auto* dock : {target, anchor, companion, docks_[0], docks_[3]}) {
+                dock->setFloating(false);
+                window_.removeDockWidget(dock);
+            }
+            window_.addDockWidget(Qt::BottomDockWidgetArea, anchor);
+            window_.tabifyDockWidget(anchor, companion);
+            window_.tabifyDockWidget(anchor, target);
+            window_.addDockWidget(Qt::RightDockWidgetArea, docks_[0]);
+            window_.tabifyDockWidget(docks_[0], docks_[3]);
+            for (auto* dock : {target, anchor, companion, docks_[0], docks_[3]}) dock->show();
+            docks_[0]->raise();
+            if (qEnvironmentVariableIsSet("DYNAMO_DOCK_STANDALONE_LIVE")) {
+                window_.removeDockWidget(target);
+                window_.addDockWidget(Qt::LeftDockWidgetArea, target);
+                target->show();
+            }
+            target->raise();
+            return true;
+        }
+        if (!writing) {
+            if (!check(active_ == grouped_workspace && !target->isFloating() &&
+                       window_.tabifiedDockWidgets(target).contains(anchor) &&
+                       window_.tabifiedDockWidgets(target).contains(companion), "cold group membership"))
+                return false;
+            QCoreApplication::processEvents();
+            const auto* bar = native_tabs();
+            if (!check(bar && bar->tabText(bar->currentIndex()) == target->windowTitle() &&
+                       settings_.value("inspectorPilot/tabOrder").toStringList() ==
+                           QStringList{bar->tabText(0), bar->tabText(1), bar->tabText(2)},
+                       "cold active tab and order")) return false;
+            if (!check(activate(floating_workspace) && target->isFloating(), "cold floating dock"))
+                return false;
+            QCoreApplication::processEvents();
+            const auto expected = settings_.value("inspectorPilot/floatGeometry").toRect();
+            if (target->geometry() != expected) {
+                qWarning() << "Cold floating Inspector geometry expected" << expected << "actual" << target->geometry();
+                return check(false, "cold floating placement");
+            }
+            if (settings_.value("inspectorPilot/standaloneDrops").toBool()) {
+                auto* receiver = docks_[0];
+                auto* peer = docks_[3];
+                if (!check(activate(standalone_group) && !target->isFloating() &&
+                           window_.tabifiedDockWidgets(receiver).contains(target) &&
+                           window_.tabifiedDockWidgets(receiver).contains(peer),
+                           "cold standalone-to-group workspace")) return false;
+                if (!check(activate(standalone_edge), "activate cold standalone edge workspace")) return false;
+                QCoreApplication::processEvents();
+                if (!check(!target->isFloating() && window_.tabifiedDockWidgets(target).isEmpty() &&
+                           window_.tabifiedDockWidgets(receiver).contains(peer) &&
+                           target->geometry().center().x() > receiver->geometry().center().x(),
+                           "cold standalone edge workspace")) return false;
+                qInfo("Native standalone group and edge workspaces restored in separate process");
+            }
+            if (settings_.value("inspectorPilot/edgeWorkspaces").toBool()) {
+                for (const auto& entry : edge_workspaces) {
+                    const auto area = entry.first;
+                    for (const bool full : {false, true}) {
+                        const auto name = edge_workspace_name(area, full);
+                        if (!check(activate(name), "activate saved edge workspace")) return false;
+                        QCoreApplication::processEvents();
+                        const bool side = area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea;
+                        const bool left = area == Qt::LeftDockWidgetArea;
+                        const bool top = area == Qt::TopDockWidgetArea;
+                        const auto bounds = target->geometry();
+                        const auto reference = side ? anchor->geometry() : docks_[0]->geometry();
+                        const bool corners = side
+                            ? window_.corner(left ? Qt::BottomLeftCorner : Qt::BottomRightCorner) ==
+                                (full ? area : Qt::BottomDockWidgetArea)
+                            : window_.corner(top ? Qt::TopLeftCorner : Qt::BottomLeftCorner) ==
+                                (full ? area : Qt::LeftDockWidgetArea) &&
+                              window_.corner(top ? Qt::TopRightCorner : Qt::BottomRightCorner) ==
+                                (full ? area : Qt::RightDockWidgetArea);
+                        const bool extent = side
+                            ? (full ? bounds.bottom() >= reference.bottom() - 1 &&
+                                  (left ? bounds.right() < reference.left() : reference.right() < bounds.left())
+                                    : bounds.bottom() < reference.top())
+                            : (full ? bounds.right() >= reference.right() - 1 : bounds.right() < reference.left());
+                        const auto* peer = side ? anchor : docks_[0];
+                        if (!check(target->isVisible() && peer->isVisible() && !target->isFloating() &&
+                                   window_.dockWidgetArea(target) == area &&
+                                   window_.tabifiedDockWidgets(target).isEmpty() && corners && extent,
+                                   "cold edge workspace preserves dock area and extent")) {
+                            qWarning() << name << bounds << reference;
+                            return false;
+                        }
+                        qInfo() << "Cold workspace restored" << name;
+                    }
+                }
+            }
+            qInfo("Native dock header cold workspace restores group, tab order, active tab and floating placement");
+            return true;
+        }
+        const auto save_picture = [&](const QString& state, int width) {
+            QCoreApplication::processEvents();
+            if (target->width() != width) {
+                qWarning() << "Inspector screenshot width" << state << target->width() << "expected" << width;
+                return false;
+            }
+            QPixmap picture;
+            if (auto* bar = native_tabs(); state == "grouped" && bar) {
+                const auto origin = target->mapTo(&window_, QPoint{});
+                const auto top = bar->mapTo(&window_, QPoint{}).y();
+                picture = window_.grab(QRect(origin.x(), top, width, origin.y() + target->height() - top));
+            } else {
+                picture = target->grab();
+            }
+            return save_workspace_image(picture, QDir(inspector_evidence).filePath(
+                QStringLiteral("%1-%2.png").arg(state).arg(width)));
+        };
+        auto* menu_button = title->findChild<QPushButton*>("dynamoDockTabActions");
+        auto* dock_menu = menu_button ? menu_button->findChild<QMenu*>() : nullptr;
+        auto* tab_label = title->findChild<QLabel*>("dynamoDockSingleTab");
+        if (!check(dock_menu && tab_label, "Inspector keyboard menu")) return false;
+        const auto header_separated = [&] {
+            return tab_label->geometry().right() < menu_button->geometry().left() &&
+                menu_button->geometry().right() >= title->width() - 6;
+        };
+        window_.activateWindow();
+        // Match the real dock's lower bound so the cold window need not clamp fixture geometry.
+        const int capture_height = std::max(360, target->minimumSizeHint().height());
+        for (const int width : {360, 640}) {
+            window_.removeDockWidget(target);
+            target->setFloating(false);
+            window_.addDockWidget(Qt::RightDockWidgetArea, target);
+            target->setFixedSize(width, capture_height);
+            target->show();
+            QCoreApplication::processEvents();
+            const bool single = save_picture("single", width);
+            if (!single || title->height() <= 0 || !header_separated()) {
+                qWarning() << "Standalone Inspector title height" << title->height() << "hint" << title->sizeHint()
+                           << "dock visible" << target->isVisible() << "peer count"
+                           << window_.tabifiedDockWidgets(target).size();
+                return check(false, "standalone header");
+            }
+            menu_button->setFocus(Qt::TabFocusReason);
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
+            QApplication::sendEvent(menu_button, &press);
+            QApplication::sendEvent(menu_button, &release);
+            QCoreApplication::processEvents();
+            if (!check(dock_menu->isVisible(), "keyboard opens Inspector dock menu")) return false;
+            dock_menu->actions().front()->trigger();
+            dock_menu->close();
+            QCoreApplication::processEvents();
+            if (!check(target->isFloating() && save_picture("floating", width) && header_separated(), "floating tab header")) return false;
+            if (width == 640) {
+                if (qEnvironmentVariableIsSet("DYNAMO_DOCK_GESTURE_TEST") && target == docks_[1]) {
+                    const auto original = target->frameGeometry().topLeft();
+                    const auto free_point = window_.mapToGlobal(QPoint(-30, window_.height() / 2));
+                    const auto send = [&](QEvent::Type type, QPoint position, Qt::MouseButton button,
+                                          Qt::MouseButtons buttons) {
+                        QMouseEvent event(type, title->mapFromGlobal(position), position, button, buttons, {});
+                        QApplication::sendEvent(title, &event);
+                    };
+                    const auto begin = [&] {
+                        const auto start = title->mapToGlobal(QPoint(24, title->height() / 2));
+                        send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+                        send(QEvent::MouseMove, free_point, Qt::NoButton, Qt::LeftButton);
+                        return target->isFloating() && target->frameGeometry().topLeft() != original &&
+                            std::ranges::none_of(window_.findChildren<QLabel*>("dynamoDockSingleTab"),
+                                [](const auto* label) { return label->isVisible() &&
+                                    label->accessibleName() == "Dock drag preview"; });
+                    };
+                    if (!check(begin(), "floating Inspector content moves before release")) return false;
+                    QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                    QApplication::sendEvent(title, &cancel);
+                    send(QEvent::MouseButtonRelease, free_point, Qt::LeftButton, Qt::NoButton);
+                    QCoreApplication::processEvents();
+                    if (!check(target->frameGeometry().topLeft() == original, "floating drag Escape restores position") ||
+                        !check(begin(), "second floating drag moves panel content")) return false;
+                    send(QEvent::MouseButtonRelease, free_point, Qt::LeftButton, Qt::NoButton);
+                    QCoreApplication::processEvents();
+                    if (!check(target->isFloating() && target->frameGeometry().topLeft() != original,
+                               "floating panel retains the released position")) return false;
+                    target->move(original);
+                    QCoreApplication::processEvents();
+                    auto* receiver = docks_[0];
+                    receiver->show();
+                    receiver->raise();
+                    QCoreApplication::processEvents();
+                    const auto floating_layout = current_layout();
+                    for (const bool edge : {false, true}) {
+                        const auto start = title->mapToGlobal(QPoint(24, title->height() / 2));
+                        auto point = receiver->rect().center();
+                        if (edge) point.setX(receiver->rect().right() - 16);
+                        const auto destination = receiver->mapToGlobal(point);
+                        send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+                        send(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton);
+                        if (!check(target->isFloating() && std::ranges::any_of(
+                            target->findChildren<QWidget*>("dynamoFloatingDockTarget"), [](const auto* band) {
+                                return band->isWindow() && band->isVisible();
+                            }), "floating dock shows its target silhouette before release")) return false;
+                        send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, Qt::NoButton);
+                        QCoreApplication::processEvents();
+                        const bool placed = edge ? window_.tabifiedDockWidgets(target).isEmpty() &&
+                            target->geometry().center().x() > receiver->geometry().center().x() :
+                            window_.tabifiedDockWidgets(receiver).contains(target);
+                        if (!check(!target->isFloating() && placed, "floating dock lands on its silhouette target") ||
+                            !restore(floating_layout)) return false;
+                        QCoreApplication::processEvents();
+                    }
+                    target->setMinimumHeight(0);
+                    target->setMaximumHeight(QWIDGETSIZE_MAX);
+
+                    for (const bool left : {false, true}) {
+                        const auto side = left ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea;
+                        const auto corner = left ? Qt::BottomLeftCorner : Qt::BottomRightCorner;
+                        const int outer_x = left ? window_.contentsRect().left() + 2 : window_.contentsRect().right() - 2;
+                        for (const bool full_height : {false, true}) {
+                            for (auto* dock : window_.findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
+                                if (!dock->isFloating() && window_.dockWidgetArea(dock) == side)
+                                    dock->hide();
+                            }
+                            QCoreApplication::processEvents();
+                            auto* center = window_.centralWidget();
+                            window_.addDockWidget(Qt::BottomDockWidgetArea, anchor);
+                            anchor->show();
+                            QCoreApplication::processEvents();
+                            const auto destination = full_height
+                                ? window_.mapToGlobal(QPoint(outer_x, anchor->geometry().center().y()))
+                                : center->mapToGlobal(QPoint(left ? 15 : center->width() - 16, center->height() / 2));
+                            send(QEvent::MouseButtonPress, title->mapToGlobal(QPoint(24, title->height() / 2)),
+                                 Qt::LeftButton, Qt::LeftButton);
+                            send(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton);
+                            if (!check(std::ranges::any_of(target->findChildren<QWidget*>("dynamoFloatingDockTarget"),
+                                           [&](const auto* overlay) {
+                                               return overlay->isVisible() && (overlay->height() > center->height()) == full_height;
+                                           }),
+                                       "side dock area shows silhouette")) return false;
+                            send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, Qt::NoButton);
+                            QCoreApplication::processEvents();
+
+                            if (!check(!target->isFloating() && window_.dockWidgetArea(target) == side &&
+                                       window_.tabifiedDockWidgets(target).isEmpty() &&
+                                       window_.corner(corner) == (full_height
+                                           ? side : Qt::BottomDockWidgetArea) &&
+                                       (full_height ? target->geometry().bottom() >= anchor->geometry().bottom() - 1 &&
+                                           (left ? target->geometry().right() < anchor->geometry().left() :
+                                               anchor->geometry().right() < target->geometry().left()) :
+                                           target->geometry().bottom() < anchor->geometry().top()),
+                                       "side dock geometry matches preview height") ||
+                                !save_edge_workspace(side, full_height) || !restore(floating_layout)) return false;
+                            QCoreApplication::processEvents();
+                        }
+                    }
+                    target->setMinimumWidth(0);
+                    target->setMaximumWidth(QWIDGETSIZE_MAX);
+                    for (const auto edge : {Qt::TopEdge, Qt::BottomEdge}) {
+                        const bool top = edge == Qt::TopEdge;
+                        const auto area = top ? Qt::TopDockWidgetArea : Qt::BottomDockWidgetArea;
+                        for (const bool wide : {false, true}) {
+                            receiver->show();
+                            receiver->raise();
+                            QCoreApplication::processEvents();
+                            auto* center = window_.centralWidget();
+                            const auto destination = wide
+                                ? window_.mapToGlobal(QPoint(window_.width() / 2, top
+                                      ? window_.contentsRect().top() + 2 : window_.statusBar()->y() - 3))
+                                : center->mapToGlobal(QPoint(center->width() / 2, top ? 15 : center->height() - 16));
+                            send(QEvent::MouseButtonPress, title->mapToGlobal(QPoint(24, title->height() / 2)),
+                                 Qt::LeftButton, Qt::LeftButton);
+                            send(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton);
+                            if (!check(std::ranges::any_of(target->findChildren<QWidget*>("dynamoFloatingDockTarget"),
+                                           [&](const auto* overlay) {
+                                               return overlay->isVisible() && overlay->width() ==
+                                                   (wide ? window_.contentsRect().width() : center->width());
+                                           }), "top or bottom silhouette matches intended width")) return false;
+                            send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, Qt::NoButton);
+                            QCoreApplication::processEvents();
+                            if (!check(!target->isFloating() && window_.dockWidgetArea(target) == area &&
+                                       window_.corner(top ? Qt::TopRightCorner : Qt::BottomRightCorner) ==
+                                           (wide ? area : Qt::RightDockWidgetArea) &&
+                                       (wide ? target->geometry().right() >= receiver->geometry().right() - 1 :
+                                           target->geometry().right() < receiver->geometry().left()),
+                                       "top or bottom dock matches intended width") ||
+                                !save_edge_workspace(area, wide) || !restore(floating_layout)) return false;
+                            QCoreApplication::processEvents();
+                        }
+                    }
+                    settings_.setValue("inspectorPilot/edgeWorkspaces", true);
+                    target->setFixedWidth(width);
+                    qInfo("Native viewport-width and full-width top and bottom dock targets verified");
+                    target->setFixedHeight(capture_height);
+
+                    qInfo("Native viewport and full-height left and right dock targets verified");
+                    qInfo("Native floating Inspector live content, Escape, group and edge release verified");
+                }
+                if (!save_as(floating_workspace)) return false;
+                QCoreApplication::processEvents();
+                settings_.setValue("inspectorPilot/floatGeometry", target->geometry());
+                if (!activate("Rigging")) return false;
+            }
+            target->setFloating(false);
+            anchor->show();
+            companion->show();
+            window_.tabifyDockWidget(anchor, companion);
+            window_.tabifyDockWidget(anchor, target);
+            target->raise();
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+            auto* bar = native_tabs();
+            if (!check(bar && title->height() == 0 && save_picture("grouped", width), "native shared tab strip")) return false;
+            if (width == 640) {
+                if (qEnvironmentVariableIsSet("DYNAMO_DOCK_GESTURE_TEST") && target == docks_[1]) {
+                    auto* receiver = docks_[0];
+                    receiver->show();
+                    const auto layout = current_layout();
+                    QPoint outside;
+                    const auto destination = receiver->widget()->mapToGlobal(receiver->widget()->rect().center());
+                    const auto mouse = [&](QEvent::Type type, QPoint global, Qt::MouseButton button,
+                                           Qt::MouseButtons buttons) {
+                        QMouseEvent event(type, bar->mapFromGlobal(global), global, button, buttons, {});
+                        QApplication::sendEvent(bar, &event);
+                    };
+                    const auto begin = [&] {
+                        const auto start = bar->mapToGlobal(bar->tabRect(bar->currentIndex()).center());
+                        outside = start + QPoint(0, -bar->height() - QApplication::startDragDistance() - 8);
+                        mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+                        mouse(QEvent::MouseMove, outside, Qt::NoButton, Qt::LeftButton);
+                        return !target->isFloating() && std::ranges::any_of(
+                            window_.findChildren<QLabel*>("dynamoDockSingleTab"), [](const auto* label) {
+                                return label->isVisible() && label->accessibleName() == "Dock drag preview";
+                            });
+                    };
+                    if (!check(begin(), "dock gesture began")) return false;
+                    const auto free_point = window_.mapToGlobal(QPoint(-30, window_.height() / 2));
+                    const auto free_layout = current_layout();
+                    for (const int offset : {0, 16, 32, 48}) {
+                        mouse(QEvent::MouseMove, free_point + QPoint(0, offset), Qt::NoButton, Qt::LeftButton);
+                        if (!check(current_layout() == free_layout &&
+                                   std::ranges::any_of(window_.findChildren<QLabel*>("dynamoDockSingleTab"),
+                                       [](const auto* label) {
+                                           return label->isVisible() && label->isWindow() &&
+                                               label->windowFlags().testFlag(Qt::WindowTransparentForInput) &&
+                                               label->accessibleName() == "Dock drag preview";
+                                       }) &&
+                                   std::ranges::none_of(window_.findChildren<QRubberBand*>(),
+                                       [](const auto* band) { return band->isVisible(); }),
+                                   "free drag moves only the input-transparent preview window")) return false;
+                    }
+                    qInfo("Native free drag keeps the editor layout and target overlays unchanged");
+                    QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                    QApplication::sendEvent(bar, &cancel);
+                    mouse(QEvent::MouseButtonRelease, outside, Qt::LeftButton, Qt::NoButton);
+                    QCoreApplication::processEvents();
+                    if (!check(current_layout() == layout, "Escape restores exact dock state")) return false;
+                    bar = native_tabs();
+                    if (!bar || !begin()) return false;
+                    mouse(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton);
+                    if (!check(!target->isFloating() && window_.tabifiedDockWidgets(anchor).contains(target) &&
+                               std::ranges::any_of(window_.findChildren<QLabel*>("dynamoDockSingleTab"),
+                                   [receiver](const QLabel* label) {
+                                       return label->isVisible() && label->accessibleName() == "Dock drag preview" &&
+                                              label->text().endsWith(QStringLiteral(" → ") + receiver->windowTitle());
+                                   }), "drop preview matches receiver while Inspector stays in source group")) return false;
+                    mouse(QEvent::MouseButtonRelease, destination, Qt::LeftButton, Qt::NoButton);
+                    QCoreApplication::processEvents();
+                    if (!check(window_.tabifiedDockWidgets(receiver).contains(target) && !target->isFloating(),
+                               "one gesture moves Inspector to Hierarchy")) return false;
+                    if (!restore(layout)) return false;
+                    QCoreApplication::processEvents();
+                    bar = native_tabs();
+                    if (!bar) return false;
+                    auto* receiver_peer = docks_[3];
+                    receiver_peer->show();
+                    window_.tabifyDockWidget(receiver, receiver_peer);
+                    receiver->raise();
+                    QCoreApplication::processEvents();
+                    const auto split_layout = current_layout();
+                    for (const auto edge : {Qt::LeftEdge, Qt::RightEdge, Qt::TopEdge, Qt::BottomEdge}) {
+                        const auto rect = receiver->rect();
+                        auto point = rect.center();
+                        switch (edge) {
+                        case Qt::LeftEdge: point.setX(rect.left() + 3); break;
+                        case Qt::RightEdge: point.setX(rect.right() - 16); break;
+                        case Qt::TopEdge: point.setY(rect.top() + 20); break;
+                        case Qt::BottomEdge: point.setY(rect.bottom() - 3); break;
+                        }
+                        const auto global = receiver->mapToGlobal(point);
+                        if (!begin()) return false;
+                        mouse(QEvent::MouseMove, global, Qt::NoButton, Qt::LeftButton);
+                        if (!check(window_.tabifiedDockWidgets(anchor).contains(target),
+                                   "edge preview keeps source panel in place")) return false;
+                        if (edge == Qt::RightEdge && !check(save_workspace_image(window_.grab(),
+                            QDir(inspector_evidence).filePath("edge-preview.png")), "edge preview capture")) return false;
+                        mouse(QEvent::MouseButtonRelease, global, Qt::LeftButton, Qt::NoButton);
+                        QCoreApplication::processEvents();
+                        const auto target_center = target->geometry().center();
+                        const auto receiver_center = receiver->geometry().center();
+                        const bool correct_side = edge == Qt::LeftEdge ? target_center.x() < receiver_center.x() :
+                            edge == Qt::RightEdge ? target_center.x() > receiver_center.x() :
+                            edge == Qt::TopEdge ? target_center.y() < receiver_center.y() :
+                            target_center.y() > receiver_center.y();
+
+
+                        if (!check(correct_side && !target->isFloating() &&
+                                   window_.tabifiedDockWidgets(target).isEmpty() &&
+                                   window_.tabifiedDockWidgets(receiver).contains(receiver_peer),
+                                   "edge drop splits beside intact destination group")) return false;
+                        if (edge == Qt::RightEdge && !check(save_workspace_image(window_.grab(),
+                            QDir(inspector_evidence).filePath("edge-dropped.png")), "edge drop capture")) return false;
+                        if (!restore(split_layout)) return false;
+                        QCoreApplication::processEvents();
+                        bar = native_tabs();
+                        if (!bar) return false;
+                    }
+                    if (!restore(layout)) return false;
+                    QCoreApplication::processEvents();
+                    bar = native_tabs();
+                    if (!bar) return false;
+                    if (!restore(split_layout)) return false;
+                    window_.removeDockWidget(target);
+                    window_.addDockWidget(Qt::LeftDockWidgetArea, target);
+                    target->show();
+                    receiver->raise();
+                    QCoreApplication::processEvents();
+                    const auto standalone_layout = current_layout();
+                    for (const bool edge : {false, true}) {
+                        const auto start = title->mapToGlobal(QPoint(24, title->height() / 2));
+                        auto point = receiver->rect().center();
+                        if (edge) point.setX(receiver->rect().right() - 16);
+                        const auto global = receiver->mapToGlobal(point);
+                        const auto send = [&](QEvent::Type type, QPoint position, Qt::MouseButton button,
+                                              Qt::MouseButtons buttons) {
+                            QMouseEvent event(type, title->mapFromGlobal(position), position, button, buttons, {});
+                            QApplication::sendEvent(title, &event);
+                        };
+                        const auto source_geometry = target->geometry();
+                        send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+                        send(QEvent::MouseMove, global, Qt::NoButton, Qt::LeftButton);
+                        if (!check(!target->isFloating() && target->geometry() == source_geometry &&
+                                   window_.tabifiedDockWidgets(target).isEmpty() &&
+                                   std::ranges::any_of(window_.findChildren<QRubberBand*>(),
+                                       [](const auto* band) { return band->isVisible(); }),
+                                   "standalone silhouette leaves panel in place")) return false;
+                        send(QEvent::MouseButtonRelease, global, Qt::LeftButton, Qt::NoButton);
+                        QCoreApplication::processEvents();
+                        const bool placed = edge ? window_.tabifiedDockWidgets(target).isEmpty() &&
+                            target->geometry().center().x() > receiver->geometry().center().x() :
+                            window_.tabifiedDockWidgets(receiver).contains(target);
+                        if (!check(!target->isFloating() && placed &&
+                                   window_.tabifiedDockWidgets(receiver).contains(receiver_peer),
+                                   "standalone drop preserves destination group")) return false;
+                        if (!save_as(edge ? standalone_edge : standalone_group) || !activate("Rigging") ||
+                            !restore(standalone_layout))
+                            return false;
+                        QCoreApplication::processEvents();
+                    }
+                    settings_.setValue("inspectorPilot/standaloneDrops", true);
+                    if (!restore(layout)) return false;
+                    QCoreApplication::processEvents();
+                    bar = native_tabs();
+                    if (!bar) return false;
+                    qInfo("Native standalone header drop verified for group and edge");
+                    qInfo("Native dock edge drops verified on all four sides");
+                    qInfo("Native dock gesture verifies continuous transfer and exact Escape restoration");
+                }
+                const QStringList order{bar->tabText(0), bar->tabText(1), bar->tabText(2)};
+                if (!save_as(grouped_workspace)) return false;
+                settings_.setValue("inspectorPilot/tabOrder", order);
+            }
+            qInfo() << "Native dock captures and keyboard menu verified for" << target->windowTitle() << "at" << width;
+        }
+        if (qEnvironmentVariableIsSet("DYNAMO_DOCK_GESTURE_TEST") && target == docks_[1]) {
+#ifdef Q_OS_MACOS
+            auto* closed_panel = docks_[3];
+            if (!activate(floating_workspace)) return false;
+            QCoreApplication::processEvents();
+            const auto saved_layout = current_layout();
+            closed_panel->setFloating(true);
+            closed_panel->hide();
+            console->setFloating(true);
+            console->show();
+            const auto state = window_.windowState();
+            target->move(window_.mapToGlobal(QPoint(30, 60)));
+            console->move(window_.mapToGlobal(QPoint(170, 100)));
+            QCoreApplication::processEvents();
+
+            const auto inspector_geometry = target->geometry();
+            const auto console_geometry = console->geometry();
+            const auto open_layout = current_layout();
+            const auto wait_for_minimize_state = [&](bool minimized) {
+                QEventLoop loop;
+                QTimer poll;
+                QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+                    if (window_.isMinimized() == minimized &&
+                        is_native_window_minimized(window_) == minimized) loop.quit();
+                });
+                QTimer::singleShot(2500, &loop, &QEventLoop::quit);
+                poll.start(10);
+                loop.exec();
+                return window_.isMinimized() == minimized &&
+                       is_native_window_minimized(window_) == minimized;
+            };
+            window_.setWindowState(state | Qt::WindowMinimized);
+            if (!check(wait_for_minimize_state(true), "native minimize completed")) return false;
+            if (!check(target->isHidden() && !target->windowHandle()->isVisible() &&
+                       console->isHidden() && !console->windowHandle()->isVisible() &&
+                       closed_panel->isHidden() && current_layout() == open_layout,
+                       "minimize hides Inspector and Console and preserves workspace")) return false;
+            window_.setWindowState(state);
+            if (!check(wait_for_minimize_state(false), "native restore completed")) return false;
+            if (!check(target->isFloating() && target->windowHandle()->isVisible() &&
+                       console->isFloating() && console->windowHandle()->isVisible() &&
+                       target->geometry() == inspector_geometry && console->geometry() == console_geometry &&
+                       closed_panel->isHidden(), "restore floating Inspector and Console at exact geometry")) {
+                qWarning() << "Inspector expected/actual" << inspector_geometry << target->geometry()
+                           << "Console expected/actual" << console_geometry << console->geometry()
+                           << "main minimized" << window_.isMinimized() << "closed panel hidden" << closed_panel->isHidden();
+                return false;
+            }
+            if (!restore(saved_layout) || !activate(grouped_workspace)) return false;
+            QCoreApplication::processEvents();
+            qInfo("Native minimize and restore preserve Inspector and Console geometry and workspace");
+#endif
+        }
+        return true;
+    }
     if (!check(tree && tree->topLevelItemCount(), "loaded Tree")) return false;
     int branch_index = 0;
     while (branch_index < tree->topLevelItemCount() && !tree->topLevelItem(branch_index)->childCount())

@@ -7,6 +7,10 @@
 #include <foundation/audio.hpp>
 #include <QFile>
 #include "animation_panel.hpp"
+#include "dock_tab_header.hpp"
+#ifdef FOUNDATION_PYTHON
+#include "python_console.hpp"
+#endif
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include <foundation/project_format.hpp>
 #endif
@@ -3555,13 +3559,33 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     view_tabs->setAccessibleName("Animation view");
     for (const auto* name : TimelineLayoutProfile::views_order) view_tabs->addTab(QString::fromLatin1(name));
     view_tabs->setCurrentIndex(1);
-    auto* unity_title_bar = new QWidget(this);
-    unity_title_bar->setObjectName("dynamo.timeline.unity.title");
+    class TimelineDockTitle final : public QWidget {
+    public:
+        using QWidget::QWidget;
+        QSize sizeHint() const override { return compact_ ? QSize(0, 0) : QWidget::sizeHint(); }
+        QSize minimumSizeHint() const override { return compact_ ? QSize(0, 0) : QWidget::minimumSizeHint(); }
+        void set_compact(bool compact) {
+            if (compact == compact_) return;
+            compact_ = compact;
+            setMaximumHeight(compact ? 0 : QWIDGETSIZE_MAX);
+            updateGeometry();
+        }
+
+    private:
+        bool compact_{};
+    };
+    auto* standard_title = new DockTabHeader(owner, *this);
+    auto* unity_title_bar = new TimelineDockTitle(this);
+    unity_title_bar->setObjectName("dynamoDockTabHeader");
+    install_dock_header_drag(*unity_title_bar, owner, *this);
+    unity_title_bar->setAttribute(Qt::WA_StyledBackground);
     auto* unity_title_row = new QHBoxLayout(unity_title_bar);
-    unity_title_row->setContentsMargins(TimelineLayoutProfile::unity_left_inset, 0, 0, 0);
+    unity_title_row->setContentsMargins(0, 0, 4, 0);
     unity_title_row->setSpacing(0);
-    auto* unity_title = new QLabel("Animation", unity_title_bar);
-    unity_title_row->addWidget(unity_title);
+    auto* unity_tab = new QLabel(windowTitle(), unity_title_bar);
+    unity_tab->setObjectName("dynamoDockSingleTab");
+    unity_tab->setAttribute(Qt::WA_TransparentForMouseEvents);
+    unity_title_row->addWidget(unity_tab);
     unity_title_row->addStretch();
     auto* lock = new QToolButton(panel);
     lock->setIcon(timeline_icon(*lock, QString::fromUtf8("🔒")));
@@ -3635,6 +3659,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     s.animations_panel = new QDockWidget("Animations", &owner);
     s.animations_panel->setObjectName("animations");
+    s.animations_panel->setTitleBarWidget(new DockTabHeader(owner, *s.animations_panel));
     auto* clip_dock_body = new QWidget(s.animations_panel);
     auto* clip_dock_layout = new QHBoxLayout(clip_dock_body);
     clip_dock_layout->setContentsMargins(0, 0, 0, 0);
@@ -3976,6 +4001,16 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     setWidget(panel);
     setObjectName("animation");
     owner.addDockWidget(Qt::BottomDockWidgetArea, this);
+#ifdef FOUNDATION_PYTHON
+    auto* console = new QDockWidget("Console", &owner);
+    console->setObjectName("pythonConsole");
+    console->setTitleBarWidget(new DockTabHeader(owner, *console));
+    console->setWidget(new editor::PythonConsole(viewport, console));
+    owner.setTabPosition(Qt::BottomDockWidgetArea, QTabWidget::North);
+    owner.addDockWidget(Qt::BottomDockWidgetArea, console);
+    owner.tabifyDockWidget(this, console);
+    console->hide();
+#endif
     hide();
     auto* menu = owner.menuBar()->addMenu("Animation");
     const auto add = [&](QString id, QString label, QString category, QString reference, auto fn,
@@ -4077,6 +4112,68 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         place_ruler_menu(index == 0 ? s.timeline : s.curve);
     });
     panel_menu->setMenu(panel_commands);
+    auto* strip_controls = new QWidget(&owner);
+    strip_controls->setObjectName("dynamoDockStripControls");
+    strip_controls->setAttribute(Qt::WA_StyledBackground);
+    auto* strip_layout = new QHBoxLayout(strip_controls);
+    strip_layout->setContentsMargins(0, 0, 0, 0);
+    strip_layout->setSpacing(0);
+    auto* strip_lock = new QToolButton(strip_controls);
+    strip_lock->setIcon(lock->icon());
+    strip_lock->setAccessibleName(lock->accessibleName());
+    strip_lock->setToolTip(lock->toolTip());
+    strip_lock->setCheckable(true);
+    connect(strip_lock, &QToolButton::clicked, lock, &QToolButton::click);
+    connect(lock, &QToolButton::toggled, strip_lock, &QToolButton::setChecked);
+    auto* strip_menu = new QToolButton(strip_controls);
+    strip_menu->setText(panel_menu->text());
+    strip_menu->setAccessibleName(panel_menu->accessibleName());
+    strip_menu->setPopupMode(QToolButton::InstantPopup);
+    strip_menu->setMenu(panel_commands);
+    strip_layout->addWidget(strip_lock);
+    strip_layout->addWidget(strip_menu);
+    strip_controls->hide();
+    connect(this, &QObject::destroyed, strip_controls, &QObject::deleteLater);
+    auto* dock_commands = panel_commands->addMenu("Dock");
+    dock_commands->addAction("Float / Dock Animation", float_dock, &QToolButton::click);
+    dock_commands->addAction("Close Animation", close_dock, &QToolButton::click);
+
+    const auto update_dock_strip = [this, &owner, &s, unity_title_bar, strip_controls] {
+        QTabBar* dock_bar = nullptr;
+        if (s.unity_layout && isVisible() && !isFloating() &&
+            owner.dockWidgetArea(this) == Qt::BottomDockWidgetArea &&
+            !owner.tabifiedDockWidgets(this).isEmpty()) {
+            for (auto* bar : owner.findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
+                const auto dock_top = mapTo(&owner, QPoint{}).y();
+                const auto bar_origin = bar->mapTo(&owner, QPoint{});
+                if (bar->isVisible() && bar->currentIndex() >= 0 &&
+                    bar->tabText(bar->currentIndex()) == windowTitle() &&
+                    std::abs(dock_top - bar_origin.y() - bar->height()) <= 4) {
+                    dock_bar = bar;
+                    break;
+                }
+            }
+        }
+        const auto controls = strip_controls->sizeHint();
+        const int right_edge = dock_bar ? std::min(width(), dock_bar->width()) - controls.width() : 0;
+        const bool fits = dock_bar && dock_bar->tabRect(dock_bar->count() - 1).right() + 8 < right_edge;
+        unity_title_bar->set_compact(fits);
+        if (fits) {
+            const auto origin = dock_bar->mapTo(&owner, QPoint{});
+            strip_controls->setGeometry(origin.x() + right_edge, origin.y(), controls.width(), dock_bar->height());
+            strip_controls->show();
+            strip_controls->raise();
+        } else {
+            strip_controls->hide();
+        }
+    };
+    auto* dock_strip_sync = new QTimer(this);
+    dock_strip_sync->setSingleShot(true);
+    connect(dock_strip_sync, &QTimer::timeout, this, update_dock_strip);
+    const auto schedule_dock_strip = [dock_strip_sync] { dock_strip_sync->start(0); };
+    connect(this, &QDockWidget::visibilityChanged, this, schedule_dock_strip);
+    connect(this, &QDockWidget::dockLocationChanged, this, schedule_dock_strip);
+    connect(this, &QDockWidget::topLevelChanged, this, schedule_dock_strip);
     auto* unity_commands = panel_commands->addMenu("Timeline tools");
     unity_commands->setToolTipsVisible(true);
     auto* unity_context = new QMenu(panel);
@@ -4162,8 +4259,29 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(channel_tree, &QTreeWidget::itemClicked, this, [=, &s](QTreeWidgetItem*, int column) {
         if (s.unity_layout && column == 1) unity_context->popup(QCursor::pos());
     });
+    class DockStripLayoutObserver final : public QObject {
+    public:
+        DockStripLayoutObserver(QMainWindow& owner, QDockWidget& dock, QTimer& timer)
+            : QObject(&dock), timer_(&timer) {
+            owner.installEventFilter(this);
+            dock.installEventFilter(this);
+        }
+
+        bool eventFilter(QObject* target, QEvent* event) override {
+            if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Move ||
+                event->type() == QEvent::Resize || event->type() == QEvent::Show ||
+                event->type() == QEvent::Hide)
+                if (timer_) timer_->start(0);
+            return QObject::eventFilter(target, event);
+        }
+
+    private:
+        QPointer<QTimer> timer_;
+    };
+    new DockStripLayoutObserver(owner, *this, *dock_strip_sync);
     s.select_layout = [=, &s, this](bool unity) {
         s.unity_layout = unity;
+        schedule_dock_strip();
         s.show_expanded_group_keys = QSettings("DynaMo", "DynaMo").value(group_keys_setting(unity), unity).toBool();
         const QSignalBlocker group_keys_blocker(expanded_group_keys);
         expanded_group_keys->setChecked(s.show_expanded_group_keys);
@@ -4177,7 +4295,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             setTitleBarWidget(unity_title_bar);
             unity_title_bar->show();
         } else {
-            setTitleBarWidget(nullptr);
+            setTitleBarWidget(standard_title);
             unity_title_bar->hide();
             heading->addWidget(lock);
             heading->addWidget(panel_menu);

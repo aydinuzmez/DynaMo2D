@@ -116,7 +116,7 @@ if(APPLE)
     set_target_properties(foundation_editor PROPERTIES
         MACOSX_BUNDLE_ICON_FILE "DynaMo.icns"
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/platform/DynaMoInfo.plist.in")
-    target_sources(foundation_editor PRIVATE viewport/surface_macos.mm "${DYNAMO_MAC_ICON}")
+    target_sources(foundation_editor PRIVATE viewport/surface_macos.mm application/dock_reopen_macos.mm "${DYNAMO_MAC_ICON}")
     target_link_libraries(foundation_editor PRIVATE "-framework QuartzCore" "-framework AppKit" "-framework AudioToolbox")
 elseif(WIN32)
     enable_language(RC)
@@ -234,6 +234,13 @@ if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headl
                 "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py"
                 -P "${PROJECT_SOURCE_DIR}/tests/editor_workspace_restart.cmake")
         set_tests_properties(editor.gpu-workspace-restart PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 65)
+        if(APPLE AND TARGET foundation_python)
+            add_test(NAME editor.gpu-dock-workspaces
+                COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
+                    -DDOCK_WORKSPACES=ON
+                    -P "${PROJECT_SOURCE_DIR}/tests/editor_workspace_restart.cmake")
+            set_tests_properties(editor.gpu-dock-workspaces PROPERTIES RUN_SERIAL TRUE LABELS "gpu;native" TIMEOUT 45)
+        endif()
         add_test(NAME editor.gpu-mode-integration
             COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
                 "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
