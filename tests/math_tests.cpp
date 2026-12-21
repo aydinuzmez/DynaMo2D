@@ -66,8 +66,20 @@ TEST(Math, FfdSoftTransformsWeightFullWorldDisplacement) {
     constexpr double angle_interpolation = 1.4142135623730951;
     const auto weighted_rotation = ffd_weighted_target(position, {0, 2}, 0.5);
     EXPECT_GT(std::hypot(weighted_rotation.x - angle_interpolation, weighted_rotation.y - angle_interpolation), 0.5);
-    EXPECT_FALSE(ffd_supports_soft(FfdTransform::world_x));
-    EXPECT_FALSE(ffd_supports_soft(FfdTransform::world_y));
+}
+
+TEST(Math, FfdSoftAxisScalingPreservesTheOtherWorldCoordinate) {
+    const Vector2 pivot{4, -3};
+    const Vector2 position{2, 3};
+    const auto x = ffd_transform_matrix(FfdTransform::world_x, {-2, 1}, {-4, 5}, 0.1);
+    const auto y = ffd_transform_matrix(FfdTransform::world_y, {-2, 2}, {-6, 1}, 0.1);
+    ASSERT_TRUE(x && y);
+    const auto x_target = pivot + *x * (position - pivot);
+    const auto y_target = pivot + *y * (position - pivot);
+    EXPECT_EQ(ffd_weighted_target(position, x_target, 0.5), (Vector2{1, 3}));
+    EXPECT_EQ(ffd_weighted_target(position, y_target, 0.5), (Vector2{2, 1.5}));
+    EXPECT_EQ(ffd_weighted_target(position, x_target, 0), position);
+    EXPECT_EQ(ffd_weighted_target(position, y_target, 1), (Vector2{2, 0}));
 }
 
 TEST(Math, FfdPointerTransformsUseWorldAxes) {

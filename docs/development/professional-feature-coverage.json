@@ -1030,7 +1030,7 @@
       "id": "PRO-044",
       "area": "Mesh and deformation",
       "requirement": "FFD and deform keys",
-      "equivalent": "Viewport FFD transforms and falloff, manual and Auto Key, cold reopen, same-mesh pose paste and same-rig key transfer, integrated Setup and Animate Reset, and evaluated foldover diagnostics during continuous playback.",
+      "equivalent": "Viewport FFD transforms and falloff, manual and Auto Key, cold reopen, same-mesh pose paste and same-rig key transfer, integrated Setup and Animate Reset, evaluated foldover diagnostics during continuous playback, and soft world-axis scaling.",
       "implementation_evidence": [
         "editor/viewport/viewport_deformation.cpp"
       ],
@@ -1038,6 +1038,7 @@
         "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-1-viewport-ffd-and-keying",
         "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-2-hard-selection-transforms",
         "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-3a-soft-selection-translate",
+        "docs/development/PHASE_07_VERIFICATION.md#pro-044-soft-world-axis-scaling",
         "docs/development/PHASE_07_VERIFICATION.md#pro-044-integrated-ffd-reset",
         "docs/development/PHASE_07_VERIFICATION.md#foldover-during-continuous-animate-playback",
         "docs/development/PHASE_07_VERIFICATION.md#pro-044-criterion-17-evidence-reconciliation",

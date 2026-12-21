@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Enabled soft selection for FFD world X and Y axis scaling in Animate, with weighted coordinate tests and native macOS ARM64 Release verification.
+
 - Added dockable Tools and Viewport panels, a stable preset dock map, task-grouped top-level menus, accessible panel labels, explicit keyboard focus order, active-profile shortcut hints and Restore Defaults feedback. Verified on native macOS ARM64 Release; Windows keyboard and screen-reader verification remains open.
 
 - Added Unity runtime geometry diagnostics, Profiler markers and a packaged Player scaling benchmark.

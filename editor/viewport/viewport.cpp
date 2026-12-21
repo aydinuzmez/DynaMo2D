@@ -2910,7 +2910,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     add("ffd.reset_to_setup", "Reset Selected FFD to Setup", {}, {}, [this] { reset_selected_ffd(true); },
         InputContext::viewport, EditorMode::animate, pose_clipboard_context);
     const auto soft_context = [this] {
-        return mesh_tool_ == MeshTool::vertex && ffd_supports_soft(ffd_transform_);
+        return mesh_tool_ == MeshTool::vertex;
     };
     add("ffd.soft.toggle", "Toggle FFD Soft Selection", {}, {}, [this] {
         cancel_input();

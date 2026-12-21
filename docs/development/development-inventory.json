@@ -3291,13 +3291,14 @@
               "verification": "PARTIAL",
               "evidence": [
                 "docs/development/PHASE_07_VERIFICATION.md#pro-044-stage-1-viewport-ffd-and-keying",
+                "docs/development/PHASE_07_VERIFICATION.md#pro-044-soft-world-axis-scaling",
                 "docs/development/PHASE_07_VERIFICATION.md#pro-044-full-macos-acceptance",
                 "https://github.com/aydinuzmez/DynaMo2D/commit/ab75f7b6119b656ac882221cc2170cdc4b476f6b",
                 "docs/phases/PHASE_07.md#20-ffd-editing-experience"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Native Stage 1 viewport FFD translation, keying and independent cold reopen passed on macOS ARM64. Native hard-selection rotation and scaling passed on macOS ARM64. Stage 3A Animate soft-selection Translate passed on macOS ARM64 in Debug, Release and ASan/UBSan. Stage 3B soft Rotate and Uniform Scale passed in macOS ARM64 Debug, Release and ASan/UBSan. Stage 4 same-mesh Animate FFD pose paste and same-rig deform key transfer passed in macOS ARM64 Debug, Release and ASan/UBSan. The evaluated foldover overlay passed in the same configurations. Integrated FFD Reset and continuous foldover playback passed on macOS ARM64 in Debug, Release and ASan/UBSan. The Beacon reference workflow passed macOS ARM64 Release in both deformation modes with separate-process reopen. PRO-044 full macOS functional acceptance is recorded separately. The final Release matrix verifies noncommuting stack order, reflected vertex positions, preview and commit, foldover playback and separate-process reopen. Historical exposure and timeout incidents remain open.",
+              "acceptance_evidence": "Native Stage 1 viewport FFD translation, keying and independent cold reopen passed on macOS ARM64. Native hard-selection rotation and scaling passed on macOS ARM64. Stage 3A Animate soft-selection Translate passed on macOS ARM64 in Debug, Release and ASan/UBSan. Stage 3B soft Rotate and Uniform Scale passed in macOS ARM64 Debug, Release and ASan/UBSan. Soft selection for world X/Y axis scaling passed in the macOS ARM64 Release fixture. Stage 4 same-mesh Animate FFD pose paste and same-rig deform key transfer passed in macOS ARM64 Debug, Release and ASan/UBSan. The evaluated foldover overlay passed in the same configurations. Integrated FFD Reset and continuous foldover playback passed on macOS ARM64 in Debug, Release and ASan/UBSan. The Beacon reference workflow passed macOS ARM64 Release in both deformation modes with separate-process reopen. PRO-044 full macOS functional acceptance is recorded separately. The final Release matrix verifies noncommuting stack order, reflected vertex positions, preview and commit, foldover playback and separate-process reopen. Historical exposure and timeout incidents remain open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",

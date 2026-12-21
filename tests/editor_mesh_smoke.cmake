@@ -141,6 +141,7 @@ if(STACK_CONTROLS_ONLY OR NESTED_WARP_ONLY OR WEIGHT_BINDING_ONLY OR WEIGHT_CLEA
            NOT log MATCHES "Native FFD hard-selection registered Undo/Redo, identity, pivot and unstable stack rejection verified" OR
            NOT log MATCHES "Native FFD soft translate weighted viewport and Auto Key verified" OR
            NOT log MATCHES "Native FFD soft rotate and uniform scale weighted targets and history verified" OR
+           NOT log MATCHES "Native FFD soft world X/Y scale coordinates and history verified" OR
            NOT log MATCHES "Native FFD foldover diagnostics distinguished reflection, inversion and collapse" OR
            NOT log MATCHES "Native selected FFD Setup Clear and Animate Reset keying and history verified" OR
            NOT log MATCHES "FFD hidden viewport singular mesh edit synchronized panel revision" OR

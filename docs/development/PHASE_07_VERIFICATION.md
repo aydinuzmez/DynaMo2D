@@ -163,7 +163,7 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 14 | External rigs and overrides | PASS | Native macOS Qt and Metal verify pinned source ownership, character-local override and inheritance edits, read-only independent clip preview, compatible refresh, stale-session and topology-conflict rejection, source immutability, and deterministic portable reopen. |
 | 15 | Main viewport mesh editing | PARTIAL | Native macOS Qt and Metal exercise Setup topology actions, alpha-generated contour rebuilds, attachment-local UVs and artwork replacement. Complex contour rejection, combined UV replacement and cold-reopen evidence, and the complete overlay and interruption matrix remain open. |
 | 16 | Professional weight painting | PARTIAL | PRO-041, PRO-042 Stage 1 and PRO-043 passed in their documented macOS ARM64 scopes. The complete criterion remains partial. See [Weight binding and painting](#pro-041-weight-binding-and-painting-acceptance) and [Boundary Welding](#pro-043-boundary-welding). |
-| 17 | Integrated FFD | PARTIAL | macOS ARM64 scoped viewport FFD, key transfer, Reset and continuous-playback foldover passed. [PRO-044 full macOS functional acceptance](#pro-044-full-macos-acceptance) is recorded separately. Historical native exposure and timeout incidents remain open. |
+| 17 | Integrated FFD | PARTIAL | macOS ARM64 scoped viewport FFD, soft world-axis scaling on Release, key transfer, Reset and continuous-playback foldover passed. [PRO-044 full macOS functional acceptance](#pro-044-full-macos-acceptance) is recorded separately. Historical native exposure and timeout incidents remain open. |
 | 18 | Warp and Nested Warp | PASS | [§21 acceptance](#pro-085-criterion-18-evidence-reconciliation) passed in the verified macOS ARM64 Release scope. Windows native editor and D3D12 runtime remain NOT VERIFIED. |
 | 19 | Deformer Stack interface | PASS | [§22 acceptance](#pro-086-criterion-19-evidence-reconciliation) passed in the verified macOS ARM64 Release scope. Windows native editor and D3D12 runtime remain NOT VERIFIED. |
 | 20 | Custom Rig Controls | PASS | [PRO-087 macOS acceptance](#pro-087-macos-acceptance). Setup creation, editing and grouping; scalar, Boolean, discrete and paired-scalar vector authoring; Animate value, Reset, key indicators, Key Edited and Auto Key; exact Undo/Redo and saved records. |
@@ -1950,6 +1950,14 @@ Both Metal GPU and forced CPU deformation modes verified weighted displacement a
 The fixture corrections anchored short pointer arms to the independently checked pivot and reserved window width before the animation dock expanded. Pixel checks, tolerances and deadlines were retained. Earlier Debug forced CPU and ASan/UBSan Metal runs stopped at Rotate capture while unexposed. Exposure withdrawal remains unresolved. Passing confirmations establish functional evidence and do not close the historical failures or Issue #309.
 
 PRO-044 remains Partial / PARTIAL, Criterion 17 remains Testing / PARTIAL and professional coverage remains 18/87. Stage 4 requires separate approval. Windows native and D3D12 runtime remain NOT VERIFIED. The PRO-042 Windows-native blocker remains separate.
+
+### PRO-044 soft world-axis scaling
+
+**PASS within the verified macOS ARM64 Release scope.** Soft selection now applies to Animate `ffd.scale_x` and `ffd.scale_y` in addition to Translate, Rotate and Uniform Scale. The previous transform restriction was removed from the soft-selection availability and gesture paths; horizontal and vertical pointer seeds are aligned to their respective world axes. The math fixture verifies that axis scaling preserves the orthogonal world coordinate and that zero and full falloff weights remain exact.
+
+Focused validation on the local candidate based on `928ec7e`: `foundation_tests` passed 92/92; `Math.Ffd*` passed 5/5 including `FfdSoftAxisScalingPreservesTheOtherWorldCoordinate`; native macOS ARM64 Release `editor.gpu-ffd-stage-one-smoke` passed 1/1 in 10.73 s with Metal GPU and forced CPU deformation modes; `editor.workspaces` (4.18 s), `editor.preferences` (1.63 s) and `editor.gpu-ffd-foldover-playback-smoke` (3.41 s) passed. Debug and ASan/UBSan were not rerun for this increment.
+
+PRO-044 remains Implemented / PASS within its previously verified macOS scope; Criterion 17 and Issue #196 remain Testing / PARTIAL. Professional coverage and the requirement denominator are unchanged. Historical exposure and timeout incidents remain open, Issue #309 remains separately tracked, and Windows native editor and D3D12 runtime remain NOT VERIFIED.
 
 ### PRO-044 Stage 4 FFD pose paste and key transfer
 

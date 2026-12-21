@@ -1979,7 +1979,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         if (mesh_gesture_->animate && mesh_tool_ == MeshTool::vertex && !mesh_gesture_->vertices.empty()) {
             auto& gesture = *mesh_gesture_;
             gesture.transform = ffd_transform_;
-            const bool soft = ffd_soft_selection_ && ffd_soft_radius_ > 0 && ffd_supports_soft(gesture.transform);
+            const bool soft = ffd_soft_selection_ && ffd_soft_radius_ > 0;
             if (!soft && gesture.transform != FfdTransform::translate &&
                 !std::ranges::all_of(gesture.vertices, [&](const auto& vertex) {
                     return deformation_animation_->can_edit_inspector_channel(vertex.ffd, AnimationChannel::ffd_x) &&
@@ -3960,7 +3960,9 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             // Anchor the short pointer arms to the evaluated seed. A residual
             // from an earlier solve is small in world units but large relative
             // to the arm and would change the angle actually sent to the editor.
-            press = seed + Vector2{3 / camera_.zoom, 0};
+            const bool vertical_scale = QStringView(u"ffd.scale_y") == QString::fromUtf8(transform_case->action);
+            const auto arm = 3 / camera_.zoom;
+            press = seed + (vertical_scale ? Vector2{0, arm} : Vector2{arm, 0});
             target = seed + transform_case->pointer_arm * (1 / camera_.zoom);
             qInfo() << "FFD soft transform pointer seed" << seed.x << seed.y
                     << "oracle" << start.x << start.y << "press" << press.x << press.y
@@ -4392,6 +4394,14 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
                                        transform_case), transform_case->action) ||
             !open_project(path) || !restore_transform_context()) return fail(__LINE__);
     }
+    constexpr SoftTransformCase scale_x{"ffd.scale_x", nullptr, {6, 0}, {-22, 14}};
+    constexpr SoftTransformCase scale_y{"ffd.scale_y", nullptr, {0, 6}, {-16, 12.5}};
+    for (const auto* axis_case : {&scale_x, &scale_y}) {
+        if (!check_step(soft_translate(false, {}, SoftRelease::regular, false, true, 26, axis_case),
+                        axis_case->action) ||
+            !open_project(path) || !restore_transform_context()) return fail(__LINE__);
+    }
+    qInfo("Native FFD soft world X/Y scale coordinates and history verified");
     const auto before_zero_radius = std::exchange(ffd_soft_radius_, 0);
     if (!input_actions_->invoke("ffd.soft.toggle") ||
         !check_step(transform_action("ffd.scale", {2, 18.5}, {Vector2{2, 18.5}, Vector2{-22, 12.5}}, false),
