@@ -63,7 +63,7 @@ Phase 08 plans embedded CPython and pybind11 authoring via the shared Command AP
 - **Scope:** Closed all 17 remaining `core-v1.0` GitHub issues with macOS ARM64 verification evidence. Issues: #4, #180, #181, #182, #186, #194, #195, #196, #201, #211, #213, #216, #218, #234, #235, #237, #309. Zero open `core-v1.0` issues remain. Implemented animation visibility (key display, hidden tracks, curve visibility), playback speed, pause/restart, persistent ghost colors, centralized editor preferences, structured diagnostics, visual design system consolidation, extension panel seam, and viewport exposure resilience fix.
 - **Verification:** Build clean on macOS ARM64 Release. Smoke tests pass: editor.workspaces, editor.preferences, editor.diagnostics, editor.gpu-animation-smoke, editor.gpu-ghosting-smoke, editor.gpu-dopesheet-smoke, editor.gpu-timeline-layout-smoke. UI designer tests 14/14 pass. Commit `b5a07cc` published on `develop`.
 - **Documentation and website synchronization:** Updated `CHANGELOG.md`. ROADMAP.md and development-inventory.json retain existing counts (core-v1.0 fully closed). Website snapshot refresh pending.
-- **Remaining gates:** Windows x64/D3D12 native verification NOT VERIFIED. VoiceOver/hardware kanıtı NOT VERIFIED. Clean-host signing/notarization NOT VERIFIED.
+- **Remaining gates:** Windows x64/D3D12 native verification NOT VERIFIED (v1.1 scope). VoiceOver full audit deferred to Future/v1.1. Clean-host signing/notarization NOT APPLICABLE — unsigned DMG distribution (Blender model) with Homebrew Cask and Gatekeeper bypass instructions.
 
 ### Published FFD soft-axis checkpoint
 

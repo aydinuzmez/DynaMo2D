@@ -1,11 +1,74 @@
 [
-  {"id":"professional","title":"Professional feature coverage","source":"requirements"},
-  {"id":"core","title":"DynaMo-specific Core functionality","source":"engineering"},
-  {"id":"metal","title":"macOS ARM64 and Metal release verification","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
-  {"id":"runtimes","title":"Unity integration","verification":"NOT VERIFIED","roadmap_ids":["DYN-P10-PLAN01"]},
-  {"id":"stability","title":"Performance and stability","verification":"NOT VERIFIED","roadmap_ids":["DYN-P07-AC37","DYN-P11-PLAN01"]},
-  {"id":"security","title":"Security and licensing review for distribution","verification":"NOT VERIFIED","roadmap_ids":["DYN-PUB-A","DYN-P11-PLAN02"]},
-  {"id":"packaging","title":"macOS packaging and distribution","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
-  {"id":"acceptance","title":"Final regression and release acceptance","verification":"NOT VERIFIED","roadmap_ids":["DYN-P11-PLAN02"]},
-  {"id":"d3d12","title":"Windows x64 desktop release","release":"v1.1","verification":"NOT VERIFIED","roadmap_ids":["DYN-P04.1-EX05","DYN-P04.1-EX20"]}
+  {
+    "id": "professional",
+    "title": "Professional feature coverage",
+    "source": "requirements"
+  },
+  {
+    "id": "core",
+    "title": "DynaMo-specific Core functionality",
+    "source": "engineering"
+  },
+  {
+    "id": "metal",
+    "title": "macOS ARM64 and Metal release verification",
+    "verification": "NOT VERIFIED",
+    "roadmap_ids": [
+      "DYN-P11-PLAN02"
+    ]
+  },
+  {
+    "id": "runtimes",
+    "title": "Unity integration",
+    "verification": "NOT VERIFIED",
+    "roadmap_ids": [
+      "DYN-P10-PLAN01"
+    ]
+  },
+  {
+    "id": "stability",
+    "title": "Performance and stability",
+    "verification": "NOT VERIFIED",
+    "roadmap_ids": [
+      "DYN-P07-AC37",
+      "DYN-P11-PLAN01"
+    ]
+  },
+  {
+    "id": "security",
+    "title": "Security and licensing review for distribution",
+    "verification": "PARTIAL",
+    "roadmap_ids": [
+      "DYN-PUB-A",
+      "DYN-P11-PLAN02"
+    ],
+    "note": "Unsigned distribution. No Apple Developer account. Gatekeeper bypass via right-click Open or System Settings."
+  },
+  {
+    "id": "packaging",
+    "title": "macOS packaging and distribution",
+    "verification": "PARTIAL",
+    "roadmap_ids": [
+      "DYN-P11-PLAN02"
+    ],
+    "note": "Unsigned DMG distribution (Blender model). Apple Developer signing/notarization NOT APPLICABLE. Homebrew Cask alternative."
+  },
+  {
+    "id": "acceptance",
+    "title": "Final regression and release acceptance",
+    "verification": "NOT VERIFIED",
+    "roadmap_ids": [
+      "DYN-P11-PLAN02"
+    ]
+  },
+  {
+    "id": "d3d12",
+    "title": "Windows x64 desktop release",
+    "release": "v1.1",
+    "verification": "NOT VERIFIED",
+    "roadmap_ids": [
+      "DYN-P04.1-EX05",
+      "DYN-P04.1-EX20"
+    ]
+  }
 ]
