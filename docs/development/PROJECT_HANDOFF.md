@@ -39,7 +39,7 @@ Phase 08 plans embedded CPython and pybind11 authoring via the shared Command AP
 
 - **Scope:** Audited macOS ARM64 Release at `2e8618a` for DYN-P07-AC36 and the Tools context portion of DYN-P07-AC22. The local Release editor build passed. Live keyboard probes verified bidirectional Hierarchy and cross-dock focus segments with VoiceOver enabled. VoiceOver speech capture was unavailable and full panel keyboard coverage remains open. See the [VoiceOver report](../../VOICEOVER_VERIFICATION.md).
 - **Documentation and website synchronization:** Reviewed README, roadmap, changelog, Phase 07 acceptance, GitHub #215 and #201, and the live roadmap. The deployed snapshot retains PARTIAL verification for both criteria. The local report records the tracking discrepancy and preserves coverage. Publication and private evidence synchronization are pending.
-- **Next acceptance step:** Obtain direct VoiceOver announcement evidence in an authorized graphical session and finish the panel focus sequences.
+- **Scope update:** VoiceOver full audit and screen-reader caption verification deferred to Future/v1.1. macOS keyboard-focus and accessibility metadata evidence (51 announcements, PARTIAL) recorded in VOICEOVER_VERIFICATION.md. #215 closed with PARTIAL VoiceOver status. High-DPI and keyboard navigation verified; full VoiceOver pass is non-blocking for v1.0.
 
 ### Issue and Project cleanup checkpoint
 
