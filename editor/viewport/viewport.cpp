@@ -1,5 +1,6 @@
 #include "viewport.hpp"
 #include "../application/animation_panel.hpp"
+#include "../application/menu_organizer.hpp"
 #include "../application/openraster.hpp"
 #include <QImage>
 #include "offline_render.hpp"
@@ -2056,7 +2057,12 @@ void Viewport::set_display_preferences(DisplayPreferences preferences) {
     wire_ = preferences.wireframe;
     nearest_ = preferences.nearest;
     alternate_background_ = preferences.light_background;
+    if (display_changed_) display_changed_();
     schedule_draw();
+}
+
+void Viewport::on_display_preferences_changed(std::function<void()> callback) {
+    display_changed_ = std::move(callback);
 }
 
 QString Viewport::status() const {
@@ -2794,16 +2800,40 @@ std::vector<ObjectId> Viewport::selection_group(std::size_t index) const {
 }
 
 void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu) {
+    view_menu.setObjectName("dynamo.view-menu");
     input_actions_ = &registry;
     using namespace input;
+    // Panel-owned controls have their primary surface in the Tools or Viewport panel. They stay on
+    // the ActionRegistry (shortcuts, availability, Shortcut Settings), but do not repeat in the View menu.
+    const auto panel_owned = [](const QString& id) {
+        static const std::array ids{
+            QStringLiteral("tool.translate"), QStringLiteral("tool.rotate"), QStringLiteral("tool.scale"),
+            QStringLiteral("tool.shear"), QStringLiteral("tool.create"), QStringLiteral("tool.weights"),
+            QStringLiteral("mesh.viewport_vertices"), QStringLiteral("mesh.viewport_edges"),
+            QStringLiteral("mesh.viewport_faces"), QStringLiteral("mesh.viewport_split"),
+            QStringLiteral("mesh.viewport_uv"), QStringLiteral("mesh.viewport_warp"),
+            QStringLiteral("viewport.grid"), QStringLiteral("viewport.overlays"),
+            QStringLiteral("editor.options.show_bones"), QStringLiteral("editor.options.bone_names"),
+            QStringLiteral("viewport.wireframe"), QStringLiteral("viewport.filter"),
+            QStringLiteral("viewport.background"), QStringLiteral("viewport.frame_all"),
+            QStringLiteral("viewport.zoom_100"), QStringLiteral("viewport.frame_selection"),
+            QStringLiteral("viewport.flip_horizontal"), QStringLiteral("viewport.reload_images")};
+        return std::ranges::find(ids, id) != ids.end();
+    };
     const auto add = [&](QString id, QString label, QString group, QString name, auto fn,
                          InputContext context = InputContext::viewport, std::optional<EditorMode> required_mode = {},
-                         std::function<bool()> available = {}) {
-        registry.menu(view_menu, {std::move(id), std::move(label), std::move(group), std::move(name), context,
-                                  false, false, [this, fn](Trigger) {
-                                      fn();
-                                      schedule_draw();
-                                  }, std::move(available), required_mode});
+                         std::function<bool()> available = {}) -> QAction* {
+        const bool owned = panel_owned(id);
+        Action action{std::move(id), std::move(label), std::move(group), std::move(name), context, false, false,
+                      [this, fn](Trigger) {
+                          fn();
+                          schedule_draw();
+                      }, std::move(available), required_mode};
+        if (owned) {
+            registry.add(std::move(action));
+            return nullptr;
+        }
+        return registry.menu(view_menu, std::move(action));
     };
     const auto history = [&](const char* id, const char* label, bool redo) {
         auto* action = registry.menu(view_menu, {id, label, "General", label, InputContext::global,
@@ -3059,14 +3089,21 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         camera_.flipped_x = !camera_.flipped_x;
     });
     add("viewport.zoom_100", "Zoom To 100%", "General", "Zoom To 100%", [this] { camera_.zoom = 1; });
-    add("viewport.grid", "Toggle Grid", {}, {}, [this] { grid_ = !grid_; });
-    add("editor.options.show_bones", "Show Bones", "Options", "Show Bones", [this] { show_bones_ = !show_bones_; });
-    add("editor.options.bone_names", "Bone Names", "Options", "Bone Names", [this] { bone_names_ = !bone_names_; });
-    add("viewport.overlays", "Toggle Selection Overlays", {}, {}, [this] { overlays_ = !overlays_; });
-    add("viewport.wireframe", "Toggle Wireframe", {}, {}, [this] { wire_ = !wire_; });
-    add("viewport.filter", "Toggle Texture Filtering", {}, {}, [this] { nearest_ = !nearest_; });
-    add("viewport.background", "Toggle Background", {}, {},
-        [this] { alternate_background_ = !alternate_background_; });
+    using PreferenceField = bool DisplayPreferences::*;
+    const auto toggle = [this](PreferenceField field) {
+        return [this, field] {
+            auto preferences = display_preferences();
+            preferences.*field = !(preferences.*field);
+            set_display_preferences(preferences);
+        };
+    };
+    add("viewport.grid", "Toggle Grid", {}, {}, toggle(&DisplayPreferences::grid));
+    add("editor.options.show_bones", "Show Bones", "Options", "Show Bones", toggle(&DisplayPreferences::bones));
+    add("editor.options.bone_names", "Bone Names", "Options", "Bone Names", toggle(&DisplayPreferences::bone_names));
+    add("viewport.overlays", "Toggle Selection Overlays", {}, {}, toggle(&DisplayPreferences::overlays));
+    add("viewport.wireframe", "Toggle Wireframe", {}, {}, toggle(&DisplayPreferences::wireframe));
+    add("viewport.filter", "Toggle Texture Filtering", {}, {}, toggle(&DisplayPreferences::nearest));
+    add("viewport.background", "Toggle Background", {}, {}, toggle(&DisplayPreferences::light_background));
     add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; });
     add("editor.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; });
     add("editor.tools.world_axes", "World Axes", "Tools", "World Axes", [this] { world_axes_ = true; });
@@ -3098,5 +3135,43 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                           }});
         }
     }
+    static constexpr const char* view_root[] = {"history.undo", "history.redo"};
+    static constexpr const char* selection[] = {
+        "selection.all", "selection.clear", nullptr,
+        "selection.previous", "selection.next", nullptr,
+        "selection.manage_groups"};
+    static constexpr const char* tools[] = {
+        "tool.last", nullptr,
+        "editor.tools.nudge_up", "editor.tools.nudge_down", "editor.tools.nudge_left", "editor.tools.nudge_right",
+        nullptr,
+        "editor.tools.nudge_up_10", "editor.tools.nudge_down_10", "editor.tools.nudge_left_10",
+        "editor.tools.nudge_right_10"};
+    static constexpr const char* mesh[] = {
+        "mesh.stack_viewport_controls", "mesh.stack_preview", nullptr,
+        "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
+        "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", nullptr,
+        "mesh.viewport_select_boundary_loop", "mesh.viewport_bind_overlay", nullptr,
+        "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull"};
+    static constexpr const char* deformation[] = {
+        "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
+        "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", nullptr,
+        "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay", nullptr,
+        "warp.clear_offsets", "warp.reset_to_setup", nullptr,
+        "warp.soft.toggle", "warp.soft.radius", "warp.soft.exponent"};
+    static constexpr const char* weights[] = {
+        "mesh.viewport_weight_bone", nullptr,
+        "mesh.viewport_weight_add", "mesh.viewport_weight_subtract", "mesh.viewport_weight_replace",
+        "mesh.viewport_weight_smooth"};
+    static constexpr const char* viewport[] = {
+        "editor.tools.local_axes", "editor.tools.world_axes", "viewport.world_axes", nullptr,
+        "viewport.demo"};
+    const std::array sections{
+        ui::MenuSection{"Selection", "dynamo.view-menu.selection", selection},
+        ui::MenuSection{"Tools", "dynamo.view-menu.tools", tools},
+        ui::MenuSection{"Mesh", "dynamo.view-menu.mesh", mesh},
+        ui::MenuSection{"Deformation", "dynamo.view-menu.deformation", deformation},
+        ui::MenuSection{"Weights", "dynamo.view-menu.weights", weights},
+        ui::MenuSection{"Viewport", "dynamo.view-menu.viewport", viewport}};
+    ui::organize_menu(view_menu, std::span{view_root}, std::span{sections});
 }
 } // namespace foundation

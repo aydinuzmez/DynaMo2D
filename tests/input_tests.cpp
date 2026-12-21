@@ -200,6 +200,26 @@ TEST(Input, RouterIsolatesTextAndModalAndRestoresHeldAction) {
     EXPECT_TRUE(router.eventFilter(&viewport, &save));
     EXPECT_EQ(saves, 1);
 }
+TEST(Input, ShortcutHintMatchesReferenceAndUpdatesWithProfile) {
+    ActionRegistry actions;
+    const auto no_op = [](Trigger) {};
+    ASSERT_TRUE(actions.add({"tool.translate", "Translate", "Tools", "Translate Tool", InputContext::viewport,
+                             false, false, no_op}));
+    ASSERT_TRUE(actions.add({"history.undo", "Undo", "General", "Undo", InputContext::global, false, false, no_op}));
+    ASSERT_TRUE(actions.add({"viewport.flip_horizontal", "Flip View Horizontally", "General", "",
+                             InputContext::viewport, false, false, no_op}));
+    ShortcutManager shortcuts(actions, built_in_profile());
+    EXPECT_EQ(shortcuts.binding_text("tool.translate"), QStringLiteral("V"));
+    EXPECT_EQ(shortcuts.binding_text("history.undo"), QStringLiteral("cmd + Z"));
+    EXPECT_TRUE(shortcuts.binding_text("viewport.flip_horizontal").isEmpty());
+    EXPECT_TRUE(shortcuts.binding_text("missing.action").isEmpty());
+    const auto imported = ShortcutProfile::import_text("--- Tools ---\nTranslate Tool: shift + V\n");
+    ASSERT_TRUE(imported.diagnostics.empty());
+    shortcuts.use_profile(imported);
+    EXPECT_EQ(shortcuts.binding_text("tool.translate"), QStringLiteral("shift + V"));
+    shortcuts.reset();
+    EXPECT_EQ(shortcuts.binding_text("tool.translate"), QStringLiteral("V"));
+}
 TEST(Input, PointerGestureClassification) {
     EXPECT_EQ(gesture(Qt::RightButton, false, false, false, false, false), GestureBinding::last_tool);
     EXPECT_EQ(gesture(Qt::RightButton, false, false, false, true, false), GestureBinding::pan);

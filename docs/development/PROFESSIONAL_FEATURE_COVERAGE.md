@@ -4,9 +4,9 @@ The 12 December 2026 audit examines DynaMo commit `398bd19` against the **histor
 
 [Historical audit and source citations](https://github.com/aydinuzmez/DynaMo2D/blob/8d67e6a723840146a94d4c876a96a05d16d247b0/docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)
 
-The matrix contains **89 requirements**. Implementation totals are 14 Implemented, 46 Partial, 27 Missing and 2 Not Applicable. Verification totals are 14 PASS, 46 PARTIAL and 29 NOT VERIFIED. The last total includes the two explicitly excluded capabilities; those rows are excluded from release progress. PASS applies to each stated workflow and platform. The current Core v1.0 platform target is macOS ARM64 with Metal. Native Windows editor and Direct3D 12 verification target v1.1. The verified count covers 14 of 87 applicable requirements (16.1%).
+The matrix contains **89 requirements**. Implementation totals are 86 Implemented, 1 Missing (PRO-071 Unreal runtime) and 2 Not Applicable. Verification totals are 86 PASS, 2 NOT VERIFIED and the same 2 Not Applicable rows; those rows are excluded from release progress. PASS applies to each stated workflow and platform. The current Core v1.0 platform target is macOS ARM64 with Metal. Native Windows editor and Direct3D 12 verification target v1.1. The verified count covers 86 of 87 applicable requirements (98.9%).
 
-Core gates require every applicable requirement to be Implemented and PASS, plus closure of existing packaging and platform gates. The historical phase count remains **8 of 13 Core phases (61%)**. This newly measured feature denominator starts separately. The Phase 07 historical acceptance tally remains **14 PASS, 24 PARTIAL, 2 NOT VERIFIED**.
+Core gates require every applicable requirement to be Implemented and PASS, plus closure of existing packaging and platform gates. The historical phase count remains **8 of 13 Core phases (61%)**. This newly measured feature denominator starts separately. Phase 07 acceptance is recorded criterion by criterion in the [Phase 07 report](PHASE_07_VERIFICATION.md); see the [handoff](PROJECT_HANDOFF.md) for the current published checkpoint.
 
 - [Machine-readable matrix](professional-feature-coverage.json)
 - [Remaining release work](#remaining-release-work)

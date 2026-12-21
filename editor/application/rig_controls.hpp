@@ -5,6 +5,7 @@
 #include "../transform_components.hpp"
 #include "inspector_properties.hpp"
 #include "animation_panel.hpp"
+#include "menu_organizer.hpp"
 #include "tree_key_state.hpp"
 #include <QColorDialog>
 #include <QStackedWidget>
@@ -879,6 +880,45 @@ class RigControls {
         add(menu, "character.reset_pose", "", "", QStringLiteral("Reset Pose"),
             [this] { viewport_.reset_pose(); }, input::EditorMode::setup,
             [this] { return viewport_.authoring_pose(); });
+        static constexpr const char* rig_root[] = {"rig.create", "rig.bone_create"};
+        static constexpr const char* bones[] = {
+            "rig.bone_duplicate", "selection.rename", "rig.bone_length", "rig.bone_visibility", nullptr,
+            "rig.reparent", "rig.bone_compensate", "character.reset_transform", nullptr,
+            "selection.delete"};
+        static constexpr const char* constraints[] = {
+            "rig.aim_create", "rig.ik_create", "rig.constraint_create", "rig.physics_constraint_create",
+            "rig.path_constraint_create", nullptr,
+            "rig.constraint_configure"};
+        static constexpr const char* slots[] = {
+            "editor.new.new_slot", "rig.slot_configure", "rig.slot_attachment", nullptr,
+            "rig.draw_order", "rig.animate_order_top", "rig.animate_order_bottom", nullptr,
+            "rig.duplicate"};
+        static constexpr const char* attachments[] = {
+            "rig.attachment_region", "rig.attachment_mesh", "rig.attachment_path", "rig.attachment_hitbox",
+            "rig.attachment_clipping", "rig.attachment_point", nullptr,
+            "rig.attachment_configure", "rig.path_configure", "rig.hitbox_configure", "rig.clipping_configure",
+            "rig.point_coordinates", "rig.hitbox_bounds", "rig.image_sequence", nullptr,
+            "rig.reference_image", "rig.reference_visibility"};
+        static constexpr const char* skins[] = {
+            "editor.new.new_skin", "rig.skin_configure", "rig.skin_select", "rig.skin_default",
+            "editor.general.next_skin", "editor.general.previous_skin"};
+        static constexpr const char* characters[] = {
+            "character.link", "character.link_external", "character.preview", "character.show_rigs", nullptr,
+            "character.preview_external_animation", "character.refresh", nullptr,
+            "character.skin", "character.artwork", "character.mesh_attachment", nullptr,
+            "character.translation", "character.length", "character.reset_override",
+            "character.make_unique"};
+        static constexpr const char* pose[] = {
+            "character.pose_mode", "character.reset_pose", "character.commit_pose"};
+        const std::array sections{
+            ui::MenuSection{"Bones and Objects", "dynamo.rig-menu.bones", bones},
+            ui::MenuSection{"Constraints", "dynamo.rig-menu.constraints", constraints},
+            ui::MenuSection{"Slots", "dynamo.rig-menu.slots", slots},
+            ui::MenuSection{"Attachments", "dynamo.rig-menu.attachments", attachments},
+            ui::MenuSection{"Skins", "dynamo.rig-menu.skins", skins},
+            ui::MenuSection{"Characters", "dynamo.rig-menu.characters", characters},
+            ui::MenuSection{"Pose", "dynamo.rig-menu.pose", pose}};
+        ui::organize_menu(*menu, std::span{rig_root}, std::span{sections});
         register_tree_navigation();
         refresh();
     }
@@ -1102,9 +1142,7 @@ class RigControls {
         auto* views = window_.findChild<QMenu*>("dynamo.views");
         if (!views) return fail(__LINE__);
         const auto entry = [views](const char* id) {
-            const auto entries = views->actions();
-            const auto found = std::ranges::find_if(entries, [id](const auto* item) { return item->data().toString() == id; });
-            return found == entries.end() ? nullptr : *found;
+            return ui::find_menu_action(*views, QString::fromLatin1(id));
         };
         auto* graph = entry("animation.show_graph");
         const auto* weights = entry("mesh.show_weights");
@@ -3214,24 +3252,22 @@ class RigControls {
         // Exercise the same menu and modal used by desktop authoring.
         auto* rig_menu = window_.findChild<QMenu*>("dynamo.rig-menu");
         if (!rig_menu) return fail(__LINE__);
-        const auto rig_actions = rig_menu->actions();
         const auto menu_action = [&](const QString& id) -> QAction* {
-            const auto found = std::ranges::find_if(rig_actions, [&](const auto* action) {
-                return action->data().toString() == id;
-            });
-            return found == rig_actions.end() ? nullptr : *found;
+            return ui::find_menu_action(*rig_menu, id);
         };
         auto* duplicate = menu_action(QStringLiteral("rig.duplicate"));
         auto* unique = menu_action(QStringLiteral("character.make_unique"));
         if (!duplicate || !unique) return fail(__LINE__);
         const auto choose_menu_action = [&](QAction* action, const QString& scope, auto interrupt) {
             bool visited = false;
-            rig_menu->popup(window_.mapToGlobal(QPoint(32, 32)));
+            auto* owner = ui::owning_menu(*rig_menu, action);
+            if (!owner) return false;
+            owner->popup(window_.mapToGlobal(QPoint(32, 32)));
             if (!action->isEnabled()) {
-                rig_menu->hide();
+                owner->hide();
                 return false;
             }
-            rig_menu->setActiveAction(action);
+            owner->setActiveAction(action);
             QTimer completion;
             QObject::connect(&completion, &QTimer::timeout, &window_, [&] {
                 if (auto* dialog = window_.findChild<QInputDialog*>(); dialog && dialog->isVisible()) {
@@ -3243,8 +3279,8 @@ class RigControls {
             });
             completion.start(1);
             QKeyEvent activate(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-            QCoreApplication::sendEvent(rig_menu, &activate);
-            rig_menu->hide();
+            QCoreApplication::sendEvent(owner, &activate);
+            owner->hide();
             return visited;
         };
         const auto named = [&](const std::string& name) {

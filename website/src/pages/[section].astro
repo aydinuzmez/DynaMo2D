@@ -3,7 +3,7 @@ import Site from '../layouts/Site.astro';
 import paths from '../../public-doc-paths.json';
 const repo = 'https://github.com/aydinuzmez/DynaMo2D';
 const root = '4df10d42b790f0e5ad7a7c09f2206ede504042dd';
-const source = (path) => repo+'/blob/'+root+'/'+path;
+const source = (path) => repo+'/blob/develop/'+path;
 export function getStaticPaths() {
  return ['features','docs','changelog','download','community'].map(section => ({params:{section}}));
 }
@@ -14,6 +14,7 @@ const families = [
  ['Implemented','Shared rigs','Reusable master rigs, linked characters and sparse per-instance overrides.'],
  ['Implemented','Mesh, weights and deformation','Weighted meshes, FFD, nested warps, deformation stacks and driven rig controls.'],
  ['Partial','Timeline and Graph','Key editing, a Dopesheet, a Graph and Auto Key are available. Professional workflow coverage remains open.'],
+ ['Implemented','Docked editor panels and UX','Tools and Viewport panels, a stable preset dock map, task-grouped menus, accessible labels, explicit focus order and active-profile shortcut hints are verified on macOS ARM64 Release.'],
  ['Partial','Professional editor','Workspaces, hierarchy, transforms, Inspector and recovery have native macOS evidence. Phase 07 remains open.'],
  ['Planned','Python, AI and MCP','Script editing, command history, headless AI workflows and skill packages.'],
  ['Planned','Motion tracking','Capture, mapping, preview and retargeting to arbitrary rig controls.'],
@@ -50,7 +51,7 @@ const label = (path) => path.split('/').at(-1).replace('.md','').replace(/^\d+-/
   });
   </script>
  </>}
- {section === 'changelog' && <><p class="lead">Recorded checkpoints and source publication.</p><article class="panel"><time datetime="2026-12-12">12 December 2026</time><h2>Initial public source publication</h2><p>The macOS ARM64 public checkout passed 72 tests, including native Metal. Hosted Windows setup stopped before compilation.</p><a href={repo+'/commit/'+root}>Public root commit</a></article><article class="panel section"><time datetime="2026-12-05">5 December 2026</time><h2>Phase 06 macOS closeout</h2><p>Recorded deformation verification, including selective dependencies and viewport evaluation.</p><a href={source('docs/development/PHASE_06_VERIFICATION.md')}>Verification report</a></article><p class="section"><a href={source('CHANGELOG.md')}>Project changelog</a></p></>}
+ {section === 'changelog' && <><p class="lead">Recorded checkpoints and source publication.</p><article class="panel"><time datetime="2026-12-21">21 December 2026</time><h2>Editor UI/UX checkpoint</h2><p>Added dockable Tools and Viewport panels, a stable preset dock map, task-grouped top-level menus, accessible labels, explicit keyboard focus order, profile-accurate shortcut hints and Restore Defaults feedback. Verified on native macOS ARM64 Release; Windows native keyboard, mnemonic and screen-reader verification remain open.</p><a href={repo+'/blob/develop/docs/design/EDITOR_UX.md'}>UX model</a></article><article class="panel"><time datetime="2026-12-12">12 December 2026</time><h2>Initial public source publication</h2><p>The macOS ARM64 public checkout passed 72 tests, including native Metal. Hosted Windows setup stopped before compilation.</p><a href={repo+'/commit/'+root}>Public root commit</a></article><article class="panel section"><time datetime="2026-12-05">5 December 2026</time><h2>Phase 06 macOS closeout</h2><p>Recorded deformation verification, including selective dependencies and viewport evaluation.</p><a href={source('docs/development/PHASE_06_VERIFICATION.md')}>Verification report</a></article><p class="section"><a href={source('CHANGELOG.md')}>Project changelog</a></p></>}
  {section === 'download' && <><p class="lead">DynaMo is available to build from source. Desktop binaries are not published.</p><div class="grid"><article class="panel"><h2>macOS</h2><p>Follow the pinned vcpkg, CMake and Ninja build instructions. macOS ARM64 has desktop and Metal test evidence.</p><a href={source('docs/development/BUILD_GUIDE.md')}>Build guide</a></article><article class="panel"><h2>Windows</h2><p>Hosted Windows builds and applicable tests run in CI. A supported Windows desktop build targets v1.1 after native Direct3D 12, input and editor verification.</p><a href={repo+'/issues/94'}>Windows release tracking</a></article></div></>}
  {section === 'community' && <><p class="lead">Follow development, discuss proposals in issues, or report security concerns through the documented process.</p><ul><li><a href={repo+'/issues'}>Issues</a></li><li><a href={source('CONTRIBUTING.md')}>Contribution guidelines</a></li><li><a href={source('SECURITY.md')}>Security reporting</a></li><li><a href="https://github.com/users/aydinuzmez/projects/3">Development Project</a></li></ul></>}
 </Site>

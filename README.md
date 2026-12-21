@@ -20,7 +20,7 @@ DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in
 
 - **Rigging and skeletal animation** — bones, IK and transform constraints, shared character rigs, linked instances, character-specific overrides and shared animation clips.
 - **Mesh and deformation** — weighted skinning and weight painting, free-form deformation (FFD), nested warps, non-destructive deformation stacks and driven parameters.
-- **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts. Frame Selection and horizontal viewport flip are verified on macOS ARM64 Release.
+- **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, docked Tools and Viewport panels, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts. Frame Selection and horizontal viewport flip are verified on macOS ARM64 Release.
 - **Headless core** — C++23 project operations with stable IDs, undo/redo and project format v6.
 
 ## In development
@@ -29,7 +29,7 @@ PRO-044 Stage 3A integrated soft-selection Translate passed on macOS ARM64 in De
 
 Native macOS ARM64 verification covers integrated FFD translation and keying, including independent-process cold reopen. Criterion 17 remains Testing / PARTIAL.
 
-Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline is **19 PASS, 19 PARTIAL, 2 NOT VERIFIED**. Shared rig and linked character authoring passed on macOS ARM64, including external override authoring, read-only linked clip preview and guarded refresh. Attachment hover and selection outlines passed all 12 task checks on macOS ARM64. Metal evidence covers alpha-aware region silhouettes and evaluated mesh boundaries during forward and reverse playback and timeline scrubbing. [Phase 07 verification](docs/development/PHASE_07_VERIFICATION.md) · [Attachment outlines issue](https://github.com/aydinuzmez/DynaMo2D/issues/220)
+Phase 07 focuses on professional editor workflows. Its macOS acceptance baseline is recorded in the [professional feature coverage](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md). Shared rig and linked character authoring passed on macOS ARM64, including external override authoring, read-only linked clip preview and guarded refresh. Attachment hover and selection outlines passed all 12 task checks on macOS ARM64. Metal evidence covers alpha-aware region silhouettes and evaluated mesh boundaries during forward and reverse playback and timeline scrubbing. [Phase 07 verification](docs/development/PHASE_07_VERIFICATION.md) · [Attachment outlines issue](https://github.com/aydinuzmez/DynaMo2D/issues/220)
 
 Native main-viewport topology editing is verified on macOS ARM64. The broader mesh acceptance remains Testing / PARTIAL while overlay and advanced UV workflows are open. [Main viewport mesh status](https://github.com/aydinuzmez/DynaMo2D/issues/194)
 

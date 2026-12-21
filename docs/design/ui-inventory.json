@@ -1,0 +1,6107 @@
+{
+ "schema": "dynamo.ui-inventory/1",
+ "generated_by": "tools/dynamo_ui_designer.py",
+ "actions": [
+  {
+   "id": "animation.add_property",
+   "label": "Add Property",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4414",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.audio_export",
+   "label": "Export Timeline Audio…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4428",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Audio"
+  },
+  {
+   "id": "animation.audio_import",
+   "label": "Import Audio Reference…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4425",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Audio"
+  },
+  {
+   "id": "animation.audio_offset",
+   "label": "Audio Timing…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4426",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Audio"
+  },
+  {
+   "id": "animation.audio_remove",
+   "label": "Remove Audio Reference",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4427",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Audio"
+  },
+  {
+   "id": "animation.auto_key",
+   "label": "Auto Key",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4400",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.back_10",
+   "label": "Previous Frame (10)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4568",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.cancel.dopesheet",
+   "label": "Cancel (dopesheet)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4585",
+   "registered_through": "registry.add (animation.cancel.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.cancel.graph",
+   "label": "Cancel (graph)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4585",
+   "registered_through": "registry.add (animation.cancel.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.collapse_all",
+   "label": "Collapse All Tracks",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4622",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.copy.dopesheet",
+   "label": "Copy (dopesheet)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4604",
+   "registered_through": "registry.add (animation.copy.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.copy.graph",
+   "label": "Copy (graph)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4604",
+   "registered_through": "registry.add (animation.copy.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.copy_bone_pose",
+   "label": "Copy Selected Bone Pose",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4449",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.copy_keys",
+   "label": "Copy Keys",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4450",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.create",
+   "label": "New Animation…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4421",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "animation.curve",
+   "label": "Edit Interpolation…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4431",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.cut.dopesheet",
+   "label": "Cut (dopesheet)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4606",
+   "registered_through": "registry.add (animation.cut.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.cut.graph",
+   "label": "Cut (graph)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4606",
+   "registered_through": "registry.add (animation.cut.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.cut_keys",
+   "label": "Cut Keys",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4451",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.delete.dopesheet",
+   "label": "Delete (dopesheet)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4612",
+   "registered_through": "registry.add (animation.delete.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.delete.graph",
+   "label": "Delete (graph)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4612",
+   "registered_through": "registry.add (animation.delete.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.delete_keys",
+   "label": "Delete Selected Timeline Items",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4453",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.duplicate_keys",
+   "label": "Duplicate Keys at Playhead",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4445",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.duration",
+   "label": "Set Duration…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4459",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.events",
+   "label": "Animation Events…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4422",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.expand_all",
+   "label": "Expand All Tracks",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4617",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.first_key",
+   "label": "First Key",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4526",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.focus_playhead",
+   "label": "Center Playhead",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4375",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.forward_10",
+   "label": "Next Frame (10)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4562",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.ghost_options",
+   "label": "Ghost Skeleton Options…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4474",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.ghosting",
+   "label": "Ghost Skeleton Poses",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4469",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.interpolation.bezier",
+   "label": "Bezier",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4439",
+   "registered_through": "registry.add (animation.interpolation.)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.interpolation.linear",
+   "label": "Linear",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4439",
+   "registered_through": "registry.add (animation.interpolation.)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.interpolation.stepped",
+   "label": "Stepped",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4439",
+   "registered_through": "registry.add (animation.interpolation.)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.key",
+   "label": "Insert or Update Key…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4430",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.key_active",
+   "label": "Key Active",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4417",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.key_edited",
+   "label": "Key Edited",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4406",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.key_selected",
+   "label": "Key Selected",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4418",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.key_shown",
+   "label": "Key Shown",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4420",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.key_tracks",
+   "label": "Key Selected Channels",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4419",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.last_key",
+   "label": "Last Key",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4532",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.lock_channels",
+   "label": "Lock Channel Selection",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4736",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.loop_end",
+   "label": "Set Loop End",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4503",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.loop_start",
+   "label": "Set Loop Start",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4501",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.mix_preview",
+   "label": "Preview Animation Mix…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4499",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.mode",
+   "label": "Setup / Animate",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4398",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "animation.next_clip",
+   "label": "Next Animation",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4518",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.next_frame",
+   "label": "Next Frame",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4550",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.next_key",
+   "label": "Next Key",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4538",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.offset_time",
+   "label": "Offset Selected Key Times…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4454",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.paste.dopesheet",
+   "label": "Paste (dopesheet)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4608",
+   "registered_through": "registry.add (animation.paste.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.paste.graph",
+   "label": "Paste (graph)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4608",
+   "registered_through": "registry.add (animation.paste.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.paste_hold",
+   "label": "Paste Keys at Playhead as Stepped",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4456",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.paste_keys",
+   "label": "Paste Keys at Playhead",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4452",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.physics_reset",
+   "label": "Key Physics Reset",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4407",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keying"
+  },
+  {
+   "id": "animation.play_forward",
+   "label": "Play Forward",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4461",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "animation.play_reverse",
+   "label": "Play Backward",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4465",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.previous_clip",
+   "label": "Previous Animation",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4522",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.previous_frame",
+   "label": "Previous Frame",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4556",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.previous_key",
+   "label": "Previous Key",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4544",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.refresh_tracks",
+   "label": "Refresh Tracks",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4697",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.remove_track",
+   "label": "Remove Track",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4460",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.repeat",
+   "label": "Repeat",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4504",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.reverse_time",
+   "label": "Reverse Selected Key Times",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4455",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.scale_time",
+   "label": "Scale Selected Key Times…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4457",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Keys"
+  },
+  {
+   "id": "animation.seek_end",
+   "label": "Go to Clip End",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4394",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.seek_start",
+   "label": "Go to Clip Start",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4393",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.select_all.dopesheet",
+   "label": "Select All (dopesheet)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4610",
+   "registered_through": "registry.add (animation.select_all.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.select_all.graph",
+   "label": "Select All (graph)",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4610",
+   "registered_through": "registry.add (animation.select_all.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "animation.select_channel_target",
+   "label": "Select Channel Objects",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4719",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.show_dopesheet",
+   "label": "Dopesheet",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4579",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.show_graph",
+   "label": "Graph",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4580",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.show_timeline",
+   "label": "Timeline",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4581",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.snap",
+   "label": "Toggle Frame Snapping",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4458",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.stop",
+   "label": "Stop",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4511",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Playback"
+  },
+  {
+   "id": "animation.sync_time_views",
+   "label": "Sync Dopesheet and Curves",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4731",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.timing_adjust",
+   "label": "Toggle Adjust Mode",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4711",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.timing_offset",
+   "label": "Toggle Offset Mode",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4715",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.timing_shift",
+   "label": "Toggle Shift Mode",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4707",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Timeline"
+  },
+  {
+   "id": "animation.track",
+   "label": "New Bone Track…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4429",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "animation.transition",
+   "label": "Crossfade to Clip…",
+   "home": "Animation",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:4500",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Clip"
+  },
+  {
+   "id": "character.artwork",
+   "label": "Character Artwork…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:783",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.commit_pose",
+   "label": "Commit Bone Overrides to Setup",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:863",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Pose"
+  },
+  {
+   "id": "character.length",
+   "label": "Character Bone Length…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:814",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.link",
+   "label": "Link Character…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:761",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.link_external",
+   "label": "Link External Character…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:771",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.make_unique",
+   "label": "Make Character Rig Unique…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:829",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.mesh_attachment",
+   "label": "Assign Character Mesh…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:785",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.pose_mode",
+   "label": "Pose Mode",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:848",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Pose"
+  },
+  {
+   "id": "character.preview",
+   "label": "Preview Character…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:775",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.preview_external_animation",
+   "label": "Preview External Animation…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:805",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.refresh",
+   "label": "Refresh External Rig",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:791",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.reset_override",
+   "label": "Reset Character Bone Override…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:816",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.reset_pose",
+   "label": "Reset Pose",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:880",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Pose"
+  },
+  {
+   "id": "character.reset_transform",
+   "label": "Reset Selected Transforms to Inherited",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:624",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "character.show_rigs",
+   "label": "Show Rig Assets",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:779",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.skin",
+   "label": "Character Skin…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:781",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "character.translation",
+   "label": "Character Bone Translation…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:812",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Characters"
+  },
+  {
+   "id": "diagnostics.panel",
+   "label": "Toggle Diagnostics",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:1076",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Docks"
+  },
+  {
+   "id": "editor.general.next_skin",
+   "label": "Next Skin",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:756",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Skins"
+  },
+  {
+   "id": "editor.general.previous_skin",
+   "label": "Previous Skin",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:758",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Skins"
+  },
+  {
+   "id": "editor.new.new_skin",
+   "label": "New Skin…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:728",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Skins"
+  },
+  {
+   "id": "editor.new.new_slot",
+   "label": "New Slot…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:655",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Slots"
+  },
+  {
+   "id": "editor.options.bone_names",
+   "label": "Bone Names",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3102",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "editor.options.show_bones",
+   "label": "Show Bones",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3101",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "editor.selection.draw_order_down",
+   "label": "Draw Order Down",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:619",
+   "registered_through": "registry.add (editor.selection.)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "editor.tools.local_axes",
+   "label": "Local Axes",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3108",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Viewport"
+  },
+  {
+   "id": "editor.tools.nudge_down",
+   "label": "Nudge Down",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.nudge_down_10",
+   "label": "Nudge Down (10)",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.nudge_left",
+   "label": "Nudge Left",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.nudge_left_10",
+   "label": "Nudge Left (10)",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.nudge_right",
+   "label": "Nudge Right",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.nudge_right_10",
+   "label": "Nudge Right (10)",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.nudge_up",
+   "label": "Nudge Up",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.nudge_up_10",
+   "label": "Nudge Up (10)",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3009",
+   "registered_through": "registry.menu (editor.tools.nudge_)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "editor.tools.world_axes",
+   "label": "World Axes",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3109",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Viewport"
+  },
+  {
+   "id": "ffd.clear_offsets",
+   "label": "Clear Selected FFD Offsets",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2908",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.copy_pose",
+   "label": "Copy FFD Pose",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2904",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.foldover_overlay",
+   "label": "Toggle FFD Foldover Diagnostics",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2969",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.paste_pose",
+   "label": "Paste FFD Pose",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2906",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.reset_to_setup",
+   "label": "Reset Selected FFD to Setup",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2910",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.rotate",
+   "label": "FFD Rotate",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2880",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.scale",
+   "label": "FFD Uniform Scale",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2880",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.scale_x",
+   "label": "FFD Scale World X",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2880",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.scale_y",
+   "label": "FFD Scale World Y",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2880",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.soft.exponent",
+   "label": "FFD Soft Selection Falloff…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2929",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.soft.radius",
+   "label": "FFD Soft Selection Radius…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2929",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.soft.toggle",
+   "label": "Toggle FFD Soft Selection",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2915",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.translate",
+   "label": "FFD Translate",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2880",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "history.redo",
+   "label": "Redo",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2856",
+   "registered_through": "helper history",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "history.undo",
+   "label": "Undo",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2855",
+   "registered_through": "helper history",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "mesh.apply_boundary_weld",
+   "label": "Apply Boundary Weld",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3813",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.apply_weight_cleanup",
+   "label": "Apply Weight Cleanup",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3564",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.apply_weight_copy",
+   "label": "Apply Explicit Weight Copy",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3683",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.apply_weight_projection",
+   "label": "Apply Weight Projection",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3688",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.attachment_uv",
+   "label": "Adjust Attachment UV…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2963",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.bind_stack_strength",
+   "label": "Bind Stack Strength…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3147",
+   "registered_through": "helper action",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "mesh.cancel_boundary_weld",
+   "label": "Cancel Boundary Weld",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3821",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.create_drive",
+   "label": "Add Driven Parameter…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3176",
+   "registered_through": "helper action",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "mesh.create_rig_control",
+   "label": "Add Rig Control…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3236",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "mesh.create_warp",
+   "label": "Add Warp…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3015",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Warp"
+  },
+  {
+   "id": "mesh.create_warp_point",
+   "label": "Add Warp Control Point…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3070",
+   "registered_through": "helper action",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Warp"
+  },
+  {
+   "id": "mesh.drag_attachment_uv",
+   "label": "Drag Attachment UV…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2961",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.edit",
+   "label": "Edit Mesh in Viewport",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": true,
+   "source": "editor/application/mesh_editor.cpp:3422",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "mesh.edit_character_weights",
+   "label": "Edit Character Weights…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3361",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "mesh.edit_deformation",
+   "label": "Edit Deformation Properties…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:2958",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "mesh.edit_stack",
+   "label": "Edit Deformer Stack…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3085",
+   "registered_through": "helper action",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "mesh.edit_warp_lattice",
+   "label": "Edit Warp Lattice in Viewport",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": true,
+   "source": "editor/application/mesh_editor.cpp:2989",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Warp"
+  },
+  {
+   "id": "mesh.from_region",
+   "label": "Create Mesh from Region…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3333",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Geometry"
+  },
+  {
+   "id": "mesh.generate_hull",
+   "label": "Generate Image Hull…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2967",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.inspect_geometry",
+   "label": "Mesh Geometry Values…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3445",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Geometry"
+  },
+  {
+   "id": "mesh.inspect_stages",
+   "label": "Inspect Deformation Stages…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3111",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "mesh.inspect_warp_lattice",
+   "label": "Warp Lattice Values…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:2993",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Warp"
+  },
+  {
+   "id": "mesh.preview_boundary_weld",
+   "label": "Preview Boundary Weld",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3787",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.preview_weight_cleanup",
+   "label": "Preview Selected Weight Cleanup",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3554",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.preview_weight_copy",
+   "label": "Preview Explicit Weight Copy",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3645",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.preview_weight_projection",
+   "label": "Preview Weight Projection",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3668",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.show_stack",
+   "label": "Deformer Stack",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3109",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "mesh.show_tools",
+   "label": "Mesh Tools",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3447",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Geometry"
+  },
+  {
+   "id": "mesh.show_weights",
+   "label": "Weights",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": true,
+   "source": "editor/application/mesh_editor.cpp:3952",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Geometry"
+  },
+  {
+   "id": "mesh.stack_preview",
+   "label": "Toggle Selected Stage Result in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2861",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.stack_viewport_controls",
+   "label": "Edit Selected Stage Controls in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2857",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.trace_image",
+   "label": "Trace Image Alpha…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2965",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_add_face",
+   "label": "Create Mesh Face",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_bind_overlay",
+   "label": "Toggle Mesh Bind Geometry",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2975",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_delete",
+   "label": "Delete Mesh Elements…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_edges",
+   "label": "Edit Mesh Edges in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2872",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "mesh.viewport_faces",
+   "label": "Edit Mesh Faces in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2872",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "mesh.viewport_flip",
+   "label": "Flip Mesh Edge",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_insert",
+   "label": "Insert Mesh Vertex…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_select_boundary_loop",
+   "label": "Select Mesh Boundary Loop",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2958",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_split",
+   "label": "Split Mesh Edge",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "mesh.viewport_triangulate",
+   "label": "Triangulate Mesh Boundary…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_triangulate_outline",
+   "label": "Triangulate Mesh Outline",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_uv",
+   "label": "Edit Mesh UV…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2945",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "mesh.viewport_vertices",
+   "label": "Edit Mesh Vertices in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2872",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "mesh.viewport_warp",
+   "label": "Edit Selected Warp in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2872",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "mesh.viewport_weight_add",
+   "label": "Weight Paint Add",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2987",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Weights"
+  },
+  {
+   "id": "mesh.viewport_weight_bone",
+   "label": "Use Selected Bone for Weight Painting",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2985",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Weights"
+  },
+  {
+   "id": "mesh.viewport_weight_replace",
+   "label": "Weight Paint Replace",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2987",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Weights"
+  },
+  {
+   "id": "mesh.viewport_weight_smooth",
+   "label": "Weight Paint Smooth",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2987",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Weights"
+  },
+  {
+   "id": "mesh.viewport_weight_subtract",
+   "label": "Weight Paint Subtract",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2987",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Weights"
+  },
+  {
+   "id": "mesh.warp_targets",
+   "label": "Edit Warp Targets…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3039",
+   "registered_through": "helper action",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Warp"
+  },
+  {
+   "id": "project.atlas",
+   "label": "Export Texture Atlas…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:987",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Export and Preview"
+  },
+  {
+   "id": "project.browse_assets",
+   "label": "Browse Project Assets…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": true,
+   "source": "editor/application/main.cpp:850",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Project"
+  },
+  {
+   "id": "project.merge",
+   "label": "Merge Project…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:985",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Import and Merge"
+  },
+  {
+   "id": "project.new",
+   "label": "New Project",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:828",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "project.open",
+   "label": "Open…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:846",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "project.open_browse",
+   "label": "Browse for Project…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:847",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Project"
+  },
+  {
+   "id": "project.open_recent",
+   "label": "Open Recent…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:834",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Recent and Welcome"
+  },
+  {
+   "id": "project.png_export",
+   "label": "Export Frames or Animation…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:986",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Export and Preview"
+  },
+  {
+   "id": "project.psd_import",
+   "label": "Import Layered PSD…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:965",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Import and Merge"
+  },
+  {
+   "id": "project.psd_reimport",
+   "label": "Reimport Layered PSD…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:975",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Import and Merge"
+  },
+  {
+   "id": "project.python_console",
+   "label": "Python Console…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:961",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Scripting"
+  },
+  {
+   "id": "project.recover",
+   "label": "Recover Project…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:993",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Project"
+  },
+  {
+   "id": "project.runtime_preview",
+   "label": "Preview Runtime Package…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:989",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Export and Preview"
+  },
+  {
+   "id": "project.save",
+   "label": "Save",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:848",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "project.save_as",
+   "label": "Save As…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:849",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "project.welcome",
+   "label": "Welcome…",
+   "home": "File",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:827",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Recent and Welcome"
+  },
+  {
+   "id": "rig.aim_create",
+   "label": "Add One-Bone IK / Aim…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:640",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Constraints"
+  },
+  {
+   "id": "rig.animate_control",
+   "label": "Animate Rig Control Value…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3271",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "rig.animate_order_bottom",
+   "label": "Animate Group to Back",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:608",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Slots"
+  },
+  {
+   "id": "rig.animate_order_top",
+   "label": "Animate Group to Front",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:605",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Slots"
+  },
+  {
+   "id": "rig.attachment_clipping",
+   "label": "New Clipping Attachment…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:677",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.attachment_configure",
+   "label": "Configure Attachment…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:726",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.attachment_hitbox",
+   "label": "New Bounding Box Attachment…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:685",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.attachment_mesh",
+   "label": "New Mesh Attachment…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:720",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.attachment_path",
+   "label": "New Bézier Path…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:669",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.attachment_point",
+   "label": "New Point Attachment…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:704",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.attachment_region",
+   "label": "New Region Attachment…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:718",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.bone_compensate",
+   "label": "Compensated Bone Transform…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:493",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "rig.bone_create",
+   "label": "New Bone…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:502",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "rig.bone_duplicate",
+   "label": "Duplicate…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:523",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "rig.bone_length",
+   "label": "Bone Length…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:554",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "rig.bone_visibility",
+   "label": "Toggle Selected Visibility",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:568",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "rig.clipping_configure",
+   "label": "Configure Clipping…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:681",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.constraint_configure",
+   "label": "Configure Constraint…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:651",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Constraints"
+  },
+  {
+   "id": "rig.constraint_create",
+   "label": "Add Transform Constraint…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:644",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Constraints"
+  },
+  {
+   "id": "rig.create",
+   "label": "New Skeleton…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:497",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Top level"
+  },
+  {
+   "id": "rig.draw_order",
+   "label": "Slot Draw Order…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:611",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Slots"
+  },
+  {
+   "id": "rig.duplicate",
+   "label": "Duplicate Rig…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:818",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Slots"
+  },
+  {
+   "id": "rig.edit_control",
+   "label": "Edit Rig Control…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3236",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "rig.hitbox_bounds",
+   "label": "Inspect Evaluated Bounds…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:693",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.hitbox_configure",
+   "label": "Configure Bounding Box…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:689",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.ik_create",
+   "label": "Add IK Constraint…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:642",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Constraints"
+  },
+  {
+   "id": "rig.image_sequence",
+   "label": "Configure Image Sequence…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:722",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.path_configure",
+   "label": "Configure Bézier Path…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:673",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.path_constraint_create",
+   "label": "Add Path Constraint…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:649",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Constraints"
+  },
+  {
+   "id": "rig.physics_constraint_create",
+   "label": "Add Physics Constraint…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:647",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Constraints"
+  },
+  {
+   "id": "rig.point_coordinates",
+   "label": "Inspect Evaluated Point…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:708",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.reference_image",
+   "label": "New Reference Image…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:659",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.reference_visibility",
+   "label": "Toggle Reference Image Visibility",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:661",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Attachments"
+  },
+  {
+   "id": "rig.reparent",
+   "label": "Reparent Bone…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:598",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "rig.reset_control",
+   "label": "Reset Rig Control to Setup",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:3257",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation and Controls"
+  },
+  {
+   "id": "rig.skin_configure",
+   "label": "Configure Skin…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:730",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Skins"
+  },
+  {
+   "id": "rig.skin_default",
+   "label": "Default Skin",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:754",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Skins"
+  },
+  {
+   "id": "rig.skin_select",
+   "label": "Choose Skin…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:734",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Skins"
+  },
+  {
+   "id": "rig.slot_attachment",
+   "label": "Choose Slot Attachment…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:732",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Slots"
+  },
+  {
+   "id": "rig.slot_configure",
+   "label": "Configure Slot…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:657",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Slots"
+  },
+  {
+   "id": "selection.add.<n>",
+   "label": "Add Selection <n>",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3123",
+   "registered_through": "registry.add (selection.<set|add>.<n>)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "selection.all",
+   "label": "Select All",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3037",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Selection"
+  },
+  {
+   "id": "selection.clear",
+   "label": "Deselect",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3024",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Selection"
+  },
+  {
+   "id": "selection.delete",
+   "label": "Delete Selected Subtrees…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:866",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "selection.manage_groups",
+   "label": "Selection Groups…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3117",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Selection"
+  },
+  {
+   "id": "selection.next",
+   "label": "Next Selection",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3035",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Selection"
+  },
+  {
+   "id": "selection.previous",
+   "label": "Previous Selection",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3033",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Selection"
+  },
+  {
+   "id": "selection.rename",
+   "label": "Rename…",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:547",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Bones and Objects"
+  },
+  {
+   "id": "selection.set.<n>",
+   "label": "Set Selection <n>",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3123",
+   "registered_through": "registry.add (selection.<set|add>.<n>)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "selection.store.<n>",
+   "label": "Store Selection <n>",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3123",
+   "registered_through": "registry.add (selection.<set|add>.<n>)",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "settings.shortcuts",
+   "label": "Keyboard Shortcuts…",
+   "home": "Settings",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/shortcut_settings.cpp:426",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true
+  },
+  {
+   "id": "settings.viewport",
+   "label": "Viewport Preferences…",
+   "home": "Settings",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:126",
+   "registered_through": "registry.menu",
+   "ui_owner": "dialog",
+   "menu_entry": true
+  },
+  {
+   "id": "tool.create",
+   "label": "Create Tool",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3017",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "tool.last",
+   "label": "Last Tool",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3020",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Tools"
+  },
+  {
+   "id": "tool.rotate",
+   "label": "Rotate",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2995",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "tool.scale",
+   "label": "Scale",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2997",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "tool.shear",
+   "label": "Shear",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2998",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "tool.translate",
+   "label": "Translate",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2996",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "tool.weights",
+   "label": "Paint Mesh Weights in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2978",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "view.animations",
+   "label": "Animations",
+   "home": "Views",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:5041",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Animation"
+  },
+  {
+   "id": "view.inspector",
+   "label": "Inspector",
+   "home": "Views",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:2691",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Docks"
+  },
+  {
+   "id": "view.playback",
+   "label": "Playback Controls",
+   "home": "Views",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/animation_panel.cpp:5054",
+   "registered_through": "registry.menu",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Animation"
+  },
+  {
+   "id": "view.rig_controls",
+   "label": "Rig Controls",
+   "home": "Views",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:2694",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Docks"
+  },
+  {
+   "id": "view.slot_color",
+   "label": "Slot Color",
+   "home": "Rig",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/rig_controls.hpp:738",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Panels"
+  },
+  {
+   "id": "view.tools",
+   "label": "Tools",
+   "home": "Views",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:2692",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Docks"
+  },
+  {
+   "id": "view.tree",
+   "label": "Tree",
+   "home": "Views",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:2690",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Docks"
+  },
+  {
+   "id": "view.viewport_display",
+   "label": "Viewport Display",
+   "home": "Views",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/main.cpp:2693",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Docks"
+  },
+  {
+   "id": "viewport.background",
+   "label": "Toggle Background",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3106",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.demo",
+   "label": "Toggle Demo Motion",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3111",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Viewport"
+  },
+  {
+   "id": "viewport.filter",
+   "label": "Toggle Texture Filtering",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3105",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.flip_horizontal",
+   "label": "Flip View Horizontally",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3087",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.frame_all",
+   "label": "Zoom To Fit",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3084",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.frame_selection",
+   "label": "Frame Selection",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3085",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.grid",
+   "label": "Toggle Grid",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3100",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.overlays",
+   "label": "Toggle Selection Overlays",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3103",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.pan_drag",
+   "label": "Pan Drag",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3112",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "viewport.reload_images",
+   "label": "Reload Images",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3110",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.wireframe",
+   "label": "Toggle Wireframe",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3104",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.world_axes",
+   "label": "Toggle World Axes",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3107",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Viewport"
+  },
+  {
+   "id": "viewport.zoom_100",
+   "label": "Zoom To 100%",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3091",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "viewport.zoom_drag",
+   "label": "Zoom Drag",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3114",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "warp.clear_offsets",
+   "label": "Clear Selected Warp Offsets",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2897",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "warp.reset_to_setup",
+   "label": "Reset Selected Warp Points to Setup",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2899",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "warp.soft.exponent",
+   "label": "Warp Soft Selection Falloff…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2929",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "warp.soft.radius",
+   "label": "Warp Soft Selection Radius (Lattice Units)…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2929",
+   "registered_through": "registry.add (loop)",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "warp.soft.toggle",
+   "label": "Toggle Warp Soft Selection",
+   "home": "View",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2923",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "workspace.animation",
+   "label": "Animation",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:91",
+   "registered_through": "registry.menu (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Presets"
+  },
+  {
+   "id": "workspace.deformation",
+   "label": "Deformation",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:91",
+   "registered_through": "registry.menu (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Presets"
+  },
+  {
+   "id": "workspace.maximize_viewport",
+   "label": "Toggle Viewport Focus",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:144",
+   "registered_through": "helper add",
+   "ui_owner": "tools-panel",
+   "menu_entry": false
+  },
+  {
+   "id": "workspace.mesh_editing",
+   "label": "Mesh Editing",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:91",
+   "registered_through": "registry.menu (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Presets"
+  },
+  {
+   "id": "workspace.open_custom",
+   "label": "Open Custom Workspace…",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:96",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Custom"
+  },
+  {
+   "id": "workspace.rename_custom",
+   "label": "Rename Custom Workspace…",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:118",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Custom"
+  },
+  {
+   "id": "workspace.reset",
+   "label": "Restore Default Layout",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:143",
+   "registered_through": "helper add",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Custom"
+  },
+  {
+   "id": "workspace.rig_controls",
+   "label": "Rig Controls",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:91",
+   "registered_through": "registry.menu (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Presets"
+  },
+  {
+   "id": "workspace.rigging",
+   "label": "Rigging",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:91",
+   "registered_through": "registry.menu (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Presets"
+  },
+  {
+   "id": "workspace.save_as",
+   "label": "Save Workspace As…",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:113",
+   "registered_through": "helper add",
+   "ui_owner": "dialog",
+   "menu_entry": true,
+   "menu_section": "Custom"
+  },
+  {
+   "id": "workspace.weight_painting",
+   "label": "Weight Painting",
+   "home": "Workspace",
+   "status": "existing",
+   "toolbar": false,
+   "mode": null,
+   "availability": false,
+   "source": "editor/application/workspaces.cpp:91",
+   "registered_through": "registry.menu (loop)",
+   "ui_owner": "menu",
+   "menu_entry": true,
+   "menu_section": "Presets"
+  }
+ ],
+ "dynamic_actions": [
+  {
+   "id": "animation.<interpolation>",
+   "home": "Animation",
+   "source": "editor/application/animation_panel.cpp",
+   "detail": "Interpolation choices for the selected keys; one id per mode.",
+   "status": "dynamic",
+   "ui_owner": "menu"
+  },
+  {
+   "id": "animation.<command>.<context>",
+   "home": "Animation",
+   "source": "editor/application/animation_panel.cpp",
+   "detail": "Key selection commands generated per animation view context.",
+   "status": "dynamic",
+   "ui_owner": "menu"
+  },
+  {
+   "id": "selection.<set|add>.<n>",
+   "home": "View",
+   "source": "editor/viewport/viewport.cpp",
+   "detail": "Stored selection slots recalled by number in the viewport.",
+   "status": "dynamic",
+   "ui_owner": "menu",
+   "representative_ids": [
+    "selection.store.<n>",
+    "selection.add.<n>",
+    "selection.set.<n>"
+   ]
+  }
+ ],
+ "menus": [
+  "Animation",
+  "File",
+  "Mesh",
+  "Rig",
+  "Settings",
+  "View",
+  "Views",
+  "Workspace"
+ ],
+ "menu_groups": {
+  "Animation": [
+   {
+    "title": "Playback",
+    "object_name": "dynamo.animation-menu.playback",
+    "entries": [
+     {
+      "action": "animation.play_reverse",
+      "separator": false
+     },
+     {
+      "action": "animation.stop",
+      "separator": false
+     },
+     {
+      "action": "animation.repeat",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.focus_playhead",
+      "separator": false
+     },
+     {
+      "action": "animation.seek_start",
+      "separator": false
+     },
+     {
+      "action": "animation.seek_end",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.first_key",
+      "separator": false
+     },
+     {
+      "action": "animation.previous_key",
+      "separator": false
+     },
+     {
+      "action": "animation.next_key",
+      "separator": false
+     },
+     {
+      "action": "animation.last_key",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.previous_frame",
+      "separator": false
+     },
+     {
+      "action": "animation.next_frame",
+      "separator": false
+     },
+     {
+      "action": "animation.back_10",
+      "separator": false
+     },
+     {
+      "action": "animation.forward_10",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.snap",
+      "separator": false
+     },
+     {
+      "action": "animation.loop_start",
+      "separator": false
+     },
+     {
+      "action": "animation.loop_end",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Keying",
+    "object_name": "dynamo.animation-menu.keying",
+    "entries": [
+     {
+      "action": "animation.auto_key",
+      "separator": false
+     },
+     {
+      "action": "animation.key_edited",
+      "separator": false
+     },
+     {
+      "action": "animation.key",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.key_active",
+      "separator": false
+     },
+     {
+      "action": "animation.key_selected",
+      "separator": false
+     },
+     {
+      "action": "animation.key_tracks",
+      "separator": false
+     },
+     {
+      "action": "animation.key_shown",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.physics_reset",
+      "separator": false
+     },
+     {
+      "action": "animation.add_property",
+      "separator": false
+     },
+     {
+      "action": "animation.copy_bone_pose",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Keys",
+    "object_name": "dynamo.animation-menu.keys",
+    "entries": [
+     {
+      "action": "animation.copy_keys",
+      "separator": false
+     },
+     {
+      "action": "animation.cut_keys",
+      "separator": false
+     },
+     {
+      "action": "animation.paste_keys",
+      "separator": false
+     },
+     {
+      "action": "animation.paste_hold",
+      "separator": false
+     },
+     {
+      "action": "animation.duplicate_keys",
+      "separator": false
+     },
+     {
+      "action": "animation.delete_keys",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.offset_time",
+      "separator": false
+     },
+     {
+      "action": "animation.scale_time",
+      "separator": false
+     },
+     {
+      "action": "animation.reverse_time",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.curve",
+      "separator": false
+     },
+     {
+      "action": "animation.interpolation.stepped",
+      "separator": false
+     },
+     {
+      "action": "animation.interpolation.linear",
+      "separator": false
+     },
+     {
+      "action": "animation.interpolation.bezier",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Clip",
+    "object_name": "dynamo.animation-menu.clip",
+    "entries": [
+     {
+      "action": "animation.duration",
+      "separator": false
+     },
+     {
+      "action": "animation.events",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.track",
+      "separator": false
+     },
+     {
+      "action": "animation.remove_track",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.transition",
+      "separator": false
+     },
+     {
+      "action": "animation.mix_preview",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.previous_clip",
+      "separator": false
+     },
+     {
+      "action": "animation.next_clip",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.ghosting",
+      "separator": false
+     },
+     {
+      "action": "animation.ghost_options",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Audio",
+    "object_name": "dynamo.animation-menu.audio",
+    "entries": [
+     {
+      "action": "animation.audio_import",
+      "separator": false
+     },
+     {
+      "action": "animation.audio_offset",
+      "separator": false
+     },
+     {
+      "action": "animation.audio_remove",
+      "separator": false
+     },
+     {
+      "action": "animation.audio_export",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Timeline",
+    "object_name": "dynamo.animation-menu.timeline",
+    "entries": [
+     {
+      "action": "animation.show_dopesheet",
+      "separator": false
+     },
+     {
+      "action": "animation.show_graph",
+      "separator": false
+     },
+     {
+      "action": "animation.show_timeline",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.expand_all",
+      "separator": false
+     },
+     {
+      "action": "animation.collapse_all",
+      "separator": false
+     },
+     {
+      "action": "animation.refresh_tracks",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.sync_time_views",
+      "separator": false
+     },
+     {
+      "action": "animation.lock_channels",
+      "separator": false
+     },
+     {
+      "action": "animation.select_channel_target",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.timing_shift",
+      "separator": false
+     },
+     {
+      "action": "animation.timing_adjust",
+      "separator": false
+     },
+     {
+      "action": "animation.timing_offset",
+      "separator": false
+     }
+    ]
+   }
+  ],
+  "File": [
+   {
+    "title": "Project",
+    "object_name": "dynamo.file-menu.project",
+    "entries": [
+     {
+      "action": "project.open_browse",
+      "separator": false
+     },
+     {
+      "action": "project.browse_assets",
+      "separator": false
+     },
+     {
+      "action": "project.recover",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Recent and Welcome",
+    "object_name": "dynamo.file-menu.recent",
+    "entries": [
+     {
+      "action": "project.welcome",
+      "separator": false
+     },
+     {
+      "action": "project.open_recent",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Import and Merge",
+    "object_name": "dynamo.file-menu.import",
+    "entries": [
+     {
+      "action": "project.psd_import",
+      "separator": false
+     },
+     {
+      "action": "project.psd_reimport",
+      "separator": false
+     },
+     {
+      "action": "project.merge",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Export and Preview",
+    "object_name": "dynamo.file-menu.export",
+    "entries": [
+     {
+      "action": "project.png_export",
+      "separator": false
+     },
+     {
+      "action": "project.atlas",
+      "separator": false
+     },
+     {
+      "action": "project.runtime_preview",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Scripting",
+    "object_name": "dynamo.file-menu.scripting",
+    "entries": [
+     {
+      "action": "project.python_console",
+      "separator": false
+     }
+    ]
+   }
+  ],
+  "View": [
+   {
+    "title": "Selection",
+    "object_name": "dynamo.view-menu.selection",
+    "entries": [
+     {
+      "action": "selection.all",
+      "separator": false
+     },
+     {
+      "action": "selection.clear",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "selection.previous",
+      "separator": false
+     },
+     {
+      "action": "selection.next",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "selection.manage_groups",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Tools",
+    "object_name": "dynamo.view-menu.tools",
+    "entries": [
+     {
+      "action": "tool.last",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "editor.tools.nudge_up",
+      "separator": false
+     },
+     {
+      "action": "editor.tools.nudge_down",
+      "separator": false
+     },
+     {
+      "action": "editor.tools.nudge_left",
+      "separator": false
+     },
+     {
+      "action": "editor.tools.nudge_right",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "editor.tools.nudge_up_10",
+      "separator": false
+     },
+     {
+      "action": "editor.tools.nudge_down_10",
+      "separator": false
+     },
+     {
+      "action": "editor.tools.nudge_left_10",
+      "separator": false
+     },
+     {
+      "action": "editor.tools.nudge_right_10",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Mesh",
+    "object_name": "dynamo.view-menu.mesh",
+    "entries": [
+     {
+      "action": "mesh.stack_viewport_controls",
+      "separator": false
+     },
+     {
+      "action": "mesh.stack_preview",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.viewport_insert",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_add_face",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_delete",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_flip",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_triangulate",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_triangulate_outline",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.viewport_select_boundary_loop",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_bind_overlay",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.drag_attachment_uv",
+      "separator": false
+     },
+     {
+      "action": "mesh.attachment_uv",
+      "separator": false
+     },
+     {
+      "action": "mesh.trace_image",
+      "separator": false
+     },
+     {
+      "action": "mesh.generate_hull",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Deformation",
+    "object_name": "dynamo.view-menu.deformation",
+    "entries": [
+     {
+      "action": "ffd.translate",
+      "separator": false
+     },
+     {
+      "action": "ffd.rotate",
+      "separator": false
+     },
+     {
+      "action": "ffd.scale",
+      "separator": false
+     },
+     {
+      "action": "ffd.scale_x",
+      "separator": false
+     },
+     {
+      "action": "ffd.scale_y",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "ffd.copy_pose",
+      "separator": false
+     },
+     {
+      "action": "ffd.paste_pose",
+      "separator": false
+     },
+     {
+      "action": "ffd.clear_offsets",
+      "separator": false
+     },
+     {
+      "action": "ffd.reset_to_setup",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "ffd.soft.toggle",
+      "separator": false
+     },
+     {
+      "action": "ffd.soft.radius",
+      "separator": false
+     },
+     {
+      "action": "ffd.soft.exponent",
+      "separator": false
+     },
+     {
+      "action": "ffd.foldover_overlay",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "warp.clear_offsets",
+      "separator": false
+     },
+     {
+      "action": "warp.reset_to_setup",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "warp.soft.toggle",
+      "separator": false
+     },
+     {
+      "action": "warp.soft.radius",
+      "separator": false
+     },
+     {
+      "action": "warp.soft.exponent",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Weights",
+    "object_name": "dynamo.view-menu.weights",
+    "entries": [
+     {
+      "action": "mesh.viewport_weight_bone",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.viewport_weight_add",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_weight_subtract",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_weight_replace",
+      "separator": false
+     },
+     {
+      "action": "mesh.viewport_weight_smooth",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Viewport",
+    "object_name": "dynamo.view-menu.viewport",
+    "entries": [
+     {
+      "action": "editor.tools.local_axes",
+      "separator": false
+     },
+     {
+      "action": "editor.tools.world_axes",
+      "separator": false
+     },
+     {
+      "action": "viewport.world_axes",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "viewport.demo",
+      "separator": false
+     }
+    ]
+   }
+  ],
+  "Rig": [
+   {
+    "title": "Bones and Objects",
+    "object_name": "dynamo.rig-menu.bones",
+    "entries": [
+     {
+      "action": "rig.bone_duplicate",
+      "separator": false
+     },
+     {
+      "action": "selection.rename",
+      "separator": false
+     },
+     {
+      "action": "rig.bone_length",
+      "separator": false
+     },
+     {
+      "action": "rig.bone_visibility",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "rig.reparent",
+      "separator": false
+     },
+     {
+      "action": "rig.bone_compensate",
+      "separator": false
+     },
+     {
+      "action": "character.reset_transform",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "selection.delete",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Constraints",
+    "object_name": "dynamo.rig-menu.constraints",
+    "entries": [
+     {
+      "action": "rig.aim_create",
+      "separator": false
+     },
+     {
+      "action": "rig.ik_create",
+      "separator": false
+     },
+     {
+      "action": "rig.constraint_create",
+      "separator": false
+     },
+     {
+      "action": "rig.physics_constraint_create",
+      "separator": false
+     },
+     {
+      "action": "rig.path_constraint_create",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "rig.constraint_configure",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Slots",
+    "object_name": "dynamo.rig-menu.slots",
+    "entries": [
+     {
+      "action": "editor.new.new_slot",
+      "separator": false
+     },
+     {
+      "action": "rig.slot_configure",
+      "separator": false
+     },
+     {
+      "action": "rig.slot_attachment",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "rig.draw_order",
+      "separator": false
+     },
+     {
+      "action": "rig.animate_order_top",
+      "separator": false
+     },
+     {
+      "action": "rig.animate_order_bottom",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "rig.duplicate",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Attachments",
+    "object_name": "dynamo.rig-menu.attachments",
+    "entries": [
+     {
+      "action": "rig.attachment_region",
+      "separator": false
+     },
+     {
+      "action": "rig.attachment_mesh",
+      "separator": false
+     },
+     {
+      "action": "rig.attachment_path",
+      "separator": false
+     },
+     {
+      "action": "rig.attachment_hitbox",
+      "separator": false
+     },
+     {
+      "action": "rig.attachment_clipping",
+      "separator": false
+     },
+     {
+      "action": "rig.attachment_point",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "rig.attachment_configure",
+      "separator": false
+     },
+     {
+      "action": "rig.path_configure",
+      "separator": false
+     },
+     {
+      "action": "rig.hitbox_configure",
+      "separator": false
+     },
+     {
+      "action": "rig.clipping_configure",
+      "separator": false
+     },
+     {
+      "action": "rig.point_coordinates",
+      "separator": false
+     },
+     {
+      "action": "rig.hitbox_bounds",
+      "separator": false
+     },
+     {
+      "action": "rig.image_sequence",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "rig.reference_image",
+      "separator": false
+     },
+     {
+      "action": "rig.reference_visibility",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Skins",
+    "object_name": "dynamo.rig-menu.skins",
+    "entries": [
+     {
+      "action": "editor.new.new_skin",
+      "separator": false
+     },
+     {
+      "action": "rig.skin_configure",
+      "separator": false
+     },
+     {
+      "action": "rig.skin_select",
+      "separator": false
+     },
+     {
+      "action": "rig.skin_default",
+      "separator": false
+     },
+     {
+      "action": "editor.general.next_skin",
+      "separator": false
+     },
+     {
+      "action": "editor.general.previous_skin",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Characters",
+    "object_name": "dynamo.rig-menu.characters",
+    "entries": [
+     {
+      "action": "character.link",
+      "separator": false
+     },
+     {
+      "action": "character.link_external",
+      "separator": false
+     },
+     {
+      "action": "character.preview",
+      "separator": false
+     },
+     {
+      "action": "character.show_rigs",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "character.preview_external_animation",
+      "separator": false
+     },
+     {
+      "action": "character.refresh",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "character.skin",
+      "separator": false
+     },
+     {
+      "action": "character.artwork",
+      "separator": false
+     },
+     {
+      "action": "character.mesh_attachment",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "character.translation",
+      "separator": false
+     },
+     {
+      "action": "character.length",
+      "separator": false
+     },
+     {
+      "action": "character.reset_override",
+      "separator": false
+     },
+     {
+      "action": "character.make_unique",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Pose",
+    "object_name": "dynamo.rig-menu.pose",
+    "entries": [
+     {
+      "action": "character.pose_mode",
+      "separator": false
+     },
+     {
+      "action": "character.reset_pose",
+      "separator": false
+     },
+     {
+      "action": "character.commit_pose",
+      "separator": false
+     }
+    ]
+   }
+  ],
+  "Mesh": [
+   {
+    "title": "Geometry",
+    "object_name": "dynamo.mesh-menu.geometry",
+    "entries": [
+     {
+      "action": "mesh.from_region",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.inspect_geometry",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.show_weights",
+      "separator": false
+     },
+     {
+      "action": "mesh.show_tools",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Deformation and Controls",
+    "object_name": "dynamo.mesh-menu.deformation",
+    "entries": [
+     {
+      "action": "mesh.edit_deformation",
+      "separator": false
+     },
+     {
+      "action": "mesh.edit_stack",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.inspect_stages",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.stack_viewport_controls",
+      "separator": false
+     },
+     {
+      "action": "mesh.stack_preview",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.show_stack",
+      "separator": false
+     },
+     {
+      "action": "mesh.bind_stack_strength",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.create_drive",
+      "separator": false
+     },
+     {
+      "action": "mesh.create_rig_control",
+      "separator": false
+     },
+     {
+      "action": "rig.edit_control",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "rig.reset_control",
+      "separator": false
+     },
+     {
+      "action": "rig.animate_control",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Warp",
+    "object_name": "dynamo.mesh-menu.warp",
+    "entries": [
+     {
+      "action": "mesh.create_warp",
+      "separator": false
+     },
+     {
+      "action": "mesh.warp_targets",
+      "separator": false
+     },
+     {
+      "action": "mesh.create_warp_point",
+      "separator": false
+     },
+     {
+      "action": "mesh.edit_warp_lattice",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "mesh.inspect_warp_lattice",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "FFD",
+    "object_name": "dynamo.mesh-menu.ffd",
+    "entries": [
+     {
+      "action": "ffd.translate",
+      "separator": false
+     },
+     {
+      "action": "ffd.rotate",
+      "separator": false
+     },
+     {
+      "action": "ffd.scale",
+      "separator": false
+     },
+     {
+      "action": "ffd.scale_x",
+      "separator": false
+     },
+     {
+      "action": "ffd.scale_y",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "ffd.copy_pose",
+      "separator": false
+     },
+     {
+      "action": "ffd.paste_pose",
+      "separator": false
+     },
+     {
+      "action": "ffd.clear_offsets",
+      "separator": false
+     },
+     {
+      "action": "ffd.reset_to_setup",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "ffd.soft.toggle",
+      "separator": false
+     },
+     {
+      "action": "ffd.soft.radius",
+      "separator": false
+     },
+     {
+      "action": "ffd.soft.exponent",
+      "separator": false
+     },
+     {
+      "action": "ffd.foldover_overlay",
+      "separator": false
+     }
+    ]
+   }
+  ],
+  "Workspace": [
+   {
+    "title": "Presets",
+    "object_name": "dynamo.workspace-menu.presets",
+    "entries": [
+     {
+      "action": "workspace.rigging",
+      "separator": false
+     },
+     {
+      "action": "workspace.animation",
+      "separator": false
+     },
+     {
+      "action": "workspace.mesh_editing",
+      "separator": false
+     },
+     {
+      "action": "workspace.weight_painting",
+      "separator": false
+     },
+     {
+      "action": "workspace.deformation",
+      "separator": false
+     },
+     {
+      "action": "workspace.rig_controls",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Custom",
+    "object_name": "dynamo.workspace-menu.custom",
+    "entries": [
+     {
+      "action": "workspace.open_custom",
+      "separator": false
+     },
+     {
+      "action": "workspace.save_as",
+      "separator": false
+     },
+     {
+      "action": "workspace.rename_custom",
+      "separator": false
+     },
+     {
+      "action": "workspace.reset",
+      "separator": false
+     }
+    ]
+   }
+  ],
+  "Views": [
+   {
+    "title": "Docks",
+    "object_name": "dynamo.views.docks",
+    "entries": [
+     {
+      "action": "view.tree",
+      "separator": false
+     },
+     {
+      "action": "view.inspector",
+      "separator": false
+     },
+     {
+      "action": "view.tools",
+      "separator": false
+     },
+     {
+      "action": "view.viewport_display",
+      "separator": false
+     },
+     {
+      "action": "view.rig_controls",
+      "separator": false
+     },
+     {
+      "action": "diagnostics.panel",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Panels",
+    "object_name": "dynamo.views.panels",
+    "entries": [
+     {
+      "action": "mesh.show_tools",
+      "separator": false
+     },
+     {
+      "action": "mesh.show_weights",
+      "separator": false
+     },
+     {
+      "action": "rig.skin_select",
+      "separator": false
+     },
+     {
+      "action": "view.slot_color",
+      "separator": false
+     },
+     {
+      "action": "character.preview",
+      "separator": false
+     }
+    ]
+   },
+   {
+    "title": "Animation",
+    "object_name": "dynamo.views.animation",
+    "entries": [
+     {
+      "action": "view.animations",
+      "separator": false
+     },
+     {
+      "action": "view.playback",
+      "separator": false
+     },
+     {
+      "action": "animation.ghosting",
+      "separator": false
+     },
+     {
+      "action": null,
+      "separator": true
+     },
+     {
+      "action": "animation.show_dopesheet",
+      "separator": false
+     },
+     {
+      "action": "animation.show_timeline",
+      "separator": false
+     },
+     {
+      "action": "animation.show_graph",
+      "separator": false
+     }
+    ]
+   }
+  ]
+ },
+ "menu_prebuilt": {
+  "Workspace": [
+   {
+    "title": "Animation Dock Width",
+    "object_name": "dynamo.workspace-menu.animation-dock-width",
+    "options": [
+     "Full window",
+     "Under viewport"
+    ]
+   }
+  ]
+ },
+ "toolbar": [
+  {
+   "id": "animation.mode",
+   "label": "Setup",
+   "section": "Mode"
+  },
+  {
+   "id": "tool.translate",
+   "label": "Move",
+   "section": "Transform"
+  },
+  {
+   "id": "tool.rotate",
+   "label": "Rotate",
+   "section": "Transform"
+  },
+  {
+   "id": "tool.scale",
+   "label": "Scale",
+   "section": "Transform"
+  },
+  {
+   "id": "tool.shear",
+   "label": "Shear",
+   "section": "Transform"
+  },
+  {
+   "id": "tool.create",
+   "label": "Create",
+   "section": "Transform"
+  },
+  {
+   "id": "mesh.viewport_vertices",
+   "label": "Vertices",
+   "section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_edges",
+   "label": "Edges",
+   "section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_faces",
+   "label": "Faces",
+   "section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_uv",
+   "label": "UV",
+   "section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_split",
+   "label": "Split Edge",
+   "section": "Mesh"
+  },
+  {
+   "id": "mesh.viewport_warp",
+   "label": "Warp",
+   "section": "Mesh"
+  },
+  {
+   "id": "tool.weights",
+   "label": "Weights",
+   "section": "Paint"
+  },
+  {
+   "id": "animation.play_forward",
+   "label": "Play",
+   "section": "View"
+  },
+  {
+   "id": "workspace.maximize_viewport",
+   "label": "Focus View",
+   "section": "View"
+  }
+ ],
+ "viewport_panel": {
+  "display": [
+   {
+    "preference": "grid",
+    "action": "viewport.grid"
+   },
+   {
+    "preference": "overlays",
+    "action": "viewport.overlays"
+   },
+   {
+    "preference": "bones",
+    "action": "editor.options.show_bones"
+   },
+   {
+    "preference": "bone_names",
+    "action": "editor.options.bone_names"
+   },
+   {
+    "preference": "wireframe",
+    "action": "viewport.wireframe"
+   },
+   {
+    "preference": "nearest",
+    "action": "viewport.filter"
+   },
+   {
+    "preference": "light_background",
+    "action": "viewport.background"
+   }
+  ],
+  "view": [
+   {
+    "action": "viewport.frame_all",
+    "label": "Zoom To Fit"
+   },
+   {
+    "action": "viewport.zoom_100",
+    "label": "100%"
+   },
+   {
+    "action": "viewport.frame_selection",
+    "label": "Frame Selection"
+   },
+   {
+    "action": "viewport.flip_horizontal",
+    "label": "Flip Horizontally"
+   },
+   {
+    "action": "viewport.reload_images",
+    "label": "Reload Images"
+   }
+  ]
+ },
+ "docks": [
+  {
+   "id": "hierarchy",
+   "title": "Rig hierarchy",
+   "purpose": "Shared tree: project objects and, in Animate, key state"
+  },
+  {
+   "id": "inspector",
+   "title": "Inspector",
+   "purpose": "Typed properties of the current selection"
+  },
+  {
+   "id": "toolsPanel",
+   "title": "Tools",
+   "purpose": "Persistent mode, transform, mesh, paint and view tool groups bound to the ActionRegistry"
+  },
+  {
+   "id": "viewportPanel",
+   "title": "Viewport",
+   "purpose": "Display preferences and quick view commands for the active viewport"
+  },
+  {
+   "id": "animation",
+   "title": "Animation",
+   "purpose": "Dope sheet and graph tabs on one dock"
+  },
+  {
+   "id": "rigControls",
+   "title": "Rig controls",
+   "purpose": "Custom control selection; tabbed with Viewport Display"
+  },
+  {
+   "id": "diagnostics",
+   "title": "Metrics and Diagnostics",
+   "purpose": "Status and metrics"
+  },
+  {
+   "id": "pythonConsole",
+   "title": "Python Console",
+   "purpose": "Trusted Python authoring; tabbed with Animation when enabled"
+  }
+ ],
+ "layout_facts": [
+  "Initial window 1280 x 800 (`main.cpp` window.resize); the first layout activation applies a preset.",
+  "Stable dock identity: Tools above Hierarchy on the left (280 px wide), Inspector above Viewport on the right (320 px wide) with Rig Controls tabbed with Viewport, and Animation, Console and Diagnostics on the bottom.",
+  "Presets change visibility and the active tab only. Hierarchy, Inspector, Tools and Viewport stay visible in every preset; Weight Painting keeps the hierarchy for weight-focused object selection.",
+  "Animation opens in Animation and Deformation; Rig Controls opens and raises Rig Controls. Animation timeline height hint is 220 px in Setup and 240 px in Animate.",
+  "The former top authoring toolbar is the dockable Tools panel with the same actions and per-preset visibility; Viewport display checkboxes and quick view actions live in the Viewport panel.",
+  "Panel-owned tool and display actions are registered on the ActionRegistry without duplicate menu items; shortcuts and Shortcut Settings keep them reachable. Menus keep one-shot commands and Views panel toggles.",
+  "One top-level Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences; shortcut_settings.cpp extends the menu created by animation_panel.cpp and main.cpp adds display settings."
+ ]
+}

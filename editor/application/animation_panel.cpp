@@ -8,6 +8,7 @@
 #include <QFile>
 #include "animation_panel.hpp"
 #include "dock_tab_header.hpp"
+#include "menu_organizer.hpp"
 #ifdef FOUNDATION_PYTHON
 #include "python_console.hpp"
 #endif
@@ -36,6 +37,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QPaintEvent>
@@ -4013,10 +4015,14 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
 #endif
     hide();
     auto* menu = owner.menuBar()->addMenu("Animation");
+    menu->setObjectName("dynamo.animation-menu");
     const auto add = [&](QString id, QString label, QString category, QString reference, auto fn,
-                         std::optional<input::EditorMode> required_mode = {}) {
-        registry.menu(*menu, {std::move(id), std::move(label), std::move(category), std::move(reference),
-                              input::InputContext::global, false, false, [fn](input::Trigger) { fn(); }, {}, required_mode});
+                         std::optional<input::EditorMode> required_mode = {}, bool menu_item = true) {
+        input::Action action{std::move(id), std::move(label), std::move(category), std::move(reference),
+                             input::InputContext::global, false, false, [fn](input::Trigger) { fn(); }, {},
+                             required_mode};
+        if (menu_item) registry.menu(*menu, std::move(action));
+        else registry.add(std::move(action));
     };
     auto* panel_commands = new QMenu(panel_menu);
     auto* preferences = owner.menuBar()->addMenu("Settings");
@@ -4389,7 +4395,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         if (s.data) s.seek(s.data->duration);
         s.draw();
     });
-    add("animation.mode", "Setup / Animate", "General", "Setup/Animate Mode", [&s] { s.mode(); });
+    add("animation.mode", "Setup / Animate", "General", "Setup/Animate Mode", [&s] { s.mode(); }, std::nullopt,
+        false);
     add("animation.auto_key", "Auto Key", "Animate Mode", "Auto Key", [&s] {
         if (s.animating()) {
             s.auto_key = !s.auto_key;
@@ -4454,7 +4461,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.play_forward", "Play Forward", "Playback", "Play Forward", [&s] {
         if (s.animating())
             s.play(false);
-    });
+    }, std::nullopt, false);
     add("animation.play_reverse", "Play Backward", "Playback", "Play Backward", [&s] {
         if (s.animating())
             s.play(true);
@@ -4740,6 +4747,44 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(lock, &QToolButton::clicked, this, [&registry] {
         static_cast<void>(registry.invoke("animation.lock_channels"));
     });
+    static constexpr const char* animation_root[] = {"animation.create"};
+    static constexpr const char* playback[] = {
+        "animation.play_reverse", "animation.stop", "animation.repeat", nullptr,
+        "animation.focus_playhead", "animation.seek_start", "animation.seek_end", nullptr,
+        "animation.first_key", "animation.previous_key", "animation.next_key", "animation.last_key", nullptr,
+        "animation.previous_frame", "animation.next_frame", "animation.back_10", "animation.forward_10", nullptr,
+        "animation.snap", "animation.loop_start", "animation.loop_end"};
+    static constexpr const char* keying[] = {
+        "animation.auto_key", "animation.key_edited", "animation.key", nullptr,
+        "animation.key_active", "animation.key_selected", "animation.key_tracks", "animation.key_shown", nullptr,
+        "animation.physics_reset", "animation.add_property", "animation.copy_bone_pose"};
+    static constexpr const char* keys[] = {
+        "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_hold",
+        "animation.duplicate_keys", "animation.delete_keys", nullptr,
+        "animation.offset_time", "animation.scale_time", "animation.reverse_time", nullptr,
+        "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",
+        "animation.interpolation.bezier"};
+    static constexpr const char* clip[] = {
+        "animation.duration", "animation.events", nullptr,
+        "animation.track", "animation.remove_track", nullptr,
+        "animation.transition", "animation.mix_preview", nullptr,
+        "animation.previous_clip", "animation.next_clip", nullptr,
+        "animation.ghosting", "animation.ghost_options"};
+    static constexpr const char* audio[] = {
+        "animation.audio_import", "animation.audio_offset", "animation.audio_remove", "animation.audio_export"};
+    static constexpr const char* timeline[] = {
+        "animation.show_dopesheet", "animation.show_graph", "animation.show_timeline", nullptr,
+        "animation.expand_all", "animation.collapse_all", "animation.refresh_tracks", nullptr,
+        "animation.sync_time_views", "animation.lock_channels", "animation.select_channel_target", nullptr,
+        "animation.timing_shift", "animation.timing_adjust", "animation.timing_offset"};
+    const std::array animation_sections{
+        ui::MenuSection{"Playback", "dynamo.animation-menu.playback", playback},
+        ui::MenuSection{"Keying", "dynamo.animation-menu.keying", keying},
+        ui::MenuSection{"Keys", "dynamo.animation-menu.keys", keys},
+        ui::MenuSection{"Clip", "dynamo.animation-menu.clip", clip},
+        ui::MenuSection{"Audio", "dynamo.animation-menu.audio", audio},
+        ui::MenuSection{"Timeline", "dynamo.animation-menu.timeline", timeline}};
+    ui::organize_menu(*menu, std::span{animation_root}, std::span{animation_sections});
     const auto add_group = [&](std::size_t group, std::span<const TimelineLayoutProfile::Control> controls) {
         for (const auto& control : controls) {
             auto* item = toolbar->append(group, QString::fromUtf8(control.label));
@@ -5025,6 +5070,7 @@ void AnimationPanel::register_views(QMenu& menu, input::ActionRegistry& registry
     };
     connect(&menu, &QMenu::aboutToShow, this, sync);
     connect(this, &QDockWidget::visibilityChanged, &menu, sync);
+    connect(s.animations_panel, &QDockWidget::visibilityChanged, &menu, sync);
     connect(tabs, &QTabWidget::currentChanged, &menu, sync);
     for (auto* item : {animations, dopesheet, timeline, graph, ghost}) connect(item, &QAction::triggered, &menu, sync);
     sync();

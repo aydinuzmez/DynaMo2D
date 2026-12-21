@@ -5,6 +5,8 @@
 #endif
 #include "../input/input.hpp"
 #include "../viewport/viewport.hpp"
+#include "dock_tab_header.hpp"
+#include "menu_organizer.hpp"
 #include "renderer/png.hpp"
 
 #include <QDockWidget>
@@ -23,9 +25,16 @@
 #include <QMenuBar>
 #include <QSettings>
 #include <QStatusBar>
-#include <QToolBar>
+#include <QCheckBox>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QToolButton>
 #include <QTreeWidget>
+#include <QVBoxLayout>
 #include <QTabWidget>
 #include <QTabBar>
 #include <QRubberBand>
@@ -36,6 +45,7 @@
 #include <QPushButton>
 #include <QVariantMap>
 #include <algorithm>
+#include <vector>
 
 namespace foundation {
 namespace {
@@ -61,17 +71,22 @@ bool save_workspace_image(const QPixmap& pixmap, const QString& path) {
 
 }
 
-Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSettings& settings)
-    : window_(window), settings_(settings), docks_{window.findChild<QDockWidget*>("hierarchy"),
+Workspaces::Workspaces(QMainWindow& window, Viewport& viewport, input::ActionRegistry& actions, QSettings& settings)
+    : window_(window), viewport_(viewport), actions_(&actions), settings_(settings),
+      docks_{window.findChild<QDockWidget*>("hierarchy"),
       window.findChild<QDockWidget*>("inspector"), window.findChild<QDockWidget*>("animation"),
       window.findChild<QDockWidget*>("rigControls")} {
     window_.setDockNestingEnabled(true);
     window_.setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Workspace"));
+    menu->setObjectName(QStringLiteral("dynamo.workspace-menu"));
     using namespace input;
-    const auto add = [&](QString id, QString label, auto run) {
-        return actions.menu(*menu, {std::move(id), std::move(label), "Workspace", {}, InputContext::global,
-                                   false, false, [run](Trigger) { run(); }});
+    const auto add = [&](QString id, QString label, auto run, bool menu_item = true) -> QAction* {
+        Action action{std::move(id), std::move(label), "Workspace", {}, InputContext::global, false, false,
+                      [run](Trigger) { run(); }};
+        if (menu_item) return actions.menu(*menu, std::move(action));
+        actions.add(std::move(action));
+        return nullptr;
     };
     for (const auto& name : presets) {
         auto id = name.toLower().replace(' ', '_');
@@ -107,6 +122,7 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
             window_.statusBar()->showMessage(QStringLiteral("That workspace name is already in use."), 4000);
     });
     auto* corners = menu->addMenu("Animation Dock Width");
+    corners->setObjectName(QStringLiteral("dynamo.workspace-menu.animation-dock-width"));
     auto* full = corners->addAction("Full window");
     auto* viewport_only = corners->addAction("Under viewport");
     for (auto* option : {full, viewport_only}) option->setCheckable(true);
@@ -125,35 +141,27 @@ Workspaces::Workspaces(QMainWindow& window, input::ActionRegistry& actions, QSet
         });
     }
     add("workspace.reset", "Restore Default Layout", [this] { reset(); });
-    add("workspace.maximize_viewport", "Toggle Viewport Focus", [this] { maximize_viewport(); });
+    add("workspace.maximize_viewport", "Toggle Viewport Focus", [this] { maximize_viewport(); }, false);
+    static constexpr const char* presets_group[] = {
+        "workspace.rigging", "workspace.animation", "workspace.mesh_editing", "workspace.weight_painting",
+        "workspace.deformation", "workspace.rig_controls"};
+    static constexpr const char* custom_group[] = {
+        "workspace.open_custom", "workspace.save_as", "workspace.rename_custom", "workspace.reset"};
+    const std::array workspace_sections{
+        ui::MenuSection{"Presets", "dynamo.workspace-menu.presets", presets_group},
+        ui::MenuSection{"Custom", "dynamo.workspace-menu.custom", custom_group}};
+    ui::organize_menu(*menu, std::span<const char* const>{}, std::span{workspace_sections});
 
-    auto* toolbar = new QToolBar(QStringLiteral("Authoring"), &window_);
-    toolbar->setObjectName("authoringToolbar");
-    toolbar->setMovable(false);
-    window_.addToolBar(toolbar);
-    const std::array tools{
-        std::pair{"animation.mode", "Setup"}, std::pair{"tool.translate", "Move"},
-        std::pair{"tool.rotate", "Rotate"}, std::pair{"tool.scale", "Scale"}, std::pair{"tool.shear", "Shear"},
-        std::pair{"tool.create", "Create"},
-        std::pair{"mesh.viewport_vertices", "Vertices"}, std::pair{"mesh.viewport_edges", "Edges"},
-        std::pair{"mesh.viewport_faces", "Faces"}, std::pair{"mesh.viewport_uv", "UV"},
-        std::pair{"mesh.viewport_split", "Split Edge"}, std::pair{"tool.weights", "Weights"},
-        std::pair{"mesh.viewport_warp", "Warp"}, std::pair{"animation.play_forward", "Play"},
-        std::pair{"workspace.maximize_viewport", "Focus View"}};
-    for (const auto& [id, label] : tools) {
-        const auto found = actions.actions().find(QString::fromLatin1(id));
-        if (found == actions.actions().end()) continue;
-        if (found->first == "tool.translate" || found->first == "workspace.maximize_viewport")
-            toolbar->addSeparator();
-        auto* action = toolbar->addAction(QString::fromLatin1(label));
-        action->setToolTip(found->second.label);
-        toolbar_actions_.insert(found->first, action);
-        actions.bind(*action, found->first);
-    }
+    build_panels(actions);
+    const auto preferences = read_display_preferences(settings_);
+    viewport_.set_display_preferences(preferences);
+    sync_display_controls();
+    viewport_.on_display_preferences_changed([this] { sync_display_controls(); });
     load_mode();
 }
 
 Workspaces::~Workspaces() {
+    viewport_.on_display_preferences_changed({});
     persist();
     settings_.sync();
 }
@@ -161,7 +169,16 @@ Workspaces::~Workspaces() {
 bool Workspaces::restore(const QByteArray& layout) {
     if (layout.isEmpty()) return false;
     const auto previous = window_.saveState(layout_version);
-    if (window_.restoreState(layout, layout_version)) return true;
+    const bool active_before = QApplication::activeWindow() == &window_;
+    if (window_.restoreState(layout, layout_version)) {
+        // Restoring a floating dock can give its native window activation; keep keyboard focus with the editor.
+        if (active_before && QApplication::activeWindow() != &window_) {
+            window_.activateWindow();
+            window_.raise();
+            QCoreApplication::processEvents();
+        }
+        return true;
+    }
     window_.restoreState(previous, layout_version);
     return false;
 }
@@ -191,41 +208,335 @@ void Workspaces::set_main_window_minimized(bool minimized) {
     }
 }
 
+void Workspaces::build_panels(input::ActionRegistry& actions) {
+    const auto short_label = [](const QString& id) -> QString {
+        static const QMap<QString, QString> labels{
+            {"animation.mode", QStringLiteral("Setup")},
+            {"tool.translate", QStringLiteral("Move")},
+            {"tool.rotate", QStringLiteral("Rotate")},
+            {"tool.scale", QStringLiteral("Scale")},
+            {"tool.shear", QStringLiteral("Shear")},
+            {"tool.create", QStringLiteral("Create")},
+            {"mesh.viewport_vertices", QStringLiteral("Vertices")},
+            {"mesh.viewport_edges", QStringLiteral("Edges")},
+            {"mesh.viewport_faces", QStringLiteral("Faces")},
+            {"mesh.viewport_uv", QStringLiteral("UV")},
+            {"mesh.viewport_split", QStringLiteral("Split Edge")},
+            {"tool.weights", QStringLiteral("Weights")},
+            {"mesh.viewport_warp", QStringLiteral("Warp")},
+            {"animation.play_forward", QStringLiteral("Play")},
+            {"workspace.maximize_viewport", QStringLiteral("Focus View")},
+            {"viewport.frame_all", QStringLiteral("Zoom To Fit")},
+            {"viewport.zoom_100", QStringLiteral("100%")},
+            {"viewport.frame_selection", QStringLiteral("Frame Selection")},
+            {"viewport.flip_horizontal", QStringLiteral("Flip Horizontally")},
+            {"viewport.reload_images", QStringLiteral("Reload Images")},
+        };
+        const auto found = labels.constFind(id);
+        return found == labels.constEnd() ? id : found.value();
+    };
+    const auto make_button = [&](QWidget& parent, const QString& id) -> QToolButton* {
+        const auto found = actions.actions().find(id);
+        if (found == actions.actions().end()) return nullptr;
+        auto* button = new QToolButton(&parent);
+        button->setObjectName(QStringLiteral("dynamo.tool.") + id);
+        button->setProperty("actionId", id);
+        const bool mode = id == QStringLiteral("animation.mode");
+        const auto visible_label = short_label(id);
+        const auto full_label = found->second.label;
+        button->setText(visible_label);
+        button->setToolTip(full_label);
+        // Keep the visible label in the accessible name so voice control can address the button.
+        button->setAccessibleName(mode ? full_label : visible_label);
+        button->setAccessibleDescription(full_label);
+        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        button->setMinimumHeight(22);
+        button->setFocusPolicy(Qt::StrongFocus);
+        auto* action = new QAction(visible_label, button);
+        action->setToolTip(full_label);
+        if (mode) action->setCheckable(true);
+        actions.bind(*action, id);
+        button->setDefaultAction(action);
+        toolbar_actions_.insert(id, action);
+        tool_widgets_.insert(id, button);
+        return button;
+    };
+
+    tools_dock_ = new QDockWidget(QStringLiteral("Tools"), &window_);
+    tools_dock_->setObjectName(QStringLiteral("toolsPanel"));
+    tools_dock_->setTitleBarWidget(new DockTabHeader(window_, *tools_dock_));
+    auto* tools_scroll = new QScrollArea(tools_dock_);
+    tools_scroll->setObjectName(QStringLiteral("dynamoToolsScroll"));
+    tools_scroll->setWidgetResizable(true);
+    tools_scroll->setFrameShape(QFrame::NoFrame);
+    tools_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* tools_content = new QWidget(tools_scroll);
+    tools_content->setObjectName(QStringLiteral("dynamoToolsContent"));
+    auto* tools_layout = new QVBoxLayout(tools_content);
+    tools_layout->setContentsMargins(6, 5, 6, 5);
+    tools_layout->setSpacing(2);
+    const auto section = [&](const char* key, const char* title) {
+        auto* label = new QLabel(QString::fromLatin1(title), tools_content);
+        label->setObjectName(QStringLiteral("dynamoPanelSection"));
+        label->setAccessibleName(QString::fromLatin1(title) + QStringLiteral(" tools"));
+        tools_layout->addWidget(label);
+        tool_sections_.insert(QString::fromLatin1(key), label);
+        section_actions_.insert(QString::fromLatin1(key), {});
+        auto* grid = new QGridLayout;
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(4);
+        grid->setVerticalSpacing(2);
+        tools_layout->addLayout(grid);
+        return grid;
+    };
+    const auto section_row = [&](const char* key, const char* title) {
+        auto* label = new QLabel(QString::fromLatin1(title), tools_content);
+        label->setObjectName(QStringLiteral("dynamoPanelSection"));
+        label->setAccessibleName(QString::fromLatin1(title) + QStringLiteral(" tools"));
+        label->setFixedWidth(58);
+        label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        tool_sections_.insert(QString::fromLatin1(key), label);
+        section_actions_.insert(QString::fromLatin1(key), {});
+        auto* row = new QHBoxLayout;
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        row->addWidget(label);
+        tools_layout->addLayout(row);
+        return row;
+    };
+    std::vector<QWidget*> tool_focus_order;
+    const auto place = [&](QGridLayout* grid, const char* section_key, const char* id, int row, int column,
+                           int span = 1) {
+        auto* button = make_button(*tools_content, QString::fromLatin1(id));
+        if (!button) return;
+        button->setProperty("panelSection", QString::fromLatin1(section_key));
+        grid->addWidget(button, row, column, 1, span);
+        section_actions_[QString::fromLatin1(section_key)].append(QString::fromLatin1(id));
+        tool_focus_order.push_back(button);
+    };
+    const auto place_row = [&](QHBoxLayout* row, const char* section_key, const char* id) {
+        auto* button = make_button(*tools_content, QString::fromLatin1(id));
+        if (!button) return;
+        button->setProperty("panelSection", QString::fromLatin1(section_key));
+        row->addWidget(button, 1);
+        section_actions_[QString::fromLatin1(section_key)].append(QString::fromLatin1(id));
+        tool_focus_order.push_back(button);
+    };
+    auto* mode_row = section_row("mode", "Mode");
+    place_row(mode_row, "mode", "animation.mode");
+    auto* transform_grid = section("transform", "Transform");
+    place(transform_grid, "transform", "tool.translate", 0, 0);
+    place(transform_grid, "transform", "tool.rotate", 0, 1);
+    place(transform_grid, "transform", "tool.scale", 1, 0);
+    place(transform_grid, "transform", "tool.shear", 1, 1);
+    place(transform_grid, "transform", "tool.create", 2, 0, 2);
+    auto* mesh_grid = section("mesh", "Mesh");
+    place(mesh_grid, "mesh", "mesh.viewport_vertices", 0, 0);
+    place(mesh_grid, "mesh", "mesh.viewport_edges", 0, 1);
+    place(mesh_grid, "mesh", "mesh.viewport_faces", 1, 0);
+    place(mesh_grid, "mesh", "mesh.viewport_uv", 1, 1);
+    place(mesh_grid, "mesh", "mesh.viewport_split", 2, 0);
+    place(mesh_grid, "mesh", "mesh.viewport_warp", 2, 1);
+    auto* paint_row = section_row("paint", "Paint");
+    place_row(paint_row, "paint", "tool.weights");
+    auto* view_grid = section("view", "View");
+    place(view_grid, "view", "animation.play_forward", 0, 0);
+    place(view_grid, "view", "workspace.maximize_viewport", 0, 1);
+    tools_layout->addStretch(1);
+    tools_scroll->setWidget(tools_content);
+    tools_dock_->setWidget(tools_scroll);
+    for (std::size_t i = 1; i < tool_focus_order.size(); ++i)
+        QWidget::setTabOrder(tool_focus_order[i - 1], tool_focus_order[i]);
+
+    viewport_dock_ = new QDockWidget(QStringLiteral("Viewport"), &window_);
+    viewport_dock_->setObjectName(QStringLiteral("viewportPanel"));
+    viewport_dock_->setTitleBarWidget(new DockTabHeader(window_, *viewport_dock_));
+    auto* display_content = new QWidget(viewport_dock_);
+    display_content->setObjectName(QStringLiteral("dynamoViewportPanelContent"));
+    auto* display_layout = new QVBoxLayout(display_content);
+    display_layout->setContentsMargins(8, 8, 8, 8);
+    display_layout->setSpacing(6);
+    auto* display_heading = new QLabel(QStringLiteral("Display"), display_content);
+    display_heading->setObjectName(QStringLiteral("dynamoPanelSection"));
+    display_layout->addWidget(display_heading);
+    for (std::size_t i = 0; i < display_options.size(); ++i) {
+        const auto& option = display_options[i];
+        auto* box = new QCheckBox(QString::fromLatin1(option.label), display_content);
+        box->setObjectName(QStringLiteral("dynamo.viewport-panel.") + QString::fromLatin1(option.key));
+        box->setAccessibleName(QString::fromLatin1(option.label));
+        box->setFocusPolicy(Qt::StrongFocus);
+        display_checks_[i] = box;
+        QObject::connect(box, &QCheckBox::clicked, &window_, [this, i] {
+            if (actions_) static_cast<void>(actions_->invoke(QString::fromLatin1(display_option_actions[i])));
+            write_display_preferences(settings_, viewport_.display_preferences());
+            sync_display_controls();
+        });
+        display_layout->addWidget(box);
+    }
+    auto* reset = new QPushButton(QStringLiteral("Restore Defaults"), display_content);
+    reset->setObjectName(QStringLiteral("dynamo.viewport-panel.reset"));
+    reset->setAccessibleName(QStringLiteral("Restore Defaults"));
+    reset->setAccessibleDescription(QStringLiteral("Restore viewport display defaults"));
+    reset->setToolTip(QStringLiteral("Restore viewport display defaults"));
+    reset->setFocusPolicy(Qt::StrongFocus);
+    QObject::connect(reset, &QPushButton::clicked, &window_, [this] {
+        const DisplayPreferences defaults;
+        viewport_.set_display_preferences(defaults);
+        write_display_preferences(settings_, defaults);
+        sync_display_controls();
+        window_.statusBar()->showMessage(QStringLiteral("Viewport display preferences restored to defaults"), 3000);
+    });
+    display_layout->addWidget(reset);
+    auto* view_heading = new QLabel(QStringLiteral("View"), display_content);
+    view_heading->setObjectName(QStringLiteral("dynamoPanelSection"));
+    display_layout->addWidget(view_heading);
+    auto* quick = new QGridLayout;
+    quick->setContentsMargins(0, 0, 0, 0);
+    quick->setHorizontalSpacing(4);
+    quick->setVerticalSpacing(4);
+    int quick_index = 0;
+    std::vector<QWidget*> quick_focus_order;
+    for (const auto* id : {"viewport.frame_all", "viewport.zoom_100", "viewport.frame_selection",
+                           "viewport.flip_horizontal", "viewport.reload_images"}) {
+        auto* button = make_button(*display_content, QString::fromLatin1(id));
+        if (!button) continue;
+        // Quick view actions are momentary commands, not checkable tool modes.
+        quick->addWidget(button, quick_index / 2, quick_index % 2);
+        quick_focus_order.push_back(button);
+        ++quick_index;
+    }
+    display_layout->addLayout(quick);
+    display_layout->addStretch(1);
+    viewport_dock_->setWidget(display_content);
+    std::vector<QWidget*> viewport_focus_order;
+    for (auto* box : display_checks_)
+        if (box) viewport_focus_order.push_back(box);
+    viewport_focus_order.push_back(reset);
+    viewport_focus_order.insert(viewport_focus_order.end(), quick_focus_order.begin(), quick_focus_order.end());
+    for (std::size_t i = 1; i < viewport_focus_order.size(); ++i)
+        QWidget::setTabOrder(viewport_focus_order[i - 1], viewport_focus_order[i]);
+    QObject::connect(viewport_dock_, &QDockWidget::visibilityChanged, &window_, [this](bool visible) {
+        if (visible) sync_display_controls();
+    });
+}
+
+void Workspaces::sync_display_controls() {
+    const auto preferences = viewport_.display_preferences();
+    for (std::size_t i = 0; i < display_checks_.size(); ++i) {
+        auto* box = display_checks_[i];
+        if (!box) continue;
+        const QSignalBlocker blocker(box);
+        box->setChecked(preferences.*display_options[i].field);
+    }
+}
+
+void Workspaces::sync_panels() {
+    sync_display_controls();
+    update_toolbar();
+}
+
+void Workspaces::sync_shortcut_hints(const input::ShortcutManager& shortcuts) {
+    if (!actions_) return;
+    for (auto it = tool_widgets_.cbegin(); it != tool_widgets_.cend(); ++it) {
+        const auto found = actions_->actions().find(it.key());
+        if (found == actions_->actions().end()) continue;
+        const auto label = found->second.label;
+        const auto hint = shortcuts.binding_text(it.key());
+        const auto tooltip = hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint;
+        const auto description = hint.isEmpty() ? label : label + QStringLiteral(". Shortcut: ") + hint;
+        if (auto* button = qobject_cast<QToolButton*>(it.value())) {
+            button->setToolTip(tooltip);
+            button->setAccessibleDescription(description);
+        }
+        if (auto* action = toolbar_actions_.value(it.key())) action->setToolTip(tooltip);
+    }
+    for (std::size_t i = 0; i < display_checks_.size(); ++i) {
+        auto* box = display_checks_[i];
+        if (!box) continue;
+        const auto id = QString::fromLatin1(display_option_actions[i]);
+        const auto label = QString::fromLatin1(display_options[i].label);
+        const auto hint = shortcuts.binding_text(id);
+        box->setToolTip(hint.isEmpty() ? label : label + QStringLiteral(" · ") + hint);
+        box->setAccessibleDescription(hint.isEmpty() ? QStringLiteral("Viewport display option.")
+                                                     : QStringLiteral("Viewport display option. Shortcut: ") + hint);
+    }
+}
+
 void Workspaces::apply_default(const QString& name) {
     for (auto* dock : docks_) {
         dock->setFloating(false);
         window_.removeDockWidget(dock);
     }
-    const bool mesh_layout = name == "Mesh Editing";
-    const bool authoring_default = name == "Rigging" || (animate_ && name == "Animation");
-    window_.addDockWidget(mesh_layout || authoring_default ? Qt::RightDockWidgetArea : Qt::LeftDockWidgetArea, docks_[0]);
-    window_.addDockWidget(mesh_layout ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea, docks_[1]);
-    if (authoring_default) window_.splitDockWidget(docks_[0], docks_[1], Qt::Vertical);
-    window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
-    if (auto* console = window_.findChild<QDockWidget*>("pythonConsole")) {
+    auto* tools = tools_dock_;
+    auto* viewport_panel = viewport_dock_;
+    if (tools) {
+        tools->setFloating(false);
+        window_.removeDockWidget(tools);
+    }
+    if (viewport_panel) {
+        viewport_panel->setFloating(false);
+        window_.removeDockWidget(viewport_panel);
+    }
+    auto* console = window_.findChild<QDockWidget*>("pythonConsole");
+    if (console) {
         console->setFloating(false);
         window_.removeDockWidget(console);
+    }
+    auto* diagnostics = window_.findChild<QDockWidget*>("diagnostics");
+    if (diagnostics) {
+        diagnostics->setFloating(false);
+        window_.removeDockWidget(diagnostics);
+    }
+
+    // Stable spatial identity: panels keep their side and order across every preset and mode.
+    if (tools) window_.addDockWidget(Qt::LeftDockWidgetArea, tools);
+    window_.addDockWidget(Qt::LeftDockWidgetArea, docks_[0]);
+    if (tools) window_.splitDockWidget(tools, docks_[0], Qt::Vertical);
+
+    window_.addDockWidget(Qt::RightDockWidgetArea, docks_[1]);
+    if (viewport_panel) {
+        window_.addDockWidget(Qt::RightDockWidgetArea, viewport_panel);
+        window_.splitDockWidget(docks_[1], viewport_panel, Qt::Vertical);
+    }
+    window_.addDockWidget(Qt::RightDockWidgetArea, docks_[3]);
+    if (viewport_panel) window_.tabifyDockWidget(viewport_panel, docks_[3]);
+
+    window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
+    if (console) {
         window_.addDockWidget(Qt::BottomDockWidgetArea, console);
         window_.tabifyDockWidget(docks_[2], console);
         console->setVisible(name == "Animation");
-        docks_[2]->raise();
     }
-    window_.setCorner(Qt::BottomRightCorner, animate_ ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
-    window_.addDockWidget(Qt::RightDockWidgetArea, docks_[3]);
-    docks_[3]->setVisible(name == "Rig Controls");
-    docks_[0]->setVisible(name != "Weight Painting");
-    docks_[1]->setVisible(animate_ || name != "Animation");
-    docks_[2]->setVisible(name == "Animation" || name == "Deformation");
-    if (!docks_[2]->isHidden()) docks_[2]->raise();
-    if (auto* diagnostics = window_.findChild<QDockWidget*>("diagnostics"))
+    if (diagnostics) {
+        window_.addDockWidget(Qt::BottomDockWidgetArea, diagnostics);
+        window_.tabifyDockWidget(docks_[2], diagnostics);
         diagnostics->hide();
-
-    if (authoring_default) {
-        // Size hints apply only to presets and Reset. Qt restores saved layouts independently.
-        window_.resizeDocks({docks_[0]}, {280}, Qt::Horizontal);
-        window_.resizeDocks({docks_[0], docks_[1]}, {window_.height() * 2 / 5, window_.height() * 3 / 5}, Qt::Vertical);
-        if (animate_) window_.resizeDocks({docks_[2]}, {240}, Qt::Vertical);
     }
+    window_.setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
+
+    // Presets choose which panels are shown and raised; they never move a panel to another side.
+    docks_[0]->setVisible(true);
+    docks_[1]->setVisible(true);
+    docks_[2]->setVisible(name == "Animation" || name == "Deformation");
+    docks_[3]->setVisible(name == "Rig Controls");
+    if (tools) tools->setVisible(true);
+    if (viewport_panel) viewport_panel->setVisible(true);
+    if (diagnostics) diagnostics->hide();
+    if (!docks_[3]->isHidden()) docks_[3]->raise();
+    else if (!docks_[2]->isHidden()) docks_[2]->raise();
+    else if (viewport_panel) viewport_panel->raise();
+
+    // Size hints apply only to presets and Reset. Qt restores saved layouts independently.
+    const int height = std::max(window_.height(), 560);
+    if (tools)
+        window_.resizeDocks({tools, docks_[0]},
+                            {std::max(160, height / 2), std::max(200, height / 2)}, Qt::Vertical);
+    window_.resizeDocks({docks_[0]}, {280}, Qt::Horizontal);
+    window_.resizeDocks({docks_[1]}, {320}, Qt::Horizontal);
+    if (viewport_panel)
+        window_.resizeDocks({docks_[1], viewport_panel}, {height * 3 / 5, height * 2 / 5}, Qt::Vertical);
+    if (!docks_[2]->isHidden()) window_.resizeDocks({docks_[2]}, {animate_ ? 240 : 220}, Qt::Vertical);
 }
 
 bool Workspaces::activate(const QString& name) {
@@ -291,7 +602,10 @@ void Workspaces::switch_mode(bool animate) {
     active_.clear();
     animate_ = animate;
     load_mode();
-    toolbar_actions_.value("animation.mode")->setText(animate ? QStringLiteral("Animate") : QStringLiteral("Setup"));
+    if (auto* mode = toolbar_actions_.value("animation.mode")) {
+        mode->setText(animate ? QStringLiteral("Animate") : QStringLiteral("Setup"));
+        if (mode->isCheckable()) mode->setChecked(animate);
+    }
 }
 
 void Workspaces::update_toolbar() {
@@ -301,8 +615,9 @@ void Workspaces::update_toolbar() {
     const bool weights = active_ == "Weight Painting";
     const bool deformation = active_ == "Deformation";
     const auto show = [&](const char* id, bool visible) {
-        if (auto* action = toolbar_actions_.value(QString::fromLatin1(id)))
-            action->setVisible(visible || custom);
+        const auto key = QString::fromLatin1(id);
+        if (auto* action = toolbar_actions_.value(key)) action->setVisible(visible || custom);
+        if (auto* widget = tool_widgets_.value(key)) widget->setVisible(visible || custom);
     };
     show("tool.translate", !weights);
     show("tool.rotate", !mesh && !weights);
@@ -316,7 +631,21 @@ void Workspaces::update_toolbar() {
     show("tool.weights", weights || mesh);
     show("mesh.viewport_warp", deformation);
     show("animation.play_forward", animation || deformation);
+    for (auto it = tool_sections_.cbegin(); it != tool_sections_.cend(); ++it) {
+        bool visible = custom;
+        if (!custom) {
+            for (const auto& id : section_actions_.value(it.key())) {
+                const auto* action = toolbar_actions_.value(id);
+                if (action && action->isVisible()) {
+                    visible = true;
+                    break;
+                }
+            }
+        }
+        if (auto* label = it.value()) label->setVisible(visible);
+    }
 }
+
 
 void Workspaces::persist() {
     if (active_.isEmpty()) return;
@@ -413,9 +742,7 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     auto* menu = window_.findChild<QMenu*>("dynamo.views");
     if (!menu) return false;
     const auto item = [menu](const char* id) {
-        for (auto* action : menu->actions())
-            if (action->data().toString() == id) return action;
-        return static_cast<QAction*>(nullptr);
+        return ui::find_menu_action(*menu, QString::fromLatin1(id));
     };
     const auto fail = [](int line) { qWarning() << "Views workflow failed" << line; return false; };
     auto* tree = item("view.tree");
@@ -441,9 +768,15 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     docks_[2]->hide();
     if (graph->isChecked() || !actions.invoke("animation.mode")) return fail(__LINE__);
     if (!actions.invoke("view.animations") || !actions.invoke("view.playback")) return fail(__LINE__);
-    if (animations->isChecked() != !docks_[2]->isHidden() ||
-        !actions.invoke("animation.ghosting") || !actions.invoke("animation.mode") ||
-        !docks_[2]->isFloating() || !docks_[2]->isHidden()) {
+    if (animations->isChecked() != !docks_[2]->isHidden()) {
+        qWarning() << "Animation visibility mismatch" << animations->isChecked() << docks_[2]->isHidden();
+        return fail(__LINE__);
+    }
+    if (!actions.invoke("animation.ghosting") || !actions.invoke("animation.mode")) {
+        qWarning() << "Animation mode restore action failed";
+        return fail(__LINE__);
+    }
+    if (!docks_[2]->isFloating() || !docks_[2]->isHidden()) {
         qWarning() << "Animation after mode restore" << docks_[2]->isFloating() << docks_[2]->isHidden();
         return fail(__LINE__);
     }
@@ -472,6 +805,317 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     actions.refresh_availability();
     if (colors->isEnabled() || weights->isEnabled() || !tree->isEnabled()) return fail(__LINE__);
     qInfo("Native Views verified menu state, selection gating, shortcuts, floating restore and reset");
+    return true;
+}
+
+bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const input::ShortcutManager& shortcuts) {
+    const auto fail = [](int line) { qWarning() << "Panels workflow failed" << line; return false; };
+    if (!tools_dock_ || !viewport_dock_ || !actions_) return fail(__LINE__);
+    for (const auto& name : presets) {
+        if (!activate(name)) return fail(__LINE__);
+        if (tools_dock_->isHidden() || viewport_dock_->isHidden() || docks_[0]->isHidden() || docks_[1]->isHidden())
+            return fail(__LINE__);
+        if (window_.dockWidgetArea(tools_dock_) != Qt::LeftDockWidgetArea ||
+            window_.dockWidgetArea(docks_[0]) != Qt::LeftDockWidgetArea ||
+            window_.dockWidgetArea(docks_[1]) != Qt::RightDockWidgetArea ||
+            window_.dockWidgetArea(viewport_dock_) != Qt::RightDockWidgetArea ||
+            window_.dockWidgetArea(docks_[3]) != Qt::RightDockWidgetArea)
+            return fail(__LINE__);
+        const bool animation_expected = name == "Animation" || name == "Deformation";
+        const bool rig_expected = name == "Rig Controls";
+        if (docks_[2]->isHidden() == animation_expected) return fail(__LINE__);
+        if (docks_[3]->isHidden() == rig_expected) return fail(__LINE__);
+        if (rig_expected && !window_.tabifiedDockWidgets(viewport_dock_).contains(docks_[3]))
+            return fail(__LINE__);
+        if (tool_widgets_.size() != toolbar_actions_.size()) return fail(__LINE__);
+        for (auto* action : toolbar_actions_)
+            if (!action) return fail(__LINE__);
+        for (auto* widget : tool_widgets_)
+            if (!widget) return fail(__LINE__);
+        const bool mesh = name == "Mesh Editing";
+        const auto visible = [this](const char* id) {
+            const auto* action = toolbar_actions_.value(QString::fromLatin1(id));
+            const auto* widget = tool_widgets_.value(QString::fromLatin1(id));
+            return action && widget && action->isVisible() && widget->isVisible();
+        };
+        if (visible("tool.rotate") != (!mesh && name != "Weight Painting")) return fail(__LINE__);
+        if (visible("mesh.viewport_edges") != mesh) return fail(__LINE__);
+        if (visible("mesh.viewport_warp") != (name == "Deformation")) return fail(__LINE__);
+    }
+    if (!activate("Rigging")) return fail(__LINE__);
+    auto* grid_action = window_.findChild<QCheckBox*>("dynamo.viewport-panel.grid");
+    auto* overlays = window_.findChild<QCheckBox*>("dynamo.viewport-panel.overlays");
+    auto* reset = window_.findChild<QPushButton*>("dynamo.viewport-panel.reset");
+    if (!grid_action || !overlays || !reset || display_checks_[0] != grid_action) return fail(__LINE__);
+    const auto initial = viewport_.display_preferences();
+    if (grid_action->isChecked() != initial.grid || overlays->isChecked() != initial.overlays) return fail(__LINE__);
+    grid_action->click();
+    if (viewport_.display_preferences().grid == initial.grid ||
+        grid_action->isChecked() == initial.grid) return fail(__LINE__);
+    if (!actions.invoke("viewport.grid") || viewport_.display_preferences().grid != initial.grid ||
+        grid_action->isChecked() != initial.grid) return fail(__LINE__);
+    static_cast<void>(actions.invoke("viewport.wireframe"));
+    if (viewport_.display_preferences().wireframe == initial.wireframe ||
+        display_checks_[4]->isChecked() != viewport_.display_preferences().wireframe) return fail(__LINE__);
+    reset->click();
+    if (viewport_.display_preferences().grid != DisplayPreferences{}.grid ||
+        viewport_.display_preferences().wireframe != DisplayPreferences{}.wireframe ||
+        grid_action->isChecked() != DisplayPreferences{}.grid ||
+        !window_.statusBar()->currentMessage().contains(QStringLiteral("restored to defaults")))
+        return fail(__LINE__);
+    // Restore the state that the remaining smoke checks expect.
+    viewport_.set_display_preferences(initial);
+    write_display_preferences(settings_, initial);
+    sync_display_controls();
+    if (tools_dock_->isHidden()) {
+        if (!actions.invoke("view.tools") || tools_dock_->isHidden()) return fail(__LINE__);
+        if (!actions.invoke("view.tools") || !tools_dock_->isHidden()) return fail(__LINE__);
+        if (!actions.invoke("view.tools")) return fail(__LINE__);
+    } else {
+        if (!actions.invoke("view.tools") || !tools_dock_->isHidden()) return fail(__LINE__);
+        if (!actions.invoke("view.tools") || tools_dock_->isHidden()) return fail(__LINE__);
+    }
+    if (viewport_dock_->isHidden()) {
+        if (!actions.invoke("view.viewport_display") || viewport_dock_->isHidden()) return fail(__LINE__);
+        if (!actions.invoke("view.viewport_display") || !viewport_dock_->isHidden()) return fail(__LINE__);
+        if (!actions.invoke("view.viewport_display")) return fail(__LINE__);
+    } else {
+        if (!actions.invoke("view.viewport_display") || !viewport_dock_->isHidden()) return fail(__LINE__);
+        if (!actions.invoke("view.viewport_display") || viewport_dock_->isHidden()) return fail(__LINE__);
+    }
+    const auto menu_has = [&](const QString& title, const char* id) {
+        for (auto* bar_item : window_.menuBar()->actions()) {
+            auto* menu = bar_item->menu();
+            if (!menu || menu->title() != title) continue;
+            if (ui::find_menu_action(*menu, QString::fromLatin1(id))) return true;
+        }
+        return false;
+    };
+    int settings_menus = 0;
+    for (auto* bar_item : window_.menuBar()->actions())
+        if (auto* menu = bar_item->menu(); menu && menu->title() == QStringLiteral("Settings")) ++settings_menus;
+    if (settings_menus != 1) return fail(__LINE__);
+    for (const auto* id : {"tool.translate", "tool.create", "tool.weights", "mesh.viewport_vertices",
+                           "mesh.viewport_split", "viewport.grid", "viewport.wireframe", "viewport.frame_all",
+                           "viewport.zoom_100", "viewport.reload_images"})
+        if (menu_has("View", id)) return fail(__LINE__);
+    if (menu_has("Animation", "animation.mode") || menu_has("Animation", "animation.play_forward") ||
+        menu_has("Workspace", "workspace.maximize_viewport") || menu_has("Views", "viewport.overlays"))
+        return fail(__LINE__);
+    if (!menu_has("Settings", "settings.viewport") || !menu_has("Settings", "settings.shortcuts") ||
+        !menu_has("Views", "view.tools") || !menu_has("Views", "view.viewport_display"))
+        return fail(__LINE__);
+    auto* animation_menu = window_.findChild<QMenu*>("dynamo.animation-menu");
+    if (!animation_menu) return fail(__LINE__);
+    QStringList animation_sections;
+    bool new_animation_at_top = false;
+    int animation_entries = 0;
+    for (auto* item : animation_menu->actions()) {
+        if (item->isSeparator()) continue;
+        if (auto* section = item->menu()) {
+            animation_sections.append(item->text());
+            if (section->objectName().isEmpty()) return fail(__LINE__);
+            bool has_entry = false;
+            for (auto* entry : section->actions()) {
+                if (entry->isSeparator()) continue;
+                if (entry->data().toString().isEmpty()) return fail(__LINE__);
+                has_entry = true;
+                ++animation_entries;
+            }
+            if (!has_entry) return fail(__LINE__);
+        } else {
+            if (item->data().toString() != "animation.create") return fail(__LINE__);
+            new_animation_at_top = true;
+        }
+    }
+    if (!new_animation_at_top || animation_entries != 66 ||
+        animation_sections != QStringList{"Playback", "Keying", "Keys", "Clip", "Audio", "Timeline"})
+        return fail(__LINE__);
+    const auto animation_section_has = [&](const QString& title, const char* id) {
+        for (auto* item : animation_menu->actions()) {
+            if (!item->menu() || item->text() != title) continue;
+            for (auto* entry : item->menu()->actions())
+                if (entry->data().toString() == QLatin1String(id)) return true;
+        }
+        return false;
+    };
+    for (const auto& [section, id] : {
+             std::pair{"Playback", "animation.play_reverse"}, {"Playback", "animation.next_frame"},
+             {"Playback", "animation.repeat"}, {"Keying", "animation.auto_key"},
+             {"Keying", "animation.key_selected"}, {"Keying", "animation.add_property"},
+             {"Keys", "animation.copy_keys"}, {"Keys", "animation.interpolation.bezier"},
+             {"Keys", "animation.scale_time"}, {"Clip", "animation.duration"},
+             {"Clip", "animation.events"}, {"Clip", "animation.ghosting"},
+             {"Audio", "animation.audio_import"}, {"Audio", "animation.audio_export"},
+             {"Timeline", "animation.show_graph"}, {"Timeline", "animation.expand_all"},
+             {"Timeline", "animation.timing_adjust"}})
+        if (!animation_section_has(QString::fromLatin1(section), id)) return fail(__LINE__);
+    const auto check_menu_structure = [&](const char* object_name, const QStringList& expected_direct,
+                                          const QStringList& expected_sections,
+                                          const std::vector<int>& expected_counts) {
+        auto* menu = window_.findChild<QMenu*>(QString::fromLatin1(object_name));
+        if (!menu) return false;
+        QStringList direct;
+        QStringList sections;
+        std::vector<int> counts;
+        for (auto* item : menu->actions()) {
+            if (item->isSeparator()) continue;
+            if (auto* submenu = item->menu()) {
+                sections.append(item->text());
+                int count = 0;
+                for (auto* entry : submenu->actions())
+                    if (!entry->isSeparator()) ++count;
+                counts.push_back(count);
+            } else {
+                const auto id = item->data().toString();
+                if (id.isEmpty()) return false;
+                direct.append(id);
+            }
+        }
+        return direct == expected_direct && sections == expected_sections && counts == expected_counts;
+    };
+    const auto menu_section = [&](const char* object_name, const char* id) -> QString {
+        auto* menu = window_.findChild<QMenu*>(QString::fromLatin1(object_name));
+        if (!menu) return {};
+        auto* action = ui::find_menu_action(*menu, QString::fromLatin1(id));
+        auto* owner = action ? ui::owning_menu(*menu, action) : nullptr;
+        return owner == menu ? QStringLiteral("<root>") : owner ? owner->title() : QString{};
+    };
+    const auto in_section = [&](const char* object_name, const QString& section, const char* id) {
+        return menu_section(object_name, id) == section;
+    };
+    QStringList file_sections{"Project", "Recent and Welcome", "Import and Merge", "Export and Preview"};
+    std::vector<int> file_counts{3, 2, 3, 3};
+#ifdef FOUNDATION_PYTHON
+    file_sections.append("Scripting");
+    file_counts.push_back(1);
+#endif
+    if (!check_menu_structure("dynamo.file-menu",
+            {"project.new", "project.open", "project.save", "project.save_as"},
+            file_sections, file_counts) ||
+        !in_section("dynamo.file-menu", "Project", "project.recover") ||
+        !in_section("dynamo.file-menu", "Recent and Welcome", "project.welcome") ||
+        !in_section("dynamo.file-menu", "Import and Merge", "project.merge") ||
+        !in_section("dynamo.file-menu", "Export and Preview", "project.png_export") ||
+        !in_section("dynamo.file-menu", "Project", "project.open_browse"))
+        return fail(__LINE__);
+    if (!check_menu_structure("dynamo.view-menu", {"history.undo", "history.redo"},
+            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 14, 18, 5, 4}) ||
+        menu_section("dynamo.view-menu", "history.undo") != "<root>" ||
+        !in_section("dynamo.view-menu", "Selection", "selection.manage_groups") ||
+        !in_section("dynamo.view-menu", "Tools", "editor.tools.nudge_up_10") ||
+        !in_section("dynamo.view-menu", "Mesh", "mesh.viewport_triangulate") ||
+        !in_section("dynamo.view-menu", "Deformation", "ffd.soft.radius") ||
+        !in_section("dynamo.view-menu", "Weights", "mesh.viewport_weight_add") ||
+        !in_section("dynamo.view-menu", "Viewport", "viewport.demo"))
+        return fail(__LINE__);
+    if (!check_menu_structure("dynamo.rig-menu", {"rig.create", "rig.bone_create"},
+            {"Bones and Objects", "Constraints", "Slots", "Attachments", "Skins", "Characters", "Pose"},
+            {8, 6, 7, 15, 6, 13, 3}) ||
+        !in_section("dynamo.rig-menu", "Bones and Objects", "selection.delete") ||
+        !in_section("dynamo.rig-menu", "Constraints", "rig.constraint_configure") ||
+        !in_section("dynamo.rig-menu", "Slots", "rig.draw_order") ||
+        !in_section("dynamo.rig-menu", "Attachments", "rig.attachment_point") ||
+        !in_section("dynamo.rig-menu", "Skins", "rig.skin_select") ||
+        !in_section("dynamo.rig-menu", "Characters", "character.link") ||
+        !in_section("dynamo.rig-menu", "Pose", "character.pose_mode"))
+        return fail(__LINE__);
+    if (!check_menu_structure("dynamo.mesh-menu", {"mesh.edit", "mesh.edit_character_weights"},
+            {"Geometry", "Deformation and Controls", "Warp", "FFD"}, {4, 12, 5, 13}) ||
+        !in_section("dynamo.mesh-menu", "Geometry", "mesh.show_tools") ||
+        !in_section("dynamo.mesh-menu", "Deformation and Controls", "mesh.create_drive") ||
+        !in_section("dynamo.mesh-menu", "Warp", "mesh.warp_targets") ||
+        !in_section("dynamo.mesh-menu", "FFD", "ffd.soft.exponent"))
+        return fail(__LINE__);
+    if (!check_menu_structure("dynamo.workspace-menu", {}, {"Presets", "Custom", "Animation Dock Width"},
+            {6, 4, 2}) ||
+        !in_section("dynamo.workspace-menu", "Presets", "workspace.rigging") ||
+        !in_section("dynamo.workspace-menu", "Custom", "workspace.reset"))
+        return fail(__LINE__);
+#ifdef FOUNDATION_PYTHON
+    const std::vector<int> views_counts{7, 5, 6};
+#else
+    const std::vector<int> views_counts{6, 5, 6};
+#endif
+    if (!check_menu_structure("dynamo.views", {}, {"Docks", "Panels", "Animation"}, views_counts) ||
+        !in_section("dynamo.views", "Docks", "view.viewport_display") ||
+        !in_section("dynamo.views", "Panels", "mesh.show_tools") ||
+        !in_section("dynamo.views", "Animation", "animation.show_dopesheet"))
+        return fail(__LINE__);
+    auto* move_button = qobject_cast<QToolButton*>(tool_widgets_.value(QStringLiteral("tool.translate")));
+    auto* mode_button = qobject_cast<QToolButton*>(tool_widgets_.value(QStringLiteral("animation.mode")));
+    auto* reset_button = window_.findChild<QPushButton*>("dynamo.viewport-panel.reset");
+    if (!move_button || !mode_button || !reset_button) return fail(__LINE__);
+    if (move_button->accessibleName() != QStringLiteral("Move") ||
+        move_button->accessibleDescription() != QStringLiteral("Translate. Shortcut: V") ||
+        !move_button->toolTip().contains(QStringLiteral("Translate")) ||
+        !move_button->toolTip().contains(QStringLiteral("V")) ||
+        !mode_button->accessibleName().contains(QStringLiteral("Setup")) ||
+        !mode_button->accessibleName().contains(QStringLiteral("Animate")) ||
+        mode_button->accessibleDescription() != QStringLiteral("Setup / Animate. Shortcut: cmd + TAB") ||
+        reset_button->accessibleName() != QStringLiteral("Restore Defaults") ||
+        reset_button->accessibleDescription() != QStringLiteral("Restore viewport display defaults") ||
+        !display_checks_[0]->accessibleDescription().startsWith(QStringLiteral("Viewport display option")))
+        return fail(__LINE__);
+    auto custom_profile = input::ShortcutProfile::import_text("--- Tools ---\nTranslate Tool: shift + V\n");
+    if (!custom_profile.diagnostics.empty()) return fail(__LINE__);
+    input::ShortcutManager custom_shortcuts(actions, custom_profile);
+    sync_shortcut_hints(custom_shortcuts);
+    if (move_button->accessibleDescription() != QStringLiteral("Translate. Shortcut: shift + V") ||
+        !move_button->toolTip().contains(QStringLiteral("shift + V"))) return fail(__LINE__);
+    sync_shortcut_hints(shortcuts);
+    if (move_button->accessibleDescription() != QStringLiteral("Translate. Shortcut: V")) return fail(__LINE__);
+    const auto send_tab = [](QWidget* target) {
+        if (!target) return false;
+        QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+        QApplication::sendEvent(target, &tab);
+        QCoreApplication::processEvents();
+        return true;
+    };
+    const auto focus_sequence = [&](QWidget* first, const std::vector<QWidget*>& expected) {
+        if (!first || expected.empty() || expected.front() != first) return false;
+        window_.activateWindow();
+        QCoreApplication::processEvents();
+        first->setFocus(Qt::TabFocusReason);
+        QCoreApplication::processEvents();
+        if (QApplication::focusWidget() != first) return false;
+        for (std::size_t i = 1; i < expected.size(); ++i) {
+            if (!send_tab(QApplication::focusWidget()) || QApplication::focusWidget() != expected[i]) {
+                qWarning() << "Panel focus order mismatch at" << i << expected[i]->objectName()
+                           << QApplication::focusWidget();
+                return false;
+            }
+        }
+        return true;
+    };
+    std::vector<QWidget*> tools_sequence;
+    for (const auto* id : {"animation.mode", "tool.translate", "tool.rotate", "tool.scale", "tool.shear",
+                           "tool.create", "workspace.maximize_viewport"}) {
+        auto* widget = tool_widgets_.value(QString::fromLatin1(id));
+        const auto* action = toolbar_actions_.value(QString::fromLatin1(id));
+        if (!widget || !action) return fail(__LINE__);
+        if (widget->isHidden() || !widget->isEnabled() || !action->isEnabled()) continue;
+        tools_sequence.push_back(widget);
+    }
+    if (!focus_sequence(tools_sequence.front(), tools_sequence)) return fail(__LINE__);
+    std::vector<QWidget*> viewport_sequence;
+    for (auto* box : display_checks_)
+        if (!box || box->isHidden() || !box->isEnabled()) return fail(__LINE__);
+        else viewport_sequence.push_back(box);
+    viewport_sequence.push_back(reset_button);
+    for (const auto* id : {"viewport.frame_all", "viewport.zoom_100", "viewport.frame_selection",
+                           "viewport.flip_horizontal", "viewport.reload_images"}) {
+        auto* widget = tool_widgets_.value(QString::fromLatin1(id));
+        const auto* action = toolbar_actions_.value(QString::fromLatin1(id));
+        if (!widget || !action) return fail(__LINE__);
+        if (widget->isHidden() || !widget->isEnabled() || !action->isEnabled()) continue;
+        viewport_sequence.push_back(widget);
+    }
+    if (!focus_sequence(viewport_sequence.front(), viewport_sequence)) return fail(__LINE__);
+    if (window_.centralWidget()) window_.centralWidget()->setFocus(Qt::OtherFocusReason);
+    qInfo("Editor Tools and Viewport panels verified stable placement, action binding, preference sync, "
+          "accessible labels, shortcut hints, keyboard order, reset feedback, menu deduplication and "
+          "grouped top-level menus");
     return true;
 }
 
@@ -1093,23 +1737,18 @@ bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& act
 bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
     const auto* create = toolbar_actions_.value("tool.create");
     const auto* mode = toolbar_actions_.value("animation.mode");
-    const auto menus = window_.menuBar()->findChildren<QAction*>();
-    const auto create_menu = std::ranges::find_if(menus, [](const auto* action) {
-        return action->data().toString() == "tool.create";
-    });
-    if (!create || !mode || create_menu == menus.end() || create->isEnabled() != (*create_menu)->isEnabled())
-        return false;
+    if (!create || !mode || create->isEnabled() != actions.available("tool.create")) return false;
     const bool create_in_setup = create->isEnabled();
     docks_[1]->hide();
     if (!actions.invoke("animation.mode") || mode->text() != "Animate" ||
-        create->isEnabled() || (*create_menu)->isEnabled() || actions.invoke("tool.create") ||
-        actions.invoke("rig.bone_create") || actions.invoke("mesh.from_region") ||
+        create->isEnabled() || create->isEnabled() != actions.available("tool.create") ||
+        actions.invoke("tool.create") || actions.invoke("rig.bone_create") || actions.invoke("mesh.from_region") ||
         docks_[1]->isHidden() || docks_[2]->isHidden())
         return false;
     docks_[2]->setFloating(true);
     if (!actions.invoke("animation.mode") || mode->text() != "Setup" ||
-        create->isEnabled() != create_in_setup || (*create_menu)->isEnabled() != create_in_setup || !docks_[1]->isHidden() ||
-        !actions.invoke("animation.mode") || !docks_[2]->isFloating() ||
+        create->isEnabled() != create_in_setup || create->isEnabled() != actions.available("tool.create") ||
+        !docks_[1]->isHidden() || !actions.invoke("animation.mode") || !docks_[2]->isFloating() ||
         !actions.invoke("animation.mode"))
         return false;
     settings_.sync();
@@ -1158,10 +1797,13 @@ bool Workspaces::exercise() {
     if (docks_[2]->isFloating() || window_.dockWidgetArea(docks_[2]) != Qt::BottomDockWidgetArea)
         return false;
     if (!activate("Rigging") || docks_[0]->isHidden() || docks_[1]->isHidden() || !docks_[2]->isHidden() ||
-        window_.dockWidgetArea(docks_[0]) != Qt::RightDockWidgetArea ||
-        window_.dockWidgetArea(docks_[1]) != Qt::RightDockWidgetArea)
+        window_.dockWidgetArea(docks_[0]) != Qt::LeftDockWidgetArea ||
+        window_.dockWidgetArea(docks_[1]) != Qt::RightDockWidgetArea ||
+        !tools_dock_ || tools_dock_->isHidden() || !viewport_dock_ || viewport_dock_->isHidden() ||
+        window_.dockWidgetArea(tools_dock_) != Qt::LeftDockWidgetArea ||
+        window_.dockWidgetArea(viewport_dock_) != Qt::RightDockWidgetArea)
         return false;
-    if (!activate("Weight Painting") || !docks_[0]->isHidden()) return false;
+    if (!activate("Weight Painting") || docks_[0]->isHidden()) return false;
     if (!save_as("Custom Test") || !rename_custom("Renamed Test")) return false;
     maximize_viewport();
     if (!std::ranges::all_of(docks_, [](const auto* dock) { return dock->isHidden(); })) return false;

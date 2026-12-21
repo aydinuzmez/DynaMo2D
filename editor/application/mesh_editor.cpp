@@ -2,6 +2,7 @@
 #include "mesh_editor.hpp"
 
 #include "animation_panel.hpp"
+#include "menu_organizer.hpp"
 #include "renderer/png.hpp"
 #include <foundation/deformation.hpp>
 #include <foundation/skeleton.hpp>
@@ -2942,6 +2943,7 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
 
 void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPanel& animation, input::ActionRegistry& registry) {
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Mesh"));
+    menu->setObjectName(QStringLiteral("dynamo.mesh-menu"));
     const auto action = [&](QString id, QString label, auto accepts, auto handler) {
         registry.menu(*menu, {std::move(id), std::move(label), "Mesh", {}, input::InputContext::global,
                               false, false, [&viewport, handler](input::Trigger) {
@@ -3953,6 +3955,31 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         }, [&viewport, &registry] {
             return viewport.weight_tool_active() || registry.available("tool.weights");
         }, input::EditorMode::setup});
+    static constexpr const char* mesh_root[] = {"mesh.edit", "mesh.edit_character_weights"};
+    static constexpr const char* geometry[] = {
+        "mesh.from_region", nullptr,
+        "mesh.inspect_geometry", nullptr,
+        "mesh.show_weights", "mesh.show_tools"};
+    static constexpr const char* deformation[] = {
+        "mesh.edit_deformation", "mesh.edit_stack", nullptr,
+        "mesh.inspect_stages", nullptr,
+        "mesh.stack_viewport_controls", "mesh.stack_preview", nullptr,
+        "mesh.show_stack", "mesh.bind_stack_strength", nullptr,
+        "mesh.create_drive", "mesh.create_rig_control", "rig.edit_control", nullptr,
+        "rig.reset_control", "rig.animate_control"};
+    static constexpr const char* warp[] = {
+        "mesh.create_warp", "mesh.warp_targets", "mesh.create_warp_point", "mesh.edit_warp_lattice", nullptr,
+        "mesh.inspect_warp_lattice"};
+    static constexpr const char* ffd[] = {
+        "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
+        "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", nullptr,
+        "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay"};
+    const std::array sections{
+        ui::MenuSection{"Geometry", "dynamo.mesh-menu.geometry", geometry},
+        ui::MenuSection{"Deformation and Controls", "dynamo.mesh-menu.deformation", deformation},
+        ui::MenuSection{"Warp", "dynamo.mesh-menu.warp", warp},
+        ui::MenuSection{"FFD", "dynamo.mesh-menu.ffd", ffd}};
+    ui::organize_menu(*menu, std::span{mesh_root}, std::span{sections});
 
 }
 

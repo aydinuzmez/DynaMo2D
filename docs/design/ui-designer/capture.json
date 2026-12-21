@@ -1,0 +1,57 @@
+{
+ "captures": [
+  {
+   "preset": "Rigging",
+   "file": "docs/design/ui-designer/captures/rigging.png",
+   "sha256": "bc80e614cfb5b26d4b5cc774d8a19164ec9f1592d25e763e0cd4e5b17fc3c974"
+  },
+  {
+   "preset": "Animation",
+   "file": "docs/design/ui-designer/captures/animation.png",
+   "sha256": "c0d80669c729ad5ef8d5e00618f1753d1c5c0575cb2b6ea6cf5e79e46ba279b1"
+  },
+  {
+   "preset": "Mesh Editing",
+   "file": "docs/design/ui-designer/captures/mesh-editing.png",
+   "sha256": "868c5a40d98974d0ca8d9dc2ebf8b4d9e67c413b303c90d6d3b4ff3700247f7f"
+  },
+  {
+   "preset": "Weight Painting",
+   "file": "docs/design/ui-designer/captures/weight-painting.png",
+   "sha256": "4d4a6f4d292f0fdd5cb1633a9ad84c4d0fd3625d8869257edc3e6dde849ce7ca"
+  },
+  {
+   "preset": "Deformation",
+   "file": "docs/design/ui-designer/captures/deformation.png",
+   "sha256": "0c019fa7a9c35d84f58d6dc3c79e99c788a070fe50eb10ec7430d79a919969b1"
+  },
+  {
+   "preset": "Rig Controls",
+   "file": "docs/design/ui-designer/captures/rig-controls.png",
+   "sha256": "03c8ebfa28004c6ac83b7cc508cba498987e064762958a19051145b856d6d430"
+  }
+ ],
+ "extras": [
+  {
+   "name": "Setup Mode",
+   "file": "docs/design/ui-designer/captures/setup-mode.png",
+   "sha256": "bc80e614cfb5b26d4b5cc774d8a19164ec9f1592d25e763e0cd4e5b17fc3c974"
+  },
+  {
+   "name": "Setup Mode views menu",
+   "file": "docs/design/ui-designer/captures/setup-mode-views.png",
+   "sha256": "eeae24511353dbaf1fce97bf7959c3a051712cbaa0c76e21446663538a291bce"
+  },
+  {
+   "name": "Animate Mode",
+   "file": "docs/design/ui-designer/captures/animate-mode.png",
+   "sha256": "466d99a221320d5de68e13f52bba09ebf541c344eef8c004c14fb52feffdfefc"
+  },
+  {
+   "name": "Animate Mode views menu",
+   "file": "docs/design/ui-designer/captures/animate-mode-views.png",
+   "sha256": "eeae24511353dbaf1fce97bf7959c3a051712cbaa0c76e21446663538a291bce"
+  }
+ ],
+ "available": true
+}

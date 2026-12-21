@@ -16,6 +16,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMenu>
 #include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -24,6 +25,7 @@
 #include <QSettings>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <functional>
 
 namespace foundation {
 namespace {
@@ -412,11 +414,19 @@ bool exercise_shortcut_settings(const input::ActionRegistry& actions, const inpu
 }
 
 QMenu& register_shortcut_settings(QMainWindow& window, input::ActionRegistry& actions,
-                                input::ShortcutManager& manager, QSettings& settings) {
-    auto* menu = window.menuBar()->addMenu(QStringLiteral("Settings"));
+                                input::ShortcutManager& manager, QSettings& settings,
+                                std::function<void()> profile_changed) {
+    QMenu* menu = nullptr;
+    for (auto* item : window.menuBar()->actions())
+        if (auto* existing = item->menu(); existing && existing->title() == QStringLiteral("Settings")) {
+            menu = existing;
+            break;
+        }
+    if (!menu) menu = window.menuBar()->addMenu(QStringLiteral("Settings"));
     actions.menu(*menu, {"settings.shortcuts", "Keyboard Shortcuts…", "Settings", {},
                          input::InputContext::global, false, false, [&](input::Trigger) {
                              edit_shortcuts(window, actions, manager, settings);
+                             if (profile_changed) profile_changed();
                          }});
     return *menu;
 }

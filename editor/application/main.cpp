@@ -5,6 +5,7 @@
 #include "foundation/core.hpp"
 #include "rig_controls.hpp"
 #include "workspaces.hpp"
+#include "display_settings.hpp"
 #include "editor_style.hpp"
 #ifdef Q_OS_MACOS
 #include "dock_reopen_macos.hpp"
@@ -21,6 +22,7 @@
 #endif
 #ifdef FOUNDATION_PYTHON
 #include "python_console.hpp"
+#include "menu_organizer.hpp"
 #endif
 #include <QSettings>
 #include <QTemporaryDir>
@@ -111,33 +113,14 @@ class MeshWindowTrace final : public QObject {
     int remaining_ = 64;
 };
 
-using DisplayPreferences = foundation::Viewport::DisplayPreferences;
-struct DisplayOption {
-    const char* key;
-    const char* label;
-    bool DisplayPreferences::*field;
-};
-constexpr std::array display_options{
-    DisplayOption{"grid", "Show grid", &DisplayPreferences::grid},
-    DisplayOption{"overlays", "Show selection overlays", &DisplayPreferences::overlays},
-    DisplayOption{"bones", "Show bones", &DisplayPreferences::bones},
-    DisplayOption{"bone_names", "Show bone names", &DisplayPreferences::bone_names},
-    DisplayOption{"wireframe", "Show wireframe", &DisplayPreferences::wireframe},
-    DisplayOption{"nearest", "Use nearest-neighbor texture filtering", &DisplayPreferences::nearest},
-    DisplayOption{"light_background", "Use lighter viewport background", &DisplayPreferences::light_background}
-};
-QString display_setting_key(const DisplayOption& option) {
-    return QStringLiteral("viewport/v1/") + QString::fromLatin1(option.key);
-}
-DisplayPreferences read_display_preferences(const QSettings& settings) {
-    DisplayPreferences preferences;
-    for (const auto& option : display_options)
-        preferences.*option.field = settings.value(display_setting_key(option), preferences.*option.field).toBool();
-    return preferences;
-}
+using foundation::DisplayOption;
+using foundation::DisplayPreferences;
+using foundation::display_options;
+using foundation::read_display_preferences;
 
 void register_display_settings(QMenu& menu, foundation::input::ActionRegistry& actions,
-                               foundation::Viewport& viewport, QSettings& settings) {
+                               foundation::Viewport& viewport, QSettings& settings,
+                               std::function<void()> on_changed = {}) {
     using namespace foundation::input;
     viewport.set_display_preferences(read_display_preferences(settings));
     actions.menu(menu, {"settings.viewport", "Viewport Preferences…", "Settings", {},
@@ -167,13 +150,11 @@ void register_display_settings(QMenu& menu, foundation::input::ActionRegistry& a
                              [&] { load(DisplayPreferences{}); });
             if (dialog.exec() != QDialog::Accepted) return;
             DisplayPreferences preferences;
-            for (std::size_t i = 0; i < fields.size(); ++i) {
-                const auto& option = display_options[i];
-                preferences.*option.field = fields[i]->isChecked();
-                settings.setValue(display_setting_key(option), preferences.*option.field);
-            }
-            settings.sync();
+            for (std::size_t i = 0; i < fields.size(); ++i)
+                preferences.*display_options[i].field = fields[i]->isChecked();
+            foundation::write_display_preferences(settings, preferences);
             viewport.set_display_preferences(preferences);
+            if (on_changed) on_changed();
         }});
 }
 
@@ -829,6 +810,7 @@ class EditorWindow final : public QMainWindow {
     void setup_files(foundation::input::ActionRegistry& registry) {
         using namespace foundation::input;
         auto* files = menuBar()->addMenu(QStringLiteral("File"));
+        files->setObjectName(QStringLiteral("dynamo.file-menu"));
         const auto add = [&](QString id, QString label, QString reference, auto fn) {
             registry.menu(*files, {std::move(id), std::move(label), "Menu", std::move(reference),
                                    InputContext::global, false, false, [fn](Trigger) { fn(); }});
@@ -1031,6 +1013,25 @@ class EditorWindow final : public QMainWindow {
             statusBar()->showMessage("Opened an unsaved recovery copy. Use Save As to choose its destination.", 6000);
         });
 #endif
+        static constexpr const char* file_root[] = {"project.new", "project.open", "project.save", "project.save_as"};
+        static constexpr const char* project[] = {"project.open_browse", "project.browse_assets", "project.recover"};
+        static constexpr const char* recent[] = {"project.welcome", "project.open_recent"};
+        static constexpr const char* import[] = {"project.psd_import", "project.psd_reimport", "project.merge"};
+        static constexpr const char* export_group[] = {"project.png_export", "project.atlas", "project.runtime_preview"};
+        static constexpr const char* scripting[] = {
+#ifdef FOUNDATION_PYTHON
+            "project.python_console"
+#else
+            nullptr
+#endif
+        };
+        const std::array file_sections{
+            foundation::ui::MenuSection{"Project", "dynamo.file-menu.project", project},
+            foundation::ui::MenuSection{"Recent and Welcome", "dynamo.file-menu.recent", recent},
+            foundation::ui::MenuSection{"Import and Merge", "dynamo.file-menu.import", import},
+            foundation::ui::MenuSection{"Export and Preview", "dynamo.file-menu.export", export_group},
+            foundation::ui::MenuSection{"Scripting", "dynamo.file-menu.scripting", scripting}};
+        foundation::ui::organize_menu(*files, std::span{file_root}, std::span{file_sections});
         setWindowModified(false);
         auto* dock = new QDockWidget("Diagnostics", this);
         dock->setObjectName("diagnostics");
@@ -1072,7 +1073,7 @@ class EditorWindow final : public QMainWindow {
                 item->setHidden(!item->text().contains(query, Qt::CaseInsensitive));
             }
         });
-        registry.menu(*menuBar()->addMenu("Diagnostics"), {"diagnostics.panel", "Toggle Diagnostics", "Diagnostics",
+        registry.add({"diagnostics.panel", "Toggle Diagnostics", "Diagnostics",
             {}, InputContext::global, false, false, [dock](Trigger) { dock->setVisible(dock->isHidden()); }});
     }
     void report_metrics(const QString& text) {
@@ -2064,7 +2065,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     window.setWindowTitle(QStringLiteral("DynaMo"));
     // The FFD fixture compares pixel regions across animation panel updates. Reserve
     // room for the dock controls so their size hints do not resize the drawable.
-    window.resize(ffd_stage_one_smoke ? 1000 : 850, 560);
+    window.resize(ffd_stage_one_smoke ? 1000 : 1280, 800);
     window.statusBar()->showMessage(QStringLiteral("Initializing GPU viewport…"));
     foundation::Viewport* viewport = nullptr;
     std::unique_ptr<foundation::RigControls> rig_controls;
@@ -2688,18 +2689,22 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         for (const auto& [id, label, name] : std::array{
                  std::tuple{"view.tree", "Tree", "hierarchy"},
                  std::tuple{"view.inspector", "Inspector", "inspector"},
+                 std::tuple{"view.tools", "Tools", "toolsPanel"},
+                 std::tuple{"view.viewport_display", "Viewport Display", "viewportPanel"},
                  std::tuple{"view.rig_controls", "Rig Controls", "rigControls"},
                  std::tuple{"diagnostics.panel", "Metrics and Diagnostics", "diagnostics"}}) {
-            auto* dock = window.findChild<QDockWidget*>(name);
+            const auto dock_name = QString::fromLatin1(name);
             auto* item = views->addAction(QString::fromLatin1(label));
             if (!actions.actions().contains(id))
                 actions.add({id, label, "Views", {}, InputContext::global, false, false,
-                    [dock](Trigger) { dock->setVisible(dock->isHidden()); }});
+                    [&window, dock_name](Trigger) {
+                        if (auto* dock = window.findChild<QDockWidget*>(dock_name))
+                            dock->setVisible(dock->isHidden());
+                    }});
             actions.bind(*item, id);
             item->setCheckable(true);
-            item->setChecked(!dock->isHidden());
-            QObject::connect(dock, &QDockWidget::visibilityChanged, item, [dock, item] {
-                item->setChecked(!dock->isHidden());
+            QObject::connect(views, &QMenu::aboutToShow, item, [&window, item, dock_name] {
+                if (auto* dock = window.findChild<QDockWidget*>(dock_name)) item->setChecked(!dock->isHidden());
             });
         }
         const auto bind_view = [&](const char* id, const char* label) {
@@ -2713,17 +2718,32 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         bind_view("rig.skin_select", "Skins…");
         bind_view("view.slot_color", "Slot Color");
 #ifdef FOUNDATION_PYTHON
-        if (auto* console = window.findChild<QDockWidget*>("pythonConsole"))
-            views->addAction(console->toggleViewAction());
+        if (auto* console = window.findChild<QDockWidget*>("pythonConsole")) {
+            auto* console_action = console->toggleViewAction();
+            console_action->setObjectName("dynamo.views.python_console");
+            console_action->setData("view.python_console");
+            views->addAction(console_action);
+        }
 #endif
         bind_view("character.preview", "Preview Character…");
-        auto* outline = bind_view("viewport.overlays", "Outline and Selection Overlays");
-        outline->setCheckable(true);
-        const auto sync_outline = [viewport, outline] { outline->setChecked(viewport->selection_overlays()); };
-        QObject::connect(views, &QMenu::aboutToShow, outline, sync_outline);
-        QObject::connect(outline, &QAction::triggered, outline, sync_outline);
         views->addSeparator();
         animation_panel->register_views(*views, actions);
+        static constexpr const char* docks[] = {"view.tree", "view.inspector", "view.tools",
+            "view.viewport_display", "view.rig_controls", "diagnostics.panel",
+#ifdef FOUNDATION_PYTHON
+            "view.python_console",
+#endif
+        };
+        static constexpr const char* panels[] = {"mesh.show_tools", "mesh.show_weights", "rig.skin_select",
+            "view.slot_color", "character.preview"};
+        static constexpr const char* animation_views[] = {"view.animations", "view.playback",
+            "animation.ghosting", nullptr, "animation.show_dopesheet", "animation.show_timeline",
+            "animation.show_graph"};
+        const std::array view_sections{
+            foundation::ui::MenuSection{"Docks", "dynamo.views.docks", docks},
+            foundation::ui::MenuSection{"Panels", "dynamo.views.panels", panels},
+            foundation::ui::MenuSection{"Animation", "dynamo.views.animation", animation_views}};
+        foundation::ui::organize_menu(*views, std::span<const char* const>{}, std::span{view_sections});
         shortcuts = std::make_unique<foundation::input::ShortcutManager>(actions, std::move(*defaults));
         if (custom)
             shortcuts->use_profile(std::move(*custom));
@@ -2755,16 +2775,45 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
             if (!data.isEmpty()) window.enable_recovery(QDir(data).filePath("Recovery"));
         }
-        workspaces = std::make_unique<foundation::Workspaces>(window, actions, *workspace_settings);
+        workspaces = std::make_unique<foundation::Workspaces>(window, *viewport, actions, *workspace_settings);
         window.workspace_controller = workspaces.get();
+        if (auto* views = window.findChild<QMenu*>(QStringLiteral("dynamo.views"))) {
+            const std::array dock_toggles{
+                std::pair{"view.tree", "hierarchy"}, std::pair{"view.inspector", "inspector"},
+                std::pair{"view.tools", "toolsPanel"}, std::pair{"view.viewport_display", "viewportPanel"},
+                std::pair{"view.rig_controls", "rigControls"}, std::pair{"diagnostics.panel", "diagnostics"}};
+            const auto bind_dock_sync = [&](auto&& self, QMenu* menu) -> void {
+                for (auto* item : menu->actions()) {
+                    if (auto* child = item->menu()) {
+                        self(self, child);
+                        continue;
+                    }
+                    const auto id = item->data().toString();
+                    for (const auto& [toggle_id, dock_name] : dock_toggles) {
+                        if (id != QString::fromLatin1(toggle_id)) continue;
+                        auto* dock = window.findChild<QDockWidget*>(QString::fromLatin1(dock_name));
+                        if (!dock) continue;
+                        auto sync = [dock, item] { item->setChecked(!dock->isHidden()); };
+                        sync();
+                        QObject::connect(dock, &QDockWidget::visibilityChanged, item, sync);
+                    }
+                }
+            };
+            bind_dock_sync(bind_dock_sync, views);
+        }
 
         if (profile_at < 0)
             if (auto profile = foundation::input::ShortcutProfile::deserialize(
                     workspace_settings->value("input/v1/profile").toByteArray());
                 profile && profile->diagnostics.empty())
                 shortcuts->use_profile(std::move(*profile));
-        auto& settings_menu = foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings);
-        register_display_settings(settings_menu, actions, *viewport, *workspace_settings);
+        workspaces->sync_shortcut_hints(*shortcuts);
+        auto& settings_menu = foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings,
+            [controller = workspaces.get(), manager = shortcuts.get()] {
+                if (controller && manager) controller->sync_shortcut_hints(*manager);
+            });
+        register_display_settings(settings_menu, actions, *viewport, *workspace_settings,
+                                  [controller = workspaces.get()] { if (controller) controller->sync_panels(); });
     }
     if (arguments.contains(QStringLiteral("--wireframe")))
         viewport->show_wireframe();
@@ -2916,6 +2965,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&
                 (!qEnvironmentVariableIsSet("DYNAMO_LARGE_HIERARCHY") || rig_controls->exercise_large_hierarchy()) &&
                 workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy() &&
+                workspaces->exercise_panels(actions, *shortcuts) &&
                 workspaces->exercise_views(*viewport, actions, *shortcuts) && rig_controls->exercise_mode_tree() &&
                 rig_controls->exercise_contextual_inspector();
             app.exit(ok ? 0 : 1);

@@ -43,6 +43,10 @@ At the start of every new development session, read the [canonical project hando
 - Report limitations and incomplete features.
 - Never claim completion without verification.
 
+## Editor UI design
+
+Editor appearance and surface placement are design decisions recorded before implementation. UI design (visual system, dock and panel layout, panel contents, component set) and UX (flows, keyboard and pointer paths, focus, accessibility, feedback) are separate roles; see [the agent workflow](docs/development/AGENT_WORKFLOW.md). The current action homes are inventoried in [the editor UI inventory](docs/design/UI_INVENTORY.md). Keep persistent controls in panels, object and gesture state in the viewport, and one-shot commands and preferences in menus. Accepted designs live in `docs/design/`.
+
 ## Permanent Input Architecture
 
 DynaMo maintains an independent, centralized shortcut and input architecture. DynaMo Default is the authoritative default shortcut profile. Professional animation tools may be used as behavioral references. Existing verified keyboard and mouse interactions must remain stable unless an explicit owner-approved change is requested. All editor actions must integrate with the centralized ActionRegistry, ShortcutManager and InputRouter.

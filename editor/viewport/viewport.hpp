@@ -52,6 +52,7 @@ class Viewport final : public QWindow {
     };
     [[nodiscard]] DisplayPreferences display_preferences() const noexcept;
     void set_display_preferences(DisplayPreferences preferences);
+    void on_display_preferences_changed(std::function<void()> callback);
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }
     [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const {
@@ -590,6 +591,7 @@ class Viewport final : public QWindow {
     bool box_ = false, grid_ = true, overlays_ = true, wire_ = false, animated_ = false, world_axes_ = true;
     bool nearest_ = false;
     bool alternate_background_ = false, framed_ = false;
+    std::function<void()> display_changed_;
     std::size_t pixel_draw_attempts_ = 0, pixel_presentations_ = 0, pixel_waits_ = 0, pixel_losses_ = 0;
     std::size_t pixel_hidden_polls_ = 0;
     std::uint64_t capture_sequence_{};

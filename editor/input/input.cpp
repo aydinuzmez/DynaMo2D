@@ -254,6 +254,22 @@ void ShortcutManager::use_profile(ShortcutProfile profile) {
     rebuild();
 }
 void ShortcutManager::reset() { use_profile(defaults_); }
+QString ShortcutManager::binding_text(const QString& action_id) const {
+    const auto found = registry_.actions().find(action_id);
+    if (found == registry_.actions().end()) return {};
+    const auto& action = found->second;
+    const auto category = action.reference.isEmpty() ? QStringLiteral("DynaMo") : action.category;
+    const auto name = action.reference.isEmpty() ? action.id : action.reference;
+    for (const auto& row : active_.actions) {
+        if (row.category != category || row.name != name) continue;
+        for (const auto& chord : row.original) {
+            const auto text = chord.trimmed();
+            if (!text.isEmpty()) return text;
+        }
+        return {};
+    }
+    return {};
+}
 void ShortcutManager::rebuild() {
     keys_.clear();
     for (const auto& [id, action] : registry_.actions()) {

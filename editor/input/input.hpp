@@ -99,6 +99,7 @@ class ShortcutManager {
     void reset();
     [[nodiscard]] const ShortcutProfile& profile() const noexcept { return active_; }
     [[nodiscard]] const ShortcutProfile& defaults() const noexcept { return defaults_; }
+    [[nodiscard]] QString binding_text(const QString& action_id) const;
     [[nodiscard]] QStringList conflicts() const;
     [[nodiscard]] const Action* match(const QKeyEvent& event, InputContext context) const;
 

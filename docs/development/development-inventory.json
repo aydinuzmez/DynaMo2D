@@ -2919,11 +2919,13 @@
               "workflow": "Backlog",
               "verification": "PARTIAL",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L152"
+                "docs/development/PHASE_07_VERIFICATION.md#L152",
+                "docs/design/EDITOR_VISUAL_SYSTEM.md",
+                "docs/design/UI_INVENTORY.md"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "A shared native palette, focus and toolbar rules exist. Icon, custom canvas and component style consolidation remains open.",
+              "acceptance_evidence": "A shared native palette, panel stylesheet and focus rules exist. The accepted editor visual system specifies the stable dock map, dockable Tools and Viewport panels, text-only component rules and task-grouped top-level menus, with every action home inventoried in UI_INVENTORY.md. Icon, custom canvas and component style consolidation remains open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -2935,11 +2937,12 @@
               "workflow": "Done",
               "verification": "PASS",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L153"
+                "docs/development/PHASE_07_VERIFICATION.md#L153",
+                "docs/design/EDITOR_VISUAL_SYSTEM.md"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The native workspace smoke floats Animation, switches away and back, restores it and resets the layout to a docked state.",
+              "acceptance_evidence": "The native workspace smoke floats Animation, switches away and back, restores it and resets the layout to a docked state. The editor now includes dockable Tools and Viewport panels in a stable preset dock map, with panel-owned controls removed from duplicate top menus and long top-level menus grouped into task submenus; native smoke checks cover placement, action binding, preference sync and menu structure.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -3696,11 +3699,12 @@
               "workflow": "Backlog",
               "verification": "PARTIAL",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L185"
+                "docs/development/PHASE_07_VERIFICATION.md#L185",
+                "docs/design/EDITOR_UX.md"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "New search, Inspector and settings controls have accessible names. Native HID and accessibility workflow verification remain open.",
+              "acceptance_evidence": "New search, Inspector and settings controls have accessible names. Tools and Viewport panel controls expose visible-label accessible names, full-label descriptions, active-profile shortcut hints, explicit keyboard focus order and Restore Defaults status feedback, verified by native macOS smoke checks. Native HID, Windows keyboard/mnemonic verification and a full screen-reader announcement audit remain open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
@@ -3760,11 +3764,12 @@
               "workflow": "Backlog",
               "verification": "PARTIAL",
               "evidence": [
-                "docs/development/PHASE_07_VERIFICATION.md#L189"
+                "docs/development/PHASE_07_VERIFICATION.md#L189",
+                "docs/design/EDITOR_UX.md"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "The existing macOS matrix and the expanded workspace/Inspector/shortcut smoke cover this increment. Final Phase 07 workflow evidence and documentation remain open.",
+              "acceptance_evidence": "The existing macOS matrix and the expanded workspace/Inspector/shortcut smoke cover this increment, including panel accessibility, shortcut-hint refresh, explicit Tools/Viewport focus order and grouped menu structure assertions. Final Phase 07 workflow evidence and documentation remain open.",
               "scope": "Core",
               "feature_priority": "Must Have",
               "release": "v1.0",
