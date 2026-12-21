@@ -1388,7 +1388,8 @@ class RigControls {
             const bool viewport_matches = viewport_.selected_object() == parent &&
                 std::ranges::equal(viewport_.selected_objects(), expected);
             const bool hierarchy_matches = tree_->currentItem() == parent_row &&
-                parent_row->isSelected() && row->isSelected() && tree_->selectedItems().size() == expected.size();
+                parent_row->isSelected() && row->isSelected() &&
+                std::cmp_equal(tree_->selectedItems().size(), expected.size());
             const bool inspector_matches = inspected_ == parent &&
                 std::ranges::equal(inspected_objects_, expected) && inspector_character_ == character &&
                 inspector_animate_ == animate &&
