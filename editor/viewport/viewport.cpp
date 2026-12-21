@@ -335,10 +335,14 @@ void Viewport::exposeEvent(QExposeEvent*) {
         qInfo() << "Capture viewport exposure" << capture_sequence_ << isExposed()
                 << "active" << isActive() << "size" << size();
     if (isExposed()) {
+        // Reset the retry window on exposure return so transient exposure
+        // loss during startup does not consume the 5 s deadline.
+        retry_window_.invalidate();
         schedule_draw();
     } else {
         if (paint_gesture_) cancel_input();
-        retry_window_.invalidate();
+        // Do not invalidate the retry window on transient exposure loss;
+        // keep the existing deadline so recovery can still occur.
     }
 }
 
@@ -370,6 +374,10 @@ void Viewport::draw() {
             if (pixel_test_ && renderer_->capture_pending()) ++pixel_hidden_polls_;
             if (renderer_->poll_capture()) schedule_draw(16);
         }
+        // Retry draw after a short delay when exposure is transiently lost
+        // during startup, instead of giving up immediately.
+        if (!isExposed() && startup_draw_observer_)
+            schedule_draw(32);
         return;
     }
     if (!renderer_) {

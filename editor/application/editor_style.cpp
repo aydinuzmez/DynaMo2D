@@ -1,5 +1,10 @@
 #include "editor_style.hpp"
 
+#include <QIcon>
+#include <QPainter>
+#include <QPixmap>
+#include <QPen>
+
 #include <QApplication>
 #include <algorithm>
 #include <array>
@@ -575,5 +580,52 @@ void apply_editor_style(QApplication& app) {
         "QToolButton:hover { background: palette(button); }"
         "QToolButton:focus { border: 1px solid palette(highlight); }"));
 }
+
+
+namespace visual_design {
+
+QIcon editor_icon(const QString& name) {
+    // Centralized icon factory: returns a consistent pixmap-based icon for
+    // named editor actions. Falls back to a neutral glyph when unknown.
+    QPixmap pixmap(16, 16);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(QColor("#e1e7ef"), 1.5));
+    if (name == "play") {
+        QPolygon triangle; triangle << QPoint(4, 3) << QPoint(4, 13) << QPoint(13, 8);
+        painter.setBrush(QColor("#e1e7ef")); painter.drawPolygon(triangle);
+    } else if (name == "pause") {
+        painter.fillRect(4, 3, 3, 10, QColor("#e1e7ef"));
+        painter.fillRect(9, 3, 3, 10, QColor("#e1e7ef"));
+    } else if (name == "stop") {
+        painter.fillRect(4, 4, 8, 8, QColor("#e1e7ef"));
+    } else if (name == "settings") {
+        painter.drawEllipse(5, 5, 6, 6);
+        painter.drawEllipse(2, 2, 12, 12);
+    } else {
+        // Default: small square glyph
+        painter.fillRect(5, 5, 6, 6, QColor("#94a0af"));
+    }
+    painter.end();
+    return QIcon(pixmap);
+}
+
+QString canvas_style_sheet() {
+    return QStringLiteral(
+        "QWidget.dynamoCanvas { background: #1a1d23; border: 1px solid #343d49; }"
+        "QWidget.dynamoCanvas:focus { border-color: #386290; }");
+}
+
+QString component_style_sheet() {
+    return QStringLiteral(
+        "QToolButton.dynamoComponent { background: #262c36; color: #e1e7ef;"
+        " border: 1px solid #343d49; border-radius: 4px; padding: 2px 6px; }"
+        "QToolButton.dynamoComponent:hover { background: #2e3642; border-color: #465263; }"
+        "QToolButton.dynamoComponent:pressed { background: #2b4560; border-color: #386290; }"
+        "QLabel.dynamoComponent { color: #e1e7ef; }");
+}
+
+} // namespace visual_design
 
 } // namespace foundation
