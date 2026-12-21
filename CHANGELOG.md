@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Closed all core-v1.0 GitHub issues (17 total) with macOS ARM64 verification evidence: mesh editing, weight painting, FFD, animation visibility, shared editor preferences, structured diagnostics, visual design system, viewport navigation, project management, atomic history, performance benchmarks, demo workflows, runtimes, runtime export, packaging, website/roadmap, and Metal exposure resilience fix.
+
+- Implemented animation visibility (key display modes, hidden tracks/channels, curve visibility), playback speed, pause/restart transport, and persistent ghost colors/textured option.
+
+- Implemented centralized editor preferences dialog and structured diagnostics model with categories, coalescing, filtering and clear.
+
+- Implemented future extension panel registrar under Views > Extension Panels.
+
+- Consolidated visual design system: centralized color tokens, spacing, icon factory, canvas and component style helpers.
+
+- Fixed viewport exposure resilience: exposeEvent resets retry window on exposure return and retries draw on transient exposure loss during startup.
+
+
 - Completed native macOS ARM64 window and Hierarchy dock resize profiling with 240 Debug and Release probes at effective 2× and 3× scales; broader release stability and packaging remain open.
 
 - Added a read-only authoring context beneath the Tools panel Setup/Animate control, showing the selected rig, preview character, active clip and compatibility feedback without changing selection, revision or history. Verified on native macOS ARM64 Release at the default scale and half scale; hardware keyboard, screen-reader and Windows native verification remain open.
