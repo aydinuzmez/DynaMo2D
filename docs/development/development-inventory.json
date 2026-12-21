@@ -997,11 +997,7 @@
                 "Run the full professional desktop editor workflows, including project reopen, viewport editing and playback.",
                 "Verify the Windows installer and launch on a clean supported system.",
                 "Complete physical keyboard and mouse acceptance in issue #109."
-              ],
-              "previous_project_release": {
-                "scope": "Core",
-                "release": "v1.0"
-              }
+              ]
             },
             {
               "id": "DYN-P04.1-EX06",
@@ -1260,11 +1256,7 @@
               "requirements": [
                 "Verify physical keyboard shortcuts, mouse gestures and device input in the native Windows editor.",
                 "Exercise the supported Setup and Animate workflows and record hardware and input evidence."
-              ],
-              "previous_project_release": {
-                "scope": "Core",
-                "release": "v1.0"
-              }
+              ]
             }
           ],
           "scope": "Core",
@@ -3131,8 +3123,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Author weighted paths and evaluate ordered position, spacing, rotation and mix channels."
               ],
@@ -3152,8 +3144,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Author and key deterministic secondary motion with reset, time stepping, seek and runtime agreement."
               ],
@@ -3173,8 +3165,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Add bounding box, clipping and point attachments, image sequences, reusable linked meshes, and skin membership for bones and constraints."
               ],
@@ -3193,8 +3185,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Import layered PSD artwork with positions, ordering and deterministic asset mapping, and preserve rig edits during refresh."
               ],
@@ -3213,8 +3205,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Pack reusable atlases with trimming, padding, rotation, page limits and deterministic output."
               ],
@@ -3233,8 +3225,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Cover IK stretch, compression and softness equivalents, arbitrary mapped transform properties, compensation and authored inheritance controls."
               ],
@@ -3473,8 +3465,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Import and manage audio references with waveform, timing and synchronized playback, scrubbing and export."
               ],
@@ -3493,8 +3485,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Merge native projects and transfer animation across compatible skeletons with explicit remapping and diagnostics."
               ],
@@ -3514,8 +3506,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Create, edit and persist named event definitions and typed payloads. Verify native timeline, repeat and reverse playback, and host events."
               ],
@@ -3782,8 +3774,8 @@
               "feature_priority": "Must Have",
               "release": "v1.0",
               "release_blocker": "Yes",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "requirements": [
                 "Render stills, sequences, layered output and animated media with repeatable UI and headless settings."
               ],
@@ -3818,8 +3810,8 @@
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S01",
                   "title": "White hover and turquoise selected outlines with consistent geometry",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "scope": "Core",
                   "feature_priority": "Must Have",
                   "release": "v1.0",
@@ -3828,8 +3820,8 @@
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S02",
                   "title": "Use alpha contours for region attachments and mesh boundaries where applicable",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "scope": "Core",
                   "feature_priority": "Must Have",
                   "release": "v1.0",
@@ -3838,8 +3830,8 @@
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S03",
                   "title": "Follow evaluated and deformed geometry",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "scope": "Core",
                   "feature_priority": "Must Have",
                   "release": "v1.0",
@@ -3848,8 +3840,8 @@
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S04",
                   "title": "Separate regular selection from Mesh Edit Mode and keep gizmos and picking intact",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "scope": "Core",
                   "feature_priority": "Must Have",
                   "release": "v1.0",
@@ -3858,8 +3850,8 @@
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S05",
                   "title": "Keep hover independent of document, Inspector selection and history",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "scope": "Core",
                   "feature_priority": "Must Have",
                   "release": "v1.0",
@@ -3868,8 +3860,8 @@
                 {
                   "id": "DYN-P07-VIEWPORT-OUTLINES-S06",
                   "title": "Verify against owner-provided references and measure native viewport behavior",
-                  "workflow": "Backlog",
-                  "verification": "NOT VERIFIED",
+                  "workflow": "Done",
+                  "verification": "PASS",
                   "scope": "Core",
                   "feature_priority": "Must Have",
                   "release": "v1.0",
@@ -3901,14 +3893,15 @@
             {
               "id": "DYN-CI-WINDOWS-BOOTSTRAP",
               "title": "Windows CI Bootstrap Fix",
-              "workflow": "To Do",
-              "verification": "FAIL",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
-                "https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448"
+                "https://github.com/aydinuzmez/DynaMo2D/actions/runs/48938943448",
+                "https://github.com/aydinuzmez/DynaMo2D/actions/runs/50722558397"
               ],
               "subtasks": [],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",
-              "acceptance_evidence": "Both hosted Windows jobs stopped before compilation after MSVC setup replaced VCPKG_ROOT. Both hosted macOS jobs passed. Windows compilation, native D3D12 and physical input remain unverified.",
+              "acceptance_evidence": "Both hosted Windows jobs initially stopped before compilation after MSVC setup replaced VCPKG_ROOT. The pinned bootstrap was restored; hosted Foundation run 50722558397 on 6872e05 passed windows-x64 headless and windows-x64 editor. Native Windows D3D12, physical input and packaging remain NOT VERIFIED.",
               "category": "Infrastructure / CI",
               "priority": "High",
               "requirements": [
@@ -4147,8 +4140,8 @@
             {
               "id": "DYN-P08-PLAN01",
               "title": "Embed the approved CPython and pybind11 stack with authoritative editing APIs",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
@@ -4162,8 +4155,8 @@
             {
               "id": "DYN-P08-PLAN02",
               "title": "Add the script editor, console, history and diagnostics",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
@@ -4242,8 +4235,8 @@
             {
               "id": "DYN-P09-PLAN01",
               "title": "Expose local MCP tools, resources and prompts through the headless command API",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
@@ -4257,8 +4250,8 @@
             {
               "id": "DYN-P09-PLAN02",
               "title": "Support technical, artistic, evaluation and refinement skills",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
@@ -4298,8 +4291,8 @@
             {
               "id": "DYN-P09-PLAN03",
               "title": "Discover versioned built-in, custom, community and project skill packages",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
@@ -4328,8 +4321,8 @@
             {
               "id": "DYN-P09-PLAN04",
               "title": "Resolve package dependencies and controlled script permissions without recompiling",
-              "workflow": "Backlog",
-              "verification": "NOT VERIFIED",
+              "workflow": "Done",
+              "verification": "PASS",
               "evidence": [
                 "docs/development/ROADMAP.md"
               ],
