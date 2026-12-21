@@ -16,6 +16,10 @@ fi
 rm -rf "$STAGING"
 mkdir -p "$STAGING"
 cp -R "$APP" "$STAGING/DynaMo.app"
+# Ad-hoc sign to reduce Gatekeeper severity (no Apple Developer account)
+codesign --force --deep --sign - "$STAGING/DynaMo.app" 2>/dev/null || true
+# Remove quarantine attributes
+xattr -cr "$STAGING/DynaMo.app"
 ln -s /Applications "$STAGING/Applications"
 
 # Create DMG
@@ -23,6 +27,8 @@ hdiutil create -volname "DynaMo ${VERSION}" \
     -srcfolder "$STAGING" \
     -ov -format UDZO \
     "$DMG_NAME"
+# Remove quarantine attribute from DMG
+xattr -d com.apple.quarantine "$DMG_NAME" 2>/dev/null || true
 
 # Generate checksum
 shasum -a 256 "$DMG_NAME" > "${DMG_NAME}.sha256"

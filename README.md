@@ -22,9 +22,10 @@ Downloadable desktop binaries are published on the [GitHub Releases](https://git
 
 1. Download `DynaMo-*.dmg` from the latest release.
 2. Open the DMG and drag **DynaMo** into **Applications**.
-3. On first launch macOS Gatekeeper will warn that the developer cannot be verified. To open:
+3. On first launch macOS Gatekeeper may warn that the developer cannot be verified or that the app is damaged. To open:
    - **Right-click** the app → **Open** → **Open**, or
-   - **System Settings → Privacy & Security → Open Anyway**.
+   - **System Settings → Privacy & Security → Open Anyway**, or
+   - Run in Terminal: `xattr -cr /Applications/DynaMo.app`
 4. Subsequent launches work normally.
 
 Alternatively, install via Homebrew:
