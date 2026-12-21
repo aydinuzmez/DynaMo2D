@@ -135,11 +135,12 @@ LAYOUT_FACTS = (
 MENU_GROUPS = {
     "Animation": (
         ("Playback", "dynamo.animation-menu.playback", (
-            "animation.play_reverse", "animation.stop", "animation.repeat", None,
+            "animation.play_reverse", "animation.pause", "animation.restart", "animation.stop", "animation.repeat", None,
             "animation.focus_playhead", "animation.seek_start", "animation.seek_end", None,
             "animation.first_key", "animation.previous_key", "animation.next_key", "animation.last_key", None,
             "animation.previous_frame", "animation.next_frame", "animation.back_10", "animation.forward_10", None,
-            "animation.snap", "animation.loop_start", "animation.loop_end")),
+            "animation.snap", "animation.loop_start", "animation.loop_end", None,
+            "animation.playback_speed")),
         ("Keying", "dynamo.animation-menu.keying", (
             "animation.auto_key", "animation.key_edited", "animation.key", None,
             "animation.key_active", "animation.key_selected", "animation.key_tracks", "animation.key_shown", None,
@@ -162,7 +163,9 @@ MENU_GROUPS = {
             "animation.show_dopesheet", "animation.show_graph", "animation.show_timeline", None,
             "animation.expand_all", "animation.collapse_all", "animation.refresh_tracks", None,
             "animation.sync_time_views", "animation.lock_channels", "animation.select_channel_target", None,
-            "animation.timing_shift", "animation.timing_adjust", "animation.timing_offset")),
+            "animation.timing_shift", "animation.timing_adjust", "animation.timing_offset", None,
+            "animation.key_visibility", "animation.key_display_options", "animation.curve_visibility",
+            "animation.curve_frame")),
     ),
     "File": (
         ("Project", "dynamo.file-menu.project", (

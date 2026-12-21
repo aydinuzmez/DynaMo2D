@@ -10,6 +10,8 @@ class AnimationPanel final : public QDockWidget {
     AnimationPanel(QMainWindow& owner, Viewport& viewport, input::ActionRegistry& registry);
     ~AnimationPanel() override;
     void refresh();
+    /// Reloads persisted editor preferences without modifying the project or its history.
+    void reload_preferences();
     [[nodiscard]] std::shared_ptr<const CompiledAnimation> hierarchy_clip() const;
     /// Read-only active channel for this clip, valid until the panel refreshes its clip data.
     [[nodiscard]] const AnimationTrack* current_channel(ObjectId clip) const;

@@ -101,16 +101,16 @@ related command runs.
 
 ### Animation
 
-6 submenus, 66 actions in sections.
+6 submenus, 73 actions in sections.
 
 | Submenu | Object name | Entries |
 |---|---|---|
-| Playback | `dynamo.animation-menu.playback` | `animation.play_reverse` `animation.stop` `animation.repeat` — `animation.focus_playhead` `animation.seek_start` `animation.seek_end` — `animation.first_key` `animation.previous_key` `animation.next_key` `animation.last_key` — `animation.previous_frame` `animation.next_frame` `animation.back_10` `animation.forward_10` — `animation.snap` `animation.loop_start` `animation.loop_end` |
+| Playback | `dynamo.animation-menu.playback` | `animation.play_reverse` `animation.pause` `animation.restart` `animation.stop` `animation.repeat` — `animation.focus_playhead` `animation.seek_start` `animation.seek_end` — `animation.first_key` `animation.previous_key` `animation.next_key` `animation.last_key` — `animation.previous_frame` `animation.next_frame` `animation.back_10` `animation.forward_10` — `animation.snap` `animation.loop_start` `animation.loop_end` — `animation.playback_speed` |
 | Keying | `dynamo.animation-menu.keying` | `animation.auto_key` `animation.key_edited` `animation.key` — `animation.key_active` `animation.key_selected` `animation.key_tracks` `animation.key_shown` — `animation.physics_reset` `animation.add_property` `animation.copy_bone_pose` |
 | Keys | `dynamo.animation-menu.keys` | `animation.copy_keys` `animation.cut_keys` `animation.paste_keys` `animation.paste_hold` `animation.duplicate_keys` `animation.delete_keys` — `animation.offset_time` `animation.scale_time` `animation.reverse_time` — `animation.curve` `animation.interpolation.stepped` `animation.interpolation.linear` `animation.interpolation.bezier` |
 | Clip | `dynamo.animation-menu.clip` | `animation.duration` `animation.events` — `animation.track` `animation.remove_track` — `animation.transition` `animation.mix_preview` — `animation.previous_clip` `animation.next_clip` — `animation.ghosting` `animation.ghost_options` |
 | Audio | `dynamo.animation-menu.audio` | `animation.audio_import` `animation.audio_offset` `animation.audio_remove` `animation.audio_export` |
-| Timeline | `dynamo.animation-menu.timeline` | `animation.show_dopesheet` `animation.show_graph` `animation.show_timeline` — `animation.expand_all` `animation.collapse_all` `animation.refresh_tracks` — `animation.sync_time_views` `animation.lock_channels` `animation.select_channel_target` — `animation.timing_shift` `animation.timing_adjust` `animation.timing_offset` |
+| Timeline | `dynamo.animation-menu.timeline` | `animation.show_dopesheet` `animation.show_graph` `animation.show_timeline` — `animation.expand_all` `animation.collapse_all` `animation.refresh_tracks` — `animation.sync_time_views` `animation.lock_channels` `animation.select_channel_target` — `animation.timing_shift` `animation.timing_adjust` `animation.timing_offset` — `animation.key_visibility` `animation.key_display_options` `animation.curve_visibility` `animation.curve_frame` |
 
 ### File
 
@@ -185,11 +185,11 @@ Pre-built nested submenu **Animation Dock Width** (`dynamo.workspace-menu.animat
 
 ## Existing action homes
 
-Total: **296** registered actions across **8** menus or groups.
+Total: **303** registered actions across **8** menus or groups.
 
 | Menu | Actions | Setup only | Animate only | Dynamic mode | Availability predicate |
 |---|---:|---:|---:|---:|---:|
-| Animation | 81 | 0 | 11 | 0 | 0 |
+| Animation | 88 | 0 | 11 | 0 | 0 |
 | File | 17 | 0 | 0 | 0 | 1 |
 | Mesh | 30 | 14 | 2 | 0 | 3 |
 | Rig | 62 | 43 | 2 | 0 | 0 |
@@ -204,109 +204,116 @@ Total: **296** registered actions across **8** menus or groups.
 
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `animation.add_property` | Add Property | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4414` | menu |
-| `animation.audio_export` | Export Timeline Audio… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4428` | dialog |
-| `animation.audio_import` | Import Audio Reference… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4425` | dialog |
-| `animation.audio_offset` | Audio Timing… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4426` | dialog |
-| `animation.audio_remove` | Remove Audio Reference | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4427` | menu |
-| `animation.auto_key` | Auto Key | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4400` | menu |
-| `animation.back_10` | Previous Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4568` | menu |
-| `animation.cancel.dopesheet` | Cancel (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4585` | menu |
-| `animation.cancel.graph` | Cancel (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4585` | menu |
-| `animation.collapse_all` | Collapse All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4622` | menu |
-| `animation.copy.dopesheet` | Copy (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4604` | menu |
-| `animation.copy.graph` | Copy (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4604` | menu |
-| `animation.copy_bone_pose` | Copy Selected Bone Pose | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4449` | menu |
-| `animation.copy_keys` | Copy Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4450` | menu |
-| `animation.create` | New Animation… | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4421` | dialog |
-| `animation.curve` | Edit Interpolation… | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4431` | dialog |
-| `animation.cut.dopesheet` | Cut (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4606` | menu |
-| `animation.cut.graph` | Cut (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4606` | menu |
-| `animation.cut_keys` | Cut Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4451` | menu |
-| `animation.delete.dopesheet` | Delete (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4612` | menu |
-| `animation.delete.graph` | Delete (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4612` | menu |
-| `animation.delete_keys` | Delete Selected Timeline Items | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4453` | menu |
-| `animation.duplicate_keys` | Duplicate Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4445` | menu |
-| `animation.duration` | Set Duration… | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4459` | dialog |
-| `animation.events` | Animation Events… | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4422` | dialog |
-| `animation.expand_all` | Expand All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4617` | menu |
-| `animation.first_key` | First Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4526` | menu |
-| `animation.focus_playhead` | Center Playhead | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4375` | menu |
-| `animation.forward_10` | Next Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4562` | menu |
-| `animation.ghost_options` | Ghost Skeleton Options… | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4474` | dialog |
-| `animation.ghosting` | Ghost Skeleton Poses | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4469` | menu |
-| `animation.interpolation.bezier` | Bezier | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4439` | menu |
-| `animation.interpolation.linear` | Linear | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4439` | menu |
-| `animation.interpolation.stepped` | Stepped | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4439` | menu |
-| `animation.key` | Insert or Update Key… | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4430` | dialog |
-| `animation.key_active` | Key Active | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4417` | menu |
-| `animation.key_edited` | Key Edited | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4406` | menu |
-| `animation.key_selected` | Key Selected | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4418` | menu |
-| `animation.key_shown` | Key Shown | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4420` | menu |
-| `animation.key_tracks` | Key Selected Channels | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4419` | menu |
-| `animation.last_key` | Last Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4532` | menu |
-| `animation.lock_channels` | Lock Channel Selection | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4736` | menu |
-| `animation.loop_end` | Set Loop End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4503` | menu |
-| `animation.loop_start` | Set Loop Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4501` | menu |
-| `animation.mix_preview` | Preview Animation Mix… | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4499` | dialog |
-| `animation.mode` | Setup / Animate | existing | no | yes |  |  |  | `editor/application/animation_panel.cpp:4398` | tools-panel |
-| `animation.next_clip` | Next Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4518` | menu |
-| `animation.next_frame` | Next Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4550` | menu |
-| `animation.next_key` | Next Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4538` | menu |
-| `animation.offset_time` | Offset Selected Key Times… | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:4454` | dialog |
-| `animation.paste.dopesheet` | Paste (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4608` | menu |
-| `animation.paste.graph` | Paste (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4608` | menu |
-| `animation.paste_hold` | Paste Keys at Playhead as Stepped | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:4456` | menu |
-| `animation.paste_keys` | Paste Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4452` | menu |
-| `animation.physics_reset` | Key Physics Reset | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4407` | menu |
-| `animation.play_forward` | Play Forward | existing | no | yes |  |  |  | `editor/application/animation_panel.cpp:4461` | tools-panel |
-| `animation.play_reverse` | Play Backward | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4465` | menu |
-| `animation.previous_clip` | Previous Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4522` | menu |
-| `animation.previous_frame` | Previous Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4556` | menu |
-| `animation.previous_key` | Previous Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4544` | menu |
-| `animation.refresh_tracks` | Refresh Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4697` | menu |
-| `animation.remove_track` | Remove Track | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4460` | menu |
-| `animation.repeat` | Repeat | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4504` | menu |
-| `animation.reverse_time` | Reverse Selected Key Times | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:4455` | menu |
-| `animation.scale_time` | Scale Selected Key Times… | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4457` | dialog |
-| `animation.seek_end` | Go to Clip End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4394` | menu |
-| `animation.seek_start` | Go to Clip Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4393` | menu |
-| `animation.select_all.dopesheet` | Select All (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4610` | menu |
-| `animation.select_all.graph` | Select All (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4610` | menu |
-| `animation.select_channel_target` | Select Channel Objects | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4719` | menu |
-| `animation.show_dopesheet` | Dopesheet | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4579` | menu |
-| `animation.show_graph` | Graph | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4580` | menu |
-| `animation.show_timeline` | Timeline | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4581` | menu |
-| `animation.snap` | Toggle Frame Snapping | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4458` | menu |
-| `animation.stop` | Stop | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4511` | menu |
-| `animation.sync_time_views` | Sync Dopesheet and Curves | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4731` | menu |
-| `animation.timing_adjust` | Toggle Adjust Mode | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4711` | menu |
-| `animation.timing_offset` | Toggle Offset Mode | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4715` | menu |
-| `animation.timing_shift` | Toggle Shift Mode | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4707` | menu |
-| `animation.track` | New Bone Track… | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4429` | dialog |
-| `animation.transition` | Crossfade to Clip… | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4500` | dialog |
+| `animation.add_property` | Add Property | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4655` | menu |
+| `animation.audio_export` | Export Timeline Audio… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4669` | dialog |
+| `animation.audio_import` | Import Audio Reference… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4666` | dialog |
+| `animation.audio_offset` | Audio Timing… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4667` | dialog |
+| `animation.audio_remove` | Remove Audio Reference | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:4668` | menu |
+| `animation.auto_key` | Auto Key | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4641` | menu |
+| `animation.back_10` | Previous Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4885` | menu |
+| `animation.cancel.dopesheet` | Cancel (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4902` | menu |
+| `animation.cancel.graph` | Cancel (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4902` | menu |
+| `animation.collapse_all` | Collapse All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4939` | menu |
+| `animation.copy.dopesheet` | Copy (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4921` | menu |
+| `animation.copy.graph` | Copy (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4921` | menu |
+| `animation.copy_bone_pose` | Copy Selected Bone Pose | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4690` | menu |
+| `animation.copy_keys` | Copy Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4691` | menu |
+| `animation.create` | New Animation… | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4662` | dialog |
+| `animation.curve` | Edit Interpolation… | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4672` | dialog |
+| `animation.curve_frame` | Frame Visible Curves | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4806` | menu |
+| `animation.curve_visibility` | Curve Visibility | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4801` | menu |
+| `animation.cut.dopesheet` | Cut (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4923` | menu |
+| `animation.cut.graph` | Cut (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4923` | menu |
+| `animation.cut_keys` | Cut Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4692` | menu |
+| `animation.delete.dopesheet` | Delete (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4929` | menu |
+| `animation.delete.graph` | Delete (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4929` | menu |
+| `animation.delete_keys` | Delete Selected Timeline Items | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4694` | menu |
+| `animation.duplicate_keys` | Duplicate Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4686` | menu |
+| `animation.duration` | Set Duration… | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4700` | dialog |
+| `animation.events` | Animation Events… | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4663` | dialog |
+| `animation.expand_all` | Expand All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4934` | menu |
+| `animation.first_key` | First Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4843` | menu |
+| `animation.focus_playhead` | Center Playhead | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4616` | menu |
+| `animation.forward_10` | Next Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4879` | menu |
+| `animation.ghost_options` | Ghost Skeleton Options… | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4715` | dialog |
+| `animation.ghosting` | Ghost Skeleton Poses | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4710` | menu |
+| `animation.interpolation.bezier` | Bezier | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4680` | menu |
+| `animation.interpolation.linear` | Linear | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4680` | menu |
+| `animation.interpolation.stepped` | Stepped | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4680` | menu |
+| `animation.key` | Insert or Update Key… | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4671` | dialog |
+| `animation.key_active` | Key Active | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4658` | menu |
+| `animation.key_display_options` | Key Display Options | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4798` | menu |
+| `animation.key_edited` | Key Edited | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4647` | menu |
+| `animation.key_selected` | Key Selected | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4659` | menu |
+| `animation.key_shown` | Key Shown | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4661` | menu |
+| `animation.key_tracks` | Key Selected Channels | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:4660` | menu |
+| `animation.key_visibility` | Key Visibility | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4795` | menu |
+| `animation.last_key` | Last Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4849` | menu |
+| `animation.lock_channels` | Lock Channel Selection | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5053` | menu |
+| `animation.loop_end` | Set Loop End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4765` | menu |
+| `animation.loop_start` | Set Loop Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4763` | menu |
+| `animation.mix_preview` | Preview Animation Mix… | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:4761` | dialog |
+| `animation.mode` | Setup / Animate | existing | no | yes |  |  |  | `editor/application/animation_panel.cpp:4639` | tools-panel |
+| `animation.next_clip` | Next Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4835` | menu |
+| `animation.next_frame` | Next Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4867` | menu |
+| `animation.next_key` | Next Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4855` | menu |
+| `animation.offset_time` | Offset Selected Key Times… | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:4695` | dialog |
+| `animation.paste.dopesheet` | Paste (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4925` | menu |
+| `animation.paste.graph` | Paste (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4925` | menu |
+| `animation.paste_hold` | Paste Keys at Playhead as Stepped | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:4697` | menu |
+| `animation.paste_keys` | Paste Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4693` | menu |
+| `animation.pause` | Pause | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4773` | menu |
+| `animation.physics_reset` | Key Physics Reset | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:4648` | menu |
+| `animation.play_forward` | Play Forward | existing | no | yes |  |  |  | `editor/application/animation_panel.cpp:4702` | tools-panel |
+| `animation.play_reverse` | Play Backward | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4706` | menu |
+| `animation.playback_speed` | Playback Speed… | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4789` | dialog |
+| `animation.previous_clip` | Previous Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4839` | menu |
+| `animation.previous_frame` | Previous Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4873` | menu |
+| `animation.previous_key` | Previous Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4861` | menu |
+| `animation.refresh_tracks` | Refresh Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5014` | menu |
+| `animation.remove_track` | Remove Track | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4701` | menu |
+| `animation.repeat` | Repeat | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4766` | menu |
+| `animation.restart` | Restart | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4779` | menu |
+| `animation.reverse_time` | Reverse Selected Key Times | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:4696` | menu |
+| `animation.scale_time` | Scale Selected Key Times… | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:4698` | dialog |
+| `animation.seek_end` | Go to Clip End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4635` | menu |
+| `animation.seek_start` | Go to Clip Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4634` | menu |
+| `animation.select_all.dopesheet` | Select All (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4927` | menu |
+| `animation.select_all.graph` | Select All (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:4927` | menu |
+| `animation.select_channel_target` | Select Channel Objects | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5036` | menu |
+| `animation.show_dopesheet` | Dopesheet | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4896` | menu |
+| `animation.show_graph` | Graph | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4897` | menu |
+| `animation.show_timeline` | Timeline | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:4898` | menu |
+| `animation.snap` | Toggle Frame Snapping | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4699` | menu |
+| `animation.stop` | Stop | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:4828` | menu |
+| `animation.sync_time_views` | Sync Dopesheet and Curves | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5048` | menu |
+| `animation.timing_adjust` | Toggle Adjust Mode | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5028` | menu |
+| `animation.timing_offset` | Toggle Offset Mode | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5032` | menu |
+| `animation.timing_shift` | Toggle Shift Mode | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5024` | menu |
+| `animation.track` | New Bone Track… | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4670` | dialog |
+| `animation.transition` | Crossfade to Clip… | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:4762` | dialog |
 
 #### File
 
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1077` | menu |
-| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:988` | dialog |
-| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:851` | dialog |
-| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:986` | dialog |
-| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:829` | menu |
-| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:847` | dialog |
-| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:848` | dialog |
-| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:835` | dialog |
-| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:987` | dialog |
-| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:966` | dialog |
-| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:976` | dialog |
-| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:962` | dialog |
-| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:994` | dialog |
-| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:990` | dialog |
-| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:849` | menu |
-| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:850` | dialog |
-| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:828` | dialog |
+| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1105` | menu |
+| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1004` | dialog |
+| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:867` | dialog |
+| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1002` | dialog |
+| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:845` | menu |
+| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:863` | dialog |
+| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:864` | dialog |
+| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:851` | dialog |
+| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1003` | dialog |
+| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:982` | dialog |
+| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:992` | dialog |
+| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:978` | dialog |
+| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:1010` | dialog |
+| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1006` | dialog |
+| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:865` | menu |
+| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:866` | dialog |
+| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:844` | dialog |
 
 #### Mesh
 
@@ -415,126 +422,126 @@ Total: **296** registered actions across **8** menus or groups.
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
 | `settings.shortcuts` | Keyboard Shortcuts… | existing | yes |  |  |  |  | `editor/application/shortcut_settings.cpp:426` | dialog |
-| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:127` | dialog |
+| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:143` | dialog |
 
 #### View
 
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.options.bone_names` | Bone Names | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3102` | viewport-panel |
-| `editor.options.show_bones` | Show Bones | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3101` | viewport-panel |
-| `editor.tools.local_axes` | Local Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3108` | menu |
-| `editor.tools.nudge_down` | Nudge Down | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.nudge_down_10` | Nudge Down (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.nudge_left` | Nudge Left | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.nudge_left_10` | Nudge Left (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.nudge_right` | Nudge Right | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.nudge_right_10` | Nudge Right (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.nudge_up` | Nudge Up | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.nudge_up_10` | Nudge Up (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3009` | menu |
-| `editor.tools.world_axes` | World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3109` | menu |
-| `ffd.clear_offsets` | Clear Selected FFD Offsets | existing | yes |  | Deformation | Setup |  | `editor/viewport/viewport.cpp:2908` | menu |
-| `ffd.copy_pose` | Copy FFD Pose | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2904` | menu |
-| `ffd.foldover_overlay` | Toggle FFD Foldover Diagnostics | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2969` | menu |
-| `ffd.paste_pose` | Paste FFD Pose | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2906` | menu |
-| `ffd.reset_to_setup` | Reset Selected FFD to Setup | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2910` | menu |
-| `ffd.rotate` | FFD Rotate | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2880` | menu |
-| `ffd.scale` | FFD Uniform Scale | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2880` | menu |
-| `ffd.scale_x` | FFD Scale World X | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2880` | menu |
-| `ffd.scale_y` | FFD Scale World Y | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2880` | menu |
-| `ffd.soft.exponent` | FFD Soft Selection Falloff… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2929` | dialog |
-| `ffd.soft.radius` | FFD Soft Selection Radius… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2929` | dialog |
-| `ffd.soft.toggle` | Toggle FFD Soft Selection | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2915` | menu |
-| `ffd.translate` | FFD Translate | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2880` | menu |
-| `history.redo` | Redo | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:2856` | menu |
-| `history.undo` | Undo | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:2855` | menu |
-| `mesh.attachment_uv` | Adjust Attachment UV… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2963` | dialog |
-| `mesh.drag_attachment_uv` | Drag Attachment UV… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2961` | dialog |
-| `mesh.generate_hull` | Generate Image Hull… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2967` | dialog |
-| `mesh.stack_preview` | Toggle Selected Stage Result in Viewport | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2861` | menu |
-| `mesh.stack_viewport_controls` | Edit Selected Stage Controls in Viewport | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2857` | menu |
-| `mesh.trace_image` | Trace Image Alpha… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2965` | dialog |
-| `mesh.viewport_add_face` | Create Mesh Face | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2945` | menu |
-| `mesh.viewport_bind_overlay` | Toggle Mesh Bind Geometry | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2975` | menu |
-| `mesh.viewport_delete` | Delete Mesh Elements… | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2945` | dialog |
-| `mesh.viewport_edges` | Edit Mesh Edges in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2872` | tools-panel |
-| `mesh.viewport_faces` | Edit Mesh Faces in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2872` | tools-panel |
-| `mesh.viewport_flip` | Flip Mesh Edge | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2945` | menu |
-| `mesh.viewport_insert` | Insert Mesh Vertex… | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2945` | dialog |
-| `mesh.viewport_select_boundary_loop` | Select Mesh Boundary Loop | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2958` | menu |
-| `mesh.viewport_split` | Split Mesh Edge | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2945` | tools-panel |
-| `mesh.viewport_triangulate` | Triangulate Mesh Boundary… | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2945` | dialog |
-| `mesh.viewport_triangulate_outline` | Triangulate Mesh Outline | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2945` | menu |
-| `mesh.viewport_uv` | Edit Mesh UV… | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2945` | tools-panel |
-| `mesh.viewport_vertices` | Edit Mesh Vertices in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2872` | tools-panel |
-| `mesh.viewport_warp` | Edit Selected Warp in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2872` | tools-panel |
-| `mesh.viewport_weight_add` | Weight Paint Add | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:2987` | menu |
-| `mesh.viewport_weight_bone` | Use Selected Bone for Weight Painting | existing | yes |  | Weights | Setup |  | `editor/viewport/viewport.cpp:2985` | menu |
-| `mesh.viewport_weight_replace` | Weight Paint Replace | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:2987` | menu |
-| `mesh.viewport_weight_smooth` | Weight Paint Smooth | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:2987` | menu |
-| `mesh.viewport_weight_subtract` | Weight Paint Subtract | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:2987` | menu |
-| `selection.add.<n>` | Add Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3123` | menu |
-| `selection.all` | Select All | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3037` | menu |
-| `selection.clear` | Deselect | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3024` | menu |
-| `selection.manage_groups` | Selection Groups… | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3117` | dialog |
-| `selection.next` | Next Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3035` | menu |
-| `selection.previous` | Previous Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3033` | menu |
-| `selection.set.<n>` | Set Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3123` | menu |
-| `selection.store.<n>` | Store Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3123` | menu |
-| `tool.create` | Create Tool | existing | no | yes |  | Setup |  | `editor/viewport/viewport.cpp:3017` | tools-panel |
-| `tool.last` | Last Tool | existing | yes |  | Tools | Setup |  | `editor/viewport/viewport.cpp:3020` | menu |
-| `tool.rotate` | Rotate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2995` | tools-panel |
-| `tool.scale` | Scale | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2997` | tools-panel |
-| `tool.shear` | Shear | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2998` | tools-panel |
-| `tool.translate` | Translate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2996` | tools-panel |
-| `tool.weights` | Paint Mesh Weights in Viewport | existing | no | yes |  | Setup |  | `editor/viewport/viewport.cpp:2978` | tools-panel |
-| `viewport.background` | Toggle Background | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3106` | viewport-panel |
-| `viewport.demo` | Toggle Demo Motion | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3111` | menu |
-| `viewport.filter` | Toggle Texture Filtering | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3105` | viewport-panel |
-| `viewport.flip_horizontal` | Flip View Horizontally | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3087` | viewport-panel |
-| `viewport.frame_all` | Zoom To Fit | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3084` | viewport-panel |
-| `viewport.frame_selection` | Frame Selection | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3085` | viewport-panel |
-| `viewport.grid` | Toggle Grid | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3100` | viewport-panel |
-| `viewport.overlays` | Toggle Selection Overlays | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3103` | viewport-panel |
-| `viewport.pan_drag` | Pan Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3112` | menu |
-| `viewport.reload_images` | Reload Images | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3110` | viewport-panel |
-| `viewport.wireframe` | Toggle Wireframe | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3104` | viewport-panel |
-| `viewport.world_axes` | Toggle World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3107` | menu |
-| `viewport.zoom_100` | Zoom To 100% | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3091` | viewport-panel |
-| `viewport.zoom_drag` | Zoom Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3114` | menu |
-| `warp.clear_offsets` | Clear Selected Warp Offsets | existing | yes |  | Deformation | Setup |  | `editor/viewport/viewport.cpp:2897` | menu |
-| `warp.reset_to_setup` | Reset Selected Warp Points to Setup | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2899` | menu |
-| `warp.soft.exponent` | Warp Soft Selection Falloff… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2929` | dialog |
-| `warp.soft.radius` | Warp Soft Selection Radius (Lattice Units)… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2929` | dialog |
-| `warp.soft.toggle` | Toggle Warp Soft Selection | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2923` | menu |
+| `editor.options.bone_names` | Bone Names | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3116` | viewport-panel |
+| `editor.options.show_bones` | Show Bones | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3115` | viewport-panel |
+| `editor.tools.local_axes` | Local Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3122` | menu |
+| `editor.tools.nudge_down` | Nudge Down | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.nudge_down_10` | Nudge Down (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.nudge_left` | Nudge Left | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.nudge_left_10` | Nudge Left (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.nudge_right` | Nudge Right | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.nudge_right_10` | Nudge Right (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.nudge_up` | Nudge Up | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.nudge_up_10` | Nudge Up (10) | existing | yes |  | Tools |  |  | `editor/viewport/viewport.cpp:3023` | menu |
+| `editor.tools.world_axes` | World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3123` | menu |
+| `ffd.clear_offsets` | Clear Selected FFD Offsets | existing | yes |  | Deformation | Setup |  | `editor/viewport/viewport.cpp:2922` | menu |
+| `ffd.copy_pose` | Copy FFD Pose | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2918` | menu |
+| `ffd.foldover_overlay` | Toggle FFD Foldover Diagnostics | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2983` | menu |
+| `ffd.paste_pose` | Paste FFD Pose | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2920` | menu |
+| `ffd.reset_to_setup` | Reset Selected FFD to Setup | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2924` | menu |
+| `ffd.rotate` | FFD Rotate | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2894` | menu |
+| `ffd.scale` | FFD Uniform Scale | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2894` | menu |
+| `ffd.scale_x` | FFD Scale World X | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2894` | menu |
+| `ffd.scale_y` | FFD Scale World Y | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2894` | menu |
+| `ffd.soft.exponent` | FFD Soft Selection Falloff… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2943` | dialog |
+| `ffd.soft.radius` | FFD Soft Selection Radius… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2943` | dialog |
+| `ffd.soft.toggle` | Toggle FFD Soft Selection | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2929` | menu |
+| `ffd.translate` | FFD Translate | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2894` | menu |
+| `history.redo` | Redo | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:2870` | menu |
+| `history.undo` | Undo | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:2869` | menu |
+| `mesh.attachment_uv` | Adjust Attachment UV… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2977` | dialog |
+| `mesh.drag_attachment_uv` | Drag Attachment UV… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2975` | dialog |
+| `mesh.generate_hull` | Generate Image Hull… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2981` | dialog |
+| `mesh.stack_preview` | Toggle Selected Stage Result in Viewport | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2875` | menu |
+| `mesh.stack_viewport_controls` | Edit Selected Stage Controls in Viewport | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2871` | menu |
+| `mesh.trace_image` | Trace Image Alpha… | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2979` | dialog |
+| `mesh.viewport_add_face` | Create Mesh Face | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2959` | menu |
+| `mesh.viewport_bind_overlay` | Toggle Mesh Bind Geometry | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2989` | menu |
+| `mesh.viewport_delete` | Delete Mesh Elements… | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2959` | dialog |
+| `mesh.viewport_edges` | Edit Mesh Edges in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2886` | tools-panel |
+| `mesh.viewport_faces` | Edit Mesh Faces in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2886` | tools-panel |
+| `mesh.viewport_flip` | Flip Mesh Edge | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2959` | menu |
+| `mesh.viewport_insert` | Insert Mesh Vertex… | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2959` | dialog |
+| `mesh.viewport_select_boundary_loop` | Select Mesh Boundary Loop | existing | yes |  | Mesh | Setup |  | `editor/viewport/viewport.cpp:2972` | menu |
+| `mesh.viewport_split` | Split Mesh Edge | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2959` | tools-panel |
+| `mesh.viewport_triangulate` | Triangulate Mesh Boundary… | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2959` | dialog |
+| `mesh.viewport_triangulate_outline` | Triangulate Mesh Outline | existing | yes |  | Mesh |  |  | `editor/viewport/viewport.cpp:2959` | menu |
+| `mesh.viewport_uv` | Edit Mesh UV… | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2959` | tools-panel |
+| `mesh.viewport_vertices` | Edit Mesh Vertices in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2886` | tools-panel |
+| `mesh.viewport_warp` | Edit Selected Warp in Viewport | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:2886` | tools-panel |
+| `mesh.viewport_weight_add` | Weight Paint Add | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:3001` | menu |
+| `mesh.viewport_weight_bone` | Use Selected Bone for Weight Painting | existing | yes |  | Weights | Setup |  | `editor/viewport/viewport.cpp:2999` | menu |
+| `mesh.viewport_weight_replace` | Weight Paint Replace | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:3001` | menu |
+| `mesh.viewport_weight_smooth` | Weight Paint Smooth | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:3001` | menu |
+| `mesh.viewport_weight_subtract` | Weight Paint Subtract | existing | yes |  | Weights |  |  | `editor/viewport/viewport.cpp:3001` | menu |
+| `selection.add.<n>` | Add Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3137` | menu |
+| `selection.all` | Select All | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3051` | menu |
+| `selection.clear` | Deselect | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3038` | menu |
+| `selection.manage_groups` | Selection Groups… | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3131` | dialog |
+| `selection.next` | Next Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3049` | menu |
+| `selection.previous` | Previous Selection | existing | yes |  | Selection |  |  | `editor/viewport/viewport.cpp:3047` | menu |
+| `selection.set.<n>` | Set Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3137` | menu |
+| `selection.store.<n>` | Store Selection <n> | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3137` | menu |
+| `tool.create` | Create Tool | existing | no | yes |  | Setup |  | `editor/viewport/viewport.cpp:3031` | tools-panel |
+| `tool.last` | Last Tool | existing | yes |  | Tools | Setup |  | `editor/viewport/viewport.cpp:3034` | menu |
+| `tool.rotate` | Rotate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:3009` | tools-panel |
+| `tool.scale` | Scale | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:3011` | tools-panel |
+| `tool.shear` | Shear | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:3012` | tools-panel |
+| `tool.translate` | Translate | existing | no | yes |  |  |  | `editor/viewport/viewport.cpp:3010` | tools-panel |
+| `tool.weights` | Paint Mesh Weights in Viewport | existing | no | yes |  | Setup |  | `editor/viewport/viewport.cpp:2992` | tools-panel |
+| `viewport.background` | Toggle Background | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3120` | viewport-panel |
+| `viewport.demo` | Toggle Demo Motion | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3125` | menu |
+| `viewport.filter` | Toggle Texture Filtering | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3119` | viewport-panel |
+| `viewport.flip_horizontal` | Flip View Horizontally | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3101` | viewport-panel |
+| `viewport.frame_all` | Zoom To Fit | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3098` | viewport-panel |
+| `viewport.frame_selection` | Frame Selection | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3099` | viewport-panel |
+| `viewport.grid` | Toggle Grid | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3114` | viewport-panel |
+| `viewport.overlays` | Toggle Selection Overlays | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3117` | viewport-panel |
+| `viewport.pan_drag` | Pan Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3126` | menu |
+| `viewport.reload_images` | Reload Images | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3124` | viewport-panel |
+| `viewport.wireframe` | Toggle Wireframe | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3118` | viewport-panel |
+| `viewport.world_axes` | Toggle World Axes | existing | yes |  | Viewport |  |  | `editor/viewport/viewport.cpp:3121` | menu |
+| `viewport.zoom_100` | Zoom To 100% | existing | no |  |  |  |  | `editor/viewport/viewport.cpp:3105` | viewport-panel |
+| `viewport.zoom_drag` | Zoom Drag | existing | yes |  |  |  |  | `editor/viewport/viewport.cpp:3128` | menu |
+| `warp.clear_offsets` | Clear Selected Warp Offsets | existing | yes |  | Deformation | Setup |  | `editor/viewport/viewport.cpp:2911` | menu |
+| `warp.reset_to_setup` | Reset Selected Warp Points to Setup | existing | yes |  | Deformation | Animate |  | `editor/viewport/viewport.cpp:2913` | menu |
+| `warp.soft.exponent` | Warp Soft Selection Falloff… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2943` | dialog |
+| `warp.soft.radius` | Warp Soft Selection Radius (Lattice Units)… | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2943` | dialog |
+| `warp.soft.toggle` | Toggle Warp Soft Selection | existing | yes |  | Deformation |  |  | `editor/viewport/viewport.cpp:2937` | menu |
 
 #### Views
 
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5041` | menu |
-| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2820` | menu |
-| `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5054` | menu |
-| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2823` | menu |
-| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2821` | menu |
-| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2819` | menu |
-| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2822` | menu |
+| `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5358` | menu |
+| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2986` | menu |
+| `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5371` | menu |
+| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2989` | menu |
+| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2987` | menu |
+| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2985` | menu |
+| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:2988` | menu |
 
 #### Workspace
 
 | Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
-| `workspace.deformation` | Deformation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
-| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no | yes |  |  |  | `editor/application/workspaces.cpp:173` | tools-panel |
-| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
-| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:125` | dialog |
-| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:147` | dialog |
-| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:172` | menu |
-| `workspace.rig_controls` | Rig Controls | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
-| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
-| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:142` | dialog |
-| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:120` | menu |
+| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:122` | menu |
+| `workspace.deformation` | Deformation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:122` | menu |
+| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no | yes |  |  |  | `editor/application/workspaces.cpp:175` | tools-panel |
+| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:122` | menu |
+| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:127` | dialog |
+| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:149` | dialog |
+| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:174` | menu |
+| `workspace.rig_controls` | Rig Controls | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:122` | menu |
+| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:122` | menu |
+| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:144` | dialog |
+| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:122` | menu |
 
 ## Dynamic action groups
 

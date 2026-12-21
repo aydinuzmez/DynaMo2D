@@ -648,6 +648,7 @@ void ViewportScene::evaluate_rigs() {
     evaluated_paths.clear();
     clipping_overlay.clear();
     ghosts.clear();
+    ghost_samples.clear();
     items.resize(generic_items_);
     QElapsedTimer frame;
     if (animation_instances)
@@ -721,11 +722,81 @@ void ViewportScene::evaluate_rigs() {
                     if (!animation_mixer_.sample(*rig.ghost, std::span{&layer, std::size_t{1}})) continue;
                     const auto world = rig.ghost->world();
                     const auto bone_view = rig.definition->bones();
+                    GhostSample ghost_sample;
+                    ghost_sample.time = time;
+                    ghost_sample.future = future;
                     for (std::size_t index = 0; index < world.size(); ++index)
-                        if (bone_view[index].definition.visible)
+                        if (bone_view[index].definition.visible) {
                             ghosts.push_back({
                                 world[index].translation,
                                 world[index].local_to_world({bone_view[index].definition.length, 0}), future, time});
+                            if (ghost_options_.textured)
+                                ghost_sample.bone_lines.emplace_back(ghosts.back().origin, ghosts.back().tip);
+                        }
+                    if (ghost_options_.textured) {
+                        const auto tint = future ? ghost_options_.future_rgb : ghost_options_.past_rgb;
+                        const render::Color color{
+                            static_cast<float>((tint >> 16) & 255U) / 255.0f,
+                            static_cast<float>((tint >> 8) & 255U) / 255.0f,
+                            static_cast<float>(tint & 255U) / 255.0f,
+                            static_cast<float>(ghost_options_.opacity) / 100.0f};
+                        const auto rgb = [&](AssetId asset, ObjectId attachment) -> render::TextureKey {
+                            if (const auto image = external_images_.find(asset); image != external_images_.end())
+                                return image->second;
+                            if (const auto frame = sequence_images_.find(asset); frame != sequence_images_.end())
+                                return frame->second;
+                            if (const auto style = styles_.find(attachment); style != styles_.end())
+                                return style->second.texture;
+                            return missing_artwork_texture;
+                        };
+                        for (const auto& region : rig.ghost->regions()) {
+                            auto found = region_meshes_.find(region.id);
+                            if (found == region_meshes_.end()) {
+                                auto geometry = render::quad(static_cast<float>(region.image.dimensions.x),
+                                                             static_cast<float>(region.image.dimensions.y));
+                                for (auto& vertex : geometry.vertices) {
+                                    vertex.x += static_cast<float>(
+                                        region.image.dimensions.x * (0.5 - region.image.pivot.x));
+                                    vertex.y += static_cast<float>(
+                                        region.image.dimensions.y * (0.5 - region.image.pivot.y));
+                                    vertex.u = static_cast<float>(
+                                        std::lerp(region.image.uv[0], region.image.uv[2], vertex.u));
+                                    vertex.v = static_cast<float>(
+                                        std::lerp(region.image.uv[1], region.image.uv[3], vertex.v));
+                                }
+                                found = region_meshes_.emplace(region.id, std::move(geometry)).first;
+                            }
+                            ghost_sample.items.push_back({region.id, region.world, &found->second,
+                                rgb(region.asset, region.id), static_cast<render::Blend>(region.material.blend),
+                                render::Filter::linear, color});
+                        }
+                        for (const auto& attachment : rig.ghost->meshes()) {
+                            auto [entry, inserted] = rig.mesh_geometry.try_emplace(attachment.id);
+                            auto& geometry = entry->second;
+                            if (inserted) {
+                                const auto indices = attachment.definition->indices();
+                                geometry.indices.assign(indices.begin(), indices.end());
+                                geometry.vertices.resize(attachment.definition->vertices().size());
+                            }
+                            const auto positions = rig.ghost->mesh_positions(attachment.id);
+                            for (std::size_t i = 0; i < positions.size(); ++i) {
+                                const auto uv = attachment.uv_transform.local_to_world(
+                                    attachment.definition->vertices()[i].uv);
+                                geometry.vertices[i] = {static_cast<float>(positions[i].x),
+                                                        static_cast<float>(positions[i].y),
+                                                        static_cast<float>(uv.x), static_cast<float>(uv.y),
+                                                        render::white};
+                            }
+                            const auto deformation = rig.ghost->mesh_deformation(attachment.id);
+                            ghost_sample.items.push_back({attachment.id, {}, &geometry,
+                                rgb(attachment.asset, attachment.id),
+                                static_cast<render::Blend>(attachment.blend), render::Filter::linear, color,
+                                true, render::SkinInput{attachment.definition, rig.ghost->world(),
+                                    deformation.offsets, attachment.attachment_local, deformation.warps,
+                                    deformation.controls, deformation.warp_linear}, true});
+                        }
+                    }
+                    ghost_samples.push_back(std::move(ghost_sample));
                 }
             }
         }

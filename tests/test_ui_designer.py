@@ -142,7 +142,7 @@ class SurfaceInventoryTests(unittest.TestCase):
                 self.assertEqual(by_id[action_id]["home"], "Animation")
                 self.assertTrue(by_id[action_id]["menu_entry"])
                 self.assertEqual(by_id[action_id]["menu_section"], section["title"])
-        self.assertEqual(len(seen), 66)
+        self.assertEqual(len(seen), 73)
         self.assertEqual(len(seen), len(set(seen)))
 
     def test_all_grouped_menus_match_designed_sections(self):
@@ -157,7 +157,7 @@ class SurfaceInventoryTests(unittest.TestCase):
             "Workspace": ["Presets", "Custom"],
             "Views": ["Docks", "Panels", "Animation"],
         }
-        counts = {"Animation": 66, "File": 12, "View": 55, "Rig": 58, "Mesh": 34, "Workspace": 10, "Views": 17}
+        counts = {"Animation": 73, "File": 12, "View": 55, "Rig": 58, "Mesh": 34, "Workspace": 10, "Views": 17}
         self.assertEqual(list(snapshot["menu_groups"]), list(expected))
         object_names = []
         for home, titles in expected.items():

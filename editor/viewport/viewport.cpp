@@ -581,10 +581,24 @@ void Viewport::draw() {
                                (selected ? 2 : 1.5) * unit, color);
         }
         const auto ghost_alpha = static_cast<float>(scene_.ghost_opacity()) / 100.0f;
-        for (const auto& ghost : scene_.ghosts)
-            geometry_.line(ghost.origin, ghost.tip, 2 * unit,
-                           ghost.future ? render::Color{0.3f, 0.7f, 1.0f, ghost_alpha}
-                                        : render::Color{1.0f, 0.4f, 0.3f, ghost_alpha});
+        const auto ghost_color = [&](std::uint32_t rgb) {
+            return render::Color{static_cast<float>((rgb >> 16) & 255U) / 255.0f,
+                                 static_cast<float>((rgb >> 8) & 255U) / 255.0f,
+                                 static_cast<float>(rgb & 255U) / 255.0f, ghost_alpha};
+        };
+        const auto& ghost_settings = scene_.ghost_settings();
+        if (ghost_settings.textured) {
+            for (const auto& sample : scene_.ghost_samples) {
+                geometry_.append(sample.items);
+                const auto color = ghost_color(sample.future ? ghost_settings.future_rgb : ghost_settings.past_rgb);
+                for (const auto& [origin, tip] : sample.bone_lines)
+                    geometry_.line(origin, tip, unit, color);
+            }
+        } else
+            for (const auto& ghost : scene_.ghosts)
+                geometry_.line(ghost.origin, ghost.tip, 2 * unit,
+                               ghost.future ? ghost_color(ghost_settings.future_rgb)
+                                            : ghost_color(ghost_settings.past_rgb));
         if (show_bones_) for (const auto& bone : scene_.bones) {
             const bool selected = std::ranges::find(selected_, bone.id) != selected_.end();
             const auto rgb = bone.rgb;

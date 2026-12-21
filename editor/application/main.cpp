@@ -6,6 +6,8 @@
 #include "rig_controls.hpp"
 #include "workspaces.hpp"
 #include "display_settings.hpp"
+#include "editor_preferences.hpp"
+#include "diagnostics_model.hpp"
 #include "editor_style.hpp"
 #ifdef Q_OS_MACOS
 #include "dock_reopen_macos.hpp"
@@ -118,6 +120,20 @@ using foundation::DisplayOption;
 using foundation::DisplayPreferences;
 using foundation::display_options;
 using foundation::read_display_preferences;
+
+void register_editor_preferences(QMenu& menu, foundation::input::ActionRegistry& actions,
+                                 QSettings& settings, QWidget& owner,
+                                 std::function<void(const foundation::EditorPreferences&)> on_applied = {}) {
+    using namespace foundation;
+    using namespace input;
+    actions.menu(menu, {"settings.editor", "Editor Preferences…", "Settings", {},
+        InputContext::global, false, false, [&](Trigger) {
+            edit_editor_preferences(&owner, settings, foundation::read_editor_preferences(settings),
+                                    [&](const foundation::EditorPreferences& changed) {
+                if (on_applied) on_applied(changed);
+            });
+        }});
+}
 
 void register_display_settings(QMenu& menu, foundation::input::ActionRegistry& actions,
                                foundation::Viewport& viewport, QSettings& settings,
@@ -1062,17 +1078,29 @@ class EditorWindow final : public QMainWindow {
         filter->setAccessibleName("Filter diagnostics");
         filter->setPlaceholderText("Filter diagnostics");
         layout->addWidget(filter);
+        auto* category = new QComboBox(content);
+        diagnostics_category_ = category;
+        category->setObjectName("diagnostics.category");
+        category->setAccessibleName("Diagnostic category");
+        for (const auto& name : foundation::DiagnosticsModel().categories()) category->addItem(name);
+        layout->addWidget(category);
+        auto* clear = new QPushButton("Clear Diagnostics", content);
+        clear->setObjectName("diagnostics.clear");
+        clear->setAccessibleName("Clear diagnostics");
+        layout->addWidget(clear);
         diagnostics_ = new QListWidget(content);
         diagnostics_->setAccessibleName("Editor diagnostics");
+        diagnostics_->setTextElideMode(Qt::ElideNone);
         layout->addWidget(diagnostics_, 1);
         dock->setWidget(content);
         addDockWidget(Qt::BottomDockWidgetArea, dock);
         dock->hide();
-        QObject::connect(filter, &QLineEdit::textChanged, dock, [this](const QString& query) {
-            for (int i = 0; i < diagnostics_->count(); ++i) {
-                auto* item = diagnostics_->item(i);
-                item->setHidden(!item->text().contains(query, Qt::CaseInsensitive));
-            }
+        const auto refresh = [this] { refresh_diagnostic_entries(); };
+        QObject::connect(filter, &QLineEdit::textChanged, dock, [refresh](const QString&) { refresh(); });
+        QObject::connect(category, &QComboBox::currentIndexChanged, dock, [refresh](int) { refresh(); });
+        QObject::connect(clear, &QPushButton::clicked, dock, [this] {
+            diagnostic_model_.clear();
+            refresh_diagnostic_entries();
         });
         registry.add({"diagnostics.panel", "Toggle Diagnostics", "Diagnostics",
             {}, InputContext::global, false, false, [dock](Trigger) { dock->setVisible(dock->isHidden()); }});
@@ -1556,7 +1584,23 @@ class EditorWindow final : public QMainWindow {
                 "Project objects: 0 · Rigs: 0 · Bones: 0 · Meshes: 0 · Regions: 0 · Characters: 0 · Assets: 0" ||
             attachment_metrics_->text() != "Select one attachment to inspect its geometry and texture.")
             return fail("project replacement");
-        qInfo("Native Diagnostics project metrics, mesh and region costs, inactive skin and session refresh verified");
+        report_diagnostic("Detailed output fallback", DiagnosticCategory::Media, "Info");
+        report_diagnostic("Detailed output fallback", DiagnosticCategory::Media, "Info");
+        if (!actions.invoke("diagnostics.panel") || diagnostics_->count() != 1 ||
+            !diagnostics_->item(0)->text().contains("×2")) return fail("diagnostics coalesce");
+        report_diagnostic("Disk save rejected", DiagnosticCategory::Save, "Error");
+        diagnostics_filter_->setText("disk");
+        if (diagnostics_->count() != 1 || !diagnostics_->item(0)->text().contains("[Save]"))
+            return fail("diagnostics text filter");
+        diagnostics_filter_->clear();
+        diagnostics_category_->setCurrentText("Media");
+        if (diagnostics_->count() != 1 || !diagnostics_->item(0)->text().contains("[Media]"))
+            return fail("diagnostics category filter");
+        diagnostics_category_->setCurrentText("All");
+        if (auto* clear = findChild<QPushButton*>("diagnostics.clear")) clear->click();
+        if (!diagnostic_model_.entries().isEmpty() || diagnostics_->count() != 0)
+            return fail("diagnostics clear");
+        qInfo("Native Diagnostics project metrics, mesh and region costs, inactive skin, categorized filters, coalescing and clear verified");
         return true;
     }
 #endif
@@ -1833,15 +1877,124 @@ class EditorWindow final : public QMainWindow {
         return true;
 #endif
     }
-    void report_problem(const QString& detail) {
-        if (!diagnostics_ || detail.isEmpty() || detail == last_problem_)
+    void report_diagnostic(const QString& detail, foundation::DiagnosticCategory category,
+                           const QString& severity = QStringLiteral("Warning")) {
+        if (!diagnostics_ || detail.isEmpty()) return;
+        diagnostic_model_.add(category, severity, detail);
+        refresh_diagnostic_entries();
+    }
+    void report_problem(const QString& detail, foundation::DiagnosticCategory category =
+                           foundation::DiagnosticCategory::Project) {
+        if (!diagnostics_ || detail.isEmpty()) return;
+        if (detail == last_problem_ && !diagnostic_model_.entries().isEmpty()) {
+            diagnostic_model_.add(category, QStringLiteral("Error"), detail);
+            refresh_diagnostic_entries();
             return;
+        }
         last_problem_ = detail;
-        constexpr int limit = 200;
-        if (diagnostics_->count() == limit)
-            delete diagnostics_->takeItem(0);
-        auto* row = new QListWidgetItem(detail, diagnostics_);
-        row->setHidden(!detail.contains(diagnostics_filter_->text(), Qt::CaseInsensitive));
+        report_diagnostic(detail, category, QStringLiteral("Error"));
+    }
+    void refresh_diagnostic_entries() {
+        if (!diagnostics_) return;
+        diagnostics_->clear();
+        const auto query = diagnostics_filter_ ? diagnostics_filter_->text() : QString{};
+        const auto category = diagnostics_category_ ? diagnostics_category_->currentText() : QString{};
+        for (const auto& entry : diagnostic_model_.matching(query, category)) {
+            auto text = QStringLiteral("[%1] [%2] %3")
+                            .arg(diagnostic_category_name(entry.category), entry.severity, entry.detail);
+            if (entry.count > 1) text += QStringLiteral(" ×%1").arg(entry.count);
+            auto* row = new QListWidgetItem(text, diagnostics_);
+            row->setToolTip(entry.timestamp.toLocalTime().toString(Qt::ISODate) + " · " + text);
+            row->setData(Qt::AccessibleDescriptionRole, foundation::diagnostic_category_name(entry.category));
+        }
+    }
+    bool exercise_editor_preferences(const foundation::input::ActionRegistry& actions) {
+        if (!editor_settings) return false;
+        const auto before = foundation::read_editor_preferences(*editor_settings);
+        const auto restore = qScopeGuard([&] {
+            editor_settings->setValue("ghost/v1/previous", before.ghost_previous);
+            editor_settings->setValue("ghost/v1/next", before.ghost_next);
+            editor_settings->setValue("ghost/v1/spacing", before.ghost_spacing);
+            editor_settings->setValue("ghost/v1/opacity", before.ghost_opacity);
+            editor_settings->setValue("ghost/v1/past_rgb", QStringLiteral("%1").arg(before.ghost_past_rgb, 6, 16, QLatin1Char('0')));
+            editor_settings->setValue("ghost/v1/future_rgb", QStringLiteral("%1").arg(before.ghost_future_rgb, 6, 16, QLatin1Char('0')));
+            editor_settings->setValue("ghost/v1/textured", before.ghost_textured);
+            editor_settings->setValue("playback/v1/speed", before.playback_speed);
+            editor_settings->setValue("timeline/keyDisplay", before.key_display_mode);
+            editor_settings->sync();
+        });
+        const auto drive = [&](bool accept, bool invalid, bool reset) {
+            bool delivered = false;
+            bool handled = false;
+            auto message_timer = std::make_shared<QTimer>();
+            QObject::connect(message_timer.get(), &QTimer::timeout, this, [&] {
+                if (handled) return;
+                handled = true;
+                if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    if (auto* box = dialog->findChild<QMessageBox*>()) box->reject();
+                    qWarning() << "Editor preferences dialog timeout" << dialog->objectName() << dialog->metaObject()->className();
+                    dialog->reject();
+                }
+            });
+            message_timer->start(2000);
+            QTimer::singleShot(0, this, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dialog || dialog->objectName() != "settings.editor.dialog") {
+                    if (dialog) {
+                        qWarning() << "Editor preferences modal mismatch" << dialog->objectName() << dialog->metaObject()->className();
+                        dialog->reject();
+                    }
+                    return;
+                }
+                handled = true;
+                message_timer->stop();
+                auto* past = dialog->findChild<QLineEdit*>("editor.preferences.ghost_past_color");
+                auto* future = dialog->findChild<QLineEdit*>("editor.preferences.ghost_future_color");
+                auto* speed = dialog->findChild<QDoubleSpinBox*>("editor.preferences.playback_speed");
+                auto* previous = dialog->findChild<QSpinBox*>("editor.preferences.ghost_previous");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!past || !future || !speed || !previous || !buttons) { dialog->reject(); return; }
+                if (invalid) past->setText("nope");
+                else {
+                    past->setText("112233");
+                    future->setText("445566");
+                    speed->setValue(1.75);
+                    previous->setValue(3);
+                }
+                const auto rejected_invalid = !buttons->button(QDialogButtonBox::Ok)->isEnabled();
+                if (reset) {
+                    buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+                    if (!buttons->button(QDialogButtonBox::Ok)->isEnabled()) { dialog->reject(); return; }
+                } else {
+                    if (invalid && !rejected_invalid) { dialog->reject(); return; }
+                    past->setText("112233");
+                    future->setText("445566");
+                    speed->setValue(1.75);
+                    previous->setValue(3);
+                }
+                const auto ok = buttons->button(QDialogButtonBox::Ok);
+                if (accept) ok->click(); else buttons->button(QDialogButtonBox::Cancel)->click();
+                delivered = !dialog->isVisible();
+                if (!delivered) { qWarning() << "Editor preference button did not close" << invalid << accept; dialog->reject(); }
+            });
+            return actions.invoke("settings.editor") && delivered;
+        };
+        const auto revision = viewport->document().revision();
+        const auto history = viewport->document().history_usage();
+        if (!drive(false, false, false) || foundation::read_editor_preferences(*editor_settings).playback_speed != before.playback_speed)
+            return false;
+        if (!drive(true, false, false)) return false;
+        const auto changed = foundation::read_editor_preferences(*editor_settings);
+        if (changed.ghost_previous != 3 || changed.ghost_past_rgb != 0x112233 ||
+            changed.ghost_future_rgb != 0x445566 || std::abs(changed.playback_speed - 1.75) > 1e-9)
+            return false;
+        if (!drive(true, true, true) || foundation::read_editor_preferences(*editor_settings).ghost_previous != 1 ||
+            foundation::read_editor_preferences(*editor_settings).ghost_past_rgb != 0xff664d)
+            return false;
+        if (viewport->document().revision() != revision || viewport->project_dirty() ||
+            viewport->document().history_usage().undo_entries != history.undo_entries ||
+            viewport->document().history_usage().redo_entries != history.redo_entries) return false;
+        return true;
     }
     void refresh_title() {
         if (!viewport)
@@ -2007,6 +2160,8 @@ class EditorWindow final : public QMainWindow {
     std::optional<std::pair<std::uint64_t, std::uint64_t>> diagnostic_stamp_;
     QListWidget* diagnostics_{};
     QLineEdit* diagnostics_filter_{};
+    QComboBox* diagnostics_category_{};
+    foundation::DiagnosticsModel diagnostic_model_;
     QString last_problem_;
 };
 
@@ -2955,6 +3110,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             [controller = workspaces.get(), manager = shortcuts.get()] {
                 if (controller && manager) controller->sync_shortcut_hints(*manager);
             });
+        register_editor_preferences(settings_menu, actions, *workspace_settings, window,
+            [panel = animation_panel](const foundation::EditorPreferences&) {
+                if (panel) panel->reload_preferences();
+            });
         register_display_settings(settings_menu, actions, *viewport, *workspace_settings,
                                   [controller = workspaces.get()] { if (controller) controller->sync_panels(); });
     }
@@ -3071,8 +3230,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 return;
             }
             if (preferences_smoke) {
-                app.exit(fresh && window.exercise_display_settings(actions) &&
-                    foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) ? 0 : 1);
+                const bool ok = fresh && window.exercise_editor_preferences(actions) &&
+                    window.exercise_display_settings(actions) &&
+                    foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings);
+                if (ok) qInfo("Native editor preferences verified shared ghost, playback and key display settings with cancel, validation, persistence and reset");
+                app.exit(ok ? 0 : 1);
                 return;
             }
             if (selection_groups_smoke) {

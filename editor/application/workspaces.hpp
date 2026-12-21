@@ -1,6 +1,7 @@
 #pragma once
 
 #include "display_settings.hpp"
+#include "extension_panels.hpp"
 
 #include <QByteArray>
 #include <QMap>
@@ -45,6 +46,7 @@ class Workspaces {
     bool exercise_panels(const input::ActionRegistry& actions, const input::ShortcutManager& shortcuts);
     bool exercise_restart(bool writing, const input::ActionRegistry& actions);
     bool exercise_views(Viewport& viewport, const input::ActionRegistry& actions, const input::ShortcutManager& shortcuts);
+    bool exercise_extension_panels();
     bool exercise_modes(const input::ActionRegistry& actions);
     bool exercise();
     bool capture_presets(Viewport& viewport, const QString& directory, const input::ActionRegistry& actions);
@@ -80,6 +82,7 @@ class Workspaces {
     QMap<QString, QStringList> section_actions_;
     QLabel* authoring_context_{};
     QToolButton* mode_button_{};
+    std::unique_ptr<ExtensionPanels> extension_panels_;
 };
 
 } // namespace foundation

@@ -44,6 +44,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVariantMap>
+#include <memory>
 #include <algorithm>
 #include <vector>
 
@@ -183,6 +184,8 @@ Workspaces::Workspaces(QMainWindow& window, Viewport& viewport, input::ActionReg
     ui::organize_menu(*menu, std::span<const char* const>{}, std::span{workspace_sections});
 
     build_panels(actions);
+    if (auto* views = window_.findChild<QMenu*>(QStringLiteral("dynamo.views")))
+        extension_panels_ = std::make_unique<ExtensionPanels>(window_, *views);
     const auto preferences = read_display_preferences(settings_);
     viewport_.set_display_preferences(preferences);
     sync_display_controls();
@@ -836,6 +839,7 @@ bool Workspaces::exercise_views(Viewport& viewport, const input::ActionRegistry&
     }
     reset();
     if (docks_[2]->isFloating() || tree->isChecked() != !docks_[0]->isHidden()) return fail(__LINE__);
+    if (!exercise_extension_panels()) return fail(__LINE__);
     auto& document = viewport.document();
     ObjectId bone;
     for (auto id : document.traversal()) {
@@ -982,7 +986,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
             new_animation_at_top = true;
         }
     }
-    if (!new_animation_at_top || animation_entries != 66 ||
+    if (!new_animation_at_top || animation_entries != 73 ||
         animation_sections != QStringList{"Playback", "Keying", "Keys", "Clip", "Audio", "Timeline"})
         return fail(__LINE__);
     const auto animation_section_has = [&](const QString& title, const char* id) {
@@ -1180,6 +1184,15 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     qInfo("Editor Tools and Viewport panels verified stable placement, action binding, preference sync, "
           "accessible labels, shortcut hints, keyboard order, reset feedback, menu deduplication and "
           "grouped top-level menus");
+    return true;
+}
+
+bool Workspaces::exercise_extension_panels() {
+    if (!extension_panels_ || !extension_panels_->exercise_contract()) return false;
+    if (auto* views = window_.findChild<QMenu*>("dynamo.views")) {
+        if (!views->findChild<QMenu*>("dynamo.views.extensions")) return false;
+    }
+    qInfo("Native future extension panel registration, duplicate guard, Views toggle, unregister and workspace isolation verified");
     return true;
 }
 

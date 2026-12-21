@@ -140,6 +140,8 @@ class Viewport final : public QWindow {
     }
     [[nodiscard]] std::span<const ViewportScene::GhostBone> ghost_bones() const { return scene_.ghosts; }
     [[nodiscard]] int ghost_opacity() const { return scene_.ghost_opacity(); }
+    [[nodiscard]] const ViewportScene::GhostOptions& ghost_settings() const { return scene_.ghost_settings(); }
+    [[nodiscard]] std::span<const ViewportScene::GhostSample> ghost_samples() const { return scene_.ghost_samples; }
     void ghosting(bool active) {
         scene_.ghosting(active);
         schedule_draw();

@@ -131,6 +131,8 @@ struct TimelineLayoutProfile {
         {"Previous Key", "animation.previous_key", "‹"},
         {"Reverse", "animation.play_reverse", "◀"},
         {"Play", "animation.play_forward", "▶"},
+        {"Pause", "animation.pause", "⏸"},
+        {"Restart", "animation.restart", "⏮"},
         {"Next Key", "animation.next_key", "›"},
         {"Clip End", "animation.seek_end", "»"},
         {"Repeat", "animation.repeat", "↻"},
@@ -144,8 +146,8 @@ struct TimelineLayoutProfile {
         const char* symbol;
     };
     static constexpr Control sync[]{{"Sync", "animation.sync_time_views", false, nullptr}};
-    static constexpr Control views[]{{"Expand", "animation.expand_all", false, "⌄"}, {"◇", nullptr, false, nullptr},
-                                     {"▤", nullptr, false, nullptr}, {"Key Shown", "animation.key_shown", false, "◆"}};
+    static constexpr Control views[]{{"Expand", "animation.expand_all", false, "⌄"}, {"Key visibility", "animation.key_visibility", false, "◇"},
+                                     {"Key display options", "animation.key_display_options", false, "▤"}, {"Key Shown", "animation.key_shown", false, "◆"}};
     static constexpr Control filters[]{{"Filter", nullptr, false, nullptr}, {"Lock", "animation.lock_channels", false, "▣"}, {"Refresh", "animation.refresh_tracks", false, "↻"},
                                        {"Select", "animation.select_channel_target", false, "⌖"}};
     static constexpr Control clipboard[]{{"Copy", "animation.copy_keys", true, "▤"}, {"Cut", "animation.cut_keys", true, "✂"},
@@ -628,6 +630,15 @@ struct AnimationCanvas final : QWidget {
         int row = -1;
     };
     std::vector<Lane> lanes;
+    std::set<std::pair<ObjectId, AnimationChannel>> hidden_tracks;
+    enum KeyDisplayMode { all_keys = 0, keyed_only = 1 };
+    KeyDisplayMode key_display_mode = all_keys;
+    bool key_visible(const Lane& lane, AnimationTick tick) const {
+        if (hidden_tracks.contains({lane.track->target, lane.track->channel})) return false;
+        if (key_display_mode == keyed_only && !graph)
+            return std::ranges::any_of(lane.track->keys, [tick](const auto& key) { return key.time == tick; });
+        return true;
+    }
     struct BoneKeys {
         ObjectId bone;
         int row;
@@ -757,10 +768,11 @@ struct AnimationCanvas final : QWidget {
     std::set<AnimationTick> summary_keys() const {
         std::set<AnimationTick> ticks;
         for (const auto& lane : lanes) {
+            if (hidden_tracks.contains({lane.track->target, lane.track->channel})) continue;
             const auto first = std::ranges::lower_bound(lane.track->keys, time(gutter()), {}, &AnimationKey::time);
             const auto last = std::ranges::upper_bound(lane.track->keys, time(width()), {}, &AnimationKey::time);
             for (auto key = first; key != last; ++key)
-                ticks.insert(key->time);
+                if (key_visible(lane, key->time)) ticks.insert(key->time);
         }
         return ticks;
     }
@@ -959,7 +971,7 @@ struct AnimationCanvas final : QWidget {
                 const auto center = lane_center(i);
                 if (!exposed.isEmpty() && (center < exposed.top() - 12 || center > exposed.bottom() + 12))
                     continue;
-                if (row.track == track)
+                if (row.track == track || hidden_tracks.contains({row.track->target, row.track->channel}))
                     continue;
                 const auto start =
                     std::ranges::lower_bound(row.track->keys, time(gutter()), {}, &AnimationKey::time);
@@ -968,6 +980,7 @@ struct AnimationCanvas final : QWidget {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(QColor(103, 149, 186));
                 for (auto key = start; key != end; ++key) {
+                    if (!key_visible(row, key->time)) continue;
                     const bool marked = selected.contains(key->id);
                     painter.setBrush(key_color(marked, QColor(103, 149, 186)));
                     const auto px = x(key->time + (marked ? drag_delta : 0));
@@ -1367,6 +1380,10 @@ struct AnimationPanel::State {
     using TrackId = std::pair<ObjectId, AnimationChannel>;
     std::set<TrackId> selected_tracks;
     std::set<TrackId> revealed_properties;
+    std::set<TrackId> hidden_tracks;
+    std::set<TrackId> visible_curves;
+    double playback_speed = 1.0;
+    bool playback_reverse = false;
     std::uint64_t viewport_session{};
     static TrackId track_id(const AnimationTrack& track) { return {track.target, track.channel}; }
     std::vector<ObjectId> inspected_selection;
@@ -1428,6 +1445,11 @@ struct AnimationPanel::State {
     QPushButton* add_property_button{};
     QLabel* add_property_scope{};
     QAction* add_property_menu{};
+    QMenu* key_visibility_menu{};
+    QMenu* key_display_menu{};
+    QMenu* curve_visibility_menu{};
+    QAction* key_display_group{};
+    QAction* speed_action{};
     QDockWidget* animations_panel{};
     std::vector<QAction*> key_toolbar_actions;
     QToolButton* repeat_button{};
@@ -1948,6 +1970,189 @@ struct AnimationPanel::State {
         if (!file.open(QIODevice::WriteOnly) || file.write(reinterpret_cast<const char*>(bytes->data()),
             static_cast<qint64>(bytes->size())) != static_cast<qint64>(bytes->size()) || !file.commit())
             status->setText("Audio export failed");
+    }
+    static QString track_identity(const TrackId& value) {
+        return QStringLiteral("%1-%2/%3").arg(value.first.scope).arg(value.first.sequence)
+            .arg(static_cast<unsigned>(value.second));
+    }
+    static std::optional<TrackId> parse_track_identity(const QString& value) {
+        const auto slash = value.lastIndexOf(QLatin1Char('/'));
+        if (slash < 0) return std::nullopt;
+        const auto dash = value.lastIndexOf(QLatin1Char('-'), slash);
+        if (dash < 0) return std::nullopt;
+        bool ok1 = false, ok2 = false, ok3 = false;
+        const auto scope = value.left(dash).toULongLong(&ok1);
+        const auto sequence = value.mid(dash + 1, slash - dash - 1).toULongLong(&ok2);
+        const auto channel = value.mid(slash + 1).toUInt(&ok3);
+        if (!ok1 || !ok2 || !ok3) return std::nullopt;
+        return TrackId{ObjectId{scope, sequence}, static_cast<AnimationChannel>(channel)};
+    }
+    static int setting_rgb(QSettings& settings, const QString& key, int fallback) {
+        bool ok = false;
+        const auto value = settings.value(key).toString().toUInt(&ok, 16);
+        return ok && value <= 0xffffffu ? static_cast<int>(value) : fallback;
+    }
+    void set_key_display(AnimationCanvas::KeyDisplayMode mode) {
+        timeline->key_display_mode = mode;
+        curve->key_display_mode = mode;
+        QSettings("DynaMo", "DynaMo").setValue("timeline/keyDisplay", static_cast<int>(mode));
+        timeline->update();
+        curve->update();
+        draw();
+    }
+    void set_track_hidden(const TrackId& track_key, bool hidden) {
+        if (hidden) hidden_tracks.insert(track_key);
+        else hidden_tracks.erase(track_key);
+        write_track_visibility();
+    }
+    void write_track_visibility() {
+        QStringList values;
+        for (const auto& track_key : hidden_tracks) values.push_back(track_identity(track_key));
+        QSettings("DynaMo", "DynaMo").setValue("timeline/hiddenTracks", values);
+        timeline->hidden_tracks = hidden_tracks;
+        curve->hidden_tracks = hidden_tracks;
+        timeline->update();
+        curve->update();
+        refresh_channels();
+        draw();
+    }
+    void update_visibility_actions() {
+        if (!data) return;
+        const auto hidden = [&](TrackId key) { return hidden_tracks.contains(key); };
+        if (key_visibility_menu) {
+            key_visibility_menu->clear();
+            for (const auto& track : data->tracks) {
+                const auto record = viewport.document().object(track.target);
+                const auto name = record ? QString::fromStdString(record->name) : QStringLiteral("Object");
+                auto* action = key_visibility_menu->addAction(name + QStringLiteral(" · ") +
+                    QString::fromLatin1(animation_channel_info(track.channel).label));
+                action->setCheckable(true);
+                action->setChecked(!hidden(track_id(track)));
+                action->setData(track_identity(track_id(track)));
+                connect(action, &QAction::toggled, &panel, [this, track](bool shown) {
+                    set_track_hidden(track_id(track), !shown);
+                });
+            }
+            key_visibility_menu->addSeparator();
+            auto* all = key_visibility_menu->addAction("Show All Channels");
+            all->setEnabled(!hidden_tracks.empty());
+            connect(all, &QAction::triggered, &panel, [this] {
+                hidden_tracks.clear();
+                visible_curves.clear();
+                QSettings("DynaMo", "DynaMo").remove("graph/v1/visibleCurves");
+                write_track_visibility();
+            });
+        }
+        if (curve_visibility_menu) {
+            curve_visibility_menu->clear();
+            for (const auto& track : data->tracks) {
+                if (std::ranges::none_of(track.keys, [](const auto& key) {
+                        return std::holds_alternative<double>(key.value);
+                    })) continue;
+                const auto key = track_id(track);
+                const auto record = viewport.document().object(track.target);
+                const auto name = record ? QString::fromStdString(record->name) : QStringLiteral("Object");
+                auto* action = curve_visibility_menu->addAction(name + QStringLiteral(" · ") +
+                    QString::fromLatin1(animation_channel_info(track.channel).label));
+                action->setCheckable(true);
+                action->setChecked(visible_curves.contains(key));
+                connect(action, &QAction::toggled, &panel, [this, key](bool shown) { set_curve_visible(key, shown); });
+            }
+            curve_visibility_menu->addSeparator();
+            auto* show = curve_visibility_menu->addAction("Show All Curves");
+            connect(show, &QAction::triggered, &panel, [this] {
+                for (const auto& track : data ? data->tracks : std::vector<AnimationTrack>{}) {
+                    if (std::ranges::none_of(track.keys, [](const auto& key) {
+                            return std::holds_alternative<double>(key.value);
+                        })) continue;
+                    if (!hidden_tracks.contains(track_id(track))) visible_curves.insert(track_id(track));
+                }
+                QStringList values;
+                for (const auto& item : visible_curves) values.push_back(track_identity(item));
+                QSettings("DynaMo", "DynaMo").setValue("graph/v1/visibleCurves", values);
+                refresh_curve_visibility();
+                draw();
+            });
+        }
+    }
+    void refresh_curve_visibility() {
+        curve->hidden_tracks.clear();
+        for (const auto& row : timeline->lanes) {
+            if (!row.track) continue;
+            const auto track_key = track_id(*row.track);
+            if (hidden_tracks.contains(track_key) || !visible_curves.contains(track_key))
+                curve->hidden_tracks.insert(track_key);
+        }
+        curve->update();
+    }
+    void set_curve_visible(const TrackId& track_key, bool shown) {
+        if (shown) visible_curves.insert(track_key);
+        else visible_curves.erase(track_key);
+        QStringList values;
+        for (const auto& item : visible_curves) values.push_back(track_identity(item));
+        QSettings("DynaMo", "DynaMo").setValue("graph/v1/visibleCurves", values);
+        refresh_curve_visibility();
+        draw();
+    }
+    void remember_curve_visibility() {
+        for (const auto& row : timeline->lanes) {
+            if (!row.track || hidden_tracks.contains(track_id(*row.track))) continue;
+            visible_curves.insert(track_id(*row.track));
+        }
+        QStringList values;
+        for (const auto& item : visible_curves) values.push_back(track_identity(item));
+        QSettings("DynaMo", "DynaMo").setValue("graph/v1/visibleCurves", values);
+    }
+    void save_playback_speed(double speed) {
+        const auto bounded = std::clamp(speed, 0.05, 8.0);
+        if (!playback.speed(bounded) || !incoming_clock.speed(bounded)) return;
+        playback_speed = bounded;
+        QSettings("DynaMo", "DynaMo").setValue("playback/v1/speed", bounded);
+        if (speed_action) speed_action->setText(QStringLiteral("Playback Speed… (%1×)").arg(bounded, 0, 'g', 3));
+        status->setText(QStringLiteral("Playback speed %1×").arg(bounded, 0, 'g', 3));
+    }
+    void load_preferences() {
+        QSettings settings("DynaMo", "DynaMo");
+        playback_speed = std::clamp(settings.value("playback/v1/speed", 1.0).toDouble(), 0.05, 8.0);
+        playback.repeat(looping);
+        if (!playback.speed(playback_speed)) static_cast<void>(playback.speed(1.0));
+        incoming_clock.repeat(looping);
+        if (!incoming_clock.speed(playback_speed)) static_cast<void>(incoming_clock.speed(1.0));
+        ghost_options.previous = std::clamp(settings.value("ghost/v1/previous", ghost_options.previous).toInt(), 0, 4);
+        ghost_options.next = std::clamp(settings.value("ghost/v1/next", ghost_options.next).toInt(), 0, 4);
+        ghost_options.spacing = std::clamp(settings.value("ghost/v1/spacing", ghost_options.spacing).toInt(), 1, 24);
+        ghost_options.opacity = std::clamp(settings.value("ghost/v1/opacity", ghost_options.opacity).toInt(), 10, 100);
+        ghost_options.past_rgb = static_cast<std::uint32_t>(setting_rgb(settings, "ghost/v1/past_rgb", static_cast<int>(ghost_options.past_rgb)));
+        ghost_options.future_rgb = static_cast<std::uint32_t>(setting_rgb(settings, "ghost/v1/future_rgb", static_cast<int>(ghost_options.future_rgb)));
+        ghost_options.textured = settings.value("ghost/v1/textured", ghost_options.textured).toBool();
+        const auto key_mode = settings.value("timeline/keyDisplay", 0).toInt();
+        const auto mode = key_mode == AnimationCanvas::keyed_only ? AnimationCanvas::keyed_only : AnimationCanvas::all_keys;
+        timeline->key_display_mode = mode;
+        curve->key_display_mode = mode;
+        if (key_display_menu)
+            for (auto* action : key_display_menu->actions())
+                action->setChecked(action->data().toInt() == static_cast<int>(mode));
+        const auto hidden = settings.value("timeline/hiddenTracks").toStringList();
+        hidden_tracks.clear();
+        for (const auto& value : hidden)
+            if (const auto track_key = parse_track_identity(value)) hidden_tracks.insert(*track_key);
+        timeline->hidden_tracks = hidden_tracks;
+        curve->hidden_tracks = hidden_tracks;
+        const auto curves = settings.value("graph/v1/visibleCurves").toStringList();
+        visible_curves.clear();
+        for (const auto& value : curves)
+            if (const auto track_key = parse_track_identity(value)) visible_curves.insert(*track_key);
+        viewport.configure_ghosts(ghost_options);
+    }
+    void write_ghost_preferences() {
+        QSettings settings("DynaMo", "DynaMo");
+        settings.setValue("ghost/v1/previous", ghost_options.previous);
+        settings.setValue("ghost/v1/next", ghost_options.next);
+        settings.setValue("ghost/v1/spacing", ghost_options.spacing);
+        settings.setValue("ghost/v1/opacity", ghost_options.opacity);
+        settings.setValue("ghost/v1/past_rgb", QStringLiteral("%1").arg(ghost_options.past_rgb, 6, 16, QLatin1Char('0')));
+        settings.setValue("ghost/v1/future_rgb", QStringLiteral("%1").arg(ghost_options.future_rgb, 6, 16, QLatin1Char('0')));
+        settings.setValue("ghost/v1/textured", ghost_options.textured);
     }
     void draw() {
         refresh_add_property();
@@ -3095,6 +3300,15 @@ struct AnimationPanel::State {
             if (scope == 1 && std::ranges::find(viewport.selected_objects(), track.target) == viewport.selected_objects().end())
                 continue;
             if (scope == 3 && !selected_tracks.contains(track_id(track))) continue;
+            if (scope == 2 && (hidden_tracks.contains(track_id(track)) ||
+                std::ranges::find_if(timeline->lanes, [&](const auto& lane) {
+                    return lane.track == &track;
+                }) == timeline->lanes.end() || !timeline->isVisible() ||
+                (property_type->currentIndex() > 0 &&
+                 QString::fromLatin1(animation_channel_info(track.channel).label) != property_type->currentText()) ||
+                !QString::fromStdString(viewport.document().object(track.target)->name + " / " +
+                    std::string(animation_channel_info(track.channel).label))
+                    .contains(filter->text(), Qt::CaseInsensitive))) continue;
             const auto existing = std::ranges::find(track.keys, playback.time(), &AnimationKey::time);
             if (existing != track.keys.end())
                 continue;
@@ -3306,10 +3520,12 @@ struct AnimationPanel::State {
         if (!animating() || !data)
             return;
         EditAnimationKeys edits{id, {}};
-        for (const auto& row : data->tracks)
+        for (const auto& row : data->tracks) {
+            if (hidden_tracks.contains(track_id(row))) continue;
             for (const auto& key : row.keys)
                 if (selection().contains(key.id))
                     edits.edits.push_back({row.target, row.channel, key.id, {}});
+        }
         if (!edits.edits.empty())
             edit(std::move(edits));
     }
@@ -3541,6 +3757,12 @@ struct AnimationPanel::State {
     }
 };
 
+void AnimationPanel::reload_preferences() {
+    if (!state_) return;
+    state_->load_preferences();
+    state_->draw();
+}
+
 AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::ActionRegistry& registry)
     : QDockWidget("Animation", &owner), state_(std::make_unique<State>(*this, viewport, registry)) {
     auto& s = *state_;
@@ -3671,6 +3893,25 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.animations_panel->hide();
     auto* filters = new QMenu(toolbar);
     filters->setToolTipsVisible(true);
+    s.key_visibility_menu = new QMenu(toolbar);
+    s.key_visibility_menu->setToolTipsVisible(true);
+    s.key_visibility_menu->setAccessibleName("Key visibility channels");
+    s.key_display_menu = new QMenu(toolbar);
+    s.key_display_menu->setToolTipsVisible(true);
+    s.key_display_menu->setObjectName("dynamo.timeline.key_display_menu");
+    s.key_display_menu->setAccessibleName("Key display options");
+    s.curve_visibility_menu = new QMenu(toolbar);
+    s.curve_visibility_menu->setToolTipsVisible(true);
+    s.curve_visibility_menu->setAccessibleName("Graph visible curves");
+    for (const auto* label : {"All keys", "Keyed keys only"}) {
+        auto* action = s.key_display_menu->addAction(QString::fromLatin1(label));
+        action->setCheckable(true);
+        action->setData(static_cast<int>(QString::fromLatin1(label) == "All keys"
+            ? AnimationCanvas::all_keys : AnimationCanvas::keyed_only));
+        connect(action, &QAction::triggered, &s.panel, [&s, action] {
+            s.set_key_display(static_cast<AnimationCanvas::KeyDisplayMode>(action->data().toInt()));
+        });
+    }
     s.property_type = new QComboBox(filters);
     s.property_type->setAccessibleName("Animation property type");
     s.property_type->addItem("All properties");
@@ -4488,12 +4729,33 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         auto* next = spin("ghost.next", "Next poses", 0, 4, s.ghost_options.next);
         auto* spacing = spin("ghost.spacing", "Spacing (frames)", 1, 24, s.ghost_options.spacing);
         auto* opacity = spin("ghost.opacity", "Opacity (%)", 10, 100, s.ghost_options.opacity);
+        auto* past_color = new QLineEdit(&dialog);
+        past_color->setObjectName("ghost.past_color");
+        past_color->setAccessibleName("Past ghost color");
+        past_color->setText(QStringLiteral("%1").arg(s.ghost_options.past_rgb, 6, 16, QLatin1Char('0')));
+        form.addRow("Past ghost color", past_color);
+        auto* future_color = new QLineEdit(&dialog);
+        future_color->setObjectName("ghost.future_color");
+        future_color->setAccessibleName("Future ghost color");
+        future_color->setText(QStringLiteral("%1").arg(s.ghost_options.future_rgb, 6, 16, QLatin1Char('0')));
+        form.addRow("Future ghost color", future_color);
+        auto* textured = new QCheckBox("Textured ghosts", &dialog);
+        textured->setObjectName("ghost.textured");
+        textured->setAccessibleName("Textured ghosts");
+        textured->setChecked(s.ghost_options.textured);
+        form.addRow(textured);
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
         form.addRow(&buttons);
         QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         if (dialog.exec() != QDialog::Accepted) return;
-        s.ghost_options = {previous->value(), next->value(), spacing->value(), opacity->value()};
+        bool ok1 = false, ok2 = false;
+        auto past = past_color->text().toUInt(&ok1, 16);
+        auto future = future_color->text().toUInt(&ok2, 16);
+        if (!ok1 || !ok2) return;
+        s.ghost_options = {previous->value(), next->value(), spacing->value(), opacity->value(),
+            static_cast<std::uint32_t>(past), static_cast<std::uint32_t>(future), textured->isChecked()};
+        s.write_ghost_preferences();
         s.viewport.configure_ghosts(s.ghost_options);
     }, input::EditorMode::animate);
     add("animation.mix_preview", "Preview Animation Mix…", {}, {}, [&s] { s.preview_mix(); }, input::EditorMode::animate);
@@ -4507,6 +4769,61 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.playback.repeat(s.looping);
             if (s.repeat_button) s.repeat_button->setChecked(s.looping);
         }
+    });
+    add("animation.pause", "Pause", "Playback", "Pause", [&s] {
+        s.playback.pause();
+        s.timer.stop();
+        s.stop_audio();
+        s.draw();
+    });
+    add("animation.restart", "Restart", "Playback", "Restart", [&s] {
+        if (!s.animating() || !s.data) return;
+        s.playback.pause();
+        s.timer.stop();
+        s.stop_audio();
+        s.playback.seek(0);
+        s.playback.play();
+        s.timer.start();
+        s.draw();
+    });
+    add("animation.playback_speed", "Playback Speed…", "Playback", "Playback Speed", [&s] {
+        bool ok = false;
+        const auto speed = QInputDialog::getDouble(&s.panel, "Playback Speed", "Speed multiplier",
+            s.playback_speed, 0.05, 8.0, 3, &ok);
+        if (ok) s.save_playback_speed(speed);
+    });
+    add("animation.key_visibility", "Key Visibility", "Timeline", "Key Visibility", [&s] {
+        if (auto* button = s.key_visibility_menu) button->popup(QCursor::pos());
+    });
+    add("animation.key_display_options", "Key Display Options", "Timeline", "Key Display Options", [&s] {
+        if (auto* button = s.key_display_menu) button->popup(QCursor::pos());
+    });
+    add("animation.curve_visibility", "Curve Visibility", "Timeline", "Curve Visibility", [&s] {
+        s.remember_curve_visibility();
+        s.update_visibility_actions();
+        if (auto* button = s.curve_visibility_menu) button->popup(QCursor::pos());
+    });
+    add("animation.curve_frame", "Frame Visible Curves", "Timeline", "Frame Visible Curves", [&s, tabs] {
+        auto* canvas = s.curve;
+        double low = std::numeric_limits<double>::max(), high = std::numeric_limits<double>::lowest();
+        const auto include = [&](const AnimationTrack* row) {
+            if (!row || s.hidden_tracks.contains(State::track_id(*row))) return;
+            for (const auto& key : row->keys)
+                if (const auto* value = std::get_if<double>(&key.value)) {
+                    low = std::min(low, *value);
+                    high = std::max(high, *value);
+                }
+        };
+        if (s.curve->track) include(s.curve->track);
+        for (const auto& row : s.curve->lanes) include(row.track);
+        if (low <= high) {
+            const auto span = std::max(1e-6, high - low);
+            canvas->low = low - span * 0.08;
+            canvas->high = high + span * 0.08;
+        }
+        tabs->setCurrentIndex(1);
+        canvas->update();
+        s.draw();
     });
     add("animation.stop", "Stop", "Playback", "Stop", [&s] {
         s.timer.stop();
@@ -4749,11 +5066,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     static constexpr const char* animation_root[] = {"animation.create"};
     static constexpr const char* playback[] = {
-        "animation.play_reverse", "animation.stop", "animation.repeat", nullptr,
+        "animation.play_reverse", "animation.pause", "animation.restart", "animation.stop", "animation.repeat", nullptr,
         "animation.focus_playhead", "animation.seek_start", "animation.seek_end", nullptr,
         "animation.first_key", "animation.previous_key", "animation.next_key", "animation.last_key", nullptr,
         "animation.previous_frame", "animation.next_frame", "animation.back_10", "animation.forward_10", nullptr,
-        "animation.snap", "animation.loop_start", "animation.loop_end"};
+        "animation.snap", "animation.loop_start", "animation.loop_end", nullptr,
+        "animation.playback_speed"};
     static constexpr const char* keying[] = {
         "animation.auto_key", "animation.key_edited", "animation.key", nullptr,
         "animation.key_active", "animation.key_selected", "animation.key_tracks", "animation.key_shown", nullptr,
@@ -4776,7 +5094,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.show_dopesheet", "animation.show_graph", "animation.show_timeline", nullptr,
         "animation.expand_all", "animation.collapse_all", "animation.refresh_tracks", nullptr,
         "animation.sync_time_views", "animation.lock_channels", "animation.select_channel_target", nullptr,
-        "animation.timing_shift", "animation.timing_adjust", "animation.timing_offset"};
+        "animation.timing_shift", "animation.timing_adjust", "animation.timing_offset", nullptr,
+        "animation.key_visibility", "animation.key_display_options", "animation.curve_visibility",
+        "animation.curve_frame"};
     const std::array animation_sections{
         ui::MenuSection{"Playback", "dynamo.animation-menu.playback", playback},
         ui::MenuSection{"Keying", "dynamo.animation-menu.keying", keying},
@@ -4803,10 +5123,6 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             } else {
                 item->setEnabled(false);
                 item->setToolTip(QStringLiteral("Coming soon (yakında)"));
-                if (&control == &TimelineLayoutProfile::views[1])
-                    item->setToolTip(QStringLiteral("Key visibility — coming soon (yakında)"));
-                if (&control == &TimelineLayoutProfile::views[2])
-                    item->setToolTip(QStringLiteral("Key display options — coming soon (yakında)"));
 
             }
             if (controls.data() == TimelineLayoutProfile::time) {
@@ -5031,6 +5347,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     const auto requested = qEnvironmentVariable("DYNAMO_TIMELINE_PROFILE",
         QSettings("DynaMo", "DynaMo").value(TimelineLayoutProfile::profile_setting,
             QStringLiteral("unity")).toString());
+    s.load_preferences();
     s.select_layout(requested != "spine");
     refresh();
 }

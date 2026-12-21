@@ -92,6 +92,9 @@ class ViewportScene {
     };
     struct GhostOptions {
         int previous = 1, next = 1, spacing = 2, opacity = 38;
+        std::uint32_t past_rgb = 0xff664d, future_rgb = 0x4db2ff;
+        bool textured = false;
+        friend bool operator==(const GhostOptions&, const GhostOptions&) = default;
     };
     struct GhostBone {
         Vector2 origin, tip;
@@ -99,9 +102,17 @@ class ViewportScene {
         AnimationTick time;
         friend bool operator==(const GhostBone&, const GhostBone&) = default;
     };
+    struct GhostSample {
+        AnimationTick time{};
+        bool future{};
+        std::vector<render::Item> items;
+        std::vector<std::pair<Vector2, Vector2>> bone_lines;
+    };
     std::vector<GhostBone> ghosts;
+    std::vector<GhostSample> ghost_samples;
     void ghosting(bool enabled);
     void configure_ghosts(GhostOptions options);
+    [[nodiscard]] const GhostOptions& ghost_settings() const noexcept { return ghost_options_; }
     [[nodiscard]] int ghost_opacity() const noexcept { return ghost_options_.opacity; }
     std::vector<BoneOverlay> bones;
     std::vector<TargetOverlay> targets;
