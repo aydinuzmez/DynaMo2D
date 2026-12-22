@@ -263,7 +263,7 @@ Keep Interpolation reachable between Value and the first enabled handle in both 
 
 ## Animation panel (#315)
 
-Clicking or scrubbing the ruler and pausing land on whole frames while Snap to Frames is on. Shift keeps the exact position. Clicking a key goes to its exact time. A summary or group diamond selects its keys. Shift adds, the primary modifier toggles, and both together drag a copy. Double-click opens key settings on release, so a drag that starts with the second press still moves the key. Pasted keys become the selection. Return in a header field moves focus to the timeline, and the channel list shares the Dopesheet key commands. Rejected header values restore the current value and explain why in the status bar. New Animation uses the selection's rig, then the open clip's rig, then the only rig in the project.
+Clicking or scrubbing the ruler and pausing land on whole frames while Snap to Frames is on. Shift keeps the exact position. Clicking a key goes to its exact time. A summary or group diamond selects its keys. Shift adds, the primary modifier toggles, and both together drag a copy. Rotation reads and edits in degrees in the key readout, key settings and Graph, while stored keys, commands and scripts use radians. Double-click opens key settings on release, so a drag that starts with the second press still moves the key. Pasted keys become the selection. Return in a header field moves focus to the timeline, and the channel list shares the Dopesheet key commands. Rejected header values restore the current value and explain why in the status bar. New Animation uses the selection's rig, then the open clip's rig, then the only rig in the project.
 
 ## In-window project menu (#311)
 

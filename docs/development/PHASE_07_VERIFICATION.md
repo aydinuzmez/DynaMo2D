@@ -2625,7 +2625,9 @@ Defects found by the breaker and fixed: All Keys skipped collapsed groups and sp
 
 First failures on record: the layout check stopped because Undo keeps the advanced key identity counter, so the new check now runs last. The scroll range check in `editor.gpu-animation-smoke` needs a second layout pass with the new panel. Both were test order issues.
 
-Open: the key readout and Graph show rotation in radians while the Inspector shows degrees. New Bezier handles start on the straight line. A viewport click can pick another rig that overlaps the animated character. The slim bar for setup tabs is not implemented. Float and dock, audio, event and Graph editing in the new layout were not inspected by hand. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+Follow-up based on `2d7a1c8`: the key readout, key settings and Graph now show and accept rotation in degrees, matching the Inspector. Keys, commands, scripts and project files keep radians. The header check covers the readout, axis, value mapping, a typed 90, exact Undo, and moving a key without changing its stored value. Graph was inspected in a running editor with a rotation curve alone and beside a translation curve. Five timeline tests and 135 of 135 background tests passed. The full native preset has not run on this follow-up.
+
+Open: new Bezier handles start on the straight line. A viewport click can pick another rig that overlaps the animated character. The slim bar for setup tabs is not implemented. Float and dock, audio, event and Graph editing in the new layout were not inspected by hand. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Properties sections
 

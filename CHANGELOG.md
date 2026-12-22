@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Animation panel now shows and accepts rotation in degrees in the key readout, key settings and Graph, matching the Inspector. Project files, commands and scripts still use radians.
+
 - Rebuilt the Animation panel. The header now switches clips, creates them and edits length and frame rate. The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier. Options collects the remaining playback, timing, key, clip, audio and view commands. The playhead lands on whole frames unless Shift is held or Snap to Frames is off. Summary and group diamonds select and move their keys. Double-clicking a key opens its settings and no longer deletes it. Pasted keys stay selected.
 
 - Fixed New Animation doing nothing while a clip or character was selected. Fixed number dialogs turning a typed 1.5 into 15 on systems that use a decimal comma.

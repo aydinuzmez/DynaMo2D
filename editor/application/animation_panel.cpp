@@ -262,6 +262,12 @@ std::optional<double> parse_number(QString text) {
     return valid && std::isfinite(value) ? std::optional(value) : std::nullopt;
 }
 
+/// Rotation keys store radians. The editor shows and accepts degrees, as the Inspector does.
+bool shows_degrees(AnimationChannel channel) { return channel == AnimationChannel::rotation; }
+
+/// Factor from the stored value of a channel to the value the editor shows.
+double display_factor(AnimationChannel channel) { return shows_degrees(channel) ? 180 / std::numbers::pi : 1; }
+
 QString frame_text(double frame) {
     auto text = QString::number(frame, 'f', 3);
     while (text.endsWith(QLatin1Char('0'))) text.chop(1);
@@ -733,11 +739,18 @@ struct AnimationCanvas final : QWidget {
             if (multiple * base >= target) return multiple * base;
         return 10 * base;
     }
-    double y(double value) const {
-        return graph ? plot_bottom() - (value - low) / (high - low) * plot_height() : track_center();
+    /// Position of a displayed value. `low` and `high` use displayed units, so curves of different channels share the axis.
+    double axis_y(double displayed) const {
+        return plot_bottom() - (displayed - low) / (high - low) * plot_height();
     }
+    /// Position of a stored value on the active channel.
+    double y(double value) const {
+        return graph ? axis_y(track ? value * display_factor(track->channel) : value) : track_center();
+    }
+    /// Stored value of the active channel at a position.
     double value(double position) const {
-        return low + (plot_bottom() - position) / plot_height() * (high - low);
+        const auto displayed = low + (plot_bottom() - position) / plot_height() * (high - low);
+        return track ? displayed / display_factor(track->channel) : displayed;
     }
     const AnimationKey* graph_key_at(QPointF point) const {
         if (!graph || !track || point.y() < ruler_height() || !rect().contains(point.toPoint())) return nullptr;
@@ -853,12 +866,12 @@ struct AnimationCanvas final : QWidget {
             const int last = static_cast<int>(std::floor(high / interval));
             for (int i = first; i <= last; ++i) {
                 const double level = i * interval;
-                const int py = qRound(y(level));
+                const int py = qRound(axis_y(level));
                 painter.setPen(i == 0 ? QColor(126, 151, 176) : QColor(55, 68, 83));
                 painter.drawLine(gutter(), py, width(), py);
                 painter.setPen(i == 0 ? QColor(223, 234, 245) : QColor(174, 191, 207));
                 painter.drawText(QRect(1, py - 10, gutter() - 7, 20), Qt::AlignRight | Qt::AlignVCenter,
-                                 QString::number(level, 'g', 4));
+                                 QString::number(level, 'g', 4) + (track && shows_degrees(track->channel) ? QStringLiteral("°") : QString{}));
             }
             const auto draw_curve = [&](const AnimationTrack& row, QColor color, int step) {
                 painter.setPen(color);
@@ -868,14 +881,15 @@ struct AnimationCanvas final : QWidget {
                         if (const auto found = adjust_preview.find(key.id); found != adjust_preview.end())
                             key = found->second;
                 const auto& source = adjust_preview.empty() ? row : adjusted;
+                const auto factor = display_factor(row.channel);
                 QPainterPath curve;
                 bool started = false;
                 for (int px = gutter(); px < width(); px += step) {
                     const auto sample = sample_animation_number(source, time(px));
                     if (!sample || !std::isfinite(*sample)) continue;
-                    if (started) curve.lineTo(px, y(*sample));
+                    if (started) curve.lineTo(px, axis_y(*sample * factor));
                     else {
-                        curve.moveTo(px, y(*sample));
+                        curve.moveTo(px, axis_y(*sample * factor));
                         started = true;
                     }
                 }
@@ -2220,7 +2234,7 @@ struct AnimationPanel::State {
                 const auto* number = std::get_if<double>(&it->value);
                 details = QStringLiteral("Key frame %1   Value %2   %3")
                     .arg(static_cast<double>(it->time) * data->frames_per_second / animation_ticks_per_second, 0, 'g', 7)
-                    .arg(number ? QString::number(*number, 'g', 7) : QString::fromStdString(std::get<std::string>(it->value)))
+                    .arg(number ? QString::number(*number * display_factor(row.channel), 'g', 7) + (shows_degrees(row.channel) ? QStringLiteral("°") : QString{}) : QString::fromStdString(std::get<std::string>(it->value)))
                     .arg(it->interpolation == Interpolation::bezier ? "Bézier" :
                          it->interpolation == Interpolation::linear ? "Linear" : "Stepped");
                 break;
@@ -2310,11 +2324,12 @@ struct AnimationPanel::State {
         curve->high = 1;
         curve->lanes.clear();
         const auto include_range = [&](const AnimationTrack& row) {
+            const auto factor = display_factor(row.channel);
             for (const auto& key : row.keys)
                 if (const auto numeric = std::get_if<double>(&key.value);
                     numeric && std::abs(*numeric) < 1e20) {
-                    curve->low = std::min(curve->low, *numeric);
-                    curve->high = std::max(curve->high, *numeric);
+                    curve->low = std::min(curve->low, *numeric * factor);
+                    curve->high = std::max(curve->high, *numeric * factor);
                 }
         };
         if (track) include_range(*track);
@@ -3858,6 +3873,8 @@ struct AnimationPanel::State {
         const auto fps = data->frames_per_second;
         const auto duration = data->duration;
         const auto* numeric = std::get_if<double>(&initial.value);
+        double factor = 1, initial_number = 0;
+        QString initial_text;
         std::set<AnimationTick> occupied;
         if (single) {
             dialog.setWindowTitle("Edit Selected Key");
@@ -3873,10 +3890,14 @@ struct AnimationPanel::State {
             frame.setObjectName("animation.key.frame");
             value.setObjectName("animation.key.value");
             frame.setText(QString::number(static_cast<double>(initial.time) * fps / animation_ticks_per_second, 'g', 17));
-            value.setText(numeric ? QString::number(*numeric, 'g', 17) : QString::fromStdString(std::get<std::string>(initial.value)));
+            const bool degrees = numeric && shows_degrees(entry.channel);
+            if (numeric) initial_number = *numeric;
+            factor = display_factor(entry.channel);
+            value.setText(degrees ? QString::number(*numeric * factor, 'g', 12) : numeric ? QString::number(*numeric, 'g', 17) : QString::fromStdString(std::get<std::string>(initial.value)));
             value.setReadOnly(!numeric || stepped_only);
             form.addRow("&Frame", &frame);
-            form.addRow("&Value", &value);
+            form.addRow(degrees ? "&Value (degrees)" : "&Value", &value);
+            initial_text = value.text();
         }
         QComboBox mode(&dialog);
         mode.setObjectName("animation.interpolation.mode");
@@ -3934,7 +3955,10 @@ struct AnimationPanel::State {
                     return;
                 }
                 edits.edits.front().value->time = *tick;
-                if (numeric) edits.edits.front().value->value = *number;
+                if (numeric) {
+                    // Untouched text keeps the stored value bit for bit.
+                    edits.edits.front().value->value = value.text() == initial_text ? initial_number : *number / factor;
+                }
             }
             const bool valid = !bezier || handles[0]->value() <= handles[2]->value();
             buttons.button(QDialogButtonBox::Ok)->setEnabled(valid);
@@ -4623,10 +4647,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         double low = std::numeric_limits<double>::max(), high = std::numeric_limits<double>::lowest();
         const auto include = [&](const AnimationTrack* row) {
             if (!row || s.hidden_tracks.contains(State::track_id(*row))) return;
+            const auto factor = display_factor(row->channel);
             for (const auto& key : row->keys)
                 if (const auto* value = std::get_if<double>(&key.value)) {
-                    low = std::min(low, *value);
-                    high = std::max(high, *value);
+                    low = std::min(low, *value * factor);
+                    high = std::max(high, *value * factor);
                 }
         };
         if (s.curve->track) include(s.curve->track);
@@ -7216,6 +7241,64 @@ bool AnimationPanel::exercise_timeline_header() {
     s.seek(0);
     s.draw();
     if (s.id != clip || *s.data != original) return fail(__LINE__);
+
+    // Rotation reads and edits in degrees everywhere, while keys keep radians.
+    auto turned = original;
+    const auto turned_track = std::ranges::find(turned.tracks, AnimationChannel::translation_x, &AnimationTrack::channel);
+    if (turned_track == turned.tracks.end() || turned_track->keys.size() < 2) return fail(__LINE__);
+    turned_track->channel = AnimationChannel::rotation;
+    const double stored = std::numbers::pi / 7;
+    for (auto& key : turned_track->keys) key.value = stored;
+    turned_track->keys.back().value = -std::numbers::pi;
+    const auto turning = turned_track->target;
+    const auto first_key = turned_track->keys.front().id;
+    const auto last_key = turned_track->keys.back().id;
+    s.edit(UpdateRig{clip, turned});
+    if (*s.data == original) return fail(__LINE__);
+    const auto turned_data = *s.data;
+    for (int i = 0; i < s.channels->count(); ++i) {
+        s.channels->setCurrentIndex(i);
+        if (s.active_track() && s.active_track()->target == turning &&
+            s.active_track()->channel == AnimationChannel::rotation) break;
+    }
+    s.selected_keys = {last_key};
+    s.draw();
+    if (!s.key_details->toolTip().contains("Value -180°") ||
+        !s.curve->accessibleDescription().contains("Value -180°") || s.curve->low > -179.9 || s.curve->high < 25.7 ||
+        std::abs(s.curve->y(-std::numbers::pi) - s.curve->axis_y(-180)) > 1e-9 ||
+        std::abs(s.curve->value(s.curve->axis_y(-90)) + std::numbers::pi / 2) > 1e-9) return fail(__LINE__);
+    const auto edit_value = [&](const QString& shown, const QString& typed) {
+        bool matched = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* field = dialog->findChild<QLineEdit*>("animation.key.value");
+            auto* position = dialog->findChild<QLineEdit*>("animation.key.frame");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            matched = field && position && buttons && field->text().startsWith(shown);
+            if (!matched) { dialog->reject(); return; }
+            if (typed.isEmpty()) position->setText("1");
+            else field->setText(typed);
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        s.change_curve();
+        return matched;
+    };
+    const auto value_of = [&](std::uint64_t key) {
+        return std::get<double>(std::ranges::find(s.active_track()->keys, key, &AnimationKey::id)->value);
+    };
+    if (!edit_value("-180", "90") || std::abs(value_of(last_key) - std::numbers::pi / 2) > 1e-12 ||
+        !s.actions.invoke("history.undo") || *s.data != turned_data) return fail(__LINE__);
+    // Moving a key without touching its value keeps the stored number exactly.
+    s.selected_keys = {first_key};
+    s.draw();
+    if (!edit_value("25.714", {}) || value_of(first_key) != stored || *s.data == turned_data ||
+        !s.actions.invoke("history.undo") || *s.data != turned_data) return fail(__LINE__);
+    s.selected_keys.clear();
+    if (!undone()) return fail(__LINE__);
+    s.channels->setCurrentIndex(0);
+    s.seek(0);
+    s.draw();
     qInfo("Native Timeline frame snapping, group diamonds, header fields and clip switching verified");
     return true;
 }
@@ -7240,7 +7323,7 @@ bool AnimationPanel::exercise_timeline_layout() {
     if (AnimationCanvas::grid_interval(10, 120, 20) != 2 ||
         AnimationCanvas::grid_interval(10, 80, 20) != 2.5 ||
         AnimationCanvas::grid_interval(2000, 100, 20) != 500) return fail(__LINE__);
-    if (s.curve->y(s.curve->high) < s.curve->ruler_height() + 8 ||
+    if (s.curve->axis_y(s.curve->high) < s.curve->ruler_height() + 8 ||
         std::abs(s.curve->value(s.curve->y(0.75)) - 0.75) > 1e-8) return fail(__LINE__);
     if (!s.active_track() || s.curve->active_channel.isEmpty() ||
         s.curve->active_channel != s.channels->currentText()) return fail(__LINE__);
