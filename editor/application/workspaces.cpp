@@ -334,20 +334,19 @@ void Workspaces::apply_default(const QString& name) {
         window_.removeDockWidget(diagnostics);
     }
 
+    // Join each tab group directly. Adding a dock to an area first makes Qt take it out again, which shows
+    // every tab bar and can crash on one that Qt has already deleted.
     // Stable spatial identity: panels keep their side and order across every preset and mode.
     window_.addDockWidget(Qt::LeftDockWidgetArea, docks_[0]);
     window_.addDockWidget(Qt::RightDockWidgetArea, docks_[1]);
-    window_.addDockWidget(Qt::RightDockWidgetArea, docks_[3]);
     window_.tabifyDockWidget(docks_[1], docks_[3]);
 
     window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
     if (console) {
-        window_.addDockWidget(Qt::BottomDockWidgetArea, console);
         window_.tabifyDockWidget(docks_[2], console);
         console->setVisible(name == "Animation");
     }
     if (diagnostics) {
-        window_.addDockWidget(Qt::BottomDockWidgetArea, diagnostics);
         window_.tabifyDockWidget(docks_[2], diagnostics);
         diagnostics->hide();
     }
@@ -1909,6 +1908,35 @@ bool Workspaces::exercise() {
         window_.dockWidgetArea(docks_[0]) != Qt::LeftDockWidgetArea ||
         window_.dockWidgetArea(docks_[1]) != Qt::RightDockWidgetArea) return fail(__LINE__);
     if (!exercise_migration()) return fail(__LINE__);
+    // The first visit to a tab has no saved layout. Panels outside the presets may share a tab group
+    // with a main panel then, as in layouts saved by earlier versions.
+    const auto arrangement = window_.saveState(layout_version);
+    const auto saved_layouts = layouts_;
+    QList<QDockWidget*> others;
+    for (auto* dock : window_.findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly))
+        if (std::ranges::find(docks_, dock) == docks_.end()) others.append(dock);
+    for (const auto from : {input::EditorTab::rig, input::EditorTab::mesh, input::EditorTab::weights})
+        for (const auto to : {input::EditorTab::rig, input::EditorTab::mesh, input::EditorTab::weights})
+            for (auto* anchor : docks_) {
+                if (from == to) continue;
+                if (!open_tab(from)) return fail(__LINE__);
+                anchor->show();
+                for (auto* dock : others) {
+                    window_.removeDockWidget(dock);
+                    window_.tabifyDockWidget(anchor, dock);
+                    dock->show();
+                }
+                QCoreApplication::processEvents();
+                for (auto* dock : others.sliced(1)) dock->hide();
+                layouts_.remove(preset_for(to));
+                if (!open_tab(to) || docks_[0]->isHidden() || docks_[1]->isHidden() || docks_[3]->isHidden() ||
+                    !docks_[2]->isHidden() || !window_.tabifiedDockWidgets(docks_[1]).contains(docks_[3]))
+                    return fail(__LINE__);
+                for (auto* dock : others) dock->hide();
+            }
+    if (!activate("Rigging") || !restore(arrangement)) return fail(__LINE__);
+    layouts_ = saved_layouts;
+    qInfo("First visits to every Setup tab verified");
     if (!activate("Weight Painting") || docks_[0]->isHidden()) return fail(__LINE__);
     if (!save_as("Custom Test") || !rename_custom("Renamed Test") || tab_ != input::EditorTab::weights)
         return fail(__LINE__);
