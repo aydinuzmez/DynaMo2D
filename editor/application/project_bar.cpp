@@ -478,12 +478,20 @@ bool ProjectBar::exercise() {
     const auto undo = undo_->isEnabled(), redo = redo_->isEnabled();
     sync_document({}, false, false, false);
     bool ok = name_->accessibleName() == "Untitled" && modified_->isHidden();
+    auto note = [&ok, reported = false](int line) mutable {
+        if (ok || reported) return;
+        reported = true;
+        qWarning() << "Project bar check failed before line" << line << QApplication::applicationState();
+    };
+    note(__LINE__);
     const auto filename = QString(180, 'a') + ".dynamo";
     sync_document(filename, true, true, false);
-    row->resize(270, original.height());
+    // Three quick buttons and the document minimum need 160 px beside the strip.
+    row->resize(row->quickStrip->sizeHint().width() + 150, original.height());
     row->layout()->activate();
     ok &= logo_->toolButtonStyle() == Qt::ToolButtonIconOnly && !undo_->isVisibleTo(row) &&
           !modified_->isHidden() && name_->toolTip() == filename && name_->text().contains(QChar(0x2026));
+    note(__LINE__);
     row->resize(original);
     sync_document(path, dirty, undo, redo);
     for (const auto& [id, action] : actions_.actions()) {
@@ -494,6 +502,7 @@ bool ProjectBar::exercise() {
     for (const auto* name : {"dynamo.project-bar.export", "dynamo.project-bar.panels"}) {
         const auto* button = row->sideStrip->findChild<QToolButton*>(name);
         ok &= button && button->menu() && !button->menu()->isEmpty();
+        note(__LINE__);
     }
     auto* menu = logo_->menu();
     const auto& buttons = row->quick;
@@ -506,6 +515,7 @@ bool ProjectBar::exercise() {
     }
     ok &= buttons.first()->property("commandId").toString() == "project.save" && search_ &&
           find_menu_action(*menu, "editor.command_search") && find_menu_action(*menu, "project.save_as");
+    note(__LINE__);
     const auto all_hidden = [&buttons, row](bool hidden) {
         return std::all_of(buttons.begin(), buttons.end(), [hidden, row](const auto* button) {
             return button->isVisibleTo(row) != hidden;
@@ -518,9 +528,12 @@ bool ProjectBar::exercise() {
     open_menu();
     project->popup(menu->mapToGlobal(QPoint(menu->width(), 0)));
     ok &= menu->isVisible() && project->isVisible();
+    note(__LINE__);
     ok &= QMetaObject::invokeMethod(qApp, "applicationStateChanged", Qt::DirectConnection,
                                     Q_ARG(Qt::ApplicationState, Qt::ApplicationInactive));
+    note(__LINE__);
     ok &= !menu->isVisible() && !project->isVisible() && !QApplication::activePopupWidget();
+    note(__LINE__);
     for (auto key : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Down}) {
         sync_document(key == Qt::Key_Space ? QString{} : filename, key != Qt::Key_Space, undo, redo);
         row->layout()->activate();
@@ -534,15 +547,19 @@ bool ProjectBar::exercise() {
               (modified_->isHidden() || modified_->x() == markerX) &&
               logo_->x() + logo_->width() == dividerX && nameRect.x() > dividerX &&
               menu->mapToGlobal(QPoint(menu->width(), 0)).x() >= row->divider->mapToGlobal(QPoint()).x();
+        note(__LINE__);
         ok &= menu->isVisible() && menu->activeAction() == find_menu_action(*menu, "project.new") &&
               menu->actions().first() == menu->activeAction() && all_hidden(true) &&
               !logo_->accessibleDescription().isEmpty() && logo_->width() <= menu->width();
+        note(__LINE__);
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(menu, &escape);
         row->layout()->activate();
         ok &= row->divider->x() == dividerX && name_->geometry() == nameRect;
+        note(__LINE__);
         ok &= !menu->isVisible() && logo_->width() == closedWidth && all_hidden(quickHidden) &&
               logo_->accessibleDescription().isEmpty();
+        note(__LINE__);
         menu->hide();
     }
     sync_document(path, dirty, undo, redo);

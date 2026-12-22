@@ -29,6 +29,12 @@ inline constexpr const char* add_constraints[] = {
 inline constexpr const char* add_character[] = {"editor.new.new_skin", "character.link", "character.link_external"};
 inline constexpr const char* add_motion[] = {"animation.create", "animation.events", "animation.audio_import"};
 
+inline constexpr const char* draw_order_steps[] = {
+    "editor.selection.draw_order_top", "editor.selection.draw_order_up", "editor.selection.draw_order_up_5",
+    "editor.selection.draw_order_down", "editor.selection.draw_order_down_5", "editor.selection.draw_order_bottom"};
+inline constexpr const char* selection_commands[] = {
+    "selection.all", "selection.clear", "selection.next", "selection.previous", "selection.manage_groups"};
+
 /// Every create command, grouped in the order used by the Add menu.
 inline constexpr CommandGroup add_groups[] = {
     {"Bones", add_bones}, {"Artwork", add_artwork}, {"Constraints", add_constraints},
@@ -68,7 +74,9 @@ class RowMenuButton final : public QToolButton {
         setText(QStringLiteral("⋯"));
         setAccessibleName("Item menu");
         setToolTip("Item menu");
-        setAutoRaise(true);
+        setStyleSheet("QToolButton { background: transparent; border: none; border-radius: 4px; padding: 0; }"
+                      "QToolButton:hover { background: #2e3642; }"
+                      "QToolButton:pressed { background: #304a60; }");
         // The tree keeps focus. Its context menu key opens the same menu.
         setFocusPolicy(Qt::NoFocus);
         hide();

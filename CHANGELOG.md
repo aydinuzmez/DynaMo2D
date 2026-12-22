@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added command search, a hierarchy **+ Add** menu and an item menu button. The project bar now shows Save, Undo, Redo, Export, Panels and Search. New, Open and Save As remain in the logo menu, and tool and rig command groups moved under More Commands. Native verification is pending.
+- Added command search, a hierarchy **+ Add** menu and an item menu button. The project bar now shows Save, Undo, Redo, Export, Panels and Search. New, Open and Save As remain in the logo menu, and tool and rig command groups moved under More Commands. Three older native viewport and attachment test failures remain open.
 
 - Simplified the macOS application menu to About DynaMo and Quit DynaMo. About displays the editor logo, build version and attribution. Preferences remain under Settings in the logo menu.
 

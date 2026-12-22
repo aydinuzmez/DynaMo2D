@@ -2611,11 +2611,21 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 [Issue #312](https://github.com/aydinuzmez/DynaMo2D/issues/312) tracks DYN-P07-AC05-S02. Testing / PARTIAL on a local macOS ARM64 Release candidate based on `7632e07`.
 
 - Background preset: 134 of 134 tests passed, including the new `editor.command-catalog` test for homes, unavailable reasons, filtering and ranking.
-- UI inventory suite: 16 of 16 passed. It fails when a registered action has no home or the catalog names an action that no longer exists. The corrected inventory lists 333 actions.
-- `editor.input` passed once. It carries the native label.
-- Offscreen Qt 6.10.2 renders of the project bar, logo menu, Add menu, command search and item button were inspected with inventory labels and stub menus. In that harness, Down and Return selected the second result, and Return on an unavailable command left the dialog open. This does not cover the integrated editor.
+- UI inventory suite: 17 of 17 passed. It fails when a registered action has no home, when the catalog names an action that no longer exists, or when an Add or item menu command is missing from its menu source. The corrected inventory lists 344 actions.
+- Native preset: 57 of 60 passed in the full macOS ARM64 run on the integrated change. `editor.workspaces` passed after its first run exposed 11 actions without a home and a compact width check that assumed six quick buttons. A final button styling edit followed. The build, the background preset and `editor.workspaces` were rerun after it.
+- A live window capture confirmed the project bar, + Add and the item menu button.
 
-Not run: the native workspace, rig and smoke tests, which include updated project bar checks. Integrated focus restoration, the item menu for each object type, physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+Open native failures, all reproduced with the editor sources from `7632e07`:
+
+| Test | Result | Observation |
+|---|---|---|
+| `editor.clipping-attachment` | Fails on every run | Masked and full captures differ by 8 px in height. Also fails with the editor sources from `9974d87`. |
+| `editor.gpu-viewport-topology` | Fails on every run | `mesh.viewport_split` does not commit. Also fails with the editor sources from `9974d87`. |
+| `editor.attachment-authoring` | Intermittent | Failed 4 of 5 previous-source runs and 3 of 5 new runs. |
+
+Early `editor.workspaces` repeats also failed three times at different steps, including a missing active window. One step gave no message, so the cause is unconfirmed. In the later alternating comparison the previous and new editors each passed 14 of 14. The project bar check now names the failing line.
+
+The item menu for each object type, command search inside the running editor, physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## In-window project menu
 

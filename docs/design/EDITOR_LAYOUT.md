@@ -1,6 +1,6 @@
 # Editor layout and command placement
 
-Status: owner-approved target design (2026-12-22). Slice 1 (menus) is implemented locally and awaits native
+Status: owner-approved target design (2026-12-22). Slice 1 (menus) is implemented locally with partial macOS
 verification under [issue #312](https://github.com/aydinuzmez/DynaMo2D/issues/312). Slices 2 to 4 are **not
 implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
@@ -199,15 +199,16 @@ Slice 1 reuses registered actions and carries the least risk. Slice 3 is the lar
 ## Evidence and limits
 
 The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
-not run editor code. Slice 1 has windowless tests and offscreen renders only. Native macOS and
-Windows, screen reader and performance evidence does not exist for this design.
+not run editor code. Slice 1 has partial native macOS evidence. Windows, screen reader and
+performance evidence does not exist for this design.
 
 ## Command map
 
-Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 28 more registered
-actions that the inventory had missed: the four window-level actions below and 24 hierarchy navigation actions
-(`editor.tree.*`, Shortcut only). It also added `editor.command_search`. The inventory now lists 333. The counts
-in this document exclude those 29.
+Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
+actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
+(`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 344. The counts in this
+document exclude those 40.
 
 | Action | Home |
 |---|---|

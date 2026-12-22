@@ -110,6 +110,16 @@ class SurfaceInventoryTests(unittest.TestCase):
                          "registered actions without a home")
         self.assertEqual(sorted(set(placed) - ids), [], "homes for actions that no longer exist")
 
+    def test_add_and_item_menus_hold_their_commands(self):
+        catalog = designer.read("editor/input/command_catalog.cpp")
+        menus = designer.read("editor/application/hierarchy_menus.hpp")
+        controls = designer.read("editor/application/rig_controls.hpp")
+        item_menu = controls[controls.index("void populate_type_menu("):controls.index("void add(QMenu* menu, QString id")]
+        for home, source in (("add", menus), ("item_menu", item_menu + menus)):
+            ids = re.findall(r'\{"([a-z0-9_.]+)", CommandHome::' + home + r"\}", catalog)
+            self.assertTrue(ids)
+            self.assertEqual([i for i in ids if f'"{i}"' not in source], [], home)
+
     def test_window_and_tree_actions_are_listed(self):
         by_id = {a["id"]: a for a in designer.inventory_snapshot()["actions"]}
         self.assertEqual(by_id["settings.editor"]["home"], "Settings")
@@ -117,6 +127,8 @@ class SurfaceInventoryTests(unittest.TestCase):
             self.assertEqual(by_id[action_id]["home"], "Application")
         for action_id in ("editor.tree.search_next", "editor.tree.parent", "editor.tree.next_sibling_bone"):
             self.assertEqual(by_id[action_id]["home"], "Hierarchy")
+        for action_id in ("editor.selection.draw_order_top", "animation.interpolation.bezier.graph"):
+            self.assertIn(action_id, by_id)
 
     def test_every_toolbar_action_has_a_row(self):
         snapshot = designer.inventory_snapshot()

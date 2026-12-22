@@ -2972,7 +2972,7 @@
                   "evidence": [
                     "docs/development/PHASE_07_VERIFICATION.md#task-menus-and-command-search"
                   ],
-                  "acceptance_evidence": "The macOS ARM64 Release background preset passed 134 tests and the UI inventory suite passed 16, including one home per registered action. Offscreen renders were inspected. Native editor tests and Windows remain unverified.",
+                  "acceptance_evidence": "The macOS ARM64 Release background preset passed 134 tests and the UI inventory suite passed 17, including one home per registered action. The native preset passed 57 of 60. The three failures reproduce with the previous editor sources. Windows remains unverified.",
                   "scope": "Core",
                   "feature_priority": "Should Have",
                   "release": "v1.0",

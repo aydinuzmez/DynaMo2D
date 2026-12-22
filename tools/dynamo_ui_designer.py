@@ -646,19 +646,9 @@ def iterated_literal(region: str, offset: int, variable: str) -> list[list[str]]
         start = body.find("std::tuple{", cursor)
         if start < 0:
             break
-        fields, end = [], start + len("std::tuple{")
-        while True:
-            q = body.find('"', end)
-            if q < 0:
-                break
-            r = body.find('"', q + 1)
-            fields.append(body[q + 1:r])
-            end = body.find(",", r)
-            if end < 0:
-                break
-            end += 1
-        entries.append(fields)
-        cursor = max(end, start + 1)
+        following = body.find("std::tuple{", start + 1)
+        cursor = following if following >= 0 else len(body)
+        entries.append(re.findall(r'"([^"]*)"', body[start:cursor]))
     return entries if entries else None
 
 
@@ -733,14 +723,13 @@ def interpolation_id(text: str, offset: int) -> tuple[str, list[tuple[str, str, 
         return None
     prefix_end = text.find('"', prefix + len('QStringLiteral("'))
     key_prefix = text[prefix + len('QStringLiteral("'):prefix_end]
-    action_prefix = "action" in head[:brace] and "QStringLiteral(" in text[prefix:offset]
     body = text[open_at:offset]
     suffixes = re.findall(r'(?:std::tuple)?\{\s*"[^"]+"\s*,\s*"([a-z]+)"', body) or re.findall(r'std::tuple\{"[^"]+"\s*,\s*"([a-z]+)"', body)
     if not suffixes:
         return None
     # the registered action name may be "animation.interpolation." + suffix or prefix + suffix
     id_base = key_prefix if key_prefix.endswith(".") else "animation.interpolation."
-    views = ("." + view if action_prefix else "") and (".graph", ".dopesheet")
+    views = (".graph", ".dopesheet")
     entries = []
     for suffix in suffixes:
         base = id_base + suffix

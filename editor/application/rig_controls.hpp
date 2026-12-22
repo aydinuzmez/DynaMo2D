@@ -98,6 +98,13 @@ class RigControls {
         add_button->setFocusPolicy(Qt::StrongFocus);
         add_button->setProperty("dynamo.menuTrigger", true);
         add_button->setPopupMode(QToolButton::InstantPopup);
+        add_button->setMinimumHeight(24);
+        add_button->setStyleSheet(
+            "QToolButton { background: #262c36; border: 1px solid #343d49; border-radius: 4px; padding: 2px 20px 2px 8px; }"
+            "QToolButton:hover { background: #2e3642; }"
+            "QToolButton:pressed { background: #304a60; }"
+            "QToolButton:focus { border-color: #9acbff; }"
+            "QToolButton::menu-indicator { width: 8px; height: 8px; subcontrol-position: right center; right: 6px; }");
         auto* add_menu = new QMenu(add_button);
         add_menu->setObjectName("dynamo.hierarchy.add-menu");
         add_menu->setAccessibleName("Add");
@@ -8180,6 +8187,7 @@ class RigControls {
                      "animation.copy_bone_pose"});
         } else if (is(std::type_identity<SlotDefinition>{})) {
             add_submenu("Add Attachment", std::span{ui::add_artwork}.subspan(1, 6));
+            add_submenu("Move in Draw Order", ui::draw_order_steps);
             add_all({"rig.slot_attachment", "rig.slot_configure", "rig.draw_order", "rig.animate_order_top",
                      "rig.animate_order_bottom"});
         } else if (is(std::type_identity<RegionDefinition>{})) {
@@ -8189,7 +8197,7 @@ class RigControls {
         } else if (is(std::type_identity<ConstraintDefinition>{})) {
             add_all({"rig.constraint_configure"});
         } else if (is(std::type_identity<SkinDefinition>{})) {
-            add_all({"rig.skin_configure", "rig.skin_default"});
+            add_all({"rig.skin_select", "rig.skin_configure", "rig.skin_default"});
         } else if (is(std::type_identity<PathAttachmentDefinition>{})) {
             add_all({"rig.path_configure"});
         } else if (is(std::type_identity<BoundingBoxAttachmentDefinition>{})) {
@@ -8236,6 +8244,10 @@ class RigControls {
                 add_action(id);
         }
         if (viewport_.selected_objects().size() == 1 && row) populate_type_menu(context, *row);
+        context.addSeparator();
+        auto* selection = context.addMenu("Selection");
+        selection->setToolTipsVisible(true);
+        ui::add_commands(*selection, actions_, ui::selection_commands);
     }
     template<class Definition> bool has_rig_type() const {
         const auto& project = viewport_.document();
