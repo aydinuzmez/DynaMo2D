@@ -19,6 +19,8 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] const AnimationTrack* current_channel(ObjectId clip) const;
     void register_views(QMenu& menu, input::ActionRegistry& registry);
     void on_mode_change(std::function<void()> before, std::function<void(bool)> after);
+    /// Reports the current clip name now and after every change. The name is empty without a clip.
+    void on_clip_change(std::function<void(const QString&)> callback);
     /// The setup value is the neutral value when the property has no existing key at the playhead.
     [[nodiscard]] double deformation_value(ObjectId target, AnimationChannel channel, double setup) const;
     /// Reports an authored key for this channel at the current Animate playhead.

@@ -166,7 +166,8 @@ the viewport and never covers the artwork.
   Sync with graph, selected-key operations, Duration, Crossfade and Audio. A footer button names active modes
   that would otherwise stay hidden in the menu.
 - Repeat stays beside the playback buttons as well, because its state affects every playback.
-- **Not in slice 4:** the slim bar for setup tabs.
+- In Rig, Mesh and Weights a slim bar replaces the closed panel. It names the current clip and opens Animate. It
+  hides while the Animation panel is open and while the viewport fills the window.
 
 ### Owner decisions for slice 4
 

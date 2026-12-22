@@ -1453,6 +1453,7 @@ struct AnimationPanel::State {
     input::ActionRegistry& actions;
     std::function<void()> mode_changing;
     std::function<void(bool)> mode_changed;
+    std::function<void(const QString&)> clip_changed;
     QComboBox *clips{}, *channels{};
     QToolButton* auto_key_button{};
     QToolButton* key_button{};
@@ -2279,6 +2280,7 @@ struct AnimationPanel::State {
             clip_picker->setCurrentIndex(clips->currentIndex());
             clip_picker->setToolTip(clips->currentText());
         }
+        if (clip_changed) clip_changed(clips->currentText());
         if (overview) {
             const auto clip = viewport.document().object(id);
             const auto name = clip ? QString::fromStdString(clip->name) : QString{};
@@ -5378,6 +5380,11 @@ void AnimationPanel::stage_authoring_values(std::span<const AnimationPreviewValu
 void AnimationPanel::on_mode_change(std::function<void()> before, std::function<void(bool)> after) {
     state_->mode_changing = std::move(before);
     state_->mode_changed = std::move(after);
+}
+
+void AnimationPanel::on_clip_change(std::function<void(const QString&)> callback) {
+    state_->clip_changed = std::move(callback);
+    if (state_->clip_changed) state_->clip_changed(state_->clips->currentText());
 }
 
 bool AnimationPanel::is_animating() const noexcept {

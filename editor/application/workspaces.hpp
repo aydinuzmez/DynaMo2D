@@ -25,6 +25,7 @@ namespace foundation::input { class ActionRegistry; class ShortcutManager; }
 
 namespace foundation {
 
+class AnimationBar;
 class Viewport;
 
 /// Owns session layout preferences only. The viewport and document remain in the main window.
@@ -48,6 +49,8 @@ class Workspaces {
     void set_authoring_context(const QString& context);
     void set_main_window_minimized(bool minimized);
     void sync_panels();
+    /// Names the current clip in the bar that replaces the closed Animation panel in Setup.
+    void set_clip(const QString& name);
     void toggle_tools();
     void open_view_menu();
     void sync_shortcut_hints(const input::ShortcutManager& shortcuts);
@@ -68,6 +71,7 @@ class Workspaces {
     void build_tools(input::ActionRegistry& actions);
     void update_tools();
     void update_tool_guidance();
+    void update_animation_bar();
     void show_rig_controls();
     void show_deformation_tools();
     void persist();
@@ -82,6 +86,7 @@ class Workspaces {
     QSettings& settings_;
     std::array<QDockWidget*, 4> docks_;
     ToolStrip* strip_{};
+    AnimationBar* animation_bar_{};
     QMap<QString, QByteArray> layouts_;
     QMap<QString, int> custom_tabs_;
     QString active_;

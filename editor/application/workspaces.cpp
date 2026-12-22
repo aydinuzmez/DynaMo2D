@@ -1,5 +1,6 @@
 #include <QScopeGuard>
 #include "workspaces.hpp"
+#include "animation_bar.hpp"
 #ifdef Q_OS_MACOS
 #include "dock_reopen_macos.hpp"
 #endif
@@ -215,6 +216,7 @@ bool Workspaces::restore(const QByteArray& layout) {
             window_.raise();
             QCoreApplication::processEvents();
         }
+        update_animation_bar();
         return true;
     }
     window_.restoreState(previous, layout_version);
@@ -250,6 +252,10 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     auto* center = window_.centralWidget();
     strip_ = new ToolStrip(center, actions);
     if (center && center->layout()) center->layout()->addWidget(strip_);
+    animation_bar_ = new AnimationBar(window_, actions);
+    // Qt reports this while it rearranges docks, so wait until it has finished.
+    QObject::connect(docks_[2], &QDockWidget::visibilityChanged, animation_bar_, [this] { update_animation_bar(); },
+                     Qt::QueuedConnection);
     strip_->set_collapsed(settings_.value("workspace/v3/tools_hidden", false).toBool());
     strip_->on_collapsed_changed([this](bool collapsed) {
         settings_.setValue("workspace/v3/tools_hidden", collapsed);
@@ -364,6 +370,7 @@ void Workspaces::apply_default(const QString& name) {
     window_.resizeDocks({docks_[0]}, {280}, Qt::Horizontal);
     window_.resizeDocks({docks_[1]}, {320}, Qt::Horizontal);
     if (!docks_[2]->isHidden()) window_.resizeDocks({docks_[2]}, {animate_ ? 240 : 220}, Qt::Vertical);
+    update_animation_bar();
 }
 
 std::optional<bool> Workspaces::preset_mode(const QString& name) {
@@ -455,12 +462,12 @@ void Workspaces::reset() {
 
 void Workspaces::maximize_viewport() {
     if (!maximized_layout_.isEmpty()) {
-        restore(maximized_layout_);
-        maximized_layout_.clear();
+        restore(std::exchange(maximized_layout_, {}));
         return;
     }
     maximized_layout_ = window_.saveState(layout_version);
     for (auto* dock : window_.findChildren<QDockWidget*>()) dock->hide();
+    update_animation_bar();
 }
 
 QString Workspaces::settings_key() const {
@@ -528,7 +535,15 @@ void Workspaces::update_tool_guidance() {
     tool_guidance_->updateGeometry();
 }
 
+void Workspaces::set_clip(const QString& name) { animation_bar_->show_clip(name); }
+
+void Workspaces::update_animation_bar() {
+    const bool shown = !animate_ && docks_[2]->isHidden() && maximized_layout_.isEmpty();
+    if (animation_bar_->isHidden() == shown) animation_bar_->setVisible(shown);
+}
+
 void Workspaces::update_tools() {
+    update_animation_bar();
     strip_->show_tab(tab_);
     update_tool_guidance();
     if (tab_changed_) tab_changed_(tab_);
@@ -728,6 +743,41 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
             window_.dockWidgetArea(docks_[1]) != Qt::RightDockWidgetArea ||
             !window_.tabifiedDockWidgets(docks_[1]).contains(docks_[3]) || docks_[0]->isHidden() ||
             docks_[1]->isHidden() || docks_[2]->isHidden() == animate) return fail(__LINE__);
+        if (animation_bar_->isHidden() != animate) return fail(__LINE__);
+        if (!animate) {
+            // The bar gives way to the panel, and to the viewport when that fills the window.
+            auto* open = &animation_bar_->open_button();
+            if (animation_bar_->width() != window_.width() || !open->isVisible() ||
+                open->mapTo(&window_, QPoint(open->width(), 0)).x() > window_.width() ||
+                strip_->mapTo(&window_, QPoint(0, strip_->height())).y() > animation_bar_->y()) return fail(__LINE__);
+            docks_[2]->show();
+            settle();
+            if (!animation_bar_->isHidden()) return fail(__LINE__);
+            docks_[2]->hide();
+            settle();
+            if (animation_bar_->isHidden()) return fail(__LINE__);
+            maximize_viewport();
+            settle();
+            if (!animation_bar_->isHidden()) return fail(__LINE__);
+            maximize_viewport();
+            settle();
+            if (animation_bar_->isHidden()) return fail(__LINE__);
+            const auto clip = animation_bar_->clip();
+            auto* text = animation_bar_->findChild<QLabel*>("dynamo.animation-bar.clip");
+            const auto long_name = QStringLiteral("<b>Walk</b> ").repeated(40);
+            set_clip(long_name);
+            settle();
+            if (text->text() == long_name || !text->accessibleName().endsWith(long_name) || !open->isVisible() ||
+                open->mapTo(&window_, QPoint(open->width(), 0)).x() > window_.width()) return fail(__LINE__);
+            set_clip({});
+            if (text->text() != "No animation") return fail(__LINE__);
+            set_clip(clip);
+            open->click();
+            settle();
+            if (tab_ != input::EditorTab::animate || !animation_bar_->isHidden() || docks_[2]->isHidden() ||
+                !actions.invoke(action) || animation_bar_->isHidden()) return fail(__LINE__);
+            settle();
+        }
         if (window_.width() > 1080 || window_.height() > 640 || !strip_->fits() || canvas->height() < 160 ||
             canvas->mapTo(&window_, QPoint(0, canvas->height())).y() > strip_->mapTo(&window_, QPoint()).y()) {
             qWarning() << "Tool strip layout" << info.title << window_.size() << strip_->geometry()

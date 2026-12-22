@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rig, Mesh and Weights now show a slim bar in place of the closed Animation panel. It names the current clip and opens Animate.
+
 - Fixed a crash when a tab such as Weights was opened for the first time after an update from an earlier panel layout.
 
 - The last four deformer windows are gone. Warp points can be moved, rotated and scaled together in the viewport, in Setup and Animate. Driven parameters have fields, a response curve and a test input in the Inspector, and a stage strength that clips can key has its own field. A Vertex section shows the exact position and texture coordinates of a vertex, adds FFD points and lists its position after each deformation stage. In Setup, **Edit FFD Offsets in Viewport** lets the vertex tool move, rotate and scale FFD points, and **Drag Vertex UV** moves texture coordinates over the texture. The weight table of the old window and copying weights from vertex to vertex within one mesh are gone. The Weights panel assigns exact weights and copies between meshes.

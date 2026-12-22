@@ -3254,6 +3254,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                                   [controller = workspaces.get()] { if (controller) controller->sync_panels(); });
         window.project_bar = new foundation::ui::ProjectBar(window, *shortcuts, actions);
         workspaces->sync_panels();
+        if (animation_panel) animation_panel->on_clip_change([&workspaces](const QString& name) {
+            if (workspaces) workspaces->set_clip(name);
+        });
         workspaces->on_tab_changed([bar = window.project_bar](foundation::input::EditorTab tab) { bar->sync_tab(tab); });
         router->enable_menu_navigation(foundation::platform() == foundation::Platform::windows);
         window.refresh_title();

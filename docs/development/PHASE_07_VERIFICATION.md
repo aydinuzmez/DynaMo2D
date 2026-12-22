@@ -2627,7 +2627,9 @@ First failures on record: the layout check stopped because Undo keeps the advanc
 
 Follow-up based on `2d7a1c8`: the key readout, key settings and Graph now show and accept rotation in degrees, matching the Inspector. Keys, commands, scripts and project files keep radians. The header check covers the readout, axis, value mapping, a typed 90, exact Undo, and moving a key without changing its stored value. Graph was inspected in a running editor with a rotation curve alone and beside a translation curve. Five timeline tests and 135 of 135 background tests passed. The full native preset passed 68 of 68 on `915fc37`, which contains it.
 
-Open: new Bezier handles start on the straight line. A viewport click can pick another rig that overlaps the animated character. The slim bar for setup tabs is not implemented. Float and dock, audio, event and Graph editing in the new layout were not inspected by hand. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+Slim bar, local candidate based on `3b47bf3`: Rig, Mesh and Weights show the current clip and an Open Animate button while the Animation panel is closed. `editor.workspaces` checks it at 1080 x 640: full window width, no overlap with the tools, a long clip name, no clip, the open panel, the focused viewport and the switch to Animate. With ASan and UBSan the background preset passed 135 of 135, and `editor.workspaces`, `editor.preferences`, `editor.gpu-workspace-restart`, `editor.gpu-mode-integration` and `editor.gpu-timeline-layout-smoke` passed. The full native Release preset has not run on it. Playback stays limited to Animate.
+
+Open: new Bezier handles start on the straight line. A viewport click can pick another rig that overlaps the animated character. Float and dock, audio, event and Graph editing in the new layout were not inspected by hand. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Properties sections
 
