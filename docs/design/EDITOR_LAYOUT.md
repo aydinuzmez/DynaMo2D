@@ -1,0 +1,217 @@
+# Editor layout and command placement
+
+Status: owner-approved target design (2026-12-22). **Not implemented.** The current editor is described
+by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
+[the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
+slice below lands and passes its checks.
+
+The design changes placement and presentation only. Action ids, the Command API, undo and redo, mode
+rules and the project format stay as they are. DynaMo uses its own icons, colors and assets.
+
+## Problems addressed
+
+- 109 of the 304 inventoried actions open a dialog, including 29 that only edit properties of the selected object.
+- Mesh, weight and deformation tools are registered in the View menu, and some FFD commands appear in both
+  View and Mesh.
+- Preview, apply and cancel are separate commands for weight cleanup, weight copy, weight projection and
+  boundary weld.
+- Six workspace presets and a separate Setup/Animate switch describe overlapping states.
+
+## Placement rule
+
+A command lives beside the thing it affects. Each command has one primary home. Search reaches all of them.
+
+| Home | Contents | Actions | Dialogs today |
+|---|---|---:|---:|
+| Top bar | Save, Undo, Redo and the four workspace tabs | 8 | 0 |
+| Project menu | Project, import, export, scripting and settings, opened from the logo | 17 | 16 |
+| Add button | Everything that creates an object | 22 | 22 |
+| Hierarchy row menu | Commands on the selected object | 23 | 11 |
+| Properties | Values and settings of the selected object | 29 | 29 |
+| Controls panel | Rig control sliders | 4 | 3 |
+| Viewport tools | Tools for the active tab | 63 | 12 |
+| View button | Display switches and camera commands | 19 | 1 |
+| Animation panel | Playback, keys, curves, clips and audio | 64 | 12 |
+| Panels menu | Panel visibility and saved layouts | 20 | 3 |
+| Shortcut only | Keyboard variants, listed in Shortcut Settings | 35 | 0 |
+| **Total** | | **304** | **109** |
+
+The [appendix](#command-map) lists every inventoried action id and four registered actions that the inventory
+tool currently misses. New actions need a home before implementation.
+
+## Window layout
+
+| Area | Default panel | Notes |
+|---|---|---|
+| Top | Project bar | Fixed, outside the dock layout |
+| Left | Hierarchy | |
+| Center | Viewport | Tool panel at the bottom center |
+| Right | Properties, Controls and Agent as tabs | Properties replaces the Inspector title |
+| Bottom | Animation | Spans the full window width by default |
+
+Panels can be resized, tabbed together, moved to another area, hidden and restored. The Panels menu lists
+every panel, Python Console, Diagnostics, saved layouts and Restore Default Layout. In setup tabs the
+Animation panel shrinks to a slim bar that offers a switch to Animate.
+
+### Project bar
+
+From left to right: logo menu, Save, Undo, Redo, document name with unsaved marker, workspace tabs, Export,
+Panels, command search. New, Open and Save As move from the quick buttons into the logo menu.
+
+The logo menu groups commands under Project, Import, Export, Automation and Settings.
+
+### Workspace tabs
+
+The tabs are **Rig, Mesh, Weights, Animate**, in the order an author normally works. Rig, Mesh and Weights
+edit the setup. Animate edits the active clip. The tab decides the mode, so the viewport has no separate
+Setup/Animate switch. The status line states what an edit affects.
+
+The other two presets are absorbed:
+
+- **Deformation:** Animate offers Edit: Bones or Mesh points. Deformers are added and edited in Properties.
+- **Rig Controls:** the Controls panel, available in every tab.
+
+## Hierarchy
+
+A tree with colored type icons for bones, slots, images, constraints, draw order, skins, events, animations
+and audio. Icons differ in shape as well as color. The toolbar has type filters, search, collapse all, expand
+all and **+ Add**. Each row has a visibility control. The selected row shows a **⋯** button that opens the
+same menu as right click.
+
+**+ Add** groups: Bones, Artwork, Constraints, Character, Motion.
+
+## Properties
+
+Sections depend on the selected object. Fields edit in place and replace the matching dialogs.
+
+| Selection | Sections |
+|---|---|
+| Bone | Transform, Bone, Constraints with Add constraint |
+| Slot | Slot, Image |
+| Image | Image, Mesh, Deformers with Add deformer |
+
+## Viewport
+
+The tool panel changes with the tab. Every tool shows an icon and a text label. A chevron hides the panel and
+leaves a small Tools button. When space is short, spacing and sliders shrink and labels stay.
+
+| Tab | Groups |
+|---|---|
+| Rig | Tools (Create bone, Test pose), Transform values, Axes, Don't move |
+| Mesh | Edit (Vertices, Edges, Faces, UV), Change (Add point, Split edge, Delete, More), Create mesh (Trace image, Simple hull) |
+| Weights | Brush (Add, Subtract, Replace, Smooth), Size and Strength, Check (Test pose, Fix weights) |
+| Animate | Edit (Bones, Mesh points), Transform values with key buttons, Axes |
+
+- **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
+  "Test pose, setup unchanged" while it is active.
+- **Don't move** keeps the chosen images or child bones in place while a bone is edited. It builds on
+  `rig.bone_compensate`.
+- **Fix weights** offers cleanup, copy and projection. Each is one flow that previews, then applies or cancels.
+- The **View** button holds display switches, camera commands and image reload.
+
+## Animation panel
+
+- Playback, frame, clip, frame rate, Auto Key and key buttons sit above the channel list on the left. The
+  ruler, event row and keys sit on the right.
+- The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier between keys.
+- **Options** holds Repeat, Speed, Loop range, Snap to frames, Lock channel selection, Move later keys too,
+  Sync with graph, selected-key operations, Duration, Crossfade and Audio.
+
+## Agent panel
+
+The panel hosts a conversation, a proposal preview and Apply or Discard. An applied proposal is one undo step
+through the Command API. This depends on Phase 09 and is outside the slices below.
+
+## Command search
+
+Search lists every available action with its home and active shortcut. Unavailable actions explain why.
+
+## Open decisions
+
+These need owner approval before the related slice. Existing bindings stay unchanged until then.
+
+1. **Setup/Animate shortcut.** The default `cmd + TAB` may be reserved by macOS for app switching, and
+   physical delivery is unverified. Choose an additional or replacement binding.
+2. **Command search shortcut.** `F3` is already bound to Tree search next. Choose a free binding.
+3. **Placement rule in the project instructions.** Current rules keep persistent controls in dock panels. The
+   viewport tool panel is an approved exception. `AGENTS.md`, the agent workflow and the visual system need the
+   same wording before the Tools dock is retired.
+4. **Custom layouts.** Decide how saved layouts that contain the Tools and Viewport docks migrate.
+
+## Implementation slices
+
+Each slice needs a tracked issue, automated tests, a UI and UX review, and separate native evidence for macOS
+and Windows.
+
+| Slice | Scope | Acceptance |
+|---|---|---|
+| 1. Menus | Logo menu groups, + Add, row menu, Panels menu, command search | Every action id is reachable from its mapped home or search. Command identity, availability and shortcuts are unchanged. |
+| 2. Viewport tools | Tabs, per-tab tool panel, Test pose, View button | All tools fit at 1080 × 640 with labels. Keyboard, focus and accessible names are covered. Presets and saved layouts migrate. |
+| 3. Properties | Move 29 property dialogs into sections, one object type at a time | Same values, validation and undo steps as the replaced dialog. |
+| 4. Animation panel | Full-width default, footer, Options | Existing timeline, graph, keyboard and rendering tests pass. |
+
+Slice 1 reuses registered actions and carries the least risk. Slice 3 is the largest.
+
+## Evidence and limits
+
+The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
+not run editor code. No Qt implementation, native Windows, screen reader or performance evidence exists for
+this design.
+
+## Command map
+
+Generated from the 304 actions in `ui-inventory.json`. A source check found four registered actions missing from
+that inventory. The counts above exclude them.
+
+| Action | Home |
+|---|---|
+| `settings.editor` | Project menu, Settings |
+| `editor.main_menu` | Shortcut only (opens the logo menu) |
+| `editor.about` | macOS application menu, and the logo menu on other platforms |
+| `editor.quit` | macOS application menu, and the logo menu on other platforms |
+
+`editor.about` and `editor.quit` are registered on macOS only today. Correct the inventory tool in slice 1.
+
+### Top bar (8)
+
+`animation.mode`, `history.redo`, `history.undo`, `project.save`, `workspace.animation`, `workspace.mesh_editing`, `workspace.rigging`, `workspace.weight_painting`
+
+### Project menu (17)
+
+`project.atlas`, `project.browse_assets`, `project.merge`, `project.new`, `project.open`, `project.open_browse`, `project.open_recent`, `project.png_export`, `project.psd_import`, `project.psd_reimport`, `project.python_console`, `project.recover`, `project.runtime_preview`, `project.save_as`, `project.welcome`, `settings.shortcuts`, `settings.viewport`
+
+### Add button (22)
+
+`animation.audio_import`, `animation.create`, `animation.events`, `character.link`, `character.link_external`, `editor.new.new_skin`, `editor.new.new_slot`, `mesh.create_rig_control`, `rig.aim_create`, `rig.attachment_clipping`, `rig.attachment_hitbox`, `rig.attachment_mesh`, `rig.attachment_path`, `rig.attachment_point`, `rig.attachment_region`, `rig.bone_create`, `rig.constraint_create`, `rig.create`, `rig.ik_create`, `rig.path_constraint_create`, `rig.physics_constraint_create`, `rig.reference_image`
+
+### Hierarchy row menu (23)
+
+`animation.copy_bone_pose`, `character.make_unique`, `character.preview`, `character.preview_external_animation`, `character.refresh`, `character.reset_transform`, `editor.selection.draw_order_down`, `rig.animate_order_bottom`, `rig.animate_order_top`, `rig.bone_duplicate`, `rig.bone_visibility`, `rig.draw_order`, `rig.duplicate`, `rig.reparent`, `rig.skin_default`, `rig.skin_select`, `selection.all`, `selection.clear`, `selection.delete`, `selection.manage_groups`, `selection.next`, `selection.previous`, `selection.rename`
+
+### Properties (29)
+
+`character.artwork`, `character.length`, `character.mesh_attachment`, `character.reset_override`, `character.skin`, `character.translation`, `mesh.attachment_uv`, `mesh.bind_stack_strength`, `mesh.create_warp`, `mesh.create_warp_point`, `mesh.edit_character_weights`, `mesh.edit_deformation`, `mesh.edit_stack`, `mesh.inspect_geometry`, `mesh.inspect_stages`, `mesh.inspect_warp_lattice`, `mesh.warp_targets`, `rig.attachment_configure`, `rig.bone_length`, `rig.clipping_configure`, `rig.constraint_configure`, `rig.hitbox_bounds`, `rig.hitbox_configure`, `rig.image_sequence`, `rig.path_configure`, `rig.point_coordinates`, `rig.skin_configure`, `rig.slot_attachment`, `rig.slot_configure`
+
+### Controls panel (4)
+
+`mesh.create_drive`, `rig.animate_control`, `rig.edit_control`, `rig.reset_control`
+
+### Viewport tools (63)
+
+`character.commit_pose`, `character.pose_mode`, `character.reset_pose`, `editor.tools.local_axes`, `editor.tools.world_axes`, `ffd.clear_offsets`, `ffd.copy_pose`, `ffd.paste_pose`, `ffd.reset_to_setup`, `ffd.rotate`, `ffd.scale`, `ffd.scale_x`, `ffd.scale_y`, `ffd.soft.exponent`, `ffd.soft.radius`, `ffd.soft.toggle`, `ffd.translate`, `mesh.apply_boundary_weld`, `mesh.apply_weight_cleanup`, `mesh.apply_weight_copy`, `mesh.apply_weight_projection`, `mesh.cancel_boundary_weld`, `mesh.drag_attachment_uv`, `mesh.edit`, `mesh.edit_warp_lattice`, `mesh.from_region`, `mesh.generate_hull`, `mesh.preview_boundary_weld`, `mesh.preview_weight_cleanup`, `mesh.preview_weight_copy`, `mesh.preview_weight_projection`, `mesh.stack_viewport_controls`, `mesh.trace_image`, `mesh.viewport_add_face`, `mesh.viewport_delete`, `mesh.viewport_edges`, `mesh.viewport_faces`, `mesh.viewport_flip`, `mesh.viewport_insert`, `mesh.viewport_select_boundary_loop`, `mesh.viewport_split`, `mesh.viewport_triangulate`, `mesh.viewport_triangulate_outline`, `mesh.viewport_uv`, `mesh.viewport_vertices`, `mesh.viewport_warp`, `mesh.viewport_weight_add`, `mesh.viewport_weight_bone`, `mesh.viewport_weight_replace`, `mesh.viewport_weight_smooth`, `mesh.viewport_weight_subtract`, `rig.bone_compensate`, `tool.create`, `tool.rotate`, `tool.scale`, `tool.shear`, `tool.translate`, `tool.weights`, `warp.clear_offsets`, `warp.reset_to_setup`, `warp.soft.exponent`, `warp.soft.radius`, `warp.soft.toggle`
+
+### View button (19)
+
+`animation.ghost_options`, `animation.ghosting`, `editor.options.bone_names`, `editor.options.show_bones`, `ffd.foldover_overlay`, `mesh.stack_preview`, `mesh.viewport_bind_overlay`, `rig.reference_visibility`, `viewport.background`, `viewport.filter`, `viewport.flip_horizontal`, `viewport.frame_all`, `viewport.frame_selection`, `viewport.grid`, `viewport.overlays`, `viewport.reload_images`, `viewport.wireframe`, `viewport.world_axes`, `viewport.zoom_100`
+
+### Animation panel (64)
+
+`animation.add_property`, `animation.audio_export`, `animation.audio_offset`, `animation.audio_remove`, `animation.auto_key`, `animation.collapse_all`, `animation.copy_keys`, `animation.curve`, `animation.curve_frame`, `animation.curve_visibility`, `animation.cut_keys`, `animation.delete_keys`, `animation.duplicate_keys`, `animation.duration`, `animation.expand_all`, `animation.first_key`, `animation.focus_playhead`, `animation.frame_rate`, `animation.interpolation.bezier`, `animation.interpolation.linear`, `animation.interpolation.stepped`, `animation.key`, `animation.key_active`, `animation.key_display_options`, `animation.key_edited`, `animation.key_selected`, `animation.key_shown`, `animation.key_tracks`, `animation.key_visibility`, `animation.last_key`, `animation.lock_channels`, `animation.loop_end`, `animation.loop_start`, `animation.mix_preview`, `animation.next_frame`, `animation.next_key`, `animation.offset_time`, `animation.paste_hold`, `animation.paste_keys`, `animation.pause`, `animation.physics_reset`, `animation.play_forward`, `animation.play_reverse`, `animation.playback_speed`, `animation.previous_frame`, `animation.previous_key`, `animation.remove_track`, `animation.repeat`, `animation.restart`, `animation.reverse_time`, `animation.scale_time`, `animation.seek_end`, `animation.seek_start`, `animation.select_channel_target`, `animation.show_dopesheet`, `animation.show_graph`, `animation.snap`, `animation.stop`, `animation.sync_time_views`, `animation.timing_adjust`, `animation.timing_offset`, `animation.timing_shift`, `animation.track`, `animation.transition`
+
+### Panels menu (20)
+
+`animation.show_timeline`, `character.show_rigs`, `diagnostics.panel`, `mesh.show_stack`, `mesh.show_tools`, `mesh.show_weights`, `view.animations`, `view.inspector`, `view.playback`, `view.rig_controls`, `view.slot_color`, `view.tools`, `view.tree`, `view.viewport_display`, `workspace.deformation`, `workspace.open_custom`, `workspace.rename_custom`, `workspace.reset`, `workspace.rig_controls`, `workspace.save_as`
+
+### Shortcut only (35)
+
+`animation.back_10`, `animation.cancel.dopesheet`, `animation.cancel.graph`, `animation.copy.dopesheet`, `animation.copy.graph`, `animation.cut.dopesheet`, `animation.cut.graph`, `animation.delete.dopesheet`, `animation.delete.graph`, `animation.forward_10`, `animation.next_clip`, `animation.paste.dopesheet`, `animation.paste.graph`, `animation.previous_clip`, `animation.refresh_tracks`, `animation.select_all.dopesheet`, `animation.select_all.graph`, `editor.general.next_skin`, `editor.general.previous_skin`, `editor.tools.nudge_down`, `editor.tools.nudge_down_10`, `editor.tools.nudge_left`, `editor.tools.nudge_left_10`, `editor.tools.nudge_right`, `editor.tools.nudge_right_10`, `editor.tools.nudge_up`, `editor.tools.nudge_up_10`, `selection.add.<n>`, `selection.set.<n>`, `selection.store.<n>`, `tool.last`, `viewport.demo`, `viewport.pan_drag`, `viewport.zoom_drag`, `workspace.maximize_viewport`
