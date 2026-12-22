@@ -54,8 +54,10 @@ inline constexpr ToolItem mesh_change[] = {
 inline constexpr ToolItem mesh_more[] = {
     {"mesh.viewport_add_face"}, {"mesh.viewport_flip"}, {"mesh.viewport_triangulate"},
     {"mesh.viewport_triangulate_outline"}, {"mesh.viewport_select_boundary_loop"}, {nullptr},
-    {"mesh.edit"}, {"mesh.edit_warp_lattice"}, {"mesh.stack_viewport_controls"}, {"mesh.drag_attachment_uv"},
-    {nullptr},
+    {"mesh.edit"}, {"mesh.edit_warp_lattice"}, {"mesh.stack_viewport_controls"}, {"mesh.drag_vertex_uv"},
+    {"mesh.drag_attachment_uv"}, {nullptr},
+    {"ffd.edit_offsets"}, {"ffd.translate"}, {"ffd.rotate"}, {"ffd.scale"}, {"ffd.scale_x"}, {"ffd.scale_y"},
+    {"ffd.soft.toggle"}, {"ffd.soft.radius"}, {"ffd.soft.exponent"}, {"ffd.copy_pose"}, {"ffd.paste_pose"},
     {"ffd.clear_offsets"}};
 inline constexpr ToolItem mesh_create[] = {
     {"mesh.trace_image", "Trace image"}, {"mesh.generate_hull", "Simple hull"}, {"mesh.from_region", "From image…"}};

@@ -948,7 +948,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !in_section("dynamo.file-menu", "Project", "project.open_browse"))
         return fail(__LINE__);
     if (!check_menu_structure("dynamo.view-menu", {"history.undo", "history.redo"},
-            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 14, 21, 5, 4}) ||
+            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 15, 22, 5, 4}) ||
         menu_section("dynamo.view-menu", "history.undo") != "<root>" ||
         !in_section("dynamo.view-menu", "Selection", "selection.manage_groups") ||
         !in_section("dynamo.view-menu", "Tools", "editor.tools.nudge_up_10") ||
@@ -969,7 +969,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !in_section("dynamo.rig-menu", "Pose", "character.pose_mode"))
         return fail(__LINE__);
     if (!check_menu_structure("dynamo.mesh-menu", {"mesh.edit", "mesh.edit_character_weights"},
-            {"Geometry", "Deformation and Controls", "Warp", "FFD"}, {4, 12, 5, 13}) ||
+            {"Geometry", "Deformation and Controls", "Warp", "FFD"}, {4, 12, 5, 14}) ||
         !in_section("dynamo.mesh-menu", "Geometry", "mesh.show_tools") ||
         !in_section("dynamo.mesh-menu", "Deformation and Controls", "mesh.create_drive") ||
         !in_section("dynamo.mesh-menu", "Warp", "mesh.warp_targets") ||

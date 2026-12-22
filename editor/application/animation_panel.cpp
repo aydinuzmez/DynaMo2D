@@ -5928,6 +5928,8 @@ bool AnimationPanel::exercise_ffd_keys(ObjectId clip, const std::array<ObjectId,
 bool AnimationPanel::exercise_deformation(const std::function<bool(ObjectId)>& direct_edit) {
     auto& s = *state_;
     auto& project = s.viewport.document();
+    // An earlier check replaced the project. The panel takes that in before a clip is chosen.
+    refresh();
     for (const auto candidate : project.children()) {
         const auto record = project.object(candidate);
         if (record && record->name == "Torso Bend") {

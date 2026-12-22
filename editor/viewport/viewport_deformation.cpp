@@ -93,6 +93,12 @@ void Viewport::select_mesh_vertex(ObjectId mesh, MeshVertexId vertex) {
     const auto found = std::ranges::find(geometry->vertices, vertex, &MeshVertex::id);
     if (found == geometry->vertices.end()) return;
     const auto index = static_cast<std::uint32_t>(found - geometry->vertices.begin());
+    if (mesh_selection_ == decltype(mesh_selection_){{index, index, index}} &&
+        mesh_selection_topology_ == geometry->topology_revision) return;
+    // A staged weight preview belongs to the vertices that were selected when it was made.
+    cancel_weight_cleanup();
+    cancel_weight_copy();
+    cancel_boundary_weld();
     mesh_selection_ = {{index, index, index}};
     mesh_selection_topology_ = geometry->topology_revision;
     availability_dirty_ = true;
@@ -140,6 +146,7 @@ void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId w
     mesh_attachment_ = attachment;
     mesh_warp_ = warp;
     // Every visit to the tool starts with plain movement.
+    ffd_setup_ = false;
     if (tool != MeshTool::warp || mesh_tool_ != MeshTool::warp) warp_transform_ = FfdTransform::translate;
     mesh_tool_ = tool;
     availability_dirty_ = true;
@@ -661,6 +668,226 @@ private:
     Vector2 initial_{};
     Vector2 offset_{};
 };
+
+/// Picks vertices of a mesh over its texture and drags their coordinates.
+class VertexUvCanvas final : public QWidget {
+public:
+    VertexUvCanvas(const MeshDefinition& mesh, const Transform2D& mapping, QImage texture, std::set<std::uint32_t> selected,
+                   QWidget* parent)
+        : QWidget(parent), mapping_(mapping), texture_(std::move(texture)), selected_(std::move(selected)) {
+        setObjectName(QStringLiteral("mesh.vertex_uv_canvas"));
+        setAccessibleName(QStringLiteral("Texture and vertex texture coordinates"));
+        setMinimumSize(360, 360);
+        setFocusPolicy(Qt::StrongFocus);
+        bounds_.expand(Vector2{0, 0});
+        bounds_.expand(Vector2{1, 1});
+        std::map<MeshVertexId, std::uint32_t> rows;
+        for (const auto& vertex : mesh.vertices) {
+            rows.emplace(vertex.id, static_cast<std::uint32_t>(uv_.size()));
+            uv_.push_back(mapping_.local_to_world(vertex.uv));
+            bounds_.expand(uv_.back());
+        }
+        for (const auto& face : mesh.triangles)
+            faces_.push_back({rows.at(face.vertices[0]), rows.at(face.vertices[1]), rows.at(face.vertices[2])});
+        original_ = uv_;
+    }
+    /// The moved vertices in the coordinates that the mesh stores.
+    [[nodiscard]] std::map<std::uint32_t, Vector2> changes() const {
+        std::map<std::uint32_t, Vector2> result;
+        if (const auto inverse = mapping_.inverse())
+            for (std::uint32_t row = 0; row < uv_.size(); ++row)
+                if (uv_[row] != original_[row]) result.emplace(row, inverse->local_to_world(uv_[row]));
+        return result;
+    }
+    [[nodiscard]] QPointF location(std::uint32_t row) const { return display(uv_.at(row)); }
+    [[nodiscard]] const std::set<std::uint32_t>& selected() const { return selected_; }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), QColor(30, 38, 47));
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (!texture_.isNull()) painter.drawImage(QRectF(display({0, 0}), display({1, 1})), texture_);
+        painter.setPen(QColor(85, 214, 209));
+        for (const auto& face : faces_) {
+            QPolygonF outline;
+            for (const auto row : face) outline << display(uv_[row]);
+            painter.drawPolygon(outline);
+        }
+        for (std::uint32_t row = 0; row < uv_.size(); ++row) {
+            const bool picked = selected_.contains(row);
+            painter.setPen(QColor(20, 26, 33));
+            painter.setBrush(picked ? QColor(255, 191, 64) : QColor(85, 214, 209));
+            painter.drawEllipse(display(uv_[row]), picked ? 5 : 3, picked ? 5 : 3);
+        }
+        if (box_) {
+            painter.setPen(QColor(255, 191, 64));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(*box_);
+        }
+        if (hasFocus()) {
+            painter.setPen(QColor(255, 191, 64));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        }
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton) return;
+        event->accept();
+        const bool additive = event->modifiers().testAnyFlags(Qt::ShiftModifier | Qt::ControlModifier);
+        std::optional<std::uint32_t> hit;
+        double best = 9;
+        for (std::uint32_t row = 0; row < uv_.size(); ++row) {
+            const auto delta = display(uv_[row]) - event->position();
+            // A selected vertex wins over another one at the same place.
+            const auto distance = std::hypot(delta.x(), delta.y()) - (selected_.contains(row) ? 0.5 : 0);
+            if (distance < best) best = distance, hit = row;
+        }
+        anchor_ = event->position();
+        before_ = uv_;
+        if (!hit) {
+            if (!additive) selected_.clear();
+            box_ = QRectF(*anchor_, *anchor_);
+        } else if (additive && selected_.erase(*hit)) {
+            anchor_.reset();
+        } else {
+            if (!additive && !selected_.contains(*hit)) selected_.clear();
+            selected_.insert(*hit);
+        }
+        update();
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (!anchor_ || !(event->buttons() & Qt::LeftButton)) return;
+        event->accept();
+        const auto moved = event->position() - *anchor_;
+        if (box_) box_ = QRectF(*anchor_, event->position()).normalized();
+        else if (dragging_ || std::hypot(moved.x(), moved.y()) >= 3) {
+            dragging_ = true;
+            shift({moved.x() / scale(), moved.y() / scale()}, before_);
+        }
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton) return;
+        event->accept();
+        if (box_)
+            for (std::uint32_t row = 0; row < uv_.size(); ++row)
+                if (box_->contains(display(uv_[row]))) selected_.insert(row);
+        finish();
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape && anchor_) {
+            uv_ = before_;
+            finish();
+            return;
+        }
+        if (event->matches(QKeySequence::SelectAll)) {
+            for (std::uint32_t row = 0; row < uv_.size(); ++row) selected_.insert(row);
+            update();
+            return;
+        }
+        const auto step = (event->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1) / scale();
+        const auto direction = event->key() == Qt::Key_Left ? Vector2{-step, 0} : event->key() == Qt::Key_Right ? Vector2{step, 0} :
+            event->key() == Qt::Key_Up ? Vector2{0, -step} : event->key() == Qt::Key_Down ? Vector2{0, step} : Vector2{};
+        if (direction == Vector2{} || anchor_) return QWidget::keyPressEvent(event);
+        shift(direction, std::vector(uv_));
+        update();
+    }
+
+private:
+    void finish() {
+        anchor_.reset();
+        box_.reset();
+        dragging_ = false;
+        update();
+    }
+    void shift(Vector2 delta, const std::vector<Vector2>& from) {
+        for (const auto row : selected_) uv_[row] = from[row] + delta;
+    }
+    // One scale for both axes keeps the drag direction and the texture proportions of the UV square.
+    [[nodiscard]] double scale() const {
+        const auto size = bounds_.maximum - bounds_.minimum;
+        return std::max(1.0, std::min((width() - 32) / size.x, (height() - 32) / size.y));
+    }
+    [[nodiscard]] QPointF display(Vector2 uv) const {
+        const auto from_center = (uv - (bounds_.minimum + bounds_.maximum) * 0.5) * scale();
+        return {width() * 0.5 + from_center.x, height() * 0.5 + from_center.y};
+    }
+    Transform2D mapping_;
+    QImage texture_;
+    std::set<std::uint32_t> selected_;
+    BoundingBox2D bounds_;
+    std::vector<Vector2> uv_, original_, before_;
+    std::vector<std::array<std::uint32_t, 3>> faces_;
+    std::optional<QPointF> anchor_;
+    std::optional<QRectF> box_;
+    bool dragging_ = false;
+};
+}
+
+bool Viewport::can_drag_vertex_uv() const {
+    const auto record = viewport_mesh_record();
+    return record && mesh_tool_ == MeshTool::vertex && !mesh_gesture_ && mesh_item() &&
+        !std::get<MeshDefinition>(record->rig).vertices.empty();
+}
+
+void Viewport::drag_vertex_uv() {
+    if (!can_drag_vertex_uv()) return;
+    const auto record = viewport_mesh_record();
+    const auto& mesh = std::get<MeshDefinition>(record->rig);
+    const auto attachment = mesh_attachment_;
+    const auto character = previewed_character();
+    const auto session = project_session();
+    const auto epoch = mesh_edit_context_epoch_;
+    const EditContext context{document().id(), document().revision()};
+    const auto attached = document().object(attachment);
+    if (!attached) return;
+    auto mapping = std::get<MeshAttachmentDefinition>(attached->rig).uv_transform;
+    const auto owner = document().object(character);
+    if (const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr)
+        if (const auto found = link->regions.find(attachment); found != link->regions.end() && found->second.uv_transform)
+            mapping = *found->second.uv_transform;
+    if (!mapping.inverse()) {
+        mesh_edit_message_ = QStringLiteral("The texture mapping of this attachment is flat. Change it before dragging vertex UVs.");
+        return;
+    }
+    std::set<std::uint32_t> selected;
+    if (mesh_selection_topology_ == mesh.topology_revision)
+        for (const auto& element : mesh_selection_)
+            if (element[0] < mesh.vertices.size()) selected.insert(element[0]);
+    QImage texture;
+    if (const auto found = scene_.images.find(mesh_item()->texture); found != scene_.images.end()) {
+        const auto& image = *found->second;
+        texture = QImage(image.rgba.data(), static_cast<int>(image.width), static_cast<int>(image.height),
+            static_cast<qsizetype>(image.width) * 4, QImage::Format_RGBA8888).copy();
+    }
+    QDialog dialog(QApplication::activeWindow());
+    dialog.setObjectName(QStringLiteral("mesh.vertex_uv_drag"));
+    dialog.setWindowTitle(QStringLiteral("Drag Vertex UV"));
+    QVBoxLayout layout(&dialog);
+    auto* help = new QLabel(write_scope(record->id) +
+        QStringLiteral("\nClick or box-select vertices. Hold Shift to add or remove one. Drag them, or use the arrow keys."), &dialog);
+    help->setWordWrap(true);
+    layout.addWidget(help);
+    auto* canvas = new VertexUvCanvas(mesh, mapping, std::move(texture), std::move(selected), &dialog);
+    layout.addWidget(canvas, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout.addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    canvas->setFocus();
+    if (dialog.exec() != QDialog::Accepted) return;
+    EditMeshVertices command{record->id, mesh.topology_revision, {}};
+    for (const auto& [row, uv] : canvas->changes()) command.edits.push_back({mesh.vertices[row].id, {}, uv, {}});
+    if (command.edits.empty()) return;
+    if (session != project_session() || epoch != mesh_edit_context_epoch_ || character != previewed_character() ||
+        attachment != mesh_attachment_ || input_actions_->mode() != input::EditorMode::setup || !can_drag_vertex_uv()) {
+        mesh_edit_message_ = QStringLiteral("Vertex UV edit cancelled because its authoring context changed.");
+        return;
+    }
+    const auto result = document().execute(command, context);
+    mesh_edit_message_ = result ? QString{} : QString::fromStdString(result.error().detail);
+    schedule_draw();
 }
 
 void Viewport::drag_attachment_uv() {
@@ -936,10 +1163,12 @@ bool Viewport::begin_warp_transform(Vector2 screen) {
         center = center + affine.local_to_world(point.base + point.definition.offset);
         ++count;
     }
-    if (count < 2) return false;
+    // One point can still turn or scale its soft neighbours. The point is the center, so the drag
+    // starts on a handle beside it.
+    if (count == 0 || (count == 1 && gesture.warp_influences.empty())) return false;
     gesture.transform = warp_transform_;
     gesture.pivot = center * (1.0 / static_cast<double>(count));
-    gesture.pointer_start = camera_.world(screen);
+    gesture.pointer_start = count == 1 ? gesture.pivot + Vector2{40 / camera_.zoom, 0} : camera_.world(screen);
     return true;
 }
 
@@ -950,7 +1179,9 @@ std::optional<Vector2> Viewport::warp_displacement(Vector2 world, Vector2 delta,
     // One logical pixel is the minimum stable pointer lever arm.
     const auto matrix = ffd_transform_matrix(gesture.transform, start, start + delta, 1 / camera_.zoom);
     if (!matrix) return std::nullopt;
-    return (gesture.pivot + *matrix * (world - gesture.pivot) - world) * weight;
+    const auto moved = gesture.pivot + *matrix * (world - gesture.pivot) - world;
+    // Rounding must not store a value for a point that stays in place.
+    return std::hypot(moved.x, moved.y) <= 1e-9 ? Vector2{} : moved * weight;
 }
 
 void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
@@ -994,8 +1225,12 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
         const auto weight = warp_selection_.contains(key) ? 1.0 :
             influence == mesh_gesture_->warp_influences.end() ? 0.0 : influence->second;
         if (weight == 0) continue;
-        const auto displacement = *inverse *
+        auto displacement = *inverse *
             *warp_displacement(affine.local_to_world(point.base + point.definition.offset), delta, weight);
+        if (mesh_gesture_->transform != FfdTransform::translate) {
+            if (std::abs(displacement.x) <= 1e-9) displacement.x = 0;
+            if (std::abs(displacement.y) <= 1e-9) displacement.y = 0;
+        }
         auto definition = point.definition;
         definition.offset = definition.offset + displacement;
         if (!commit) {
@@ -2034,7 +2269,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     }
     if (warp_hit && warp_transform_ != FfdTransform::translate && !begin_warp_transform(screen)) {
         mesh_gesture_.reset();
-        mesh_edit_message_ = QStringLiteral("Select at least two warp points to rotate or scale them");
+        mesh_edit_message_ = QStringLiteral("Select at least two warp points, or turn on Soft Selection, to rotate or scale");
         schedule_draw();
         return true;
     }
@@ -2043,34 +2278,30 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         for (const auto& element : mesh_selection_)
             indices.insert(element.begin(), element.end());
         std::map<MeshVertexId, std::pair<ObjectId, Vector2>> channels;
-        if (mesh_gesture_->animate)
+        mesh_gesture_->ffd = mesh_gesture_->animate || (ffd_setup_ && mesh_tool_ == MeshTool::vertex);
+        if (mesh_gesture_->ffd)
             for (const auto id : document().children(mesh->id)) {
                 const auto child = document().object(id);
                 if (const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr)
-                    channels.emplace(binding->vertex, std::pair{id, Vector2{
-                        deformation_animation_->deformation_value(id, AnimationChannel::ffd_x, binding->offset.x),
-                        deformation_animation_->deformation_value(id, AnimationChannel::ffd_y, binding->offset.y)}});
+                    channels.emplace(binding->vertex, std::pair{id, ffd_offset(id, *binding)});
             }
         for (const auto index : indices) {
             if (index >= authored->vertices.size())
                 continue;
             const auto& vertex = authored->vertices[index];
             const auto channel = channels.find(vertex.id);
-            if (mesh_gesture_->animate && channel == channels.end())
+            if (mesh_gesture_->ffd && channel == channels.end())
                 continue;
-            const auto input = mesh_gesture_->animate ? channel->second.second : vertex.position;
-            const auto binding = mesh_gesture_->animate ? channel->second.first : ObjectId{};
+            const auto input = mesh_gesture_->ffd ? channel->second.second : vertex.position;
+            const auto binding = mesh_gesture_->ffd ? channel->second.first : ObjectId{};
             mesh_gesture_->vertices.push_back({vertex.id, index, input, mesh_world(*item, index), binding});
         }
-        if (mesh_gesture_->animate && mesh_tool_ == MeshTool::vertex && !mesh_gesture_->vertices.empty()) {
+        if (mesh_gesture_->ffd && mesh_tool_ == MeshTool::vertex && !mesh_gesture_->vertices.empty()) {
             auto& gesture = *mesh_gesture_;
             gesture.transform = ffd_transform_;
             const bool soft = ffd_soft_selection_ && ffd_soft_radius_ > 0;
             if (!soft && gesture.transform != FfdTransform::translate &&
-                !std::ranges::all_of(gesture.vertices, [&](const auto& vertex) {
-                    return deformation_animation_->can_edit_inspector_channel(vertex.ffd, AnimationChannel::ffd_x) &&
-                        deformation_animation_->can_edit_inspector_channel(vertex.ffd, AnimationChannel::ffd_y);
-                })) {
+                !std::ranges::all_of(gesture.vertices, [&](const auto& vertex) { return can_edit_ffd(vertex.ffd); })) {
                 gesture.vertices.clear();
                 mesh_edit_message_ = QStringLiteral("The current animation cannot edit the selected FFD bindings");
                 return true;
@@ -2084,9 +2315,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                     const auto& vertex = authored->vertices[index];
                     topology_indices.emplace(vertex.id, index);
                     const auto binding = channels.find(vertex.id);
-                    const bool editable = binding != channels.end() &&
-                        deformation_animation_->can_edit_inspector_channel(binding->second.first, AnimationChannel::ffd_x) &&
-                        deformation_animation_->can_edit_inspector_channel(binding->second.first, AnimationChannel::ffd_y);
+                    const bool editable = binding != channels.end() && can_edit_ffd(binding->second.first);
                     sources.push_back({vertex.position, indices.contains(static_cast<std::uint32_t>(index)), editable});
                 }
                 std::vector<std::array<std::size_t, 3>> triangles;
@@ -2122,7 +2351,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
             if (pivot_vertices)
                 gesture.pivot = gesture.pivot * (1.0 / static_cast<double>(pivot_vertices));
         }
-        if (mesh_gesture_->animate && mesh_gesture_->vertices.empty())
+        if (mesh_gesture_->ffd && mesh_gesture_->vertices.empty())
             mesh_edit_message_ = QStringLiteral("The selection has no FFD bindings");
     }
     schedule_draw();
@@ -2141,7 +2370,7 @@ QString Viewport::ffd_rig_scope(ObjectId rig) const {
 
 void Viewport::copy_ffd_pose() {
     const auto record = viewport_mesh_record();
-    if (!record || !deformation_animation_ || mesh_gesture_) return;
+    if (!record || !ffd_tool_active() || mesh_gesture_) return;
     const auto& mesh = std::get<MeshDefinition>(record->rig);
     if (mesh_selection_.empty() || mesh_selection_topology_ != mesh.topology_revision) {
         mesh_edit_message_ = QStringLiteral("Select FFD vertices to copy a pose.");
@@ -2152,15 +2381,12 @@ void Viewport::copy_ffd_pose() {
     for (const auto id : document().children(record->id)) {
         const auto child = document().object(id);
         const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr;
-        if (!binding || !deformation_animation_->can_edit_inspector_channel(id, AnimationChannel::ffd_x))
-            continue;
+        if (!binding || !can_edit_ffd(id)) continue;
         const auto selected = std::ranges::any_of(mesh_selection_, [&](const auto& row) {
             return row.front() < mesh.vertices.size() && mesh.vertices[row.front()].id == binding->vertex;
         });
         if (selected)
-            copy.rows.emplace(binding->vertex, std::pair{id, Vector2{
-                deformation_animation_->deformation_value(id, AnimationChannel::ffd_x, binding->offset.x),
-                deformation_animation_->deformation_value(id, AnimationChannel::ffd_y, binding->offset.y)}});
+            copy.rows.emplace(binding->vertex, std::pair{id, ffd_offset(id, *binding)});
     }
     if (copy.rows.empty())
         mesh_edit_message_ = QStringLiteral("The selection has no editable FFD bindings.");
@@ -2178,26 +2404,33 @@ void Viewport::paste_ffd_pose() {
         mesh_edit_message_ = QStringLiteral("Pasting FFD requires the original mesh and compatible editable bindings.");
         schedule_draw();
     };
-    if (!record || !copy || !deformation_animation_ || mesh_gesture_ ||
+    if (!record || !copy || !ffd_tool_active() || mesh_gesture_ ||
         copy->session != project_session() || copy->mesh != record->id ||
         copy->topology != std::get<MeshDefinition>(record->rig).topology_revision)
         return reject();
+    const bool setup = !deformation_animation_->is_animating();
     std::vector<AnimationPreviewValue> values;
+    std::vector<ProjectCommand> commands;
     for (const auto& [vertex, row] : copy->rows) {
         const auto& [id, offset] = row;
         const auto child = document().object(id);
         const auto* binding = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr;
         if (!binding || child->parent != record->id || binding->vertex != vertex ||
-            !std::isfinite(offset.x) || !std::isfinite(offset.y) ||
-            !deformation_animation_->can_edit_inspector_channel(id, AnimationChannel::ffd_x) ||
-            !deformation_animation_->can_edit_inspector_channel(id, AnimationChannel::ffd_y))
+            !std::isfinite(offset.x) || !std::isfinite(offset.y) || !can_edit_ffd(id))
             return reject();
-        if (deformation_animation_->deformation_value(id, AnimationChannel::ffd_x, binding->offset.x) != offset.x)
-            values.push_back({id, AnimationChannel::ffd_x, offset.x});
-        if (deformation_animation_->deformation_value(id, AnimationChannel::ffd_y, binding->offset.y) != offset.y)
-            values.push_back({id, AnimationChannel::ffd_y, offset.y});
+        const auto current = ffd_offset(id, *binding);
+        if (setup) {
+            if (current != offset) commands.emplace_back(UpdateRig{id, FfdVertexDefinition{vertex, offset}});
+            continue;
+        }
+        if (current.x != offset.x) values.push_back({id, AnimationChannel::ffd_x, offset.x});
+        if (current.y != offset.y) values.push_back({id, AnimationChannel::ffd_y, offset.y});
     }
-    if (values.empty()) {
+    if (!commands.empty()) {
+        mesh_edit_message_ = QStringLiteral("FFD pose target · %1").arg(ffd_rig_scope(record->parent));
+        if (const auto result = document().execute(commands, {document().id(), document().revision()}); !result)
+            mesh_edit_message_ = QString::fromStdString(result.error().detail);
+    } else if (values.empty()) {
         mesh_edit_message_ = QStringLiteral("The FFD pose already matches.");
     } else {
         mesh_edit_message_ = QStringLiteral("FFD pose target · %1").arg(ffd_rig_scope(record->parent));
@@ -2256,9 +2489,25 @@ void Viewport::reset_selected_ffd(bool animate) {
     schedule_draw();
 }
 
+bool Viewport::ffd_tool_active() const {
+    return mesh_tool_ == MeshTool::vertex && deformation_animation_ &&
+        (ffd_setup_ || deformation_animation_->is_animating());
+}
+
+bool Viewport::can_edit_ffd(ObjectId binding) const {
+    return !deformation_animation_->is_animating() ? ffd_setup_ :
+        (deformation_animation_->can_edit_inspector_channel(binding, AnimationChannel::ffd_x) &&
+        deformation_animation_->can_edit_inspector_channel(binding, AnimationChannel::ffd_y));
+}
+
+Vector2 Viewport::ffd_offset(ObjectId id, const FfdVertexDefinition& binding) const {
+    if (!deformation_animation_->is_animating()) return binding.offset;
+    return {deformation_animation_->deformation_value(id, AnimationChannel::ffd_x, binding.offset.x),
+            deformation_animation_->deformation_value(id, AnimationChannel::ffd_y, binding.offset.y)};
+}
+
 bool Viewport::ffd_transform_available() const {
-    if (mesh_tool_ != MeshTool::vertex || mesh_selection_.empty() || !deformation_animation_ ||
-        !deformation_animation_->is_animating() || !mesh_tool_target(MeshTool::vertex)) return false;
+    if (mesh_selection_.empty() || !ffd_tool_active() || !mesh_tool_target(MeshTool::vertex)) return false;
     const auto record = viewport_mesh_record();
     const auto* mesh = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
     if (!mesh) return false;
@@ -2267,8 +2516,7 @@ bool Viewport::ffd_transform_available() const {
         const auto* binding = binding_record ? std::get_if<FfdVertexDefinition>(&binding_record->rig) : nullptr;
         return binding && std::ranges::any_of(mesh_selection_, [&](const auto& selected) {
             return selected[0] < mesh->vertices.size() && mesh->vertices[selected[0]].id == binding->vertex;
-        }) && deformation_animation_->can_edit_inspector_channel(binding_id, AnimationChannel::ffd_x) &&
-            deformation_animation_->can_edit_inspector_channel(binding_id, AnimationChannel::ffd_y);
+        }) && can_edit_ffd(binding_id);
     });
 }
 
@@ -2277,7 +2525,7 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
         gesture.delta == gesture.solved_delta)
         return;
     const auto display = [&](const RigPose::RestPositions& input) {
-        if (gesture.animate) {
+        if (gesture.ffd) {
             std::map<ObjectId, Vector2> ffd;
             for (const auto& vertex : gesture.vertices)
                 if (const auto found = input.find(vertex.id); found != input.end())
@@ -2412,7 +2660,7 @@ void Viewport::preview_mesh_gesture(MeshGesture& gesture) {
             break;
         if (converged) {
             if (trace_soft) qInfo() << "FFD solve converged" << iteration;
-            if (!gesture.animate) {
+            if (!gesture.ffd) {
                 auto vertices = authored->vertices;
                 for (auto& vertex : vertices)
                     if (const auto changed = candidate.find(vertex.id); changed != candidate.end())
@@ -2519,6 +2767,17 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
             }
         if (!values.empty())
             deformation_animation_->stage_deformation(values, gesture->soft || gesture->transform != FfdTransform::translate);
+        return;
+    }
+    if (gesture->ffd) {
+        std::vector<ProjectCommand> commands;
+        for (const auto& vertex : gesture->vertices)
+            if (const auto next = gesture->staged_positions.find(vertex.id);
+                next != gesture->staged_positions.end() && next->second != vertex.input)
+                commands.emplace_back(UpdateRig{vertex.ffd, FfdVertexDefinition{vertex.id, next->second}});
+        if (commands.empty()) return;
+        if (const auto result = document().execute(commands, gesture->context); !result)
+            mesh_edit_message_ = QString::fromStdString(result.error().detail);
         return;
     }
     EditMeshVertices edit{gesture->mesh, gesture->topology, {}};
@@ -8300,6 +8559,19 @@ bool Viewport::exercise_nested_warp_viewport() {
                 document().object(ids[5]) != stored[2] || document().history_usage().undo_entries != depth + 1 ||
                 !invoke("history.undo") || document().object(ids[3]) != stored[0] ||
                 document().object(ids[4]) != stored[1]) return fail(__LINE__);
+            // With Soft Selection one point turns its neighbours and stores nothing for itself.
+            const auto radius = std::exchange(warp_soft_radius_, 1000);
+            if (!invoke("warp.soft.toggle")) return fail(__LINE__);
+            warp_selection_ = {a->selection_key()};
+            const bool soft = send(QEvent::MouseButtonPress, grab, Qt::LeftButton, Qt::LeftButton) && mesh_gesture_ &&
+                !mesh_gesture_->warp_influences.empty() &&
+                send(QEvent::MouseMove, grab + Vector2{20, 20}, Qt::NoButton, Qt::LeftButton) &&
+                send(QEvent::MouseButtonRelease, grab + Vector2{20, 20}, Qt::LeftButton, {});
+            warp_soft_radius_ = radius;
+            if (!soft || document().object(ids[3]) != stored[0] || document().object(ids[4]) == stored[1] ||
+                document().history_usage().undo_entries != depth + 1 || !invoke("history.undo") ||
+                document().object(ids[4]) != stored[1] || !invoke("warp.soft.toggle")) return fail(__LINE__);
+            warp_selection_ = {a->selection_key(), b->selection_key()};
         }
         // Leaving the tool returns to plain movement.
         select_object(new_root);
@@ -8308,6 +8580,146 @@ bool Viewport::exercise_nested_warp_viewport() {
         return true;
     }
     return fail(__LINE__);
+}
+
+bool Viewport::exercise_setup_vertex_tools(ObjectId mesh_id) {
+    const auto fail = [this](int line) {
+        qWarning() << "Setup vertex tools failed" << line << mesh_edit_message_;
+        return false;
+    };
+    const auto mesh = [&] { return std::get<MeshDefinition>(document().object(mesh_id)->rig); };
+    const auto offsets = [&] {
+        std::map<MeshVertexId, Vector2> result;
+        for (const auto id : document().children(mesh_id)) {
+            const auto child = document().object(id);
+            if (const auto* point = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr)
+                result.emplace(point->vertex, point->offset);
+        }
+        return result;
+    };
+    const auto original = document().object(mesh_id);
+    const auto unbound = offsets();
+    const auto vertices = mesh().vertices;
+    if (vertices.size() < 3) return fail(__LINE__);
+    std::vector<ProjectCommand> bindings;
+    for (const auto& vertex : vertices)
+        if (!unbound.contains(vertex.id))
+            bindings.emplace_back(CreateObject{"FFD Vertex", mesh_id, {}, {}, FfdVertexDefinition{vertex.id, {}}});
+    if (bindings.empty() || !document().execute(bindings)) return fail(__LINE__);
+    if (!vertex_tool_active() && !input_actions_->invoke("mesh.viewport_vertices")) return fail(__LINE__);
+    const auto send = [](QObject& target, QEvent::Type type, QPointF at, bool down) {
+        QMouseEvent event(type, at, at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          down ? Qt::LeftButton : Qt::NoButton, {});
+        QApplication::sendEvent(&target, &event);
+    };
+    const auto select = [&](std::initializer_list<std::uint32_t> rows) {
+        mesh_selection_.clear();
+        for (const auto row : rows) mesh_selection_.insert({row, row, row});
+        mesh_selection_topology_ = mesh().topology_revision;
+        availability_dirty_ = true;
+        input_actions_->refresh_availability();
+    };
+    const auto drag = [&](std::uint32_t row, QPointF by) {
+        scene_.prepare();
+        const auto* item = mesh_item();
+        if (!item) return false;
+        const auto from = camera_.screen(mesh_world(*item, row));
+        const QPointF start(from.x, from.y);
+        send(*this, QEvent::MouseButtonPress, start, true);
+        send(*this, QEvent::MouseMove, start + by, true);
+        send(*this, QEvent::MouseButtonRelease, start + by, false);
+        scene_.prepare();
+        return true;
+    };
+    // `change` is one undo step that keeps the rest geometry. It is undone afterwards.
+    const auto one_step = [&](auto change, auto check) {
+        const auto before = offsets();
+        const auto shape = document().object(mesh_id);
+        const auto depth = document().history_usage().undo_entries;
+        if (!change() || document().history_usage().undo_entries != depth + 1 || document().object(mesh_id) != shape ||
+            !check(before, offsets())) return false;
+        return document().undo().has_value() && offsets() == before;
+    };
+    using Offsets = std::map<MeshVertexId, Vector2>;
+    const auto near = [](double a, double b) { return std::abs(a - b) < 0.2; };
+    const auto a = vertices[0].id, b = vertices[1].id, c = vertices[2].id;
+    // A plain drag still moves the mesh.
+    select({0});
+    for (const auto* action : {"ffd.translate", "ffd.rotate", "ffd.soft.toggle", "ffd.copy_pose", "ffd.paste_pose"})
+        if (input_actions_->available(action)) return fail(__LINE__);
+    const auto kept = offsets();
+    if (!drag(0, {12, 6}) || offsets() != kept || mesh().vertices[0].position == vertices[0].position ||
+        !document().undo()) return fail(__LINE__);
+    if (!input_actions_->invoke("ffd.edit_offsets") || !ffd_tool_active()) return fail(__LINE__);
+    select({0, 1});
+    if (!one_step([&] { return drag(0, {20, 10}); }, [&](const Offsets& before, const Offsets& after) {
+            const auto first = after.at(a) - before.at(a), second = after.at(b) - before.at(b);
+            return std::hypot(first.x, first.y) > 1 && near(first.x, second.x) && near(first.y, second.y) &&
+                after.at(c) == before.at(c);
+        })) return fail(__LINE__);
+    select({0, 1});
+    for (const auto* action : {"ffd.rotate", "ffd.scale"}) {
+        if (!input_actions_->invoke(action)) return fail(__LINE__);
+        if (!one_step([&] { return drag(0, {15, 25}); }, [&](const Offsets& before, const Offsets& after) {
+                return after.at(a) != before.at(a) && after.at(b) != before.at(b) && after.at(c) == before.at(c);
+            })) return fail(__LINE__);
+        select({0, 1});
+    }
+    if (!input_actions_->invoke("ffd.translate") || !input_actions_->invoke("ffd.soft.toggle")) return fail(__LINE__);
+    const auto radius = std::exchange(ffd_soft_radius_, 1000);
+    select({0});
+    const bool soft = one_step([&] { return drag(0, {20, 0}); }, [&](const Offsets& before, const Offsets& after) {
+        const auto full = after.at(a) - before.at(a), part = after.at(b) - before.at(b);
+        return std::hypot(part.x, part.y) > 0.1 && std::hypot(part.x, part.y) < std::hypot(full.x, full.y);
+    });
+    ffd_soft_radius_ = radius;
+    if (!soft || !input_actions_->invoke("ffd.soft.toggle")) return fail(__LINE__);
+    // A copied pose returns in one step.
+    select({0, 1});
+    const auto pose = offsets();
+    if (!input_actions_->invoke("ffd.copy_pose") || !drag(0, {18, 9}) || offsets() == pose) return fail(__LINE__);
+    if (!one_step([&] { return input_actions_->invoke("ffd.paste_pose"); },
+                  [&](const Offsets&, const Offsets& after) { return after == pose; })) return fail(__LINE__);
+    if (!document().undo() || offsets() != pose || !input_actions_->invoke("ffd.edit_offsets") || ffd_tool_active())
+        return fail(__LINE__);
+    // Texture coordinates of several vertices move together. Cancel keeps them.
+    for (const bool accept : {false, true}) {
+        select({0, 1});
+        bool delivered = false;
+        QTimer::singleShot(0, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* canvas = static_cast<VertexUvCanvas*>(dialog->findChild<QWidget*>("mesh.vertex_uv_canvas"));
+            if (canvas && canvas->selected() == std::set<std::uint32_t>{0, 1}) {
+                const auto start = canvas->location(0);
+                send(*canvas, QEvent::MouseButtonPress, start, true);
+                send(*canvas, QEvent::MouseMove, start + QPointF(12, 24), true);
+                send(*canvas, QEvent::MouseButtonRelease, start + QPointF(12, 24), false);
+                QKeyEvent nudge(QEvent::KeyPress, Qt::Key_Left, {});
+                QApplication::sendEvent(canvas, &nudge);
+                delivered = canvas->changes().size() == 2;
+            }
+            if (accept) dialog->accept();
+            else dialog->reject();
+        });
+        const auto before = mesh();
+        const auto depth = document().history_usage().undo_entries;
+        if (!input_actions_->invoke("mesh.drag_vertex_uv") || !delivered) return fail(__LINE__);
+        const auto after = mesh();
+        if (!accept) {
+            if (after != before || document().history_usage().undo_entries != depth) return fail(__LINE__);
+            continue;
+        }
+        const auto first = after.vertices[0].uv - before.vertices[0].uv;
+        const auto second = after.vertices[1].uv - before.vertices[1].uv;
+        if (document().history_usage().undo_entries != depth + 1 || std::abs(first.x - second.x) > 1e-9 ||
+            std::abs(first.y - second.y) > 1e-9 || first.x <= 0 || first.y <= first.x ||
+            after.vertices[2] != before.vertices[2] || after.vertices[0].position != before.vertices[0].position ||
+            !document().undo() || mesh() != before) return fail(__LINE__);
+    }
+    if (!document().undo() || offsets() != unbound || document().object(mesh_id) != original) return fail(__LINE__);
+    qInfo("Setup FFD groups, soft selection, pose copy and vertex UV dragging verified");
+    return true;
 }
 
 bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interrupt_character, bool replace_document) {
@@ -10955,6 +11367,10 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
                                                  {rigid, capped.vertices[1].influences}};
     if (!pending(capped_rows) || !click_vertex(2) || weight_cleanup_ready() || state() != rejected)
         return fail(__LINE__);
+    // A vertex chosen in the Inspector drops the preview like one chosen here.
+    if (!select_batch() || !pending(capped_rows)) return fail(__LINE__);
+    select_mesh_vertex(mesh_id, inherited.vertices[2].id);
+    if (weight_cleanup_ready() || state() != rejected) return fail(__LINE__);
     if (!select_batch() || !pending(capped_rows) ||
         !input_actions_->invoke("tool.translate") || weight_cleanup_ready() || state() != rejected)
         return fail(__LINE__);

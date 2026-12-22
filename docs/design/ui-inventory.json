@@ -1774,7 +1774,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3189",
+   "source": "editor/viewport/viewport.cpp:3201",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -1787,7 +1787,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3187",
+   "source": "editor/viewport/viewport.cpp:3199",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -1915,7 +1915,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3201",
+   "source": "editor/viewport/viewport.cpp:3213",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -1929,7 +1929,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1943,7 +1943,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1957,7 +1957,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1971,7 +1971,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1985,7 +1985,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1999,7 +1999,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2013,7 +2013,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2027,7 +2027,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3089",
+   "source": "editor/viewport/viewport.cpp:3101",
    "registered_through": "registry.menu (editor.tools.nudge_)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2041,7 +2041,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3203",
+   "source": "editor/viewport/viewport.cpp:3215",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2055,7 +2055,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2068,7 +2068,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2081,7 +2081,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11930",
+   "source": "editor/application/rig_controls.hpp:11949",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2094,7 +2094,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11927",
+   "source": "editor/application/rig_controls.hpp:11946",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2107,7 +2107,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11933",
+   "source": "editor/application/rig_controls.hpp:11952",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2120,7 +2120,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2133,7 +2133,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2146,7 +2146,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2159,7 +2159,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2172,7 +2172,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2185,7 +2185,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11912",
+   "source": "editor/application/rig_controls.hpp:11931",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2198,7 +2198,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11939",
+   "source": "editor/application/rig_controls.hpp:11958",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2211,7 +2211,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11936",
+   "source": "editor/application/rig_controls.hpp:11955",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2224,7 +2224,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11940",
+   "source": "editor/application/rig_controls.hpp:11959",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2237,7 +2237,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11948",
+   "source": "editor/application/rig_controls.hpp:11967",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2250,7 +2250,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11941",
+   "source": "editor/application/rig_controls.hpp:11960",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2263,7 +2263,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11942",
+   "source": "editor/application/rig_controls.hpp:11961",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2276,7 +2276,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11943",
+   "source": "editor/application/rig_controls.hpp:11962",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2289,7 +2289,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11924",
+   "source": "editor/application/rig_controls.hpp:11943",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2302,7 +2302,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11949",
+   "source": "editor/application/rig_controls.hpp:11968",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2315,7 +2315,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11952",
+   "source": "editor/application/rig_controls.hpp:11971",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2328,7 +2328,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11950",
+   "source": "editor/application/rig_controls.hpp:11969",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2341,7 +2341,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11951",
+   "source": "editor/application/rig_controls.hpp:11970",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2354,7 +2354,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11921",
+   "source": "editor/application/rig_controls.hpp:11940",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2371,7 +2371,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2980",
+   "source": "editor/viewport/viewport.cpp:2992",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2383,13 +2383,27 @@
    "home": "View",
    "status": "existing",
    "toolbar": true,
+   "mode": null,
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:2988",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-tools",
+   "menu_entry": true,
+   "menu_section": "Deformation"
+  },
+  {
+   "id": "ffd.edit_offsets",
+   "label": "Edit FFD Offsets in Viewport",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
    "mode": {
-    "setup": false,
-    "animate": true,
+    "setup": true,
+    "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2976",
+   "source": "editor/viewport/viewport.cpp:2956",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2403,7 +2417,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3040",
+   "source": "editor/viewport/viewport.cpp:3052",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": true,
@@ -2415,13 +2429,9 @@
    "home": "View",
    "status": "existing",
    "toolbar": true,
-   "mode": {
-    "setup": false,
-    "animate": true,
-    "basis": "literal"
-   },
+   "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2978",
+   "source": "editor/viewport/viewport.cpp:2990",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2439,7 +2449,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2982",
+   "source": "editor/viewport/viewport.cpp:2994",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2453,7 +2463,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2941",
+   "source": "editor/viewport/viewport.cpp:2942",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2467,7 +2477,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2941",
+   "source": "editor/viewport/viewport.cpp:2942",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2481,7 +2491,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2941",
+   "source": "editor/viewport/viewport.cpp:2942",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2495,7 +2505,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2941",
+   "source": "editor/viewport/viewport.cpp:2942",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2509,7 +2519,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3000",
+   "source": "editor/viewport/viewport.cpp:3010",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2523,7 +2533,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3000",
+   "source": "editor/viewport/viewport.cpp:3010",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2535,13 +2545,9 @@
    "home": "View",
    "status": "existing",
    "toolbar": true,
-   "mode": {
-    "setup": false,
-    "animate": true,
-    "basis": "literal"
-   },
+   "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2987",
+   "source": "editor/viewport/viewport.cpp:2997",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2555,7 +2561,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2941",
+   "source": "editor/viewport/viewport.cpp:2942",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2569,7 +2575,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2916",
+   "source": "editor/viewport/viewport.cpp:2917",
    "registered_through": "helper history",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2583,7 +2589,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2915",
+   "source": "editor/viewport/viewport.cpp:2916",
    "registered_through": "helper history",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2601,7 +2607,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1906",
+   "source": "editor/application/mesh_editor.cpp:1896",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2618,7 +2624,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1657",
+   "source": "editor/application/mesh_editor.cpp:1647",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2635,7 +2641,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1776",
+   "source": "editor/application/mesh_editor.cpp:1766",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2652,7 +2658,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1781",
+   "source": "editor/application/mesh_editor.cpp:1771",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2669,7 +2675,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3034",
+   "source": "editor/viewport/viewport.cpp:3046",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2683,7 +2689,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1312",
+   "source": "editor/application/mesh_editor.cpp:1300",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2701,7 +2707,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1914",
+   "source": "editor/application/mesh_editor.cpp:1904",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2718,7 +2724,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1315",
+   "source": "editor/application/mesh_editor.cpp:1303",
    "registered_through": "helper action",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -2732,7 +2738,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1375",
+   "source": "editor/application/mesh_editor.cpp:1363",
    "registered_through": "registry.add (loop)",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -2750,7 +2756,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1270",
+   "source": "editor/application/mesh_editor.cpp:1258",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2764,7 +2770,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1292",
+   "source": "editor/application/mesh_editor.cpp:1280",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2782,7 +2788,25 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3032",
+   "source": "editor/viewport/viewport.cpp:3042",
+   "registered_through": "helper add",
+   "ui_owner": "viewport-tools",
+   "menu_entry": true,
+   "menu_section": "Mesh"
+  },
+  {
+   "id": "mesh.drag_vertex_uv",
+   "label": "Drag Vertex UV…",
+   "home": "View",
+   "status": "existing",
+   "toolbar": true,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/viewport/viewport.cpp:3044",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2796,7 +2820,7 @@
    "toolbar": true,
    "mode": null,
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:1513",
+   "source": "editor/application/mesh_editor.cpp:1501",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2814,7 +2838,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1507",
+   "source": "editor/application/mesh_editor.cpp:1495",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2832,7 +2856,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1224",
+   "source": "editor/application/mesh_editor.cpp:1212",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2846,7 +2870,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1295",
+   "source": "editor/application/mesh_editor.cpp:1283",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2860,7 +2884,7 @@
    "toolbar": true,
    "mode": null,
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:1244",
+   "source": "editor/application/mesh_editor.cpp:1232",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2878,7 +2902,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1472",
+   "source": "editor/application/mesh_editor.cpp:1460",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2896,7 +2920,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3038",
+   "source": "editor/viewport/viewport.cpp:3050",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2910,7 +2934,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1531",
+   "source": "editor/application/mesh_editor.cpp:1520",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2924,7 +2948,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1310",
+   "source": "editor/application/mesh_editor.cpp:1298",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2938,7 +2962,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1248",
+   "source": "editor/application/mesh_editor.cpp:1236",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2956,7 +2980,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1880",
+   "source": "editor/application/mesh_editor.cpp:1870",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2973,7 +2997,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1647",
+   "source": "editor/application/mesh_editor.cpp:1637",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2990,7 +3014,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1738",
+   "source": "editor/application/mesh_editor.cpp:1728",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3007,7 +3031,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1761",
+   "source": "editor/application/mesh_editor.cpp:1751",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3020,7 +3044,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1308",
+   "source": "editor/application/mesh_editor.cpp:1296",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3038,7 +3062,7 @@
     "basis": "literal"
    },
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:1534",
+   "source": "editor/application/mesh_editor.cpp:1523",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3056,7 +3080,7 @@
     "basis": "literal"
    },
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:2045",
+   "source": "editor/application/mesh_editor.cpp:2035",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3070,7 +3094,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2921",
+   "source": "editor/viewport/viewport.cpp:2922",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": true,
@@ -3084,7 +3108,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2917",
+   "source": "editor/viewport/viewport.cpp:2918",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3102,7 +3126,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3036",
+   "source": "editor/viewport/viewport.cpp:3048",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3116,7 +3140,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3130,7 +3154,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3046",
+   "source": "editor/viewport/viewport.cpp:3058",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": true,
@@ -3144,7 +3168,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3158,7 +3182,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2932",
+   "source": "editor/viewport/viewport.cpp:2933",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3171,7 +3195,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2932",
+   "source": "editor/viewport/viewport.cpp:2933",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3184,7 +3208,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3198,7 +3222,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3216,7 +3240,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3029",
+   "source": "editor/viewport/viewport.cpp:3039",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3230,7 +3254,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3243,7 +3267,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3257,7 +3281,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3271,7 +3295,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3016",
+   "source": "editor/viewport/viewport.cpp:3026",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3284,7 +3308,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2932",
+   "source": "editor/viewport/viewport.cpp:2933",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3297,7 +3321,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2932",
+   "source": "editor/viewport/viewport.cpp:2933",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3310,7 +3334,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3059",
+   "source": "editor/viewport/viewport.cpp:3071",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3328,7 +3352,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3057",
+   "source": "editor/viewport/viewport.cpp:3069",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3342,7 +3366,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3059",
+   "source": "editor/viewport/viewport.cpp:3071",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3356,7 +3380,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3059",
+   "source": "editor/viewport/viewport.cpp:3071",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3370,7 +3394,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3059",
+   "source": "editor/viewport/viewport.cpp:3071",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3384,7 +3408,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1289",
+   "source": "editor/application/mesh_editor.cpp:1277",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3644,7 +3668,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1410",
+   "source": "editor/application/mesh_editor.cpp:1398",
    "registered_through": "registry.menu",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4010,7 +4034,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1375",
+   "source": "editor/application/mesh_editor.cpp:1363",
    "registered_through": "registry.add (loop)",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4218,7 +4242,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1396",
+   "source": "editor/application/mesh_editor.cpp:1384",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4310,7 +4334,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3218",
+   "source": "editor/viewport/viewport.cpp:3230",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4323,7 +4347,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3117",
+   "source": "editor/viewport/viewport.cpp:3129",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4337,7 +4361,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3104",
+   "source": "editor/viewport/viewport.cpp:3116",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4369,7 +4393,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3212",
+   "source": "editor/viewport/viewport.cpp:3224",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4383,7 +4407,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3115",
+   "source": "editor/viewport/viewport.cpp:3127",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4397,7 +4421,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3113",
+   "source": "editor/viewport/viewport.cpp:3125",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4429,7 +4453,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3218",
+   "source": "editor/viewport/viewport.cpp:3230",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4442,7 +4466,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3218",
+   "source": "editor/viewport/viewport.cpp:3230",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4498,7 +4522,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3097",
+   "source": "editor/viewport/viewport.cpp:3109",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -4515,7 +4539,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3100",
+   "source": "editor/viewport/viewport.cpp:3112",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4529,7 +4553,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3071",
+   "source": "editor/viewport/viewport.cpp:3083",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -4542,7 +4566,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3075",
+   "source": "editor/viewport/viewport.cpp:3087",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -4555,7 +4579,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3077",
+   "source": "editor/viewport/viewport.cpp:3089",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -4568,7 +4592,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3073",
+   "source": "editor/viewport/viewport.cpp:3085",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -4585,7 +4609,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3049",
+   "source": "editor/viewport/viewport.cpp:3061",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -4718,7 +4742,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3197",
+   "source": "editor/viewport/viewport.cpp:3209",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4731,7 +4755,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3206",
+   "source": "editor/viewport/viewport.cpp:3218",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4745,7 +4769,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3195",
+   "source": "editor/viewport/viewport.cpp:3207",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4758,7 +4782,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3169",
+   "source": "editor/viewport/viewport.cpp:3181",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4771,7 +4795,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3166",
+   "source": "editor/viewport/viewport.cpp:3178",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4784,7 +4808,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3167",
+   "source": "editor/viewport/viewport.cpp:3179",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4797,7 +4821,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3185",
+   "source": "editor/viewport/viewport.cpp:3197",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4810,7 +4834,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3191",
+   "source": "editor/viewport/viewport.cpp:3203",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4823,7 +4847,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3207",
+   "source": "editor/viewport/viewport.cpp:3219",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4836,7 +4860,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3205",
+   "source": "editor/viewport/viewport.cpp:3217",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4849,7 +4873,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3193",
+   "source": "editor/viewport/viewport.cpp:3205",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4862,7 +4886,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3199",
+   "source": "editor/viewport/viewport.cpp:3211",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": true,
@@ -4876,7 +4900,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3173",
+   "source": "editor/viewport/viewport.cpp:3185",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": false
@@ -4889,7 +4913,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3209",
+   "source": "editor/viewport/viewport.cpp:3221",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4906,7 +4930,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2958",
+   "source": "editor/viewport/viewport.cpp:2969",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -4924,7 +4948,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2960",
+   "source": "editor/viewport/viewport.cpp:2971",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -4938,7 +4962,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2963",
+   "source": "editor/viewport/viewport.cpp:2974",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -4952,7 +4976,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2963",
+   "source": "editor/viewport/viewport.cpp:2974",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -4966,7 +4990,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3000",
+   "source": "editor/viewport/viewport.cpp:3010",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -4980,7 +5004,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3000",
+   "source": "editor/viewport/viewport.cpp:3010",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -4994,7 +5018,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2994",
+   "source": "editor/viewport/viewport.cpp:3004",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -5008,7 +5032,7 @@
    "toolbar": true,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:2963",
+   "source": "editor/viewport/viewport.cpp:2974",
    "registered_through": "registry.add (loop)",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -5832,6 +5856,10 @@
       "separator": true
      },
      {
+      "action": "mesh.drag_vertex_uv",
+      "separator": false
+     },
+     {
       "action": "mesh.drag_attachment_uv",
       "separator": false
      },
@@ -5853,6 +5881,10 @@
     "title": "Deformation",
     "object_name": "dynamo.view-menu.deformation",
     "entries": [
+     {
+      "action": "ffd.edit_offsets",
+      "separator": false
+     },
      {
       "action": "ffd.translate",
       "separator": false
@@ -6472,6 +6504,10 @@
     "object_name": "dynamo.mesh-menu.ffd",
     "entries": [
      {
+      "action": "ffd.edit_offsets",
+      "separator": false
+     },
+     {
       "action": "ffd.translate",
       "separator": false
      },
@@ -6848,7 +6884,55 @@
      "label": null
     },
     {
+     "id": "mesh.drag_vertex_uv",
+     "label": null
+    },
+    {
      "id": "mesh.drag_attachment_uv",
+     "label": null
+    },
+    {
+     "id": "ffd.edit_offsets",
+     "label": null
+    },
+    {
+     "id": "ffd.translate",
+     "label": null
+    },
+    {
+     "id": "ffd.rotate",
+     "label": null
+    },
+    {
+     "id": "ffd.scale",
+     "label": null
+    },
+    {
+     "id": "ffd.scale_x",
+     "label": null
+    },
+    {
+     "id": "ffd.scale_y",
+     "label": null
+    },
+    {
+     "id": "ffd.soft.toggle",
+     "label": null
+    },
+    {
+     "id": "ffd.soft.radius",
+     "label": null
+    },
+    {
+     "id": "ffd.soft.exponent",
+     "label": null
+    },
+    {
+     "id": "ffd.copy_pose",
+     "label": null
+    },
+    {
+     "id": "ffd.paste_pose",
      "label": null
     },
     {

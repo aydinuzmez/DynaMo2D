@@ -1236,7 +1236,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     registry.menu(*menu, {"mesh.inspect_warp_lattice", "Warp Point Values", "Mesh", {},
         input::InputContext::global, false, false, [inspector](input::Trigger) { inspector.warp_point(); }, [&viewport] {
             const auto row = viewport.document().object(viewport.selected_object());
-            return row && std::holds_alternative<WarpDefinition>(row->rig);
+            return row && viewport.selected_objects().size() == 1 && std::holds_alternative<WarpDefinition>(row->rig);
         }});
     const auto warp_parent = [&viewport]() -> std::optional<ObjectRecord> {
         const auto& project = viewport.document();
@@ -1289,8 +1289,8 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     registry.bind(*stage_preview, QStringLiteral("mesh.stack_preview"));
     const auto mesh_selected = [&viewport] {
         const auto row = viewport.document().object(viewport.selected_object());
-        return row && (std::holds_alternative<MeshDefinition>(row->rig) ||
-                       std::holds_alternative<MeshAttachmentDefinition>(row->rig));
+        return row && viewport.selected_objects().size() == 1 &&
+            (std::holds_alternative<MeshDefinition>(row->rig) || std::holds_alternative<MeshAttachmentDefinition>(row->rig));
     };
     auto* stack_dock = new DeformerStackDock(window, viewport, registry);
     registry.menu(*menu, {"mesh.show_stack", "Deformer Stack", "Views", {}, input::InputContext::global,
@@ -1503,6 +1503,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             static_cast<void>(registry.invoke(QStringLiteral("mesh.viewport_vertices")));
         }, [&registry] { return registry.available(QStringLiteral("mesh.viewport_vertices")); }});
     for (const auto& [id, label] : std::array{
+             std::pair{"ffd.edit_offsets", "Edit FFD Offsets in Viewport"},
              std::pair{"ffd.translate", "FFD Translate"}, std::pair{"ffd.rotate", "FFD Rotate"},
              std::pair{"ffd.scale", "FFD Uniform Scale"}, std::pair{"ffd.scale_x", "FFD Scale World X"},
              std::pair{"ffd.scale_y", "FFD Scale World Y"},
@@ -1520,9 +1521,10 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         input::InputContext::global, false, false, [inspector](input::Trigger) { inspector.vertex(false); }, mesh_selected});
     // Setup shows the values of a vertex. Animate moves FFD points in the viewport.
     registry.menu(*menu, {"mesh.show_tools", "Mesh Tools", "Views", "Mesh Tools View",
-        input::InputContext::global, false, false, [&registry, inspector](input::Trigger) {
+        input::InputContext::global, false, false, [&viewport, &registry, inspector](input::Trigger) {
             if (registry.mode() != input::EditorMode::animate) inspector.vertex(false);
-            else static_cast<void>(registry.invoke("mesh.viewport_vertices"));
+            else if (!viewport.vertex_tool_active())
+                static_cast<void>(registry.invoke("mesh.viewport_vertices"));
         }, [&registry, mesh_selected] {
             return mesh_selected() && (registry.mode() != input::EditorMode::animate ||
                                        registry.available("mesh.viewport_vertices"));
@@ -2052,7 +2054,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         "mesh.create_warp", "mesh.warp_targets", "mesh.create_warp_point", "mesh.edit_warp_lattice", nullptr,
         "mesh.inspect_warp_lattice"};
     static constexpr const char* ffd[] = {
-        "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
+        "ffd.edit_offsets", "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
         "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", nullptr,
         "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay"};
     const std::array sections{

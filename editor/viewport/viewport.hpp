@@ -69,6 +69,9 @@ class Viewport final : public QWindow {
     }
     [[nodiscard]] std::span<const ObjectId> selected_objects() const { return selected_; }
     [[nodiscard]] std::uint64_t project_session() const noexcept { return project_session_; }
+    /// Changes whenever the shown pose is evaluated again.
+    [[nodiscard]] std::uint64_t pose_generation() const noexcept { return scene_.pose_generation(); }
+    [[nodiscard]] bool vertex_tool_active() const noexcept { return mesh_tool_ == MeshTool::vertex; }
     void select_object(ObjectId id);
     void preview_inspector_values(std::span<const AnimationPreviewValue> values,
                                   ViewportScene::InspectorPreview setup = {}) {
@@ -256,6 +259,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_editing();
     [[nodiscard]] bool verify_attachment_reopen(const QString& expectation);
     [[nodiscard]] bool exercise_viewport_topology(QWidget& window, const QString& capture_directory);
+    /// Drags FFD points and texture coordinates of the selected mesh in Setup.
+    [[nodiscard]] bool exercise_setup_vertex_tools(ObjectId mesh);
     [[nodiscard]] bool exercise_mesh_viewport(const QString& capture_directory = {}, ObjectId interrupt_character = {},
                                               bool replace_document = false);
     [[nodiscard]] bool exercise_nested_warp_viewport();
@@ -335,7 +340,12 @@ class Viewport final : public QWindow {
     void reset_project_tools();
     void observe_animation_panel_document();
     enum class MeshTool { none, vertex, edge, face, warp, weights };
+    /// True while a drag on a vertex changes its FFD offset: always in Animate, on request in Setup.
+    [[nodiscard]] bool ffd_tool_active() const;
+    [[nodiscard]] bool can_edit_ffd(ObjectId binding) const;
+    [[nodiscard]] Vector2 ffd_offset(ObjectId id, const FfdVertexDefinition& binding) const;
     [[nodiscard]] bool ffd_transform_available() const;
+    bool ffd_setup_ = false;
     FfdTransform ffd_transform_ = FfdTransform::translate;
     struct FfdPoseClipboard {
         std::uint64_t session;
@@ -375,6 +385,8 @@ class Viewport final : public QWindow {
         FfdTransform transform = FfdTransform::translate;
         Vector2 pivot{}, pointer_start{};
         bool soft = false;
+        /// The drag changes FFD offsets instead of the rest geometry.
+        bool ffd = false;
         std::map<WarpControlKey, double> warp_influences{};
     };
     [[nodiscard]] bool begin_mesh_gesture(Vector2 screen, bool additive, bool subtractive);
@@ -389,6 +401,9 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool can_adjust_attachment_uv() const;
     /// Drags the texture mapping of the selected mesh attachment in a preview dialog.
     void drag_attachment_uv();
+    [[nodiscard]] bool can_drag_vertex_uv() const;
+    /// Drags the texture coordinates of one or more vertices over the texture.
+    void drag_vertex_uv();
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
     /// The geometry of `mesh` while the vertex or weight tool edits it.

@@ -2573,7 +2573,8 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         const auto displacement = now - mesh_gesture_->start;
         if (moved_ || std::abs(displacement.x) + std::abs(displacement.y) >= QApplication::startDragDistance()) {
             moved_ = true;
-            mesh_gesture_->delta = camera_.world(now) - (mesh_gesture_->transform == FfdTransform::translate && !mesh_gesture_->soft
+            mesh_gesture_->delta = camera_.world(now) - (mesh_tool_ == MeshTool::warp ||
+                (mesh_gesture_->transform == FfdTransform::translate && !mesh_gesture_->soft)
                 ? camera_.world(mesh_gesture_->start) : mesh_gesture_->pointer_start);
             if (mesh_tool_ == MeshTool::warp && !mesh_gesture_->marquee)
                 apply_lattice_gesture(mesh_gesture_->delta, false);
@@ -2948,10 +2949,20 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             cancel_input();
             ffd_transform_ = transform;
             schedule_draw();
-        }, InputContext::viewport, EditorMode::animate,
-        [this, transform] { return transform == FfdTransform::translate ? mesh_tool_ == MeshTool::vertex :
-            ffd_transform_available(); });
+        }, InputContext::viewport, {},
+        [this, transform] { return transform == FfdTransform::translate ? ffd_tool_active() : ffd_transform_available(); });
     }
+    // Setup drags move the rest geometry. This switch makes them move the FFD points instead.
+    add("ffd.edit_offsets", "Edit FFD Offsets in Viewport", {}, {}, [this] {
+        cancel_input();
+        ffd_setup_ = !ffd_setup_;
+        ffd_transform_ = FfdTransform::translate;
+        mesh_edit_message_ = ffd_setup_ ? QStringLiteral("Dragging a vertex now moves its FFD point")
+                                        : QStringLiteral("Dragging a vertex now moves the mesh");
+        schedule_draw();
+    }, InputContext::viewport, EditorMode::setup, [this] {
+        return mesh_tool_ == MeshTool::vertex && deformation_animation_ && viewport_mesh_record().has_value();
+    }, [this] { return ffd_setup_; });
     const auto warp_reset_context = [this] {
         return mesh_tool_ == MeshTool::warp && !mesh_gesture_ && mesh_item() && !warp_selection_.empty();
     };
@@ -2973,24 +2984,23 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     const auto pose_clipboard_context = [this] {
         return mesh_tool_ == MeshTool::vertex && !mesh_gesture_ && viewport_mesh_record().has_value();
     };
+    const auto pose_copy_context = [this, pose_clipboard_context] { return ffd_tool_active() && pose_clipboard_context(); };
     add("ffd.copy_pose", "Copy FFD Pose", {}, {}, [this] { copy_ffd_pose(); },
-        InputContext::viewport, EditorMode::animate, pose_clipboard_context);
+        InputContext::viewport, {}, pose_copy_context);
     add("ffd.paste_pose", "Paste FFD Pose", {}, {}, [this] { paste_ffd_pose(); },
-        InputContext::viewport, EditorMode::animate, pose_clipboard_context);
+        InputContext::viewport, {}, pose_copy_context);
     add("ffd.clear_offsets", "Clear Selected FFD Offsets", {}, {}, [this] { reset_selected_ffd(false); },
         InputContext::viewport, EditorMode::setup, pose_clipboard_context);
     add("ffd.reset_to_setup", "Reset Selected FFD to Setup", {}, {}, [this] { reset_selected_ffd(true); },
         InputContext::viewport, EditorMode::animate, pose_clipboard_context);
-    const auto soft_context = [this] {
-        return mesh_tool_ == MeshTool::vertex;
-    };
+    const auto soft_context = [this] { return ffd_tool_active(); };
     add("ffd.soft.toggle", "Toggle FFD Soft Selection", {}, {}, [this] {
         cancel_input();
         ffd_soft_selection_ = !ffd_soft_selection_;
         mesh_edit_message_ = ffd_soft_selection_ ? QStringLiteral("FFD Soft Selection enabled")
                                                  : QStringLiteral("FFD Soft Selection disabled");
         schedule_draw();
-    }, InputContext::viewport, EditorMode::animate, soft_context, [this] { return ffd_soft_selection_; });
+    }, InputContext::viewport, {}, soft_context, [this] { return ffd_soft_selection_; });
     add("warp.soft.toggle", "Toggle Warp Soft Selection", {}, {}, [this] {
         cancel_input();
         warp_soft_selection_ = !warp_soft_selection_;
@@ -3010,7 +3020,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             if (accepted && std::isfinite(value) && value >= minimum && value <= maximum)
                 this->*field = value;
             schedule_draw();
-        }, InputContext::viewport, warp ? std::optional<EditorMode>{} : EditorMode::animate,
+        }, InputContext::viewport, {},
         [warp, warp_context, soft_context] { return warp ? warp_context() : soft_context(); });
     }
     for (const auto& [id, label, operation] : std::array{
@@ -3031,6 +3041,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         [this] { return can_edit_mesh(MeshEdit::split); });
     add("mesh.drag_attachment_uv", "Drag Attachment UV…", {}, {}, [this] { drag_attachment_uv(); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
+    add("mesh.drag_vertex_uv", "Drag Vertex UV…", {}, {}, [this] { drag_vertex_uv(); },
+        InputContext::viewport, EditorMode::setup, [this] { return can_drag_vertex_uv(); });
     add("mesh.attachment_uv", "Texture Mapping", {}, {}, [this] { if (edit_attachment_uv_) edit_attachment_uv_(); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
     add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { generate_alpha_mesh(false); },
@@ -3246,9 +3258,9 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
         "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", nullptr,
         "mesh.viewport_select_boundary_loop", "mesh.viewport_bind_overlay", nullptr,
-        "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull"};
+        "mesh.drag_vertex_uv", "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull"};
     static constexpr const char* deformation[] = {
-        "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
+        "ffd.edit_offsets", "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
         "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", nullptr,
         "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay", nullptr,
         "warp.translate", "warp.rotate", "warp.scale", nullptr,

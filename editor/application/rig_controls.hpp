@@ -4551,6 +4551,13 @@ class RigControls {
         viewport_.select_mesh_vertex(shape, {2, 1});
         refresh();
         if (vertex_index_->value() != 1 || !actions_.invoke("tool.translate")) return fail(__LINE__);
+        // Two selected objects have no single vertex to show.
+        viewport_.select_objects({art, sleeve});
+        if (actions_.available("mesh.inspect_geometry") || actions_.available("mesh.show_tools")) return fail(__LINE__);
+        show(art);
+        if (!viewport_.exercise_setup_vertex_tools(shape)) return fail(__LINE__);
+        show(art);
+        if (viewport_.vertex_tool_active() && !actions_.invoke("tool.translate")) return fail(__LINE__);
         // Each stage reports where it leaves the vertex.
         const auto results = viewport_.inspect_mesh_stages(art);
         if (!opens("mesh.inspect_stages", [&] { return static_cast<QWidget*>(vertex_stages_); }) || !results ||
@@ -4624,7 +4631,10 @@ class RigControls {
         vertex_index_->setValue(2);
         if (vertex_position_->isEnabled() || vertex_uv_->isEnabled() || vertex_ffd_->isEnabled()) return fail(__LINE__);
         vertex_index_->setValue(1);
-        if (!vertex_ffd_->isEnabled() || !actions_.invoke("mesh.show_tools")) return fail(__LINE__);
+        if (!vertex_ffd_->isEnabled()) return fail(__LINE__);
+        // Opening the tools again keeps the vertex tool on.
+        for (int i = 0; i < 2; ++i)
+            if (!actions_.invoke("mesh.show_tools") || !viewport_.vertex_tool_active()) return fail(__LINE__);
         // Only an active vertex tool takes a vertex.
         viewport_.select_mesh_vertex(shape, {2, 1});
         if (viewport_.selected_mesh_vertex(shape) != MeshVertexId{2, 1} || !actions_.invoke("tool.translate"))
@@ -8250,6 +8260,7 @@ class RigControls {
             // Playhead moves, staged keys and rejected edits change values without a new revision.
             refresh_constraint_details();
             refresh_world_values();
+            follow_mesh_vertex();
             if (property_rows_shown_)
                 for (auto* rows : row_groups()) rows->refresh();
             display_property();
@@ -8794,16 +8805,20 @@ class RigControls {
     }
     /// Follows a vertex picked in the viewport and the current pose.
     void follow_mesh_vertex() {
-        if (vertices_->isHidden() || !vertex_toggle_->isChecked()) return;
+        if (!vertex_stages_->isVisible()) return;
         const auto selected = viewport_.selected_mesh_vertex(vertex_mesh_);
         if (selected && *selected != shown_vertex_) refresh_mesh_vertex();
         else show_vertex_stages();
     }
     void show_vertex_stages() {
-        if (vertices_->isHidden() || !vertex_toggle_->isChecked()) return;
+        if (!vertex_stages_->isVisible()) return;
+        const auto row = vertex_row();
+        // Reading the stages evaluates the rig, so an unchanged pose keeps the shown text.
+        const auto shown = std::tuple{viewport_.project_session(), viewport_.pose_generation(), inspected_objects_.front(), row};
+        if (vertex_stages_shown_ == shown) return;
+        vertex_stages_shown_ = shown;
         const auto stages = viewport_.inspect_mesh_stages(inspected_objects_.front());
         QStringList lines;
-        const auto row = vertex_row();
         if (stages) for (const auto& stage : *stages) {
             if (row >= stage.positions.size()) continue;
             const auto point = stage.positions[row];
@@ -13564,6 +13579,7 @@ class RigControls {
     QLabel* vertex_stages_{};
     ObjectId vertex_mesh_{};
     MeshVertexId shown_vertex_{};
+    std::optional<std::tuple<std::uint64_t, std::uint64_t, ObjectId, std::size_t>> vertex_stages_shown_;
     ObjectId shown_drive_{};
     QFormLayout* stage_form_{};
     QCheckBox* stage_enabled_{};

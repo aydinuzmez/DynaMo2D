@@ -185,9 +185,9 @@ MENU_GROUPS = {
             "mesh.viewport_insert", "mesh.viewport_add_face", "mesh.viewport_delete", "mesh.viewport_flip",
             "mesh.viewport_triangulate", "mesh.viewport_triangulate_outline", None,
             "mesh.viewport_select_boundary_loop", "mesh.viewport_bind_overlay", None,
-            "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull")),
+            "mesh.drag_vertex_uv", "mesh.drag_attachment_uv", "mesh.attachment_uv", "mesh.trace_image", "mesh.generate_hull")),
         ("Deformation", "dynamo.view-menu.deformation", (
-            "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", None,
+            "ffd.edit_offsets", "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", None,
             "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", None,
             "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay", None,
             "warp.translate", "warp.rotate", "warp.scale", None,
@@ -248,7 +248,7 @@ MENU_GROUPS = {
             "mesh.create_warp", "mesh.warp_targets", "mesh.create_warp_point", "mesh.edit_warp_lattice", None,
             "mesh.inspect_warp_lattice")),
         ("FFD", "dynamo.mesh-menu.ffd", (
-            "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", None,
+            "ffd.edit_offsets", "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", None,
             "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", None,
             "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay")),
     ),
