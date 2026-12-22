@@ -1371,7 +1371,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:717",
+   "source": "editor/application/rig_controls.hpp:727",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1389,7 +1389,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:798",
+   "source": "editor/application/rig_controls.hpp:808",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -1407,7 +1407,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:748",
+   "source": "editor/application/rig_controls.hpp:758",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1421,7 +1421,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:695",
+   "source": "editor/application/rig_controls.hpp:705",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1439,7 +1439,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:705",
+   "source": "editor/application/rig_controls.hpp:715",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1457,7 +1457,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:763",
+   "source": "editor/application/rig_controls.hpp:773",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1475,7 +1475,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:719",
+   "source": "editor/application/rig_controls.hpp:729",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1493,7 +1493,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:782",
+   "source": "editor/application/rig_controls.hpp:792",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -1507,7 +1507,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:709",
+   "source": "editor/application/rig_controls.hpp:719",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1525,7 +1525,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:739",
+   "source": "editor/application/rig_controls.hpp:749",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1543,7 +1543,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:725",
+   "source": "editor/application/rig_controls.hpp:735",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1561,7 +1561,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:750",
+   "source": "editor/application/rig_controls.hpp:760",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1579,7 +1579,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:815",
+   "source": "editor/application/rig_controls.hpp:825",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -1593,7 +1593,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:558",
+   "source": "editor/application/rig_controls.hpp:560",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1607,7 +1607,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:713",
+   "source": "editor/application/rig_controls.hpp:723",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1625,7 +1625,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:715",
+   "source": "editor/application/rig_controls.hpp:725",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1643,7 +1643,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:746",
+   "source": "editor/application/rig_controls.hpp:756",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1671,7 +1671,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3103",
+   "source": "editor/application/main.cpp:3105",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1684,7 +1684,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3108",
+   "source": "editor/application/main.cpp:3110",
    "registered_through": "registry.add",
    "ui_owner": "dialog",
    "menu_entry": true
@@ -1697,7 +1697,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:690",
+   "source": "editor/application/rig_controls.hpp:700",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1711,7 +1711,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:692",
+   "source": "editor/application/rig_controls.hpp:702",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1725,7 +1725,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3117",
+   "source": "editor/application/main.cpp:3119",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1742,7 +1742,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:664",
+   "source": "editor/application/rig_controls.hpp:674",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1760,7 +1760,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:589",
+   "source": "editor/application/rig_controls.hpp:591",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -1800,7 +1800,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3105",
+   "source": "editor/application/main.cpp:3107",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1817,7 +1817,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:553",
+   "source": "editor/application/rig_controls.hpp:555",
    "registered_through": "registry.add (editor.selection.)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1834,7 +1834,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:553",
+   "source": "editor/application/rig_controls.hpp:555",
    "registered_through": "registry.add (editor.selection.)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1851,7 +1851,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:553",
+   "source": "editor/application/rig_controls.hpp:555",
    "registered_through": "registry.add (editor.selection.)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1868,7 +1868,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:553",
+   "source": "editor/application/rig_controls.hpp:555",
    "registered_through": "registry.add (editor.selection.)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1885,7 +1885,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:553",
+   "source": "editor/application/rig_controls.hpp:555",
    "registered_through": "registry.add (editor.selection.)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1902,7 +1902,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:553",
+   "source": "editor/application/rig_controls.hpp:555",
    "registered_through": "registry.add (editor.selection.)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2055,7 +2055,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2068,7 +2068,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2081,7 +2081,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8973",
+   "source": "editor/application/rig_controls.hpp:9474",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2094,7 +2094,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8970",
+   "source": "editor/application/rig_controls.hpp:9471",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2107,7 +2107,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8976",
+   "source": "editor/application/rig_controls.hpp:9477",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2120,7 +2120,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2133,7 +2133,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2146,7 +2146,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2159,7 +2159,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2172,7 +2172,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2185,7 +2185,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8955",
+   "source": "editor/application/rig_controls.hpp:9456",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2198,7 +2198,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8982",
+   "source": "editor/application/rig_controls.hpp:9483",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2211,7 +2211,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8979",
+   "source": "editor/application/rig_controls.hpp:9480",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2224,7 +2224,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8983",
+   "source": "editor/application/rig_controls.hpp:9484",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2237,7 +2237,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8991",
+   "source": "editor/application/rig_controls.hpp:9492",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2250,7 +2250,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8984",
+   "source": "editor/application/rig_controls.hpp:9485",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2263,7 +2263,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8985",
+   "source": "editor/application/rig_controls.hpp:9486",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2276,7 +2276,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8986",
+   "source": "editor/application/rig_controls.hpp:9487",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2289,7 +2289,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8967",
+   "source": "editor/application/rig_controls.hpp:9468",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2302,7 +2302,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8992",
+   "source": "editor/application/rig_controls.hpp:9493",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2315,7 +2315,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8995",
+   "source": "editor/application/rig_controls.hpp:9496",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2328,7 +2328,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8993",
+   "source": "editor/application/rig_controls.hpp:9494",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2341,7 +2341,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8994",
+   "source": "editor/application/rig_controls.hpp:9495",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2354,7 +2354,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8964",
+   "source": "editor/application/rig_controls.hpp:9465",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2659,7 +2659,7 @@
   },
   {
    "id": "mesh.attachment_uv",
-   "label": "Adjust Attachment UV…",
+   "label": "Texture Mapping",
    "home": "View",
    "status": "existing",
    "toolbar": false,
@@ -2671,7 +2671,7 @@
    "availability": false,
    "source": "editor/viewport/viewport.cpp:3024",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Mesh"
   },
@@ -3618,7 +3618,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:574",
+   "source": "editor/application/rig_controls.hpp:576",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3654,7 +3654,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:542",
+   "source": "editor/application/rig_controls.hpp:544",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3672,7 +3672,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:539",
+   "source": "editor/application/rig_controls.hpp:541",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3690,7 +3690,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:613",
+   "source": "editor/application/rig_controls.hpp:615",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3698,15 +3698,19 @@
   },
   {
    "id": "rig.attachment_configure",
-   "label": "Configure Attachment…",
+   "label": "Image Properties",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
-   "mode": null,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:662",
+   "source": "editor/application/rig_controls.hpp:669",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Attachments"
   },
@@ -3722,7 +3726,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:621",
+   "source": "editor/application/rig_controls.hpp:623",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3740,7 +3744,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:656",
+   "source": "editor/application/rig_controls.hpp:658",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3758,7 +3762,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:605",
+   "source": "editor/application/rig_controls.hpp:607",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3776,7 +3780,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:640",
+   "source": "editor/application/rig_controls.hpp:642",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3794,7 +3798,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:654",
+   "source": "editor/application/rig_controls.hpp:656",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3812,7 +3816,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:433",
+   "source": "editor/application/rig_controls.hpp:435",
    "registered_through": "helper add",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3830,7 +3834,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:442",
+   "source": "editor/application/rig_controls.hpp:444",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3848,7 +3852,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:463",
+   "source": "editor/application/rig_controls.hpp:465",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3866,7 +3870,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:494",
+   "source": "editor/application/rig_controls.hpp:496",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3884,7 +3888,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:502",
+   "source": "editor/application/rig_controls.hpp:504",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3902,7 +3906,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:617",
+   "source": "editor/application/rig_controls.hpp:619",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3920,7 +3924,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:585",
+   "source": "editor/application/rig_controls.hpp:587",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3938,7 +3942,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:578",
+   "source": "editor/application/rig_controls.hpp:580",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3952,7 +3956,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:437",
+   "source": "editor/application/rig_controls.hpp:439",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3966,7 +3970,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:545",
+   "source": "editor/application/rig_controls.hpp:547",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3984,7 +3988,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:752",
+   "source": "editor/application/rig_controls.hpp:762",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4012,7 +4016,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:629",
+   "source": "editor/application/rig_controls.hpp:631",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4030,7 +4034,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:625",
+   "source": "editor/application/rig_controls.hpp:627",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4048,7 +4052,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:576",
+   "source": "editor/application/rig_controls.hpp:578",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4056,7 +4060,7 @@
   },
   {
    "id": "rig.image_sequence",
-   "label": "Configure Image Sequence…",
+   "label": "Image Sequence",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -4066,9 +4070,9 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:658",
+   "source": "editor/application/rig_controls.hpp:660",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Attachments"
   },
@@ -4084,7 +4088,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:609",
+   "source": "editor/application/rig_controls.hpp:611",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4102,7 +4106,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:583",
+   "source": "editor/application/rig_controls.hpp:585",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4120,7 +4124,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:581",
+   "source": "editor/application/rig_controls.hpp:583",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4134,7 +4138,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:644",
+   "source": "editor/application/rig_controls.hpp:646",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4152,7 +4156,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:595",
+   "source": "editor/application/rig_controls.hpp:597",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4170,7 +4174,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:597",
+   "source": "editor/application/rig_controls.hpp:599",
    "registered_through": "helper add",
    "ui_owner": "view-button",
    "menu_entry": true,
@@ -4188,7 +4192,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:532",
+   "source": "editor/application/rig_controls.hpp:534",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4220,7 +4224,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:666",
+   "source": "editor/application/rig_controls.hpp:676",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4234,7 +4238,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:688",
+   "source": "editor/application/rig_controls.hpp:698",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4248,7 +4252,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:675",
+   "source": "editor/application/rig_controls.hpp:685",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4262,7 +4266,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:668",
+   "source": "editor/application/rig_controls.hpp:678",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4280,7 +4284,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:591",
+   "source": "editor/application/rig_controls.hpp:593",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4339,7 +4343,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:801",
+   "source": "editor/application/rig_controls.hpp:811",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4399,7 +4403,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:487",
+   "source": "editor/application/rig_controls.hpp:489",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4600,7 +4604,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3040",
+   "source": "editor/application/main.cpp:3042",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4632,7 +4636,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3043",
+   "source": "editor/application/main.cpp:3045",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4646,7 +4650,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/rig_controls.hpp:679",
+   "source": "editor/application/rig_controls.hpp:689",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4660,7 +4664,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3041",
+   "source": "editor/application/main.cpp:3043",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4674,7 +4678,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3039",
+   "source": "editor/application/main.cpp:3041",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4688,7 +4692,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3042",
+   "source": "editor/application/main.cpp:3044",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,

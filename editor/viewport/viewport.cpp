@@ -3019,9 +3019,9 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     add("mesh.viewport_select_boundary_loop", "Select Mesh Boundary Loop", {}, {},
         [this] { select_mesh_boundary_loop(); }, InputContext::viewport, EditorMode::setup,
         [this] { return can_edit_mesh(MeshEdit::split); });
-    add("mesh.drag_attachment_uv", "Drag Attachment UV…", {}, {}, [this] { adjust_attachment_uv(true); },
+    add("mesh.drag_attachment_uv", "Drag Attachment UV…", {}, {}, [this] { drag_attachment_uv(); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
-    add("mesh.attachment_uv", "Adjust Attachment UV…", {}, {}, [this] { adjust_attachment_uv(); },
+    add("mesh.attachment_uv", "Texture Mapping", {}, {}, [this] { if (edit_attachment_uv_) edit_attachment_uv_(); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
     add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { generate_alpha_mesh(false); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });

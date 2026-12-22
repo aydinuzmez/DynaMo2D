@@ -59,6 +59,18 @@ or the centralized `InputRouter` input model.
 - When the rig rejects a target or order, change the other value first or turn off **Enabled** while you rearrange.
 - In a character pose, only Mix and Bend change that character.
 
+### Edit an image
+
+- Select a region or mesh attachment. **Image Properties** focuses the image choice. Position, rotation, scale and
+  shear stay in the Transform group, and the closed **Basis matrix** section holds the exact matrix.
+- Size and Crop appear for regions. Mesh and Texture mapping appear for mesh attachments.
+- Choosing another mesh clears the source, and clearing the source turns off sequence inheritance, in the same step.
+- **Sequence frames** lists the frames in order. Add, move or remove one at a time. An image may repeat. Removing
+  the last frame removes the sequence.
+- An image that cannot be opened is refused with a reason, and the previous image stays.
+- While a linked character is previewed, **Texture Mapping** changes only that character. The label shows
+  *override* and reset returns the whole mapping to the master value.
+
 ### Edit a slot
 
 - Select a slot. The Inspector shows its Slot and Color sections. Each change applies at once as one undo step.

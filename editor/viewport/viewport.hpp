@@ -53,6 +53,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] DisplayPreferences display_preferences() const noexcept;
     void set_display_preferences(DisplayPreferences preferences);
     void on_display_preferences_changed(std::function<void()> callback);
+    /// Called when a command asks to edit the numeric texture mapping of the selected mesh attachment.
+    void on_edit_attachment_uv(std::function<void()> callback) { edit_attachment_uv_ = std::move(callback); }
     [[nodiscard]] bool selection_overlays() const noexcept { return overlays_; }
     [[nodiscard]] Project& document() { return *scene_.document(); }
     [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const {
@@ -379,7 +381,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool can_generate_alpha_mesh() const;
     void generate_alpha_mesh(bool convex_hull);
     [[nodiscard]] bool can_adjust_attachment_uv() const;
-    void adjust_attachment_uv(bool interactive = false);
+    /// Drags the texture mapping of the selected mesh attachment in a preview dialog.
+    void drag_attachment_uv();
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
     [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;
@@ -594,6 +597,7 @@ class Viewport final : public QWindow {
     bool nearest_ = false;
     bool alternate_background_ = false, framed_ = false;
     std::function<void()> display_changed_;
+    std::function<void()> edit_attachment_uv_;
     std::size_t pixel_draw_attempts_ = 0, pixel_presentations_ = 0, pixel_waits_ = 0, pixel_losses_ = 0;
     std::size_t pixel_hidden_polls_ = 0;
     std::uint64_t capture_sequence_{};

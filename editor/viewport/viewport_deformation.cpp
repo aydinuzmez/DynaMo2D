@@ -43,6 +43,7 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTimer>
+#include <QToolButton>
 
 #include <algorithm>
 #include <utility>
@@ -616,7 +617,7 @@ private:
 };
 }
 
-void Viewport::adjust_attachment_uv(bool interactive) {
+void Viewport::drag_attachment_uv() {
     if (!can_adjust_attachment_uv()) return;
     const auto record = document().object(selected_object());
     auto attachment = std::get<MeshAttachmentDefinition>(record->rig);
@@ -631,61 +632,28 @@ void Viewport::adjust_attachment_uv(bool interactive) {
         const auto found = link->regions.find(record->id);
         if (found != link->regions.end() && found->second.uv_transform) value = *found->second.uv_transform;
     }
-    bool reset = false;
-    if (interactive) {
-        const auto item = std::ranges::find(scene_.items, record->id, &render::Item::id);
-        if (item == scene_.items.end() || !item->mesh) return;
-        QImage texture;
-        if (const auto found = scene_.images.find(item->texture); found != scene_.images.end()) {
-            const auto& image = *found->second;
-            texture = QImage(image.rgba.data(), static_cast<int>(image.width), static_cast<int>(image.height),
-                static_cast<qsizetype>(image.width) * 4, QImage::Format_RGBA8888).copy();
-        }
-        QDialog dialog(QApplication::activeWindow());
-        dialog.setObjectName(QStringLiteral("mesh.attachment_uv_drag"));
-        dialog.setWindowTitle(QStringLiteral("Drag Attachment UV"));
-        QFormLayout layout(&dialog);
-        layout.addRow(new QLabel(write_scope(link ? character : record->id) +
-            QStringLiteral("\nDrag the wireframe to shift the texture coordinates."), &dialog));
-        auto* canvas = new AttachmentUvCanvas(*item->mesh, std::move(texture), &dialog);
-        layout.addRow(canvas);
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        layout.addRow(buttons);
-        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        if (dialog.exec() != QDialog::Accepted || canvas->offset() == Vector2{}) return;
-        value.translation = value.translation + canvas->offset();
-    } else {
-        const auto initial = QStringLiteral("%1, %2, %3, %4, %5, %6")
-            .arg(value.linear.m00, 0, 'g', 17).arg(value.linear.m01, 0, 'g', 17)
-            .arg(value.linear.m10, 0, 'g', 17).arg(value.linear.m11, 0, 'g', 17)
-            .arg(value.translation.x, 0, 'g', 17).arg(value.translation.y, 0, 'g', 17);
-        bool accepted = false;
-        const auto text = QInputDialog::getText(QApplication::activeWindow(), QStringLiteral("Adjust Attachment UV"),
-            write_scope(link ? character : record->id) +
-                QStringLiteral("\nU′ = aU + bV + u; V′ = cU + dV + v. Enter a, b, c, d, u, v or Reset."),
-            QLineEdit::Normal, initial, &accepted);
-        if (!accepted) return;
-        reset = text.trimmed().compare(QStringLiteral("Reset"), Qt::CaseInsensitive) == 0;
-        value = {};
-        if (!reset) {
-            const auto fields = text.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts);
-            std::array<double, 6> components{};
-            if (fields.size() != static_cast<qsizetype>(components.size())) {
-                mesh_edit_message_ = QStringLiteral("Attachment UV requires six finite coefficients.");
-                return;
-            }
-            for (std::size_t i = 0; i < components.size(); ++i) {
-                bool valid = false;
-                components[i] = fields[static_cast<qsizetype>(i)].toDouble(&valid);
-                if (!valid || !std::isfinite(components[i]) || std::abs(components[i]) > 1e6) {
-                    mesh_edit_message_ = QStringLiteral("Attachment UV coefficient is invalid or out of range.");
-                    return;
-                }
-            }
-            value = {{components[0], components[1], components[2], components[3]}, {components[4], components[5]}};
-        }
+    const auto item = std::ranges::find(scene_.items, record->id, &render::Item::id);
+    if (item == scene_.items.end() || !item->mesh) return;
+    QImage texture;
+    if (const auto found = scene_.images.find(item->texture); found != scene_.images.end()) {
+        const auto& image = *found->second;
+        texture = QImage(image.rgba.data(), static_cast<int>(image.width), static_cast<int>(image.height),
+            static_cast<qsizetype>(image.width) * 4, QImage::Format_RGBA8888).copy();
     }
+    QDialog dialog(QApplication::activeWindow());
+    dialog.setObjectName(QStringLiteral("mesh.attachment_uv_drag"));
+    dialog.setWindowTitle(QStringLiteral("Drag Attachment UV"));
+    QFormLayout layout(&dialog);
+    layout.addRow(new QLabel(write_scope(link ? character : record->id) +
+        QStringLiteral("\nDrag the wireframe to shift the texture coordinates."), &dialog));
+    auto* canvas = new AttachmentUvCanvas(*item->mesh, std::move(texture), &dialog);
+    layout.addRow(canvas);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout.addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted || canvas->offset() == Vector2{}) return;
+    value.translation = value.translation + canvas->offset();
     if (session != project_session() || epoch != mesh_edit_context_epoch_ || selected_object() != record->id ||
         character != previewed_character() || input_actions_->mode() != input::EditorMode::setup ||
         !can_adjust_attachment_uv()) {
@@ -696,8 +664,7 @@ void Viewport::adjust_attachment_uv(bool interactive) {
     if (link) {
         auto changed = *link;
         auto& appearance = changed.regions[record->id];
-        appearance.uv_transform = reset ? std::nullopt : std::optional(value);
-        if (!appearance.image && !appearance.offset && !appearance.uv_transform) changed.regions.erase(record->id);
+        appearance.uv_transform = value;
         command = {owner->id, std::move(changed)};
     } else {
         attachment.uv_transform = value;
@@ -5557,17 +5524,26 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto edited_id = link ? owner->id : *attachment_id;
     const auto unedited = document().object(edited_id);
     const auto original_attachment = document().object(*attachment_id);
-    const auto stage_uv = [&](const QString& text) {
-        QTimer::singleShot(0, &dialog_callbacks, [text] {
-            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                dialog->setTextValue(text);
-                dialog->accept();
-            }
-        });
+    // The Inspector rows apply one coefficient at a time.
+    const auto property = [&](const char* name) {
+        return window.findChild<QDoubleSpinBox*>(QStringLiteral("dynamo.property.mesh_attachment.uv_") + QString::fromLatin1(name));
     };
-    stage_uv("0, 1, -1, 0, 0, 1");
+    const std::array uv_edits{std::pair{"xx", 0.}, std::pair{"xy", 1.}, std::pair{"yx", -1.},
+                              std::pair{"yy", 0.}, std::pair{"y", 1.}};
     const auto uv_revision = document().revision();
-    if (!menu_action("mesh.attachment_uv") || document().revision() != uv_revision + 1 ||
+    if (!menu_action("mesh.attachment_uv")) return fail(__LINE__);
+    for (const auto& [name, value] : uv_edits) {
+        auto* field = property(name);
+        if (!field || !field->isEnabled()) return fail(__LINE__);
+        field->setValue(value);
+        QMetaObject::invokeMethod(field, "editingFinished", Qt::DirectConnection);
+    }
+    const auto uv_steps = [&](bool undo) {
+        for (std::size_t i = 0; i < uv_edits.size(); ++i)
+            if (!(undo ? document().undo() : document().redo())) return false;
+        return true;
+    };
+    if (document().revision() != uv_revision + uv_edits.size() ||
         document().object(mesh_id) != converted) return fail(__LINE__);
     const auto changed_uv = document().object(edited_id);
     const auto expected_uv = Transform2D{{0, 1, -1, 0}, {0, 1}};
@@ -5589,8 +5565,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 });
     };
     if (!prepared_uv_matches(expected_uv) || !frame("01a-attachment-uv") ||
-        !document().undo() || document().object(edited_id) != unedited ||
-        !prepared_uv_matches({}) || !document().redo() || document().object(edited_id) != changed_uv ||
+        !uv_steps(true) || document().object(edited_id) != unedited ||
+        !prepared_uv_matches({}) || !uv_steps(false) || document().object(edited_id) != changed_uv ||
         !prepared_uv_matches(expected_uv)) return fail(__LINE__);
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     const auto uv_encoded = ProjectFormat::encode(document());
@@ -5600,8 +5576,14 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto uv_repeated = ProjectFormat::encode(**uv_decoded);
     if (!uv_repeated || *uv_repeated != *uv_encoded) return fail(__LINE__);
 #endif
-    stage_uv("Reset");
-    if (!menu_action("mesh.attachment_uv") || document().object(edited_id) != unedited) return fail(__LINE__);
+    if (!menu_action("mesh.attachment_uv")) return fail(__LINE__);
+    // A character override resets as a whole.
+    for (const auto& [name, value] : uv_edits) {
+        auto* button = window.findChild<QToolButton*>(QStringLiteral("dynamo.property.mesh_attachment.uv_%1.reset").arg(QString::fromLatin1(name)));
+        if (!button) return fail(__LINE__);
+        if (!button->isHidden()) button->click();
+    }
+    if (document().object(edited_id) != unedited) return fail(__LINE__);
     scene_.prepare();
     enum class UvPreviewExit { cancel, selection, attachment, owner, mode, tool, session, shared, pinned, revision, commit };
     bool uv_preview_delivered = false;
@@ -6135,8 +6117,17 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         }
         const auto before_revision = document().revision();
         const auto before_history = document().history_usage();
-        stage_replacement(QString::fromStdString(document().asset(replacement_id)->path));
-        if (!menu_action(link ? "character.artwork" : "rig.attachment_configure") || !replacement_delivered ||
+        const auto replacement_path = QString::fromStdString(document().asset(replacement_id)->path);
+        const auto replace_in_inspector = [&] {
+            if (!menu_action("rig.attachment_configure")) return false;
+            auto* images = window.findChild<QComboBox*>("dynamo.property.attachment.image");
+            const auto row = images ? images->findText(replacement_path) : -1;
+            if (row < 0) return false;
+            images->setCurrentIndex(row);
+            return QMetaObject::invokeMethod(images, "activated", Qt::DirectConnection, Q_ARG(int, row));
+        };
+        if (link) stage_replacement(replacement_path);
+        if (!(link ? menu_action("character.artwork") && replacement_delivered : replace_in_inspector()) ||
             document().revision() != before_revision + 1 ||
             document().history_usage().undo_entries != before_history.undo_entries + 1 ||
             document().object(mesh_id) != final_mesh) return fail(__LINE__);

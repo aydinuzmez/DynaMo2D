@@ -2608,7 +2608,7 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone and Constraint types are implemented. They replace 4 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length` and `rig.constraint_configure`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint and Image types are implemented. They replace 7 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence` and `mesh.attachment_uv`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2648,11 +2648,27 @@ New constraints still open their existing dialogs. Bone Length now also accepts 
 
 - Existing constraint authoring, IK reach, path, integration and hierarchy tests now use the sections. The IK, Transform, Path, Physics and target bone captures were inspected. The first Path capture showed a horizontal scroll bar, which was fixed and is now tested.
 - Constraint selection takes about 0.08 ms longer than at `fe5ee80`. See [timings](PERFORMANCE_BASELINE.md#constraint-sections).
-- Native preset, run serially: 63 of 63 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17.
+- At the Constraint checkpoint the native preset, run serially, passed 63 of 63, the background preset 134 of 134 and the UI inventory suite 17 of 17.
 
 Behavior changes: the former dialogs applied all values in one undo step, and the sections apply each value separately. When a rearrangement needs two changes that are invalid on their own, change the order first or turn the constraint off. Constraint Properties also accepts several selected constraints. New constraints still open their existing dialogs.
 
-The other 25 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+| Acceptance for Image | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.image-inspector` edits every field of regions and mesh attachments. Each edit is one history entry, changes only its own value, and undo restores the object exactly. Sizes and coefficients keep the ten decimals of the former dialogs. An image that is missing or not a PNG is refused with a reason and the former choice stays. |
+| Action opens the section | Image Properties, Image Sequence and Texture Mapping open a hidden Inspector and focus their field without a dialog. |
+| Mesh, source and inheritance | Choices come from the same rig, and sources share the mesh. Changing the mesh clears the source, and clearing the source turns off sequence inheritance, in the same undo step. |
+| Sequence frames | Adding, moving and removing a frame are single history entries. Frames may repeat, the current frame stays in range, and removing the last frame removes the sequence. |
+| Linked characters | While an embedded linked character is previewed, in Setup and in Pose Mode, texture mapping changes only its override, and reset removes it. The master attachment stays unchanged. The code hides these rows for an external link, which this test does not cover. |
+| Mode, selection and stale edits | Two regions show mixed values and change in one step. A region and a mesh attachment share only common fields. Edits prepared for an older revision are dropped, including a frame edit. Animate shows and keys only the sequence fields. |
+| Keyboard and layout | Tab follows fields and the frame list in visual order. Region and mesh panels fit 320 points without a horizontal scroll bar. The Transform group was too wide before this change. |
+
+- Existing attachment, linked mesh, image sequence and mesh deformation tests now use the sections. The region, mesh and expanded mesh captures were inspected.
+- Native preset, run serially on an idle Mac: 64 of 64 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17.
+- An earlier native run of the same build passed 63 of 64 while other checks ran on the Mac. `editor.gpu-mesh-smoke` failed a framebuffer comparison after reopening a project in its CPU weight copy check. It then passed 3 of 3 repeats and the next full run. The cause is unconfirmed.
+
+Behavior changes: each value is its own undo step. Position is edited in the Transform group, and the exact matrix in Basis matrix. The former Reset of a texture mapping is now one reset per field on the attachment, while a character override still resets as a whole. Creating an attachment, Drag Attachment UV and Character Artwork keep their dialogs.
+
+The other 22 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

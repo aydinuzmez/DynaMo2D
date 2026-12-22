@@ -4,7 +4,7 @@
 #include "../viewport/viewport.hpp"
 #include "../transform_components.hpp"
 #include "inspector_properties.hpp"
-#include "chain_editor.hpp"
+#include "ordered_list.hpp"
 #include "property_rows.hpp"
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
@@ -282,6 +282,8 @@ class RigControls {
             else if (i == 6) field->setRange(0.000001, 1e6);
             else if (i >= 7) field->setRange(-1e6, 1e6);
             else field->setRange(i < 2 ? -1e12 : 0, i == 3 ? 1 : 1e12);
+            // The wide range must not widen the panel.
+            field->setMinimumWidth(56);
             if (transform_field(i)) {
                 auto* label = new TransformScrubLabel(QString::fromLatin1(labels[i]), properties);
                 scrub_labels_[i] = label;
@@ -652,15 +654,23 @@ class RigControls {
                     .arg(point->translation.x, 0, 'g', 12).arg(point->translation.y, 0, 'g', 12).arg(heading, 0, 'g', 12));
         }, {}, one_of({17}));
         add(menu, "rig.attachment_region", "", "", QStringLiteral("New Region Attachment…"),
-            [this] { edit_attachment(false, false); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
+            [this] { create_attachment(false); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.attachment_mesh", "", "", QStringLiteral("New Mesh Attachment…"),
-            [this] { edit_attachment(false, true); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
-        add(menu, "rig.image_sequence", "", "", QStringLiteral("Configure Image Sequence…"),
-            [this] { edit_image_sequence(); }, input::EditorMode::setup, [this, attachment = one_of({4, 10})] {
+            [this] { create_attachment(true); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
+        add(menu, "rig.image_sequence", "", "", QStringLiteral("Image Sequence"),
+            [this] {
+                refresh();
+                show_inspector();
+                sequence_frames_->reveal();
+                scroll_to_focus();
+            }, input::EditorMode::setup, [this, attachment = one_of({4, 10})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && attachment();
             });
-        add(menu, "rig.attachment_configure", "", "", QStringLiteral("Configure Attachment…"),
-            [this] { edit_attachment(true, false); });
+        add(menu, "rig.attachment_configure", "", "", QStringLiteral("Image Properties"),
+            [this] { reveal_field("attachment.image"); }, input::EditorMode::setup, [this, attachment = one_of({4, 10})] {
+                return master_setup() && attachment();
+            });
+        viewport_.on_edit_attachment_uv([this] { reveal_field("mesh_attachment.uv_x"); });
         add(menu, "editor.new.new_skin", "New", "New Skin", QStringLiteral("New Skin…"),
             [this] { edit_skin(false); }, input::EditorMode::setup, [this] { return master_setup() && skeleton_owner(viewport_.selected_object()); });
         add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
@@ -2765,36 +2775,35 @@ class RigControls {
         qInfo("Native skin preview and read-only restoration verified");
 
         viewport_.select_object(green);
-        if (!form("rig.attachment_configure", "dynamo.attachment-dialog", [&](QDialog& dialog) {
-                auto* asset = dialog.findChild<QComboBox*>("attachment.asset");
-                return asset && choose_item(*asset, image_names[2]) && set_label(dialog, "Replaced image");
-            }) || !order(red, green) || !capture_contains("replacement.png", 2) ||
+        if (!actions_.invoke("rig.attachment_configure") || !choose_row("attachment.image", image_names[2]) || !order(red, green) || !capture_contains("replacement.png", 2) ||
             !project.undo() || !capture_contains("replacement-undo.png", 1, true)) return fail(__LINE__);
 
         const auto original_region = project.object(green);
         const auto resize_revision = project.revision();
         const auto resize_history = project.history_usage();
-        if (!form("rig.attachment_configure", "dynamo.attachment-dialog", [&](QDialog& dialog) {
-                auto* asset = dialog.findChild<QComboBox*>("attachment.asset");
-                if (!asset || !choose_item(*asset, image_names[0])) return false;
-                const std::array edits{58.0, 52.0, 0.25, 0.75, 0.125, 0.25, 0.875, 0.75};
-                for (std::size_t i = 0; i < edits.size(); ++i) {
-                    auto* field = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("attachment.region.%1").arg(i));
-                    if (!field) return false;
-                    field->setValue(edits[i]);
-                }
-                return true;
-            }) || project.revision() != resize_revision + 1 ||
-            project.history_usage().undo_entries != resize_history.undo_entries + 1) return fail(__LINE__);
+        const std::array region_edits{std::pair{"region.width", 58.0}, std::pair{"region.height", 52.0},
+            std::pair{"region.pivot_x", 0.25}, std::pair{"region.pivot_y", 0.75}, std::pair{"region.u_min", 0.125},
+            std::pair{"region.v_min", 0.25}, std::pair{"region.u_max", 0.875}, std::pair{"region.v_max", 0.75}};
+        if (!actions_.invoke("rig.attachment_configure") || !choose_row("attachment.image", image_names[0])) return fail(__LINE__);
+        for (const auto& [field, value] : region_edits)
+            if (!enter_row_number(QString::fromLatin1(field), value)) return fail(__LINE__);
+        const auto resize_steps = project.history_usage().undo_entries - resize_history.undo_entries;
+        if (resize_steps != region_edits.size() + 1 || project.revision() != resize_revision + resize_steps)
+            return fail(__LINE__);
+        const auto repeat = [&](auto step) {
+            for (std::size_t i = 0; i < resize_steps; ++i)
+                if (!step()) return false;
+            return true;
+        };
         const auto resized_region = project.object(green);
         if (!resized_region || resized_region->asset == original_region->asset) return fail(__LINE__);
         const auto& adjusted = std::get<RegionDefinition>(resized_region->rig);
         if (adjusted.dimensions != Vector2{58, 52} || adjusted.pivot != Vector2{0.25, 0.75} ||
             adjusted.uv != std::array{0.125, 0.25, 0.875, 0.75} ||
             !capture_contains("replacement-cropped.png", 0) ||
-            !project.undo() || project.object(green) != original_region ||
-            !project.redo() || project.object(green) != resized_region ||
-            !project.undo() || project.object(green) != original_region) return fail(__LINE__);
+            !repeat([&] { return project.undo().has_value(); }) || project.object(green) != original_region ||
+            !repeat([&] { return project.redo().has_value(); }) || project.object(green) != resized_region ||
+            !repeat([&] { return project.undo().has_value(); }) || project.object(green) != original_region) return fail(__LINE__);
 
         constexpr auto missing_path = "fixture-missing-artwork.png";
         constexpr auto invalid_path = "fixture-invalid-artwork.png";
@@ -2807,21 +2816,9 @@ class RigControls {
             if (!project.execute(RegisterAsset{rejected_path, {}})) return fail(__LINE__);
             const auto revision = project.revision();
             const auto history = project.history_usage();
-            bool diagnosed = false;
-            QTimer::singleShot(0, &window_, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
-                auto* asset = dialog->findChild<QComboBox*>("attachment.asset");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                auto* problem = dialog->findChild<QLabel*>("rig.problem");
-                if (asset && buttons && problem && choose_item(*asset, rejected_path)) {
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                    diagnosed = dialog->isVisible() && problem->text().contains("supported PNG") &&
-                                (std::string_view{rejected_path} != missing_path || problem->text().contains("missing"));
-                }
-                dialog->reject();
-            });
-            if (!actions_.invoke("rig.attachment_configure") || !diagnosed ||
+            if (!actions_.invoke("rig.attachment_configure") || !choose_row("attachment.image", rejected_path) ||
+                !image_rows_->problem().contains("supported PNG") || !image_rows_->problem().contains("missing") ||
+                qobject_cast<QComboBox*>(row_editor("attachment.image"))->currentText() == rejected_path ||
                 project.revision() != revision || project.history_usage().undo_entries != history.undo_entries ||
                 project.history_usage().redo_entries != history.redo_entries ||
                 project.object(green) != original_region || !project.undo()) return fail(__LINE__);
@@ -3731,42 +3728,30 @@ class RigControls {
         const auto source_record = project.object(ids[5]);
         viewport_.select_object(ids[6]);
         const auto configure = [&](bool ffd, bool sequence) {
-            bool delivered = false;
-            QObject lifetime;
-            QTimer::singleShot(0, &lifetime, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "dynamo.attachment-dialog") return;
-                auto* source_choice = dialog->findChild<QComboBox*>("attachment.source");
-                auto* deform = dialog->findChild<QCheckBox*>("attachment.inherit-ffd");
-                auto* frames = dialog->findChild<QCheckBox*>("attachment.inherit-sequence");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (source_choice && deform && frames && buttons &&
-                    source_choice->findText("Source artwork", Qt::MatchStartsWith) >= 0) {
-                    source_choice->setCurrentIndex(source_choice->findText("Source artwork", Qt::MatchStartsWith));
-                    deform->setChecked(ffd);
-                    frames->setChecked(sequence);
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                    delivered = !dialog->isVisible();
-                    if (!delivered)
-                        if (const auto* error = dialog->findChild<QLabel*>("rig.problem"))
-                            qWarning() << "Linked mesh form rejection" << error->text();
-                }
-                if (!delivered && source_choice) qWarning() << "Linked mesh source choices" << source_choice->count()
-                    << source_choice->currentText();
-                if (dialog->isVisible()) dialog->reject();
-            });
-            return actions_.invoke("rig.attachment_configure") && delivered;
+            if (!actions_.invoke("rig.attachment_configure") || !choose_row("mesh_attachment.source", "Source artwork"))
+                return false;
+            const auto check = [&](const char* field, bool value) {
+                auto* box = qobject_cast<QCheckBox*>(row_editor(QString::fromLatin1(field)));
+                if (box && box->isChecked() != value) box->click();
+                return box != nullptr;
+            };
+            return check("mesh_attachment.inherit_ffd", ffd) && check("mesh_attachment.inherit_sequence", sequence);
         };
         const auto revision = project.revision();
         const auto history = project.history_usage();
-        if (!configure(false, true) || project.revision() != revision + 1 ||
-            project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
+        // The source, FFD and sequence choices are one step each.
+        if (!configure(false, true) || project.revision() != revision + 3 ||
+            project.history_usage().undo_entries != history.undo_entries + 3) return fail(__LINE__);
+        const auto repeat = [&](const char* action) {
+            return actions_.invoke(QString::fromLatin1(action)) && actions_.invoke(QString::fromLatin1(action)) &&
+                actions_.invoke(QString::fromLatin1(action));
+        };
         const auto linked = project.object(ids[6]);
         if (!linked) return fail(__LINE__);
         const auto& definition = std::get<MeshAttachmentDefinition>(linked->rig);
         if (definition.source_attachment != ids[5] || definition.inherit_ffd || !definition.inherit_sequence ||
-            !actions_.invoke("history.undo") || project.object(ids[6]) != original ||
-            !actions_.invoke("history.redo") || project.object(ids[6]) != linked)
+            !repeat("history.undo") || project.object(ids[6]) != original ||
+            !repeat("history.redo") || project.object(ids[6]) != linked)
             return fail(__LINE__);
         const auto check_shape = [&](double delta) {
             viewport_.prepare_authoring_frame();
@@ -3812,8 +3797,10 @@ class RigControls {
         if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
         const auto independent = pixels();
         if (independent[0] || independent[1] < 100 || independent[2] < 100 ||
-            !actions_.invoke("history.undo") || project.object(ids[6]) != linked || !check_shape(10) ||
-            !actions_.invoke("history.redo") || !check_shape(0) ||
+            // Turning FFD on and the sequence off are one step each.
+            !actions_.invoke("history.undo") || !actions_.invoke("history.undo") ||
+            project.object(ids[6]) != linked || !check_shape(10) ||
+            !actions_.invoke("history.redo") || !actions_.invoke("history.redo") || !check_shape(0) ||
             project.object(ids[4]) != master || project.object(ids[5]) != source_record)
             return fail(__LINE__);
         const auto final = project.object(ids[6]);
@@ -3884,37 +3871,30 @@ class RigControls {
         const auto original = project.object(attachment);
         const auto before_edit = project.revision();
         const auto depth = project.history_usage();
-        const auto frame_form = [&](bool accept) {
-            bool delivered = false;
-            QObject lifetime;
-            QTimer::singleShot(0, &lifetime, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "dynamo.image-sequence") return;
-                auto* assets = dialog->findChild<QComboBox*>("sequence.asset");
-                auto* frames = dialog->findChild<QListWidget*>("sequence.frames");
-                auto* add = dialog->findChild<QPushButton*>("sequence.add");
-                auto* up = dialog->findChild<QPushButton*>("sequence.up");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (!assets || !frames || !add || !up || !buttons) { dialog->reject(); return; }
-                for (const auto* name : {names[0], names[2], names[1]}) {
-                    if (assets->findText(name) < 0) { dialog->reject(); return; }
-                    assets->setCurrentIndex(assets->findText(name));
-                    add->click();
+        const auto add_frame = [&](const char* name) {
+            auto* menu = sequence_frames_->add().menu();
+            QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
+            for (auto* action : menu->actions())
+                if (action->text() == name) {
+                    action->trigger();
+                    return true;
                 }
-                up->click();
-                delivered = frames->count() == 3 && frames->item(1)->text() == names[1];
-                buttons->button(accept && delivered ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
-                if (dialog->isVisible()) dialog->reject();
-            });
-            return actions_.invoke("rig.image_sequence") && delivered;
+            return false;
         };
-        if (!frame_form(false) || project.revision() != before_edit || !frame_form(true) ||
-            project.revision() != before_edit + 1 || project.history_usage().undo_entries != depth.undo_entries + 1)
+        if (!actions_.invoke("rig.image_sequence") || !add_frame(names[0]) || !add_frame(names[2]) ||
+            !add_frame(names[1]) || sequence_frames_->list().currentRow() != 2) return fail(__LINE__);
+        sequence_frames_->up().click();
+        if (project.revision() != before_edit + 4 || project.history_usage().undo_entries != depth.undo_entries + 4)
             return fail(__LINE__);
+        const auto repeat = [&](const char* action) {
+            for (int i = 0; i < 4; ++i)
+                if (!actions_.invoke(QString::fromLatin1(action))) return false;
+            return true;
+        };
         const auto configured = project.object(attachment);
         if (!configured || image_sequence(configured->rig)->frames != std::vector<AssetId>(images.begin(), images.end()) ||
-            !actions_.invoke("history.undo") || project.object(attachment) != original ||
-            !actions_.invoke("history.redo") || project.object(attachment) != configured) return fail(__LINE__);
+            !repeat("history.undo") || project.object(attachment) != original ||
+            !repeat("history.redo") || project.object(attachment) != configured) return fail(__LINE__);
         const auto prepare = [&] {
             viewport_.set_display_preferences({false, false, false});
             viewport_.prepare_authoring_frame();
@@ -4004,7 +3984,7 @@ class RigControls {
     }
 
     QWidget* row_editor(const QString& field) const {
-        for (const auto* rows : {bone_rows_, slot_rows_, constraint_rows_})
+        for (const auto* rows : row_groups())
             if (auto* editor = rows->editor(field)) return editor;
         return nullptr;
     }
@@ -4222,6 +4202,331 @@ class RigControls {
             add_constraint_->isEnabled() || actions_.available("rig.bone_length") || !actions_.invoke("animation.mode"))
             return fail(__LINE__);
         qInfo("Bone fields verified for values, history, focus order, constraint links, mixed selection, stale edits and overrides");
+        return true;
+    }
+    bool exercise_image_inspector() {
+        const auto fail = [this](int line) {
+            qWarning() << "Image inspector failed" << line << image_rows_->problem() << QApplication::focusWidget();
+            return false;
+        };
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const std::array names{"red.png", "green.png", "blue & white.png"};
+        std::array<AssetId, 4> images;
+        for (std::size_t i = 0; i < images.size(); ++i) {
+            const auto name = i < names.size() ? QString::fromLatin1(names[i]) : QStringLiteral("gone.png");
+            if (i < names.size()) {
+                std::vector<std::uint8_t> bytes{0, 0, 0, 255};
+                bytes[i] = 255;
+                const auto png = render::encode_png({1, 1, std::move(bytes)});
+                QFile file(directory.filePath(name));
+                if (png.empty() || !file.open(QIODevice::WriteOnly) ||
+                    file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                        static_cast<qint64>(png.size())) return fail(__LINE__);
+            }
+            const auto registered = project.execute(RegisterAsset{name.toStdString(), {}});
+            if (!registered) return fail(__LINE__);
+            images[i] = registered->created_assets.front();
+        }
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        MeshDefinition geometry;
+        geometry.vertices = {{{2, 1}, {-32, -32}, {0, 1}, {{ref(1), 1}}}, {{2, 2}, {32, -32}, {1, 1}, {{ref(1), 1}}},
+                             {{2, 3}, {32, 32}, {1, 0}, {{ref(1), 1}}}};
+        geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+        geometry.bones = {{ref(1), {}}};
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Image rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Slot", ref(1), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Mesh slot", ref(1), {}, {}, SlotDefinition{1, "mesh"}},
+            CreateObject{"Shape", ref(0), {}, {}, geometry},
+            CreateObject{"Other shape", ref(0), {}, {}, geometry},
+            CreateObject{"Region", ref(2), {}, images[0], RegionDefinition{}},
+            CreateObject{"Second region", ref(2), {}, images[1], RegionDefinition{.dimensions = {20, 30}}},
+            CreateObject{"Origin", ref(3), {}, images[0], MeshAttachmentDefinition{ref(4)}},
+            CreateObject{"Copy", ref(3), {}, images[1], MeshAttachmentDefinition{ref(4)}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(2), "art", ref(6)}, {ref(3), "mesh", ref(9)}}}},
+            CreateObject{"Linked", {}, {}, {}, CharacterDefinition{ref(0), {}, {}}},
+            CreateObject{"Clip", {}, {}, {}, AnimationDefinition{.rig = ref(0), .duration = 48000}}});
+        if (!fixture) {
+            qWarning() << QString::fromStdString(fixture.error().detail);
+            return fail(__LINE__);
+        }
+        if (!viewport_.save_project(directory.filePath("Image.dynamo"))) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto region = ids[6], second = ids[7], origin = ids[8], copy = ids[9], character = ids[11];
+        window_.show();
+        window_.activateWindow();
+        for (int i = 0; i < 40 && QApplication::activeWindow() != &window_; ++i) {
+            QEventLoop wait;
+            QTimer::singleShot(25, &wait, &QEventLoop::quit);
+            wait.exec();
+        }
+        viewport_.set_pose_mode(false);
+        const auto show = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        show(ids[1]);
+        if (actions_.available("rig.attachment_configure") || actions_.available("rig.image_sequence") ||
+            !image_rows_->isHidden() || !sequence_frames_->isHidden()) return fail(__LINE__);
+        // The former dialog commands open the panel and focus their fields, without a dialog.
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        const auto opens = [&](const char* action, auto target) {
+            dock->hide();
+            if (!actions_.invoke(QString::fromLatin1(action)) || dock->isHidden() || QApplication::activeModalWidget())
+                return false;
+            QCoreApplication::processEvents();
+            return actions_.invoke(QString::fromLatin1(action)) && QApplication::focusWidget() == target();
+        };
+        show(region);
+        if (!opens("rig.attachment_configure", [&] { return row_editor("attachment.image"); }) ||
+            !opens("rig.image_sequence", [&] { return static_cast<QWidget*>(&sequence_frames_->add()); }) ||
+            !property_selector_->isHidden() || !configure_artwork_->isHidden()) return fail(__LINE__);
+        show(copy);
+        viewport_.prepare_authoring_frame();
+        actions_.refresh_availability();
+        if (!opens("mesh.attachment_uv", [&] { return row_editor("mesh_attachment.uv_x"); })) return fail(__LINE__);
+        // Each type shows only its own fields.
+        const auto shown = [&](ObjectId id, const QStringList& prefixes) {
+            show(id);
+            return std::ranges::all_of(inspector::properties(), [&](const auto& field) {
+                if (!field.id.startsWith("region.") && !field.id.startsWith("mesh_attachment.") &&
+                    !field.id.startsWith("attachment.") && !field.id.startsWith("sequence.")) return true;
+                const bool expected = field.id != "mesh_attachment.inherit_sequence" &&
+                    std::ranges::any_of(prefixes, [&](const auto& prefix) { return field.id.startsWith(prefix); });
+                if ((row_editor(field.id) != nullptr) == expected) return true;
+                qWarning() << "Image field" << field.id;
+                return false;
+            });
+        };
+        if (!shown(region, {"attachment.", "region."}) || !shown(copy, {"attachment.", "mesh_attachment."}))
+            return fail(__LINE__);
+        // Every edit changes only its own value, in one undo step, and undo restores the object exactly.
+        const auto edits = [&](ObjectId id, auto apply, auto change) {
+            show(id);
+            const auto before = project.object(id);
+            auto expected = *before;
+            change(expected);
+            const auto revision = project.revision();
+            const auto depth = project.history_usage().undo_entries;
+            if (!apply() || project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
+                return false;
+            const auto after = project.object(id);
+            if (after->rig != expected.rig || after->local != expected.local || after->asset != expected.asset ||
+                after->parent != expected.parent) return false;
+            const bool restored = actions_.invoke("history.undo") && project.object(id) == before &&
+                actions_.invoke("history.redo") && project.object(id) == after &&
+                actions_.invoke("history.undo") && project.object(id) == before;
+            refresh();
+            return restored;
+        };
+        const auto number = [&](ObjectId id, const char* field, double value, auto change) {
+            return edits(id, [&] { return enter_row_number(QString::fromLatin1(field), value); }, change);
+        };
+        const auto check = [&](ObjectId id, const char* field, auto change) {
+            return edits(id, [&] {
+                auto* box = qobject_cast<QCheckBox*>(row_editor(QString::fromLatin1(field)));
+                if (box) box->click();
+                return box != nullptr;
+            }, change);
+        };
+        const auto choose = [&](ObjectId id, const char* field, const QString& text, auto change) {
+            return edits(id, [&] { return choose_row(QString::fromLatin1(field), text); }, change);
+        };
+        using R = RegionDefinition;
+        using M = MeshAttachmentDefinition;
+        using O = ObjectRecord;
+        const auto precise = 0.1234567891;
+        if (!choose(region, "attachment.image", names[2], [&](O& o) { o.asset = images[2]; }) ||
+            !check(region, "region.visible", [](O& o) { std::get<R>(o.rig).visible = false; }) ||
+            !number(region, "region.width", 2e6, [](O& o) { std::get<R>(o.rig).dimensions.x = 2e6; }) ||
+            !number(region, "region.height", 12.5, [](O& o) { std::get<R>(o.rig).dimensions.y = 12.5; }) ||
+            !number(region, "region.pivot_x", precise, [&](O& o) { std::get<R>(o.rig).pivot.x = precise; }) ||
+            !number(region, "region.pivot_y", 0.2, [](O& o) { std::get<R>(o.rig).pivot.y = 0.2; }) ||
+            !number(region, "region.u_min", 0.1, [](O& o) { std::get<R>(o.rig).uv[0] = 0.1; }) ||
+            !number(region, "region.v_min", 0.2, [](O& o) { std::get<R>(o.rig).uv[1] = 0.2; }) ||
+            !number(region, "region.u_max", 0.8, [](O& o) { std::get<R>(o.rig).uv[2] = 0.8; }) ||
+            !number(region, "region.v_max", 0.9, [](O& o) { std::get<R>(o.rig).uv[3] = 0.9; })) return fail(__LINE__);
+        for (const auto id : {region, copy})
+            if (!number(id, "attachment.basis_xx", precise, [&](O& o) { o.local.linear.m00 = precise; }) ||
+                !number(id, "attachment.basis_xy", 0.5, [](O& o) { o.local.linear.m01 = 0.5; }) ||
+                !number(id, "attachment.basis_yx", 0.6, [](O& o) { o.local.linear.m10 = 0.6; }) ||
+                !number(id, "attachment.basis_yy", 0.7, [](O& o) { o.local.linear.m11 = 0.7; })) return fail(__LINE__);
+        if (!choose(copy, "attachment.image", names[2], [&](O& o) { o.asset = images[2]; }) ||
+            !check(copy, "mesh_attachment.visible", [](O& o) { std::get<M>(o.rig).visible = false; }) ||
+            !choose(copy, "mesh_attachment.mesh", "Other shape", [&](O& o) { std::get<M>(o.rig).mesh = ids[5]; }) ||
+            !choose(copy, "mesh_attachment.source", "Origin", [&](O& o) { std::get<M>(o.rig).source_attachment = origin; }) ||
+            !check(copy, "mesh_attachment.inherit_ffd", [](O& o) { std::get<M>(o.rig).inherit_ffd = false; }) ||
+            !number(copy, "mesh_attachment.uv_x", 0.1, [](O& o) { std::get<M>(o.rig).uv_transform.translation.x = 0.1; }) ||
+            !number(copy, "mesh_attachment.uv_y", 0.2, [](O& o) { std::get<M>(o.rig).uv_transform.translation.y = 0.2; }) ||
+            !number(copy, "mesh_attachment.uv_xx", 0.3, [](O& o) { std::get<M>(o.rig).uv_transform.linear.m00 = 0.3; }) ||
+            !number(copy, "mesh_attachment.uv_xy", 0.4, [](O& o) { std::get<M>(o.rig).uv_transform.linear.m01 = 0.4; }) ||
+            !number(copy, "mesh_attachment.uv_yx", 0.5, [](O& o) { std::get<M>(o.rig).uv_transform.linear.m10 = 0.5; }) ||
+            !number(copy, "mesh_attachment.uv_yy", 0.6, [](O& o) { std::get<M>(o.rig).uv_transform.linear.m11 = 0.6; }))
+            return fail(__LINE__);
+        // Changing the mesh or the source drops links that would no longer be valid, in the same step.
+        show(copy);
+        if (choose_row("mesh_attachment.source", "Copy") || !choose_row("mesh_attachment.source", "Origin") ||
+            !check(copy, "mesh_attachment.inherit_sequence", [](O& o) { std::get<M>(o.rig).inherit_sequence = true; }))
+            return fail(__LINE__);
+        qobject_cast<QCheckBox*>(row_editor("mesh_attachment.inherit_sequence"))->click();
+        const auto unlink = [&](O& o) {
+            std::get<M>(o.rig).source_attachment = {};
+            std::get<M>(o.rig).inherit_sequence = false;
+        };
+        if (!choose(copy, "mesh_attachment.source", "None (shared geometry only)", unlink) ||
+            !choose(copy, "mesh_attachment.mesh", "Other shape", [&](O& o) { unlink(o); std::get<M>(o.rig).mesh = ids[5]; }) ||
+            !project.undo() || !project.undo()) return fail(__LINE__);
+        // An unreadable image keeps the project and shows the reason and the former choice.
+        show(region);
+        const auto idle = project.revision();
+        if (!choose_row("attachment.image", "gone.png") || project.revision() != idle ||
+            !image_rows_->problem().contains("missing") ||
+            qobject_cast<QComboBox*>(row_editor("attachment.image"))->currentText() != names[0]) return fail(__LINE__);
+        show(second);
+        if (!image_rows_->problem().isEmpty()) return fail(__LINE__);
+        // Frames keep their order, may repeat, and removing the last one removes the sequence.
+        const auto add_frame = [&](const QString& name) {
+            auto* menu = sequence_frames_->add().menu();
+            QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
+            for (auto* action : menu->actions())
+                if (action->text() == QString(name).replace("&", "&&")) {
+                    action->trigger();
+                    return true;
+                }
+            return false;
+        };
+        const auto frames = [&](ObjectId id, std::vector<AssetId> expected, std::uint32_t index = 0) {
+            const auto record = project.object(id);
+            const auto* sequence = image_sequence(record->rig);
+            return sequence->frames == expected && sequence->index == index;
+        };
+        for (const auto id : {region, copy}) {
+            show(id);
+            const auto plain = project.object(id);
+            const auto revision = project.revision();
+            if (!add_frame("gone.png") || project.revision() != revision || image_rows_->problem().isEmpty())
+                return fail(__LINE__);
+            if (!add_frame(names[0]) || !add_frame(names[2]) || !add_frame(names[0]) || project.revision() != revision + 3)
+                return fail(__LINE__);
+            if (!frames(id, {images[0], images[2], images[0]}) || sequence_frames_->list().currentRow() != 2 ||
+                sequence_frames_->down().isEnabled()) return fail(__LINE__);
+            if (!enter_row_number("sequence.index", 2)) return fail(__LINE__);
+            sequence_frames_->up().click();
+            if (!frames(id, {images[0], images[0], images[2]}, 2) || sequence_frames_->list().currentRow() != 1)
+                return fail(__LINE__);
+            sequence_frames_->remove().click();
+            if (!frames(id, {images[0], images[2]}, 1) || !choose_row("sequence.mode", "Loop") ||
+                !enter_row_number("sequence.rate", 12)) return fail(__LINE__);
+            sequence_frames_->remove().click();
+            sequence_frames_->remove().click();
+            if (project.object(id)->rig != plain->rig || row_editor("sequence.mode") ||
+                !sequence_frames_->list().isHidden() || sequence_frames_->remove().isEnabled()) return fail(__LINE__);
+        }
+        show(region);
+        if (!add_frame(names[0]) || !add_frame(names[1])) return fail(__LINE__);
+        const auto evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_EVIDENCE");
+        const auto capture = [&](ObjectId id, const char* name) {
+            dock->setMinimumWidth(320);
+            window_.resize(1080, 1000);
+            show(id);
+            QCoreApplication::processEvents();
+            for (const auto* area : dock->findChildren<QScrollArea*>())
+                if (area->horizontalScrollBar()->maximum() > 0) {
+                    for (const auto* child : area->findChildren<QWidget*>())
+                        if (child->isVisible() && child->minimumSizeHint().width() > 60)
+                            qWarning() << "Wide" << name << child->minimumSizeHint().width() << child;
+                    return false;
+                }
+            return evidence.isEmpty() ||
+                dock->grab().save(QString(evidence).replace(".bmp", QStringLiteral("-%1.bmp").arg(QString::fromLatin1(name))));
+        };
+        for (const auto* section : {"Crop", "Basis matrix", "Texture mapping"}) image_rows_->toggle(section)->setChecked(false);
+        if (!capture(region, "region") || !capture(copy, "mesh")) return fail(__LINE__);
+        for (const auto* section : {"Crop", "Basis matrix", "Texture mapping"}) image_rows_->toggle(section)->setChecked(true);
+        if (!capture(copy, "open")) return fail(__LINE__);
+        // Tab visits the fields and then the frames in their visual order.
+        show(region);
+        auto sequence = image_rows_->focus_order();
+        sequence.push_back(sequence_frames_->findChild<QToolButton*>({}, Qt::FindDirectChildrenOnly));
+        sequence.push_back(&sequence_frames_->list());
+        sequence.push_back(&sequence_frames_->add());
+        sequence.front()->setFocus(Qt::TabFocusReason);
+        for (std::size_t i = 0; i < sequence.size(); ++i) {
+            if (QApplication::focusWidget() != sequence[i]) {
+                qWarning() << "Image focus order" << i << sequence[i];
+                return fail(__LINE__);
+            }
+            QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, {});
+            QCoreApplication::sendEvent(sequence[i], &tab);
+        }
+        // The command scrolls to a field below the visible part of the panel.
+        window_.resize(1080, 640);
+        show(copy);
+        viewport_.prepare_authoring_frame();
+        actions_.refresh_availability();
+        if (!actions_.invoke("mesh.attachment_uv")) return fail(__LINE__);
+        for (int i = 0; i < 4; ++i) QCoreApplication::processEvents();
+        if (row_editor("mesh_attachment.uv_x")->visibleRegion().isEmpty()) return fail(__LINE__);
+        // Several images show mixed values and change in one step. Images and meshes share the image and basis.
+        viewport_.select_objects({region, second});
+        refresh();
+        const auto pair = project.revision();
+        if (!sequence_frames_->isHidden() || actions_.available("rig.image_sequence") ||
+            !dynamic_cast<PropertySpinBox*>(row_editor("region.width"))->prefix().contains("Mixed") ||
+            !enter_row_number("region.width", 33) || project.revision() != pair + 1 ||
+            std::get<R>(project.object(second)->rig).dimensions.x != 33 || !project.undo()) return fail(__LINE__);
+        viewport_.select_objects({region, copy});
+        refresh();
+        if (!row_editor("attachment.image") || row_editor("region.width") || row_editor("mesh_attachment.mesh"))
+            return fail(__LINE__);
+        // An edit prepared for an older revision is dropped.
+        show(region);
+        auto* stale = dynamic_cast<PropertySpinBox*>(row_editor("region.width"));
+        const auto current_region = project.object(region);
+        if (!project.execute(RenameObject{second, "Renamed"})) return fail(__LINE__);
+        const auto current = project.revision();
+        stale->setValue(77);
+        QMetaObject::invokeMethod(stale, "editingFinished", Qt::DirectConnection);
+        sequence_frames_->remove().click();
+        refresh();
+        if (project.revision() != current || project.object(region) != current_region) return fail(__LINE__);
+        // A linked character replaces the texture mapping. The master stays unchanged.
+        const auto master = project.object(copy);
+        const auto link = project.object(character);
+        const auto mapping = [&]() -> std::optional<Transform2D> {
+            const auto regions = std::get<CharacterDefinition>(project.object(character)->rig).regions;
+            const auto found = regions.find(copy);
+            return found == regions.end() ? std::nullopt : found->second.uv_transform;
+        };
+        for (const bool posed : {false, true}) {
+            viewport_.preview_character(character);
+            viewport_.set_pose_mode(posed);
+            show(copy);
+            if (!enter_row_number("mesh_attachment.uv_x", 0.25) || !enter_row_number("mesh_attachment.uv_yy", 2) ||
+                mapping() != Transform2D{{1, 0, 0, 2}, {0.25, 0}} || project.object(copy) != master ||
+                (row_editor("attachment.image") && row_editor("attachment.image")->isEnabled()) ||
+                !sequence_frames_->isHidden()) return fail(__LINE__);
+            if (!image_rows_->label("mesh_attachment.uv_x")->text().contains("override")) return fail(__LINE__);
+            image_rows_->reset_button("mesh_attachment.uv_x")->click();
+            if (project.object(character)->rig != link->rig || project.object(copy) != master) return fail(__LINE__);
+        }
+        viewport_.set_pose_mode(false);
+        viewport_.preview_character({});
+        // Animate shows only the sequence fields.
+        show(region);
+        if (!actions_.invoke("animation.mode") || !property_animation_ ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[12], 0)) return fail(__LINE__);
+        if (!shown(region, {"sequence."}) || !sequence_frames_->isHidden() || !enter_row_number("sequence.index", 1) ||
+            !actions_.invoke("animation.key_edited") || !keyed_here_(region, AnimationChannel::sequence_index) ||
+            project.object(region) != current_region) return fail(__LINE__);
+        refresh();
+        if (!image_rows_->label("sequence.index")->text().contains("◆") || !actions_.invoke("animation.mode"))
+            return fail(__LINE__);
+        qInfo("Image fields verified for regions and meshes, history, frames, focus order, rejection, overrides and keys");
         return true;
     }
     bool exercise_constraint_inspector() {
@@ -6780,7 +7085,7 @@ class RigControls {
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
         if (context_changed)
-            for (auto* rows : {bone_rows_, slot_rows_, constraint_rows_}) rows->set_problem({});
+            for (auto* rows : row_groups()) rows->set_problem({});
         if (refresh_layout) {
             publish_authoring_context(animate, posed, clip);
             auto scopes = QStringList{};
@@ -6800,7 +7105,7 @@ class RigControls {
             // Playhead moves, staged keys and rejected edits change values without a new revision.
             refresh_constraint_details();
             if (property_rows_shown_)
-                for (auto* rows : {bone_rows_, slot_rows_, constraint_rows_}) rows->refresh();
+                for (auto* rows : row_groups()) rows->refresh();
             display_property();
         }
         refresh_key_state(animate);
@@ -6828,9 +7133,6 @@ class RigControls {
             };
             if (std::holds_alternative<SkinDefinition>(record->rig)) {
                 assign_action("rig.skin_configure", "Configure Skin…");
-            } else if (std::holds_alternative<RegionDefinition>(record->rig) ||
-                       std::holds_alternative<MeshAttachmentDefinition>(record->rig)) {
-                assign_action("rig.attachment_configure", "Configure Attachment…");
             }
         }
         for (std::size_t i = 0; i < numeric_.size(); ++i) {
@@ -7050,16 +7352,26 @@ class RigControls {
         row_options_.clear();
         // Every group refreshes, so a previous type's rows hide.
         property_rows_shown_ = false;
-        for (auto* rows : {bone_rows_, slot_rows_, constraint_rows_}) property_rows_shown_ |= rows->refresh();
+        for (auto* rows : row_groups()) property_rows_shown_ |= rows->refresh();
         refresh_bone_constraints();
         refresh_constraint();
+        refresh_sequence_frames();
         display_property();
     }
     bool property_applies(const inspector::Property& field, std::span<const ObjectRecord> records, bool animate,
                           bool posed) const {
         if (animate && (!field.channel || !property_animation_)) return false;
         if (!animate && !posed && viewport_.previewed_character() && field.id.startsWith("constraint.")) return false;
-        if (posed && !animate && field.id != "bone.length" && field.id != "constraint.mix" &&
+        const bool uv = field.id.startsWith("mesh_attachment.uv_");
+        if (uv && viewport_.previewed_character()) {
+            // A linked character replaces the texture mapping of its own rig. A pinned one cannot.
+            const auto character = uv_character();
+            if (!character) return false;
+            const auto skeleton = std::get<CharacterDefinition>(character->rig).skeleton;
+            if (!std::ranges::all_of(records, [&](const auto& record) { return skeleton_owner(record.id) == skeleton; }))
+                return false;
+        }
+        if (posed && !animate && !uv && field.id != "bone.length" && field.id != "constraint.mix" &&
             field.id != "constraint.bend" && field.id != "control.value") return false;
         return std::ranges::all_of(records, [&](const auto& record) {
             if (!read_property(field, record)) return false;
@@ -7088,6 +7400,91 @@ class RigControls {
         slot_rows_ = make_property_rows("slot", sections, parent);
         layout.addWidget(slot_rows_);
         build_constraint_rows(parent, layout);
+        build_image_rows(parent, layout);
+    }
+    std::array<inspector::PropertyRows*, 4> row_groups() const {
+        return {bone_rows_, slot_rows_, constraint_rows_, image_rows_};
+    }
+    void build_image_rows(QWidget& parent, QVBoxLayout& layout) {
+        static constexpr inspector::RowSpec image[] = {
+            {"attachment.image", "Image"}, {"region.visible", "Visible"}, {"mesh_attachment.visible", "Visible"},
+            {"region.tint", "Tint"}, {"mesh_attachment.tint", "Tint"}};
+        static constexpr inspector::RowSpec mesh[] = {
+            {"mesh_attachment.mesh", "Mesh"}, {"mesh_attachment.source", "Source"},
+            {"mesh_attachment.inherit_ffd", "Inherit FFD"}, {"mesh_attachment.inherit_sequence", "Inherit sequence"}};
+        static constexpr inspector::RowSpec size[] = {
+            {"region.width", "Width"}, {"region.height", "Height"}, {"region.pivot_x", "Pivot X"},
+            {"region.pivot_y", "Pivot Y"}};
+        static constexpr inspector::RowSpec crop[] = {
+            {"region.u_min", "U min"}, {"region.v_min", "V min"}, {"region.u_max", "U max"}, {"region.v_max", "V max"}};
+        static constexpr inspector::RowSpec basis[] = {
+            {"attachment.basis_xx", "XX"}, {"attachment.basis_xy", "XY"}, {"attachment.basis_yx", "YX"},
+            {"attachment.basis_yy", "YY"}};
+        static constexpr inspector::RowSpec uv[] = {
+            {"mesh_attachment.uv_x", "U"}, {"mesh_attachment.uv_y", "V"}, {"mesh_attachment.uv_xx", "Basis UU"},
+            {"mesh_attachment.uv_xy", "Basis UV"}, {"mesh_attachment.uv_yx", "Basis VU"},
+            {"mesh_attachment.uv_yy", "Basis VV"}};
+        static constexpr inspector::RowSpec sequence[] = {
+            {"sequence.index", "Frame"}, {"sequence.rate", "Rate (fps)"}, {"sequence.mode", "Playback"}};
+        static constexpr inspector::SectionSpec sections[] = {
+            {"Image", image}, {"Mesh", mesh}, {"Size", size}, {"Crop", crop, false}, {"Basis matrix", basis, false},
+            {"Texture mapping", uv, false}, {"Sequence", sequence}};
+        image_rows_ = make_property_rows("image", sections, parent);
+        layout.addWidget(image_rows_);
+        sequence_frames_ = new inspector::OrderedList("dynamo.inspector.image.frames",
+            {.title = "Sequence frames", .add = "Add frame", .item = "frame",
+             .hint = "Frames play in this order. Removing the last frame removes the sequence.", .maximum = 1024},
+            [this](std::vector<inspector::Value> frames) { edit_sequence_frames(frames); }, &parent);
+        layout.addWidget(sequence_frames_);
+    }
+    /// The one inspected image or mesh attachment while its rig can be edited.
+    std::optional<ObjectRecord> inspected_image() const {
+        if (inspected_objects_.size() != 1 || !master_setup()) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        return record && image_sequence(record->rig) ? std::move(record) : std::nullopt;
+    }
+    void refresh_sequence_frames() {
+        const auto record = inspected_image();
+        sequence_frames_->setVisible(record.has_value());
+        if (!record) return;
+        const auto& project = viewport_.document();
+        std::vector<inspector::OrderedList::Entry> choices, frames;
+        for (const auto id : project.asset_ids())
+            if (const auto path = QString::fromStdString(project.asset(id)->path);
+                path.endsWith(".png", Qt::CaseInsensitive)) choices.emplace_back(path, id);
+        for (const auto id : image_sequence(record->rig)->frames) {
+            const auto asset = project.asset(id);
+            frames.emplace_back(asset ? QString::fromStdString(asset->path) : QStringLiteral("Missing frame"), id);
+        }
+        sequence_frames_->set(std::move(choices), std::move(frames));
+    }
+    void edit_sequence_frames(const std::vector<inspector::Value>& values) {
+        const auto record = inspected_image();
+        if (!record || !inspector_current()) return;
+        auto definition = record->rig;
+        auto& sequence = std::holds_alternative<RegionDefinition>(definition)
+            ? std::get<RegionDefinition>(definition).sequence : std::get<MeshAttachmentDefinition>(definition).sequence;
+        std::vector<AssetId> frames;
+        for (const auto& value : values) frames.push_back(std::get<AssetId>(value));
+        if (frames.size() > sequence.frames.size() && !viewport_.can_load_artwork(frames.back())) {
+            image_rows_->set_problem("Save the project and select an accessible PNG image.");
+            return;
+        }
+        if (frames.empty()) sequence = {};
+        else {
+            sequence.index = std::min(sequence.index, static_cast<std::uint32_t>(frames.size() - 1));
+            sequence.frames = std::move(frames);
+        }
+        submit_definition(record->id, std::move(definition), *image_rows_);
+    }
+    /// Commits one whole definition from a list editor as one undo step.
+    void submit_definition(ObjectId id, RigDefinition definition, inspector::PropertyRows& rows) {
+        property_problem_.clear();
+        const ProjectCommand command = UpdateRig{id, std::move(definition)};
+        static_cast<void>(edit_batch(std::span{&command, 1}, {viewport_.document().id(), property_revision_}));
+        inspected_revision_ = 0;
+        refresh();
+        rows.set_problem(property_problem_);
     }
     void build_constraint_rows(QWidget& parent, QVBoxLayout& layout) {
         constraint_details_ = new QLabel(&parent);
@@ -7124,9 +7521,11 @@ class RigControls {
             {"Path", path}, {"Physics", physics}};
         constraint_rows_ = make_property_rows("constraint", sections, parent);
         layout.addWidget(constraint_rows_);
-        path_chain_ = new inspector::ChainEditor(
-            "dynamo.inspector.constraint.chain", [this](std::vector<ObjectId> bones) { edit_path_chain(std::move(bones)); },
-            &parent);
+        path_chain_ = new inspector::OrderedList("dynamo.inspector.constraint.chain",
+            {.title = "Path bones", .add = "Add bone", .item = "bone",
+             .hint = "The first bone starts at the path position. Each next bone follows at the spacing.",
+             .minimum = 1, .unique = true},
+            [this](std::vector<inspector::Value> bones) { edit_path_chain(bones); }, &parent);
         layout.addWidget(path_chain_);
     }
     /// The one inspected constraint, or nothing for other selections.
@@ -7153,33 +7552,39 @@ class RigControls {
         const bool shown = path && path->kind == ConstraintKind::path && master_setup();
         path_chain_->setVisible(shown);
         if (!shown) return;
-        std::vector<std::pair<QString, ObjectId>> bones;
+        std::vector<inspector::OrderedList::Entry> bones, chain;
         for (const auto& bone : rig_records<BoneDefinition>(record->parent)) bones.emplace_back(rig_item_name(bone), bone.id);
-        path_chain_->set(std::move(bones), path->path_bones);
+        for (const auto id : path->path_bones)
+            if (const auto bone = viewport_.document().object(id)) chain.emplace_back(rig_item_name(*bone), id);
+        path_chain_->set(std::move(bones), std::move(chain));
     }
-    void edit_path_chain(std::vector<ObjectId> bones) {
+    void edit_path_chain(const std::vector<inspector::Value>& bones) {
         const auto record = inspected_constraint();
         if (!record || bones.empty() || !inspector_current() || !master_setup()) return;
         auto edited = std::get<ConstraintDefinition>(record->rig);
-        edited.bone = bones.front();
-        edited.path_bones = std::move(bones);
-        property_problem_.clear();
-        const ProjectCommand command = UpdateRig{record->id, std::move(edited)};
-        static_cast<void>(edit_batch(std::span{&command, 1}, {viewport_.document().id(), property_revision_}));
-        inspected_revision_ = 0;
-        refresh();
-        constraint_rows_->set_problem(property_problem_);
+        edited.path_bones.clear();
+        for (const auto& bone : bones) edited.path_bones.push_back(std::get<ObjectId>(bone));
+        edited.bone = edited.path_bones.front();
+        submit_definition(record->id, std::move(edited), *constraint_rows_);
     }
     inspector::PropertyRows* make_property_rows(const QString& name, std::span<const inspector::SectionSpec> sections,
                                                 QWidget& parent) {
         const auto report = [this](auto apply) {
             property_problem_.clear();
             apply();
-            for (auto* rows : {bone_rows_, slot_rows_, constraint_rows_}) rows->set_problem(property_problem_);
+            for (auto* rows : row_groups()) rows->set_problem(property_problem_);
         };
         return new inspector::PropertyRows(name, sections, {
             [this](const inspector::Property& field) { return row_state(field); },
             [this, report](const inspector::Property& field, const inspector::Value& value) {
+                if (const auto* image = std::get_if<AssetId>(&value); image && !viewport_.can_load_artwork(*image)) {
+                    const QString problem = "The selected artwork is missing, inaccessible, or not a supported PNG.";
+                    for (auto* rows : row_groups()) {
+                        rows->refresh();
+                        rows->set_problem(problem);
+                    }
+                    return;
+                }
                 report([&] { apply_property(field, value); });
             },
             [this, report](const inspector::Property& field) {
@@ -7306,11 +7711,25 @@ class RigControls {
     }
     void reveal_field(const QString& field) {
         refresh();
+        show_inspector();
+        for (auto* rows : row_groups())
+            if (rows->reveal(field)) break;
+        scroll_to_focus();
+    }
+    void show_inspector() {
         auto* dock = window_.findChild<QDockWidget*>("inspector");
         dock->show();
         dock->raise();
-        for (auto* rows : {bone_rows_, slot_rows_, constraint_rows_})
-            if (rows->reveal(field)) break;
+    }
+    /// Scrolls the panel to the focused field once a newly opened section has its size.
+    void scroll_to_focus() {
+        QTimer::singleShot(0, &connection_context_, [this] {
+            auto* focused = QApplication::focusWidget();
+            auto* dock = window_.findChild<QDockWidget*>("inspector");
+            if (!focused || !dock->isAncestorOf(focused)) return;
+            for (auto* area : dock->findChildren<QScrollArea*>())
+                if (area->isAncestorOf(focused)) area->ensureWidgetVisible(focused);
+        });
     }
     std::optional<inspector::FieldState> row_state(const inspector::Property& field) const {
         std::vector<ObjectRecord> records;
@@ -7329,13 +7748,34 @@ class RigControls {
         state.keys = current->keys;
         state.objects = records.size();
         const bool posed = viewport_.authoring_pose() && !animate;
-        const bool character = posed && viewport_.previewed_character();
+        const bool character = (posed && viewport_.previewed_character()) ||
+            (field.id.startsWith("mesh_attachment.uv_") && uv_character());
         state.writable = field.write && (character || (inspector_local_selection_ && !posed));
         const auto initial = field.default_value ? field.default_value() : std::nullopt;
         state.overridden = current->overridden > 0;
         state.resettable = character ? state.overridden
                                      : !animate && initial && (state.mixed || *initial != state.value);
-        if (field.id == "constraint.bend") {
+        if (field.id == "attachment.image") {
+            auto [cached, added] = row_options_.try_emplace(field.id);
+            if (added)
+                for (const auto id : viewport_.document().asset_ids())
+                    cached->second.emplace_back(QString::fromStdString(viewport_.document().asset(id)->path), id);
+            state.options = cached->second;
+            state.writable = state.writable && master_setup();
+        } else if (field.id == "mesh_attachment.mesh" || field.id == "mesh_attachment.source") {
+            const auto& first = std::get<MeshAttachmentDefinition>(records.front().rig);
+            const auto owner = skeleton_owner(records.front().id);
+            // Several attachments share meshes only within one rig, and sources only of one mesh.
+            state.writable = state.writable && master_setup() && owner && std::ranges::all_of(records, [&](const auto& record) {
+                return skeleton_owner(record.id) == owner && (field.id == "mesh_attachment.mesh" ||
+                    std::get<MeshAttachmentDefinition>(record.rig).mesh == first.mesh);
+            });
+            auto [cached, added] = row_options_.try_emplace(field.id);
+            if (added && owner) cached->second = mesh_choices(field.id, owner, first.mesh);
+            state.options = cached->second;
+        } else if (field.id.startsWith("attachment.basis_") || field.id.startsWith("mesh_attachment.inherit_")) {
+            state.writable = state.writable && master_setup();
+        } else if (field.id == "constraint.bend") {
             state.options = {{"Negative", -1}, {"Positive", 1}};
         } else if (field.id == "constraint.bone" || field.id == "constraint.child" || field.id == "constraint.target") {
             const auto& first = std::get<ConstraintDefinition>(records.front().rig);
@@ -7405,6 +7845,29 @@ class RigControls {
             if (target || constraint.kind != ConstraintKind::two_bone || !child_bones(bone.id).empty()) add(bone);
         return choices;
     }
+    std::vector<std::pair<QString, inspector::Value>> mesh_choices(const QString& field, ObjectId rig, ObjectId mesh) const {
+        std::vector<std::pair<QString, inspector::Value>> choices;
+        if (field == "mesh_attachment.mesh") {
+            for (const auto& record : rig_records<MeshDefinition>(rig)) choices.emplace_back(rig_item_name(record), record.id);
+            return choices;
+        }
+        choices.emplace_back("None (shared geometry only)", ObjectId{});
+        for (const auto& slot : rig_records<SlotDefinition>(rig))
+            for (const auto id : viewport_.document().ordered_children(slot.id)) {
+                const auto record = viewport_.document().object(id);
+                const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr;
+                if (attachment && !std::ranges::contains(inspected_objects_, id) && attachment->mesh == mesh &&
+                    !attachment->source_attachment) choices.emplace_back(rig_item_name(*record), id);
+            }
+        return choices;
+    }
+    /// The previewed linked character that receives texture mapping edits, or nothing when the master does.
+    std::optional<ObjectRecord> uv_character() const {
+        if (animating_() || !viewport_.previewed_character()) return std::nullopt;
+        auto record = viewport_.document().object(viewport_.previewed_character());
+        const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        return link && !link->external ? std::move(record) : std::nullopt;
+    }
     std::vector<ObjectId> child_bones(ObjectId parent) const {
         std::vector<ObjectId> bones;
         for (const auto id : viewport_.document().ordered_children(parent))
@@ -7436,9 +7899,17 @@ class RigControls {
         std::optional<inspector::Value> first;
         bool mixed = false;
         std::size_t keys = 0, overridden = 0;
+        const auto mapped = field.id.startsWith("mesh_attachment.uv_") ? uv_character() : std::nullopt;
         for (const auto id : inspected_objects_) {
-            const auto record = viewport_.inspector_source(id);
+            auto record = viewport_.inspector_source(id);
             if (!record) return std::nullopt;
+            if (mapped)
+                if (const auto& regions = std::get<CharacterDefinition>(mapped->rig).regions;
+                    regions.contains(id) && regions.at(id).uv_transform)
+                    if (auto* attachment = std::get_if<MeshAttachmentDefinition>(&record->rig)) {
+                        attachment->uv_transform = *regions.at(id).uv_transform;
+                        ++overridden;
+                    }
             auto value = read_property(field, *record);
             if (!value) return std::nullopt;
             if (character) {
@@ -7619,6 +8090,29 @@ class RigControls {
         auto& project = viewport_.document();
         const auto* field = &target;
         if (!inspector_current()) return;
+        if (const auto character = field->id.startsWith("mesh_attachment.uv_") ? uv_character() : std::nullopt) {
+            auto edited = std::get<CharacterDefinition>(character->rig);
+            for (const auto id : inspected_objects_) {
+                auto record = project.object(id);
+                if (!record || !std::holds_alternative<MeshAttachmentDefinition>(record->rig)) return;
+                auto& attachment = std::get<MeshAttachmentDefinition>(record->rig);
+                auto& appearance = edited.regions[id];
+                if (inherited) appearance.uv_transform.reset();
+                else {
+                    if (appearance.uv_transform) attachment.uv_transform = *appearance.uv_transform;
+                    field->write(*record, value);
+                    appearance.uv_transform = attachment.uv_transform;
+                }
+                if (appearance == CharacterRegionOverride{}) edited.regions.erase(id);
+            }
+            if (edited != std::get<CharacterDefinition>(character->rig)) {
+                const ProjectCommand command = UpdateRig{character->id, std::move(edited)};
+                static_cast<void>(edit_batch(std::span{&command, 1}, {project.id(), property_revision_}));
+            }
+            inspected_revision_ = 0;
+            refresh();
+            return;
+        }
         if (viewport_.authoring_pose() && !animating_()) {
             const auto character = project.object(viewport_.previewed_character());
             const auto* existing = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
@@ -7681,6 +8175,7 @@ class RigControls {
             } else if (*old != value) {
                 const auto asset = record->asset;
                 const auto parent = record->parent;
+                const auto local = record->local;
                 field->write(*record, value);
                 if (field->id == "constraint.bone")
                     if (auto& constraint = std::get<ConstraintDefinition>(record->rig);
@@ -7689,7 +8184,13 @@ class RigControls {
                         const auto children = child_bones(constraint.bone);
                         constraint.child = children.empty() ? ObjectId{} : children.front();
                     }
-                if (record->parent != parent) commands.emplace_back(ReparentObject{id, record->parent});
+                if (auto* attachment = std::get_if<MeshAttachmentDefinition>(&record->rig)) {
+                    // A source must share the mesh, and only a source can supply a sequence.
+                    if (field->id == "mesh_attachment.mesh") attachment->source_attachment = {};
+                    if (!attachment->source_attachment) attachment->inherit_sequence = false;
+                }
+                if (record->local != local) commands.emplace_back(UpdateTransform{id, record->local});
+                else if (record->parent != parent) commands.emplace_back(ReparentObject{id, record->parent});
                 else if (record->asset != asset) commands.emplace_back(AssignAsset{id, record->asset});
                 else commands.emplace_back(UpdateRig{id, std::move(record->rig)});
             }
@@ -10208,108 +10709,12 @@ class RigControls {
             return commands;
         });
     }
-    void edit_image_sequence() {
-        const auto record = selected();
-        if (!record || !master_setup() || viewport_.selected_objects().size() != 1) return;
-        const auto original = image_sequence(record->rig);
-        if (!original) return;
-        auto frames = original->frames;
-        QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.image-sequence");
-        dialog.setWindowTitle("Configure Image Sequence");
-        QFormLayout form(&dialog);
-        QComboBox images;
-        images.setObjectName("sequence.asset");
-        std::vector<std::pair<AssetId, QString>> assets;
-        for (auto id : viewport_.document().asset_ids()) {
-            const auto asset = viewport_.document().asset(id);
-            if (asset && QString::fromStdString(asset->path).endsWith(".png", Qt::CaseInsensitive))
-                assets.emplace_back(id, QString::fromStdString(asset->path));
-        }
-        fill_rig_choices(images, assets, AssetId{});
-        QListWidget list;
-        list.setObjectName("sequence.frames");
-        QWidget controls;
-        QPushButton append("Add Frame"), remove("Remove"), up("Move Up"), down("Move Down");
-        append.setObjectName("sequence.add");
-        remove.setObjectName("sequence.remove");
-        up.setObjectName("sequence.up");
-        down.setObjectName("sequence.down");
-        QHBoxLayout buttons(&controls);
-        buttons.setContentsMargins(0, 0, 0, 0);
-        for (auto* control : {&append, &remove, &up, &down}) buttons.addWidget(control);
-        QLabel status;
-        status.setWordWrap(true);
-        const auto refresh_list = [&](int current) {
-            list.clear();
-            for (auto id : frames) {
-                const auto asset = viewport_.document().asset(id);
-                list.addItem(asset ? QString::fromStdString(asset->path) : QStringLiteral("Missing frame"));
-            }
-            list.setCurrentRow(current);
-            append.setEnabled(!assets.empty() && frames.size() < 1024);
-        };
-        const auto sync = [&](int row) {
-            remove.setEnabled(row >= 0);
-            up.setEnabled(row > 0);
-            down.setEnabled(row >= 0 && row + 1 < list.count());
-        };
-        QObject::connect(&list, &QListWidget::currentRowChanged, &dialog, sync);
-        QObject::connect(&append, &QPushButton::clicked, &dialog, [&] {
-            const auto id = rig_choice(images, assets);
-            if (!id || !viewport_.can_load_artwork(id)) {
-                status.setText("Save the project and select an accessible PNG image.");
-                return;
-            }
-            frames.push_back(id);
-            status.clear();
-            refresh_list(static_cast<int>(frames.size()) - 1);
-        });
-        QObject::connect(&remove, &QPushButton::clicked, &dialog, [&] {
-            const auto row = list.currentRow();
-            if (row < 0) return;
-            frames.erase(frames.begin() + row);
-            refresh_list(std::min(row, static_cast<int>(frames.size()) - 1));
-            sync(list.currentRow());
-        });
-        const auto move = [&](int offset) {
-            const auto row = list.currentRow();
-            const auto next = row + offset;
-            if (row < 0 || next < 0 || next >= list.count()) return;
-            std::iter_swap(frames.begin() + row, frames.begin() + next);
-            refresh_list(next);
-        };
-        QObject::connect(&up, &QPushButton::clicked, &dialog, [&] { move(-1); });
-        QObject::connect(&down, &QPushButton::clicked, &dialog, [&] { move(1); });
-        refresh_list(frames.empty() ? -1 : 0);
-        sync(list.currentRow());
-        form.addRow("Registered PNG", &images);
-        form.addRow("Ordered frames", &list);
-        form.addRow(&controls);
-        form.addRow(&status);
-        run_rig_form(dialog, form, [&] {
-            auto sequence = *original;
-            sequence.frames = frames;
-            if (frames.empty()) sequence = {};
-            else sequence.index = std::min(sequence.index, static_cast<std::uint32_t>(frames.size() - 1));
-            auto definition = record->rig;
-            if (auto* region = std::get_if<RegionDefinition>(&definition)) region->sequence = std::move(sequence);
-            else std::get<MeshAttachmentDefinition>(definition).sequence = std::move(sequence);
-            std::vector<ProjectCommand> commands;
-            if (definition != record->rig) commands.emplace_back(UpdateRig{record->id, std::move(definition)});
-            return commands;
-        });
-    }
 
-    void edit_attachment(bool configure, bool mesh) {
+    void create_attachment(bool mesh) {
         if (!master_setup()) return;
         const auto record = selected();
-        if (!record) return;
-        const auto region = std::get_if<RegionDefinition>(&record->rig);
-        const auto mesh_attachment = std::get_if<MeshAttachmentDefinition>(&record->rig);
-        if (configure ? !region && !mesh_attachment : !std::holds_alternative<SlotDefinition>(record->rig)) return;
-        if (configure) mesh = mesh_attachment != nullptr;
-        const auto slot = configure ? record->parent : record->id;
+        if (!record || !std::holds_alternative<SlotDefinition>(record->rig)) return;
+        const auto slot = record->id;
         const auto owner = skeleton_owner(slot);
         auto& project = viewport_.document();
         std::vector<std::pair<AssetId, QString>> assets;
@@ -10321,25 +10726,22 @@ class RigControls {
                 meshes.emplace_back(source.id, rig_item_name(source));
         QDialog dialog(&window_);
         dialog.setObjectName("dynamo.attachment-dialog");
-        dialog.setWindowTitle(configure ? "Configure Attachment" : mesh ? "New Mesh Attachment" : "New Region Attachment");
+        dialog.setWindowTitle(mesh ? "New Mesh Attachment" : "New Region Attachment");
         QFormLayout form(&dialog);
-        QLineEdit label(configure ? QString::fromStdString(record->name) : mesh ? "Mesh Attachment" : "Region");
+        QLineEdit label(mesh ? "Mesh Attachment" : "Region");
         label.setObjectName("rig.name");
         QComboBox asset, geometry, source_attachment;
         source_attachment.setObjectName("attachment.source");
         QCheckBox inherit_ffd("Inherit animated FFD"), inherit_sequence("Inherit image sequence");
         inherit_ffd.setObjectName("attachment.inherit-ffd");
         inherit_sequence.setObjectName("attachment.inherit-sequence");
-        inherit_ffd.setChecked(!mesh_attachment || mesh_attachment->inherit_ffd);
-        inherit_sequence.setChecked(mesh_attachment && mesh_attachment->inherit_sequence);
+        inherit_ffd.setChecked(true);
         std::vector<std::pair<ObjectId, QString>> source_choices;
         asset.setObjectName("attachment.asset");
         geometry.setObjectName("attachment.mesh");
-        fill_rig_choices(asset, assets, configure ? record->asset : AssetId{});
-        fill_rig_choices(geometry, meshes, mesh_attachment ? mesh_attachment->mesh : ObjectId{});
-        auto affine = configure ? record->local : Transform2D{};
-        const std::array initial{affine.translation.x, affine.translation.y, affine.linear.m00, affine.linear.m01,
-                                 affine.linear.m10, affine.linear.m11};
+        fill_rig_choices(asset, assets, AssetId{});
+        fill_rig_choices(geometry, meshes, ObjectId{});
+        constexpr std::array initial{0., 0., 1., 0., 0., 1.};
         constexpr std::array names{"Offset X", "Offset Y", "Basis XX", "Basis XY", "Basis YX", "Basis YY"};
         std::array<QDoubleSpinBox, names.size()> offset;
         form.addRow("Name", &label);
@@ -10356,13 +10758,10 @@ class RigControls {
                     for (const auto id : project.ordered_children(source_slot.id)) {
                         const auto candidate = project.object(id);
                         const auto* value = candidate ? std::get_if<MeshAttachmentDefinition>(&candidate->rig) : nullptr;
-                        if (value && (!configure || id != record->id) &&
-                            value->mesh == chosen_mesh && !value->source_attachment)
+                        if (value && value->mesh == chosen_mesh && !value->source_attachment)
                             source_choices.emplace_back(id, rig_item_name(*candidate));
                     }
-                fill_rig_choices(source_attachment, source_choices,
-                    mesh_attachment ? mesh_attachment->source_attachment : ObjectId{});
-                if (source_attachment.currentIndex() < 0) source_attachment.setCurrentIndex(0);
+                fill_rig_choices(source_attachment, source_choices, ObjectId{});
                 inherit_sequence.setEnabled(bool(rig_choice(source_attachment, source_choices)));
             };
             QObject::connect(&geometry, &QComboBox::currentIndexChanged, &dialog, [populate](int) { populate(); });
@@ -10371,66 +10770,52 @@ class RigControls {
             });
             populate();
         }
-        auto shown = initial;
         for (std::size_t i = 0; i < offset.size(); ++i) {
             offset[i].setDecimals(10);
-            offset[i].setRange(std::min(-1e12, initial[i]), std::max(1e12, initial[i]));
+            offset[i].setRange(-1e12, 1e12);
             offset[i].setValue(initial[i]);
-            shown[i] = offset[i].value();
             form.addRow(QString::fromLatin1(names[i]), &offset[i]);
         }
-        const auto region_values = region ? *region : RegionDefinition{};
+        const RegionDefinition region_values;
         const std::array initial_region{region_values.dimensions.x, region_values.dimensions.y,
             region_values.pivot.x, region_values.pivot.y, region_values.uv[0], region_values.uv[1],
             region_values.uv[2], region_values.uv[3]};
         constexpr std::array region_labels{"Width", "Height", "Pivot X", "Pivot Y",
             "Crop U min", "Crop V min", "Crop U max", "Crop V max"};
         std::array<QDoubleSpinBox, region_labels.size()> region_fields;
-        auto shown_region = initial_region;
         if (!mesh) {
             for (std::size_t i = 0; i < region_fields.size(); ++i) {
                 auto& field = region_fields[i];
                 field.setObjectName(QStringLiteral("attachment.region.%1").arg(i));
                 field.setDecimals(10);
-                field.setRange(i < 2 ? std::min(1e-10, initial_region[i]) : 0,
-                               i < 2 ? std::max(1e12, initial_region[i]) : 1);
+                field.setRange(i < 2 ? 1e-10 : 0, i < 2 ? 1e12 : 1);
                 field.setValue(initial_region[i]);
-                shown_region[i] = field.value();
                 form.addRow(QString::fromLatin1(region_labels[i]), &field);
             }
         }
         run_rig_form(dialog, form, [&] {
-            auto staged = initial;
-            for (std::size_t i = 0; i < offset.size(); ++i)
-                if (offset[i].value() != shown[i]) staged[i] = offset[i].value();
+            std::array<double, initial.size()> staged{};
+            for (std::size_t i = 0; i < offset.size(); ++i) staged[i] = offset[i].value();
             const Transform2D transform{{staged[2], staged[3], staged[4], staged[5]}, {staged[0], staged[1]}};
             const auto image = rig_choice(asset, assets);
             const auto name = label.text().toStdString();
             auto values = initial_region;
             if (!mesh)
-                for (std::size_t i = 0; i < values.size(); ++i)
-                    if (region_fields[i].value() != shown_region[i]) values[i] = region_fields[i].value();
+                for (std::size_t i = 0; i < values.size(); ++i) values[i] = region_fields[i].value();
             auto adjusted_region = region_values;
             adjusted_region.dimensions = {values[0], values[1]};
             adjusted_region.pivot = {values[2], values[3]};
             adjusted_region.uv = {values[4], values[5], values[6], values[7]};
             RigDefinition definition = adjusted_region;
             if (mesh) {
-                auto value = mesh_attachment ? *mesh_attachment : MeshAttachmentDefinition{};
+                auto value = MeshAttachmentDefinition{};
                 value.mesh = rig_choice(geometry, meshes);
                 value.source_attachment = rig_choice(source_attachment, source_choices);
                 value.inherit_ffd = inherit_ffd.isChecked();
                 value.inherit_sequence = value.source_attachment && inherit_sequence.isChecked();
                 definition = value;
             }
-            std::vector<ProjectCommand> commands;
-            if (!configure) commands.emplace_back(CreateObject{name, slot, transform, image, definition});
-            else {
-                if (name != record->name) commands.emplace_back(RenameObject{record->id, name});
-                if (image != record->asset) commands.emplace_back(AssignAsset{record->id, image});
-                if (definition != record->rig) commands.emplace_back(UpdateRig{record->id, definition});
-                if (transform != affine) commands.emplace_back(UpdateTransform{record->id, transform});
-            }
+            std::vector<ProjectCommand> commands{CreateObject{name, slot, transform, image, definition}};
             return commands;
         });
     }
@@ -11051,8 +11436,8 @@ class RigControls {
     QListWidget* controls_list_ = nullptr;
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;
-    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{};
-    inspector::ChainEditor* path_chain_{};
+    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{};
+    inspector::OrderedList *path_chain_{}, *sequence_frames_{};
     bool property_rows_shown_ = false;
     struct BoneConstraint {
         ObjectId id;

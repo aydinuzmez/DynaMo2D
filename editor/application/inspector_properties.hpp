@@ -147,6 +147,55 @@ inline Property constraint_reference(QString id, QString label, ObjectId Constra
         {}, false, true, true};
 }
 
+/// One component of an affine transform stored in a definition.
+template <typename Definition, typename Group>
+Property transform_component(QString id, QString label, Transform2D Definition::*transform,
+                             Group Transform2D::*group, double Group::*axis) {
+    return {std::move(id), std::move(label), {}, -1e6, 1e6, {}, {},
+        [transform, group, axis](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* definition = std::get_if<Definition>(&record.rig);
+            return definition ? std::optional<Value>{((definition->*transform).*group).*axis} : std::nullopt;
+        },
+        [transform, group, axis](ObjectRecord& record, const Value& value) {
+            ((std::get<Definition>(record.rig).*transform).*group).*axis = std::get<double>(value);
+        }, [group, axis] { return std::optional<Value>{(Transform2D{}.*group).*axis}; }, false, false, true, 10};
+}
+
+/// One value of the exact placement matrix of an image or mesh attachment in its slot. The Transform group edits
+/// its position, rotation, scale and shear.
+inline Property attachment_basis(QString id, QString label, double Matrix2::*axis) {
+    return {std::move(id), std::move(label), {}, -1e12, 1e12, {}, {},
+        [axis](const ObjectRecord& record) -> std::optional<Value> {
+            if (!std::holds_alternative<RegionDefinition>(record.rig) &&
+                !std::holds_alternative<MeshAttachmentDefinition>(record.rig)) return std::nullopt;
+            return record.local.linear.*axis;
+        },
+        [axis](ObjectRecord& record, const Value& value) { record.local.linear.*axis = std::get<double>(value); },
+        [axis] { return std::optional<Value>{Matrix2{}.*axis}; }, false, false, true, 10};
+}
+
+/// A project object that a mesh attachment refers to. The choices come from its rig.
+inline Property mesh_reference(QString id, QString label, ObjectId MeshAttachmentDefinition::*reference) {
+    return {std::move(id), std::move(label), {}, 0, 0, {}, {},
+        [reference](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* attachment = std::get_if<MeshAttachmentDefinition>(&record.rig);
+            return attachment ? std::optional<Value>{attachment->*reference} : std::nullopt;
+        },
+        [reference](ObjectRecord& record, const Value& value) {
+            std::get<MeshAttachmentDefinition>(record.rig).*reference = std::get<ObjectId>(value);
+        },
+        {}, false, true, true};
+}
+
+/// Sequence inheritance needs a source attachment.
+inline Property with_source(Property field) {
+    field.read = [read = std::move(field.read)](const ObjectRecord& record) -> std::optional<Value> {
+        const auto* attachment = std::get_if<MeshAttachmentDefinition>(&record.rig);
+        return attachment && attachment->source_attachment ? read(record) : std::nullopt;
+    };
+    return field;
+}
+
 template <typename Member>
 Property sequence_property(QString id, QString label, Member ImageSequence::*field, double maximum,
                            AnimationChannel channel, QStringList choices = {}) {
@@ -255,10 +304,28 @@ inline const std::vector<Property>& properties() {
         for_kinds(member("constraint.physics_strength", "Physics strength", &ConstraintDefinition::physics_strength, 0, 1000, {}, {}, physics_strength), {physics}),
         for_kinds(component("constraint.physics_force_x", "Physics force X", &ConstraintDefinition::physics_force, &Vector2::x, -1e6, 1e6, {}, physics_force_x), {physics}),
         for_kinds(component("constraint.physics_force_y", "Physics force Y", &ConstraintDefinition::physics_force, &Vector2::y, -1e6, 1e6, {}, physics_force_y), {physics}),
-        component("region.width", "Region width", &RegionDefinition::dimensions, &Vector2::x, 0.000001, 1e6, " units"),
-        component("region.height", "Region height", &RegionDefinition::dimensions, &Vector2::y, 0.000001, 1e6, " units"),
-        component("region.pivot_x", "Pivot X", &RegionDefinition::pivot, &Vector2::x, 0, 1),
-        component("region.pivot_y", "Pivot Y", &RegionDefinition::pivot, &Vector2::y, 0, 1),
+        with_decimals(component("region.width", "Region width", &RegionDefinition::dimensions, &Vector2::x, 1e-10, 1e12, " units"), 10),
+        with_decimals(component("region.height", "Region height", &RegionDefinition::dimensions, &Vector2::y, 1e-10, 1e12, " units"), 10),
+        with_decimals(component("region.pivot_x", "Pivot X", &RegionDefinition::pivot, &Vector2::x, 0, 1), 10),
+        with_decimals(component("region.pivot_y", "Pivot Y", &RegionDefinition::pivot, &Vector2::y, 0, 1), 10),
+        with_decimals(array_field("region.u_min", "Crop U min", &RegionDefinition::uv, 0), 10),
+        with_decimals(array_field("region.v_min", "Crop V min", &RegionDefinition::uv, 1), 10),
+        with_decimals(array_field("region.u_max", "Crop U max", &RegionDefinition::uv, 2), 10),
+        with_decimals(array_field("region.v_max", "Crop V max", &RegionDefinition::uv, 3), 10),
+        attachment_basis("attachment.basis_xx", "Attachment basis XX", &Matrix2::m00),
+        attachment_basis("attachment.basis_xy", "Attachment basis XY", &Matrix2::m01),
+        attachment_basis("attachment.basis_yx", "Attachment basis YX", &Matrix2::m10),
+        attachment_basis("attachment.basis_yy", "Attachment basis YY", &Matrix2::m11),
+        mesh_reference("mesh_attachment.mesh", "Mesh", &MeshAttachmentDefinition::mesh),
+        mesh_reference("mesh_attachment.source", "Source attachment", &MeshAttachmentDefinition::source_attachment),
+        member("mesh_attachment.inherit_ffd", "Inherit animated FFD", &MeshAttachmentDefinition::inherit_ffd),
+        with_source(member("mesh_attachment.inherit_sequence", "Inherit image sequence", &MeshAttachmentDefinition::inherit_sequence)),
+        transform_component("mesh_attachment.uv_x", "UV offset U", &MeshAttachmentDefinition::uv_transform, &Transform2D::translation, &Vector2::x),
+        transform_component("mesh_attachment.uv_y", "UV offset V", &MeshAttachmentDefinition::uv_transform, &Transform2D::translation, &Vector2::y),
+        transform_component("mesh_attachment.uv_xx", "UV basis UU", &MeshAttachmentDefinition::uv_transform, &Transform2D::linear, &Matrix2::m00),
+        transform_component("mesh_attachment.uv_xy", "UV basis UV", &MeshAttachmentDefinition::uv_transform, &Transform2D::linear, &Matrix2::m01),
+        transform_component("mesh_attachment.uv_yx", "UV basis VU", &MeshAttachmentDefinition::uv_transform, &Transform2D::linear, &Matrix2::m10),
+        transform_component("mesh_attachment.uv_yy", "UV basis VV", &MeshAttachmentDefinition::uv_transform, &Transform2D::linear, &Matrix2::m11),
         {"mesh.vertices", "Mesh vertex count", {}, 0, 100000000, {}, {},
          [](const ObjectRecord& r) -> std::optional<Value> {
              if (const auto* mesh = std::get_if<MeshDefinition>(&r.rig))
@@ -290,12 +357,12 @@ inline const std::vector<Property>& properties() {
         member("drive.offset", "Driven output offset", &DriveDefinition::offset),
         member("drive.combination", "Drive combination", &DriveDefinition::combination, 0, 2, {}, {"Override", "Add", "Multiply"}),
         member("drive.interpolation", "Response interpolation", &DriveDefinition::interpolation, 0, 2, {}, {"Stepped", "Linear", "Smooth"}),
-        {"attachment.image", "Image asset", {}, 0, 0, {}, {},
+        with_options({"attachment.image", "Image asset", {}, 0, 0, {}, {},
          [](const ObjectRecord& r) -> std::optional<Value> {
              if (std::holds_alternative<RegionDefinition>(r.rig) || std::holds_alternative<MeshAttachmentDefinition>(r.rig))
                  return r.asset;
              return std::nullopt;
-         }, [](ObjectRecord& r, const Value& v) { r.asset = std::get<AssetId>(v); }, {}},
+         }, [](ObjectRecord& r, const Value& v) { r.asset = std::get<AssetId>(v); }, {}}),
     };
     return rows;
 }
