@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The last four deformer windows are gone. Warp points can be moved, rotated and scaled together in the viewport, in Setup and Animate. Driven parameters have fields, a response curve and a test input in the Inspector, and a stage strength that clips can key has its own field. A Vertex section shows the exact position and texture coordinates of a vertex, adds FFD points and lists its position after each deformation stage. In Setup, **Edit FFD Offsets in Viewport** lets the vertex tool move, rotate and scale FFD points, and **Drag Vertex UV** moves texture coordinates over the texture. The weight table of the old window and copying weights from vertex to vertex within one mesh are gone. The Weights panel assigns exact weights and copies between meshes.
+
 - The Animation panel now shows and accepts rotation in degrees in the key readout, key settings and Graph, matching the Inspector. Project files, commands and scripts still use radians.
 
 - Rebuilt the Animation panel. The header now switches clips, creates them and edits length and frame rate. The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier. Options collects the remaining playback, timing, key, clip, audio and view commands. The playhead lands on whole frames unless Shift is held or Snap to Frames is off. Summary and group diamonds select and move their keys. Double-clicking a key opens its settings and no longer deletes it. Pasted keys stay selected.

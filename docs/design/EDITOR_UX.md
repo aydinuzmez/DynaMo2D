@@ -106,7 +106,36 @@ or the centralized `InputRouter` input model.
   change its strength. **Add affine** adds a stage with two basis vectors and a move. Only affine stages can be removed.
 - **Animate strength** lets clips key the strength of the current stage. The stage then stays until that property is removed.
 - In Animate only strength and offsets are shown, and edits wait for a key like other fields.
-- **Warp Lattice Values** still opens a window, because it can rotate and scale several points together.
+- In the warp tool, **Move**, **Rotate** and **Scale** act on the selected points. Rotate and Scale turn around the center
+  of the selection and need two points, or one point with **Soft select**. The tool always starts with Move.
+- In Animate, **Grid points** only selects points that exist.
+
+### Edit a driven parameter
+
+- Select it in the hierarchy in Setup. The fields set whether it runs, how it combines with the target, its scale and its
+  output offset. The line above **Response** names what drives what.
+- **Response** lists the keys from input to output. **Add key** adds one on the curve behind the current key. A key that
+  moves past another one keeps its selection. Two keys cannot share an input, and one key always remains.
+- **Test input** shows the output on the curve. It never changes the project.
+- The strength of a stage that clips can key has its own field when that property is selected, in Setup and Animate.
+
+### Read or set exact vertex values
+
+- Select a mesh and open **Vertex**. It starts closed. **Vertex** chooses a vertex by number and follows the one picked
+  with the vertex or weight tool.
+- **X, Y** and **U, V** are editable in Setup. **Add FFD point** binds the vertex and moves to its offset. The button reads
+  **Select FFD point** when the vertex already has one.
+- **After each stage** lists where every deformation stage leaves the vertex in the current pose, also while animating.
+- **Mesh Tools** (`Option + E`) opens this section in Setup and the viewport FFD tool in Animate.
+- Faces, edges and outlines are edited with the Mesh tools, and weights in the Weights panel.
+
+### Edit FFD points and texture coordinates in Setup
+
+- With **Vertices** active, a drag moves the mesh. **More > Edit FFD Offsets in Viewport** makes drags move the FFD points
+  of the selected vertices instead, with Rotate, Scale, soft selection, copy and paste. A check mark shows that it is on.
+  It turns off when the vertex tool closes. A vertex without an FFD point stays in place and the status line says so.
+- **More > Drag Vertex UV…** shows the vertices over the texture. Click or box-select them, hold `Shift` to add or remove
+  one, and drag or use the arrow keys. **OK** applies the change as one undo step and **Cancel** discards it.
 
 ### Edit a linked character
 

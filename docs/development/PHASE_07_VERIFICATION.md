@@ -2625,13 +2625,13 @@ Defects found by the breaker and fixed: All Keys skipped collapsed groups and sp
 
 First failures on record: the layout check stopped because Undo keeps the advanced key identity counter, so the new check now runs last. The scroll range check in `editor.gpu-animation-smoke` needs a second layout pass with the new panel. Both were test order issues.
 
-Follow-up based on `2d7a1c8`: the key readout, key settings and Graph now show and accept rotation in degrees, matching the Inspector. Keys, commands, scripts and project files keep radians. The header check covers the readout, axis, value mapping, a typed 90, exact Undo, and moving a key without changing its stored value. Graph was inspected in a running editor with a rotation curve alone and beside a translation curve. Five timeline tests and 135 of 135 background tests passed. The full native preset has not run on this follow-up.
+Follow-up based on `2d7a1c8`: the key readout, key settings and Graph now show and accept rotation in degrees, matching the Inspector. Keys, commands, scripts and project files keep radians. The header check covers the readout, axis, value mapping, a typed 90, exact Undo, and moving a key without changing its stored value. Graph was inspected in a running editor with a rotation curve alone and beside a translation curve. Five timeline tests and 135 of 135 background tests passed. The full native preset passed 68 of 68 on `915fc37`, which contains it.
 
 Open: new Bezier handles start on the straight line. A viewport click can pick another rig that overlaps the animated character. The slim bar for setup tabs is not implemented. Float and dock, audio, event and Graph editing in the new layout were not inspected by hand. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image, Skin, slot attachment, warp, FFD point, deformer order and linked character types are implemented. They replace 25 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure`, `rig.point_coordinates`, `mesh.create_warp`, `mesh.warp_targets`, `mesh.create_warp_point`, `mesh.edit_stack`, `mesh.bind_stack_strength`, `character.skin`, `character.artwork`, `character.mesh_attachment`, `character.length`, `character.translation`, `character.reset_override` and `mesh.edit_character_weights`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. Testing / PARTIAL on macOS ARM64 Release. The Slot, Bone, Constraint, Image, Skin, slot attachment, warp, FFD point, deformer order, linked character, driven parameter and mesh vertex types are implemented. They replace all 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure`, `rig.point_coordinates`, `mesh.create_warp`, `mesh.warp_targets`, `mesh.create_warp_point`, `mesh.edit_stack`, `mesh.bind_stack_strength`, `character.skin`, `character.artwork`, `character.mesh_attachment`, `character.length`, `character.translation`, `character.reset_override`, `mesh.edit_character_weights`, `mesh.inspect_warp_lattice`, `mesh.edit_deformation`, `mesh.inspect_geometry` and `mesh.inspect_stages`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2755,7 +2755,22 @@ Behavior changes: each value is its own undo step. Adding a warp no longer asks 
 
 Behavior changes: each value is its own undo step. Edit Character Weights no longer opens its own canvas window. The Weights tab replaces it, and Use rig weights clears one mesh at a time where the window cleared all of them. Rotation and scale of a character bone stay in Pose Mode.
 
-The other 4 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+| Acceptance for the last four dialogs | Evidence |
+|---|---|
+| Warp point values | `editor.gpu-nested-warp-smoke` moves, rotates and scales two points through viewport input and compares the exact offsets. Each drag is one history entry with exact Undo. One point turns its soft neighbors and stores nothing for itself. One point without soft selection is refused with a message. |
+| Driven parameters and stage strength | `editor.gpu-rig-control-authoring` switches a drive off, edits, adds, reorders and removes response keys in the Inspector with exact Undo, and refuses a repeated input. The test input never changes the project. `editor.deform-inspector` edits a stage strength in Setup and keys it in Animate. |
+| Vertex values and stage results | `editor.deform-inspector` edits one position and one texture coordinate, follows the viewport selection in both directions, adds and selects FFD points and compares the listed result with the evaluated stages. Animate edits nothing there. |
+| FFD points in Setup | The same test sends mouse input to the viewport. It moves, rotates and scales two points, drags with soft selection, copies and pastes a pose. Each is one history entry, the rest geometry stays unchanged and Undo is exact. With the switch off a drag still moves the mesh. |
+| Vertex UVs | The same test drags two vertices over the texture and nudges them with a key. Accept is one history entry and Cancel changes nothing. |
+
+- The candidate was attacked by a separate agent that read the code without editing it. It reported nine findings and no memory defect. All nine are fixed: the open Vertex section evaluated the rig again in every frame, two abilities of the old mesh window were missing (group editing of FFD points in Setup and dragging vertex UVs), a vertex chosen in the Inspector kept a staged weight preview for the former vertices, Mesh Tools switched its own tool off in Animate, two commands were offered for several selected objects and did nothing, stage values did not follow the playhead, warp rotation could store rounding noise, and one warp point could no longer turn its soft neighbors.
+- On `915fc37` the background preset passed 135 of 135 and the native preset, run serially, 68 of 68. Seven touched native tests passed with ASan and UBSan. Not built on Windows.
+- First failure on record: the native preset passed 67 of 68 on `7183eeb`. `editor.gpu-mesh-smoke` failed and repeated when run alone. The removed mesh window check had processed events before the clip check, so the clip check now chose its clip while the Animation panel still held the former project state. The check refreshes the panel first. It passed in the next focused and full runs. This does not explain the earlier intermittent failures of that test, which failed at other checks.
+- The Vertex section, the response graph, the warp tools, the UV window and Setup FFD editing were inspected in a running editor at 1440 x 900, and the first three also at 1080 x 640.
+
+Behavior changes: each value is its own undo step. The weight table of the old mesh window and copying weights from vertex to vertex within one mesh are gone. The Weights panel assigns exact weights and copies between meshes. Mesh faces, edges and outlines are edited only in the viewport.
+
+Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

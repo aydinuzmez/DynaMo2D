@@ -2,8 +2,9 @@
 
 Status: owner-approved target design (2026-12-22). Slices 1 (menus) and 2 (viewport tools) are implemented
 locally with partial macOS verification under issues [#312](https://github.com/aydinuzmez/DynaMo2D/issues/312) and
-[#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slice 3 (Properties) is in progress under
-[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot, Bone, Constraint, Image, Skin, slot attachments, characters and most deformer settings are implemented and 4 of 29 dialogs remain. Slice 4 (Animation panel)
+[#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slice 3 (Properties) is implemented locally
+with partial macOS verification under
+[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): 0 of 29 dialogs remain. Slice 4 (Animation panel)
 is implemented locally with partial macOS verification under [#315](https://github.com/aydinuzmez/DynaMo2D/issues/315). The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
 slice below lands and passes its checks.
@@ -224,13 +225,15 @@ Slice 3 is the largest. Progress by type:
 | Skin | `rig.skin_configure` | Implemented |
 | Slot attachments: bounding box, clipping, path, point | `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure`, `rig.point_coordinates` | Implemented |
 | Warp, FFD point and deformer order | `mesh.create_warp`, `mesh.warp_targets`, `mesh.create_warp_point`, `mesh.edit_stack`, `mesh.bind_stack_strength` | Implemented |
-| Remaining deformer dialogs | `mesh.inspect_warp_lattice` (rotates and scales several points), `mesh.edit_deformation` (still a dialog for driven parameters and controls), `mesh.inspect_geometry`, `mesh.inspect_stages` | Not started |
+| Warp point values. Move, Rotate and Scale are viewport tools | `mesh.inspect_warp_lattice` | Implemented |
+| Driven parameter with its response curve, and stage strength | `mesh.edit_deformation` | Implemented |
+| Vertex values, FFD point and position after each stage | `mesh.inspect_geometry`, `mesh.inspect_stages` | Implemented |
 | Characters | `character.skin`, `character.artwork`, `character.mesh_attachment`, `character.length`, `character.translation`, `character.reset_override`, `mesh.edit_character_weights` | Implemented |
 
 ## Evidence and limits
 
 The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
-not run editor code. Slices 1 and 2 and the Slot, Bone, Constraint, Image, Skin, slot attachment, deformer and character parts of slice 3 have partial native macOS evidence. Windows, screen reader and
+not run editor code. Slices 1 to 4 have partial native macOS evidence. Windows, screen reader and
 performance evidence does not exist for this design.
 
 ## Command map
@@ -238,8 +241,8 @@ performance evidence does not exist for this design.
 Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
 actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
 (`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
-and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 344. The counts in this
-document exclude those 40.
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 349, including the later `warp.translate`,
+`warp.rotate`, `warp.scale`, `ffd.edit_offsets` and `mesh.drag_vertex_uv`. The counts in this document exclude those 45.
 
 | Action | Home |
 |---|---|
