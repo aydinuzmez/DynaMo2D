@@ -2608,7 +2608,7 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot and Bone types are implemented. They replace 3 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment` and `rig.bone_length`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone and Constraint types are implemented. They replace 4 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length` and `rig.constraint_configure`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2632,11 +2632,27 @@ Behavior changes: the old dialog applied name, bone and appearance together in o
 
 - Existing constraint, compensation, bone override and selection tests now use the Bone section.
 - An earlier run on the final build failed `editor.gpu-ffd-stage-one-smoke`, and 3 of 4 repeats failed at different checks, including window exposure checks, while the desktop was in use. With the desktop idle, the previous commit and this candidate each passed 5 of 5 alternating runs. The failures are consistent with the test window being covered. The cause is not confirmed.
-- Native preset, run alone on an idle desktop: 62 of 62 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17. The Bone capture was inspected.
+- At the Bone checkpoint the native preset, run alone on an idle desktop, passed 62 of 62, the background preset 134 of 134 and the UI inventory suite 17 of 17. The Bone capture was inspected.
 
 New constraints still open their existing dialogs. Bone Length now also accepts several selected bones and is unavailable in Pose Mode, where the former dialog changed the master bone. Edit the character override in the section instead.
 
-The other 26 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+| Acceptance for Constraint | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.constraint-inspector` edits every field of all five kinds. Each edit is one history entry, changes only its own value, and undo restores the constraint exactly. Offsets keep the ten decimals of the former dialog. A target that the engine rejects leaves the project unchanged, restores the choice and shows the reason. |
+| Action opens the section | Constraint Properties opens a hidden Inspector and focuses Enabled without a dialog. |
+| Fields by kind | The test compares the visible fields with an explicit list for each kind. Two-bone IK offers only bones with a child, and choosing another bone brings its first child in the same undo step. |
+| Path bones | Adding, moving and removing a bone are single history entries. Bones stay unique, and the last one cannot be removed. |
+| Mode, selection and stale edits | Constraints of different kinds share enabled, mix and order. References change only within one kind. Edits prepared for an older revision are dropped, including a path bone edit. A character pose edits only mix and bend, and Animate shows only keyable fields. |
+| Targeted by | A bone lists the constraints that target it below those that move it. A link selects its constraint. Path constraints target a path, so they are not listed for the bone that carries the path. |
+| Keyboard and layout | Tab follows fields, sliders, resets and links in visual order. All kinds fit a 320 point panel without a horizontal scroll bar. |
+
+- Existing constraint authoring, IK reach, path, integration and hierarchy tests now use the sections. The IK, Transform, Path, Physics and target bone captures were inspected. The first Path capture showed a horizontal scroll bar, which was fixed and is now tested.
+- Constraint selection takes about 0.08 ms longer than at `fe5ee80`. See [timings](PERFORMANCE_BASELINE.md#constraint-sections).
+- Native preset, run serially: 63 of 63 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17.
+
+Behavior changes: the former dialogs applied all values in one undo step, and the sections apply each value separately. When a rearrangement needs two changes that are invalid on their own, change the order first or turn the constraint off. Constraint Properties also accepts several selected constraints. New constraints still open their existing dialogs.
+
+The other 25 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

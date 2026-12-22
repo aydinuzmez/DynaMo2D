@@ -723,6 +723,17 @@ The native Apple M4 Pro, macOS ARM64 Release fixture alternated between Transfor
 
 Reproduce with `DYNAMO_MEASURE_CONSTRAINT_INSPECTOR=1 ctest --preset mac-arm64-editor-release -R '^editor.constraint-authoring$' -V`. Timing excludes drawing and Metal presentation. There is no matched pre-change run for this workload.
 
+### Constraint sections
+
+Issue #314 replaced the field buttons with in-place rows. The same workload ran three times on each build, alternating the Slot checkpoint `fe5ee80` and the constraint candidate, on the same Mac. Values are median / P95 in milliseconds.
+
+| Operation | `fe5ee80` | Candidate |
+| --- | ---: | ---: |
+| Selection and Inspector refresh | 0.206–0.214 / 0.266–0.277 | 0.285–0.306 / 0.369–0.413 |
+| Mix scrub input through evaluated preview | 0.020–0.035 / 0.039–0.070 | 0.040–0.041 / 0.072–0.080 |
+
+The candidate is slower because it refreshes every visible row instead of one shared editor. Other changes since `fe5ee80`, including the Bone section, are part of the difference. Timing excludes drawing and Metal presentation.
+
 ## Phase 07 mode-aware package integration
 
 Apple M4 Pro, macOS ARM64 Release, native Qt and Dawn Metal. The integration fixture runs on the four-character deformation project. The workspace and constraint fixtures rerun their established workloads. Values are median / P95 / P99 in milliseconds.

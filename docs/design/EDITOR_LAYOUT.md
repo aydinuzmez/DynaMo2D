@@ -3,7 +3,7 @@
 Status: owner-approved target design (2026-12-22). Slices 1 (menus) and 2 (viewport tools) are implemented
 locally with partial macOS verification under issues [#312](https://github.com/aydinuzmez/DynaMo2D/issues/312) and
 [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slice 3 (Properties) is in progress under
-[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot and Bone are implemented and 26 of 29 dialogs remain. Slice 4 is
+[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot, Bone and Constraint are implemented and 25 of 29 dialogs remain. Slice 4 is
 **not implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
 slice below lands and passes its checks.
@@ -109,8 +109,8 @@ The interface reads the feature set from code. Panels do not keep separate hand-
 
 `editor/input/command_catalog.cpp` stores one home per action id and supplies the unavailable reason. The UI
 inventory test fails when a registered action has no home. Later slices add the same check for each
-object type, constraint kind or animation channel. Some fields, including IK softness, stretch and
-compress, and clipping and path settings, are not in the property table yet and are added in slice 3.
+object type, constraint kind or animation channel. Some fields, including clipping settings, are not in the
+property table yet and are added in slice 3.
 
 ## Hierarchy
 
@@ -205,12 +205,13 @@ Slice 3 is the largest. Progress by type:
 |---|---|---|
 | Slot | `rig.slot_configure`, `rig.slot_attachment` | Implemented |
 | Bone, with Constraints links and Add constraint | `rig.bone_length` | Implemented |
-| Image, constraint, skin, slot attachments, deformers, characters | The other 26 | Not started |
+| Constraint, all five kinds | `rig.constraint_configure` | Implemented |
+| Image, skin, slot attachments, deformers, characters | The other 25 | Not started |
 
 ## Evidence and limits
 
 The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
-not run editor code. Slices 1 and 2 and the Slot and Bone parts of slice 3 have partial native macOS evidence. Windows, screen reader and
+not run editor code. Slices 1 and 2 and the Slot, Bone and Constraint parts of slice 3 have partial native macOS evidence. Windows, screen reader and
 performance evidence does not exist for this design.
 
 ## Command map

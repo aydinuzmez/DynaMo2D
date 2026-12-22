@@ -41,7 +41,7 @@ For current DynaMo Setup and Animate behavior, action prerequisites and native e
 | `project.save_as` | Menu | — | macOS | Global | 04.1 | Implemented but unverified | Reference imported. Workflow check pending. | — |
 | `project.save` | Menu | — | macOS | Global | 04.1 | Implemented but unverified | Reference imported. Workflow check pending. | — |
 | `rig.bone_create` | New | — | macOS | Global | 04.1 | Implemented and verified | Native workspace dialog smoke | The dialog places a child at the selected bone tip. |
-| `rig.constraint_create` | New | — | macOS | Global | 04.1 | Implemented and verified | Native DynaMo constraint-authoring test | The native Setup dialog creates and configures a same-rig target, affine offset and validated evaluation order. |
+| `rig.constraint_create` | New | — | macOS | Global | 04.1 | Implemented and verified | Native DynaMo constraint-authoring test | The native Setup dialog creates and the Inspector configures a same-rig target, affine offset and validated evaluation order. |
 | `rig.create` | Menu | — | macOS | Global | 04.1 | Implemented but unverified | Reference imported. Workflow check pending. | — |
 | `rig.ik_create` | New | — | macOS | Global | 04.1 | Implemented and verified | Native DynaMo constraint-authoring test | The native Setup dialog creates one-bone/aim and two-bone IK. It supports same-rig bone targets and a free world point. |
 | `rig.reparent` | Setup Mode | — | macOS | Global | 04.1 | Implemented but unverified | Reference imported. Workflow check pending. | Dialog for one bone. |

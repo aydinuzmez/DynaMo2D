@@ -16,6 +16,7 @@ class QAbstractButton;
 class QCheckBox;
 class QComboBox;
 class QFormLayout;
+class QSlider;
 class QToolButton;
 
 namespace foundation::inspector {
@@ -25,6 +26,8 @@ class PropertySpinBox final : public QDoubleSpinBox {
     using QDoubleSpinBox::QDoubleSpinBox;
     bool modified() const { return lineEdit()->isModified(); }
     void clear_modified() { lineEdit()->setModified(false); }
+    /// Fields with more than six decimals show the extra digits only when a value needs them.
+    QString textFromValue(double value) const override;
 };
 
 /// Drag a label to preview a value. Release applies it and Escape cancels it.
@@ -69,10 +72,14 @@ QToolButton* section_toggle(const QString& title, QWidget& body, QWidget& parent
 struct RowSpec {
     const char* field;
     const char* label;
+    /// Adds a slider beside a number that runs from 0 to 1.
+    bool slider = false;
 };
 struct SectionSpec {
     const char* title;
     std::span<const RowSpec> rows;
+    /// Whether the section starts open.
+    bool open = true;
 };
 
 /// Editable rows for fields of the property table, grouped into collapsible sections.
@@ -101,7 +108,9 @@ class PropertyRows final : public QWidget {
 
     [[nodiscard]] QString problem() const;
     [[nodiscard]] QWidget* editor(const QString& field) const;
+    [[nodiscard]] QSlider* slider(const QString& field) const;
     [[nodiscard]] QLabel* label(const QString& field) const;
+    [[nodiscard]] QToolButton* toggle(const QString& section) const;
     [[nodiscard]] QAbstractButton* reset_button(const QString& field) const;
     /// Visible section toggles, editors and reset buttons in keyboard order.
     [[nodiscard]] std::vector<QWidget*> focus_order() const;
@@ -120,6 +129,7 @@ class PropertyRows final : public QWidget {
         ScrubLabel* label{};
         QWidget* holder{};
         QWidget* editor{};
+        QSlider* slider{};
         QToolButton* reset{};
         std::vector<Value> values;
         std::optional<FieldState> state;

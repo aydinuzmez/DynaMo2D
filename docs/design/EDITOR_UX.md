@@ -42,11 +42,22 @@ or the centralized `InputRouter` input model.
 ### Edit a bone
 
 - Select a bone. The Bone section holds Length, Inheritance and Visible. **Bone Length** focuses the length field.
-- Constraints lists what moves the bone. Choose an entry to select that constraint. **Add constraint** opens the
+- Constraints lists what moves the bone and, below it, what targets the bone. Choose an entry to select that constraint. **Add constraint** opens the
   create commands.
 - In a character pose, Length changes only that character. The label shows *override* and reset returns to the
   master value.
 - Field, reset, drag and keyboard rules match slots, described next.
+
+### Edit a constraint
+
+- Select a constraint. The Inspector shows only the fields that its kind uses. **Constraint Properties** focuses
+  the first field.
+- Bone, Child bone and Target offer objects from the same rig. **World point** clears the target of an aim or IK
+  constraint and shows Point X and Point Y.
+- Values from 0 to 1 have a slider beside the number. Escape cancels a slider drag.
+- **Path bones** lists the bones in order. Add, move or remove one at a time. The last bone cannot be removed.
+- When the rig rejects a target or order, change the other value first or turn off **Enabled** while you rearrange.
+- In a character pose, only Mix and Bend change that character.
 
 ### Edit a slot
 

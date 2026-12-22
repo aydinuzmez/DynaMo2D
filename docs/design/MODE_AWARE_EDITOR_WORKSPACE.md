@@ -71,16 +71,18 @@ Local and World Axes are the menu actions `editor.tools.local_axes` and `editor.
 
 ## Work item 7
 
-The single-constraint Inspector lists applicable fields in collapsible groups. Choosing a field opens the shared typed editor below the groups. Multi-selection keeps the shared field intersection and mixed values.
+The constraint Inspector edits applicable fields in place in collapsible groups. Multi-selection keeps the shared field intersection and mixed values. Issue #314 replaced the original groups and the configuration dialog with the sections below.
 
 | Group | Source rig in Setup | Animate with an eligible clip |
 | --- | --- | --- |
-| Source and Target | Affected bone or chain, target and evaluation order. Configure Constraint assigns references in a validated transaction. World-point X/Y apply to untargeted Aim and IK. | Read-only reference summary. World-point X/Y are keyable on untargeted Aim and IK. |
+| Constraint | Enabled, affected bone, chain child, target, overall mix and evaluation order. Each reference change is a validated transaction. World-point X/Y apply to untargeted Aim and IK. | Read-only reference summary. Mix is keyable. World-point X/Y are keyable on untargeted Aim and IK. |
 | Offset | Transform constraints expose translation X/Y and four affine basis components. | Setup-only offsets are hidden. |
-| Mix | Overall mix for all kinds. Transform constraints also expose translation, rotation, scale and shear influences. Numeric input, bounded sliders and live value-label scrubbing. | Applicable mix and influence channels support Auto Key, Key Edited and current-time key feedback. |
-| Properties | Enabled and evaluation order. Local coordinates for Transform. Bend direction for two-bone IK. | Bend is keyable for two-bone IK. Setup enablement, ordering and coordinate mode are hidden. |
+| Influence | Translation, rotation, scale and shear influences and local coordinates for Transform. Numeric input, bounded sliders and live value-label scrubbing. | Influence channels support Auto Key, Key Edited and current-time key feedback. |
+| IK | Bend direction, stretch, compress and softness for two-bone IK. | Bend is keyable. |
+| Path | Position, spacing, rotation mix, percent modes, tangent following and the ordered path bones. | Position, spacing and rotation mix are keyable. |
+| Physics | Inertia, damping, strength and force. | All are keyable. |
 
-An embedded or pinned linked character in Setup Pose Mode exposes sparse mix and applicable bend replacements with Reset to Inherited. Configure Constraint (`rig.constraint_configure`) requires master Setup and a single local constraint. A linked preview outside Pose Mode shows constraint context without exposing master edits. Match, coupled influence sliders, additive mode and solver clamp controls have no corresponding authoring operation in the current model. Existing bounded domains and solver behavior still apply. See [native verification](../development/PHASE_07_VERIFICATION.md#mode-aware-constraint-inspector).
+An embedded or pinned linked character in Setup Pose Mode exposes sparse mix and applicable bend replacements with Reset to Inherited. Constraint Properties (`rig.constraint_configure`) opens the sections and requires master Setup and local constraints. A linked preview outside Pose Mode shows constraint context without exposing master edits. Match, coupled influence sliders, additive mode and solver clamp controls have no corresponding authoring operation in the current model. Existing bounded domains and solver behavior still apply. See [native verification](../development/PHASE_07_VERIFICATION.md#mode-aware-constraint-inspector).
 
 ## Work item 8
 

@@ -2246,6 +2246,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool linked_mesh_smoke = arguments.contains(QStringLiteral("--gpu-linked-mesh-smoke"));
     const bool image_sequence_smoke = arguments.contains(QStringLiteral("--gpu-image-sequence-smoke"));
     const bool slot_tint_smoke = arguments.contains(QStringLiteral("--gpu-slot-tint-smoke"));
+    const bool constraint_inspector_smoke = arguments.contains(QStringLiteral("--gpu-constraint-inspector-smoke"));
     const bool bone_inspector_smoke = arguments.contains(QStringLiteral("--gpu-bone-inspector-smoke"));
     const bool slot_inspector_smoke = arguments.contains(QStringLiteral("--gpu-slot-inspector-smoke"));
     const bool draw_order_group_smoke = arguments.contains(QStringLiteral("--gpu-draw-order-group-smoke"));
@@ -2440,7 +2441,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 });
                 return;
             }
-            if (linked_mesh_smoke || image_sequence_smoke || slot_tint_smoke || bone_inspector_smoke || slot_inspector_smoke || draw_order_group_smoke) {
+            if (linked_mesh_smoke || image_sequence_smoke || slot_tint_smoke || constraint_inspector_smoke || bone_inspector_smoke || slot_inspector_smoke || draw_order_group_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
@@ -2448,6 +2449,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                         (linked_mesh_smoke ? rig_controls->exercise_linked_mesh() :
                          image_sequence_smoke ? rig_controls->exercise_image_sequence() :
                          slot_tint_smoke ? rig_controls->exercise_slot_secondary_tint() :
+                         constraint_inspector_smoke ? rig_controls->exercise_constraint_inspector() :
                          bone_inspector_smoke ? rig_controls->exercise_bone_inspector() :
                          slot_inspector_smoke ? rig_controls->exercise_slot_inspector() : rig_controls->exercise_draw_order_group());
                     app.exit(ok ? 0 : 1);

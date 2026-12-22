@@ -23,6 +23,7 @@ struct Property {
     bool dynamic_options = false;
     /// Edited only through Inspector rows, not the property selector.
     bool rows_only = false;
+    int decimals = 6;
 };
 
 template <typename Definition, typename Member>
@@ -108,6 +109,44 @@ Property constraint_offset(QString id, QString label, Group Transform2D::*group,
         }, [group, axis] { return std::optional<Value>{(Transform2D{}.*group).*axis}; }};
 }
 
+/// Shows a constraint field only for the kinds that use it.
+inline Property for_kinds(Property field, std::initializer_list<ConstraintKind> kinds) {
+    field.read = [read = std::move(field.read), kinds = std::vector(kinds)](const ObjectRecord& record)
+        -> std::optional<Value> {
+        const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
+        return constraint && std::ranges::contains(kinds, constraint->kind) ? read(record) : std::nullopt;
+    };
+    return field;
+}
+
+/// The point that an aim or IK constraint reaches for when it has no target bone.
+inline Property target_point(Property field) {
+    field = for_kinds(std::move(field), {ConstraintKind::aim, ConstraintKind::two_bone});
+    field.read = [read = std::move(field.read)](const ObjectRecord& record) -> std::optional<Value> {
+        const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
+        return constraint && !constraint->target ? read(record) : std::nullopt;
+    };
+    return field;
+}
+
+inline Property with_decimals(Property field, int decimals) {
+    field.decimals = decimals;
+    return field;
+}
+
+/// An object that a constraint refers to. The choices come from its rig, and the row has no neutral value to reset to.
+inline Property constraint_reference(QString id, QString label, ObjectId ConstraintDefinition::*reference) {
+    return {std::move(id), std::move(label), {}, 0, 0, {}, {},
+        [reference](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
+            return constraint ? std::optional<Value>{constraint->*reference} : std::nullopt;
+        },
+        [reference](ObjectRecord& record, const Value& value) {
+            std::get<ConstraintDefinition>(record.rig).*reference = std::get<ObjectId>(value);
+        },
+        {}, false, true, true};
+}
+
 template <typename Member>
 Property sequence_property(QString id, QString label, Member ImageSequence::*field, double maximum,
                            AnimationChannel channel, QStringList choices = {}) {
@@ -148,6 +187,7 @@ inline Property with_options(Property field) {
 
 inline const std::vector<Property>& properties() {
     using enum AnimationChannel;
+    using enum ConstraintKind;
     static const std::vector<Property> rows{
         member("bone.length", "Bone length", &BoneDefinition::length, 0, 1e6, " units"),
         member("bone.inheritance", "Bone inheritance", &BoneDefinition::inheritance, 0, 4, {},
@@ -177,31 +217,44 @@ inline const std::vector<Property>& properties() {
         member("region.visible", "Region visibility", &RegionDefinition::visible),
         member("mesh_attachment.visible", "Mesh attachment visibility", &MeshAttachmentDefinition::visible),
         member("skin.fallback", "Fallback skin", &SkinDefinition::fallback),
-        member("constraint.mix", "Constraint mix", &ConstraintDefinition::mix, 0, 1, {}, {}, constraint_mix),
+        with_decimals(member("constraint.mix", "Constraint mix", &ConstraintDefinition::mix, 0, 1, {}, {}, constraint_mix), 10),
         member("constraint.enabled", "Constraint enabled", &ConstraintDefinition::enabled),
-        member("constraint.local", "Local coordinates", &ConstraintDefinition::local),
+        for_kinds(constraint_reference("constraint.bone", "Constrained bone", &ConstraintDefinition::bone),
+                  {aim, two_bone, transform, physics}),
+        for_kinds(constraint_reference("constraint.child", "Chain child", &ConstraintDefinition::child), {two_bone}),
+        for_kinds(constraint_reference("constraint.target", "Constraint target", &ConstraintDefinition::target),
+                  {aim, two_bone, transform, path}),
+        for_kinds(member("constraint.local", "Local coordinates", &ConstraintDefinition::local), {transform}),
         member("constraint.order", "Evaluation order", &ConstraintDefinition::order, -2147483648.0, 2147483647.0),
-        constraint_offset("constraint.offset_x", "Offset X", &Transform2D::translation, &Vector2::x),
-        constraint_offset("constraint.offset_y", "Offset Y", &Transform2D::translation, &Vector2::y),
-        constraint_offset("constraint.offset_xx", "Offset XX", &Transform2D::linear, &Matrix2::m00),
-        constraint_offset("constraint.offset_xy", "Offset XY", &Transform2D::linear, &Matrix2::m01),
-        constraint_offset("constraint.offset_yx", "Offset YX", &Transform2D::linear, &Matrix2::m10),
-        constraint_offset("constraint.offset_yy", "Offset YY", &Transform2D::linear, &Matrix2::m11),
-        member("constraint.bend", "IK bend", &ConstraintDefinition::bend, -1, 1, {}, {}, ik_bend),
-        component("constraint.x", "Target X", &ConstraintDefinition::position, &Vector2::x, -1e6, 1e6, " units", constraint_x),
-        component("constraint.y", "Target Y", &ConstraintDefinition::position, &Vector2::y, -1e6, 1e6, " units", constraint_y),
-        array_field("constraint.translation", "Translation influence", &ConstraintDefinition::influences, 0, constraint_translation),
-        array_field("constraint.rotation", "Rotation influence", &ConstraintDefinition::influences, 1, constraint_rotation),
-        array_field("constraint.scale", "Scale influence", &ConstraintDefinition::influences, 2, constraint_scale),
-        array_field("constraint.shear", "Shear influence", &ConstraintDefinition::influences, 3, constraint_shear),
-        member("constraint.path_position", "Path position", &ConstraintDefinition::path_position, -1e12, 1e12, {}, {}, path_position),
-        member("constraint.path_spacing", "Path spacing", &ConstraintDefinition::path_spacing, -1e12, 1e12, {}, {}, path_spacing),
-        member("constraint.path_rotation_mix", "Path rotation mix", &ConstraintDefinition::path_rotation_mix, 0, 1, {}, {}, path_rotation_mix),
-        member("constraint.physics_inertia", "Physics inertia", &ConstraintDefinition::physics_inertia, 0, 1000, {}, {}, physics_inertia),
-        member("constraint.physics_damping", "Physics damping", &ConstraintDefinition::physics_damping, 0, 1000, {}, {}, physics_damping),
-        member("constraint.physics_strength", "Physics strength", &ConstraintDefinition::physics_strength, 0, 1000, {}, {}, physics_strength),
-        component("constraint.physics_force_x", "Physics force X", &ConstraintDefinition::physics_force, &Vector2::x, -1e6, 1e6, {}, physics_force_x),
-        component("constraint.physics_force_y", "Physics force Y", &ConstraintDefinition::physics_force, &Vector2::y, -1e6, 1e6, {}, physics_force_y),
+        with_decimals(constraint_offset("constraint.offset_x", "Offset X", &Transform2D::translation, &Vector2::x), 10),
+        with_decimals(constraint_offset("constraint.offset_y", "Offset Y", &Transform2D::translation, &Vector2::y), 10),
+        with_decimals(constraint_offset("constraint.offset_xx", "Offset XX", &Transform2D::linear, &Matrix2::m00), 10),
+        with_decimals(constraint_offset("constraint.offset_xy", "Offset XY", &Transform2D::linear, &Matrix2::m01), 10),
+        with_decimals(constraint_offset("constraint.offset_yx", "Offset YX", &Transform2D::linear, &Matrix2::m10), 10),
+        with_decimals(constraint_offset("constraint.offset_yy", "Offset YY", &Transform2D::linear, &Matrix2::m11), 10),
+        for_kinds(with_options(member("constraint.bend", "IK bend", &ConstraintDefinition::bend, -1, 1, {}, {}, ik_bend)),
+                  {two_bone}),
+        for_kinds(member("constraint.stretch", "IK stretch", &ConstraintDefinition::stretch), {two_bone}),
+        for_kinds(member("constraint.compress", "IK compress", &ConstraintDefinition::compress), {two_bone}),
+        for_kinds(with_decimals(member("constraint.softness", "IK softness", &ConstraintDefinition::softness, 0, 1e12, " units"), 10),
+                  {two_bone}),
+        target_point(with_decimals(component("constraint.x", "Target X", &ConstraintDefinition::position, &Vector2::x, -1e12, 1e12, " units", constraint_x), 10)),
+        target_point(with_decimals(component("constraint.y", "Target Y", &ConstraintDefinition::position, &Vector2::y, -1e12, 1e12, " units", constraint_y), 10)),
+        for_kinds(with_decimals(array_field("constraint.translation", "Translation influence", &ConstraintDefinition::influences, 0, constraint_translation), 10), {transform}),
+        for_kinds(with_decimals(array_field("constraint.rotation", "Rotation influence", &ConstraintDefinition::influences, 1, constraint_rotation), 10), {transform}),
+        for_kinds(with_decimals(array_field("constraint.scale", "Scale influence", &ConstraintDefinition::influences, 2, constraint_scale), 10), {transform}),
+        for_kinds(with_decimals(array_field("constraint.shear", "Shear influence", &ConstraintDefinition::influences, 3, constraint_shear), 10), {transform}),
+        for_kinds(member("constraint.path_position", "Path position", &ConstraintDefinition::path_position, -1e12, 1e12, {}, {}, path_position), {path}),
+        for_kinds(member("constraint.path_position_percent", "Path position in percent", &ConstraintDefinition::path_position_percent), {path}),
+        for_kinds(member("constraint.path_spacing", "Path spacing", &ConstraintDefinition::path_spacing, -1e12, 1e12, {}, {}, path_spacing), {path}),
+        for_kinds(member("constraint.path_spacing_percent", "Path spacing in percent", &ConstraintDefinition::path_spacing_percent), {path}),
+        for_kinds(member("constraint.path_tangent", "Follow path tangent", &ConstraintDefinition::path_tangent), {path}),
+        for_kinds(member("constraint.path_rotation_mix", "Path rotation mix", &ConstraintDefinition::path_rotation_mix, 0, 1, {}, {}, path_rotation_mix), {path}),
+        for_kinds(member("constraint.physics_inertia", "Physics inertia", &ConstraintDefinition::physics_inertia, 0, 1000, {}, {}, physics_inertia), {physics}),
+        for_kinds(member("constraint.physics_damping", "Physics damping", &ConstraintDefinition::physics_damping, 0, 1000, {}, {}, physics_damping), {physics}),
+        for_kinds(member("constraint.physics_strength", "Physics strength", &ConstraintDefinition::physics_strength, 0, 1000, {}, {}, physics_strength), {physics}),
+        for_kinds(component("constraint.physics_force_x", "Physics force X", &ConstraintDefinition::physics_force, &Vector2::x, -1e6, 1e6, {}, physics_force_x), {physics}),
+        for_kinds(component("constraint.physics_force_y", "Physics force Y", &ConstraintDefinition::physics_force, &Vector2::y, -1e6, 1e6, {}, physics_force_y), {physics}),
         component("region.width", "Region width", &RegionDefinition::dimensions, &Vector2::x, 0.000001, 1e6, " units"),
         component("region.height", "Region height", &RegionDefinition::dimensions, &Vector2::y, 0.000001, 1e6, " units"),
         component("region.pivot_x", "Pivot X", &RegionDefinition::pivot, &Vector2::x, 0, 1),

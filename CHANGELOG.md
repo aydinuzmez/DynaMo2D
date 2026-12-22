@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Constraint settings are now edited directly in the Inspector, with only the fields that the constraint kind uses. Path bones have an ordered list. Constraint Properties opens these fields instead of a dialog. A bone also lists the constraints that target it.
+
 - Bone length, inheritance and visibility are now edited in a Bone section of the Inspector. A Constraints section lists the constraints that move the bone and adds new ones. Bone Length opens the field instead of a dialog.
 
 - Slot bone, image, blend, visibility, draw order, tint and secondary tint are now edited directly in the Inspector. Slot Properties and Slot Image open these fields instead of dialogs.

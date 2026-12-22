@@ -10,9 +10,11 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 
 namespace foundation::inspector {
 namespace {
@@ -27,6 +29,32 @@ class WheelGuard final : public QObject {
             return true;
         }
         return QObject::eventFilter(target, event);
+    }
+};
+
+constexpr int slider_steps = 1000;
+
+/// Commits a value once per drag. Escape cancels the drag.
+class FractionSlider final : public QSlider {
+  public:
+    explicit FractionSlider() : QSlider(Qt::Horizontal) {
+        setRange(0, slider_steps);
+        setTracking(false);
+        setMinimumWidth(40);
+        setFocusPolicy(Qt::StrongFocus);
+        // Arrow keys move the slider instead of running editor shortcuts.
+        setProperty("dynamo.localInput", true);
+    }
+
+  protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape && isSliderDown()) {
+            setSliderPosition(value());
+            setSliderDown(false);
+            event->accept();
+            return;
+        }
+        QSlider::keyPressEvent(event);
     }
 };
 
@@ -49,6 +77,16 @@ const Property& find_property(const QString& id) {
 }
 
 } // namespace
+
+QString PropertySpinBox::textFromValue(double value) const {
+    auto text = QDoubleSpinBox::textFromValue(value);
+    if (decimals() <= 6) return text;
+    const auto point = text.lastIndexOf(locale().decimalPoint());
+    if (point < 0) return text;
+    const auto zero = locale().zeroDigit();
+    while (text.size() > point + 7 && text.endsWith(zero)) text.chop(1);
+    return text;
+}
 
 QToolButton* section_toggle(const QString& title, QWidget& body, QWidget& parent) {
     auto* toggle = new QToolButton(&parent);
@@ -123,6 +161,7 @@ PropertyRows::PropertyRows(QString name, std::span<const SectionSpec> sections, 
         section.form = new QFormLayout(section.body);
         section.form->setContentsMargins(12, 0, 0, 2);
         section.form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        section.toggle->setChecked(spec.open);
         column->addWidget(section.toggle);
         column->addWidget(section.body);
         sections_.push_back(section);
@@ -131,6 +170,7 @@ PropertyRows::PropertyRows(QString name, std::span<const SectionSpec> sections, 
             added.field = &find_property(QString::fromLatin1(row.field));
             added.section = sections_.size() - 1;
             added.title = QString::fromUtf8(row.label);
+            if (row.slider) added.slider = new FractionSlider;
         }
     }
     problem_ = new QLabel(this);
@@ -149,6 +189,7 @@ PropertyRows::PropertyRows(QString name, std::span<const SectionSpec> sections, 
     for (std::size_t i = 0; i < rows_.size(); ++i) {
         const auto& row = rows_[i];
         if (i == 0 || rows_[i - 1].section != row.section) follow(sections_[row.section].toggle);
+        if (row.slider) follow(row.slider);
         follow(row.editor);
         follow(row.reset);
     }
@@ -186,9 +227,11 @@ void PropertyRows::build(Row& row) {
         number->setKeyboardTracking(false);
         // Digits and signs are text here, not editor shortcuts.
         number->setProperty("dynamo.localInput", true);
-        number->setDecimals(whole ? 0 : 6);
+        number->setDecimals(whole ? 0 : row.field->decimals);
         number->setRange(row.field->minimum, row.field->maximum);
         number->setSuffix(row.field->unit);
+        // A wide range must not widen the panel. Long values scroll inside the field.
+        number->setMinimumWidth(56);
         if (row.field->maximum <= 1) number->setSingleStep(0.05);
         connect(number, &QDoubleSpinBox::editingFinished, this, [this, &row, number, whole] {
             if (!number->modified() && number->value() == row.displayed) return;
@@ -222,6 +265,15 @@ void PropertyRows::build(Row& row) {
     auto* line = new QHBoxLayout(row.holder);
     line->setContentsMargins(0, 0, 0, 0);
     line->setSpacing(2);
+    if (row.slider) {
+        row.slider->setObjectName(name + ".slider");
+        row.slider->setAccessibleName(row.title + " slider");
+        row.slider->installEventFilter(new WheelGuard(row.slider));
+        connect(row.slider, &QSlider::valueChanged, this, [this, &row](int value) {
+            commit(row, static_cast<double>(value) / slider_steps);
+        });
+        line->addWidget(row.slider, 1);
+    }
     line->addWidget(row.editor, 1);
     line->addWidget(row.reset);
     row.label = new ScrubLabel(row.title, sections_[row.section].body);
@@ -298,6 +350,13 @@ void PropertyRows::show(Row& row) {
         number->setValue(whole ? *whole : std::get<double>(state.value));
         row.displayed = number->value();
         number->clear_modified();
+        if (row.slider) {
+            const QSignalBlocker slider_blocked(row.slider);
+            // A refresh during a drag ends it at the current value.
+            row.slider->setSliderDown(false);
+            row.slider->setValue(static_cast<int>(std::lround(number->value() * slider_steps)));
+            row.slider->setEnabled(state.writable && !state.mixed);
+        }
     }
 }
 
@@ -349,6 +408,14 @@ QWidget* PropertyRows::editor(const QString& field) const {
     const auto* row = find(field);
     return row && row->state ? row->editor : nullptr;
 }
+QSlider* PropertyRows::slider(const QString& field) const {
+    const auto* row = find(field);
+    return row && row->state ? row->slider : nullptr;
+}
+QToolButton* PropertyRows::toggle(const QString& section) const {
+    const auto found = std::ranges::find(sections_, section, [](const Section& entry) { return entry.toggle->text(); });
+    return found == sections_.end() ? nullptr : found->toggle;
+}
 QLabel* PropertyRows::label(const QString& field) const {
     const auto* row = find(field);
     return row && row->state ? row->label : nullptr;
@@ -367,6 +434,7 @@ std::vector<QWidget*> PropertyRows::focus_order() const {
             order.push_back(section->toggle);
         }
         if (!row.state || !section->toggle->isChecked()) continue;
+        if (row.slider && row.slider->isEnabled()) order.push_back(row.slider);
         if (row.editor->isEnabled()) order.push_back(row.editor);
         if (!row.reset->isHidden()) order.push_back(row.reset);
     }
