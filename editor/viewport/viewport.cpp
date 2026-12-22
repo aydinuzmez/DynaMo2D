@@ -2180,10 +2180,12 @@ QString Viewport::status() const {
             name = QString::fromStdString(record->name) + QStringLiteral("  •  ");
     const auto editor_mode = input_actions_ && input_actions_->mode() == input::EditorMode::animate
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
+    const auto selection = selected_.size() == 1 ? QStringLiteral("1 object selected")
+        : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(selected_.size()));
     return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + scope + name +
-           QStringLiteral("%1%   %2 selected   %3 draws   %4 triangles")
+           QStringLiteral("%1%   %2   %3 draws   %4 triangles")
                .arg(camera_.zoom * 100, 0, 'f', 0)
-               .arg(selected_.size())
+               .arg(selection)
                .arg(s.draws)
                .arg(s.triangles);
 }

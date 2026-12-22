@@ -310,3 +310,7 @@ Shorten Graph paths only at whole component boundaries. Preserve the channel and
 ### Timeline alignment follow-up (#311)
 
 Separate event and playhead markers vertically. Tint the active row across the sheet. Group transport actions and toolbar commands with compact fallback. Give the curve editor a distinct icon. Align frame positions across views with shared channel width and plotting margins.
+
+### Timeline marker and grouping follow-up (#311)
+
+Use a flag anchored to the event frame. Soften idle control outlines while retaining hover, pressed, checked and focus feedback. Increase playback group spacing when space permits.

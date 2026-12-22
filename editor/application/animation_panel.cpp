@@ -38,6 +38,7 @@
 #include <QLineEdit>
 #include <QAccessible>
 #include <QStyledItemDelegate>
+#include <QStyleHints>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -118,7 +119,7 @@ struct TimelineLayout {
         {"Clip End", "animation.seek_end", "»"},
         {"Repeat", "animation.repeat", "↻"},
     };
-    static constexpr int playback_group_gap = 5;
+    static constexpr int playback_group_gap = 7;
     static constexpr int transport_width = 2 * (playback_group_gap + compact_transport_spacing) + static_cast<int>(std::size(transport)) *
         (transport_button_width + compact_transport_spacing) - compact_transport_spacing;
     struct Control {
@@ -201,6 +202,23 @@ struct TimelineTransport final : QWidget {
             control->setVisible(!compact || primary);
         }
         more->setVisible(compact);
+    }
+};
+
+struct KeyEditorDialog final : QDialog {
+    using QDialog::QDialog;
+    QPointer<QLineEdit> value;
+    QPointer<QComboBox> interpolation;
+    QPointer<QDoubleSpinBox> first_handle;
+
+    bool focusNextPrevChild(bool next) override {
+        // Some platform tab policies skip non-editable combo boxes.
+        if (interpolation && interpolation->isVisible() &&
+            ((next && value && value->hasFocus()) || (!next && first_handle && first_handle->hasFocus()))) {
+            interpolation->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+            return true;
+        }
+        return QDialog::focusNextPrevChild(next);
     }
 };
 
@@ -803,12 +821,17 @@ struct AnimationCanvas final : QWidget {
         }
         if (!graph) {
             painter.save();
-            painter.setClipRect(QRect(gutter() - 4, 20, width() - gutter() + 4, 5));
+            painter.setClipRect(QRect(gutter(), 20, time_right() - gutter(), ruler_height() - 20));
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(201, 163, 255));
             for (const auto& marker : markers) {
-                const auto position = x(marker.time);
-                painter.drawPolygon(QPolygonF{{position - 4, 20}, {position + 4, 20}, {position, 25}});
+                const auto position = qRound(x(marker.time));
+                if (position < gutter() || position >= time_right()) continue;
+                const int direction = position + 9 <= time_right() ? 1 : -1;
+                painter.drawRect(position, 20, 1, ruler_height() - 20);
+                painter.drawPolygon(QPolygon{{position, 20}, {position + direction * 9, 20},
+                                             {position + direction * 6, 22}, {position + direction * 9, 24},
+                                             {position, 24}});
             }
             painter.restore();
         }
@@ -3524,7 +3547,7 @@ struct AnimationPanel::State {
         }
         if (edits.edits.empty()) return;
         const auto initial = *edits.edits.front().value;
-        QDialog dialog(&panel);
+        KeyEditorDialog dialog(&panel);
         dialog.setWindowTitle("Edit Selected Key Interpolation");
         dialog.setObjectName("animation.interpolation.dialog");
         QFormLayout form(&dialog);
@@ -3566,7 +3589,11 @@ struct AnimationPanel::State {
         mode.addItem("Stepped");
         if (!stepped_only) mode.addItems({"Linear", "Bézier"});
         mode.setCurrentIndex(stepped_only ? 0 : static_cast<int>(initial.interpolation));
-        form.addRow("Interpolation", &mode);
+        mode.setFocusPolicy(Qt::StrongFocus);
+        dialog.value = single ? &value : nullptr;
+        dialog.interpolation = &mode;
+        form.addRow("&Interpolation", &mode);
+        if (single) QWidget::setTabOrder(&value, &mode);
         QLabel units("Bézier handles use fractions of the interval between keys. "
                      "Time runs from 0 to 1. Value runs from 0 at the first key to 1 at the next and can overshoot.", &dialog);
         units.setWordWrap(true);
@@ -3587,6 +3614,8 @@ struct AnimationPanel::State {
             field->setValue(initial.handles[index]);
             form.addRow(QString::fromLatin1(labels[index]), field);
         }
+        dialog.first_handle = handles.front();
+        QWidget::setTabOrder(&mode, handles.front());
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
         QLabel error(&dialog);
         error.setWordWrap(true);
@@ -3723,9 +3752,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     layout->addLayout(heading);
     auto* toolbar = new TimelineTools(panel);
     toolbar->setObjectName("dynamo.timeline.tools");
+    toolbar->setProperty("timelineControls", true);
     layout->addWidget(toolbar);
     auto* transport_bar = new TimelineTransport(panel);
     transport_bar->setObjectName("dynamo.timeline.transport");
+    transport_bar->setProperty("timelineControls", true);
     auto* transport = new QHBoxLayout(transport_bar);
     transport->setContentsMargins(0, 0, 0, 0);
     transport->setSpacing(TimelineLayout::compact_transport_spacing);
@@ -6648,6 +6679,10 @@ bool AnimationPanel::exercise_timeline_layout() {
         s.timeline->selection_changed();
         if (!s.key_details->isVisible() || !s.timeline->accessibleDescription().contains("Key frame") ||
             !s.curve->accessibleDescription().contains("Value")) return fail(__LINE__);
+        const auto object_count = s.viewport.selected_objects().size();
+        const auto objects = object_count == 1 ? QStringLiteral("1 object selected")
+            : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(object_count));
+        if (!s.viewport.status().contains(objects)) return fail(__LINE__);
         bool rejected_collision = false;
         QTimer::singleShot(0, this, [&] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -6659,6 +6694,23 @@ bool AnimationPanel::exercise_timeline_layout() {
             if (!context || !context->isVisible() || !context->text().startsWith("1 key selected · ") ||
                 !context->text().contains(QString::fromLatin1(animation_channel_info(row.channel).label)) ||
                 !frame || !value || !buttons) { dialog->reject(); return; }
+            auto* mode = dialog->findChild<QComboBox*>("animation.interpolation.mode");
+            auto* first = dialog->findChild<QDoubleSpinBox*>("animation.interpolation.handle.0");
+            qInfo() << "Timeline focus policy" << QApplication::styleHints()->tabFocusBehavior();
+            if (!mode || !first) { dialog->reject(); return; }
+            const auto previous = mode->currentIndex();
+            mode->setCurrentIndex(static_cast<int>(Interpolation::bezier));
+            frame->setFocus(Qt::TabFocusReason);
+            if (!send_key(Qt::Key_Tab) || !value->hasFocus() ||
+                !send_key(Qt::Key_Tab) || !mode->hasFocus() ||
+                !send_key(Qt::Key_Tab) || !first->hasFocus() ||
+                !send_key(Qt::Key_Backtab, Qt::ShiftModifier) || !mode->hasFocus() ||
+                !send_key(Qt::Key_Backtab, Qt::ShiftModifier) || !value->hasFocus()) {
+                qWarning() << "Timeline focus path interrupted at" << QApplication::focusWidget();
+                dialog->reject();
+                return;
+            }
+            mode->setCurrentIndex(previous);
             auto* ok = buttons->button(QDialogButtonBox::Ok);
             frame->setText(QString::number(double(row.keys[1].time) * s.data->frames_per_second / animation_ticks_per_second));
             rejected_collision = !ok->isEnabled();
@@ -6707,6 +6759,7 @@ bool AnimationPanel::exercise_timeline_layout() {
             QCoreApplication::processEvents();
             const auto* bar = static_cast<TimelineTransport*>(findChild<QWidget*>("dynamo.timeline.transport"));
             if (!bar || bar->more->isVisible() || !bar->gaps.front()->isVisible() ||
+                bar->gaps.front()->width() < 7 || bar->gaps.back()->width() < 7 ||
                 bar->controls.back()->geometry().right() >= bar->width()) return fail(__LINE__);
             if (s.timeline->event_row < 0 || s.timeline->header_height() +
                 (s.timeline->event_row + 1) * TimelineLayout::row_height > s.dope_scroll->viewport()->height())
@@ -6856,10 +6909,12 @@ bool AnimationPanel::exercise_timeline_layout() {
     const auto saved_time = s.timeline->playhead;
     s.timeline->playhead = s.timeline->markers.front().time;
     s.timeline->render(&frame);
-    const int marker_x = static_cast<int>(s.timeline->x(s.timeline->playhead));
+    const int marker_x = qRound(s.timeline->x(s.timeline->playhead));
     s.timeline->playhead = saved_time;
     if (frame.pixelColor(marker_x, 15) != QColor(110, 228, 190) ||
-        frame.pixelColor(marker_x, 21) != QColor(201, 163, 255)) return fail(__LINE__);
+        frame.pixelColor(marker_x, 24) != QColor(201, 163, 255) ||
+        frame.pixelColor(marker_x + 5, 21) != QColor(201, 163, 255) ||
+        frame.pixelColor(marker_x - 2, 21) == QColor(201, 163, 255)) return fail(__LINE__);
     const auto frame_positions = [](AnimationCanvas* canvas) {
         const int origin = canvas->mapToGlobal(QPoint()).x();
         return std::array{origin + canvas->x(0), origin + canvas->x(canvas->duration / 2),

@@ -176,3 +176,7 @@ Expose the visible curve channels in Graph. Retain Dopesheet hierarchy, events, 
 ### Timeline interaction follow-up (#311)
 
 Identify the selected channel in the key dialog and describe normalized Bézier handles. Distinguish current time, key selection and object count. Preserve tab focus and keyboard access to the active surface.
+
+### Timeline keyboard and selection follow-up (#311)
+
+Keep Interpolation reachable between Value and the first enabled handle in both directions. Identify the viewport selection count as objects.

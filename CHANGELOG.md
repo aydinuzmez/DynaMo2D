@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restored keyboard access to Interpolation in the key editor, added ruler event flags, clarified viewport object counts and softened timeline button outlines with wider playback group spacing.
+
 - Clarified key editing and Bézier units, separated event and playback markers, highlighted active rows and distinguished key frames from object counts. Improved tab focus, grouped controls and aligned the Graph and Dopesheet rulers.
 
 - Reduced overlapping viewport bone labels and added rounded Graph intervals, a distinct zero line and an accessible numeric channel list. Events remain in Dopesheet. Graph labels now shorten long paths at component boundaries while preserving full tooltips and accessible names.

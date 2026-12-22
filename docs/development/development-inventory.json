@@ -2958,7 +2958,7 @@
                   "evidence": [
                     "docs/development/PHASE_07_VERIFICATION.md#editor-panel-and-timeline-feedback"
                   ],
-                  "acceptance_evidence": "Seven editor refinements, a single layout and nine Animation Timeline updates. The viewport label, Graph scale and channel accessibility follow-up passed 19 focused macOS Release checks. Graph path labels retain whole components. The next nine timeline refinements passed 19 focused macOS Release tests. Windows remains unverified.",
+                  "acceptance_evidence": "Seven editor refinements, a single layout and nine Animation Timeline updates. The viewport label, Graph scale and channel accessibility follow-up passed 19 focused macOS Release checks. Graph path labels retain whole components. The next nine timeline refinements passed 19 focused macOS Release tests. The follow-up covers interpolation focus, event flags, object counts and playback grouping. Windows remains unverified.",
                   "scope": "Core",
                   "feature_priority": "Should Have",
                   "release": "v1.0",
