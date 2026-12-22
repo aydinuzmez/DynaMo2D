@@ -36,7 +36,7 @@ At the start of every new development session, read the [canonical project hando
 - Read architecture documentation before implementation.
 - Plan before modifying code.
 - Implement one feature at a time.
-- Build and run tests after every change.
+- Build and run the tests that cover a change after every change.
 - Fix compilation errors before continuing.
 - Do not silently change architectural decisions.
 - Document all public APIs.
@@ -89,7 +89,8 @@ Use local macOS ARM64 verification as the default when an eligible Mac is availa
 
 | When | Run |
 |---|---|
-| After each change | Build the affected targets, then run the background preset and the native tests that cover the change |
+| After each change | Build the affected targets, then run the background and native tests that cover the change |
+| At the end of each work package, and before each publication push with code changes | The full background preset once on the final candidate SHA |
 | Before each publication push with code changes | The full native Release preset once on the final candidate SHA |
 | Weekly during active development, and after changes to memory ownership or threading | Debug and ASan/UBSan background presets, the scripting preset, and a manual hosted macOS Foundation run |
 | Release | Publish only after every Foundation job for the release tag has passed |
