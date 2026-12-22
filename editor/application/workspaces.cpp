@@ -1211,7 +1211,8 @@ bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& act
                             ? (full ? bounds.bottom() >= reference.bottom() - 1 &&
                                   (left ? bounds.right() < reference.left() : reference.right() < bounds.left())
                                     : bounds.bottom() < reference.top())
-                            : (full ? bounds.right() >= reference.right() - 1 : bounds.right() < reference.left());
+                            : (full ? bounds.left() <= reference.left() + 1 && bounds.right() >= reference.right() - 1
+                                    : bounds.right() < reference.left() || bounds.left() > reference.right());
                         const auto* peer = side ? anchor : docks_[0];
                         if (!check(target->isVisible() && peer->isVisible() && !target->isFloating() &&
                                    window_.dockWidgetArea(target) == area &&
@@ -1407,8 +1408,11 @@ bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& act
                             if (!check(!target->isFloating() && window_.dockWidgetArea(target) == area &&
                                        window_.corner(top ? Qt::TopRightCorner : Qt::BottomRightCorner) ==
                                            (wide ? area : Qt::RightDockWidgetArea) &&
-                                       (wide ? target->geometry().right() >= receiver->geometry().right() - 1 :
-                                           target->geometry().right() < receiver->geometry().left()),
+                                       // The side panel may be on either side of the viewport.
+                                       (wide ? target->geometry().left() <= receiver->geometry().left() + 1 &&
+                                               target->geometry().right() >= receiver->geometry().right() - 1 :
+                                           target->geometry().right() < receiver->geometry().left() ||
+                                               target->geometry().left() > receiver->geometry().right()),
                                        "top or bottom dock matches intended width") ||
                                 !save_edge_workspace(area, wide) || !restore(floating_layout)) return false;
                             QCoreApplication::processEvents();
@@ -1508,7 +1512,8 @@ bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& act
                         const auto rect = receiver->rect();
                         auto point = rect.center();
                         switch (edge) {
-                        case Qt::LeftEdge: point.setX(rect.left() + 3); break;
+                        // Stay clear of the 5 px window-edge zone, which docks to the frame instead.
+                        case Qt::LeftEdge: point.setX(rect.left() + 16); break;
                         case Qt::RightEdge: point.setX(rect.right() - 16); break;
                         case Qt::TopEdge: point.setY(rect.top() + 20); break;
                         case Qt::BottomEdge: point.setY(rect.bottom() - 3); break;

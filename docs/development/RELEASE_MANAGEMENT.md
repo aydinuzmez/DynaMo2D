@@ -20,6 +20,8 @@ The Project retains the existing phase, category, workflow, verification and rel
 
 Professional coverage is 86 of 86 for v1.0. The remaining macOS v1.0 gates require Metal verification, runtime integration, performance and stability sign-off, distribution security and licensing review, macOS packaging and final release acceptance. The v1.1 Windows gate requires native Direct3D 12, physical keyboard and mouse input, full editor workflows and Windows packaging. Hosted Windows Debug and Release builds and applicable tests continue during v1.0 development. Existing component and source-publication evidence remains valid within its recorded scope.
 
+Publish a release only after every Foundation job for its tag has passed. The v1.0.0 release was published on 2026-12-21 while [its tag run](https://github.com/aydinuzmez/DynaMo2D/actions/runs/50895672454) was still running. The hosted macOS editor job then failed to compile because its standard library lacks `std::ranges::iota`. The other three jobs passed. That run did not produce the published DMG. Later sources no longer use that function.
+
 The website validation suite checks mappings, evidence, aggregation, release contradictions and export invariants. An unavailable live export leaves the previous Pages deployment in place. Run `npm test` and `npm run build` in the website directory to check the reviewed snapshot locally. Use `python3 scripts/sync_release_scope.py --views-only` to reconcile Project views without applying issue or workflow mutations.
 
 ## macOS bundle load-path preflight

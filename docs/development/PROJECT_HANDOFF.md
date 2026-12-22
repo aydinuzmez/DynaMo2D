@@ -45,6 +45,24 @@ Website commit `de072b4` reduces the site to Home, Roadmap, Documentation and Do
 
 Next: move the character dialogs into sections under #314, then slice 4 (Animation panel). The deformer candidate is committed locally and awaits owner approval to publish. Open defect found while testing it: `editor.gpu-first-frame-recovery` can crash in Qt's queued macOS draw callback, at the same rate with and without the candidate (3 of 154). See [the evidence](PHASE_07_VERIFICATION.md#properties-sections). Review slices 1 to 3 interactively in the running editor. Decide whether siblings should follow creation order after a project is reopened. README, website text, architecture, design documents, changelog and the local website snapshot were updated. Slices 1 to 3 through Image were pushed as `8f94916`. The Skin and slot attachment candidates and the automatic website release information were pushed as `75c455f` on 2026-12-22 after owner approval. Website run 51152686113 passed, and the live Home, Roadmap and Download pages show v1.0.0 and 13 of 29. Foundation run 51152687025, the first hosted Windows build of both candidates, passed on Windows x64: 131 of 131 headless and 137 of 137 editor tests in Debug and Release. It excludes GPU and workspace interaction tests and is not native Windows acceptance.
 
+### Test routine
+
+The owner approved the test routine in [AGENTS.md](../../AGENTS.md#local-test-execution) on 2026-12-22. The weekly checks last ran on 2026-12-22 on local changes based on `bf61766`, on macOS ARM64:
+
+| Check | Result |
+| --- | --- |
+| Debug background | 134 of 134 passed |
+| ASan/UBSan background | 134 of 134 passed |
+| ASan/UBSan native, focused | 7 of 7 passed: workspaces, three Inspector section tests, stack controls, nested warp and first-frame recovery |
+| Scripting preset (Python and MCP) | First run 3 of 4. After the test correction below, 4 of 4 in three consecutive runs |
+| Hosted macOS Foundation | No result. [Run 51161963886](https://github.com/aydinuzmez/DynaMo2D/actions/runs/51161963886) for `75c455f` ended on its first attempt because GitHub had no macOS runner available. It was restarted |
+
+`editor.gpu-dock-workspaces` is registered only in Python builds, so routine runs had skipped it. Its assertions assumed that Hierarchy is on the right, and Hierarchy now starts on the left. The assertions now accept either side. The top and bottom checks also require a full-width panel to reach both edges of Hierarchy.
+
+Open defect: dropping a panel within 5 px of the left window edge previews it at the far left but docks it to the right of an existing left panel. A drop farther inside the panel works. The behavior is unchanged and awaits an owner decision because it affects pointer interaction.
+
+The Phase 07 verification report still needs its dated records split into an archive. Replace the inventory's line-number links with stable anchors first.
+
 ## Previous editor feedback checkpoint (historical)
 
 [Issue #311](https://github.com/aydinuzmez/DynaMo2D/issues/311) is Testing / PARTIAL on local changes based on `6fc8f98`. All seven UI and UX changes were implemented and reviewed in the running editor. [Evidence and remaining checks](PHASE_07_VERIFICATION.md#editor-panel-and-timeline-feedback) include the pre-existing Unity profile reference mismatch. The owner subsequently removed the alternate timeline to avoid layout confusion. Its mismatch is historical. The single-layout candidate passed all 12 focused native tests, including keyboard and frame rate history checks. The Unity runtime remains unchanged. The nine subsequent timeline refinements passed 14 focused and four additional native macOS Release tests after correcting the shortcut callback lifetime. Both specialists reviewed the running candidate at frame 24. The next three changes address viewport label overlap, Graph interval readability and accessible channel rows. All 19 focused native tests passed. Both specialists confirmed the result on the running Beacon fixture at frame 24. The subsequent whole-component path fix passed all 19 focused tests. Both specialists saw complete trailing names in Graph and full paths in macOS accessibility metadata. The next nine changes cover key context, Bézier units, marker separation, active rows, selection labels, tab focus, grouped controls, toolbar spacing and ruler alignment. The local macOS ARM64 Release run passed 19/19 focused tests with refreshed references at four widths. The four local changes on top of `516b682` passed 19/19 focused native tests. Both specialists inspected the running timeline at frame 24. See the [interaction checks](PHASE_07_VERIFICATION.md#interpolation-traversal-and-timeline-presentation) for the keyboard evidence. VoiceOver speech remains unverified. Preserve prior coverage and Windows D3D12 NOT VERIFIED.

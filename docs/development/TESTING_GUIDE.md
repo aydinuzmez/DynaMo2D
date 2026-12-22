@@ -4,15 +4,9 @@ CTest exercises the native lifecycle, duplicate starts, shutdown and restart, lo
 
 ## Local-first verification and Foundation CI
 
-On an eligible Mac, start with an affected-target build and focused macOS ARM64 background tests. Use the matrix-equivalent profiles on the final candidate as applicable. Foundation covers Editor Debug and Release and Headless Debug, Release and ASan/UBSan. Keep intermediate commits local and publish the completed checkpoint in one push when possible. When acceptance calls for native behavior, run the relevant fixture in an authorized graphical session and record its result separately.
+[AGENTS.md](../../AGENTS.md) states which suites run after a change, before a push, weekly and before a release. Foundation covers Editor Debug and Release and Headless Debug, Release and ASan/UBSan. Keep intermediate commits local and publish the completed checkpoint in one push when possible. When acceptance calls for native behavior, run the relevant fixture in an authorized graphical session and record its result separately.
 
 Qualifying develop pushes run Windows Editor and Headless in Foundation and use local macOS verification for the checkpoint. Pull requests and tags run all four hosted jobs with the existing check names, test filters and configurations. Manual Foundation dispatch defaults to **All** and also offers **macOS** and **Windows**, each running Editor and Headless for the selected platform. A local result is evidence for the tested SHA. Hosted results still carry the repository's required check and release verification evidence. When an eligible Mac is unavailable, use hosted macOS for the applicable build and background checks and record any native verification still pending.
-
-For the next three published checkpoints, use the existing private checkpoint ledger:
-
-- Start the tally at checkpoint kickoff. Record the checkpoint ID and count each successful publication push to the target branch through checkpoint completion, including corrective pushes. Record the SHA of each push.
-- Record the Foundation run and attempt for each observed SHA. For each macOS job, record its queue time as job start minus run creation for the first attempt. For a rerun, use the attempt start if available and label it separately. Record queued, cancelled before runner assignment, or no run when there is no measurable start. Preserve retries and the original result.
-- Record local test configuration, counts and wall time separately if measured. After checkpoint three, compare the collected push counts and macOS queue times before proposing any CI trigger change.
 
 ## macOS ARM64 test profiles
 
@@ -35,19 +29,32 @@ ctest --preset mac-arm64-editor-debug-background
 Use each full verification name as the configure and build preset as well. The
 existing `mac-arm64-sanitizers` preset still builds and tests the headless
 configuration. With GPU tests, the project format, the CLI and Python 3
-available, the macOS desktop profile registers 84 entries. Background runs 63 headless
-entries and `editor.gpu-deformation`. The latter runs GPU compute and readback
-without Qt or a presentation surface.
+available, the macOS desktop profile registers all entries. Append `-N` to a CTest
+preset to list and count what it selects. Background holds windowless tests,
+including `editor.gpu-deformation`, which runs GPU compute and readback without Qt
+or a presentation surface.
 
-The 20 native entries are `editor.workspaces`, `editor.constraint-authoring`,
-`editor.attachment-authoring`, `editor.input`, and the `editor.gpu-` entries with
-suffixes `smoke`, `failure-smoke`, `loss-smoke`, `pixel-smoke`,
-`pixel-hidden-smoke`, `edit-smoke`, `input-smoke`, `outline-smoke`,
-`rig-smoke`, `mesh-smoke`, `first-frame-recovery`, `viewport-topology`, `workspace-restart`,
-`mode-integration`, `animation-smoke` and `shared-rig-smoke`. Even the hidden
-pixel fixture exercises native exposure behavior. Run native and full profiles
-only in a deliberately available graphical session. To inspect any profile
-without running it, append `--show-only=json-v1`.
+Native entries open windows. Even the hidden pixel fixture exercises native
+exposure behavior. Run native and full profiles only in a deliberately available
+graphical session, serially, and leave the Mac idle: another window in front can
+make a test lose exposure.
+
+To run only the native tests that cover a change, add a filter:
+
+```sh
+ctest --preset mac-arm64-editor-release-native -R 'deform-inspector|gpu-nested-warp'
+```
+
+### Python and MCP
+
+The other presets build without Python and MCP. The scripting preset enables both
+and runs only the tests that need them. It includes native tests.
+
+```sh
+cmake --preset mac-arm64-editor-scripting
+cmake --build --preset mac-arm64-editor-scripting
+ctest --preset mac-arm64-editor-scripting
+```
 
 Foundation CI retains its existing configuration and test filters. Full native
 CI would need an isolated graphical session with a working Metal surface and

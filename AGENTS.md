@@ -85,11 +85,18 @@ Before engineering work, identify the roadmap and feature requirement IDs. Prese
 
 ### Local test execution
 
-Use local macOS ARM64 verification as the default when an eligible Mac is available. Build affected targets and run focused background tests during development. Keep intermediate commits local and group the reviewed changes into one publication push per completed checkpoint when possible. Verify the applicable configurations on the final candidate SHA and follow all existing acceptance and release gates.
+Use local macOS ARM64 verification as the default when an eligible Mac is available. Keep intermediate commits local and group the reviewed changes into one publication push per completed checkpoint when possible. Follow all existing acceptance and release gates.
 
-Run native GUI or full desktop verification only in an explicitly authorized graphical session. Record background, native and hosted evidence separately. Keep Foundation's existing required checks, platform matrix, tag validation and manual runs. Use hosted macOS when the local Mac is unavailable and record any outstanding native acceptance separately.
+| When | Run |
+|---|---|
+| After each change | Build the affected targets, then run the background preset and the native tests that cover the change |
+| Before each publication push with code changes | The full native Release preset once on the final candidate SHA |
+| Weekly during active development, and after changes to memory ownership or threading | Debug and ASan/UBSan background presets, the scripting preset, and a manual hosted macOS Foundation run |
+| Release | Publish only after every Foundation job for the release tag has passed |
 
-For the next three published checkpoints, record publication push counts and GitHub Foundation queue times in the existing private checkpoint ledger. See the [testing guide](docs/development/TESTING_GUIDE.md) for test profiles and measurement rules.
+Repeat a full native run only after a later code change or to investigate a failure. Changes limited to documentation need no native run. Keep the first failure on record. A passing rerun does not close it. Record a lost or covered test window separately from a product failure. Track a repeatable crash as its own defect.
+
+Run native GUI or full desktop verification only in an explicitly authorized graphical session. Record background, native and hosted evidence separately. Keep Foundation's existing required checks, platform matrix, tag validation and manual runs. Use hosted macOS when the local Mac is unavailable and record any outstanding native acceptance separately. The handoff records when the weekly checks last ran. See the [testing guide](docs/development/TESTING_GUIDE.md) for test profiles.
 
 ### Primary Git checkout
 

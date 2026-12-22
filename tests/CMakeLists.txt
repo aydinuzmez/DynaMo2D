@@ -49,3 +49,11 @@ if(FOUNDATION_MCP AND FOUNDATION_PYTHON AND TARGET foundation_headless)
              "${CMAKE_CURRENT_SOURCE_DIR}/mcp_workflow.py" $<TARGET_FILE:foundation_headless>)
     set_tests_properties(headless.mcp_workflow PROPERTIES LABELS background TIMEOUT 20)
 endif()
+
+# The inventory check reads the source tree only. It has not been verified on Windows.
+find_program(FOUNDATION_INVENTORY_PYTHON python3)
+if(APPLE AND FOUNDATION_INVENTORY_PYTHON)
+    add_test(NAME tools.ui_inventory COMMAND "${FOUNDATION_INVENTORY_PYTHON}" -m unittest tests.test_ui_designer
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(tools.ui_inventory PROPERTIES LABELS background TIMEOUT 60)
+endif()

@@ -1,6 +1,6 @@
 # Phase 07 editor audit
 
-Initial audit after the verified macOS Phase 06 closeout. The native editor is built around a single Qt main window and a Dawn viewport. The project journal remains the authoritative model.
+Historical snapshot. See the [verification report](PHASE_07_VERIFICATION.md) for the current state. Initial audit after the verified macOS Phase 06 closeout. The native editor is built around a single Qt main window and a Dawn viewport. The project journal remains the authoritative model.
 
 | Area | Starting classification | Evidence and gap |
 |---|---|---|

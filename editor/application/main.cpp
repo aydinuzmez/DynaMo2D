@@ -2271,9 +2271,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool atlas_smoke = arguments.contains(QStringLiteral("--atlas-export-smoke"));
     const bool psd_smoke = arguments.contains(QStringLiteral("--psd-import-smoke"));
     const bool python_smoke = arguments.contains(QStringLiteral("--python-console-smoke"));
-    const bool hierarchy_columns_smoke = arguments.contains(QStringLiteral("--hierarchy-columns-smoke"));
     const bool authoring_context_smoke = arguments.contains(QStringLiteral("--authoring-context-smoke"));
-    const bool workspace_smoke = authoring_context_smoke || hierarchy_columns_smoke || python_smoke || psd_smoke || atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
+    const bool workspace_smoke = authoring_context_smoke || python_smoke || psd_smoke || atlas_smoke || merge_smoke || attachment_smoke || constraint_smoke || diagnostics_smoke || welcome_smoke || selection_groups_smoke || preferences_smoke ||
                                  arguments.contains(QStringLiteral("--workspace-smoke"));
     if (workspace_smoke || arguments.contains(QStringLiteral("--gpu-audio-smoke")))
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
@@ -3309,10 +3308,6 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             const auto previous_document = viewport->document().id();
             const bool fresh = actions.invoke("project.new") && viewport->document().id() != previous_document &&
                                viewport->document().traversal().empty() && !viewport->project_dirty();
-            if (hierarchy_columns_smoke) {
-                app.exit(fresh && rig_controls && rig_controls->exercise_mode_tree() ? 0 : 1);
-                return;
-            }
             if (authoring_context_smoke) {
                 app.exit(fresh && animation_panel && rig_controls &&
                     window.exercise_authoring_context(*animation_panel, actions) ? 0 : 1);

@@ -1,6 +1,6 @@
 # Phase 07 verification
 
-Criterion 12 is **PASS** in the verified macOS scope of the [Phase 07 master specification](../phases/PHASE_07.md). The tally moves from **12 PASS, 26 PARTIAL, 2 NOT VERIFIED** to **13 PASS, 25 PARTIAL, 2 NOT VERIFIED**. Phase 07 remains open.
+Criterion 12 is **PASS** in the verified macOS scope of the [Phase 07 master specification](../phases/PHASE_07.md). The current tally in the [acceptance matrix](#acceptance-matrix) is **19 PASS, 19 PARTIAL, 2 NOT VERIFIED**. Phase 07 remains open. Sections below the matrix are dated records, so earlier counts and removed panels in them describe their own checkpoint.
 
 ## Criterion 8 — Professional Transform Tools
 
@@ -168,7 +168,7 @@ Run `ctest --preset mac-arm64-editor-debug -R '^editor.attachment-authoring$' -V
 | 19 | Deformer Stack interface | PASS | [§22 acceptance](#pro-086-criterion-19-evidence-reconciliation) passed in the verified macOS ARM64 Release scope. Windows native editor and D3D12 runtime remain NOT VERIFIED. |
 | 20 | Custom Rig Controls | PASS | [PRO-087 macOS acceptance](#pro-087-macos-acceptance). Setup creation, editing and grouping; scalar, Boolean, discrete and paired-scalar vector authoring; Animate value, Reset, key indicators, Key Edited and Auto Key; exact Undo/Redo and saved records. |
 | 21 | Driven Parameters | PASS | [PRO-087 macOS acceptance](#pro-087-macos-acceptance). Driver and target selection, fan-in and fan-out, response key table and graph, runtime-sampled contribution preview, bypass, removal, cycle and invalid combination diagnostics, numerical evaluation, Undo and reopen. |
-| 22 | Setup and Animate separation | PARTIAL | The Tools panel displays current mode with a read-only authoring context label for the selected rig, preview character and active clip. The Inspector disables Setup authoring fields in Animate. Native macOS context, workspace, input, restart, mode-integration and full mesh checks passed; hardware screen-reader/keyboard and Windows native evidence remain open. See [Criterion 22](#criterion-22-setup-and-animate-edit-context). |
+| 22 | Setup and Animate separation | PARTIAL | The Rig, Mesh, Weights and Animate tabs set the mode, and a read-only authoring context label names the selected rig, preview character and active clip. The Inspector disables Setup authoring fields in Animate. Native macOS context, workspace, input, restart, mode-integration and full mesh checks passed; hardware screen-reader/keyboard and Windows native evidence remain open. See [Criterion 22](#criterion-22-setup-and-animate-edit-context). |
 | 23 | Professional Dopesheet | PARTIAL | Existing Dopesheet operations and native smoke are retained. Filter targets follow the full object selection and key selection is shared with the Graph. Remaining professional filtering, context and synchronization workflows are open. |
 | 24 | Professional Graph Editor | PARTIAL | The Graph shares the Dopesheet’s clip-scoped key selection, supports marquee on the active curve and uses both coordinates for numeric key picking. Rich multi-channel visibility and interaction verification remain open. |
 | 25 | Playback and ghosting controls | PARTIAL | Existing playback actions and animation dock remain available. Full playback settings and textured ghost controls remain open. |

@@ -83,6 +83,15 @@
       }
     },
     {
+      "name": "mac-arm64-editor-scripting",
+      "inherits": "mac-arm64-editor-release",
+      "cacheVariables": {
+        "FOUNDATION_GPU_TESTS": true,
+        "FOUNDATION_PYTHON": true,
+        "FOUNDATION_MCP": true
+      }
+    },
+    {
       "name": "mac-x64",
       "hidden": true,
       "inherits": "vcpkg-ninja",
@@ -226,6 +235,10 @@
       "configurePreset": "mac-arm64-editor-sanitizers"
     },
     {
+      "name": "mac-arm64-editor-scripting",
+      "configurePreset": "mac-arm64-editor-scripting"
+    },
+    {
       "name": "mac-x64-debug",
       "configurePreset": "mac-x64-debug"
     },
@@ -366,6 +379,21 @@
       "name": "mac-arm64-editor-sanitizers-native",
       "inherits": "mac-arm64-editor-sanitizers",
       "filter": { "include": { "label": "^native$" } }
+    },
+    {
+      "name": "mac-arm64-editor-scripting",
+      "configurePreset": "mac-arm64-editor-scripting",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "include": {
+          "name": "^(headless[.](python_script|mcp_workflow)|editor[.](python-console|gpu-dock-workspaces))$"
+        }
+      }
     },
     {
       "name": "mac-x64-debug",
