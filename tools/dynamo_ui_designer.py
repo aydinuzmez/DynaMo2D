@@ -31,11 +31,9 @@ DATA_DIR = Path("docs/design/ui-designer")
 
 PRESETS = (
     ("Rigging", "rigging"),
-    ("Animation", "animation"),
     ("Mesh Editing", "mesh_editing"),
     ("Weight Painting", "weight_painting"),
-    ("Deformation", "deformation"),
-    ("Rig Controls", "rig_controls"),
+    ("Animation", "animation"),
 )
 
 # Registration entry points, relative to the repository root. Each entry point owns one
@@ -64,39 +62,37 @@ ENTRY_POINTS = (
      r"Workspaces::Workspaces\s*\([^)]*\)\s*:[^{]*\{", "ctor"),
 )
 
-TOOLBAR_IDS = (
-    "animation.mode", "tool.translate", "tool.rotate", "tool.scale", "tool.shear", "tool.create",
-    "mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces", "mesh.viewport_uv",
-    "mesh.viewport_split", "tool.weights", "mesh.viewport_warp", "animation.play_forward",
-    "workspace.maximize_viewport",
-)
-TOOLBAR_LABELS = {
-    "animation.mode": "Setup", "tool.translate": "Move", "tool.rotate": "Rotate", "tool.scale": "Scale",
-    "tool.shear": "Shear", "tool.create": "Create", "mesh.viewport_vertices": "Vertices",
-    "mesh.viewport_edges": "Edges", "mesh.viewport_faces": "Faces", "mesh.viewport_uv": "UV",
-    "mesh.viewport_split": "Split Edge", "tool.weights": "Weights", "mesh.viewport_warp": "Warp",
-    "animation.play_forward": "Play", "workspace.maximize_viewport": "Focus View",
-}
-TOOL_PANEL_SECTIONS = (
-    ("Mode", ("animation.mode",)),
-    ("Transform", ("tool.translate", "tool.rotate", "tool.scale", "tool.shear", "tool.create")),
-    ("Mesh", ("mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces", "mesh.viewport_uv",
-              "mesh.viewport_split", "mesh.viewport_warp")),
-    ("Paint", ("tool.weights",)),
-    ("View", ("animation.play_forward", "workspace.maximize_viewport")),
-)
-VIEWPORT_PANEL_DISPLAY = (
-    ("grid", "viewport.grid"), ("overlays", "viewport.overlays"), ("bones", "editor.options.show_bones"),
-    ("bone_names", "editor.options.bone_names"), ("wireframe", "viewport.wireframe"),
-    ("nearest", "viewport.filter"), ("light_background", "viewport.background"),
-)
-VIEWPORT_PANEL_VIEW = (
-    ("viewport.frame_all", "Zoom To Fit"), ("viewport.zoom_100", "100%"),
-    ("viewport.frame_selection", "Frame Selection"), ("viewport.flip_horizontal", "Flip Horizontally"),
-    ("viewport.reload_images", "Reload Images"),
-)
-VIEWPORT_PANEL_IDS = (tuple(entry[1] for entry in VIEWPORT_PANEL_DISPLAY) +
-                      tuple(entry[0] for entry in VIEWPORT_PANEL_VIEW))
+TOOL_LAYOUT = Path("editor/input/tool_layout.hpp")
+
+
+def tool_layout() -> dict:
+    """Viewport tools and View button entries, read from the table the editor builds them from."""
+    text = (ROOT / TOOL_LAYOUT).read_text(encoding="utf-8")
+
+    def rows(body: str) -> list[dict]:
+        return [{"id": m.group(1), "label": m.group(2)}
+                for m in re.finditer(r'\{"([a-z][a-z0-9_.]+)"(?:\s*,\s*"([^"]+)")?\}', body)]
+
+    items = {m.group(1): rows(m.group(2)) for m in re.finditer(
+        r"inline constexpr ToolItem (\w+)\[\] = \{(.*?)\};", text, re.S)}
+    tabs = {m.group(1): m.group(2) for m in re.finditer(r'\{EditorTab::(\w+), "([^"]+)", "workspace\.', text)}
+    groups = []
+    for m in re.finditer(r'\{EditorTab::(\w+), "([^"]+)", ToolContext::(\w+), tool_items::(\w+)'
+                         r'(?:, "([^"]+)", tool_items::(\w+))?\}', text):
+        tab, title, context, buttons, menu_title, menu = m.groups()
+        groups.append({"tab": tabs[tab], "title": title, "context": context, "buttons": items[buttons],
+                       "menu_title": menu_title, "menu": items[menu] if menu else []})
+    declared = re.search(r"std::array<ToolGroup, (\d+)> tool_groups", text)
+    if not declared or int(declared.group(1)) != len(groups):
+        raise RuntimeError(f"{TOOL_LAYOUT}: tool groups could not be read")
+    return {"tabs": list(tabs.values()), "groups": groups, "view": items["view_items"]}
+
+
+_LAYOUT = tool_layout()
+TOOL_IDS = tuple(dict.fromkeys(i["id"] for g in _LAYOUT["groups"] for i in g["buttons"] + g["menu"]))
+VIEW_IDS = tuple(i["id"] for i in _LAYOUT["view"])
+# Actions with a persistent control outside the viewport and no menu item.
+PANEL_CONTROLS = {"animation.mode": "project-bar", "animation.play_forward": "animation-panel"}
 
 # Fixed view toggles registered in a loop in main.cpp (views menu).
 VIEW_LOOP = (
@@ -107,29 +103,21 @@ VIEW_LOOP = (
 DOCKS = (
     ("hierarchy", "Rig hierarchy", "Shared tree: project objects and, in Animate, key state"),
     ("inspector", "Inspector", "Typed properties of the current selection"),
-    ("toolsPanel", "Tools", "Persistent mode, transform, mesh, paint and view tool groups bound to the ActionRegistry"),
-    ("viewportPanel", "Viewport", "Display preferences and quick view commands for the active viewport"),
+    ("rigControls", "Rig Controls", "Custom control selection; tabbed with Inspector"),
     ("animation", "Animation", "Dope sheet and graph tabs on one dock"),
-    ("rigControls", "Rig controls", "Custom control selection; tabbed with Viewport Display"),
     ("diagnostics", "Metrics and Diagnostics", "Status and metrics"),
     ("pythonConsole", "Python Console", "Trusted Python authoring; tabbed with Animation when enabled"),
 )
 LAYOUT_FACTS = (
     "Initial window 1280 x 800 (`main.cpp` window.resize); the first layout activation applies a preset.",
-    "Stable dock identity: Tools above Hierarchy on the left (280 px wide), Inspector above Viewport on the "
-    "right (320 px wide) with Rig Controls tabbed with Viewport, and Animation, Console and Diagnostics on "
-    "the bottom.",
-    "Presets change visibility and the active tab only. Hierarchy, Inspector, Tools and Viewport stay visible "
-    "in every preset; Weight Painting keeps the hierarchy for weight-focused object selection.",
-    "Animation opens in Animation and Deformation; Rig Controls opens and raises Rig Controls. Animation "
-    "timeline height hint is 220 px in Setup and 240 px in Animate.",
-    "The former top authoring toolbar is the dockable Tools panel with the same actions and per-preset "
-    "visibility; Viewport display checkboxes and quick view actions live in the Viewport panel.",
-    "The Tools panel Mode row is followed by a read-only, non-focusable single-line context label "
-    "(`dynamo.authoring-context`) that identifies the selected rig, preview character, active clip and "
-    "compatibility feedback; full text is retained in its tooltip and accessible metadata.",
-    "Panel-owned tool and display actions are registered on the ActionRegistry without duplicate menu items; "
-    "shortcuts and Shortcut Settings keep them reachable. Menus keep one-shot commands and Views panel toggles.",
+    "Hierarchy is on the left (280 px wide), Inspector tabbed with Rig Controls on the right (320 px wide), and "
+    "Animation, Console and Diagnostics on the bottom.",
+    "Rig, Mesh, Weights and Animate tabs in the project bar choose the mode, the layout and the viewport tools. "
+    "Animation opens in Animate. Its height hint is 240 px.",
+    "The viewport tool strip sits directly below the viewport. It belongs to the central area and is not a dock.",
+    "The status bar shows the authoring context (`dynamo.authoring-context`) and the reason a tool is unavailable.",
+    "Tool strip and View button tables live in `editor/input/tool_layout.hpp`. The editor, command search and this "
+    "inventory read the same tables.",
     "One top-level Settings menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences; "
     "shortcut_settings.cpp creates or reuses the menu and main.cpp adds editor and display settings.",
 )
@@ -316,10 +304,12 @@ class InventoryError(RuntimeError):
 
 def surface_owner(action_id: str, label: str) -> str:
     """Adopted target surface for an action (docs/design/EDITOR_VISUAL_SYSTEM.md)."""
-    if action_id in TOOLBAR_IDS:
-        return "tools-panel"
-    if action_id in VIEWPORT_PANEL_IDS:
-        return "viewport-panel"
+    if action_id in PANEL_CONTROLS:
+        return PANEL_CONTROLS[action_id]
+    if action_id in TOOL_IDS:
+        return "viewport-tools"
+    if action_id in VIEW_IDS:
+        return "view-button"
     if "…" in label:
         return "dialog"
     return "menu"
@@ -343,13 +333,15 @@ class Registration:
             "label": self.label,
             "home": self.home,
             "status": "existing",
-            "toolbar": self.id in TOOLBAR_IDS,
+            "toolbar": self.id in TOOL_IDS,
             "mode": self.mode,
             "availability": self.availability,
             "source": f"{self.source}:{self.line}",
             "registered_through": self.through,
             "ui_owner": owner,
-            "menu_entry": owner not in {"tools-panel", "viewport-panel"},
+            "menu_entry": owner in {"dialog", "menu"} or any(
+                self.id in entries for sections in MENU_GROUPS.values() for _, _, entries in sections) or any(
+                self.id in entries for entries in MENU_TOP_LEVEL.values()),
         }
 
 
@@ -506,7 +498,7 @@ def predicates(call: str) -> tuple[dict | None, bool]:
 def known_ids() -> set[str]:
     """All action ids the editor registers, used to validate menu targets."""
     pattern = re.compile(r'"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"')
-    ids: set[str] = set(TOOLBAR_IDS)
+    ids: set[str] = set(TOOL_IDS)
     for path in sorted((ROOT / "editor").rglob("*")):
         if path.suffix in {".cpp", ".hpp", ".mm"}:
             ids.update(pattern.findall(path.read_text(encoding="utf-8", errors="replace")))
@@ -1083,12 +1075,8 @@ def inventory_snapshot() -> dict:
             {"title": title, "object_name": object_name, "options": list(options)}
             for title, object_name, options in sections
         ] for home, sections in MENU_PREBUILT.items()},
-        "toolbar": [{"id": i, "label": TOOLBAR_LABELS[i], "section": section}
-                    for section, ids in TOOL_PANEL_SECTIONS for i in ids],
-        "viewport_panel": {
-            "display": [{"preference": p, "action": i} for p, i in VIEWPORT_PANEL_DISPLAY],
-            "view": [{"action": i, "label": label} for i, label in VIEWPORT_PANEL_VIEW],
-        },
+        "tool_groups": _LAYOUT["groups"],
+        "view_button": _LAYOUT["view"],
         "docks": [{"id": i, "title": t, "purpose": p} for i, t, p in DOCKS],
         "layout_facts": list(LAYOUT_FACTS),
     }
@@ -1108,22 +1096,22 @@ def render_markdown(snapshot: dict) -> str:
         "",
         "Each row is one registered action with its registration menu home and its adopted `ui_owner` surface from",
         "[the editor visual system](EDITOR_VISUAL_SYSTEM.md). `menu_entry` marks whether the current UI keeps a",
-        "menu item for the action: panel-owned tool and display controls stay on the ActionRegistry and shortcuts",
-        "without repeating in a top menu, while menus keep one-shot commands and panel toggles. Mode marks are",
+        "menu item for the action. Some viewport tools still repeat under More Commands. Mode marks are",
         "explicit only where the registration literal names one mode; `dynamic` means the predicate is computed at run time.",
         "",
         "## Panel and surface placement rule",
         "",
         "| Surface | Hosts | Examples |",
         "|---|---|---|",
-        "| Tools panel | Persistent tool, mode, mesh, paint and focus controls an author switches repeatedly. | Move, Rotate, Create, Vertices, Weights, Setup/Animate |",
-        "| Viewport panel | Viewport display switches and quick framing commands. | Grid, Bones, Wireframe, Zoom To Fit, 100% |",
+        "| Project bar | Workspace tabs, save, history and search. | Rig, Mesh, Weights, Animate |",
+        "| Viewport tools | Tools of the active tab, in a strip below the viewport. | Move, Vertices, Paint, Test pose |",
+        "| View button | Display switches and camera commands. | Show Grid, Show Bones, Zoom To Fit |",
         "| Side dock panel | Document structure and typed properties: hierarchy, selection, deformer stack, rig controls, timeline. | Hierarchy, Inspector, Animation, Rig Controls |",
         "| Viewport | Object and gesture state rendered over the textured character: gizmos, pivot, lattice and warp points, UV handles, weight brush radius and falloff, selection outlines, bone names, ghosting. | Transform handles, FFD lattice |",
         "| Menu and shortcut | One-shot commands and preferences that do not hold persistent state. | File, Workspace, Settings |",
         "",
-        "Every input has one primary home. Menus keep one-shot commands and panel toggles; routine tool and",
-        "display controls are not repeated in top menus. Long menus group one-shot commands into task submenus.",
+        "Every input has one primary home. Menus keep one-shot commands and panel toggles.",
+        "Long menus group one-shot commands into task submenus.",
         "All persistent edits stay on the Command API and every action stays on the ActionRegistry.",
         "",
         f"## Existing docks ({len(snapshot['docks'])})",
@@ -1133,20 +1121,18 @@ def render_markdown(snapshot: dict) -> str:
     ]
     lines += [f"| `{d['id']}` | {d['title']} | {d['purpose']} |" for d in snapshot["docks"]]
     lines += ["", "### Layout facts", ""] + [f"- {fact}" for fact in snapshot["layout_facts"]]
-    lines += ["", "## Tools panel", "",
-              "Docked left above Hierarchy in `Workspaces`; visibility changes per workspace preset while",
-              "the section labels hide when all their tools are hidden.", "",
-              "| Section | Action | Button label |", "|---|---|---|"]
-    lines += [f"| {t['section']} | `{t['id']}` | {t['label']} |" for t in snapshot["toolbar"]]
-    lines += ["",
-              "The Mode control is followed by a non-focusable, plain-text, right-elided authoring context",
-              "label (`dynamo.authoring-context`). Its tooltip and accessible name retain the full context.",
-              "", "## Viewport panel", "",
-              "Docked right below Inspector, tabbed with Rig Controls. Display checkboxes mirror the viewport",
-              "preference callback and persist to QSettings; quick view commands are momentary actions.", "",
-              "| Group | Preference or action | Label |", "|---|---|---|"]
-    lines += [f"| Display | `{d['preference']}` | `{d['action']}` |" for d in snapshot["viewport_panel"]["display"]]
-    lines += [f"| View | `{v['action']}` | {v['label']} |" for v in snapshot["viewport_panel"]["view"]]
+    def entry(item: dict) -> str:
+        return f"{item['label']} (`{item['id']}`)" if item["label"] else f"`{item['id']}`"
+
+    lines += ["", "## Viewport tools", "",
+              "Context limits a group to the element being edited: bones, mesh points or warp grid.", "",
+              "| Tab | Group | Context | Buttons | Menu |", "|---|---|---|---|---|"]
+    for g in snapshot["tool_groups"]:
+        menu = f"{g['menu_title']}: " + ", ".join(entry(i) for i in g["menu"]) if g["menu"] else ""
+        lines.append(f"| {g['tab']} | {g['title']} | {g['context']} | "
+                     f"{', '.join(entry(i) for i in g['buttons'])} | {menu} |")
+    lines += ["", "## View button", "", "| Action | Label |", "|---|---|"]
+    lines += [f"| `{v['id']}` | {v['label'] or ''} |" for v in snapshot["view_button"]]
     if snapshot.get("menu_groups"):
         lines += ["", "## Grouped menus", "",
                   "Menus with many one-shot commands open submenus by task. Submenu object names and order are",
@@ -1185,7 +1171,7 @@ def render_markdown(snapshot: dict) -> str:
         lines.append(f"| {home} | {len(rows)} | {setup} | {animate} | {dynamic} | {avail} |")
     lines += ["", "### Actions by home", ""]
     for home in sorted(homes):
-        lines += [f"#### {home}", "", "| Action id | Label | Status | Menu entry | Tools panel | Menu section | Mode | Availability | Source | ui_owner |",
+        lines += [f"#### {home}", "", "| Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |",
                   "|---|---|---|---|---|---|---|---|---|---|"]
         for r in homes[home]:
             if not r["mode"]:
@@ -1213,16 +1199,15 @@ def render_markdown(snapshot: dict) -> str:
         "",
         "## Adopted decisions",
         "",
-        "- [x] Persistent tool, mode and focus switches live in the dockable Tools panel; no duplicate top-menu items remain.",
-        "- [x] Viewport display switches and quick framing commands live in the Viewport panel; no duplicate top-menu items remain.",
-        "- [x] Dock roles keep a stable spatial identity across presets: Tools/Hierarchy left, Inspector/Viewport/Rig Controls right, Animation/Console/Diagnostics bottom.",
-        "- [x] Presets change visibility and the active tab only; Weight Painting keeps Hierarchy visible.",
+        "- [x] Workspace tabs in the project bar set the mode, layout and viewport tools together.",
+        "- [x] Tools of the active tab live in a strip below the viewport. Display and camera controls live in the View button.",
+        "- [x] Dock roles keep a stable place across tabs: Hierarchy left, Inspector and Rig Controls right, Animation, Console and Diagnostics bottom.",
         "- [x] Visual tokens, spacing, component rules and focus styling are specified in `docs/design/EDITOR_VISUAL_SYSTEM.md`.",
         "- [x] One top-level Settings menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences.",
         "- [x] Long top-level menus keep root commands at the top and organize the remaining actions into task submenus: Animation, File, View, Rig, Mesh, Workspace and Views; all action ids and shortcuts stay unchanged.",
         "- [x] The Diagnostics dock toggle lives in Views > Docks instead of a duplicate one-item top-level menu.",
         "- [x] UX flows, explicit focus order, accessible names/states, profile-refreshed shortcut hints and Restore Defaults feedback are recorded in `docs/design/EDITOR_UX.md` and covered by `exercise_panels`.",
-        "- [x] The Tools panel Mode row is followed by a read-only, non-focusable elided context label with full tooltip and accessible text; `editor.authoring-context` covers its refresh and metadata.",
+        "- [x] The status bar holds a read-only, non-focusable elided context label with full tooltip and accessible text; `editor.authoring-context` covers its refresh and metadata.",
         "- [ ] Moving dialog-driven property editors into Inspector sections remains a future UI follow-up.",
         "",
         "## Sources",
@@ -1231,6 +1216,7 @@ def render_markdown(snapshot: dict) -> str:
         "- `docs/architecture/EDITOR_PRESENTATION.md`, `docs/architecture/EDITOR_INPUT.md`.",
         "- `docs/design/EDITOR_VISUAL_SYSTEM.md` — accepted visual system and surface map.",
         "- `docs/design/EDITOR_UX.md` — accepted panel/menu UX model, accessibility and feedback decisions.",
+        "- `editor/input/tool_layout.hpp` — viewport tool groups and View button entries.",
         "- `editor/application/workspaces.cpp` — presets, panels, `apply_default`, capture driver.",
         "- `editor/application/display_settings.hpp` — shared display option and QSettings definitions.",
         "- `editor/application/editor_style.cpp` — palette and panel stylesheet.",
@@ -1303,9 +1289,9 @@ CANDIDATE_FINDINGS = (
     ("Dynamic action groups (interpolation choices, per-view key commands, stored selections) have no static home row.",
      "`dynamic_actions` in the JSON snapshot",
      "Which panel or shortcut-only layer should host these repeatable commands?"),
-    ("Tools and Viewport panel buttons use text-only labels; there is no icon set yet.",
-     "`workspaces.cpp` `build_panels`; `editor_style.cpp` panel rules",
-     "What icon roles and 16/20 px assets should accompany the labels in a later visual pass?"),
+    ("The tool strip has no numeric fields for the active transform.",
+     "`editor/input/tool_layout.hpp`; `docs/design/EDITOR_LAYOUT.md`",
+     "Should numeric transform values sit in the strip or in Properties?"),
     ("Menu items do not display active shortcut chords, and menu-bar mnemonics are not yet audited consistently across platforms.",
      "`menu_organizer.hpp`; grouped menu titles in `main.cpp`, `animation_panel.cpp`, `rig_controls.hpp`, `mesh_editor.cpp`, `workspaces.cpp`; `docs/design/EDITOR_UX.md`",
      "Should menus expose read-only active chord hints and a consistent mnemonic scheme while keeping `InputRouter` as the sole dispatcher?"),
@@ -1328,15 +1314,15 @@ def findings(snapshot: dict, report: dict, output: Path) -> str:
         "",
         f"- Action inventory: `{INVENTORY_MD}` ({len(snapshot['actions'])} actions, {len(snapshot['menus'])} homes).",
         f"- Preset captures: {len(report['captures'])} of {len(PRESETS)} present.",
-        "- Layout code: `editor/application/workspaces.cpp` (`apply_default`, `update_toolbar`) and",
+        "- Layout code: `editor/application/workspaces.cpp` (`apply_default`, `update_tools`) and",
         "  `editor/application/editor_style.cpp` (`apply_editor_style`).",
         "",
         "## Current state",
         "",
         "- Menu homes still carry dialog and one-shot commands: " + ", ".join(f"`{m}`" for m in snapshot["menus"]) + ".",
-        f"- The Tools panel hosts {len(snapshot['toolbar'])} actions in Mode, Transform, Mesh, Paint and View sections; visibility is per preset.",
-        "- The Mode row is followed by a read-only, non-focusable authoring context label for the selected rig, preview character and active clip.",
-        "- The Viewport panel hosts seven display checkboxes and five quick view commands, synced with viewport preferences.",
+        f"- The viewport tool strip hosts {len({i['id'] for g in snapshot['tool_groups'] for i in g['buttons']})} button actions in {len(snapshot['tool_groups'])} groups; the active tab and edited element choose the visible groups.",
+        "- The status bar holds a read-only, non-focusable authoring context label for the selected rig, preview character and active clip.",
+        f"- The View button menu holds {len(snapshot['view_button'])} display and camera commands, synced with viewport preferences.",
         f"- {sum(not a['menu_entry'] for a in snapshot['actions'])} panel-owned actions are registered on the ActionRegistry without duplicate menu items.",
         "- One Settings menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences.",
         "- Long top-level menus group one-shot commands into task submenus: Animation, File, View, Rig, Mesh, "

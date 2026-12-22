@@ -7,7 +7,7 @@ target_include_directories(foundation_renderer PUBLIC ../engine)
 target_link_libraries(foundation_renderer PUBLIC dawn::webgpu_dawn foundation_render_scene PRIVATE PNG::PNG)
 foundation_target(foundation_renderer)
 
-qt6_add_executable(foundation_editor WIN32 MACOSX_BUNDLE application/main.cpp application/project_bar.cpp application/command_search.cpp application/animation_panel.cpp application/mesh_editor.cpp application/workspaces.cpp application/editor_style.cpp application/shortcut_settings.cpp input/input.cpp input/command_catalog.cpp viewport/viewport.cpp viewport/viewport_deformation.cpp viewport/viewport_scene.cpp)
+qt6_add_executable(foundation_editor WIN32 MACOSX_BUNDLE application/main.cpp application/project_bar.cpp application/command_search.cpp application/animation_panel.cpp application/mesh_editor.cpp application/workspaces.cpp application/tool_strip.cpp application/editor_style.cpp application/shortcut_settings.cpp input/input.cpp input/command_catalog.cpp viewport/viewport.cpp viewport/viewport_deformation.cpp viewport/viewport_scene.cpp)
 qt_import_plugins(foundation_editor INCLUDE Qt6::QMinimalIntegrationPlugin)
 if(FOUNDATION_TESTS)
     add_executable(foundation_atlas_tests ../tests/atlas_tests.cpp)
@@ -234,6 +234,7 @@ if(FOUNDATION_GPU_TESTS AND TARGET foundation_format AND TARGET foundation_headl
             COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:foundation_editor>"
                 "-DHEADLESS=$<TARGET_FILE:foundation_headless>" "-DPYTHON=${FOUNDATION_DEMO_PYTHON}"
                 "-DGENERATOR=${PROJECT_SOURCE_DIR}/scripts/create_animation_demo.py"
+                "-DPREVIOUS_SETTINGS=${PROJECT_SOURCE_DIR}/tests/fixtures/workspace_docks_v2.ini"
                 -P "${PROJECT_SOURCE_DIR}/tests/editor_workspace_restart.cmake")
         set_tests_properties(editor.gpu-workspace-restart PROPERTIES RUN_SERIAL TRUE LABELS gpu TIMEOUT 65)
         if(APPLE AND TARGET foundation_python)

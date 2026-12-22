@@ -5085,7 +5085,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 return true;
             }
         }
-        // This fixture has no Tools panel. Its commands have no menu item and dispatch through the registry.
+        // This fixture has no viewport tool strip. Its commands have no menu item and dispatch through the registry.
         if (!projected && input_actions_->invoke(command)) {
             trace_topology("returned", id);
             return true;
@@ -8910,7 +8910,7 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             qInfo("Native Weights dock character switch rejected late release");
         }
         auto* dock_host = qobject_cast<QMainWindow*>(dock->parentWidget());
-        auto* container = dock_host ? dock_host->centralWidget() : nullptr;
+        auto* container = dock_host ? dock_host->findChild<QWidget*>("dynamo.viewport") : nullptr;
         if (!container || !isExposed() || !interrupt_stroke([&] {
                 container->hide();
                 const bool lost_exposure = await_dock([&] { return !isExposed(); });
@@ -11386,7 +11386,7 @@ bool Viewport::exercise_boundary_weld_dock(QWidget& window) {
         !expect("open master after pinned refusal", true, open_project(master_path)) ||
         !activate("activate master after pinned refusal", {})) return false;
     const auto* host = qobject_cast<QMainWindow*>(&window);
-    auto* container = host ? host->centralWidget() : nullptr;
+    auto* container = host ? host->findChild<QWidget*>("dynamo.viewport") : nullptr;
     if (!expect("found viewport container", true, container != nullptr)) return false;
     const auto minimum = container->minimumSize(), maximum = container->maximumSize();
     const auto capture_size = container->size();

@@ -1,5 +1,6 @@
 #include "project_bar.hpp"
 #include "menu_organizer.hpp"
+#include "tool_strip.hpp"
 #ifdef Q_OS_MACOS
 #include "application_menu_macos.hpp"
 #endif
@@ -12,6 +13,7 @@
 #include <foundation/core.hpp>
 #include <algorithm>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QStyleOptionMenuItem>
 #include <QHBoxLayout>
 #include <QFileInfo>
@@ -126,23 +128,29 @@ class ProjectRow final : public QWidget {
 
     QWidget* quickStrip{};
     QWidget* sideStrip{};
+    QWidget* tabStrip{};
     QWidget* divider{};
 
     void arrange(bool open) {
         expanded_ = open;
         const auto normal = std::max(115, logo->fontMetrics().horizontalAdvance(logo->text()) + 58);
         const int strip = quickStrip->sizeHint().width();
-        const bool compact = width() < normal + strip + 120;
-        const bool showQuick = width() >= strip + 160;
+        // The tabs decide the mode, so other controls give way first.
+        const int tabs = tabStrip ? tabStrip->sizeHint().width() : 0;
+        const bool showTabs = QWidget::width() >= tabs + 48 + 80;
+        if (tabStrip) tabStrip->setVisible(showTabs);
+        const int width = QWidget::width() - (showTabs ? tabs : 0);
+        const bool compact = width < normal + strip + 120;
+        const bool showQuick = width >= strip + 160;
         // Both states reserve the same space to the left of the document.
         const int buttonWidth = compact ? 48 : normal;
-        const int boundary = showQuick ? buttonWidth + strip : std::clamp(width() - 64, 48, 48 + strip);
+        const int boundary = showQuick ? buttonWidth + strip : std::clamp(width - 64, 48, 48 + strip);
         logo->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         quickStrip->setVisible(showQuick && !open);
         logo->setFixedWidth(showQuick && !open ? buttonWidth : boundary);
         // The popup meets the divider and grows only when a command needs more room.
         logo->menu()->setMinimumWidth(boundary);
-        if (sideStrip) sideStrip->setVisible(width() >= boundary + sideStrip->sizeHint().width() + 160);
+        if (sideStrip) sideStrip->setVisible(width >= boundary + sideStrip->sizeHint().width() + 160);
     }
 
   protected:
@@ -311,7 +319,7 @@ ProjectBar::ProjectBar(QMainWindow& window, const input::ShortcutManager& shortc
     }
     menu->addSeparator();
     auto* view = window.findChild<QMenu*>("dynamo.view-menu");
-    // These groups stay together until the viewport tools, Properties and Animation slices give them panels.
+    // These groups stay together until the Properties and Animation slices give every command a panel.
     auto* more = menu->addMenu("More Commands");
     more->setObjectName("dynamo.main-menu.more");
     more->addMenu(view);
@@ -410,6 +418,37 @@ ProjectBar::ProjectBar(QMainWindow& window, const input::ShortcutManager& shortc
     layout->addWidget(modified_);
     layout->addStretch(1);
 
+    row->tabStrip = new QWidget(row);
+    row->tabStrip->setObjectName("dynamo.project-bar.tabs");
+    row->tabStrip->setAccessibleName("Workspace tabs");
+    auto* tabs = new QHBoxLayout(row->tabStrip);
+    tabs->setContentsMargins(8, 0, 8, 0);
+    tabs->setSpacing(2);
+    tabs->setSizeConstraint(QLayout::SetFixedSize);
+    // An exclusive group also moves between tabs with the arrow keys.
+    auto* group = new QButtonGroup(row->tabStrip);
+    for (const auto& info : input::editor_tabs) {
+        const auto id = QString::fromLatin1(info.action);
+        if (!actions.actions().contains(id)) continue;
+        auto* button = new QToolButton(row->tabStrip);
+        button->setObjectName("dynamo.tab." + QString::fromLatin1(info.title).toLower());
+        button->setProperty("commandId", id);
+        button->setText(QString::fromLatin1(info.title));
+        button->setAccessibleName(button->text());
+        button->setCheckable(true);
+        button->setFixedHeight(28);
+        button->setMinimumWidth(button->fontMetrics().horizontalAdvance(button->text()) + 24);
+        keep_viewport_focus(*button);
+        group->addButton(button);
+        // The workspace reports the resulting tab, including after a refused mode change.
+        connect(button, &QToolButton::clicked, this, [&actions, id] { static_cast<void>(actions.invoke(id)); });
+        tabs->addWidget(button);
+        tabs_[static_cast<std::size_t>(info.tab)] = button;
+    }
+    layout->addWidget(row->tabStrip);
+    layout->addStretch(1);
+    sync_hints(shortcuts);
+
     row->sideStrip = new QWidget(row);
     row->sideStrip->setObjectName("dynamo.project-bar.side");
     auto* side = new QHBoxLayout(row->sideStrip);
@@ -486,10 +525,13 @@ bool ProjectBar::exercise() {
     note(__LINE__);
     const auto filename = QString(180, 'a') + ".dynamo";
     sync_document(filename, true, true, false);
-    // Three quick buttons and the document minimum need 160 px beside the strip.
-    row->resize(row->quickStrip->sizeHint().width() + 150, original.height());
+    // Three quick buttons and the document minimum need 160 px beside the strip and tabs.
+    row->resize(row->tabStrip->sizeHint().width() + row->quickStrip->sizeHint().width() + 150, original.height());
     row->layout()->activate();
     ok &= logo_->toolButtonStyle() == Qt::ToolButtonIconOnly && !undo_->isVisibleTo(row) &&
+          std::ranges::all_of(tabs_, [row](const auto* tab) {
+              return tab && tab->isVisibleTo(row) && row->rect().contains(QRect(tab->mapTo(row, QPoint()), tab->size()));
+          }) &&
           !modified_->isHidden() && name_->toolTip() == filename && name_->text().contains(QChar(0x2026));
     note(__LINE__);
     row->resize(original);
@@ -499,6 +541,9 @@ bool ProjectBar::exercise() {
         qWarning().noquote() << "Command has no home:" << id;
         ok = false;
     }
+    const auto checked = std::ranges::count_if(tabs_, [](const auto* tab) { return tab->isChecked(); });
+    ok &= checked == 1 && tabs_[0]->toolTip().endsWith("F5") && tabs_[3]->toolTip().endsWith("F8");
+    note(__LINE__);
     for (const auto* name : {"dynamo.project-bar.export", "dynamo.project-bar.panels"}) {
         const auto* button = row->sideStrip->findChild<QToolButton*>(name);
         ok &= button && button->menu() && !button->menu()->isEmpty();
@@ -572,6 +617,10 @@ void ProjectBar::open_menu() {
     logo_->setFocus(Qt::ShortcutFocusReason);
     menu->popup(logo_->mapToGlobal(QPoint(0, logo_->height())));
     menu->setActiveAction(find_menu_action(*menu, "project.new"));
+}
+
+void ProjectBar::sync_tab(input::EditorTab tab) {
+    if (auto* button = tabs_[static_cast<std::size_t>(tab)]) button->setChecked(true);
 }
 
 void ProjectBar::sync_hints(const input::ShortcutManager& shortcuts) {

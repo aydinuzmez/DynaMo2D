@@ -2606,6 +2606,24 @@ The final local Release candidate based on `516b682` passed 19/19 focused tests.
 
 Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph. The UI reviewer distinguished the flag and playhead at frame 24 and confirmed softer buttons and visible playback groups. The UX reviewer confirmed Graph focus, the Translate Y key at frame 24, value 9, Bézier and the object count. After an initial automation input error, the UX reviewer confirmed Tab from Interpolation to First time and Shift+Tab back to Interpolation, with a visible focus outline. The complete path including Frame and Value was verified by the native Qt test. VoiceOver speech and Windows were not tested.
 
+## Workspace tabs and viewport tools
+
+[Issue #313](https://github.com/aydinuzmez/DynaMo2D/issues/313) tracks DYN-P07-AC05-S03. Testing / PARTIAL on a local macOS ARM64 Release candidate based on `727c646`.
+
+| Acceptance | Evidence |
+|---|---|
+| All tools fit at 1080 × 640 with labels | `editor.workspaces` opens each tab at that size and checks that every button is inside the strip, unclipped, not overlapping, labeled and has an icon. The four window captures were inspected. |
+| Keyboard, focus and accessible names | The same test walks the tool order with Tab and Shift+Tab, checks that keyboard focus stays on a control, that a mouse focus returns to the viewport, and that names, descriptions and shortcut hints are present. |
+| Presets and saved layouts migrate | `editor.gpu-workspace-restart` opens settings recorded with the previous editor, restores both custom layouts and checks that the original keys are unchanged. `editor.workspaces` checks which mode each layout moves to. |
+
+- Native preset, run alone: 60 of 60 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17.
+- An earlier native run passed 57 of 60. `editor.image-sequence`, `editor.slot-secondary-tint` and `editor.clipping-attachment` failed. None reported a wrong color, and the longer run times are consistent with a frame capture missing its 2 second limit. Without a code change, each then passed 10 of 10 repeats and the next full run. The cause is unconfirmed.
+- Building the migration check with temporary docks inside the running editor crashed Qt's dock tab handling. The check now uses recorded settings instead. The crash was not reproduced with settings from the previous editor.
+
+Not implemented in this slice: numeric transform values in the strip and a live Don't move switch. Fix weights commands need the Weights panel open. More Commands still repeats some tools. Users with a saved custom shortcut profile keep their bindings and do not receive the new defaults.
+
+Physical `cmd + E`, `cmd + K` and `F5` to `F8` delivery, screen readers and Windows are NOT VERIFIED. No release coverage change.
+
 ## Task menus and command search
 
 [Issue #312](https://github.com/aydinuzmez/DynaMo2D/issues/312) tracks DYN-P07-AC05-S02. Testing / PARTIAL on a local macOS ARM64 Release candidate based on `7632e07`.

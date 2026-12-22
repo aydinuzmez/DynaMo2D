@@ -1,0 +1,84 @@
+#pragma once
+
+#include "../input/tool_layout.hpp"
+
+#include <QString>
+#include <QWidget>
+#include <array>
+#include <functional>
+#include <vector>
+
+class QDoubleSpinBox;
+class QMenu;
+class QToolButton;
+
+namespace foundation::input { class ActionRegistry; class ShortcutManager; }
+
+namespace foundation {
+
+/// Returns focus to the viewport after a mouse click on a control, so tool shortcuts keep working.
+/// Keyboard focus is unaffected.
+void keep_viewport_focus(QWidget& control);
+
+/// Tools for the active workspace tab, directly below the viewport. Rows wrap when space is short.
+class ToolStrip final : public QWidget {
+  public:
+    ToolStrip(QWidget* parent, input::ActionRegistry& actions);
+
+    void show_tab(input::EditorTab tab);
+    [[nodiscard]] input::EditorTab tab() const noexcept { return tab_; }
+    /// Hides the tools and leaves the Tools and View buttons.
+    void set_collapsed(bool collapsed);
+    [[nodiscard]] bool collapsed() const noexcept { return collapsed_; }
+    void on_collapsed_changed(std::function<void(bool)> callback) { collapsed_changed_ = std::move(callback); }
+
+    void sync_shortcut_hints(const input::ShortcutManager& shortcuts);
+    /// Explains why the first disabled tool of the tab cannot run. Empty when none needs a hint.
+    [[nodiscard]] QString guidance() const;
+    void open_view_menu();
+
+    [[nodiscard]] QMenu& view_menu() const { return *view_menu_; }
+    [[nodiscard]] QDoubleSpinBox& brush_size() const { return *brush_size_; }
+    [[nodiscard]] QDoubleSpinBox& brush_strength() const { return *brush_strength_; }
+    /// The visible button for an action in the active tab, or null.
+    [[nodiscard]] QToolButton* button(const QString& id) const;
+    /// Visible controls in keyboard order.
+    [[nodiscard]] std::vector<QWidget*> focus_order() const;
+    /// True when every visible control lies inside the strip at its full label width.
+    [[nodiscard]] bool fits() const;
+
+    [[nodiscard]] bool hasHeightForWidth() const override { return true; }
+    [[nodiscard]] int heightForWidth(int width) const override;
+    [[nodiscard]] QSize sizeHint() const override;
+    [[nodiscard]] QSize minimumSizeHint() const override;
+
+  protected:
+    void resizeEvent(QResizeEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
+
+  private:
+    struct Cell {
+        QWidget* widget;
+        input::EditorTab tab;
+        input::ToolContext context;
+        std::size_t group;
+    };
+    [[nodiscard]] input::ToolContext context() const;
+    [[nodiscard]] bool shown(const Cell& cell, input::ToolContext context) const;
+    int arrange(int width, input::ToolContext context, bool apply);
+    void refresh();
+
+    input::ActionRegistry& actions_;
+    std::vector<Cell> cells_;
+    std::vector<QLine> dividers_;
+    QMenu* view_menu_{};
+    QToolButton* view_button_{};
+    QToolButton* toggle_{};
+    QDoubleSpinBox* brush_size_{};
+    QDoubleSpinBox* brush_strength_{};
+    input::EditorTab tab_ = input::EditorTab::rig;
+    bool collapsed_{};
+    std::function<void(bool)> collapsed_changed_;
+};
+
+} // namespace foundation

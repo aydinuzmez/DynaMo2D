@@ -1,4 +1,5 @@
 #include "command_catalog.hpp"
+#include "tool_layout.hpp"
 #include <algorithm>
 #include <array>
 #include <tuple>
@@ -337,21 +338,21 @@ constexpr Row homes[] = {
     {"viewport.demo", CommandHome::shortcut},
     {"viewport.pan_drag", CommandHome::shortcut},
     {"viewport.zoom_drag", CommandHome::shortcut},
-    {"workspace.maximize_viewport", CommandHome::shortcut},
+    {"workspace.maximize_viewport", CommandHome::view},
     // application
     {"editor.about", CommandHome::application},
     {"editor.quit", CommandHome::application},
 };
 
-constexpr const char* tools_panel[] = {
-    "animation.mode", "tool.translate", "tool.rotate", "tool.scale", "tool.shear", "tool.create",
-    "mesh.viewport_vertices", "mesh.viewport_edges", "mesh.viewport_faces", "mesh.viewport_uv",
-    "mesh.viewport_split", "mesh.viewport_warp", "tool.weights", "animation.play_forward",
-    "workspace.maximize_viewport"};
-constexpr const char* viewport_panel[] = {
-    "viewport.grid", "viewport.overlays", "editor.options.show_bones", "editor.options.bone_names",
-    "viewport.wireframe", "viewport.filter", "viewport.background", "viewport.frame_all",
-    "viewport.zoom_100", "viewport.frame_selection", "viewport.flip_horizontal", "viewport.reload_images"};
+// The tab that holds a viewport tool. Tools shared by several tabs name the first one.
+QString tool_tab(const QString& id) {
+    for (const auto& group : tool_groups)
+        for (const auto& items : {group.buttons, group.menu})
+            for (const auto& item : items)
+                if (item.id && id == QLatin1String(item.id))
+                    return QString::fromLatin1(editor_tabs[static_cast<std::size_t>(group.tab)].title);
+    return {};
+}
 
 constexpr const char* bone_commands[] = {
     "editor.new.new_slot", "rig.aim_create", "rig.ik_create", "rig.constraint_create",
@@ -393,24 +394,21 @@ std::optional<CommandHome> command_home(const QString& id) {
 }
 
 QString command_location(const QString& id) {
-    if (contains(tools_panel, id)) return QStringLiteral("Tools panel");
-    if (contains(viewport_panel, id)) return QStringLiteral("Viewport panel");
     const auto home = command_home(id);
     if (!home) return {};
     switch (*home) {
     case CommandHome::project_bar:
-        return id.startsWith(QLatin1String("workspace.")) ? QStringLiteral("Workspace menu")
-                                                         : QStringLiteral("Project bar");
+        return QStringLiteral("Project bar");
     case CommandHome::project_menu: return QStringLiteral("DynaMo menu");
     case CommandHome::add: return QStringLiteral("Hierarchy, Add");
     case CommandHome::item_menu: return QStringLiteral("Hierarchy, item menu");
     case CommandHome::panels: return QStringLiteral("Panels");
     case CommandHome::application: return QStringLiteral("Application menu");
     case CommandHome::shortcut: return QStringLiteral("Shortcut");
+    case CommandHome::viewport_tools: return QStringLiteral("Viewport tools, %1").arg(tool_tab(id));
+    case CommandHome::view: return QStringLiteral("View button");
     case CommandHome::properties:
     case CommandHome::controls:
-    case CommandHome::viewport_tools:
-    case CommandHome::view:
     case CommandHome::animation: return QStringLiteral("More Commands");
     }
     return {};

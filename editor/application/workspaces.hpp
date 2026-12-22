@@ -2,6 +2,7 @@
 
 #include "display_settings.hpp"
 #include "extension_panels.hpp"
+#include "tool_strip.hpp"
 
 #include <QByteArray>
 #include <QMap>
@@ -10,16 +11,14 @@
 #include <QString>
 #include <QStringList>
 #include <array>
+#include <functional>
+#include <optional>
 #include <utility>
 
-class QCheckBox;
 class QLabel;
-class QGridLayout;
 class QMainWindow;
-class QAction;
 class QDockWidget;
 class QSettings;
-class QToolButton;
 class QWidget;
 
 namespace foundation::input { class ActionRegistry; class ShortcutManager; }
@@ -33,16 +32,24 @@ class Workspaces {
   public:
     Workspaces(QMainWindow& window, Viewport& viewport, input::ActionRegistry& actions, QSettings& settings);
     ~Workspaces();
+    /// Opens a layout. Setup and Animate layouts switch the editor mode first and fail when it is refused.
     bool activate(const QString& name);
+    /// Opens a tab with the layout last used in its mode, or its own preset.
+    bool open_tab(input::EditorTab tab);
+    [[nodiscard]] input::EditorTab tab() const noexcept { return tab_; }
+    /// Reports the active tab after every layout or mode change, and after a refused change.
+    void on_tab_changed(std::function<void(input::EditorTab)> callback);
     bool save_as(const QString& name);
     bool rename_custom(const QString& name);
     void reset();
     void maximize_viewport();
     void switch_mode(bool animate);
-    /// Updates the read-only authoring context beneath the mode action.
+    /// Updates the read-only authoring context in the status bar.
     void set_authoring_context(const QString& context);
     void set_main_window_minimized(bool minimized);
     void sync_panels();
+    void toggle_tools();
+    void open_view_menu();
     void sync_shortcut_hints(const input::ShortcutManager& shortcuts);
     bool exercise_panels(const input::ActionRegistry& actions, const input::ShortcutManager& shortcuts);
     bool exercise_restart(bool writing, const input::ActionRegistry& actions);
@@ -54,38 +61,38 @@ class Workspaces {
 
   private:
     static constexpr int layout_version = 2;
+    bool exercise_migration();
     bool restore(const QByteArray& layout);
     QByteArray current_layout() const;
     void apply_default(const QString& name);
-    void build_panels(input::ActionRegistry& actions);
-    void update_toolbar();
+    void build_tools(input::ActionRegistry& actions);
+    void update_tools();
     void update_tool_guidance();
-    void sync_display_controls();
+    void show_rig_controls();
+    void show_deformation_tools();
     void persist();
     void load_mode();
+    /// Copies layouts saved by the dock version. Their original keys stay as a backup.
+    void migrate_layouts();
     QString settings_key() const;
+    static std::optional<bool> preset_mode(const QString& name);
     QMainWindow& window_;
     Viewport& viewport_;
     input::ActionRegistry* actions_{};
     QSettings& settings_;
     std::array<QDockWidget*, 4> docks_;
-    QDockWidget* tools_dock_{};
-    QDockWidget* viewport_dock_{};
-    std::array<QCheckBox*, foundation::display_options.size()> display_checks_{};
+    ToolStrip* strip_{};
     QMap<QString, QByteArray> layouts_;
+    QMap<QString, int> custom_tabs_;
     QString active_;
+    input::EditorTab tab_ = input::EditorTab::rig;
+    std::function<void(input::EditorTab)> tab_changed_;
     bool animate_ = false;
     QByteArray maximized_layout_;
     QByteArray pre_minimize_layout_;
     QList<std::pair<QPointer<QDockWidget>, QRect>> suspended_docks_;
-    QMap<QString, QAction*> toolbar_actions_;
-    QMap<QString, QWidget*> tool_widgets_;
-    QMap<QString, QLabel*> tool_sections_;
-    QMap<QString, QStringList> section_actions_;
     QLabel* authoring_context_{};
     QLabel* tool_guidance_{};
-    QGridLayout* mesh_grid_{};
-    QToolButton* mode_button_{};
     std::unique_ptr<ExtensionPanels> extension_panels_;
 };
 

@@ -1240,9 +1240,10 @@ class EditorWindow final : public QMainWindow {
             qWarning() << "Setup/Animate context fixture failed at" << step;
             return false;
         };
-        auto* mode = findChild<QToolButton*>("dynamo.mode-button");
+        auto* setup_tab = findChild<QToolButton*>("dynamo.tab.rig");
+        auto* animate_tab = findChild<QToolButton*>("dynamo.tab.animate");
         auto* context = findChild<QLabel*>("dynamo.authoring-context");
-        if (!mode || !context) return fail("mode controls");
+        if (!setup_tab || !animate_tab || !context) return fail("mode controls");
 
         const auto wait_context = [&](const QString& expected) {
             if (context->text() == expected) return true;
@@ -1258,7 +1259,7 @@ class EditorWindow final : public QMainWindow {
             qWarning() << "Authoring context expected" << expected << "observed" << context->text();
             return false;
         };
-        if (mode->text() != "Setup" || !wait_context(QStringLiteral("No rig selected")) ||
+        if (!setup_tab->isChecked() || !wait_context(QStringLiteral("No rig selected")) ||
             context->textFormat() != Qt::PlainText || context->focusPolicy() != Qt::NoFocus)
             return fail("initial empty Setup");
 
@@ -1288,26 +1289,25 @@ class EditorWindow final : public QMainWindow {
         const auto history = project.history_usage();
         if (auto* current = layout()) current->activate();
         QCoreApplication::processEvents();
-        const auto setup_width = mode->width();
         const auto unchanged = [&](ObjectId selected) {
             return viewport->selected_object() == selected && project.revision() == revision &&
                 project.history_usage().undo_entries == history.undo_entries &&
                 project.history_usage().redo_entries == history.redo_entries;
         };
         viewport->set_pose_mode(true);
-        if (!wait_context(QStringLiteral("Pose Mode (temporary) · Rig: Second rig")) || !unchanged(ids[3]))
+        if (!wait_context(QStringLiteral("Test pose, setup unchanged · Rig: Second rig")) || !unchanged(ids[3]))
             return fail("unlinked transient Setup pose context");
         viewport->set_pose_mode(false);
         if (!wait_context(QStringLiteral("Rig: Second rig")) || !unchanged(ids[3]))
             return fail("leaving transient Setup pose");
 
-        mode->click();
+        animate_tab->click();
         if (!wait_context(QStringLiteral("First rig · Idle · Selection: Second rig")))
             return fail("mode switch context");
         if (auto* current = layout()) current->activate();
         QCoreApplication::processEvents();
-        if (mode->text() != "Animate" || mode->width() != setup_width || !unchanged(ids[3])) {
-            qWarning() << "Mode switch check" << mode->text() << "width" << setup_width << "->" << mode->width()
+        if (!animate_tab->isChecked() || setup_tab->isChecked() || !unchanged(ids[3])) {
+            qWarning() << "Mode switch check" << animate_tab->isChecked() << setup_tab->isChecked()
                        << "selection retained" << (viewport->selected_object() == ids[3])
                        << "revision unchanged" << (project.revision() == revision)
                        << "history unchanged" << (project.history_usage().undo_entries == history.undo_entries &&
@@ -1327,7 +1327,7 @@ class EditorWindow final : public QMainWindow {
             return fail("Animate selected clip owner differs from active clip");
 
         if (!actions.invoke("animation.next_clip") || !wait_context(QStringLiteral("Second rig · Idle")) ||
-            mode->accessibleName() != QStringLiteral("Animate. Second rig · Idle. Switch to Setup."))
+            context->accessibleName() != QStringLiteral("Second rig · Idle"))
             return fail("active clip identity");
         const auto tick = viewport->authoring_tick();
         if (!actions.invoke("animation.next_frame") || viewport->authoring_tick() == tick ||
@@ -1335,13 +1335,13 @@ class EditorWindow final : public QMainWindow {
             return fail("stable context while seeking");
 
         if (!actions.invoke("animation.mode") || !wait_context(QStringLiteral("Rig: Second rig")) ||
-            mode->text() != "Setup" || !unchanged(clip_ids[1]))
+            !setup_tab->isChecked() || !unchanged(clip_ids[1]))
             return fail("registered action mode switch");
 
         viewport->preview_character(clip_ids[2]);
         if (!wait_context(QStringLiteral("Rig: Second rig · Preview: Linked preview")))
             return fail("linked preview context");
-        mode->click();
+        animate_tab->click();
         if (!wait_context(QStringLiteral("Second rig · Idle · Preview: Linked preview")) || !unchanged(clip_ids[2]))
             return fail("compatible linked preview");
         if (!actions.invoke("animation.previous_clip") ||
@@ -1358,18 +1358,16 @@ class EditorWindow final : public QMainWindow {
         const auto full_name = QString::fromStdString(long_name);
         if (!project.execute(RenameObject{clip_ids[2], long_name}) ||
             !wait_context(QStringLiteral("Character: %1").arg(full_name))) return fail("rename");
-        if (context->accessibleDescription() != "Switch to Animate." ||
-            context->sizeHint().width() > 260 || !mode->accessibleName().contains(full_name) ||
+        if (context->sizeHint().width() > 420 ||
             context->accessibleName() != QStringLiteral("Character: %1").arg(full_name) ||
-            !mode->toolTip().contains("&lt;b&gt;Linked preview&lt;/b&gt;")) return fail("bounded label with full plain text");
+            !context->toolTip().contains("&lt;b&gt;Linked preview&lt;/b&gt;")) return fail("bounded label with full plain text");
 
         viewport->new_project();
-        if (!wait_context(QStringLiteral("Pose Mode (temporary) · No rig selected")) || !viewport->authoring_pose())
+        if (!wait_context(QStringLiteral("Test pose, setup unchanged · No rig selected")) || !viewport->authoring_pose())
             return fail("document replacement clears identities and retains Pose Mode");
-        mode->click();
+        animate_tab->click();
         if (!wait_context(QStringLiteral("No active clip · No rig selected"))) return fail("empty Animate");
-        if (context->toolTip().contains("<p>") || mode->toolTip().contains("<p>") ||
-            context->accessibleDescription() != "Switch to Setup.") return fail("plain text mode hint");
+        if (context->toolTip().contains("<p>")) return fail("plain text mode hint");
         auto* sheet = findChild<QWidget*>("dynamo.dopesheet");
         if (!sheet || !sheet->accessibleDescription().contains("animation clip"))
             return fail("empty Dopesheet guidance");
@@ -3034,8 +3032,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         for (const auto& [id, label, name] : std::array{
                  std::tuple{"view.tree", "Tree", "hierarchy"},
                  std::tuple{"view.inspector", "Inspector", "inspector"},
-                 std::tuple{"view.tools", "Tools", "toolsPanel"},
-                 std::tuple{"view.viewport_display", "Viewport Display", "viewportPanel"},
+                 std::tuple{"view.tools", "Tools", "dynamo.tool-strip"},
+                 std::tuple{"view.viewport_display", "Viewport Display", "dynamo.view-button"},
                  std::tuple{"view.rig_controls", "Rig Controls", "rigControls"},
                  std::tuple{"diagnostics.panel", "Metrics and Diagnostics", "diagnostics"}}) {
             const auto dock_name = QString::fromLatin1(name);
@@ -3043,10 +3041,16 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             if (!actions.actions().contains(id))
                 actions.add({id, label, "Views", {}, InputContext::global, false, false,
                     [&window, dock_name](Trigger) {
-                        if (auto* dock = window.findChild<QDockWidget*>(dock_name))
+                        if (dock_name == "dynamo.tool-strip") {
+                            if (window.workspace_controller) window.workspace_controller->toggle_tools();
+                        } else if (dock_name == "dynamo.view-button") {
+                            if (window.workspace_controller) window.workspace_controller->open_view_menu();
+                        } else if (auto* dock = window.findChild<QDockWidget*>(dock_name))
                             dock->setVisible(dock->isHidden());
                     }});
             actions.bind(*item, id);
+            // Viewport Display opens a menu. The other entries show or hide a surface.
+            if (dock_name == "dynamo.view-button") continue;
             item->setCheckable(true);
             QObject::connect(views, &QMenu::aboutToShow, item, [&window, item, dock_name] {
                 if (auto* dock = window.findChild<QDockWidget*>(dock_name)) item->setChecked(!dock->isHidden());
@@ -3122,8 +3126,22 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                     (viewport->weight_copy_ready() || viewport->boundary_weld_ready());
             });
     }
-    window.setCentralWidget(QWidget::createWindowContainer(viewport, &window));
-    if ((!development_run || workspace_smoke || workspace_capture) && rig_controls) {
+    const bool has_workspaces = (!development_run || workspace_smoke || workspace_capture) && rig_controls;
+    auto* viewport_container = QWidget::createWindowContainer(viewport, &window);
+    viewport_container->setObjectName("dynamo.viewport");
+    if (has_workspaces) {
+        // The viewport is a native surface, so its tools sit below it instead of overlapping it.
+        auto* center = new QWidget(&window);
+        auto* column = new QVBoxLayout(center);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(0);
+        column->addWidget(viewport_container, 1);
+        center->setFocusProxy(viewport_container);
+        window.setCentralWidget(center);
+    } else {
+        window.setCentralWidget(viewport_container);
+    }
+    if (has_workspaces) {
         if (restart_smoke) {
             workspace_settings = std::make_unique<QSettings>(arguments.at(restart_at + 1), QSettings::IniFormat);
         } else if (workspace_smoke || workspace_capture) {
@@ -3143,7 +3161,6 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         if (auto* views = window.findChild<QMenu*>(QStringLiteral("dynamo.views"))) {
             const std::array dock_toggles{
                 std::pair{"view.tree", "hierarchy"}, std::pair{"view.inspector", "inspector"},
-                std::pair{"view.tools", "toolsPanel"}, std::pair{"view.viewport_display", "viewportPanel"},
                 std::pair{"view.rig_controls", "rigControls"}, std::pair{"diagnostics.panel", "diagnostics"}};
             const auto bind_dock_sync = [&](auto&& self, QMenu* menu) -> void {
                 for (auto* item : menu->actions()) {
@@ -3188,6 +3205,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         register_display_settings(settings_menu, actions, *viewport, *workspace_settings,
                                   [controller = workspaces.get()] { if (controller) controller->sync_panels(); });
         window.project_bar = new foundation::ui::ProjectBar(window, *shortcuts, actions);
+        workspaces->sync_panels();
+        workspaces->on_tab_changed([bar = window.project_bar](foundation::input::EditorTab tab) { bar->sync_tab(tab); });
         router->enable_menu_navigation(foundation::platform() == foundation::Platform::windows);
         window.refresh_title();
     }
@@ -3202,7 +3221,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             const auto previous_size = viewport->size();
                             workspaces->switch_mode(animate);
                             if (window.layout()) window.layout()->activate();
-                            const auto target_size = window.centralWidget()->size();
+                            if (auto* center = window.centralWidget()->layout()) center->activate();
+                            const auto target_size = viewport_container->size();
                             const bool shrank = target_size.width() < previous_size.width() ||
                                                 target_size.height() < previous_size.height();
                             viewport->fit_animate_layout(animate && !was_docked && !animation_panel->isHidden() &&
@@ -3211,17 +3231,17 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                       : std::function<void(bool)>{});
     std::optional<MeshWindowTrace> mesh_window_trace;
     if (trace_first_frame)
-        mesh_window_trace.emplace(window, *window.centralWidget(), *viewport);
+        mesh_window_trace.emplace(window, *viewport_container, *viewport);
     if (first_frame_recovery || trace_first_frame) {
         using StartupDraw = foundation::Viewport::StartupDraw;
         const auto trace = [&](const char* phase) {
             qInfo() << "First-frame exposure fixture" << phase << "session" << viewport->project_session()
                     << "host" << static_cast<const void*>(&window) << "viewport" << static_cast<const void*>(viewport)
                     << "visible" << window.isVisible() << "active" << window.isActiveWindow()
-                    << "container visible" << window.centralWidget()->isVisible()
+                    << "container visible" << viewport_container->isVisible()
                     << "exposed" << viewport->isExposed() << "size" << viewport->size();
         };
-        auto* exposure_target = hide_container ? window.centralWidget() : &window;
+        auto* exposure_target = hide_container ? viewport_container : &window;
         viewport->observe_startup_draw([&, trace, exposure_target](StartupDraw draw) {
             if (draw == StartupDraw::waiting && !traced_startup_wait) {
                 traced_startup_wait = true;

@@ -8,58 +8,45 @@ surface placement and visual tokens stay with UI design.
 
 ## Scope
 
-This pass covers how an author moves through the Tools panel, Viewport panel, grouped top-level
+This pass covers how an author moves through the workspace tabs, viewport tool strip, View button, grouped
 menus, Shortcut Settings and viewport preferences:
 flows, keyboard and pointer paths, focus order, shortcut discoverability, accessible names and
 states, and action feedback. It does not change the Command API, `ActionRegistry` identifiers,
-default shortcut bindings or the centralized `InputRouter` input model.
+or the centralized `InputRouter` input model.
 
 ## Task flows
 
-### Switch a tool from the Tools panel
+### Switch tabs
 
-- Pointer: click a visible tool button; the bound `ActionRegistry` action runs and the button shows
-  its checked state for Setup/Animate, transform, mesh selection, warp and weight tools.
-- Keyboard: Tab reaches the visible, enabled buttons in visual order (table below); Space/Enter
-  activates the focused button.
-- Discoverability: each button keeps its short visible label (`Move`, `Setup`, `Focus View`) as its
-  accessible name and exposes the full action label plus the active shortcut hint in its tooltip and
-  accessible description.
-- Per-preset visibility stays intact: hidden tools are skipped by Qt focus traversal; disabled
-  tools are skipped until their availability predicate becomes true.
+- Click **Rig**, **Mesh**, **Weights** or **Animate** in the project bar, or press `F5` to `F8`. A tab sets the mode,
+  the layout and the tools together.
+- `cmd + E` and `cmd + TAB` switch between Animate and the last setup tab.
+- If a mode change is refused, the previous tab stays selected.
+- Tab changes leave the active clip, selection, project revision and undo history unchanged.
 
-### Switch viewport display options and run quick view actions
+### Use a viewport tool
 
-- Pointer: click a display checkbox or quick button. Checkbox state is owned by `Viewport`
-  preferences through the registered display action, not duplicated in the widget.
-- Keyboard: Tab traverses the seven display checkboxes, `Restore Defaults`, then the quick view
-  buttons in grid order; Space toggles a checkbox or runs a focused button.
-- `Restore Defaults` restores the display defaults, persists them and shows the status-bar message
+- Pointer: click a tool in the strip. Focus returns to the viewport so tool shortcuts keep working.
+- Keyboard: Tab reaches visible, enabled tools in visual order. Space activates the focused tool and focus stays
+  there. Menu buttons open with Space.
+- Tooltips and accessible descriptions hold the full action name and active shortcut.
+- When a tool needs a selection, the status bar states the reason, such as `Select a visible mesh to paint.`
+- The chevron hides the strip. The choice is kept after a restart.
+
+### Change the display
+
+- Open **View** in the strip. Switches show their current state, and changes are saved immediately.
+- **Restore Defaults** resets the display switches and shows
   `Viewport display preferences restored to defaults` for 3000 ms.
-- Quick actions remain momentary: they are never checkable and their tooltip/description includes
-  the active shortcut hint when one is assigned.
 
-### Switch Setup / Animate
+### Read the authoring context
 
-- The Mode button shows the compact label `Setup` or `Animate` and remains checkable. Directly beneath
-  the Mode row, a read-only single-line context label identifies the selected rig, preview character,
-  active clip and any selection or compatibility qualifier. Setup distinguishes an edit rig from a
-  linked or temporary pose preview; Animate identifies the active clip and owning rig and explains
-  when the clip cannot animate an embedded preview.
-- The context label is plain text, skipped by keyboard focus and right-elided at the panel width. Its
-  tooltip and accessible name retain the full context. The Mode button's accessible name combines
-  current mode, full context and destination, for example
-  `Animate. Second rig · Idle. Switch to Setup.`, while its accessible description keeps the
-  `Setup / Animate. Shortcut: <chord>` hint. Context refresh leaves the active clip, selection,
-  project revision and undo/redo history unchanged; document replacement clears old identities and
-  preserves the temporary Pose Mode preference.
-- `Animation > Setup/Animate Mode` is absent from the menu because the panel owns the control;
-  the action stays on `ActionRegistry`, keeps the default `cmd + TAB` binding and is listed in
-  Shortcut Settings.
+The status bar identifies the selected rig, preview character, active clip and any qualifier. It is plain text,
+skipped by keyboard focus and shortened on the right. The tooltip and accessible name keep the full text.
 
 ### Discover and change shortcuts
 
-- Hovering or focusing a panel tool, display option or quick view button exposes the chord from the
+- Hovering or focusing a tool or tab exposes the chord from the
   **active** profile in its tooltip and accessible description.
 - Opening `Settings > Keyboard Shortcuts…` and accepting a profile change refreshes all panel hints
   through `ShortcutManager::binding_text`; Cancel keeps the previous hints unchanged.
@@ -77,13 +64,8 @@ default shortcut bindings or the centralized `InputRouter` input model.
 
 ## Focus order
 
-Explicit `QWidget::setTabOrder` chains codify the visual order inside each panel. Hidden or
-disabled controls are skipped by Qt at runtime.
-
-| Panel | Focus order |
-|---|---|
-| Tools | Mode -> Transform (Move, Rotate, Scale, Shear, Create) -> Mesh (Vertices, Edges, Faces, UV, Split Edge, Warp) -> Paint (Weights) -> View (Play Forward, Focus View), skipping the non-focusable context label and controls hidden by the preset or disabled by availability |
-| Viewport | Grid -> Overlays -> Bones -> Bone Names -> Wireframe -> Nearest -> Light Background -> Restore Defaults -> Zoom To Fit -> Zoom To 100% -> Frame Selection -> Flip View Horizontally -> Reload Images |
+Explicit `QWidget::setTabOrder` chains follow the visual order of the tool strip. Hidden or disabled controls are
+skipped. The View button and chevron come last.
 
 Focus rings remain visible on every panel button, checkbox, reset button and dock header through the
 existing stylesheet rules. The smoke checks verify traversal with synthetic Tab key events in a
@@ -93,12 +75,10 @@ native window; Windows focus behavior and screen-reader announcements remain pen
 
 | Control | Accessible name | Accessible description |
 |---|---|---|
-| Tool / quick view button (non-checkable) | Visible short label, e.g. `Move` | Full action label, then `. Shortcut: <chord>` when assigned, e.g. `Translate. Shortcut: V` |
-| Setup / Animate mode button | Current mode, full context and destination, e.g. `Animate. Second rig · Idle. Switch to Setup.` | Action label plus active shortcut hint, e.g. `Setup / Animate. Shortcut: cmd + TAB` |
-| Authoring context label | Full plain-text context, e.g. `Rig: Second rig` | Non-interactive single-line label, skipped by Tab; tooltip carries the full mode/context/destination summary |
-| Display checkbox | Visible option label, e.g. `Grid` | `Viewport display option.` plus `. Shortcut: <chord>` when assigned |
-| Restore Defaults | `Restore Defaults` (matches visible label) | `Restore viewport display defaults` |
-| Section headings | Descriptive heading text | Non-interactive label, skipped by Tab |
+| Tool button | Visible label, e.g. `Move` | Full action label, then `. Shortcut: <chord>` when assigned |
+| Workspace tab | Visible label, e.g. `Mesh` | Purpose and active shortcut hint |
+| Brush fields | `Brush size`, `Brush strength` | Value field |
+| Authoring context label | Full plain-text context, e.g. `Rig: Second rig` | Non-interactive, skipped by Tab |
 
 Checkable state follows the bound action, availability follows the `ActionRegistry` predicate, and
 the `ShortcutManager::binding_text` lookup matches the same category/reference rule used by
@@ -106,10 +86,8 @@ the `ShortcutManager::binding_text` lookup matches the same category/reference r
 
 ## Feedback
 
-- Tool and mode state: checked/pressed styling and checkable button state.
-- Display changes: checkbox state synchronizes from `Viewport::display_preferences()` after every
-  change and on dock visibility; preferences persist through `QSettings`.
-- Restore Defaults: visible state reset plus the status-bar confirmation message above.
+- Tool and tab state: checked styling and checkable button state.
+- Display changes: menu checks follow `Viewport::display_preferences()` after every change.
 - Shortcut edits: the existing Shortcut Settings dialog validates conflicts, supports reset,
   import/export and profile switching; accepting updates panel hints immediately.
 - Validation and error messages for existing dialogs are unchanged.
@@ -118,10 +96,8 @@ the `ShortcutManager::binding_text` lookup matches the same category/reference r
 
 Native macOS ARM64 Release evidence for this pass:
 
-- `foundation_editor --workspace-smoke` exit 0: verifies stable dock placement, action binding,
-  preference synchronization, accessible names/descriptions, profile-refreshed shortcut hints,
-  explicit Tools/Viewport Tab order, Restore Defaults status feedback, panel-owned menu
-  deduplication and grouped top-level menu structure.
+- `editor.workspaces`: tabs and mode, refused mode change, all four tabs at 1080 x 640 with labels, focus order,
+  focus return after a click, accessible names, View menu state, brush fields, shortcuts and layout migration.
 - `foundation_editor --preferences-smoke` exit 0: keyboard access, Cancel, persistence and Restore
   Defaults for viewport preferences.
 - `foundation_editor --authoring-context-smoke` exit 0 at the default scale and
@@ -133,9 +109,7 @@ Native macOS ARM64 Release evidence for this pass:
 - `foundation_input_tests`: `Input.ShortcutHintMatchesReferenceAndUpdatesWithProfile` passes,
   covering reference matching, empty lookups, profile updates and reset alongside the existing
   input tests.
-- Serial native editor suite `ctest --test-dir build/mac-arm64-editor-release -R '^editor\.' -E 'gpu'
-  --output-on-failure -j 1`: 27/27 passed.
-- `python3 -m unittest tests.test_ui_designer`: 14/14 passed.
+Counts for each checkpoint are in [the verification report](../development/PHASE_07_VERIFICATION.md).
 
 Limits and unverified areas:
 
@@ -143,7 +117,6 @@ Limits and unverified areas:
 - A full VoiceOver/Narrator announcement audit has not been performed; current evidence asserts
   Qt accessible properties and synthetic focus traversal in the native smoke test.
 - The logo menu shows active profile hints for direct project commands. The input router handles the bindings. Nested menus retain their existing labels.
-- The icon set remains a UI design follow-up; panel buttons are text-only by design.
 
 ## Command search, Add and item menus (#312)
 
@@ -156,7 +129,7 @@ Limits and unverified areas:
   Disabled entries explain the requirement in a tooltip.
 - The item menu opens with right click, the context menu key or the button on the current row. It adds the
   commands for one selected object's type. Existing entries and their order are unchanged.
-- `editor.command_search` has no default shortcut. It can be assigned in Shortcut Settings.
+- `cmd + K` opens command search in the default profile.
 
 Physical input, focus restoration in a live window, screen readers and Windows are NOT VERIFIED.
 
@@ -164,9 +137,9 @@ Physical input, focus restoration in a live window, screen readers and Windows a
 
 - `editor/input/input.hpp` / `input.cpp`: `ShortcutManager::binding_text` for active-profile hint
   lookup.
-- `editor/application/workspaces.cpp` / `.hpp`: panel `make_button` accessible properties,
-  `AuthoringContextLabel`, `set_authoring_context`, explicit `setTabOrder` chains,
-  `sync_shortcut_hints`, reset feedback and `exercise_panels` UX checks.
+- `editor/application/tool_strip.cpp` / `.hpp`: tool buttons, accessible properties, focus order and View menu.
+- `editor/application/workspaces.cpp` / `.hpp`: tab changes, `AuthoringContextLabel`, `set_authoring_context`,
+  shortcut hints and `exercise_panels` UX checks.
 - `editor/application/rig_controls.hpp`: `publish_authoring_context` from the Inspector/clip refresh
   path and `on_authoring_context` callback wiring.
 - `editor/application/main.cpp`: `exercise_authoring_context` native fixture and callback registration.

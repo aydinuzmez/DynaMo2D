@@ -1,8 +1,8 @@
 # Editor layout and command placement
 
-Status: owner-approved target design (2026-12-22). Slice 1 (menus) is implemented locally with partial macOS
-verification under [issue #312](https://github.com/aydinuzmez/DynaMo2D/issues/312). Slices 2 to 4 are **not
-implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
+Status: owner-approved target design (2026-12-22). Slices 1 (menus) and 2 (viewport tools) are implemented
+locally with partial macOS verification under issues [#312](https://github.com/aydinuzmez/DynaMo2D/issues/312) and
+[#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slices 3 and 4 are **not implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
 slice below lands and passes its checks.
 
@@ -46,7 +46,7 @@ tool currently misses. New actions need a home before implementation.
 |---|---|---|
 | Top | Project bar | Fixed, outside the dock layout |
 | Left | Hierarchy | |
-| Center | Viewport | Tool panel at the bottom center |
+| Center | Viewport | Tool panel in a strip directly below the viewport |
 | Right | Properties, Controls and Agent as tabs | Properties replaces the Inspector title |
 | Bottom | Animation | Spans the full window width by default |
 
@@ -59,7 +59,7 @@ Animation panel shrinks to a slim bar that offers a switch to Animate.
 From left to right: logo menu, Save, Undo, Redo, document name with unsaved marker, workspace tabs, Export,
 Panels, command search. New, Open and Save As move from the quick buttons into the logo menu.
 
-The logo menu groups commands under Project, Import, Export, Automation and Settings. Until slices 2 to 4 land,
+The logo menu groups commands under Project, Import, Export, Automation and Settings. Until slices 3 and 4 land,
 **More Commands** holds Edit & Tools, Rig, Mesh and Animation, and Workspace stays in the logo menu.
 
 ### Workspace tabs
@@ -133,7 +133,8 @@ Sections depend on the selected object. Fields edit in place and replace the mat
 ## Viewport
 
 The tool panel changes with the tab. Every tool shows an icon and a text label. A chevron hides the panel and
-leaves a small Tools button. When space is short, spacing and sliders shrink and labels stay.
+leaves a small Tools button. When space is short, tools wrap to more rows and labels stay. The panel sits below
+the viewport and never covers the artwork.
 
 | Tab | Groups |
 |---|---|
@@ -147,6 +148,8 @@ leaves a small Tools button. When space is short, spacing and sliders shrink and
 - **Don't move** keeps the chosen images or child bones in place while a bone is edited. It builds on
   `rig.bone_compensate`.
 - **Fix weights** offers cleanup, copy and projection. Each is one flow that previews, then applies or cancels.
+- **Not in slice 2:** Transform values, and a live Don't move switch. Don't move… opens the existing dialog. Fix
+  weights lists the existing preview, apply and cancel commands, which need the Weights panel open.
 - The **View** button holds display switches, camera commands and image reload.
 
 ## Animation panel
@@ -168,19 +171,19 @@ Search lists actions with their current location and active shortcut. Unavailabl
 explain why. Held keys, and commands that need keyboard focus in the tree, Dopesheet or Graph, are left out
 because the search dialog takes that focus. They remain in the shortcut settings.
 
-Open it from the project bar or the logo menu. `editor.command_search` has no default binding yet.
+Open it from the project bar, the logo menu or `cmd + K`.
 
-## Open decisions
+## Owner decisions for slice 2
 
-These need owner approval before the related slice. Existing bindings stay unchanged until then.
+Approved on 2026-12-22.
 
-1. **Setup/Animate shortcut.** The default `cmd + TAB` may be reserved by macOS for app switching, and
-   physical delivery is unverified. Choose an additional or replacement binding.
-2. **Command search shortcut.** `F3` is already bound to Tree search next. Choose a free binding.
-3. **Placement rule in the project instructions.** Current rules keep persistent controls in dock panels. The
-   viewport tool panel is an approved exception. `AGENTS.md`, the agent workflow and the visual system need the
-   same wording before the Tools dock is retired.
-4. **Custom layouts.** Decide how saved layouts that contain the Tools and Viewport docks migrate.
+1. **Tool panel position.** A thin strip directly below the viewport.
+2. **Shortcuts.** `cmd + K` opens command search. `cmd + E` is a second Setup/Animate binding beside `cmd + TAB`.
+   `F5` to `F8` open Rig, Mesh, Weights and Animate. Saved custom shortcut profiles keep their own bindings.
+3. **Placement rule.** The active tab's tools live in the viewport tool panel, and display and camera controls live
+   in the View button. `AGENTS.md` and the agent workflow carry the same sentence.
+4. **Custom layouts.** Saved layouts move to `workspace/v3/` automatically. The `workspace/v1/` and `workspace/v2/`
+   keys stay unchanged as the backup. Edited Deformation and Rig Controls layouts become custom layouts.
 
 ## Implementation slices
 
@@ -194,12 +197,12 @@ and Windows.
 | 3. Properties | Move 29 property dialogs into sections, one object type at a time | Same values, validation and undo steps as the replaced dialog. |
 | 4. Animation panel | Full-width default, footer, Options | Existing timeline, graph, keyboard and rendering tests pass. |
 
-Slice 1 reuses registered actions and carries the least risk. Slice 3 is the largest.
+Slice 3 is the largest.
 
 ## Evidence and limits
 
 The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
-not run editor code. Slice 1 has partial native macOS evidence. Windows, screen reader and
+not run editor code. Slices 1 and 2 have partial native macOS evidence. Windows, screen reader and
 performance evidence does not exist for this design.
 
 ## Command map

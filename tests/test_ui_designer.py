@@ -77,10 +77,11 @@ class SurfaceInventoryTests(unittest.TestCase):
         actions = snapshot["actions"]
         ids = [a["id"] for a in actions]
         self.assertEqual(len(ids), len(set(ids)), "action ids must be unique")
-        self.assertEqual(len(snapshot["docks"]), 8)
-        self.assertEqual(len(snapshot["toolbar"]), 15)
-        self.assertEqual(len(snapshot["viewport_panel"]["display"]), 7)
-        self.assertEqual(len(snapshot["viewport_panel"]["view"]), 5)
+        self.assertEqual(len(snapshot["docks"]), 6)
+        self.assertEqual(len(snapshot["tool_groups"]), 13)
+        self.assertEqual([g["tab"] for g in snapshot["tool_groups"]],
+                         ["Rig"] * 3 + ["Mesh"] * 3 + ["Weights"] * 2 + ["Animate"] * 5)
+        self.assertEqual(len(snapshot["view_button"]), 20)
         homes = set(snapshot["menus"])
         self.assertEqual(homes, {a["home"] for a in actions})
         for action in actions:
@@ -89,13 +90,11 @@ class SurfaceInventoryTests(unittest.TestCase):
                 self.assertTrue(designer.ACTION_ID.match(action["id"]), action["id"])
             self.assertTrue(action["label"], action["id"])
             self.assertIn(action["home"], homes)
-            self.assertIn(action["ui_owner"], {"tools-panel", "viewport-panel", "dialog", "menu"})
-        self.assertEqual(sum(a["ui_owner"] == "tools-panel" for a in actions), 15)
-        self.assertEqual(sum(a["ui_owner"] == "viewport-panel" for a in actions), 12)
-        self.assertEqual(sum(not a["menu_entry"] for a in actions), 27)
-        for action in actions:
-            self.assertEqual(action["menu_entry"],
-                             action["ui_owner"] not in {"tools-panel", "viewport-panel"}, action["id"])
+            self.assertIn(action["ui_owner"], {"viewport-tools", "view-button", "project-bar",
+                                                 "animation-panel", "dialog", "menu"})
+        without_menu = {a["id"] for a in actions if not a["menu_entry"]}
+        self.assertEqual(len(without_menu), 36)
+        self.assertLessEqual(without_menu, set(designer.TOOL_IDS) | set(designer.VIEW_IDS) | set(designer.PANEL_CONTROLS))
 
     def test_every_action_has_one_home(self):
         catalog = designer.read("editor/input/command_catalog.cpp")
@@ -130,11 +129,9 @@ class SurfaceInventoryTests(unittest.TestCase):
         for action_id in ("editor.selection.draw_order_top", "animation.interpolation.bezier.graph"):
             self.assertIn(action_id, by_id)
 
-    def test_every_toolbar_action_has_a_row(self):
-        snapshot = designer.inventory_snapshot()
-        ids = {a["id"] for a in snapshot["actions"]}
-        missing = [t["id"] for t in snapshot["toolbar"] if t["id"] not in ids]
-        self.assertEqual(missing, [])
+    def test_every_viewport_control_is_registered(self):
+        ids = {a["id"] for a in designer.inventory_snapshot()["actions"]}
+        self.assertEqual([i for i in designer.TOOL_IDS + designer.VIEW_IDS if i not in ids], [])
 
     def test_known_registration_sites(self):
         by_id = {a["id"]: a for a in designer.inventory_snapshot()["actions"]}
@@ -149,10 +146,10 @@ class SurfaceInventoryTests(unittest.TestCase):
         self.assertEqual(by_id["view.tree"]["home"], "Views")
         self.assertEqual(by_id["view.tools"]["home"], "Views")
         self.assertEqual(by_id["view.viewport_display"]["label"], "Viewport Display")
-        self.assertEqual(by_id["viewport.grid"]["ui_owner"], "viewport-panel")
+        self.assertEqual(by_id["viewport.grid"]["ui_owner"], "view-button")
         self.assertEqual(by_id["settings.viewport"]["ui_owner"], "dialog")
         self.assertEqual(by_id["tool.translate"]["home"], "View")
-        self.assertEqual(by_id["tool.translate"]["ui_owner"], "tools-panel")
+        self.assertEqual(by_id["tool.translate"]["ui_owner"], "viewport-tools")
         self.assertFalse(by_id["tool.translate"]["menu_entry"])
         self.assertFalse(by_id["viewport.grid"]["menu_entry"])
         self.assertFalse(by_id["animation.mode"]["menu_entry"])
@@ -232,13 +229,13 @@ class SurfaceInventoryTests(unittest.TestCase):
         second = designer.render_markdown(designer.inventory_snapshot())
         self.assertEqual(first, second)
         self.assertIn("## Panel and surface placement rule", first)
-        self.assertIn("| Tools panel |", first)
-        self.assertIn("| Viewport panel |", first)
+        self.assertIn("| Viewport tools |", first)
+        self.assertIn("| View button |", first)
         self.assertIn("| Side dock panel |", first)
         self.assertIn("| Viewport |", first)
         self.assertIn("| Menu and shortcut |", first)
-        self.assertIn("## Tools panel", first)
-        self.assertIn("## Viewport panel", first)
+        self.assertIn("## Viewport tools", first)
+        self.assertIn("## View button", first)
         self.assertIn("## Grouped menus", first)
         self.assertIn("### Animation", first)
         self.assertIn("`dynamo.animation-menu.playback`", first)

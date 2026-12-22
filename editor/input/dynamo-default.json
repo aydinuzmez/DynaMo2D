@@ -189,6 +189,13 @@
     },
     {
       "category": "DynaMo",
+      "action": "editor.command_search",
+      "bindings": [
+        "cmd + K"
+      ]
+    },
+    {
+      "category": "DynaMo",
       "action": "mesh.bind_stack_strength",
       "bindings": []
     },
@@ -418,6 +425,34 @@
       "bindings": []
     },
     {
+      "category": "DynaMo",
+      "action": "workspace.animation",
+      "bindings": [
+        "F8"
+      ]
+    },
+    {
+      "category": "DynaMo",
+      "action": "workspace.mesh_editing",
+      "bindings": [
+        "F6"
+      ]
+    },
+    {
+      "category": "DynaMo",
+      "action": "workspace.rigging",
+      "bindings": [
+        "F5"
+      ]
+    },
+    {
+      "category": "DynaMo",
+      "action": "workspace.weight_painting",
+      "bindings": [
+        "F7"
+      ]
+    },
+    {
       "category": "General",
       "action": "Next Skin",
       "bindings": [
@@ -450,7 +485,8 @@
       "category": "General",
       "action": "Setup/Animate Mode",
       "bindings": [
-        "cmd + TAB"
+        "cmd + TAB",
+        "cmd + E"
       ]
     },
     {

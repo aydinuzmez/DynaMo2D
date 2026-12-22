@@ -34,6 +34,7 @@
 #include <ranges>
 #include <type_traits>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QScrollArea>
 #include <QToolButton>
@@ -202,24 +203,19 @@ class RigControls {
         controls_dock->setTitleBarWidget(new DockTabHeader(window, *controls_dock));
         auto* controls_panel = new QWidget(controls_dock);
         auto* controls_layout = new QVBoxLayout(controls_panel);
-        auto* control_buttons = new QHBoxLayout;
-        for (const auto* id : {"rig.controls.add", "rig.controls.edit", "rig.controls.reset"}) {
+        // Two columns keep the tab as narrow as Inspector, which shares its dock area.
+        auto* control_buttons = new QGridLayout;
+        control_buttons->setColumnStretch(2, 1);
+        int position = 0;
+        for (const auto* id : {"rig.controls.add", "rig.controls.edit", "rig.controls.reset",
+                               "rig.controls.animate", "rig.controls.key"}) {
             auto* button = new QToolButton(controls_panel);
             button->setObjectName(QString::fromLatin1(id));
             button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-            control_buttons->addWidget(button);
+            control_buttons->addWidget(button, position / 2, position % 2);
+            ++position;
         }
-        control_buttons->addStretch();
         controls_layout->addLayout(control_buttons);
-        auto* animation_buttons = new QHBoxLayout;
-        for (const auto* id : {"rig.controls.animate", "rig.controls.key"}) {
-            auto* button = new QToolButton(controls_panel);
-            button->setObjectName(QString::fromLatin1(id));
-            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-            animation_buttons->addWidget(button);
-        }
-        animation_buttons->addStretch();
-        controls_layout->addLayout(animation_buttons);
         controls_list_ = new QListWidget(controls_panel);
         controls_list_->setObjectName("rig.controls.list");
         controls_list_->setAccessibleName("Rig control selection");
@@ -888,7 +884,8 @@ class RigControls {
                                            [this](input::Trigger) {
                                                viewport_.set_pose_mode(!viewport_.authoring_pose());
                                                pose_action_->setChecked(viewport_.authoring_pose());
-                                           }, {}, input::EditorMode::setup});
+                                           }, {}, input::EditorMode::setup,
+                                           [this] { return viewport_.authoring_pose(); }});
         pose_action_->setCheckable(true);
         QObject::connect(menu, &QMenu::aboutToShow, &window_, [this] {
             pose_action_->setChecked(viewport_.authoring_pose());
@@ -8132,7 +8129,7 @@ class RigControls {
                 context.append(selection_context);
             }
         } else if (!posed || !link) {
-            if (posed) context.append(QStringLiteral("Pose Mode (temporary)"));
+            if (posed) context.append(QStringLiteral("Test pose, setup unchanged"));
             context.append(selection_context);
         }
         if (!preview_context.isEmpty()) context.append(preview_context);

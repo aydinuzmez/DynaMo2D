@@ -1,0 +1,116 @@
+#pragma once
+
+#include <array>
+#include <span>
+
+namespace foundation::input {
+
+/// Workspace tabs in the project bar. Each tab owns one set of viewport tools.
+enum class EditorTab { rig, mesh, weights, animate };
+
+struct EditorTabInfo {
+    EditorTab tab;
+    const char* title;
+    const char* action;
+};
+inline constexpr std::array<EditorTabInfo, 4> editor_tabs{{
+    {EditorTab::rig, "Rig", "workspace.rigging"},
+    {EditorTab::mesh, "Mesh", "workspace.mesh_editing"},
+    {EditorTab::weights, "Weights", "workspace.weight_painting"},
+    {EditorTab::animate, "Animate", "workspace.animation"},
+}};
+
+/// Limits a tool group to the kind of element being edited.
+enum class ToolContext { always, bones, points, warp };
+
+/// A registered action. A null label uses the registered label; a null id separates menu runs.
+struct ToolItem {
+    const char* id;
+    const char* label = nullptr;
+};
+
+/// Buttons, followed by an optional menu button for less frequent commands.
+struct ToolGroup {
+    EditorTab tab;
+    const char* title;
+    ToolContext context;
+    std::span<const ToolItem> buttons;
+    const char* menu_title = nullptr;
+    std::span<const ToolItem> menu{};
+};
+
+namespace tool_items {
+inline constexpr ToolItem rig_tools[] = {
+    {"tool.create", "Create bone"}, {"tool.translate", "Move"}, {"tool.rotate", "Rotate"},
+    {"tool.scale", "Scale"}, {"tool.shear", "Shear"}, {"rig.bone_compensate", "Don't move…"}};
+inline constexpr ToolItem axes[] = {{"editor.tools.local_axes", "Local"}, {"editor.tools.world_axes", "World"}};
+inline constexpr ToolItem test_pose[] = {{"character.pose_mode", "Test pose"}};
+inline constexpr ToolItem pose_more[] = {{"character.reset_pose"}, {"character.commit_pose"}};
+inline constexpr ToolItem mesh_edit[] = {
+    {"mesh.viewport_vertices", "Vertices"}, {"mesh.viewport_edges", "Edges"}, {"mesh.viewport_faces", "Faces"},
+    {"mesh.viewport_uv", "UV"}, {"mesh.viewport_warp", "Warp grid"}};
+inline constexpr ToolItem mesh_change[] = {
+    {"mesh.viewport_insert", "Add point"}, {"mesh.viewport_split", "Split edge"}, {"mesh.viewport_delete", "Delete"}};
+inline constexpr ToolItem mesh_more[] = {
+    {"mesh.viewport_add_face"}, {"mesh.viewport_flip"}, {"mesh.viewport_triangulate"},
+    {"mesh.viewport_triangulate_outline"}, {"mesh.viewport_select_boundary_loop"}, {nullptr},
+    {"mesh.edit"}, {"mesh.edit_warp_lattice"}, {"mesh.stack_viewport_controls"}, {"mesh.drag_attachment_uv"},
+    {nullptr},
+    {"warp.soft.toggle"}, {"warp.soft.radius"}, {"warp.soft.exponent"}, {nullptr},
+    {"ffd.clear_offsets"}, {"warp.clear_offsets"}};
+inline constexpr ToolItem mesh_create[] = {
+    {"mesh.trace_image", "Trace image"}, {"mesh.generate_hull", "Simple hull"}, {"mesh.from_region", "From image…"}};
+inline constexpr ToolItem brush[] = {
+    {"tool.weights", "Paint"}, {"mesh.viewport_weight_add", "Add"}, {"mesh.viewport_weight_subtract", "Subtract"},
+    {"mesh.viewport_weight_replace", "Replace"}, {"mesh.viewport_weight_smooth", "Smooth"},
+    {"mesh.viewport_weight_bone", "Use bone"}};
+inline constexpr ToolItem weight_fixes[] = {
+    {"mesh.show_weights", "Open Weights Panel"}, {nullptr},
+    {"mesh.preview_weight_cleanup"}, {"mesh.apply_weight_cleanup"}, {nullptr},
+    {"mesh.preview_weight_copy"}, {"mesh.apply_weight_copy"}, {nullptr},
+    {"mesh.preview_weight_projection"}, {"mesh.apply_weight_projection"}, {nullptr},
+    {"mesh.preview_boundary_weld"}, {"mesh.apply_boundary_weld"}, {"mesh.cancel_boundary_weld"}};
+inline constexpr ToolItem animate_bones[] = {
+    {"tool.translate", "Move"}, {"tool.rotate", "Rotate"}, {"tool.scale", "Scale"}, {"tool.shear", "Shear"}};
+inline constexpr ToolItem animate_shape[] = {
+    {"mesh.viewport_vertices", "Mesh points"}, {"mesh.viewport_warp", "Warp grid"}};
+inline constexpr ToolItem point_shape[] = {{"ffd.soft.toggle", "Soft select"}, {"ffd.reset_to_setup", "Reset"}};
+inline constexpr ToolItem point_more[] = {
+    {"ffd.translate"}, {"ffd.rotate"}, {"ffd.scale"}, {"ffd.scale_x"}, {"ffd.scale_y"}, {nullptr},
+    {"ffd.copy_pose"}, {"ffd.paste_pose"}, {nullptr},
+    {"ffd.soft.radius"}, {"ffd.soft.exponent"}};
+inline constexpr ToolItem warp_shape[] = {{"warp.soft.toggle", "Soft select"}, {"warp.reset_to_setup", "Reset"}};
+inline constexpr ToolItem warp_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}};
+} // namespace tool_items
+
+inline constexpr std::array<ToolGroup, 13> tool_groups{{
+    {EditorTab::rig, "Tools", ToolContext::always, tool_items::rig_tools},
+    {EditorTab::rig, "Axes", ToolContext::always, tool_items::axes},
+    {EditorTab::rig, "Pose", ToolContext::always, tool_items::test_pose, "Pose", tool_items::pose_more},
+    {EditorTab::mesh, "Edit", ToolContext::always, tool_items::mesh_edit},
+    {EditorTab::mesh, "Change", ToolContext::always, tool_items::mesh_change, "More", tool_items::mesh_more},
+    {EditorTab::mesh, "Create mesh", ToolContext::always, tool_items::mesh_create},
+    {EditorTab::weights, "Brush", ToolContext::always, tool_items::brush},
+    {EditorTab::weights, "Check", ToolContext::always, tool_items::test_pose, "Fix weights", tool_items::weight_fixes},
+    {EditorTab::animate, "Bones", ToolContext::always, tool_items::animate_bones},
+    {EditorTab::animate, "Shape", ToolContext::always, tool_items::animate_shape},
+    {EditorTab::animate, "Axes", ToolContext::bones, tool_items::axes},
+    {EditorTab::animate, "Mesh points", ToolContext::points, tool_items::point_shape, "More", tool_items::point_more},
+    {EditorTab::animate, "Warp grid", ToolContext::warp, tool_items::warp_shape, "More", tool_items::warp_more},
+}};
+
+/// Display switches and camera commands in the View menu.
+inline constexpr ToolItem view_items[] = {
+    {"viewport.frame_all", "Zoom To Fit"}, {"viewport.frame_selection", "Frame Selection"},
+    {"viewport.zoom_100", "Zoom To 100%"}, {"viewport.flip_horizontal", "Flip Horizontally"},
+    {"workspace.maximize_viewport", "Focus View"}, {nullptr},
+    {"viewport.grid", "Show Grid"}, {"viewport.overlays", "Show Selection Overlays"},
+    {"editor.options.show_bones", "Show Bones"}, {"editor.options.bone_names", "Show Bone Names"},
+    {"viewport.wireframe", "Show Wireframe"}, {"viewport.world_axes", "Use World Axes"},
+    {"viewport.filter", "Use Nearest-Neighbor Filtering"}, {"viewport.background", "Use Lighter Background"},
+    {nullptr},
+    {"animation.ghosting"}, {"animation.ghost_options"}, {"rig.reference_visibility"},
+    {"mesh.viewport_bind_overlay"}, {"mesh.stack_preview"}, {"ffd.foldover_overlay"}, {nullptr},
+    {"viewport.reload_images", "Reload Images"}};
+
+} // namespace foundation::input

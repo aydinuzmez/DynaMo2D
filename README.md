@@ -40,7 +40,7 @@ Windows (v1.1) and Linux desktop targets are not available yet.
 
 - **Rigging and skeletal animation** — bones, IK and transform constraints, shared character rigs, linked instances, character-specific overrides and shared animation clips.
 - **Mesh and deformation** — weighted skinning and weight painting, free-form deformation (FFD), nested warps, non-destructive deformation stacks and driven parameters.
-- **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, docked Tools and Viewport panels, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts. Frame Selection and horizontal viewport flip are verified on macOS ARM64 Release.
+- **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, Rig, Mesh, Weights and Animate tabs with matching viewport tools, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts. Frame Selection and horizontal viewport flip are verified on macOS ARM64 Release.
 - **Headless core** — C++23 project operations with stable IDs, undo/redo and project format v6.
 
 ## In development

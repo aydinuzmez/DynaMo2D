@@ -62,4 +62,22 @@ foreach(stage IN ITEMS write read)
     endif()
     message(STATUS "${diagnostics}")
 endforeach()
+if(PREVIOUS_SETTINGS)
+    # Settings recorded with the version that still had Tools and Viewport docks.
+    set(settings "${fixture}/previous.ini")
+    configure_file("${PREVIOUS_SETTINGS}" "${settings}" COPYONLY)
+    execute_process(COMMAND "${PROGRAM}" --project "${project}" --workspace-restart-smoke "${settings}" read
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE diagnostics TIMEOUT ${stage_timeout})
+    file(STRINGS "${PREVIOUS_SETTINGS}" original REGEX "^v[12]")
+    file(STRINGS "${settings}" kept REGEX "^v[12]")
+    file(STRINGS "${settings}" migrated_setup REGEX "^v3.setup.layouts=")
+    file(STRINGS "${settings}" migrated_animate REGEX "^v3.animate.layouts=")
+    if(NOT result STREQUAL "0" OR NOT "${output}${diagnostics}" MATCHES "Workspace cold restart verified both custom layouts" OR
+       "${original}" STREQUAL "" OR NOT "${original}" STREQUAL "${kept}" OR
+       "${migrated_setup}" STREQUAL "" OR "${migrated_animate}" STREQUAL "")
+        file(REMOVE_RECURSE "${fixture}")
+        message(FATAL_ERROR "Previous workspace settings did not migrate (${result}):\n${output}${diagnostics}")
+    endif()
+    message(STATUS "Previous workspace layouts migrated and their original keys are unchanged")
+endif()
 file(REMOVE_RECURSE "${fixture}")

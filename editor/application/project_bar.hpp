@@ -1,6 +1,9 @@
 #pragma once
 
+#include "../input/tool_layout.hpp"
+
 #include <QToolBar>
+#include <array>
 
 class QMainWindow;
 class QMenu;
@@ -24,6 +27,8 @@ class ProjectBar final : public QToolBar {
     void open_menu();
     /// Mirrors document state without changing the project or native title.
     void sync_document(const QString& path, bool dirty, bool can_undo, bool can_redo);
+    /// Marks the active workspace tab.
+    void sync_tab(input::EditorTab tab);
     /// Updates display text after a shortcut profile change.
     void sync_hints(const input::ShortcutManager& shortcuts);
 
@@ -34,6 +39,7 @@ class ProjectBar final : public QToolBar {
     QToolButton* undo_{};
     QToolButton* redo_{};
     QToolButton* search_{};
+    std::array<QToolButton*, input::editor_tabs.size()> tabs_{};
     const input::ActionRegistry& actions_;
 };
 

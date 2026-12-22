@@ -1,6 +1,8 @@
 #include "../editor/input/command_catalog.hpp"
+#include "../editor/input/tool_layout.hpp"
 #include <algorithm>
 #include <gtest/gtest.h>
+#include <set>
 
 using namespace foundation::input;
 namespace {
@@ -34,9 +36,36 @@ TEST(CommandCatalog, PlacesCommandsAndReportsUnplacedOnes) {
     EXPECT_EQ(command_home("editor.tree.parent"), CommandHome::shortcut);
     EXPECT_FALSE(command_home("rig.not_registered"));
     EXPECT_TRUE(command_location("rig.not_registered").isEmpty());
-    EXPECT_EQ(command_location("tool.rotate"), "Tools panel");
-    EXPECT_EQ(command_location("viewport.grid"), "Viewport panel");
+    EXPECT_EQ(command_location("tool.rotate"), "Viewport tools, Rig");
+    EXPECT_EQ(command_location("mesh.viewport_split"), "Viewport tools, Mesh");
+    EXPECT_EQ(command_location("viewport.grid"), "View button");
     EXPECT_EQ(command_location("rig.ik_create"), "Hierarchy, Add");
+}
+
+TEST(CommandCatalog, ToolTablesUseTheirHomes) {
+    // Weights opens a panel. Its menu entry in the strip is a shortcut to that home.
+    const std::set<QString> elsewhere{"mesh.show_weights"};
+    for (const auto& group : tool_groups) {
+        EXPECT_FALSE(group.buttons.empty());
+        EXPECT_EQ(group.menu_title == nullptr, group.menu.empty()) << group.title;
+        for (const auto& item : group.buttons) {
+            ASSERT_TRUE(item.id && item.label);
+            EXPECT_EQ(command_home(item.id), CommandHome::viewport_tools) << item.id;
+        }
+        for (const auto& item : group.menu)
+            if (item.id && !elsewhere.contains(item.id))
+                EXPECT_EQ(command_home(item.id), CommandHome::viewport_tools) << item.id;
+    }
+    std::set<QString> seen;
+    for (const auto& item : view_items) {
+        if (!item.id) continue;
+        EXPECT_EQ(command_home(item.id), CommandHome::view) << item.id;
+        EXPECT_TRUE(seen.insert(item.id).second) << item.id;
+    }
+    for (std::size_t index = 0; index < editor_tabs.size(); ++index) {
+        EXPECT_EQ(static_cast<std::size_t>(editor_tabs[index].tab), index);
+        EXPECT_EQ(command_home(editor_tabs[index].action), CommandHome::project_bar);
+    }
 }
 
 TEST(CommandCatalog, ExplainsUnavailableCommands) {

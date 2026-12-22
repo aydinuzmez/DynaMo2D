@@ -2863,7 +2863,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     view_menu.setObjectName("dynamo.view-menu");
     input_actions_ = &registry;
     using namespace input;
-    // Panel-owned controls have their primary surface in the Tools or Viewport panel. They stay on
+    // Panel-owned controls have their primary surface in the viewport tool strip or View menu. They stay on
     // the ActionRegistry (shortcuts, availability, Shortcut Settings), but do not repeat in the View menu.
     const auto panel_owned = [](const QString& id) {
         static const std::array ids{
@@ -2979,14 +2979,14 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         mesh_edit_message_ = ffd_soft_selection_ ? QStringLiteral("FFD Soft Selection enabled")
                                                  : QStringLiteral("FFD Soft Selection disabled");
         schedule_draw();
-    }, InputContext::viewport, EditorMode::animate, soft_context);
+    }, InputContext::viewport, EditorMode::animate, soft_context, [this] { return ffd_soft_selection_; });
     const auto warp_soft_context = [this] { return mesh_tool_ == MeshTool::warp && mesh_item(); };
     add("warp.soft.toggle", "Toggle Warp Soft Selection", {}, {}, [this] {
         cancel_input();
         warp_soft_selection_ = !warp_soft_selection_;
         mesh_edit_message_ = warp_soft_selection_ ? QStringLiteral("Warp Soft Selection enabled")
                                                   : QStringLiteral("Warp Soft Selection disabled");
-    }, InputContext::viewport, {}, warp_soft_context);
+    }, InputContext::viewport, {}, warp_soft_context, [this] { return warp_soft_selection_; });
     for (const auto& [id, label, field, minimum, maximum, warp] : std::array{
              std::tuple{"ffd.soft.radius", "FFD Soft Selection Radius…", &Viewport::ffd_soft_radius_, 0., 1.e9, false},
              std::tuple{"ffd.soft.exponent", "FFD Soft Selection Falloff…", &Viewport::ffd_soft_exponent_, 0.1, 10., false},
@@ -3035,7 +3035,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     });
     add("mesh.viewport_bind_overlay", "Toggle Mesh Bind Geometry", {}, {},
         [this] { mesh_bind_overlay_ = !mesh_bind_overlay_; }, InputContext::viewport, {},
-        [this] { return viewport_mesh_record().has_value(); });
+        [this] { return viewport_mesh_record().has_value(); }, [this] { return mesh_bind_overlay_; });
     add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool",
         [toggle_mesh_tool] { toggle_mesh_tool(MeshTool::weights); },
         InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; },
@@ -3052,7 +3052,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_weight_replace", "Weight Paint Replace", WeightPaintMode::replace},
              std::tuple{"mesh.viewport_weight_smooth", "Weight Paint Smooth", WeightPaintMode::smooth}}) {
         add(id, label, {}, {}, [this, mode] { weight_brush_.mode = mode; }, InputContext::viewport,
-            EditorMode::setup, [this] { return mesh_tool_ == MeshTool::weights && mesh_item(); });
+            EditorMode::setup, [this] { return mesh_tool_ == MeshTool::weights && mesh_item(); },
+            [this, mode] { return weight_brush_.mode == mode; });
     }
     const auto transform_active = [this](char tool) {
         return [this, tool] { return mesh_tool_ == MeshTool::none && mode_ == tool; };
@@ -3168,16 +3169,29 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             set_display_preferences(preferences);
         };
     };
-    add("viewport.grid", "Toggle Grid", {}, {}, toggle(&DisplayPreferences::grid));
-    add("editor.options.show_bones", "Show Bones", "Options", "Show Bones", toggle(&DisplayPreferences::bones));
-    add("editor.options.bone_names", "Bone Names", "Options", "Bone Names", toggle(&DisplayPreferences::bone_names));
-    add("viewport.overlays", "Toggle Selection Overlays", {}, {}, toggle(&DisplayPreferences::overlays));
-    add("viewport.wireframe", "Toggle Wireframe", {}, {}, toggle(&DisplayPreferences::wireframe));
-    add("viewport.filter", "Toggle Texture Filtering", {}, {}, toggle(&DisplayPreferences::nearest));
-    add("viewport.background", "Toggle Background", {}, {}, toggle(&DisplayPreferences::light_background));
-    add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; });
-    add("editor.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; });
-    add("editor.tools.world_axes", "World Axes", "Tools", "World Axes", [this] { world_axes_ = true; });
+    const auto shown = [this](PreferenceField field) {
+        return [this, field] { return display_preferences().*field; };
+    };
+    add("viewport.grid", "Toggle Grid", {}, {}, toggle(&DisplayPreferences::grid),
+        InputContext::viewport, {}, {}, shown(&DisplayPreferences::grid));
+    add("editor.options.show_bones", "Show Bones", "Options", "Show Bones", toggle(&DisplayPreferences::bones),
+        InputContext::viewport, {}, {}, shown(&DisplayPreferences::bones));
+    add("editor.options.bone_names", "Bone Names", "Options", "Bone Names", toggle(&DisplayPreferences::bone_names),
+        InputContext::viewport, {}, {}, shown(&DisplayPreferences::bone_names));
+    add("viewport.overlays", "Toggle Selection Overlays", {}, {}, toggle(&DisplayPreferences::overlays),
+        InputContext::viewport, {}, {}, shown(&DisplayPreferences::overlays));
+    add("viewport.wireframe", "Toggle Wireframe", {}, {}, toggle(&DisplayPreferences::wireframe),
+        InputContext::viewport, {}, {}, shown(&DisplayPreferences::wireframe));
+    add("viewport.filter", "Toggle Texture Filtering", {}, {}, toggle(&DisplayPreferences::nearest),
+        InputContext::viewport, {}, {}, shown(&DisplayPreferences::nearest));
+    add("viewport.background", "Toggle Background", {}, {}, toggle(&DisplayPreferences::light_background),
+        InputContext::viewport, {}, {}, shown(&DisplayPreferences::light_background));
+    add("viewport.world_axes", "Toggle World Axes", {}, {}, [this] { world_axes_ = !world_axes_; },
+        InputContext::viewport, {}, {}, [this] { return world_axes_; });
+    add("editor.tools.local_axes", "Local Axes", "Tools", "Local Axes", [this] { world_axes_ = false; },
+        InputContext::viewport, {}, {}, [this] { return !world_axes_; });
+    add("editor.tools.world_axes", "World Axes", "Tools", "World Axes", [this] { world_axes_ = true; },
+        InputContext::viewport, {}, {}, [this] { return world_axes_; });
     add("viewport.reload_images", "Reload Images", {}, {}, [this] { scene_.reload_images(); });
     add("viewport.demo", "Toggle Demo Motion", {}, {}, [this] { animated_ = !animated_; });
     registry.add({"viewport.pan_drag", "Pan Drag", "General", "Pan Drag", InputContext::viewport, false, true,
