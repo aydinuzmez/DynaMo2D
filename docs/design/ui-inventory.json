@@ -1774,7 +1774,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3171",
+   "source": "editor/viewport/viewport.cpp:3173",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -1787,7 +1787,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3170",
+   "source": "editor/viewport/viewport.cpp:3172",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -1915,7 +1915,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3177",
+   "source": "editor/viewport/viewport.cpp:3179",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2041,7 +2041,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3178",
+   "source": "editor/viewport/viewport.cpp:3180",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2055,7 +2055,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2068,7 +2068,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2081,7 +2081,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8051",
+   "source": "editor/application/rig_controls.hpp:8056",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2094,7 +2094,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8048",
+   "source": "editor/application/rig_controls.hpp:8053",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2107,7 +2107,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8054",
+   "source": "editor/application/rig_controls.hpp:8059",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2120,7 +2120,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2133,7 +2133,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2146,7 +2146,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2159,7 +2159,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2172,7 +2172,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2185,7 +2185,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8033",
+   "source": "editor/application/rig_controls.hpp:8038",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2198,7 +2198,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8060",
+   "source": "editor/application/rig_controls.hpp:8065",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2211,7 +2211,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8057",
+   "source": "editor/application/rig_controls.hpp:8062",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2224,7 +2224,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8061",
+   "source": "editor/application/rig_controls.hpp:8066",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2237,7 +2237,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8069",
+   "source": "editor/application/rig_controls.hpp:8074",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2250,7 +2250,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8062",
+   "source": "editor/application/rig_controls.hpp:8067",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2263,7 +2263,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8063",
+   "source": "editor/application/rig_controls.hpp:8068",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2276,7 +2276,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8064",
+   "source": "editor/application/rig_controls.hpp:8069",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2289,7 +2289,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8045",
+   "source": "editor/application/rig_controls.hpp:8050",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2302,7 +2302,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8070",
+   "source": "editor/application/rig_controls.hpp:8075",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2315,7 +2315,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8073",
+   "source": "editor/application/rig_controls.hpp:8078",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2328,7 +2328,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8071",
+   "source": "editor/application/rig_controls.hpp:8076",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2341,7 +2341,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8072",
+   "source": "editor/application/rig_controls.hpp:8077",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2354,7 +2354,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:8042",
+   "source": "editor/application/rig_controls.hpp:8047",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4290,7 +4290,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3192",
+   "source": "editor/viewport/viewport.cpp:3194",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4349,7 +4349,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3186",
+   "source": "editor/viewport/viewport.cpp:3188",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4409,7 +4409,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3192",
+   "source": "editor/viewport/viewport.cpp:3194",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4422,7 +4422,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3192",
+   "source": "editor/viewport/viewport.cpp:3194",
    "registered_through": "registry.add (selection.<set|add>.<n>)",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4698,7 +4698,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3175",
+   "source": "editor/viewport/viewport.cpp:3177",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4711,7 +4711,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3180",
+   "source": "editor/viewport/viewport.cpp:3182",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4725,7 +4725,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3174",
+   "source": "editor/viewport/viewport.cpp:3176",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4738,7 +4738,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3156",
+   "source": "editor/viewport/viewport.cpp:3158",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4751,7 +4751,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3153",
+   "source": "editor/viewport/viewport.cpp:3155",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4764,7 +4764,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3154",
+   "source": "editor/viewport/viewport.cpp:3156",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4777,7 +4777,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3169",
+   "source": "editor/viewport/viewport.cpp:3171",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4790,7 +4790,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3172",
+   "source": "editor/viewport/viewport.cpp:3174",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4803,7 +4803,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3181",
+   "source": "editor/viewport/viewport.cpp:3183",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -4816,7 +4816,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3179",
+   "source": "editor/viewport/viewport.cpp:3181",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4829,7 +4829,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3173",
+   "source": "editor/viewport/viewport.cpp:3175",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4842,7 +4842,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3176",
+   "source": "editor/viewport/viewport.cpp:3178",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4856,7 +4856,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3160",
+   "source": "editor/viewport/viewport.cpp:3162",
    "registered_through": "helper add",
    "ui_owner": "viewport-panel",
    "menu_entry": false
@@ -4869,7 +4869,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/viewport/viewport.cpp:3183",
+   "source": "editor/viewport/viewport.cpp:3185",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true

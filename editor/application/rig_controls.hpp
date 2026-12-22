@@ -2508,6 +2508,10 @@ class RigControls {
     bool exercise_attachment_authoring() {
         const auto fail = [](int line) { qWarning() << "Attachment authoring failed" << line; return false; };
         auto& project = viewport_.document();
+        // Recovery leaves loose artwork behind. Root siblings sort by persistent id, and ids allocated after a
+        // reopen use a new random scope, so that artwork could otherwise cover this rig in some runs.
+        for (const auto id : project.children({}))
+            if (!project.execute(DeleteObject{id})) return fail(__LINE__);
         const auto directory = QDir(QFileInfo(viewport_.project_path()).absolutePath());
         const std::array image_names{"fixture-red.png", "fixture-green.png", "fixture-blue.png"};
         for (std::size_t i = 0; i < image_names.size(); ++i) {
@@ -4574,8 +4578,9 @@ class RigControls {
             return fail(__LINE__);
         const auto check_half = [&](const auto& masked, const auto& full) {
             // A half-plane splits the red quad. Rounding the two pixel edges can
-            // change area by one column; the separate blue quad must be identical.
-            if (same_extent(masked, full) && masked->red && masked->blue && full->red &&
+            // change area by one column; the separate blue quad must be identical and fully framed.
+            // The first key can resize the Animation dock, so the viewport height may differ.
+            if (masked && full && masked->width == full->width && full->red == full->blue && masked->red && masked->blue && full->red &&
                 full->blue == masked->blue && full->red >= masked->red * 19 / 10 &&
                 full->red <= masked->red * 21 / 10 &&
                 masked->sum_x * full->red > full->sum_x * masked->red) return true;

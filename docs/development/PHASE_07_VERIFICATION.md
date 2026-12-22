@@ -2612,16 +2612,18 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 - Background preset: 134 of 134 tests passed, including the new `editor.command-catalog` test for homes, unavailable reasons, filtering and ranking.
 - UI inventory suite: 17 of 17 passed. It fails when a registered action has no home, when the catalog names an action that no longer exists, or when an Add or item menu command is missing from its menu source. The corrected inventory lists 344 actions.
-- Native preset: 57 of 60 passed in the full macOS ARM64 run on the integrated change. `editor.workspaces` passed after its first run exposed 11 actions without a home and a compact width check that assumed six quick buttons. A final button styling edit followed. The build, the background preset and `editor.workspaces` were rerun after it.
+- Native preset, first complete run on the integrated change: 57 of 60 passed on macOS ARM64. `editor.workspaces` passed after its first run exposed 11 actions without a home and a compact width check that assumed six quick buttons. A final button styling edit followed. The build, the background preset and `editor.workspaces` were rerun after it.
 - A live window capture confirmed the project bar, + Add and the item menu button.
 
-Open native failures, all reproduced with the editor sources from `7632e07`:
+Three failures in that run also occurred with the editor sources from `7632e07`. All three were resolved, and the native preset then passed 60 of 60 on the final code, with 134 background and 17 inventory tests.
 
-| Test | Result | Observation |
+| Test | Cause | Resolution |
 |---|---|---|
-| `editor.clipping-attachment` | Fails on every run | Masked and full captures differ by 8 px in height. Also fails with the editor sources from `9974d87`. |
-| `editor.gpu-viewport-topology` | Fails on every run | `mesh.viewport_split` does not commit. Also fails with the editor sources from `9974d87`. |
-| `editor.attachment-authoring` | Intermittent | Failed 4 of 5 previous-source runs and 3 of 5 new runs. |
+| `editor.clipping-attachment` | Product defect. Zoom To Fit and Frame Selection used the size from the last drawn frame, so framing after the Animate layout change cropped the artwork. The test also required an unchanged viewport height, while the first key resizes the Animation dock by 4 logical px. | Framing now reads the current viewport size. The test compares width and requires both quads to be fully framed. It fails without the product fix. |
+| `editor.gpu-viewport-topology` | Outdated test. Split Mesh Edge is available only in the Tools panel, which this fixture does not create. | The test matches bound command ids and dispatches panel-only commands through the ActionRegistry. |
+| `editor.attachment-authoring` | Order-dependent fixture. Loose artwork from the preceding recovery step sometimes covered the rig. | The fixture removes that artwork first. It passed 8 of 8 repeats. |
+
+Open design question: siblings sort by persistent object id. Each allocation scope is random, so objects added after a project is reopened can sort before or after existing siblings. The order is stable once created, but it does not follow creation order. No ordering or format change was made.
 
 Early `editor.workspaces` repeats also failed three times at different steps, including a missing active window. One step gave no message, so the cause is unconfirmed. In the later alternating comparison the previous and new editors each passed 14 of 14. The project bar check now names the failing line.
 

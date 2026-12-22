@@ -3148,6 +3148,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                 all.expand(knot.outgoing.position);
             }
         }
+        // A layout change may precede the next draw, which normally refreshes these dimensions.
+        if (!size().isEmpty()) camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
         camera_.frame(all);
     };
     add("viewport.frame_all", "Zoom To Fit", "General", "Zoom To Fit", [frame] { frame(false); });

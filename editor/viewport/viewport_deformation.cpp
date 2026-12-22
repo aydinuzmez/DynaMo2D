@@ -5074,14 +5074,21 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto menu_action = [&](const char* id) {
         trace_topology("lookup", id);
         input_actions_->refresh_availability();
-        const auto definition = input_actions_->actions().find(QString::fromLatin1(id));
-        if (definition == input_actions_->actions().end()) return false;
+        const auto command = QString::fromLatin1(id);
+        bool projected = false;
         for (auto* action : window.findChildren<QAction*>()) {
-            if (action->text() == definition->second.label && action->isEnabled()) {
+            if (action->data().toString() != command) continue;
+            projected = true;
+            if (action->isEnabled()) {
                 action->trigger();
                 trace_topology("returned", id);
                 return true;
             }
+        }
+        // This fixture has no Tools panel. Its commands have no menu item and dispatch through the registry.
+        if (!projected && input_actions_->invoke(command)) {
+            trace_topology("returned", id);
+            return true;
         }
         trace_topology("unavailable", id);
         return false;
