@@ -16,15 +16,15 @@ const open = currentDevelopment(snapshot.items);
  <div class="hero">
   <div><p class="kicker">Open-source 2D animation</p><h1>Build rigs.<br />Bring them to life.</h1>
    <p class="lead">DynaMo is a native skeletal animation editor and runtime project. Author shared rigs, animate linked characters, and shape textured meshes in the viewport.</p>
-   <div class="hero-actions"><a class="button primary" href={base+'/roadmap/'}>Explore the roadmap</a><a class="button" href={base+'/download/'}>Build from source</a></div>
+   <div class="hero-actions"><a class="button primary" href={base+'/download/'}>Download for macOS</a><a class="button" href={base+'/roadmap/'}>Explore the roadmap</a></div>
   </div>
   <img src={logo} width="256" height="256" alt="DynaMo logo" />
  </div>
  <section class="panel release-progress" aria-labelledby="release-progress-title">
   <div class="release-progress-row">
    <div>
-    <h2 id="release-progress-title">Road to v1.0</h2>
-    <span>First stable release target <strong>v1.0.0 for macOS ARM64</strong></span>
+    <h2 id="release-progress-title">v1.0.0 is available</h2>
+    <span>First release for <strong>macOS ARM64</strong>, published 21 December 2026</span>
    </div>
    <div class="release-total">
     <strong>{coverage.percentage}%</strong>
@@ -32,7 +32,7 @@ const open = currentDevelopment(snapshot.items);
    </div>
   </div>
   <progress value={coverage.percentage} max="100" aria-label="Verified feature coverage"></progress>
-  <p>{progress.completed} of {progress.total} historical Core phases complete · <a href={base+'/roadmap/#release-overview'}>{readiness.ready ? 'Release gates passed' : 'Release gates open'}</a></p>
+  <p>{progress.completed} of {progress.total} historical Core phases complete · <a href={base+'/roadmap/#release-overview'}>{readiness.ready ? 'Release gates passed' : 'Some release checks remain open'}</a></p>
   <section class="current-development" aria-labelledby="current-development-title">
    <h3 id="current-development-title">Current development</h3>
    {open.length ? <ul>
@@ -51,9 +51,9 @@ const open = currentDevelopment(snapshot.items);
   </div>
  </section>
  <section class="grid homepage-status" aria-label="Project status">
-  <article class="panel"><p class="kicker">Implemented</p><h2>Native rigging and animation</h2><p>Shared rigs, keyframes, deformation, docked editor panels and verified keyboard UX on macOS.</p><a href={base+'/features/'}>Feature coverage</a></article>
+  <article class="panel"><p class="kicker">Implemented</p><h2>Native rigging and animation</h2><p>Shared rigs, keyframes, deformation, Python scripting, local MCP and a Unity runtime on macOS.</p><a href={base+'/features/'}>Feature coverage</a></article>
   <article class="panel"><p class="kicker">In development</p><h2>Current work</h2><p>Follow active work and its verification results.</p><a href={base+'/roadmap/'}>Inspect the verification results</a></article>
-  <article class="panel"><p class="kicker">Planned</p><h2>Connected production tools</h2><p>Python, MCP, motion tracking and game runtimes.</p><a href={base+'/docs/'}>Read the technical documentation</a></article>
+  <article class="panel"><p class="kicker">Planned</p><h2>Connected production tools</h2><p>Windows desktop support, an Unreal runtime and motion tracking.</p><a href={base+'/docs/'}>Read the technical documentation</a></article>
  </section>
  <p class="homepage-contribute"><a href={base+'/community/'}>Contribute to DynaMo</a></p>
 </Site>

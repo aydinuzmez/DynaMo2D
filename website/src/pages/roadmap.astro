@@ -37,21 +37,21 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   </nav>
   <div class="panel roadmap-overview">
    <div>
-    <h2>Road to v1.0</h2>
+    <h2>v1.0.0 for macOS ARM64</h2>
     <p class="roadmap-number"><strong>{coverage.percentage}%</strong> Core coverage verified ({coverage.verified}/{coverage.total} requirements)</p>
     <progress value={coverage.verified} max={coverage.total} aria-label="Verified Core requirements"></progress>
     <p>{phases.completed}/{phases.total} historical Core phases complete</p>
    </div>
    <div>
-    <p><strong>{readiness.ready ? 'All release gates passed' : 'Release gates open'}</strong></p>
-    <p>v1.0 targets macOS ARM64 with Metal. Windows x64 with D3D12 targets v1.1.</p>
+    <p><strong>{readiness.ready ? 'All release gates passed' : 'Some release checks remain open'}</strong></p>
+    <p>v1.0.0 was published on 21 December 2026 as an <a href={base+'/download/'}>unsigned DMG</a>. Windows x64 with D3D12 and the Unreal runtime target v1.1.</p>
     <a class="button primary" href="#full-audit">Explore the complete roadmap</a>
    </div>
   </div>
  </header>
  <section class="panel section" aria-labelledby="editor-uiux-title">
   <h2 id="editor-uiux-title">Editor UI/UX pass</h2>
-  <p>Completed in the v1.0 editor scope and verified on macOS ARM64 Release: Rig, Mesh, Weights and Animate tabs, a viewport tool strip with a View button, a stable dock map, task-grouped top-level menus, accessible labels and descriptions, explicit keyboard focus order, active-profile shortcut hints and Restore Defaults feedback.</p>
+  <p>Verified on macOS ARM64 Release: a stable dock map, task-grouped menus, accessible labels and descriptions, explicit keyboard focus order, active-profile shortcut hints and Restore Defaults feedback. After v1.0.0, development added Rig, Mesh, Weights and Animate tabs and a viewport tool strip with a View button.</p>
   <p>Windows native keyboard, mnemonic and screen-reader verification remains open. See the <a href={repo+'docs/design/EDITOR_VISUAL_SYSTEM.md'}>editor visual system</a> and <a href={repo+'docs/design/EDITOR_UX.md'}>UX model</a>.</p>
  </section>
  <div class="roadmap-columns section">
@@ -63,13 +63,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   </section>
   <section aria-labelledby="release-overview">
    <h2 id="release-overview">Release Plan</h2>
-   <h3 id="release-blockers">Main v1.0 blockers</h3>
+   <h3 id="release-blockers">Open v1.0 checks</h3>
    <p>{blockers.map(gate => gate.title).join(' · ') || 'All release gates passed.'}</p>
    <details>
     <summary>Release gate status and evidence</summary>
     {[['v1.0', readiness.gates], ['v1.1', windowsGates]].map(([release, rows]) => <div class="contents">
      <h3>{release}</h3>
-     {release === 'v1.1' && <p>Hosted Windows builds and tests continue during v1.0 development. Windows desktop acceptance covers Direct3D 12, physical input, full editor workflows and the installer.</p>}
+     {release === 'v1.1' && <p>Hosted Windows builds and tests continue. Windows desktop acceptance covers Direct3D 12, physical input, full editor workflows and the installer.</p>}
      <ul>{rows.map(gate => <li><strong>{gate.title}</strong> · {gate.verification}
       {gate.roadmap_ids?.filter(workLink).map(id => <span> · <a href={workLink(id)}>{id}</a></span>)}
      </li>)}</ul>
