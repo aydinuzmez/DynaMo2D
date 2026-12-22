@@ -68,8 +68,44 @@ Setup/Animate switch. The status line states what an edit affects.
 
 The other two presets are absorbed:
 
-- **Deformation:** Animate offers Edit: Bones or Mesh points. Deformers are added and edited in Properties.
+- **Deformation:** Animate offers Edit: Bones, Mesh points or Warp grid. Deformers are added and edited in Properties.
 - **Rig Controls:** the Controls panel, available in every tab.
+
+## Feature map
+
+Every object type in the engine has the same four places: created in + Add or its owner's Properties, found in
+Hierarchy, edited in Properties or the viewport, and keyed in Animation when it has an animation channel.
+
+| Feature | Find in Hierarchy | Edit | Key |
+|---|---|---|---|
+| IK, Aim, Transform, Path and Physics constraints | Constraints folder. The constrained bone's Properties links to it. | Properties | Mix, IK bend, target, transform influences, path values, physics values |
+| FFD | Under its image | Animate, Edit: Mesh points | Offset X and Y |
+| Warp grid | Under its image | Setup grid in Mesh. Motion in Animate, Edit: Warp grid. | Strength and grid points |
+| Deformation order | Image Properties, Deform | FFD, warp and affine stages can be ordered. Weights always run last. | Stage strength |
+| Mesh | Under its slot | Mesh tab | Through FFD and warp |
+| Weights | Image Properties | Weights tab | Not keyed |
+| Slot color, image and draw order | Slot and Draw order folder | Properties | Tint, attachment, draw order |
+| Image sequence | Image Properties | Properties | Frame, rate, mode |
+| Path, bounding box, clipping shape, point | Under their slot | Properties and viewport | Not keyed directly |
+| Skins | Skins folder | Properties | Not keyed |
+| Rig controls and drives | Controls panel | Controls and Properties | Control value |
+| Events | Events folder and event row | Animation | Frame markers |
+| Linked characters | Hierarchy | Properties | Through their clips |
+
+## Data flow from code to UI
+
+The interface reads the feature set from code. Panels do not keep separate hand-written lists.
+
+| Interface | Source in code |
+|---|---|
+| Menus, + Add, row menu, search | `ActionRegistry` id, label, mode and availability |
+| Hierarchy icon and folder | Object type in `RigDefinition` |
+| Properties fields | The property table in `inspector_properties.hpp` |
+| Key buttons and Animation rows | `AnimationChannel` of the property |
+
+`Action` has no home or unavailable-reason field today, so slice 1 adds both. Tests must fail when a new action,
+object type, constraint kind or animation channel has no home. Some fields, including IK softness, stretch and
+compress, and clipping and path settings, are not in the property table yet and are added in slice 3.
 
 ## Hierarchy
 
@@ -88,7 +124,8 @@ Sections depend on the selected object. Fields edit in place and replace the mat
 |---|---|
 | Bone | Transform, Bone, Constraints with Add constraint |
 | Slot | Slot, Image |
-| Image | Image, Mesh, Deformers with Add deformer |
+| Image | Image, Mesh, Deform in stack order with Add deformer |
+| Constraint, FFD, warp grid, slot attachment, skin, animation | Fields of that type, see [feature map](#feature-map) |
 
 ## Viewport
 
@@ -98,9 +135,9 @@ leaves a small Tools button. When space is short, spacing and sliders shrink and
 | Tab | Groups |
 |---|---|
 | Rig | Tools (Create bone, Test pose), Transform values, Axes, Don't move |
-| Mesh | Edit (Vertices, Edges, Faces, UV), Change (Add point, Split edge, Delete, More), Create mesh (Trace image, Simple hull) |
+| Mesh | Edit (Vertices, Edges, Faces, UV, Warp grid), Change (Add point, Split edge, Delete, More), Create mesh (Trace image, Simple hull) |
 | Weights | Brush (Add, Subtract, Replace, Smooth), Size and Strength, Check (Test pose, Fix weights) |
-| Animate | Edit (Bones, Mesh points), Transform values with key buttons, Axes |
+| Animate | Edit (Bones, Mesh points, Warp grid), Transform values with key buttons, Axes for bones or Shape (Soft select, Reset, More) for points |
 
 - **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
   "Test pose, setup unchanged" while it is active.
