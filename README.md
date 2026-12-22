@@ -14,7 +14,7 @@ DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in
 
 ## Release status
 
-**v1.0.0, the first macOS ARM64 release, was published on 21 December 2026 with all 86 professional 2D animation requirements targeted at v1.0 verified on macOS ARM64.** The Unreal runtime, the remaining applicable requirement, targets v1.1. Windows x64 desktop support targets v1.1.0. Windows builds and applicable hosted tests continue. Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. [Live progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/roadmap/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
+**v1.0.0, the first macOS ARM64 release, was published on 21 December 2026 with all 86 professional 2D animation requirements targeted at v1.0 verified on macOS ARM64.** The Unreal runtime, the remaining applicable requirement, targets v1.1. Windows x64 desktop support targets v1.1.0. Windows builds and applicable hosted tests continue. Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. [Live progress](https://aydinuzmez.github.io/DynaMo2D/progress/) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/progress/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
 
 ## Installation (macOS)
 

@@ -1,0 +1,39 @@
+---
+import Site from '../layouts/Site.astro';
+import paths from '../../public-doc-paths.json';
+const repo = 'https://github.com/aydinuzmez/DynaMo2D';
+const source = (path) => repo+'/blob/develop/'+path;
+const groups = [
+ ['Getting started', ['docs/development/BUILD_GUIDE.md','docs/development/TESTING_GUIDE.md','README.md','CONTRIBUTING.md']],
+ ['Architecture and formats', paths.filter(p => /^docs\/(architecture|decisions|api)\//.test(p))],
+ ['Editor workflows and specifications', paths.filter(p => /^docs\/(design|phases)\//.test(p))],
+ ['Verification and performance', paths.filter(p => /VERIFICATION|PERFORMANCE_BASELINE|KNOWN_LIMITATIONS/.test(p))],
+];
+const label = (path) => path.split('/').at(-1).replace('.md','').replace(/^\d+-/, '').replace(/[-_]/g,' ').toLowerCase().replace(/^./, c=>c.toUpperCase());
+---
+<Site title="Documentation">
+ <h1>Documentation</h1>
+ <p class="lead">Guides, architecture notes and test records.</p>
+  <label class="search">Search documentation<input id="docs-search" type="search" /></label><p id="docs-empty" role="status" hidden>No matching documents.</p>
+  {groups.map(([name, docs]) => <section class="section" data-doc-group><h2>{name}</h2><ul class="doc-list">{docs.map(path => <li data-doc={path}><a href={source(path)}>{label(path)}</a></li>)}</ul></section>)}
+  <script>
+  const search = document.querySelector<HTMLInputElement>('#docs-search');
+  search?.addEventListener('input', () => {
+   const term = search.value.trim().toLowerCase();
+   let visible = 0;
+   for (const group of document.querySelectorAll<HTMLElement>('[data-doc-group]')) {
+    let matches = 0;
+    for (const item of group.querySelectorAll<HTMLElement>('[data-doc]')) {
+     item.hidden = !(`${item.textContent} ${item.dataset.doc}`.toLowerCase().includes(term));
+     matches += Number(!item.hidden);
+    }
+    group.hidden = !matches; visible += matches;
+   }
+   document.querySelector<HTMLElement>('#docs-empty')!.hidden = !!visible;
+  });
+  </script>
+ <section class="section" aria-labelledby="community">
+  <h2 id="community">Take part</h2>
+  <ul><li><a href={repo+'/issues'}>Report a problem or suggest an idea</a></li><li><a href={source('CONTRIBUTING.md')}>Contribute</a></li><li><a href={source('SECURITY.md')}>Report a security concern</a></li><li><a href="https://github.com/users/aydinuzmez/projects/3">Follow the project board</a></li></ul>
+ </section>
+</Site>

@@ -1,59 +1,40 @@
 ---
-import logo from "../../../assets/branding/web/dynamo-256.webp?url";
+import { Image } from 'astro:assets';
+import editor from '../assets/editor-animate.webp';
 import Site from '../layouts/Site.astro';
-import { activePhaseProgress, currentDevelopment, phaseProgress, professionalCoverage, releaseReadiness } from '../lib/phase-progress.mjs';
-import featureAudit from '../../../docs/development/professional-feature-coverage.json';
-import gates from '../../../docs/development/release-gates.json';
+import { editorPlan } from '../lib/editor-plan.mjs';
 import snapshot from '../../public/data/roadmap.json';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const coverage = professionalCoverage(featureAudit.requirements);
-const progress = phaseProgress(snapshot.items, coverage);
-const active = progress.active.map(phase => ({phase, ...activePhaseProgress(snapshot.items, phase, true)}));
-const readiness = releaseReadiness(snapshot.items, coverage, gates);
-const open = currentDevelopment(snapshot.items);
+const plan = editorPlan(snapshot.items);
+const features = [
+ ['Rigs that move', 'Bones, skins, IK, path and physics constraints.'],
+ ['Shapes that bend', 'Weighted meshes, free-form deformation and warp grids.'],
+ ['One rig, many characters', 'Share a master rig and change only what differs.'],
+ ['Timeline and graph', 'Keys, curves, a Dopesheet and Auto Key.'],
+ ['Python and AI tools', 'Script the editor, or connect an AI agent through local MCP.'],
+ ['Ready for Unity', 'Export rigs and play them with the Unity runtime.'],
+];
 ---
 <Site>
- <div class="hero">
-  <div><p class="kicker">Open-source 2D animation</p><h1>Build rigs.<br />Bring them to life.</h1>
-   <p class="lead">DynaMo is a native skeletal animation editor and runtime project. Author shared rigs, animate linked characters, and shape textured meshes in the viewport.</p>
-   <div class="hero-actions"><a class="button primary" href={base+'/download/'}>Download for macOS</a><a class="button" href={base+'/roadmap/'}>Explore the roadmap</a></div>
-  </div>
-  <img src={logo} width="256" height="256" alt="DynaMo logo" />
+ <div class="intro">
+  <h1>Build rigs.<br />Bring them to life.</h1>
+  <p class="lead">DynaMo is a free, open-source 2D skeletal animation editor for the Mac.</p>
+  <div class="hero-actions"><a class="button primary" href={base+'/download/'}>Download for macOS</a><a class="button" href={base+'/roadmap/'}>See what’s next</a></div>
+  <p class="caption">v1.0.0 for Apple silicon</p>
  </div>
- <section class="panel release-progress" aria-labelledby="release-progress-title">
-  <div class="release-progress-row">
-   <div>
-    <h2 id="release-progress-title">v1.0.0 is available</h2>
-    <span>First release for <strong>macOS ARM64</strong>, published 21 December 2026</span>
-   </div>
-   <div class="release-total">
-    <strong>{coverage.percentage}%</strong>
-    <span>{coverage.verified} of {coverage.total} applicable Core requirements verified</span>
-   </div>
-  </div>
-  <progress value={coverage.percentage} max="100" aria-label="Verified feature coverage"></progress>
-  <p>{progress.completed} of {progress.total} historical Core phases complete · <a href={base+'/roadmap/#release-overview'}>{readiness.ready ? 'Release gates passed' : 'Some release checks remain open'}</a></p>
-  <section class="current-development" aria-labelledby="current-development-title">
-   <h3 id="current-development-title">Current development</h3>
-   {open.length ? <ul>
-    {open.map(row => {
-     const issueNumber = row.issue?.match(/\/issues\/(\d+)$/)?.[1];
-     return <li>
-      {row.issue ? <a href={row.issue}>{row.title} <span>{issueNumber ? `#${issueNumber}` : row.id}</span></a> : <span>{row.title}</span>}
-      <span class="development-status">{row.workflow}</span>
-     </li>;
-    })}
-   </ul> : <p>No task is currently marked In Progress or Testing.</p>}
-  </section>
-  <div class="release-progress-row release-progress-footer">
-   <small id="phase-progress-metric">Coverage counts verified requirements. Engineering effort varies by requirement.</small>
-   <a href={base+'/roadmap/'}>Interactive roadmap</a>
-  </div>
+ <figure class="shot">
+  <Image src={editor} widths={[640, 1100, 1920]} sizes="(max-width: 1290px) 94vw, 1240px" loading="eager" alt="The DynaMo editor in the Animate tab: the rig hierarchy on the left, the Beacon robot in the viewport, the Inspector on the right and the timeline below." />
+  <figcaption class="caption">Development version, newer than v1.0.0</figcaption>
+ </figure>
+ <section class="section" aria-labelledby="features">
+  <h2 id="features">What you can do</h2>
+  <ul class="features">{features.map(([name, detail]) => <li><h3>{name}</h3><p>{detail}</p></li>)}</ul>
+  <p class="caption">Verified on macOS. Some professional workflows are still being checked. <a href={base+'/progress/'}>Detailed progress</a></p>
  </section>
- <section class="grid homepage-status" aria-label="Project status">
-  <article class="panel"><p class="kicker">Implemented</p><h2>Native rigging and animation</h2><p>Shared rigs, keyframes, deformation, Python scripting, local MCP and a Unity runtime on macOS.</p><a href={base+'/features/'}>Feature coverage</a></article>
-  <article class="panel"><p class="kicker">In development</p><h2>Current work</h2><p>Follow active work and its verification results.</p><a href={base+'/roadmap/'}>Inspect the verification results</a></article>
-  <article class="panel"><p class="kicker">Planned</p><h2>Connected production tools</h2><p>Windows desktop support, an Unreal runtime and motion tracking.</p><a href={base+'/docs/'}>Read the technical documentation</a></article>
+ <section class="section" aria-labelledby="next">
+  <h2 id="next">What’s next</h2>
+  <p>A simpler editor layout is on its way, in four steps.</p>
+  <ol class="next">{plan.map(step => <li><span>{step.title}</span> <span class:list={['state', step.style]}>{step.state}</span></li>)}</ol>
+  <p><a href={base+'/roadmap/'}>Read the roadmap</a></p>
  </section>
- <p class="homepage-contribute"><a href={base+'/community/'}>Contribute to DynaMo</a></p>
 </Site>

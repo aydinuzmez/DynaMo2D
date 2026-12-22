@@ -1,177 +1,50 @@
 ---
+import { Image } from 'astro:assets';
+import editor from '../assets/editor-rig.webp';
 import Site from '../layouts/Site.astro';
-import featureAudit from '../../../docs/development/professional-feature-coverage.json';
+import { editorPlan } from '../lib/editor-plan.mjs';
 import snapshot from '../../public/data/roadmap.json';
-import gates from '../../../docs/development/release-gates.json';
-import { currentDevelopment, phaseProgress, professionalCoverage, releaseReadiness } from '../lib/phase-progress.mjs';
-const coverage = professionalCoverage(featureAudit.requirements);
-const coverageIds = [...new Set(featureAudit.requirements.filter(row => row.release === 'Core v1.0').flatMap(row => row.roadmap_ids))];
-const readiness = releaseReadiness(snapshot.items, coverage, gates);
-const windowsGates = gates.filter(gate => gate.release === 'v1.1');
-const active = currentDevelopment(snapshot.items);
-const phases = phaseProgress(snapshot.items);
-const byId = new Map(snapshot.items.map(item => [item.id, item]));
-const repo = 'https://github.com/aydinuzmez/DynaMo2D/blob/develop/';
-const workLink = id => byId.get(id)?.issue;
-const sections = [
- ['overview', 'Overview'], ['current-work', 'Current Focus'], ['release-overview', 'Release Plan'],
- ['coverage-title', 'Feature Areas'], ['full-audit', 'Full Feature Audit'],
- ['future-work', 'Future Features'], ['research-work', 'Research & Development'],
-];
-const groupedWork = [
- ['future-work', 'Future Features', 'Future'], ['research-work', 'Research & Development', 'R&D'],
-];
-const areas = [...new Set(featureAudit.requirements.map(row => row.area))];
-const areaProgress = areas.map(area => ({
- area, ...professionalCoverage(featureAudit.requirements.filter(row => row.area === area)),
-}));
-const blockers = readiness.gates.filter(gate => gate.verification !== 'PASS');
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const repo = 'https://github.com/aydinuzmez/DynaMo2D';
+const plan = editorPlan(snapshot.items);
 ---
-<Site title="Development roadmap">
- <div class="roadmap-page">
- <header id="overview">
-  <h1>Development roadmap</h1>
-  <nav class="meta roadmap-nav" aria-label="Roadmap sections">
-   {sections.map(([id, label]) => <a href={'#'+id}>{label}</a>)}
-  </nav>
-  <div class="panel roadmap-overview">
-   <div>
-    <h2>v1.0.0 for macOS ARM64</h2>
-    <p class="roadmap-number"><strong>{coverage.percentage}%</strong> Core coverage verified ({coverage.verified}/{coverage.total} requirements)</p>
-    <progress value={coverage.verified} max={coverage.total} aria-label="Verified Core requirements"></progress>
-    <p>{phases.completed}/{phases.total} historical Core phases complete</p>
-   </div>
-   <div>
-    <p><strong>{readiness.ready ? 'All release gates passed' : 'Some release checks remain open'}</strong></p>
-    <p>v1.0.0 was published on 21 December 2026 as an <a href={base+'/download/'}>unsigned DMG</a>. Windows x64 with D3D12 and the Unreal runtime target v1.1.</p>
-    <a class="button primary" href="#full-audit">Explore the complete roadmap</a>
-   </div>
-  </div>
- </header>
- <section class="panel section" aria-labelledby="editor-uiux-title">
-  <h2 id="editor-uiux-title">Editor UI/UX pass</h2>
-  <p>Verified on macOS ARM64 Release: a stable dock map, task-grouped menus, accessible labels and descriptions, explicit keyboard focus order, active-profile shortcut hints and Restore Defaults feedback. After v1.0.0, development added Rig, Mesh, Weights and Animate tabs and a viewport tool strip with a View button.</p>
-  <p>Windows native keyboard, mnemonic and screen-reader verification remains open. See the <a href={repo+'docs/design/EDITOR_VISUAL_SYSTEM.md'}>editor visual system</a> and <a href={repo+'docs/design/EDITOR_UX.md'}>UX model</a>.</p>
- </section>
- <div class="roadmap-columns section">
-  <section aria-labelledby="current-work">
-   <h2 id="current-work">Current Focus</h2>
-   {active.length ? <ul class="roadmap-plain">{active.map(row => <li>
-    <a href={'?task='+encodeURIComponent(row.id)}>{row.title}</a> <small>{row.workflow}</small>
-   </li>)}</ul> : <p>No task is currently marked In Progress or Testing.</p>}
-  </section>
-  <section aria-labelledby="release-overview">
-   <h2 id="release-overview">Release Plan</h2>
-   <h3 id="release-blockers">Open v1.0 checks</h3>
-   <p>{blockers.map(gate => gate.title).join(' · ') || 'All release gates passed.'}</p>
-   <details>
-    <summary>Release gate status and evidence</summary>
-    {[['v1.0', readiness.gates], ['v1.1', windowsGates]].map(([release, rows]) => <div class="contents">
-     <h3>{release}</h3>
-     {release === 'v1.1' && <p>Hosted Windows builds and tests continue. Windows desktop acceptance covers Direct3D 12, physical input, full editor workflows and the installer.</p>}
-     <ul>{rows.map(gate => <li><strong>{gate.title}</strong> · {gate.verification}
-      {gate.roadmap_ids?.filter(workLink).map(id => <span> · <a href={workLink(id)}>{id}</a></span>)}
-     </li>)}</ul>
-    </div>)}
-   </details>
-  </section>
- </div>
- <section class="section" aria-labelledby="coverage-title">
-  <h2 id="coverage-title">Feature Areas</h2>
-  <ul class="roadmap-areas">
-   {areaProgress.map(row => <li><a href={'?area='+encodeURIComponent(row.area)+'#full-audit'}>{row.area}</a>
-    <progress value={row.verified} max={row.total || 1} aria-label={row.area+' verified requirements'}></progress>
-    <span>{row.verified}/{row.total} verified</span>
+<Site title="Roadmap" description="What is being built in DynaMo now, what v1.1 targets and what comes later.">
+ <h1>Roadmap</h1>
+ <section aria-labelledby="editor-layout">
+  <h2 id="editor-layout">Now: a simpler editor layout</h2>
+  <p class="lead">Tools move next to the thing they change, and fewer windows interrupt your work.</p>
+  <ol class="plan">
+   {plan.map(step => <li>
+    <div class="plan-title"><h3>{step.title}</h3><span class:list={['state', step.style]}>{step.state}</span></div>
+    <p>{step.detail}</p>
+    {step.count && <p class="plan-count"><progress value={step.count.done} max={step.count.total} aria-label={step.title}></progress> {step.count.done} of {step.count.total} {step.count.label}</p>}
+    {step.issue && <a href={step.issue} aria-label={'Follow on GitHub: '+step.title}>Follow on GitHub</a>}
    </li>)}
-  </ul>
+  </ol>
+  <figure class="shot">
+   <Image src={editor} widths={[640, 1100, 1920]} sizes="(max-width: 1290px) 94vw, 1240px" alt="The new layout in the Rig tab: four workspace tabs at the top and labeled tools below the viewport." />
+   <figcaption class="caption">Development version, newer than v1.0.0</figcaption>
+  </figure>
+  <p><a href={repo+'/blob/develop/docs/design/EDITOR_LAYOUT.md'}>Read the full layout plan</a></p>
  </section>
- <section class="section" aria-labelledby="full-audit">
-  <h2 id="full-audit">Full Feature Audit</h2>
-  <details class="roadmap-disclosure" id="feature-audit">
-   <summary>Browse Core requirements and exclusions</summary>
-   <div class="contents">
-    <p>{coverage.implemented} implemented · {coverage.partial} partial · {coverage.missing} missing · {coverage.notApplicable} not applicable</p>
-    <p><a href={repo+'docs/development/PROFESSIONAL_FEATURE_COVERAGE.md'}>Read the coverage audit</a></p>
-    <div class="filters" id="audit-filters" hidden>
-     <label>Search requirements<input type="search" id="find-requirement" placeholder="Name, ID, criteria or evidence" /></label>
-     <label>Feature area<select id="audit-area"><option value="">All areas</option>{areas.map(area => <option>{area}</option>)}</select></label>
-     <label>Verification<select id="audit-verification"><option value="">All results</option>
-      {[...new Set(featureAudit.requirements.map(row => row.verification))].map(value => <option>{value}</option>)}
-     </select></label>
-    </div>
-    <p id="audit-count" role="status"></p>
-    {featureAudit.requirements.map(row => <details id={row.id} class="audit-row" data-area={row.area} data-verification={row.verification} data-work={row.roadmap_ids.join(' ')}>
-     <summary>{row.id} · {row.requirement} <small>{row.implementation} / {row.verification}</small></summary>
-     <div class="contents">
-      <p>{row.area} · {row.release} · {row.platform}</p>
-      <p data-acceptance><strong>Acceptance</strong> <span>{row.acceptance}</span></p>
-      {row.applicability_reason && <p>{row.applicability_reason}</p>}
-      {row.gap && row.gap.trim() !== row.acceptance.trim() && row.gap.trim() !== row.applicability_reason?.trim() && <p>{row.gap}</p>}
-      <ul>
-       {row.roadmap_ids.map(id => <li>Related work · {byId.has(id) ? <a href={'?task='+encodeURIComponent(id)}>{id}</a> : id}</li>)}
-       {row.dependencies.map(id => <li>Dependency · {featureAudit.requirements.some(item => item.id === id) ? <a href={'#'+id}>{id}</a> : workLink(id) ? <a href={workLink(id)}>{id}</a> : id}</li>)}
-       {row.test_evidence.map(path => <li>Verification evidence · <a href={repo + path}>{path}</a></li>)}
-      </ul>
-      <a href={'#'+row.id}>Direct link to {row.id}</a>
-     </div>
-    </details>)}
-   </div>
-  </details>
-  <details class="roadmap-disclosure" id="progress-title">
-   <summary>Engineering phases and work inventory</summary>
-   <div class="contents">
-    <div class="meta"><a href="https://github.com/users/aydinuzmez/projects/3">Open GitHub Project</a><span id="freshness"></span></div>
-    <div id="progress" class="metrics"></div>
- <section class="section" aria-labelledby="work-title" id="roadmap" data-source={base+'/data/roadmap.json'} data-coverage-ids={coverageIds.join(' ')}>
-  <h2 id="work-title">Work inventory</h2>
-  <div class="view-switch" aria-label="Roadmap view">
-   <button type="button" value="tree" aria-pressed="true">Hierarchy</button><button type="button" value="board" aria-pressed="false">Kanban</button><button type="button" value="list" aria-pressed="false">List</button><button type="button" value="timeline" aria-pressed="false" hidden>Timeline</button>
-  </div>
-  <div class="filters"><label>Release scope<select data-filter="scope">
-   <option value="">All Development</option><option value="Core">Core Roadmap</option>
-   <option value="Future">Future Features</option><option value="R&amp;D">Research &amp; Development</option>
-   <option value="professional">Professional Feature Coverage</option>
-  </select></label><label>Search<input id="find-task" type="search" placeholder="Name, stable ID, evidence" /></label>
-   {['phase','category','priority','workflow','verification'].map(field => <label>{field[0].toUpperCase()+field.slice(1)}<select data-filter={field}><option value="">All</option></select></label>)}
-  </div>
-  <p id="result-count" role="status">Loading roadmap…</p>
-  <div id="results"></div>
-  <noscript><p>Enable JavaScript to browse the site’s snapshot. <a href="https://github.com/users/aydinuzmez/projects/3">Browse the public GitHub Project.</a></p></noscript>
- </section>
-
-   </div>
-  </details>
- </section>
- {groupedWork.map(([id, name, scope]) => <details class="roadmap-disclosure" id={id}>
-  <summary>{name}</summary>
-  <ul>{snapshot.items.filter(row => row.kind === 'task' && row.scope === scope).map(row =>
-   <li><a href={'?task='+encodeURIComponent(row.id)}>{row.title}</a> · {row.workflow}</li>)}</ul>
- </details>)}
+ <div class="columns section">
+  <section aria-labelledby="v11">
+   <h2 id="v11">Next: v1.1</h2>
+   <ul><li>DynaMo for Windows</li><li>Unreal Engine runtime</li></ul>
+  </section>
+  <section aria-labelledby="later">
+   <h2 id="later">Later</h2>
+   <ul><li>Motion tracking and retargeting</li><li>Advanced scripting and AI skills</li><li>GPU animation export (BAT and VAT)</li></ul>
+  </section>
  </div>
- <script src="../scripts/roadmap.js"></script>
+ <p class="section">Requirements, test evidence and every tracked task are on the <a href={base+'/progress/'}>detailed progress</a> page.</p>
+ <script is:inline>
+  // Links shared before the detailed data moved keep working.
+  {
+   const params = new URLSearchParams(location.search);
+   const anchor = location.hash.slice(1);
+   if (params.has('task') || params.has('area') || (anchor && !document.getElementById(anchor)))
+    location.replace('../progress/' + location.search + location.hash);
+  }
+ </script>
 </Site>
-<style>
- .roadmap-page h1 {font-size:clamp(2.25rem,5vw,3.8rem)}
- .roadmap-nav {margin-bottom:1rem}
- .roadmap-overview,.roadmap-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(1rem,3vw,2.5rem)}
- .roadmap-overview {align-items:center;padding:clamp(1rem,3vw,2rem)}
- .roadmap-overview p:last-child {margin-bottom:0}
- .roadmap-overview .button {display:inline-block}
- .roadmap-number strong {display:inline-block;color:var(--teal);font-size:clamp(2.3rem,5vw,3.6rem);line-height:1;margin-right:.35em}
- progress {width:100%;accent-color:var(--teal)}
- .roadmap-plain,.roadmap-areas {list-style:none;padding:0;margin:0}
- .roadmap-plain li {margin-bottom:.45rem}
- small,.roadmap-areas span {color:var(--muted)}
- .roadmap-areas {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:2rem}
- .roadmap-areas li {display:grid;grid-template-columns:minmax(0,1fr) minmax(2rem,18%) auto;align-items:center;gap:.7rem;border-top:1px solid var(--line);padding:.5rem 0}
- .roadmap-disclosure,.audit-row {border-top:1px solid var(--line);padding:.75rem 0}
- .roadmap-disclosure>summary {font-size:1.08rem}
- .audit-row .contents {overflow-wrap:anywhere}
- .audit-row summary small {display:inline-block;margin-inline-start:.5rem}
- .roadmap-page :target {scroll-margin-top:1rem}
- #progress {margin-top:1rem}
- @media(max-width:720px) {
-  .roadmap-overview,.roadmap-columns,.roadmap-areas {grid-template-columns:1fr}
- }
-</style>
