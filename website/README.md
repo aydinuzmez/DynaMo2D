@@ -28,7 +28,11 @@ Without the secret, pushes and manual runs build the reviewed committed snapshot
 
 `src/lib/editor-plan.mjs` holds the plan wording. Step states and issue links come from the snapshot. The replaced window count is written by hand: update it with [the editor layout](../docs/design/EDITOR_LAYOUT.md) at each checkpoint. A test compares the two.
 
-The captures in `src/assets/` show the running editor with the generated Beacon demo project. Recreate them with `scripts/create_deformation_demo.py` and `foundation_editor --project <file> --character Beacon --capture-workspaces <directory>`, then resize to 1920 pixels wide. Label captures newer than the public release as a development version.
+The captures in `src/assets/` show the running editor with the generated Beacon demo project. Recreate them with `scripts/create_deformation_demo.py` and `foundation_editor --project <file> --character Beacon --capture-workspaces <directory>`, then resize to 1920 pixels wide. Label captures that differ from the public release as a development version.
+
+## Release information
+
+`public/data/release.json` holds the version, date and address of the newest stable GitHub release that has a macOS DMG. The exporter writes it together with the roadmap snapshot, so the daily run picks up a new release. Drafts, prereleases and releases without a DMG are ignored. Installation steps, the v1.1 status and the "In development" note on `/download/` are written by hand.
 
 ## Progress metrics
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a public snapshot from the verified DynaMo GitHub Project."""
+"""Generate public snapshots of the verified DynaMo GitHub Project and its latest macOS release."""
 
 from datetime import datetime, timezone
 import json
@@ -229,10 +229,44 @@ def generate():
                 items=[output[key] for key in index])
 
 
-if __name__ == "__main__":
-    data = generate()
-    target = HOME / "public/data/roadmap.json"
+def version_key(release):
+    return tuple(int(part) for part in release["tag_name"][1:].split("."))
+
+
+def macos_release(releases):
+    """Return the highest stable version that has a macOS DMG."""
+    stable = [release for release in releases
+              if not release["draft"] and not release["prerelease"] and
+              re.fullmatch(r"v\d+\.\d+\.\d+", release["tag_name"]) and
+              any(asset["name"].endswith(".dmg") for asset in release["assets"])]
+    if not stable:
+        raise ValueError("No stable release with a macOS DMG")
+    release = max(stable, key=version_key)
+    version, published = release["tag_name"], release["published_at"]
+    url = f"{REPO}/releases/tag/{version}"
+    if release["html_url"] != url or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", published):
+        raise ValueError("Unexpected release address or date")
+    return {"version": version, "url": url, "published": published[:10]}
+
+
+def releases():
+    response = subprocess.run(["gh", "api", "repos/aydinuzmez/DynaMo2D/releases?per_page=100"],
+                              text=True, capture_output=True, timeout=35)
+    if response.returncode:
+        raise RuntimeError("GitHub release query failed.")
+    return json.loads(response.stdout)
+
+
+def write(name, data):
+    target = HOME / "public/data" / name
     temporary = target.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
     temporary.replace(target)
-    print(f"Exported {len(data['items'])} Project items.")
+
+
+if __name__ == "__main__":
+    # Read both sources before writing, so a failure keeps the previous files.
+    data, release = generate(), macos_release(releases())
+    write("roadmap.json", data)
+    write("release.json", release)
+    print(f"Exported {len(data['items'])} Project items and release {release['version']}.")

@@ -83,3 +83,17 @@ class ExportTest(unittest.TestCase):
         issue["blockedBy"]["pageInfo"]["hasNextPage"] = True
         with self.assertRaisesRegex(ValueError, "export capacity"):
             module.dependencies(issue, ids, urls)
+
+    def test_latest_stable_macos_release(self):
+        def release(tag, dmg=True, **changes):
+            return dict({"tag_name": tag, "draft": False, "prerelease": False,
+                         "html_url": f"{module.REPO}/releases/tag/{tag}", "published_at": "2027-01-02T03:04:05Z",
+                         "assets": [{"name": "DynaMo.dmg" if dmg else "DynaMo.zip"}]}, **changes)
+        found = module.macos_release([
+            release("v1.9.0"), release("v1.10.0"), release("v2.0.0", prerelease=True), release("v3.0.0", draft=True),
+            release("v4.0.0", dmg=False), release("nightly")])
+        self.assertEqual(found, {"version": "v1.10.0", "url": f"{module.REPO}/releases/tag/v1.10.0",
+                                 "published": "2027-01-02"})
+        for invalid in ([], [release("v1.0.0", html_url="https://example.com")], [release("v1.0.0", published_at="soon")]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                module.macos_release(invalid)

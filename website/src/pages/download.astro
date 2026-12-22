@@ -1,14 +1,16 @@
 ---
 import Site from '../layouts/Site.astro';
+import release from '../../public/data/release.json';
 const repo = 'https://github.com/aydinuzmez/DynaMo2D';
 const source = (path) => repo+'/blob/develop/'+path;
+const published = new Date(release.published).toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
 ---
 <Site title="Download">
  <h1>Download</h1>
  <section class="panel" aria-labelledby="macos">
-  <h2 id="macos">DynaMo v1.0.0 for macOS</h2>
+  <h2 id="macos">DynaMo {release.version} for macOS</h2>
   <p>For Macs with Apple silicon.</p>
-  <p><a class="button primary" href={repo+'/releases/tag/v1.0.0'}>Get the DMG from GitHub</a></p>
+  <p><a class="button primary" href={release.url}>Get the DMG from GitHub</a></p>
   <ol>
    <li>Open the DMG and drag DynaMo to Applications.</li>
    <li>The app is not signed by Apple, so macOS warns you the first time. Right-click DynaMo and choose Open, or go to System Settings → Privacy &amp; Security → Open Anyway.</li>
@@ -22,8 +24,8 @@ const source = (path) => repo+'/blob/develop/'+path;
   <h2 id="changelog">What’s new</h2>
   <h3>In development</h3>
   <p>Workspace tabs, labeled viewport tools, command search and editing in the Inspector.</p>
-  <h3>v1.0.0 · <time datetime="2026-12-21">21 December 2026</time></h3>
-  <p>First release for macOS.</p>
+  <h3>{release.version} · <time datetime={release.published}>{published}</time></h3>
+  <p><a href={release.url}>Release notes</a></p>
   <p><a href={source('CHANGELOG.md')}>Full changelog</a></p>
  </section>
 </Site>

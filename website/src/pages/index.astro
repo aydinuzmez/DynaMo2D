@@ -4,6 +4,7 @@ import editor from '../assets/editor-animate.webp';
 import Site from '../layouts/Site.astro';
 import { editorPlan } from '../lib/editor-plan.mjs';
 import snapshot from '../../public/data/roadmap.json';
+import release from '../../public/data/release.json';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const plan = editorPlan(snapshot.items);
 const features = [
@@ -20,11 +21,11 @@ const features = [
   <h1>Build rigs.<br />Bring them to life.</h1>
   <p class="lead">DynaMo is a free, open-source 2D skeletal animation editor for the Mac.</p>
   <div class="hero-actions"><a class="button primary" href={base+'/download/'}>Download for macOS</a><a class="button" href={base+'/roadmap/'}>See what’s next</a></div>
-  <p class="caption">v1.0.0 for Apple silicon</p>
+  <p class="caption">{release.version} for Apple silicon</p>
  </div>
  <figure class="shot">
   <Image src={editor} widths={[640, 1100, 1920]} sizes="(max-width: 1290px) 94vw, 1240px" loading="eager" alt="The DynaMo editor in the Animate tab: the rig hierarchy on the left, the Beacon robot in the viewport, the Inspector on the right and the timeline below." />
-  <figcaption class="caption">Development version, newer than v1.0.0</figcaption>
+  <figcaption class="caption">Development version</figcaption>
  </figure>
  <section class="section" aria-labelledby="features">
   <h2 id="features">What you can do</h2>
