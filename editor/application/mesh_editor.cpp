@@ -448,43 +448,6 @@ class PropertyDialog {
     QFormLayout form_;
 };
 
-void edit_animation_property(QMainWindow& window, Viewport& viewport, AnimationPanel& animation,
-                             const ObjectRecord& selected) {
-    PropertyDialog dialog(window, QStringLiteral("Animate Deformation"));
-    struct Field { AnimationChannel channel; QDoubleSpinBox* input; double original; };
-    std::vector<Field> fields;
-    const auto add = [&](AnimationChannel channel, double setup, double min = -1000000, double max = 1000000) {
-        const auto input = dialog.number(QString::fromLatin1(animation_channel_info(channel).label),
-                                         animation.deformation_value(selected.id, channel, setup), min, max);
-        fields.push_back({channel, input, input->value()});
-        return input;
-    };
-    const auto& definition = selected.rig;
-    using enum AnimationChannel;
-    const auto* control = std::get_if<ControlDefinition>(&definition);
-    if (const auto* stack = std::get_if<StackStrengthDefinition>(&definition)) {
-        const auto parent = viewport.document().object(selected.parent);
-        if (const auto mesh = parent ? std::get_if<MeshDefinition>(&parent->rig) : nullptr) {
-            const auto operation = std::ranges::find(mesh->stack, stack->operation, &DeformerOperation::id);
-            if (operation != mesh->stack.end())
-                add(stack_strength, operation->strength, 0, 1);
-        }
-    } else if (control) {
-        auto* input = add(control_value, control->value, control->clamp ? control->minimum : -1000000,
-                          control->clamp ? control->maximum : 1000000);
-        if (control->kind != ControlValueKind::scalar)
-            input->setDecimals(0);
-    }
-    if (fields.empty() || !dialog.accept())
-        return;
-    std::vector<AnimationPreviewValue> changes;
-    for (const auto& field : fields)
-        if (field.input->value() != field.original)
-            changes.push_back({selected.id, field.channel, field.input->value()});
-    if (!changes.empty())
-        animation.stage_deformation(changes);
-}
-
 bool apply_property(QMainWindow& window, Viewport& viewport, ProjectCommand command, EditContext context) {
     const auto result = viewport.document().execute(command, context);
     if (!result)
@@ -609,178 +572,6 @@ void author_control(QMainWindow& window, Viewport& viewport, const input::Action
         QMessageBox::warning(&window, QStringLiteral("Rig Controls"), QString::fromStdString(result.error().detail));
     else
         viewport.redraw();
-}
-
-class DriveResponseGraph final : public QWidget {
-  public:
-    explicit DriveResponseGraph() {
-        setMinimumSize(320, 130);
-        setAccessibleName("Driven response curve");
-    }
-
-    void show_response(DriveDefinition response, double input) {
-        response_ = std::move(response);
-        input_ = input;
-        update();
-    }
-
-  protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const auto area = QRectF(rect()).adjusted(12, 12, -12, -12);
-        painter.fillRect(rect(), palette().base());
-        painter.setPen(palette().mid().color());
-        painter.drawRect(area);
-        if (response_.response.empty()) return;
-        const auto& keys = response_.response;
-        const auto [low, high] = std::ranges::minmax(keys, {}, &ResponseKey::output);
-        const auto normalized = [](double value, double min, double max) {
-            if (min == max) return 0.5;
-            const auto span = max - min;
-            return std::isfinite(span) ? (value - min) / span :
-                (value * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5);
-        };
-        const auto point = [&](double x, double y) {
-            return QPointF{area.left() + area.width() * x,
-                area.bottom() - area.height() * normalized(y, low.output, high.output)};
-        };
-        const auto x_at = [&](double input) { return normalized(input, keys.front().input, keys.back().input); };
-        painter.setPen(QPen(palette().highlight().color(), 2));
-        QPainterPath path;
-        path.moveTo(point(0, keys.front().output));
-        if (response_.interpolation == ResponseInterpolation::stepped) {
-            for (std::size_t i = 1; i < keys.size(); ++i) {
-                path.lineTo(point(x_at(keys[i].input), keys[i - 1].output));
-                path.lineTo(point(x_at(keys[i].input), keys[i].output));
-            }
-        } else {
-            for (int sample = 1; sample <= 128; ++sample) {
-                const double x = sample / 128.0;
-                const auto y = sample_drive_response(response_, std::lerp(keys.front().input, keys.back().input, x));
-                if (!std::isfinite(y)) return;
-                path.lineTo(point(x, y));
-            }
-        }
-        painter.drawPath(path);
-        for (const auto& key : keys) painter.drawEllipse(point(x_at(key.input), key.output), 3, 3);
-        painter.setBrush(palette().highlight());
-        const auto probe = std::clamp(input_, keys.front().input, keys.back().input);
-        const auto y = sample_drive_response(response_, probe);
-        if (std::isfinite(y)) painter.drawEllipse(point(x_at(probe), y), 5, 5);
-    }
-
-  private:
-    DriveDefinition response_;
-    double input_{};
-};
-
-/// Edits a driven parameter with its response curve.
-bool edit_property(QMainWindow& window, RigDefinition& definition) {
-    PropertyDialog fields(window, QStringLiteral("Deformation Properties"));
-    if (auto* drive = std::get_if<DriveDefinition>(&definition)) {
-        auto* mode = fields.options("Response", {"Stepped", "Linear", "Smooth"}, static_cast<int>(drive->interpolation));
-        auto* combination = fields.options("Contribution", {"Override", "Add", "Multiply"}, static_cast<int>(drive->combination));
-        combination->setObjectName("drive.combination");
-        auto* scale = fields.number("Scale", drive->scale);
-        auto* offset = fields.number("Output offset", drive->offset);
-        const auto displayed_scale = scale->value(), displayed_offset = offset->value();
-        const auto edited_scale = [&] { return scale->value() == displayed_scale ? drive->scale : scale->value(); };
-        const auto edited_offset = [&] { return offset->value() == displayed_offset ? drive->offset : offset->value(); };
-        auto* enabled = fields.check("Enabled", drive->enabled);
-        enabled->setObjectName("drive.enabled");
-        auto* table = new QTableWidget;
-        table->setObjectName("drive.response.keys");
-        table->setColumnCount(2);
-        table->setHorizontalHeaderLabels({"Input", "Output"});
-        table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-        table->setRowCount(static_cast<int>(drive->response.size()));
-        for (int row = 0; row < table->rowCount(); ++row) {
-            const auto& key = drive->response[static_cast<std::size_t>(row)];
-            table->setItem(row, 0, new QTableWidgetItem(QString::number(key.input, 'g', 17)));
-            table->setItem(row, 1, new QTableWidgetItem(QString::number(key.output, 'g', 17)));
-        }
-        fields.add(table);
-        auto* buttons = new QWidget;
-        auto* buttons_layout = new QHBoxLayout(buttons);
-        auto* add = new QPushButton("Add Key", buttons);
-        auto* remove = new QPushButton("Remove Key", buttons);
-        buttons_layout->addWidget(add);
-        buttons_layout->addWidget(remove);
-        fields.add(buttons);
-        auto* graph = new DriveResponseGraph;
-        fields.add(graph);
-        auto* probe = fields.number("Preview Input", drive->response.front().input,
-                                    -std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
-        probe->setObjectName("drive.response.input");
-        auto* output = new QLabel;
-        output->setObjectName("drive.response.output");
-        fields.add(output);
-        const auto read_keys = [&]() -> std::vector<ResponseKey> {
-            std::vector<ResponseKey> keys;
-            for (int row = 0; row < table->rowCount(); ++row) {
-                const auto* first = table->item(row, 0);
-                const auto* second = table->item(row, 1);
-                if (!first || !second) return {};
-                bool input_ok = false, output_ok = false;
-                const auto input = first->text().toDouble(&input_ok);
-                const auto value = second->text().toDouble(&output_ok);
-                if (!input_ok || !output_ok || !std::isfinite(input) || !std::isfinite(value) ||
-                    (!keys.empty() && input <= keys.back().input)) return {};
-                keys.push_back({input, value});
-            }
-            return keys;
-        };
-        const auto update_preview = [&] {
-            DriveDefinition preview;
-            preview.response = read_keys();
-            preview.interpolation = static_cast<ResponseInterpolation>(mode->currentIndex());
-            if (preview.response.empty())
-                output->setText("Enter finite keys in strictly increasing input order.");
-            else {
-                const double contribution = sample_drive_response(preview, probe->value()) * edited_scale() + edited_offset();
-                const auto label = enabled->isChecked() ? QStringLiteral("Output contribution: %1") :
-                    QStringLiteral("Bypassed curve output: %1");
-                output->setText(std::isfinite(contribution) ? label.arg(contribution, 0, 'g', 12) :
-                    QStringLiteral("Preview output is outside the finite range."));
-            }
-            graph->show_response(std::move(preview), probe->value());
-        };
-        QObject::connect(add, &QPushButton::clicked, table, [table, &update_preview] {
-            const auto row = table->rowCount();
-            table->insertRow(row);
-            table->setItem(row, 0, new QTableWidgetItem);
-            table->setItem(row, 1, new QTableWidgetItem);
-            table->setCurrentCell(row, 0);
-            table->editItem(table->item(row, 0));
-            update_preview();
-        });
-        QObject::connect(remove, &QPushButton::clicked, table, [table, &update_preview] {
-            if (table->currentRow() >= 0) table->removeRow(table->currentRow());
-            update_preview();
-        });
-        QObject::connect(table, &QTableWidget::itemChanged, output, update_preview);
-        QObject::connect(mode, &QComboBox::currentIndexChanged, output, update_preview);
-        QObject::connect(enabled, &QCheckBox::toggled, output, update_preview);
-        for (auto* field : {probe, scale, offset})
-            QObject::connect(field, &QDoubleSpinBox::valueChanged, output, update_preview);
-        update_preview();
-        if (!fields.accept()) return false;
-        auto keys = read_keys();
-        if (keys.empty()) {
-            QMessageBox::warning(&window, QStringLiteral("Response Curve"),
-                                 QStringLiteral("Enter finite keys in strictly increasing input order."));
-            return false;
-        }
-        drive->interpolation = static_cast<ResponseInterpolation>(mode->currentIndex());
-        drive->combination = static_cast<DriveCombination>(combination->currentIndex());
-        drive->scale = edited_scale();
-        drive->offset = edited_offset();
-        drive->enabled = enabled->isChecked();
-        drive->response = std::move(keys);
-        return true;
-    }
-    return false;
 }
 
 class DeformerStackDock final : public QDockWidget {
@@ -2184,24 +1975,38 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     const auto original_drive = project.object(drive_id);
     if (!original_drive || !std::holds_alternative<DriveDefinition>(original_drive->rig)) return fail(__LINE__);
     viewport.select_object(drive_id);
-    bool graph_delivered = false;
-    QObject graph_callbacks;
-    QTimer::singleShot(0, &graph_callbacks, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        auto* table = dialog->findChild<QTableWidget*>("drive.response.keys");
-        auto* probe = dialog->findChild<QDoubleSpinBox*>("drive.response.input");
-        auto* output = dialog->findChild<QLabel*>("drive.response.output");
-        auto* box = dialog->findChild<QDialogButtonBox*>();
-        if (!table || table->rowCount() != 2 || !probe || !output || !box) { dialog->reject(); return; }
-        table->item(1, 1)->setText("2");
-        probe->setValue(0);
-        graph_delivered = output->text() == "Output contribution: 1";
-        box->button(QDialogButtonBox::Ok)->click();
-    });
+    const auto drive_field = [&]<class Widget>(std::type_identity<Widget>, const char* name) {
+        auto* field = window.findChild<Widget*>(QString::fromLatin1(name));
+        return field && field->isVisible() ? field : nullptr;
+    };
+    const auto opens_drive = [&] {
+        auto* flag = window.findChild<QCheckBox*>("dynamo.property.drive.enabled");
+        const bool open = registry.invoke("mesh.edit_deformation") && !QApplication::activeModalWidget();
+        QCoreApplication::processEvents();
+        return open && flag && flag->isVisible();
+    };
+    if (!opens_drive()) return fail(__LINE__);
+    auto* response_keys = drive_field(std::type_identity<QListWidget>{}, "dynamo.inspector.response.keys.list");
+    auto* response_output = drive_field(std::type_identity<QDoubleSpinBox>{}, "dynamo.inspector.response.output");
+    auto* response_input = drive_field(std::type_identity<QDoubleSpinBox>{}, "dynamo.inspector.response.input");
+    auto* response_probe = drive_field(std::type_identity<QDoubleSpinBox>{}, "dynamo.inspector.response.probe");
+    auto* response_result = drive_field(std::type_identity<QLabel>{}, "dynamo.inspector.response.result");
+    auto* response_add = drive_field(std::type_identity<QPushButton>{}, "dynamo.inspector.response.keys.add");
+    if (!response_keys || !response_output || !response_input || !response_probe || !response_result || !response_add ||
+        response_keys->count() != 2) return fail(__LINE__);
+    const auto enter = [](QDoubleSpinBox& field, double value) {
+        field.setValue(value);
+        Q_EMIT field.editingFinished();
+    };
+    // The test input never changes the project.
+    const auto probing = project.revision();
+    response_probe->setValue(0);
+    if (project.revision() != probing || response_result->text() != "Output: 0.5") return fail(__LINE__);
     const auto graph_revision = project.revision();
     const auto graph_history = project.history_usage();
-    if (!registry.invoke("mesh.edit_deformation") || !graph_delivered) return fail(__LINE__);
+    response_keys->setCurrentRow(1);
+    enter(*response_output, 2);
+    if (response_result->text() != "Output: 1" || response_keys->currentRow() != 1) return fail(__LINE__);
     auto expected_drive = *original_drive;
     std::get<DriveDefinition>(expected_drive.rig).response.back().output = 2;
     if (project.object(drive_id) != expected_drive || project.revision() != graph_revision + 1 ||
@@ -2222,19 +2027,33 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     constexpr double bypassed = 181.0 / 144;
     if (!evaluated_control(project, driven)) return fail(__LINE__);
 
-    bool disabled = false;
-    QObject disable_callbacks;
-    QTimer::singleShot(0, &disable_callbacks, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        auto* flag = dialog->findChild<QCheckBox*>("drive.enabled");
-        auto* box = dialog->findChild<QDialogButtonBox*>();
-        if (!flag || !box) { dialog->reject(); return; }
-        flag->setChecked(false);
-        disabled = true;
-        box->button(QDialogButtonBox::Ok)->click();
-    });
-    if (!registry.invoke("mesh.edit_deformation") || !disabled || !evaluated_control(project, bypassed) ||
+    // Keys: add one on the curve, move it past the last one, refuse a used input, then remove it.
+    {
+        const auto response = [&] { return std::get<DriveDefinition>(project.object(drive_id)->rig).response; };
+        const auto keys = response();
+        if (!opens_drive()) return fail(__LINE__);
+        response_keys->setCurrentRow(0);
+        response_add->click();
+        const ResponseKey middle{(keys[0].input + keys[1].input) / 2, (keys[0].output + keys[1].output) / 2};
+        if (response() != std::vector{keys[0], middle, keys[1]} || response_keys->currentRow() != 1) return fail(__LINE__);
+        const auto valid = project.revision();
+        enter(*response_input, keys[1].input);
+        if (project.revision() != valid || response_input->value() != middle.input) return fail(__LINE__);
+        enter(*response_input, keys[1].input + 5);
+        if (response() != std::vector{keys[0], keys[1], ResponseKey{keys[1].input + 5, middle.output}} ||
+            response_keys->currentRow() != 2) return fail(__LINE__);
+        auto* remove = drive_field(std::type_identity<QToolButton>{}, "dynamo.inspector.response.keys.remove");
+        if (!remove) return fail(__LINE__);
+        remove->click();
+        if (response() != keys || !registry.invoke("history.undo") || !registry.invoke("history.undo") ||
+            !registry.invoke("history.undo") || project.object(drive_id) != expected_drive) return fail(__LINE__);
+    }
+
+    viewport.select_object(drive_id);
+    if (!opens_drive()) return fail(__LINE__);
+    auto* drive_enabled = window.findChild<QCheckBox*>("dynamo.property.drive.enabled");
+    drive_enabled->click();
+    if (!evaluated_control(project, bypassed) || !response_result->text().startsWith("Output while off: ") ||
         !registry.invoke("history.undo") || project.object(drive_id) != expected_drive || !evaluated_control(project, driven))
         return fail(__LINE__);
     QObject delete_callbacks;
@@ -2255,24 +2074,13 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     const auto invalid_revision = project.revision();
     const auto invalid_history = project.history_usage();
     const bool invalid_dirty = project.dirty();
-    bool invalid_rejected = false;
-    QObject invalid_callbacks;
-    QTimer::singleShot(0, &invalid_callbacks, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        auto* combination = dialog->findChild<QComboBox*>("drive.combination");
-        auto* box = dialog->findChild<QDialogButtonBox*>();
-        if (!combination || !box) { dialog->reject(); return; }
-        combination->setCurrentIndex(static_cast<int>(DriveCombination::add));
-        QTimer::singleShot(0, &invalid_callbacks, [&] {
-            if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                invalid_rejected = warning->text().contains("Discrete driven properties require stepped overrides");
-                warning->accept();
-            }
-        });
-        box->button(QDialogButtonBox::Ok)->click();
-    });
-    if (!registry.invoke("mesh.edit_deformation") || !invalid_rejected ||
+    if (!opens_drive()) return fail(__LINE__);
+    auto* combination = drive_field(std::type_identity<QComboBox>{}, "dynamo.property.drive.combination");
+    if (!combination) return fail(__LINE__);
+    combination->setCurrentIndex(static_cast<int>(DriveCombination::add));
+    Q_EMIT combination->activated(combination->currentIndex());
+    auto* problem = drive_field(std::type_identity<QLabel>{}, "dynamo.inspector.deform.problem");
+    if (!problem || !problem->text().contains("Discrete driven properties require stepped overrides") ||
         project.object(discrete_drive_id) != discrete_drive || project.revision() != invalid_revision ||
         project.dirty() != invalid_dirty || project.history_usage().undo_entries != invalid_history.undo_entries ||
         project.history_usage().redo_entries != invalid_history.redo_entries) return fail(__LINE__);
@@ -2369,41 +2177,25 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             return row && accepts(row->rig);
         }, input::EditorMode::setup});
     };
-    registry.menu(*menu, {"mesh.edit_deformation", "Edit Deformation Properties…", "Mesh", {},
-        input::InputContext::global, false, false, [&window, &viewport, &animation, &registry, inspector](input::Trigger) {
-            auto& project = viewport.document();
-            const auto selected = project.object(viewport.selected_object());
+    registry.menu(*menu, {"mesh.edit_deformation", "Edit Deformation Properties", "Mesh", {},
+        input::InputContext::global, false, false, [&viewport, &registry, inspector](input::Trigger) {
+            const auto selected = viewport.document().object(viewport.selected_object());
             if (!selected)
                 return;
-            if (std::holds_alternative<WarpDefinition>(selected->rig) || std::holds_alternative<WarpPointDefinition>(selected->rig) ||
-                std::holds_alternative<FfdVertexDefinition>(selected->rig)) {
-                inspector.properties();
-                return;
-            }
-            if (animation.is_animating()) {
-                edit_animation_property(window, viewport, animation, *selected);
-                return;
-            }
-            if (std::holds_alternative<ControlDefinition>(selected->rig)) {
-                static_cast<void>(registry.invoke("rig.edit_control"));
-                return;
-            }
-            auto definition = selected->rig;
-            const EditContext context{project.id(), project.revision()};
-            const auto session = viewport.project_session();
-            const auto character = viewport.previewed_character();
-            const bool drive = std::holds_alternative<DriveDefinition>(definition);
-            const auto can_edit_drive = [&] {
-                const auto actor = viewport.document().object(viewport.previewed_character());
-                const auto* link = actor ? std::get_if<CharacterDefinition>(&actor->rig) : nullptr;
-                return !viewport.authoring_pose() && (!link || (!link->external && link->skeleton == selected->parent));
-            };
-            if (drive && !can_edit_drive()) return;
-            if (edit_property(window, definition) &&
-                (!drive || (!animation.is_animating() && viewport.project_session() == session &&
-                 viewport.previewed_character() == character && viewport.selected_object() == selected->id &&
-                 can_edit_drive())) && definition != selected->rig)
-                apply_property(window, viewport, UpdateRig{selected->id, std::move(definition)}, context);
+            if (std::holds_alternative<ControlDefinition>(selected->rig))
+                static_cast<void>(registry.invoke(registry.mode() == input::EditorMode::animate ? "rig.animate_control"
+                                                                                                : "rig.edit_control"));
+            else inspector.properties();
+        }, [&viewport, &registry] {
+            const auto row = viewport.document().object(viewport.selected_object());
+            return row && (std::holds_alternative<WarpDefinition>(row->rig) ||
+                           std::holds_alternative<WarpPointDefinition>(row->rig) ||
+                           std::holds_alternative<FfdVertexDefinition>(row->rig) ||
+                           // A driven parameter belongs to the rig, so only setup edits it.
+                           (std::holds_alternative<DriveDefinition>(row->rig) && !viewport.authoring_pose() &&
+                            registry.mode() != input::EditorMode::animate) ||
+                           std::holds_alternative<StackStrengthDefinition>(row->rig) ||
+                           std::holds_alternative<ControlDefinition>(row->rig));
         }});
     registry.menu(*menu, {"mesh.edit_warp_lattice", "Edit Warp Lattice in Viewport", "Mesh", {},
         input::InputContext::global, false, false, [&registry](input::Trigger) {

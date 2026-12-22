@@ -9,6 +9,7 @@
 #include "ordered_list.hpp"
 #include "point_editor.hpp"
 #include "property_rows.hpp"
+#include "response_editor.hpp"
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
 #include "hierarchy_menus.hpp"
@@ -4585,6 +4586,16 @@ class RigControls {
         show(art);
         if (deform_stages_->isHidden()) return fail(__LINE__);
         viewport_.preview_character({});
+        const auto stages = deform_stack(*project.object(shape));
+        const auto stage = std::ranges::find_if(stages, [](const auto& row) { return row.kind != DeformerKind::skinning; });
+        if (stage == stages.end()) return fail(__LINE__);
+        const auto binding = project.execute(CreateObject{"Stage strength", shape, {}, {}, StackStrengthDefinition{stage->id}});
+        if (!binding) return fail(__LINE__);
+        const auto strength = binding->created_objects.front();
+        show(strength);
+        auto weaker = std::get<MeshDefinition>(project.object(shape)->rig);
+        std::ranges::find(weaker.stack, stage->id, &DeformerOperation::id)->strength = 0.4;
+        if (!edits(shape, [&] { return enter_row_number("stack.strength", 0.4); }, weaker)) return fail(__LINE__);
         // Animate offers the keyable fields only and stages them without changing Setup.
         if (!property_animation_->exercise_ffd_reopened_clip(clip, 0)) return fail(__LINE__);
         show(art);
@@ -4598,6 +4609,13 @@ class RigControls {
         show(bend);
         if (!opens("mesh.edit_deformation", [&] { return row_editor("warp.strength"); }) || !warp_targets_->isHidden() ||
             row_editor("warp.columns")) return fail(__LINE__);
+        // The strength of a bound stage has its own row.
+        show(strength);
+        const auto unkeyed = project.revision();
+        if (!opens("mesh.edit_deformation", [&] { return row_editor("stack.strength"); }) ||
+            !enter_row_number("stack.strength", 0.25) || project.revision() != unkeyed ||
+            !property_animation_->exercise_ffd_pending(strength, AnimationChannel::stack_strength, 0.25) ||
+            !actions_.invoke("animation.key_edited")) return fail(__LINE__);
         // Animate selects existing grid points and never adds one.
         show(nested);
         if (!opens("mesh.inspect_warp_lattice", [&] { return static_cast<QWidget*>(warp_cell_[0]); })) return fail(__LINE__);
@@ -7929,6 +7947,8 @@ class RigControls {
                     reveal_field(std::holds_alternative<FfdVertexDefinition>(record->rig) ? "ffd.x"
                         : std::holds_alternative<WarpPointDefinition>(record->rig)
                             ? "warp_point.x"
+                        : std::holds_alternative<StackStrengthDefinition>(record->rig) ? "stack.strength"
+                        : std::holds_alternative<DriveDefinition>(record->rig) ? "drive.enabled"
                             : animating_() ? "warp.strength" : "warp.enabled");
                 },
                 [this] { reveal_list(*warp_targets_); },
@@ -8498,10 +8518,24 @@ class RigControls {
         static constexpr inspector::RowSpec point[] = {
             {"warp_point.column", "Column"}, {"warp_point.row", "Row"}, {"warp_point.x", "Offset X"}, {"warp_point.y", "Offset Y"}};
         static constexpr inspector::RowSpec ffd[] = {{"ffd.x", "Offset X"}, {"ffd.y", "Offset Y"}};
+        static constexpr inspector::RowSpec stage[] = {{"stack.strength", "Strength", true}};
+        static constexpr inspector::RowSpec drive[] = {
+            {"drive.enabled", "Enabled"}, {"drive.combination", "Contribution"}, {"drive.interpolation", "Interpolation"},
+            {"drive.scale", "Scale"}, {"drive.offset", "Output offset"}};
         static constexpr inspector::SectionSpec sections[] = {
-            {"Warp", warp}, {"Grid", grid}, {"Warp point", point}, {"FFD point", ffd}};
+            {"Warp", warp}, {"Grid", grid}, {"Warp point", point}, {"FFD point", ffd}, {"Stage", stage},
+            {"Driven parameter", drive}};
         deform_rows_ = make_property_rows("deform", sections, parent);
         layout.addWidget(deform_rows_);
+        response_ = new inspector::ResponseEditor(
+            [this](std::vector<ResponseKey> keys) {
+                const auto record = inspected_drive();
+                if (!record || !inspector_current()) return;
+                auto edited = std::get<DriveDefinition>(record->rig);
+                edited.response = std::move(keys);
+                if (RigDefinition{edited} != record->rig) submit_deform(*record, std::move(edited));
+            }, [this](const QString& problem) { show_deform_problem(problem); }, &parent);
+        layout.addWidget(response_);
         warp_targets_ = new inspector::OrderedList("dynamo.inspector.warp.targets",
             {.title = "Other meshes", .add = "Add mesh", .item = "mesh",
              .hint = "This warp also deforms these meshes.", .unique = true, .ordered = false},
@@ -8715,6 +8749,26 @@ class RigControls {
         const auto parent = viewport_.document().object(record->parent);
         return parent && std::holds_alternative<MeshDefinition>(parent->rig) ? std::move(record) : std::nullopt;
     }
+    /// The one inspected driven parameter while its rig can be edited.
+    std::optional<ObjectRecord> inspected_drive() const {
+        if (inspected_objects_.size() != 1) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        return record && std::holds_alternative<DriveDefinition>(record->rig) && rig_setup(record->id) ? std::move(record)
+                                                                                                      : std::nullopt;
+    }
+    void refresh_drive() {
+        const auto record = inspected_drive();
+        response_->setVisible(record.has_value());
+        const bool other = std::exchange(shown_drive_, record ? record->id : ObjectId{}) != shown_drive_;
+        if (!record) return;
+        const auto& drive = std::get<DriveDefinition>(record->rig);
+        const auto name = [&](ObjectId id) {
+            const auto object = viewport_.document().object(id);
+            return object ? rig_item_name(*object) : QStringLiteral("Missing object");
+        };
+        response_->set(drive, QStringLiteral("%1 drives %2 · %3").arg(name(drive.source), name(drive.target),
+            QString::fromLatin1(animation_channel_info(drive.property).label)), other);
+    }
     /// The mesh of the one inspected mesh or mesh attachment while its rig can be edited.
     std::optional<ObjectRecord> inspected_mesh() const {
         if (inspected_objects_.size() != 1) return std::nullopt;
@@ -8753,6 +8807,7 @@ class RigControls {
                 if (const auto mesh = viewport_.document().object(id)) targets.emplace_back(rig_item_name(*mesh), id);
         }
         refresh_warp_cell();
+        refresh_drive();
         warp_targets_->setVisible(warp && !choices.empty());
         if (warp) warp_targets_->set(std::move(choices), std::move(targets));
         const auto mesh = inspected_mesh();
@@ -9912,6 +9967,10 @@ class RigControls {
         }
         const auto animate = animating_();
         if (records.empty() || !property_applies(field, records, animate, viewport_.authoring_pose())) return std::nullopt;
+        // In setup the Deform section of the mesh already holds the strength of its stages.
+        if (field.stack_owner && !animate && !std::holds_alternative<StackStrengthDefinition>(records.front().rig))
+            return std::nullopt;
+        if (field.id.startsWith("drive.") && !rig_setup(records.front().id)) return std::nullopt;
         const auto current = evaluate_property(field);
         if (!current) return std::nullopt;
         inspector::FieldState state;
@@ -9922,7 +9981,7 @@ class RigControls {
         const bool posed = viewport_.authoring_pose() && !animate;
         const bool character = (posed && viewport_.previewed_character()) ||
             (field.id.startsWith("mesh_attachment.uv_") && uv_character());
-        state.writable = field.write && (character || (inspector_local_selection_ && !posed));
+        state.writable = (field.write || field.stack_owner) && (character || (inspector_local_selection_ && !posed));
         const auto initial = field.default_value ? field.default_value() : std::nullopt;
         state.overridden = current->overridden > 0;
         state.resettable = character ? state.overridden
@@ -13297,6 +13356,8 @@ class RigControls {
     QComboBox* skin_image_{};
     std::vector<ObjectId> skin_image_choices_;
     inspector::OrderedList *warp_targets_{}, *deform_stages_{};
+    inspector::ResponseEditor* response_{};
+    ObjectId shown_drive_{};
     QFormLayout* stage_form_{};
     QCheckBox* stage_enabled_{};
     PropertySpinBox* stage_strength_{};
