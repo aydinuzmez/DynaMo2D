@@ -8,7 +8,10 @@
 #include <QApplication>
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 #include <QPalette>
 #include <QDockWidget>
 #include <QMouseEvent>
@@ -200,14 +203,14 @@ protected:
                         if (*edge == Qt::LeftEdge || *edge == Qt::RightEdge) {
                             const auto corner = *edge == Qt::LeftEdge ? Qt::BottomLeftCorner : Qt::BottomRightCorner;
                             window->setCorner(corner, full_span ? area : Qt::BottomDockWidgetArea);
-                            window->addDockWidget(area, dock, Qt::Horizontal);
+                            place_at_edge(*window, *dock, *edge, full_span);
                         } else {
                             const bool top = *edge == Qt::TopEdge;
                             window->setCorner(top ? Qt::TopLeftCorner : Qt::BottomLeftCorner,
                                               full_span ? area : Qt::LeftDockWidgetArea);
                             window->setCorner(top ? Qt::TopRightCorner : Qt::BottomRightCorner,
                                               full_span ? area : Qt::RightDockWidgetArea);
-                            window->addDockWidget(area, dock, Qt::Vertical);
+                            place_at_edge(*window, *dock, *edge, full_span);
                         }
                         const bool horizontal = *edge == Qt::LeftEdge || *edge == Qt::RightEdge;
                         window->resizeDocks({dock}, {
@@ -259,6 +262,140 @@ private:
         bool full_span{};
     };
 
+    // Returns the target and its tab peers in the order of their tabs.
+    static QList<QDockWidget*> tab_group(QMainWindow& window, QDockWidget& target, QDockWidget* excluded) {
+        auto peers = window.tabifiedDockWidgets(&target);
+        peers.removeAll(excluded);
+        peers.prepend(&target);
+        QStringList order;
+        for (const auto* bar : window.findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
+            if (!bar->isVisible() || bar->tabText(bar->currentIndex()) != target.windowTitle()) continue;
+            for (int i = 0; i < bar->count(); ++i) order.append(bar->tabText(i));
+            break;
+        }
+        if (!order.isEmpty()) {
+            std::ranges::stable_sort(peers, {}, [&](const QDockWidget* member) {
+                const auto index = order.indexOf(member->windowTitle());
+                return index < 0 ? order.size() : index;
+            });
+        }
+        return peers;
+    }
+
+    struct PlacedGroup {
+        QDockWidget* front{};
+        QList<QDockWidget*> peers;
+        QList<bool> hidden;
+        QRect bounds;
+    };
+
+    // Divides groups at a line that no group crosses. Returns one part if there is none.
+    static std::vector<std::vector<PlacedGroup>> divide(std::vector<PlacedGroup> groups, Qt::Orientation orientation) {
+        const bool horizontal = orientation == Qt::Horizontal;
+        std::ranges::stable_sort(groups, {}, [horizontal](const PlacedGroup& group) {
+            return horizontal ? group.bounds.left() : group.bounds.top();
+        });
+        std::vector<std::vector<PlacedGroup>> parts;
+        int end{};
+        for (auto& group : groups) {
+            const int start = horizontal ? group.bounds.left() : group.bounds.top();
+            const int finish = horizontal ? group.bounds.right() : group.bounds.bottom();
+            if (parts.empty() || start > end) parts.emplace_back();
+            end = parts.back().empty() ? finish : std::max(end, finish);
+            parts.back().push_back(std::move(group));
+        }
+        return parts;
+    }
+
+    // Recreates the arrangement of groups in slot, using temporary docks for each further slot.
+    static void arrange(QMainWindow& window, std::vector<PlacedGroup> groups, QDockWidget& slot,
+                        std::vector<std::unique_ptr<QDockWidget>>& slots_in_use,
+                        std::vector<std::pair<QDockWidget*, PlacedGroup>>& placements) {
+        if (groups.size() == 1) {
+            placements.emplace_back(&slot, std::move(groups.front()));
+            return;
+        }
+        auto orientation = Qt::Horizontal;
+        auto parts = divide(groups, orientation);
+        if (parts.size() == 1) {
+            orientation = Qt::Vertical;
+            parts = divide(groups, orientation);
+        }
+        if (parts.size() == 1) {
+            parts.clear();
+            for (auto& group : groups) parts.push_back({std::move(group)});
+        }
+        auto* previous = &slot;
+        std::vector<QDockWidget*> targets{previous};
+        for (std::size_t i = 1; i < parts.size(); ++i) {
+            auto* next = slots_in_use.emplace_back(std::make_unique<QDockWidget>(&window)).get();
+            window.splitDockWidget(previous, next, orientation);
+            next->show();
+            targets.push_back(next);
+            previous = next;
+        }
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            arrange(window, std::move(parts[i]), *targets[i], slots_in_use, placements);
+    }
+
+    // Docks moving where the drop preview showed it: a full-span drop at the window edge, any other
+    // drop beside the viewport. Qt only appends to a dock area, which is the viewport side on the
+    // left and top and the window side on the right and bottom. The other cases rebuild the visible
+    // groups of the area after the new dock.
+    static void place_at_edge(QMainWindow& window, QDockWidget& moving, Qt::Edge edge, bool full_span) {
+        const auto area = dock_area(edge);
+        const auto orientation = edge == Qt::LeftEdge || edge == Qt::RightEdge ? Qt::Horizontal : Qt::Vertical;
+        const bool leading = edge == Qt::LeftEdge || edge == Qt::TopEdge;
+        std::vector<PlacedGroup> groups;
+        if (leading == full_span) {
+            for (auto* dock : window.findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
+                if (dock == &moving || dock->isHidden() || dock->isFloating() || window.dockWidgetArea(dock) != area ||
+                    dock->visibleRegion().isEmpty()) continue;
+                PlacedGroup group{dock, tab_group(window, *dock, &moving), {}, dock->geometry()};
+                for (const auto* peer : group.peers) group.hidden.append(peer->isHidden());
+                groups.push_back(std::move(group));
+            }
+        }
+        if (groups.empty()) {
+            window.addDockWidget(area, &moving, orientation);
+            return;
+        }
+
+        const bool animated = window.isAnimated();
+        window.setAnimated(false);
+        std::vector<std::unique_ptr<QDockWidget>> slots_in_use;
+        std::vector<std::pair<QDockWidget*, PlacedGroup>> placements;
+        window.addDockWidget(area, &moving, orientation);
+        moving.show();
+        auto* body = slots_in_use.emplace_back(std::make_unique<QDockWidget>(&window)).get();
+        window.addDockWidget(area, body, orientation);
+        body->show();
+        arrange(window, std::move(groups), *body, slots_in_use, placements);
+        window.layout()->activate();
+        QList<QDockWidget*> fronts;
+        QList<int> widths;
+        QList<int> heights;
+        for (const auto& [slot, group] : placements) {
+            for (qsizetype i = 0; i < group.peers.size(); ++i) {
+                window.removeDockWidget(group.peers[i]);
+                window.tabifyDockWidget(slot, group.peers[i]);
+                group.peers[i]->setVisible(!group.hidden[i]);
+            }
+            fronts.append(group.front);
+            widths.append(group.bounds.width());
+            heights.append(group.bounds.height());
+        }
+        window.layout()->activate();
+        for (const auto& slot : slots_in_use) {
+            window.removeDockWidget(slot.get());
+            window.layout()->activate();
+        }
+        window.resizeDocks(fronts, widths, Qt::Horizontal);
+        window.resizeDocks(fronts, heights, Qt::Vertical);
+        for (auto* front : fronts) front->raise();
+        window.setAnimated(animated);
+    }
+
     // Qt only splits after a dock, and splitting a member of a tab group
     // tabifies it. Keep the destination slot with a temporary dock while
     // building the two sides through the public QMainWindow API.
@@ -266,24 +403,7 @@ private:
         const auto orientation = edge == Qt::LeftEdge || edge == Qt::RightEdge
             ? Qt::Horizontal : Qt::Vertical;
         const bool before = edge == Qt::LeftEdge || edge == Qt::TopEdge;
-        auto peers = window.tabifiedDockWidgets(&target);
-        peers.removeAll(&moving);
-        peers.prepend(&target);
-        const auto tab_order = [&] {
-            QStringList order;
-            for (const auto* bar : window.findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
-                if (!bar->isVisible() || bar->tabText(bar->currentIndex()) != target.windowTitle()) continue;
-                for (int i = 0; i < bar->count(); ++i) order.append(bar->tabText(i));
-                break;
-            }
-            return order;
-        }();
-        if (!tab_order.isEmpty()) {
-            std::ranges::stable_sort(peers, {}, [&](const QDockWidget* member) {
-                const auto index = tab_order.indexOf(member->windowTitle());
-                return index < 0 ? tab_order.size() : index;
-            });
-        }
+        const auto peers = tab_group(window, target, &moving);
         QList<bool> hidden;
         for (const auto* peer : peers) hidden.append(peer->isHidden());
 

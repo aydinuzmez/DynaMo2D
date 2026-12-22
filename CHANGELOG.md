@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed panels landing on the wrong side of existing panels when dropped on a window or viewport edge. They now dock where the preview shows, and neighboring panels keep their arrangement.
+
 - Warp, FFD point and deformer order settings are now edited directly in the Inspector: warp grid and strength, other meshes that a warp deforms, new grid points, and the stages of a mesh with their strength and affine values. Add Warp creates a warp that covers its mesh right away. Warp Lattice Values keeps its window for rotating and scaling several points.
 
 - Bounding box, clipping and path settings are now edited directly in the Inspector: points, end slot, inverse, knots, handles and bone weights. Points and bounding boxes show their world position in the current pose, also while animating. The matching Rig commands open these fields instead of dialogs. New shapes still open their dialogs. Fixed the garbled Bézier Path title in the Inspector.

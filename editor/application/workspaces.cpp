@@ -1418,6 +1418,89 @@ bool Workspaces::exercise_restart(bool writing, const input::ActionRegistry& act
                             QCoreApplication::processEvents();
                         }
                     }
+                    // Drop next to occupied areas, holding one panel, a stack of two, a tab group,
+                    // or a stack with a third panel beside it. A full drop
+                    // lands at the window edge and a viewport drop lands beside the viewport.
+                    bool ordered = true;
+                    for (const auto edge : {Qt::LeftEdge, Qt::RightEdge, Qt::TopEdge, Qt::BottomEdge}) {
+                        const bool side = edge == Qt::LeftEdge || edge == Qt::RightEdge;
+                        const bool leading = edge == Qt::LeftEdge || edge == Qt::TopEdge;
+                        const auto area = edge == Qt::LeftEdge ? Qt::LeftDockWidgetArea :
+                            edge == Qt::RightEdge ? Qt::RightDockWidgetArea :
+                            edge == Qt::TopEdge ? Qt::TopDockWidgetArea : Qt::BottomDockWidgetArea;
+                        for (const QString& layout : {"single", "stack", "tabs", "nested"}) {
+                            const bool stacked = layout == "stack" || layout == "nested";
+                            const bool tabbed = layout == "tabs";
+                            const bool nested = layout == "nested";
+                            for (const bool full : {false, true}) {
+                                auto* second = docks_[3];
+                                for (auto* dock : window_.findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly))
+                                    if (!dock->isFloating()) dock->hide();
+                                window_.removeDockWidget(receiver);
+                                window_.removeDockWidget(second);
+                                window_.removeDockWidget(anchor);
+                                window_.addDockWidget(area, receiver);
+                                receiver->show();
+                                if (nested) {
+                                    window_.splitDockWidget(receiver, anchor, side ? Qt::Horizontal : Qt::Vertical);
+                                    anchor->show();
+                                }
+                                if (tabbed) {
+                                    window_.tabifyDockWidget(receiver, second);
+                                    second->show();
+                                    second->raise();
+                                }
+                                if (stacked) {
+                                    window_.splitDockWidget(receiver, second, side ? Qt::Vertical : Qt::Horizontal);
+                                    second->show();
+                                }
+                                QCoreApplication::processEvents();
+                                auto* center = window_.centralWidget();
+                                const auto frame = window_.contentsRect();
+                                const auto middle = center->geometry().center();
+                                const auto inner = center->geometry();
+                                const auto destination = window_.mapToGlobal(
+                                    edge == Qt::LeftEdge ? QPoint(full ? frame.left() + 2 : inner.left() + 15, middle.y()) :
+                                    edge == Qt::RightEdge ? QPoint(full ? frame.right() - 2 : inner.right() - 15, middle.y()) :
+                                    edge == Qt::TopEdge ? QPoint(middle.x(), full ? frame.top() + 2 : inner.top() + 15) :
+                                    QPoint(middle.x(), full ? window_.statusBar()->y() - 3 : inner.bottom() - 15));
+                                send(QEvent::MouseButtonPress, title->mapToGlobal(QPoint(24, title->height() / 2)),
+                                     Qt::LeftButton, Qt::LeftButton);
+                                send(QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton);
+                                send(QEvent::MouseButtonRelease, destination, Qt::LeftButton, Qt::NoButton);
+                                QCoreApplication::processEvents();
+                                const auto placed = target->geometry();
+                                const auto precedes = [side](const QRect& before, const QRect& after) {
+                                    return side ? before.right() < after.left() : before.bottom() < after.top();
+                                };
+                                const auto beside = [&](QDockWidget* occupant) {
+                                    const auto rect = occupant->geometry();
+                                    return occupant->isVisible() && window_.dockWidgetArea(occupant) == area &&
+                                        window_.tabifiedDockWidgets(occupant).isEmpty() != tabbed &&
+                                        (leading == full ? precedes(placed, rect) : precedes(rect, placed));
+                                };
+                                const auto first_rect = receiver->geometry();
+                                const auto second_rect = second->geometry();
+                                const bool intact = !stacked || (side ? first_rect.bottom() < second_rect.top()
+                                                                     : first_rect.right() < second_rect.left());
+                                const bool good = !target->isFloating() && window_.dockWidgetArea(target) == area &&
+                                    window_.tabifiedDockWidgets(target).isEmpty() &&
+                                    beside(tabbed ? second : receiver) && (!stacked || beside(second)) && intact &&
+                                    (!tabbed || (window_.tabifiedDockWidgets(receiver).contains(second) &&
+                                                 !second->visibleRegion().isEmpty())) &&
+                                    (!nested || (beside(anchor) && precedes(first_rect, anchor->geometry()) &&
+                                                 precedes(second_rect, anchor->geometry())));
+                                if (!good) {
+                                    qWarning() << "Edge drop order" << edge << "full" << full << layout
+                                               << placed << first_rect << second_rect << center->geometry();
+                                    ordered = false;
+                                }
+                                if (!restore(floating_layout)) return false;
+                                QCoreApplication::processEvents();
+                            }
+                        }
+                    }
+                    if (!check(ordered, "edge drop lands where the silhouette shows")) return false;
                     settings_.setValue("inspectorPilot/edgeWorkspaces", true);
                     target->setFixedWidth(width);
                     qInfo("Native viewport-width and full-width top and bottom dock targets verified");

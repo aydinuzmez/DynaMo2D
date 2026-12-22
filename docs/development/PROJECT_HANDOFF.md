@@ -59,7 +59,7 @@ The owner approved the test routine in [AGENTS.md](../../AGENTS.md#local-test-ex
 
 `editor.gpu-dock-workspaces` is registered only in Python builds, so routine runs had skipped it. Its assertions assumed that Hierarchy is on the right, and Hierarchy now starts on the left. The assertions now accept either side. The top and bottom checks also require a full-width panel to reach both edges of Hierarchy.
 
-Open defect: dropping a panel within 5 px of the left window edge previews it at the far left but docks it to the right of an existing left panel. A drop farther inside the panel works. The behavior is unchanged and awaits an owner decision because it affects pointer interaction.
+Fixed after owner approval on 2026-12-22: a panel dropped on an edge that already held panels could land on the wrong side of them, away from the previewed place. Qt only appends to a dock area. This affected window-edge drops on the left and top and viewport-edge drops on the right and bottom, 8 of the 16 cases first measured. The editor now rebuilds the visible groups of that area after the new panel and keeps their stacks, tabs and active tab. `editor.gpu-dock-workspaces` covers 32 cases: four edges, two drop zones, and single, stacked, tabbed and nested neighbors. Its gestures also ran without findings in an ASan/UBSan build with Python. Windows is not verified.
 
 The Phase 07 verification report still needs its dated records split into an archive. Replace the inventory's line-number links with stable anchors first.
 
