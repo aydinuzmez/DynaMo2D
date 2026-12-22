@@ -78,9 +78,9 @@ class SurfaceInventoryTests(unittest.TestCase):
         ids = [a["id"] for a in actions]
         self.assertEqual(len(ids), len(set(ids)), "action ids must be unique")
         self.assertEqual(len(snapshot["docks"]), 6)
-        self.assertEqual(len(snapshot["tool_groups"]), 13)
+        self.assertEqual(len(snapshot["tool_groups"]), 14)
         self.assertEqual([g["tab"] for g in snapshot["tool_groups"]],
-                         ["Rig"] * 3 + ["Mesh"] * 3 + ["Weights"] * 2 + ["Animate"] * 5)
+                         ["Rig"] * 3 + ["Mesh"] * 4 + ["Weights"] * 2 + ["Animate"] * 5)
         self.assertEqual(len(snapshot["view_button"]), 20)
         homes = set(snapshot["menus"])
         self.assertEqual(homes, {a["home"] for a in actions})
@@ -188,7 +188,7 @@ class SurfaceInventoryTests(unittest.TestCase):
             "Workspace": ["Presets", "Custom"],
             "Views": ["Docks", "Panels", "Animation"],
         }
-        counts = {"Animation": 73, "File": 12, "View": 55, "Rig": 58, "Mesh": 34, "Workspace": 10, "Views": 17}
+        counts = {"Animation": 73, "File": 12, "View": 58, "Rig": 58, "Mesh": 34, "Workspace": 10, "Views": 17}
         self.assertEqual(list(snapshot["menu_groups"]), list(expected))
         object_names = []
         for home, titles in expected.items():

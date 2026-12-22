@@ -4467,6 +4467,8 @@ class RigControls {
         if (!cell(2, 1, "Select point")) return fail(__LINE__);
         warp_cell_open_->click();
         if (project.revision() != filled || viewport_.selected_object() != second) return fail(__LINE__);
+        show(nested);
+        if (!opens("mesh.inspect_warp_lattice", [&] { return static_cast<QWidget*>(warp_cell_[0]); })) return fail(__LINE__);
         // A warp opens at its first free cell.
         if (!cell(0, 0, "Add point")) return fail(__LINE__);
         warp_cell_open_->click();
@@ -4595,8 +4597,17 @@ class RigControls {
             !actions_.invoke("animation.key_edited") || project.object(corner) != setup) return fail(__LINE__);
         show(bend);
         if (!opens("mesh.edit_deformation", [&] { return row_editor("warp.strength"); }) || !warp_targets_->isHidden() ||
-            !warp_cells_->isHidden() ||
             row_editor("warp.columns")) return fail(__LINE__);
+        // Animate selects existing grid points and never adds one.
+        show(nested);
+        if (!opens("mesh.inspect_warp_lattice", [&] { return static_cast<QWidget*>(warp_cell_[0]); })) return fail(__LINE__);
+        warp_cell_[0]->setValue(1);
+        warp_cell_[1]->setValue(1);
+        if (warp_cell_open_->isEnabled()) return fail(__LINE__);
+        warp_cell_[0]->setValue(2);
+        const auto keyed = project.revision();
+        warp_cell_open_->click();
+        if (viewport_.selected_object() != second || project.revision() != keyed) return fail(__LINE__);
         show(second);
         if (!opens("mesh.edit_deformation", [&] { return row_editor("warp_point.x"); }) ||
             row_editor("warp_point.column") || !actions_.invoke("animation.mode")) return fail(__LINE__);
@@ -8621,12 +8632,11 @@ class RigControls {
         QObject::connect(warp_cell_open_, &QPushButton::clicked, &connection_context_, [this] { open_warp_cell(); });
         layout.addWidget(warp_cells_);
     }
-    /// The one inspected warp, on a mesh or inside another warp, while its rig can be edited.
+    /// The one inspected warp, on a mesh or inside another warp.
     std::optional<ObjectRecord> gridded_warp() const {
         if (inspected_objects_.size() != 1) return std::nullopt;
         auto record = viewport_.document().object(inspected_objects_.front());
-        return record && std::holds_alternative<WarpDefinition>(record->rig) && rig_setup(record->id) ? std::move(record)
-                                                                                                     : std::nullopt;
+        return record && std::holds_alternative<WarpDefinition>(record->rig) ? std::move(record) : std::nullopt;
     }
     /// The point that already uses a cell of the warp.
     ObjectId warp_point_at(ObjectId warp, std::uint32_t column, std::uint32_t row) const {
@@ -8671,15 +8681,18 @@ class RigControls {
     void show_warp_cell() {
         const auto [column, row] = warp_cell();
         const bool exists = shown_warp_ && warp_point_at(shown_warp_, column, row);
-        warp_cell_open_->setText(exists ? "Select point" : "Add point");
-        warp_cell_open_->setToolTip(exists ? "Selects the point of this cell." : "Adds a point that bends the grid here.");
+        const bool setup = shown_warp_ && rig_setup(shown_warp_);
+        warp_cell_open_->setText(exists || !setup ? "Select point" : "Add point");
+        warp_cell_open_->setEnabled(exists || setup);
+        warp_cell_open_->setToolTip(exists ? "Selects the point of this cell."
+            : setup ? "Adds a point that bends the grid here." : "This cell has no point. Add points in the Mesh tab.");
     }
     /// Selects the point of the chosen cell. Adds it first when the cell is free.
     void open_warp_cell() {
         const auto warp = gridded_warp();
         if (!warp || !inspector_current()) return;
         const auto [column, row] = warp_cell();
-        if (!warp_point_at(warp->id, column, row))
+        if (!warp_point_at(warp->id, column, row) && rig_setup(warp->id))
             submit_deform(std::vector<ProjectCommand>{
                 CreateObject{"Warp Control Point", warp->id, {}, {}, WarpPointDefinition{column, row, {}}}});
         if (const auto point = warp_point_at(warp->id, column, row)) {

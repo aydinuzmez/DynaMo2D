@@ -190,9 +190,12 @@ constexpr Row homes[] = {
     {"tool.weights", CommandHome::viewport_tools},
     {"warp.clear_offsets", CommandHome::viewport_tools},
     {"warp.reset_to_setup", CommandHome::viewport_tools},
+    {"warp.rotate", CommandHome::viewport_tools},
+    {"warp.scale", CommandHome::viewport_tools},
     {"warp.soft.exponent", CommandHome::viewport_tools},
     {"warp.soft.radius", CommandHome::viewport_tools},
     {"warp.soft.toggle", CommandHome::viewport_tools},
+    {"warp.translate", CommandHome::viewport_tools},
     // view
     {"animation.ghost_options", CommandHome::view},
     {"animation.ghosting", CommandHome::view},

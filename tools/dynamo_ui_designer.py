@@ -190,6 +190,7 @@ MENU_GROUPS = {
             "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", None,
             "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", None,
             "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay", None,
+            "warp.translate", "warp.rotate", "warp.scale", None,
             "warp.clear_offsets", "warp.reset_to_setup", None,
             "warp.soft.toggle", "warp.soft.radius", "warp.soft.exponent")),
         ("Weights", "dynamo.view-menu.weights", (

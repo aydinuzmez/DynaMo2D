@@ -421,6 +421,11 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::vector<Vector2> warp_selector_positions(std::size_t count, Transform2D affine) const;
     [[nodiscard]] std::optional<ObjectId> hovered_warp_selector() const;
     void apply_lattice_gesture(Vector2 delta, bool commit);
+    /// Prepares a rotate or scale drag around the center of the selected warp points.
+    [[nodiscard]] bool begin_warp_transform(Vector2 screen);
+    /// World displacement of a warp point during the current drag. Empty when the pointer is too close to the center.
+    [[nodiscard]] std::optional<Vector2> warp_displacement(Vector2 world, Vector2 delta, double weight) const;
+    FfdTransform warp_transform_ = FfdTransform::translate;
     void reset_selected_warp(bool animate);
     ObjectId mesh_warp_{};
 

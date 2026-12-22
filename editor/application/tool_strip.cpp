@@ -73,13 +73,13 @@ QIcon tool_icon(const QString& id, qreal scale) {
         painter.drawPolygon(QPolygonF{{2, 13}, {4, 7}, {13, 3}, {7, 11}});
         painter.drawLine(QPointF(11, 13), QPointF(15, 13));
         painter.drawLine(QPointF(13, 11), QPointF(13, 15));
-    } else if (id == "tool.translate") {
+    } else if (id == "tool.translate" || id == "warp.translate") {
         for (const auto end : {QPointF(8, 1.5), QPointF(14.5, 8), QPointF(8, 14.5), QPointF(1.5, 8)})
             arrow(painter, {8, 8}, end);
-    } else if (id == "tool.rotate") {
+    } else if (id == "tool.rotate" || id == "warp.rotate") {
         painter.drawArc(QRectF(2.5, 2.5, 11, 11), 40 * 16, 280 * 16);
         painter.drawPolyline(QPolygonF{{9.5, 5}, {12.6, 4.6}, {12.6, 1.4}});
-    } else if (id == "tool.scale") {
+    } else if (id == "tool.scale" || id == "warp.scale") {
         painter.drawRect(QRectF(2, 9, 5, 5));
         arrow(painter, {8, 8}, {14, 2});
     } else if (id == "tool.shear") {
@@ -433,6 +433,9 @@ int ToolStrip::arrange(int width, input::ToolContext context, bool apply) {
 
 int ToolStrip::heightForWidth(int width) const {
     auto& self = const_cast<ToolStrip&>(*this);
+    if (tab_ == input::EditorTab::mesh && !collapsed_)
+        return std::max(self.arrange(width, input::ToolContext::always, false),
+                        self.arrange(width, input::ToolContext::warp, false));
     if (tab_ != input::EditorTab::animate || collapsed_) return self.arrange(width, input::ToolContext::always, false);
     // Changing between bones, points and warp must not resize the viewport.
     return std::max({self.arrange(width, input::ToolContext::bones, false),

@@ -20,7 +20,7 @@ struct DeformInspector {
     /// Settings of a warp, warp point or FFD vertex.
     std::function<void()> properties;
     std::function<void()> warp_targets;
-    /// The choice of a grid cell for a new warp point.
+    /// The choice of a grid cell for a warp point.
     std::function<void()> warp_point;
     std::function<void()> stack;
     /// The button that makes the strength of a stage animatable.

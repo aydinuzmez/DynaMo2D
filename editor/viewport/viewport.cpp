@@ -2959,6 +2959,17 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, EditorMode::setup, warp_reset_context);
     add("warp.reset_to_setup", "Reset Selected Warp Points to Setup", {}, {}, [this] { reset_selected_warp(true); },
         InputContext::viewport, EditorMode::animate, warp_reset_context);
+    const auto warp_context = [this] { return mesh_tool_ == MeshTool::warp && mesh_item(); };
+    for (const auto& [id, label, transform] : std::array{
+             std::tuple{"warp.translate", "Move Warp Points", FfdTransform::translate},
+             std::tuple{"warp.rotate", "Rotate Warp Points", FfdTransform::rotate},
+             std::tuple{"warp.scale", "Scale Warp Points", FfdTransform::uniform}}) {
+        add(id, label, {}, {}, [this, transform] {
+            cancel_input();
+            warp_transform_ = transform;
+            schedule_draw();
+        }, InputContext::viewport, {}, warp_context, [this, transform] { return warp_transform_ == transform; });
+    }
     const auto pose_clipboard_context = [this] {
         return mesh_tool_ == MeshTool::vertex && !mesh_gesture_ && viewport_mesh_record().has_value();
     };
@@ -2980,13 +2991,12 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                                                  : QStringLiteral("FFD Soft Selection disabled");
         schedule_draw();
     }, InputContext::viewport, EditorMode::animate, soft_context, [this] { return ffd_soft_selection_; });
-    const auto warp_soft_context = [this] { return mesh_tool_ == MeshTool::warp && mesh_item(); };
     add("warp.soft.toggle", "Toggle Warp Soft Selection", {}, {}, [this] {
         cancel_input();
         warp_soft_selection_ = !warp_soft_selection_;
         mesh_edit_message_ = warp_soft_selection_ ? QStringLiteral("Warp Soft Selection enabled")
                                                   : QStringLiteral("Warp Soft Selection disabled");
-    }, InputContext::viewport, {}, warp_soft_context, [this] { return warp_soft_selection_; });
+    }, InputContext::viewport, {}, warp_context, [this] { return warp_soft_selection_; });
     for (const auto& [id, label, field, minimum, maximum, warp] : std::array{
              std::tuple{"ffd.soft.radius", "FFD Soft Selection Radius…", &Viewport::ffd_soft_radius_, 0., 1.e9, false},
              std::tuple{"ffd.soft.exponent", "FFD Soft Selection Falloff…", &Viewport::ffd_soft_exponent_, 0.1, 10., false},
@@ -3001,7 +3011,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                 this->*field = value;
             schedule_draw();
         }, InputContext::viewport, warp ? std::optional<EditorMode>{} : EditorMode::animate,
-        [warp, warp_soft_context, soft_context] { return warp ? warp_soft_context() : soft_context(); });
+        [warp, warp_context, soft_context] { return warp ? warp_context() : soft_context(); });
     }
     for (const auto& [id, label, operation] : std::array{
              std::tuple{"mesh.viewport_insert", "Insert Mesh Vertex…", MeshEdit::insert},
@@ -3241,6 +3251,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         "ffd.translate", "ffd.rotate", "ffd.scale", "ffd.scale_x", "ffd.scale_y", nullptr,
         "ffd.copy_pose", "ffd.paste_pose", "ffd.clear_offsets", "ffd.reset_to_setup", nullptr,
         "ffd.soft.toggle", "ffd.soft.radius", "ffd.soft.exponent", "ffd.foldover_overlay", nullptr,
+        "warp.translate", "warp.rotate", "warp.scale", nullptr,
         "warp.clear_offsets", "warp.reset_to_setup", nullptr,
         "warp.soft.toggle", "warp.soft.radius", "warp.soft.exponent"};
     static constexpr const char* weights[] = {

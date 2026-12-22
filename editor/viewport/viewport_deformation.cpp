@@ -109,6 +109,8 @@ void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId w
     warp_selection_.clear();
     mesh_attachment_ = attachment;
     mesh_warp_ = warp;
+    // Every visit to the tool starts with plain movement.
+    if (tool != MeshTool::warp || mesh_tool_ != MeshTool::warp) warp_transform_ = FfdTransform::translate;
     mesh_tool_ = tool;
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
@@ -890,6 +892,37 @@ std::optional<ObjectId> Viewport::hovered_warp_selector() const {
     return std::nullopt;
 }
 
+bool Viewport::begin_warp_transform(Vector2 screen) {
+    auto& gesture = *mesh_gesture_;
+    const auto* active = mesh_item();
+    const auto mesh = document().object(gesture.mesh);
+    const auto attachment = document().object(gesture.attachment);
+    if (!active || !mesh || !attachment) return false;
+    const auto affine = active->transform * std::get<MeshDefinition>(mesh->rig).mesh_to_bind * attachment->local;
+    std::size_t count = 0;
+    Vector2 center;
+    for (const auto& point : lattice_points(mesh_warp_)) {
+        if (!warp_selection_.contains(point.selection_key())) continue;
+        center = center + affine.local_to_world(point.base + point.definition.offset);
+        ++count;
+    }
+    if (count < 2) return false;
+    gesture.transform = warp_transform_;
+    gesture.pivot = center * (1.0 / static_cast<double>(count));
+    gesture.pointer_start = camera_.world(screen);
+    return true;
+}
+
+std::optional<Vector2> Viewport::warp_displacement(Vector2 world, Vector2 delta, double weight) const {
+    const auto& gesture = *mesh_gesture_;
+    if (delta == Vector2{} || gesture.transform == FfdTransform::translate) return delta * weight;
+    const auto start = gesture.pointer_start - gesture.pivot;
+    // One logical pixel is the minimum stable pointer lever arm.
+    const auto matrix = ffd_transform_matrix(gesture.transform, start, start + delta, 1 / camera_.zoom);
+    if (!matrix) return std::nullopt;
+    return (gesture.pivot + *matrix * (world - gesture.pivot) - world) * weight;
+}
+
 void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
     if (!mesh_gesture_ || mesh_gesture_->context.revision != document().revision())
         return;
@@ -902,7 +935,12 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
     const auto inverse = affine.linear.inverse();
     if (!inverse)
         return;
-    const auto local = *inverse * delta;
+    if (!warp_displacement(mesh_gesture_->pivot, delta, 1)) {
+        scene_.preview_warp_points({});
+        mesh_edit_message_ = QStringLiteral("Drag a warp point farther from the center of the selection");
+        return;
+    }
+    if (mesh_gesture_->transform != FfdTransform::translate) mesh_edit_message_.clear();
     const auto points = lattice_points(mesh_warp_);
     if (mesh_gesture_->animate && std::ranges::any_of(points, [&](const auto& point) {
             return warp_selection_.contains(point.selection_key()) &&
@@ -926,7 +964,8 @@ void Viewport::apply_lattice_gesture(Vector2 delta, bool commit) {
         const auto weight = warp_selection_.contains(key) ? 1.0 :
             influence == mesh_gesture_->warp_influences.end() ? 0.0 : influence->second;
         if (weight == 0) continue;
-        const auto displacement = local * weight;
+        const auto displacement = *inverse *
+            *warp_displacement(affine.local_to_world(point.base + point.definition.offset), delta, weight);
         auto definition = point.definition;
         definition.offset = definition.offset + displacement;
         if (!commit) {
@@ -1963,6 +2002,12 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
                     std::pow(1 - std::sqrt(nearest_squared), warp_soft_exponent_));
         }
     }
+    if (warp_hit && warp_transform_ != FfdTransform::translate && !begin_warp_transform(screen)) {
+        mesh_gesture_.reset();
+        mesh_edit_message_ = QStringLiteral("Select at least two warp points to rotate or scale them");
+        schedule_draw();
+        return true;
+    }
     if (hit && mesh_tool_ != MeshTool::warp) {
         std::set<std::uint32_t> indices;
         for (const auto& element : mesh_selection_)
@@ -2566,7 +2611,10 @@ void Viewport::draw_mesh_edit() {
                             const auto found = mesh_gesture_->warp_influences.find(point.selection_key());
                             if (found != mesh_gesture_->warp_influences.end()) weight = found->second;
                         }
-                        positions.push_back(affine.local_to_world(point.base + point.definition.offset) + delta * weight);
+                        positions.push_back(affine.local_to_world(point.base + point.definition.offset));
+                        if (weight != 0 && delta != Vector2{})
+                            positions.back() = positions.back() +
+                                warp_displacement(positions.back(), delta, weight).value_or(Vector2{});
                     }
                     for (std::size_t i = 0; i < points.size(); ++i) {
                         const auto at = positions[i];
@@ -8178,6 +8226,55 @@ bool Viewport::exercise_nested_warp_viewport() {
             document().object(ids[4]) != second_after || document().object(ids[5]) != untouched_control)
             return fail(__LINE__);
         qInfo("Native nested Warp multi-control viewport edit and atomic history verified");
+
+        // Rotate and scale turn the selected points around their common center.
+        for (const auto* transform : {"warp.rotate", "warp.scale"}) {
+            const auto lattice = lattice_points(new_root);
+            const auto a = std::ranges::find(lattice, ids[3], &LatticePoint::id);
+            const auto b = std::ranges::find(lattice, ids[4], &LatticePoint::id);
+            if (a == lattice.end() || b == lattice.end() || !invoke(transform)) return fail(__LINE__);
+            const auto world_of = [&](const LatticePoint& point) {
+                return group_affine.local_to_world(point.base + point.definition.offset);
+            };
+            const auto a_world = world_of(*a), b_world = world_of(*b);
+            const auto pivot = (a_world + b_world) * 0.5;
+            const auto start = a_world - pivot;
+            const bool turning = QStringView(u"warp.rotate") == QString::fromUtf8(transform);
+            const auto target = pivot + (turning ? Vector2{-start.y, start.x} : start * 1.5);
+            const auto grab = camera_.screen(a_world), drop = camera_.screen(target);
+            const auto before = document().revision();
+            const auto depth = document().history_usage().undo_entries;
+            const std::array stored{document().object(ids[3]), document().object(ids[4]), document().object(ids[5])};
+            // One point has no center to turn around.
+            if (!click(grab) || warp_selection_.size() != 2 || !click(camera_.screen(b_world))) return fail(__LINE__);
+            warp_selection_ = {a->selection_key()};
+            if (!send(QEvent::MouseButtonPress, grab, Qt::LeftButton, Qt::LeftButton) || mesh_gesture_ ||
+                !status().contains("Select at least two warp points") ||
+                !send(QEvent::MouseMove, drop, Qt::NoButton, Qt::LeftButton) ||
+                !send(QEvent::MouseButtonRelease, drop, Qt::LeftButton, {}) || document().revision() != before)
+                return fail(__LINE__);
+            warp_selection_ = {a->selection_key(), b->selection_key()};
+            if (!send(QEvent::MouseButtonPress, grab, Qt::LeftButton, Qt::LeftButton) ||
+                !send(QEvent::MouseMove, drop, Qt::NoButton, Qt::LeftButton) || !scene_.has_mesh_preview() ||
+                document().revision() != before || !send(QEvent::MouseButtonRelease, drop, Qt::LeftButton, {}))
+                return fail(__LINE__);
+            const auto turned = [&](const LatticePoint& point, Vector2 world) {
+                const auto arm = world - pivot;
+                return point.definition.offset +
+                    *group_inverse * (pivot + (turning ? Vector2{-arm.y, arm.x} : arm * 1.5) - world);
+            };
+            const auto offset_of = [&](ObjectId id) {
+                return std::get<WarpPointDefinition>(document().object(id)->rig).offset;
+            };
+            if (!near(offset_of(ids[3]), turned(*a, a_world)) || !near(offset_of(ids[4]), turned(*b, b_world)) ||
+                document().object(ids[5]) != stored[2] || document().history_usage().undo_entries != depth + 1 ||
+                !invoke("history.undo") || document().object(ids[3]) != stored[0] ||
+                document().object(ids[4]) != stored[1]) return fail(__LINE__);
+        }
+        // Leaving the tool returns to plain movement.
+        select_object(new_root);
+        if (!invoke("mesh.viewport_warp") || warp_transform_ != FfdTransform::translate) return fail(__LINE__);
+        qInfo("Native Warp point rotation and scale verified");
         return true;
     }
     return fail(__LINE__);

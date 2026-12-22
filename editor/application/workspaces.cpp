@@ -948,7 +948,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !in_section("dynamo.file-menu", "Project", "project.open_browse"))
         return fail(__LINE__);
     if (!check_menu_structure("dynamo.view-menu", {"history.undo", "history.redo"},
-            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 14, 18, 5, 4}) ||
+            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 14, 21, 5, 4}) ||
         menu_section("dynamo.view-menu", "history.undo") != "<root>" ||
         !in_section("dynamo.view-menu", "Selection", "selection.manage_groups") ||
         !in_section("dynamo.view-menu", "Tools", "editor.tools.nudge_up_10") ||

@@ -56,8 +56,7 @@ inline constexpr ToolItem mesh_more[] = {
     {"mesh.viewport_triangulate_outline"}, {"mesh.viewport_select_boundary_loop"}, {nullptr},
     {"mesh.edit"}, {"mesh.edit_warp_lattice"}, {"mesh.stack_viewport_controls"}, {"mesh.drag_attachment_uv"},
     {nullptr},
-    {"warp.soft.toggle"}, {"warp.soft.radius"}, {"warp.soft.exponent"}, {nullptr},
-    {"ffd.clear_offsets"}, {"warp.clear_offsets"}};
+    {"ffd.clear_offsets"}};
 inline constexpr ToolItem mesh_create[] = {
     {"mesh.trace_image", "Trace image"}, {"mesh.generate_hull", "Simple hull"}, {"mesh.from_region", "From image…"}};
 inline constexpr ToolItem brush[] = {
@@ -79,17 +78,23 @@ inline constexpr ToolItem point_more[] = {
     {"ffd.translate"}, {"ffd.rotate"}, {"ffd.scale"}, {"ffd.scale_x"}, {"ffd.scale_y"}, {nullptr},
     {"ffd.copy_pose"}, {"ffd.paste_pose"}, {nullptr},
     {"ffd.soft.radius"}, {"ffd.soft.exponent"}};
-inline constexpr ToolItem warp_shape[] = {{"warp.soft.toggle", "Soft select"}, {"warp.reset_to_setup", "Reset"}};
+inline constexpr ToolItem warp_setup[] = {
+    {"warp.translate", "Move"}, {"warp.rotate", "Rotate"}, {"warp.scale", "Scale"}, {"warp.soft.toggle", "Soft select"}};
+inline constexpr ToolItem warp_setup_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}, {nullptr}, {"warp.clear_offsets"}};
+inline constexpr ToolItem warp_shape[] = {
+    {"warp.translate", "Move"}, {"warp.rotate", "Rotate"}, {"warp.scale", "Scale"},
+    {"warp.soft.toggle", "Soft select"}, {"warp.reset_to_setup", "Reset"}};
 inline constexpr ToolItem warp_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}};
 } // namespace tool_items
 
-inline constexpr std::array<ToolGroup, 13> tool_groups{{
+inline constexpr std::array<ToolGroup, 14> tool_groups{{
     {EditorTab::rig, "Tools", ToolContext::always, tool_items::rig_tools},
     {EditorTab::rig, "Axes", ToolContext::always, tool_items::axes},
     {EditorTab::rig, "Pose", ToolContext::always, tool_items::test_pose, "Pose", tool_items::pose_more},
     {EditorTab::mesh, "Edit", ToolContext::always, tool_items::mesh_edit},
     {EditorTab::mesh, "Change", ToolContext::always, tool_items::mesh_change, "More", tool_items::mesh_more},
     {EditorTab::mesh, "Create mesh", ToolContext::always, tool_items::mesh_create},
+    {EditorTab::mesh, "Warp grid", ToolContext::warp, tool_items::warp_setup, "More", tool_items::warp_setup_more},
     {EditorTab::weights, "Brush", ToolContext::always, tool_items::brush},
     {EditorTab::weights, "Check", ToolContext::always, tool_items::test_pose, "Fix weights", tool_items::weight_fixes},
     {EditorTab::animate, "Bones", ToolContext::always, tool_items::animate_bones},
