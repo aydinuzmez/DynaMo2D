@@ -191,7 +191,9 @@ while remaining in shortcuts and Shortcut Settings. `Animation` no longer repeat
 Play Forward, `Workspace` no longer repeats Focus View, and `Settings` is one top-level menu holding
 Keyboard Shortcuts, Editor Preferences and Viewport Preferences.
 
-### Grouped top-level menus
+### Registered source menus
+
+The table describes internal registration groups. The visible project menu promotes Open Recent, groups the remaining project commands, presents View as Edit & Tools and flattens Views into Panels. The in-window project menu section below defines the current presentation.
 
 Long top-level menus keep their root commands at the top and move the remaining one-shot commands
 into task submenus. The shared helper `editor/application/menu_organizer.hpp` (`organize_menu`) moves
@@ -314,3 +316,11 @@ Separate event and playhead markers vertically. Tint the active row across the s
 ### Timeline marker and grouping follow-up (#311)
 
 Use a flag anchored to the event frame. Soften idle control outlines while retaining hover, pressed, checked and focus feedback. Increase playback group spacing when space permits.
+
+## In-window project bar (#311)
+
+Place one fixed 34 logical pixel row below the native title bar. Keep the packaged 24 px icon, DynaMo wordmark and arrow together. Follow with 28 px New Project, Open, Save, Save As, Undo and Redo targets, a middle-elided project name and an unsaved marker. Use the current palette and reserve 8 px between groups. Collapse the wordmark and then quick buttons at narrow widths.
+
+The eight registry roots stay available as command sources. File contributes five direct project commands, Project (including Welcome), Import and Merge, Export and Preview and optional Scripting. View becomes Edit & Tools. Rig, Animation and Mesh keep their groups. Views becomes Panels with grouped toggles and dynamic extensions. Workspace and Settings stay separate. Place a vertical divider after Redo with 8 px clearance on each side. Reserve the same control width when open and closed. Align the expanded logo and root popup to the divider and keep the document name and dirty indicator stationary. Put the build version in a right-aligned badge on that same row, outside the focus chain. Start the popup directly with New Project. Restore the responsive toolbar when it closes. The visual references inform placement and behavior only. Use DynaMo assets.
+
+The macOS application menu contains About DynaMo and Quit DynaMo only. Keep preferences in the logo menu. The About window centers the packaged icon, product name, compiled version, copyright and project code license in a compact native dialog.

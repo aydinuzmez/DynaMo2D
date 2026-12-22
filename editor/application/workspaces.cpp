@@ -1006,27 +1006,26 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         if (!actions.invoke("view.viewport_display") || !viewport_dock_->isHidden()) return fail(__LINE__);
         if (!actions.invoke("view.viewport_display") || viewport_dock_->isHidden()) return fail(__LINE__);
     }
-    const auto menu_has = [&](const QString& title, const char* id) {
-        for (auto* bar_item : window_.menuBar()->actions()) {
-            auto* menu = bar_item->menu();
-            if (!menu || menu->title() != title) continue;
-            if (ui::find_menu_action(*menu, QString::fromLatin1(id))) return true;
-        }
-        return false;
+    const auto menu_has = [&](const QString& name, const char* id) {
+        auto* source = window_.findChild<QMenu*>(name);
+        return source && ui::find_menu_action(*source, QString::fromLatin1(id));
     };
-    int settings_menus = 0;
-    for (auto* bar_item : window_.menuBar()->actions())
-        if (auto* menu = bar_item->menu(); menu && menu->title() == QStringLiteral("Settings")) ++settings_menus;
-    if (settings_menus != 1) return fail(__LINE__);
+    if (window_.findChildren<QMenu*>("dynamo.settings-menu").size() != 1) return fail(__LINE__);
+    auto* root = window_.findChild<QMenu*>("dynamo.main-menu");
+    if (!root || !ui::find_menu_action(*root, "project.save") ||
+        !ui::find_menu_action(*root, "settings.editor") ||
+        !ui::find_menu_action(*root, "view.viewport_display")) return fail(__LINE__);
+    for (auto* action : window_.menuBar()->actions())
+        if (action->menu() && ui::find_menu_action(*action->menu(), "project.open")) return fail(__LINE__);
     for (const auto* id : {"tool.translate", "tool.create", "tool.weights", "mesh.viewport_vertices",
                            "mesh.viewport_split", "viewport.grid", "viewport.wireframe", "viewport.frame_all",
                            "viewport.zoom_100", "viewport.reload_images"})
-        if (menu_has("View", id)) return fail(__LINE__);
-    if (menu_has("Animation", "animation.mode") || menu_has("Animation", "animation.play_forward") ||
-        menu_has("Workspace", "workspace.maximize_viewport") || menu_has("Views", "viewport.overlays"))
+        if (menu_has("dynamo.view-menu", id)) return fail(__LINE__);
+    if (menu_has("dynamo.animation-menu", "animation.mode") || menu_has("dynamo.animation-menu", "animation.play_forward") ||
+        menu_has("dynamo.workspace-menu", "workspace.maximize_viewport") || menu_has("dynamo.views", "viewport.overlays"))
         return fail(__LINE__);
-    if (!menu_has("Settings", "settings.viewport") || !menu_has("Settings", "settings.shortcuts") ||
-        !menu_has("Views", "view.tools") || !menu_has("Views", "view.viewport_display"))
+    if (!menu_has("dynamo.settings-menu", "settings.viewport") || !menu_has("dynamo.settings-menu", "settings.shortcuts") ||
+        !menu_has("dynamo.views", "view.tools") || !menu_has("dynamo.views", "view.viewport_display"))
         return fail(__LINE__);
     auto* animation_menu = window_.findChild<QMenu*>("dynamo.animation-menu");
     if (!animation_menu) return fail(__LINE__);

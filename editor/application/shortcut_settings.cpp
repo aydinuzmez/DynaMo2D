@@ -416,13 +416,9 @@ bool exercise_shortcut_settings(const input::ActionRegistry& actions, const inpu
 QMenu& register_shortcut_settings(QMainWindow& window, input::ActionRegistry& actions,
                                 input::ShortcutManager& manager, QSettings& settings,
                                 std::function<void()> profile_changed) {
-    QMenu* menu = nullptr;
-    for (auto* item : window.menuBar()->actions())
-        if (auto* existing = item->menu(); existing && existing->title() == QStringLiteral("Settings")) {
-            menu = existing;
-            break;
-        }
+    auto* menu = window.findChild<QMenu*>("dynamo.settings-menu");
     if (!menu) menu = window.menuBar()->addMenu(QStringLiteral("Settings"));
+    menu->setObjectName("dynamo.settings-menu");
     actions.menu(*menu, {"settings.shortcuts", "Keyboard Shortcuts…", "Settings", {},
                          input::InputContext::global, false, false, [&, profile_changed](input::Trigger) {
                              edit_shortcuts(window, actions, manager, settings);

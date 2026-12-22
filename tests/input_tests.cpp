@@ -161,6 +161,32 @@ TEST(Input, ContextConflictsAndReset) {
     shortcuts.reset();
     EXPECT_TRUE(shortcuts.match(key, InputContext::global));
 }
+TEST(Input, MenuNavigationProtectsTextAndAltChords) {
+    QWidget root, viewport(&root);
+    QLineEdit text(&root);
+    int opened = 0;
+    ActionRegistry actions;
+    actions.add({"editor.main_menu", "DynaMo Main Menu", "Menu", {}, InputContext::global, false, false,
+                 [&](Trigger) { ++opened; }});
+    ShortcutManager shortcuts(actions, built_in_profile());
+    InputRouter router(actions, shortcuts, root, viewport, [] {});
+    QKeyEvent f10(QEvent::KeyPress, Qt::Key_F10, {});
+    QKeyEvent alt(QEvent::KeyPress, Qt::Key_Alt, Qt::AltModifier);
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Alt, {});
+    QKeyEvent chord(QEvent::KeyPress, Qt::Key_X, Qt::AltModifier);
+    EXPECT_FALSE(router.eventFilter(&viewport, &f10));
+    router.enable_menu_navigation(true);
+    EXPECT_FALSE(router.eventFilter(&text, &f10));
+    EXPECT_TRUE(router.eventFilter(&viewport, &f10));
+    router.eventFilter(&viewport, &alt);
+    router.eventFilter(&viewport, &chord);
+    router.eventFilter(&viewport, &release);
+    EXPECT_EQ(opened, 1);
+    router.eventFilter(&viewport, &alt);
+    EXPECT_TRUE(router.eventFilter(&viewport, &release));
+    EXPECT_EQ(opened, 2);
+}
+
 TEST(Input, RouterIsolatesTextAndModalAndRestoresHeldAction) {
     QWidget root, viewport(&root);
     QLineEdit text(&root);

@@ -365,6 +365,7 @@ InputRouter::InputRouter(const ActionRegistry& registry, const ShortcutManager& 
     qApp->installEventFilter(this);
 }
 void InputRouter::interrupt() {
+    alt_pending_ = false;
     auto interrupted = std::move(held_);
     held_.clear();
     for (const auto& [key, id] : interrupted)
@@ -373,7 +374,8 @@ void InputRouter::interrupt() {
 }
 bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     const auto type = event->type();
-    if (target == &viewport_ && pointer_ && !QApplication::activeModalWidget()) {
+    if (type == QEvent::MouseButtonPress || type == QEvent::WindowDeactivate) alt_pending_ = false;
+    if (target == &viewport_ && pointer_ && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
         switch (type) {
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonRelease:
@@ -396,6 +398,11 @@ bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     if (type == QEvent::KeyRelease) {
         if (key.isAutoRepeat())
             return false;
+        if (key.key() == Qt::Key_Alt && alt_pending_) {
+            alt_pending_ = false;
+            if (!QApplication::activePopupWidget() && !QApplication::activeModalWidget())
+                return registry_.invoke("editor.main_menu");
+        }
         if (const auto found = held_.find(key.key()); found != held_.end()) {
             const auto id = found->second;
             held_.erase(found);
@@ -407,7 +414,11 @@ bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     bool owned = target == &viewport_;
     for (auto* parent = target; !owned && parent; parent = parent->parent())
         owned = parent == &root_;
-    if (!owned || QApplication::activeModalWidget()) return false;
+    if (type == QEvent::KeyPress && key.key() != Qt::Key_Alt) alt_pending_ = false;
+    if (!owned || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;
+    if (target->property("dynamo.menuTrigger").toBool() && key.modifiers() == Qt::NoModifier &&
+        (key.key() == Qt::Key_Space || key.key() == Qt::Key_Return ||
+         key.key() == Qt::Key_Enter || key.key() == Qt::Key_Down)) return false;
     if (key.key() == Qt::Key_Escape && key.modifiers() == Qt::NoModifier &&
         cancel_on_escape_ && cancel_on_escape_(target)) {
         if (type == QEvent::ShortcutOverride) event->accept();
@@ -426,6 +437,15 @@ bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     if (target->objectName() == QStringLiteral("dynamo.graph"))
         context = InputContext::graph;
     const auto* action = shortcuts_.match(key, context);
+    if (menu_navigation_ && !action && registry_.available("editor.main_menu")) {
+        if (key.key() == Qt::Key_Alt && type == QEvent::KeyPress && !key.isAutoRepeat() &&
+            (key.modifiers() & ~Qt::AltModifier) == Qt::NoModifier) alt_pending_ = true;
+        if (key.key() == Qt::Key_F10 && key.modifiers() == Qt::NoModifier) {
+            if (type == QEvent::ShortcutOverride) event->accept();
+            else if (!key.isAutoRepeat()) static_cast<void>(registry_.invoke("editor.main_menu"));
+            return true;
+        }
+    }
     if (!action || (hierarchy_search && action->id != QStringLiteral("editor.tree.search_next") &&
                     action->id != QStringLiteral("editor.tree.search_previous") &&
                     action->id != QStringLiteral("editor.tree.search_select_all")))

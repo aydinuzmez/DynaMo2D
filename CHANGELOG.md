@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Simplified the macOS application menu to About DynaMo and Quit DynaMo. About displays the editor logo, build version and attribution. Preferences remain under Settings in the logo menu.
+
+- Dismiss open editor menus and nested submenus when switching to another application.
+
+- Moved editor commands into a single DynaMo logo menu below the native title bar. Added New Project, Open, Save, Save As, Undo and Redo buttons, a fixed divider, the project filename and an unsaved indicator. View appears as Edit & Tools and Views as Panels.
+
 - Restored keyboard access to Interpolation in the key editor, added ruler event flags, clarified viewport object counts and softened timeline button outlines with wider playback group spacing.
 
 - Clarified key editing and Bézier units, separated event and playback markers, highlighted active rows and distinguished key frames from object counts. Improved tab focus, grouped controls and aligned the Graph and Dopesheet rulers.

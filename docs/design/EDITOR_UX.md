@@ -142,8 +142,7 @@ Limits and unverified areas:
 - Windows native keyboard traversal, mnemonics and screen-reader behavior are NOT VERIFIED.
 - A full VoiceOver/Narrator announcement audit has not been performed; current evidence asserts
   Qt accessible properties and synthetic focus traversal in the native smoke test.
-- Menu items rely on the custom `InputRouter`; displaying active chords beside menu labels is not
-  implemented in this pass.
+- The logo menu shows active profile hints for direct project commands. The input router handles the bindings. Nested menus retain their existing labels.
 - The icon set remains a UI design follow-up; panel buttons are text-only by design.
 
 ## Implementation map
@@ -180,3 +179,7 @@ Identify the selected channel in the key dialog and describe normalized Bézier 
 ### Timeline keyboard and selection follow-up (#311)
 
 Keep Interpolation reachable between Value and the first enabled handle in both directions. Identify the viewport selection count as objects.
+
+## In-window project menu (#311)
+
+Keep project commands accessible from the logo in both modes. Preserve shortcut profiles, command identity, mode restrictions, checked states, recent projects, recovery, dirty document prompts and native application services. Open by pointer, Enter, Space or Down. Use native menu navigation and nested Escape dismissal. Restore trigger focus on keyboard cancellation. When DynaMo loses application activation, dismiss the entire popup menu chain without invoking a command or reclaiming focus from the new foreground application. Keep commands reachable when quick buttons collapse. Dismiss About with Escape or the native close button. Quit and Command+Q follow normal document close confirmation. Preserve Windows Alt and F10 access, text input and platform window controls.

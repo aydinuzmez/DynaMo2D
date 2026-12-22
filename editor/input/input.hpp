@@ -124,6 +124,8 @@ class InputRouter final : public QObject {
                 std::function<bool(QObject*)> cancel_on_escape = {});
     bool eventFilter(QObject* target, QEvent* event) override;
     void interrupt();
+    /// Enables standard standalone Alt and F10 navigation where the OS expects a window menu.
+    void enable_menu_navigation(bool enabled) { menu_navigation_ = enabled; alt_pending_ = false; }
 
   private:
     const ActionRegistry& registry_;
@@ -134,6 +136,8 @@ class InputRouter final : public QObject {
     std::function<bool(QEvent&)> pointer_;
     std::function<bool(QObject*)> cancel_on_escape_;
     std::map<int, QString> held_;
+    bool menu_navigation_{};
+    bool alt_pending_{};
 };
 
 enum class GestureBinding { none, select, box, pan, zoom, last_tool };

@@ -24,8 +24,9 @@
 #endif
 #ifdef FOUNDATION_PYTHON
 #include "python_console.hpp"
-#include "menu_organizer.hpp"
 #endif
+#include "menu_organizer.hpp"
+#include "project_bar.hpp"
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QFile>
@@ -62,6 +63,7 @@
 #include <QFormLayout>
 #include <QFileInfo>
 #include <QMainWindow>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QStatusBar>
@@ -69,6 +71,38 @@
 #include <algorithm>
 
 namespace {
+
+// A native popup can remain above other applications after its owner loses focus.
+class MenuActivationGuard final : public QObject {
+  public:
+    explicit MenuActivationGuard(QApplication& app) {
+        connect(&app, &QGuiApplication::applicationStateChanged, this, [](Qt::ApplicationState state) {
+            if (state != Qt::ApplicationActive) dismiss_menus();
+        });
+        app.installEventFilter(this);
+    }
+
+  private:
+    static void dismiss_menus() {
+        while (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+            menu->close();
+            if (QApplication::activePopupWidget() == menu) break;
+        }
+    }
+
+    bool eventFilter(QObject* target, QEvent* event) override {
+        if (event->type() == QEvent::Show && QGuiApplication::applicationState() != Qt::ApplicationActive) {
+            // A delayed click or accessibility action can arrive after deactivation.
+            // Let the native show and any pending application activation finish first.
+            if (auto* menu = qobject_cast<QMenu*>(target))
+                QTimer::singleShot(0, menu, [menu] {
+                    if (menu->isVisible() && QGuiApplication::applicationState() != Qt::ApplicationActive)
+                        dismiss_menus();
+                });
+        }
+        return false;
+    }
+};
 
 // Installed only for traced native smoke runs. Each run has one host, container and viewport.
 class MeshWindowTrace final : public QObject {
@@ -127,7 +161,7 @@ void register_editor_preferences(QMenu& menu, foundation::input::ActionRegistry&
     using namespace foundation;
     using namespace input;
     actions.menu(menu, {"settings.editor", "Editor Preferences…", "Settings", {},
-        InputContext::global, false, false, [&](Trigger) {
+        InputContext::global, false, false, [&, on_applied](Trigger) {
             edit_editor_preferences(&owner, settings, foundation::read_editor_preferences(settings),
                                     [&](const foundation::EditorPreferences& changed) {
                 if (on_applied) on_applied(changed);
@@ -141,7 +175,7 @@ void register_display_settings(QMenu& menu, foundation::input::ActionRegistry& a
     using namespace foundation::input;
     viewport.set_display_preferences(read_display_preferences(settings));
     actions.menu(menu, {"settings.viewport", "Viewport Preferences…", "Settings", {},
-        InputContext::global, false, false, [&](Trigger) {
+        InputContext::global, false, false, [&, on_changed](Trigger) {
             QDialog dialog(&menu);
             dialog.setWindowTitle("Viewport Preferences");
             dialog.setObjectName("settings.viewport.dialog");
@@ -177,6 +211,7 @@ void register_display_settings(QMenu& menu, foundation::input::ActionRegistry& a
 
 class EditorWindow final : public QMainWindow {
   public:
+    foundation::ui::ProjectBar* project_bar = nullptr;
     foundation::Viewport* viewport = nullptr;
     QSettings* editor_settings = nullptr;
     foundation::Workspaces* workspace_controller = nullptr;
@@ -826,6 +861,8 @@ class EditorWindow final : public QMainWindow {
 
     void setup_files(foundation::input::ActionRegistry& registry) {
         using namespace foundation::input;
+        // Assemble the command sources before exposing platform application roles.
+        menuBar()->setNativeMenuBar(false);
         auto* files = menuBar()->addMenu(QStringLiteral("File"));
         files->setObjectName(QStringLiteral("dynamo.file-menu"));
         const auto add = [&](QString id, QString label, QString reference, auto fn) {
@@ -2009,6 +2046,10 @@ class EditorWindow final : public QMainWindow {
         setWindowTitle((path.isEmpty() ? QStringLiteral("DynaMo") : QFileInfo(path).fileName()) +
                        QStringLiteral("[*]"));
         setWindowModified(viewport->project_dirty());
+        if (project_bar) {
+            const auto history = viewport->document().history_usage();
+            project_bar->sync_document(path, isWindowModified(), history.undo_entries != 0, history.redo_entries != 0);
+        }
     }
 
   protected:
@@ -2333,6 +2374,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     unsigned frames = 0;
     const bool failure_smoke = arguments.contains(QStringLiteral("--gpu-failure-smoke"));
     foundation::apply_editor_style(app);
+    MenuActivationGuard menu_activation(app);
 
     foundation::Engine engine([](foundation::LogRecord record) {
         qInfo().noquote() << "event=" << QString::fromUtf8(record.event) << QString::fromUtf8(record.message);
@@ -2360,8 +2402,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     QElapsedTimer operation;
     QSize first_frame;
     foundation::input::ActionRegistry actions;
-    EditorWindow window;
     std::unique_ptr<foundation::input::ShortcutManager> shortcuts;
+    EditorWindow window;
     std::unique_ptr<foundation::input::InputRouter> router;
     window.setWindowTitle(QStringLiteral("DynaMo"));
     // The FFD fixture compares pixel regions across animation panel updates. Reserve
@@ -3045,6 +3087,15 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             foundation::ui::MenuSection{"Panels", "dynamo.views.panels", panels},
             foundation::ui::MenuSection{"Animation", "dynamo.views.animation", animation_views}};
         foundation::ui::organize_menu(*views, std::span<const char* const>{}, std::span{view_sections});
+#ifdef Q_OS_MACOS
+        actions.add({"editor.about", "About DynaMo", "Menu", {}, InputContext::global, false, false,
+                     [&window](Trigger) { foundation::ui::show_about(window); }});
+        actions.add({"editor.quit", "Quit DynaMo", "Menu", {}, InputContext::global, false, false,
+                     [&window](Trigger) { window.close(); }});
+#endif
+        actions.add({"editor.main_menu", "DynaMo Main Menu", "Menu", {}, InputContext::global,
+            false, false, [&window](Trigger) { if (window.project_bar) window.project_bar->open_menu(); },
+            [&window] { return window.project_bar && window.project_bar->isVisible(); }});
         shortcuts = std::make_unique<foundation::input::ShortcutManager>(actions, std::move(*defaults));
         if (custom)
             shortcuts->use_profile(std::move(*custom));
@@ -3114,7 +3165,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         workspaces->sync_shortcut_hints(*shortcuts);
         if (animation_panel) animation_panel->sync_shortcut_hints(*shortcuts);
         auto& settings_menu = foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings,
-            [controller = workspaces.get(), manager = shortcuts.get(), animation_panel] {
+            [controller = workspaces.get(), manager = shortcuts.get(), animation_panel, &window] {
+                if (window.project_bar && manager) window.project_bar->sync_hints(*manager);
                 if (animation_panel && manager) animation_panel->sync_shortcut_hints(*manager);
                 if (controller && manager) controller->sync_shortcut_hints(*manager);
             });
@@ -3124,6 +3176,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             });
         register_display_settings(settings_menu, actions, *viewport, *workspace_settings,
                                   [controller = workspaces.get()] { if (controller) controller->sync_panels(); });
+        window.project_bar = new foundation::ui::ProjectBar(window, *shortcuts, actions);
+        router->enable_menu_navigation(foundation::platform() == foundation::Platform::windows);
+        window.refresh_title();
     }
     if (arguments.contains(QStringLiteral("--wireframe")))
         viewport->show_wireframe();
@@ -3277,7 +3332,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 app.exit(ok ? 0 : 1);
                 return;
             }
-            const bool ok = fresh && workspaces && workspaces->exercise() && rig_controls->exercise_inspector() &&
+            const bool ok = fresh && window.project_bar && window.project_bar->exercise() &&
+                workspaces && workspaces->exercise() && rig_controls->exercise_inspector() &&
                 rig_controls->exercise_bone_creation() && rig_controls->exercise_property_editors() &&
                 foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&
                 window.exercise_recovery(actions) && rig_controls->exercise_stack_and_drive_inspector() &&

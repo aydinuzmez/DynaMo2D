@@ -7,7 +7,7 @@ target_include_directories(foundation_renderer PUBLIC ../engine)
 target_link_libraries(foundation_renderer PUBLIC dawn::webgpu_dawn foundation_render_scene PRIVATE PNG::PNG)
 foundation_target(foundation_renderer)
 
-qt6_add_executable(foundation_editor WIN32 MACOSX_BUNDLE application/main.cpp application/animation_panel.cpp application/mesh_editor.cpp application/workspaces.cpp application/editor_style.cpp application/shortcut_settings.cpp input/input.cpp viewport/viewport.cpp viewport/viewport_deformation.cpp viewport/viewport_scene.cpp)
+qt6_add_executable(foundation_editor WIN32 MACOSX_BUNDLE application/main.cpp application/project_bar.cpp application/animation_panel.cpp application/mesh_editor.cpp application/workspaces.cpp application/editor_style.cpp application/shortcut_settings.cpp input/input.cpp viewport/viewport.cpp viewport/viewport_deformation.cpp viewport/viewport_scene.cpp)
 qt_import_plugins(foundation_editor INCLUDE Qt6::QMinimalIntegrationPlugin)
 if(FOUNDATION_TESTS)
     add_executable(foundation_atlas_tests ../tests/atlas_tests.cpp)
@@ -116,7 +116,7 @@ if(APPLE)
     set_target_properties(foundation_editor PROPERTIES
         MACOSX_BUNDLE_ICON_FILE "DynaMo.icns"
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/platform/DynaMoInfo.plist.in")
-    target_sources(foundation_editor PRIVATE viewport/surface_macos.mm application/dock_reopen_macos.mm "${DYNAMO_MAC_ICON}")
+    target_sources(foundation_editor PRIVATE viewport/surface_macos.mm application/dock_reopen_macos.mm application/application_menu_macos.mm "${DYNAMO_MAC_ICON}")
     target_link_libraries(foundation_editor PRIVATE "-framework QuartzCore" "-framework AppKit" "-framework AudioToolbox")
 elseif(WIN32)
     enable_language(RC)

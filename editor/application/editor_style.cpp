@@ -20,6 +20,7 @@
 #include <QTimer>
 #include <QMainWindow>
 #include <QProxyStyle>
+#include <QStyleOptionMenuItem>
 #include <QRubberBand>
 #include <QScreen>
 #include <QStatusBar>
@@ -473,6 +474,28 @@ private:
 class EditorStyle final : public QProxyStyle {
 public:
     using QProxyStyle::QProxyStyle;
+
+    void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
+                     const QWidget* widget) const override {
+        const auto* item = qstyleoption_cast<const QStyleOptionMenuItem*>(option);
+        if (element != CE_MenuItem || !item || item->menuItemType != QStyleOptionMenuItem::SubMenu) {
+            QProxyStyle::drawControl(element, option, painter, widget);
+            return;
+        }
+        // Keep the native submenu metrics and hit target. Some styles tile the arrow on Retina displays.
+        auto label = *item;
+        label.menuItemType = QStyleOptionMenuItem::Normal;
+        QProxyStyle::drawControl(element, &label, painter, widget);
+        const bool rtl = item->direction == Qt::RightToLeft;
+        const auto role = item->state & State_Selected ? QPalette::HighlightedText : QPalette::Text;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->translate(rtl ? item->rect.left() + 14 : item->rect.right() - 14, item->rect.center().y());
+        if (rtl) painter->scale(-1, 1);
+        painter->setPen(QPen(item->palette.color(role), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->drawPolyline(QPolygonF{{-2, -4}, {2, 0}, {-2, 4}});
+        painter->restore();
+    }
 
     void polish(QWidget* widget) override {
         QProxyStyle::polish(widget);
