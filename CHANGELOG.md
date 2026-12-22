@@ -33,6 +33,10 @@
 
 - Improved Tools guidance, active-tool and focus feedback, preset sizing, hierarchy density, empty Dopesheet guidance, time-field spacing and accessible text. [Local verification and limits](docs/development/PHASE_07_VERIFICATION.md#editor-panel-and-timeline-feedback).
 
+## 1.0.0 - 2026-12-21
+
+First macOS ARM64 release, distributed as an unsigned DMG.
+
 - Closed all core-v1.0 GitHub issues (17 total) with macOS ARM64 verification evidence: mesh editing, weight painting, FFD, animation visibility, shared editor preferences, structured diagnostics, visual design system, viewport navigation, project management, atomic history, performance benchmarks, demo workflows, runtimes, runtime export, packaging, website/roadmap, and Metal exposure resilience fix.
 
 - Implemented animation visibility (key display modes, hidden tracks/channels, curve visibility), playback speed, pause/restart transport, and persistent ghost colors/textured option.

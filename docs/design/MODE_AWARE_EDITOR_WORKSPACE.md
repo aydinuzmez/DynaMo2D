@@ -4,7 +4,7 @@ This is the current behavior reference for Phase 07 work package `DYN-P07-MODE-W
 
 ## Work item 1
 
-Setup and Animate share the document, selection and undo journal. Switching modes cancels active gestures, restores the destination layout and does not advance the document revision. The mode button, Animation menu and registered shortcut call `animation.mode`. The DynaMo Default profile assigns Command+Tab. macOS may reserve that chord for app switching. Use the mode button or menu when the OS consumes it. OS delivery of the physical chord is unverified.
+Setup and Animate share the document, selection and undo journal. Switching modes cancels active gestures, restores the destination layout and does not advance the document revision. The Rig, Mesh, Weights and Animate tabs set the mode. The `animation.mode` action switches between Animate and the last setup tab. The DynaMo Default profile assigns Command+E and Command+Tab. macOS may reserve Command+Tab for app switching. Physical delivery of both chords is unverified.
 
 The ActionRegistry checks mode and context for bound menus, toolbars, hierarchy context actions, shortcut dispatch and direct invocation. New Skeleton (`rig.create`) can create a root with no selection, while New Bone (`rig.bone_create`) and viewport Create have distinct parent requirements. Animate blocks Setup structural operations. [Native mode and linked-context evidence](../development/PHASE_07_VERIFICATION.md#mode-action-availability-and-linked-context)
 

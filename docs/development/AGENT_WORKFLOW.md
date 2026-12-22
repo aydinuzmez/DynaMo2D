@@ -57,7 +57,7 @@ codex -s read-only -a on-request exec --json \
 
 ## Controlled development authority
 
-The Lead owns routine roadmap selection, delegation, technical decisions and publication of independently verified checkpoints. Eligibility requires approved requirements, satisfied dependencies, a bounded allowlist, available verification and no unresolved material owner gate. An existing task restriction overrides general roadmap eligibility. PRO-043 currently permits readiness review and implementation planning. Proceed to implementation only if its actual requirements are approved and no material decision remains.
+The Lead owns routine roadmap selection, delegation, technical decisions and publication of independently verified checkpoints. Eligibility requires approved requirements, satisfied dependencies, a bounded allowlist, available verification and no unresolved material owner gate. An existing task restriction overrides general roadmap eligibility. Proceed to implementation only if the item's actual requirements are approved and no material decision remains.
 
 Before a routine push, compare the full candidate and staged diffs, reconcile the exact remote baseline, and check for duplicate publication. Preserve unrelated owner changes and use a normal push to develop. Reconcile hosted CI and website synchronization before admitting the next checkpoint. A failed publication, unexpected remote state, unresolved hosted failure or unavailable required graphical session stops the checkpoint. Releases, destructive operations, force pushes, spending changes, permission expansion and work outside approved scope require separate approval.
 

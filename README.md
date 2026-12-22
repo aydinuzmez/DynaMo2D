@@ -8,13 +8,13 @@
 ![WebGPU](https://img.shields.io/badge/renderer-WebGPU-teal)
 ![Development status: Active](https://img.shields.io/badge/development-active-orange)
 
-DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in active development. Its native desktop tools share a transactional editing API with the headless core. The same API is the foundation for planned scripting and AI integrations.
+DynaMo is an independent, open-source, AI-native 2D skeletal animation editor in active development. Its native desktop tools share a transactional editing API with the headless core. Python scripting and a local MCP server use the same API.
 
 [Official website](https://aydinuzmez.github.io/DynaMo2D/) · [Interactive roadmap](https://aydinuzmez.github.io/DynaMo2D/roadmap/) · [GitHub Project](https://github.com/users/aydinuzmez/projects/3) · [Documentation](https://aydinuzmez.github.io/DynaMo2D/docs/) · [Contributing](CONTRIBUTING.md)
 
-## Road to v1.0.0
+## Release status
 
-**v1.0.0 targets the first stable macOS ARM64 release, with all 86 applicable Core professional 2D animation requirements.** Windows x64 desktop support targets v1.1.0. Windows builds and applicable hosted tests continue through v1.0 development. Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. Build the desktop editor from source. Downloadable desktop binaries have yet to be published. [Live progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/roadmap/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
+**v1.0.0, the first macOS ARM64 release, was published on 21 December 2026 with all 86 professional 2D animation requirements targeted at v1.0 verified on macOS ARM64.** The Unreal runtime, the remaining applicable requirement, targets v1.1. Windows x64 desktop support targets v1.1.0. Windows builds and applicable hosted tests continue. Verified Feature Coverage counts applicable Core requirements with complete implementation and verification evidence. The live dashboard reports the percentage, current engineering phase, historical phase completion and mandatory release gates. [Live progress](https://aydinuzmez.github.io/DynaMo2D/#release-progress-title) · [Release readiness](https://aydinuzmez.github.io/DynaMo2D/roadmap/#release-overview) · [Build options](https://aydinuzmez.github.io/DynaMo2D/download/)
 
 ## Installation (macOS)
 
@@ -28,12 +28,6 @@ Downloadable desktop binaries are published on the [GitHub Releases](https://git
    - Run in Terminal: `xattr -cr /Applications/DynaMo.app`
 4. Subsequent launches work normally.
 
-Alternatively, install via Homebrew:
-
-```bash
-brew install --cask dynamo
-```
-
 Windows (v1.1) and Linux desktop targets are not available yet.
 
 ## What’s available
@@ -41,6 +35,7 @@ Windows (v1.1) and Linux desktop targets are not available yet.
 - **Rigging and skeletal animation** — bones, IK and transform constraints, shared character rigs, linked instances, character-specific overrides and shared animation clips.
 - **Mesh and deformation** — weighted skinning and weight painting, free-form deformation (FFD), nested warps, non-destructive deformation stacks and driven parameters.
 - **Native authoring** — a Qt 6 editor with a textured Dawn/WebGPU viewport, Rig, Mesh, Weights and Animate tabs with matching viewport tools, timeline and curve editing, Auto Key, configurable workspaces and DynaMo Default shortcuts. Frame Selection and horizontal viewport flip are verified on macOS ARM64 Release.
+- **Scripting and AI** — trusted embedded Python and a local, provider-agnostic MCP server with core skills, verified on macOS ARM64 Release builds with both enabled.
 - **Headless core** — C++23 project operations with stable IDs, undo/redo and project format v6.
 
 ## In development
@@ -65,7 +60,7 @@ The [Unity runtime package](docs/development/UNITY_RUNTIME.md) imports version-o
 
 The independent v1.0 goal is comprehensive functional coverage of applicable stable professional 2D animation capabilities. DynaMo keeps its own architecture, visual identity and project format. [Professional feature audit](docs/development/PROFESSIONAL_FEATURE_COVERAGE.md)
 
-Core v1.0 includes professional editor workflows, embedded Python, provider-agnostic MCP, basic extensible skills and a standard Unity skeletal runtime. Unreal integration targets v1.1. Post-v1.0 work includes motion tracking and retargeting, advanced scripting and skills, and BAT/VAT export. AI-Assisted 2.5D Rotation is research. [Interactive roadmap](https://aydinuzmez.github.io/DynaMo2D/roadmap/)
+Windows x64 desktop support and Unreal integration target v1.1. Post-v1.0 work includes motion tracking and retargeting, advanced scripting and skills, and BAT/VAT export. AI-Assisted 2.5D Rotation is research. [Interactive roadmap](https://aydinuzmez.github.io/DynaMo2D/roadmap/)
 
 ## Build and verification
 

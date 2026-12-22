@@ -153,4 +153,6 @@ Criterion 15 is Testing / PARTIAL. Native Setup tests cover constrained rebuildi
 
 ## Release management
 
+[v1.0.0](https://github.com/aydinuzmez/DynaMo2D/releases/tag/v1.0.0) was published on 21 December 2026 from `e532f5d` as an unsigned macOS ARM64 DMG. v1.1 targets Windows x64 desktop support and the Unreal runtime.
+
 See the [roadmap data contract](../design/ROADMAP_DATA_CONTRACT.md) for field ownership, verified coverage, release gates and deployment recovery.
