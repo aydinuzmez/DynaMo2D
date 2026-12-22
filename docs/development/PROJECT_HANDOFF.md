@@ -39,7 +39,9 @@ The owner approved the target [editor layout and command placement](../design/ED
 
 [Issue #313](https://github.com/aydinuzmez/DynaMo2D/issues/313) tracks slice 2 and is Testing / PARTIAL. The local candidate based on `727c646` replaces the Tools and Viewport docks and the mode button with Rig, Mesh, Weights and Animate tabs, a tool strip below the viewport and a View button. Saved layouts move to `workspace/v3/` and the old keys stay as the backup. The owner approved the strip position, migration, shortcuts and placement rule wording on 2026-12-22. [Evidence and open checks](PHASE_07_VERIFICATION.md#workspace-tabs-and-viewport-tools) record 60 of 60 native, 134 background and 17 inventory tests. Three frame capture tests failed once in an earlier run and could not be reproduced. The cause is unconfirmed.
 
-Next: review slices 1 and 2 interactively in the running editor, then start slice 3 (Properties). Decide whether siblings should follow creation order after a project is reopened. README, website text, architecture, design documents, changelog and the local website snapshot were updated. Publication remains pending. Nothing was pushed.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks slice 3 and is In Progress / PARTIAL. The local candidate based on `352b0eb` adds reusable property rows and moves the two slot dialogs into the Inspector. The other 27 property dialogs remain. [Evidence and limits](PHASE_07_VERIFICATION.md#properties-sections).
+
+Next: move the next type, recommended Bone, into sections under #314. Review slices 1 to 3 interactively in the running editor. Decide whether siblings should follow creation order after a project is reopened. README, website text, architecture, design documents, changelog and the local website snapshot were updated. Publication remains pending. Nothing was pushed.
 
 ## Previous editor feedback checkpoint (historical)
 

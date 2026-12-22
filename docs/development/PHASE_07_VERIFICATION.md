@@ -120,8 +120,8 @@ This checklist covers the slot, attachment, skin and semantic draw-order respons
 
 | Requirement | Starting classification | Current evidence |
 |---|---|---|
-| Slot creation, naming, bone assignment and selection | Partially implemented | Native New Slot creates stable objects. Configure Slot renames and moves a slot to another bone in the same rig. An invalid name rejects the entire rename/reparent transaction. Existing hierarchy and viewport selection remain shared. |
-| Slot tint, opacity, blend and visibility | Partially implemented | Existing Inspector color, opacity and visibility fields are retained. Configure Slot exposes all four supported blend modes. The native fixture checks normal and additive pixels on overlapping art. The CPU reference tests cover all four blend equations. |
+| Slot creation, naming, bone assignment and selection | Partially implemented | Native New Slot creates stable objects and rejects an empty name. The Inspector renames a slot and its Slot section moves it to another bone in the same rig, each as one undo step. Existing hierarchy and viewport selection remain shared. |
+| Slot tint, opacity, blend and visibility | Partially implemented | The Inspector Slot section edits color, opacity, visibility and all four supported blend modes in place. The native fixture checks normal and additive pixels on overlapping art. The CPU reference tests cover all four blend equations. |
 | Attachment creation, replacement and registered assets | Partially implemented | Native dialogs create region and mesh attachments, reassign a registered image while retaining the attachment ID, and expose the authored affine offset. The pixel regression checks a texture replacement and its undo. |
 | Geometry, tint, visibility and lifecycle | Partially implemented | Mesh attachment creation and duplication retain the source geometry ID. Existing Inspector handles region dimensions, pivot, tint and attachment visibility. Removing an attachment removes affected skin mappings atomically and undo restores the original IDs and output. Slot duplication and group deletion use the accepted hierarchy actions. |
 | Active attachment assignment and missing mappings | Partially implemented | Setup chooses a logical key from the owning rig or hides the slot. Animate stages the same logical key in the clip. Native output verifies fallback, an absent mapping and recovery by undo. Required asset and reference validation remains authoritative. |
@@ -2605,6 +2605,24 @@ The initial macOS ARM64 Release regression reproduced the jump from Value direct
 The final local Release candidate based on `516b682` passed 19/19 focused tests. The four refreshed Dopesheet references at 480, 850, 1200 and 1600 px were reviewed after limiting the button styling to the timeline toolbar and transport. Comparison thresholds are unchanged.
 
 Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph. The UI reviewer distinguished the flag and playhead at frame 24 and confirmed softer buttons and visible playback groups. The UX reviewer confirmed Graph focus, the Translate Y key at frame 24, value 9, Bézier and the object count. After an initial automation input error, the UX reviewer confirmed Tab from Interpolation to First time and Shift+Tab back to Interpolation, with a visible focus outline. The complete path including Frame and Value was verified by the native Qt test. VoiceOver speech and Windows were not tested.
+
+## Properties sections
+
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot type is implemented. It replaces 2 of the 29 property dialogs: `rig.slot_configure` and `rig.slot_attachment`.
+
+| Acceptance for Slot | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.slot-inspector` edits bone, image, blend, visibility, draw order, tint and secondary tint. Each edit is one history entry, changes only its own value, and undo restores the original object exactly. |
+| Action opens the section | The same test hides the Inspector, runs both actions and checks that no dialog opens and that the matching field has focus. |
+| Mode, selection and stale edits | Animate shows only keyable fields, stages them and keys them on request without changing Setup. Mixed values across two slots change together in one step. An edit prepared for an older revision is dropped. A rejected edit restores the value and shows its reason. Moving the playhead updates values and key markers. |
+| Keyboard and names | Tab follows the visual order through section headers, fields and reset buttons, and each has an accessible name. Typed digits reach the field, Return applies and Escape cancels a label drag. |
+
+- Existing attachment, secondary tint, clipping and hitbox tests now use the section. The clipping test opens the Inspector before its first capture because the image action now reveals that panel and narrows the viewport. Its pixel limits are unchanged.
+- Native preset, run alone: 61 of 61 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17. The Inspector capture was inspected.
+
+Behavior changes: the old dialog applied name, bone and appearance together in one undo step, and the section applies each field separately. The Image field offers keys from the rig's skins and Hidden. The former free-text key field is not shown for slots.
+
+The other 27 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

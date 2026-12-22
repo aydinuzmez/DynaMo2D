@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Slot bone, image, blend, visibility, draw order, tint and secondary tint are now edited directly in the Inspector. Slot Properties and Slot Image open these fields instead of dialogs.
+
 - Replaced the Tools and Viewport panels and the Setup/Animate button with Rig, Mesh, Weights and Animate tabs, a labeled tool strip below the viewport and a View button. Saved layouts migrate automatically and the previous settings are kept. Added `cmd + K` for command search, `cmd + E` for Setup/Animate and `F5` to `F8` for the tabs.
 
 - Added command search, a hierarchy **+ Add** menu and an item menu button. The project bar now shows Save, Undo, Redo, Export, Panels and Search. New, Open and Save As remain in the logo menu, and tool and rig command groups moved under More Commands.

@@ -4,6 +4,7 @@
 #include "../viewport/viewport.hpp"
 #include "../transform_components.hpp"
 #include "inspector_properties.hpp"
+#include "property_rows.hpp"
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
 #include "hierarchy_menus.hpp"
@@ -21,6 +22,7 @@
 #include <QPainter>
 #include <QTreeWidgetItemIterator>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QKeyEvent>
 #include <QKeyEvent>
 #include <QCoreApplication>
@@ -285,6 +287,7 @@ class RigControls {
                     body->setVisible(open);
                 });
         }
+        build_slot_rows(*properties, *property_layout);
         property_layout->addWidget(category);
         auto* fields = property_fields_;
         const std::array labels{"Local X", "Local Y", "Bone Length", "Constraint Mix", "Slot Draw Order",
@@ -328,11 +331,6 @@ class RigControls {
         fields->addRow(configure_artwork_);
         QObject::connect(configure_artwork_, &QPushButton::clicked, &connection_context_, [this] {
             static_cast<void>(actions_.invoke(configure_artwork_->property("action").toString()));
-        });
-        slot_attachment_ = new QPushButton("Choose Slot Attachment…", properties);
-        fields->addRow(slot_attachment_);
-        QObject::connect(slot_attachment_, &QPushButton::clicked, &connection_context_, [this] {
-            static_cast<void>(actions_.invoke("rig.slot_attachment"));
         });
         key_edited_ = new QPushButton("Key Edited", properties);
         key_edited_->setVisible(false);
@@ -432,18 +430,8 @@ class RigControls {
             else edit_property(item.toInt());
         });
         QObject::connect(property_color_, &QPushButton::clicked, &connection_context_, [this] {
-            if (const auto* current = std::get_if<QColor>(&current_value_)) {
-                const auto session = property_session_;
-                const auto revision = property_revision_;
-                const auto selection = inspected_objects_;
-                const auto field = active_property();
-                const auto options = QColorDialog::ShowAlphaChannel;
-                const auto color = QColorDialog::getColor(*current, &window_, "Property Color",
-                    QApplication::testAttribute(Qt::AA_DontUseNativeDialogs)
-                        ? options | QColorDialog::DontUseNativeDialog : QColorDialog::ColorDialogOptions(options));
-                if (color.isValid() && session == property_session_ && revision == property_revision_ &&
-                    selection == inspected_objects_ && field == active_property()) edit_property(color);
-            }
+            const auto* current = std::get_if<QColor>(&current_value_);
+            if (const auto* field = active_property(); field && current) pick_color(*field, *current);
         });
         QObject::connect(property_reset_, &QPushButton::clicked, &connection_context_, [this] {
             if (const auto* field = active_property(); field && viewport_.authoring_pose())
@@ -682,9 +670,11 @@ class RigControls {
                 return master_setup() && constraint();
             });
         add(menu, "editor.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
-            [this] { edit_slot(false); }, input::EditorMode::setup, bone_on_master);
-        add(menu, "rig.slot_configure", "", "", QStringLiteral("Configure Slot…"),
-            [this] { edit_slot(true); });
+            [this] { create_slot(); }, input::EditorMode::setup, bone_on_master);
+        add(menu, "rig.slot_configure", "", "", QStringLiteral("Slot Properties"),
+            [this] { reveal_slot_field("slot.parent"); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && slot();
+            });
         add(menu, "rig.reference_image", "", "", QStringLiteral("New Reference Image…"),
             [this] { create_reference_image(); }, input::EditorMode::setup, [this] { return master_setup(); });
         add(menu, "rig.reference_visibility", "", "", QStringLiteral("Toggle Reference Image Visibility"), [this] {
@@ -758,21 +748,19 @@ class RigControls {
             [this] { edit_skin(false); }, input::EditorMode::setup, [this] { return master_setup() && skeleton_owner(viewport_.selected_object()); });
         add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
             [this] { edit_skin(true); });
-        add(menu, "rig.slot_attachment", "", "", QStringLiteral("Choose Slot Attachment…"),
-            [this] { choose_slot_attachment(); }, {});
+        add(menu, "rig.slot_attachment", "", "", QStringLiteral("Slot Image"),
+            [this] { reveal_slot_field("slot.key"); }, {}, [this, slot = one_of({3})] {
+                return !viewport_.authoring_pose() && !viewport_.previewed_character() &&
+                    viewport_.selected_objects().size() == 1 && slot() &&
+                    (!animating_() || (property_animation_ && property_animation_->can_edit_inspector_channel(
+                        viewport_.selected_object(), AnimationChannel::attachment)));
+            });
         add(menu, "rig.skin_select", "", "", QStringLiteral("Choose Skin…"), [this] {
             if (const auto id = choose(QStringLiteral("Skin"), {5}))
                 viewport_.choose_skin(id);
         }, {}, [this] { return has_rig_type<SkinDefinition>(); });
         actions_.add({"view.slot_color", "Slot Color", "Views", {}, input::InputContext::global, false, false,
-            [this, inspector_dock](input::Trigger) {
-                refresh();
-                const auto index = property_selector_->findText(animating_() ? "Tint red" : "Tint");
-                if (index < 0) return;
-                property_selector_->setCurrentIndex(index);
-                display_property();
-                inspector_dock->show();
-                property_selector_->setFocus();
+            [this](input::Trigger) { reveal_slot_field(animating_() ? "slot.red" : "slot.tint");
             }, [this] {
                 const auto row = selected();
                 if (!row || viewport_.selected_objects().size() != 1 || viewport_.authoring_pose()) return false;
@@ -2584,7 +2572,12 @@ class RigControls {
         const auto add_slot = [&](const QString& name) {
             viewport_.select_object(ids[1]);
             return form("editor.new.new_slot", "dynamo.slot-dialog", [&](QDialog& dialog) {
-                return set_label(dialog, name);
+                const auto revision = project.revision();
+                if (!set_label(dialog, "")) return false;
+                dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                const auto* problem = dialog.findChild<QLabel*>("rig.problem");
+                return problem && !problem->text().isEmpty() && project.revision() == revision &&
+                    set_label(dialog, name);
             }) ? viewport_.selected_object() : ObjectId{};
         };
         const auto back = add_slot("Back slot"), front = add_slot("Front slot"), auxiliary = add_slot("Auxiliary slot");
@@ -2624,15 +2617,10 @@ class RigControls {
             !project.undo() || slot_order(auxiliary) != 2)
             return fail(__LINE__);
         viewport_.select_object(front);
-        if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {
-                auto* bone = dialog.findChild<QComboBox*>("slot.bone");
-                if (!bone || !choose_item(*bone, "Alternate bone") || !set_label(dialog, "")) return false;
-                const auto revision = project.revision();
-                dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
-                const auto* problem = dialog.findChild<QLabel*>("rig.problem");
-                return problem && !problem->text().isEmpty() && project.revision() == revision &&
-                    project.object(front)->parent == ids[1] && set_label(dialog, "Front artwork");
-            }) || project.object(front)->parent != ids[2]) return fail(__LINE__);
+        const auto parent_revision = project.revision();
+        if (!actions_.invoke("rig.slot_configure") || !choose_slot_row("slot.parent", "Alternate bone") ||
+            project.revision() != parent_revision + 1 || project.object(front)->parent != ids[2] ||
+            !project.execute(RenameObject{front, "Front artwork"})) return fail(__LINE__);
 
         const auto add_attachment = [&](ObjectId slot, QString label, int image, bool is_mesh = false) {
             viewport_.select_object(slot);
@@ -2677,16 +2665,7 @@ class RigControls {
         const auto alternate_skin = viewport_.selected_object();
         const auto choose_key = [&](ObjectId slot, const QString& key) {
             viewport_.select_object(slot);
-            bool chosen = false;
-            QTimer::singleShot(0, &window_, [&] {
-                if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                    auto* combo = dialog->findChild<QComboBox*>();
-                    chosen = combo && choose_item(*combo, key);
-                    if (chosen) dialog->accept();
-                    else dialog->reject();
-                }
-            });
-            return actions_.invoke("rig.slot_attachment") && chosen;
+            return actions_.invoke("rig.slot_attachment") && choose_slot_row("slot.key", key);
         };
         if (!choose_key(back, "art") || !choose_key(front, "art")) return fail(__LINE__);
         const auto order = [&](ObjectId first, ObjectId second) {
@@ -2964,10 +2943,8 @@ class RigControls {
         if (!invalid_image.open(QIODevice::ReadOnly) || invalid_image.readAll() != invalid_png) return fail(__LINE__);
 
         viewport_.select_object(front);
-        if (!form("rig.slot_configure", "dynamo.slot-dialog", [&](QDialog& dialog) {
-                auto* mode = dialog.findChild<QComboBox*>("slot.blend");
-                return mode && choose_item(*mode, "Additive");
-            }) || !capture_contains("overlap-additive.png", 3) ||
+        if (!actions_.invoke("rig.slot_configure") || !choose_slot_row("slot.blend", "Additive") ||
+            !capture_contains("overlap-additive.png", 3) ||
             !project.undo() || !capture_contains("overlap-normal.png", 1)) return fail(__LINE__);
 
         viewport_.select_object(alternate_skin);
@@ -4140,6 +4117,280 @@ class RigControls {
         return true;
     }
 
+    /// Picks a choice in the Slot section as a pointer or keyboard user would.
+    bool choose_slot_row(const QString& field, const QString& text) {
+        auto* choice = qobject_cast<QComboBox*>(slot_rows_->editor(field));
+        if (!choice || !choice->isEnabled()) return false;
+        for (int i = 0; i < choice->count(); ++i)
+            if (choice->itemText(i) == text || choice->itemText(i).startsWith(text + " [")) {
+                choice->setCurrentIndex(i);
+                return QMetaObject::invokeMethod(choice, "activated", Qt::DirectConnection, Q_ARG(int, i));
+            }
+        return false;
+    }
+    bool enter_slot_number(const QString& field, double value) {
+        auto* number = dynamic_cast<PropertySpinBox*>(slot_rows_->editor(field));
+        if (!number || !number->isEnabled()) return false;
+        number->setValue(value);
+        return QMetaObject::invokeMethod(number, "editingFinished", Qt::DirectConnection);
+    }
+    bool exercise_slot_inspector() {
+        const auto fail = [this](int line) {
+            qWarning() << "Slot inspector failed" << line << slot_rows_->problem();
+            return false;
+        };
+        QTemporaryDir directory;
+        if (!directory.isValid()) return fail(__LINE__);
+        viewport_.new_project();
+        QFile texture(directory.filePath("art.png"));
+        const auto png = render::encode_png({1, 1, {255, 0, 0, 255}});
+        if (png.empty() || !texture.open(QIODevice::WriteOnly) ||
+            texture.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                static_cast<qint64>(png.size())) return fail(__LINE__);
+        texture.close();
+        auto& project = viewport_.document();
+        const auto image_asset = project.execute(RegisterAsset{"art.png", {}});
+        if (!image_asset) return fail(__LINE__);
+        const auto asset = image_asset->created_assets.front();
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Slot rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Other", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Slot A", ref(1), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Slot B", ref(1), {}, {}, SlotDefinition{1, "gone"}},
+            CreateObject{"Artwork", ref(3), {}, asset, RegionDefinition{}},
+            CreateObject{"Artwork B", ref(4), {}, asset, RegionDefinition{}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(3), "art", ref(5)}, {ref(4), "art", ref(6)}}}},
+            CreateObject{"Clip", {}, {}, {}, AnimationDefinition{.rig = ref(0), .duration = 48000}}});
+        if (!fixture) {
+            qWarning() << QString::fromStdString(fixture.error().detail);
+            return fail(__LINE__);
+        }
+        if (!viewport_.save_project(directory.filePath("Slots.dynamo"))) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto a = ids[3], b = ids[4];
+        window_.show();
+        window_.activateWindow();
+        const auto slot_of = [&](ObjectId id) { return std::get<SlotDefinition>(project.object(id)->rig); };
+        // Every edit changes only its own value, in one undo step, and undo restores the object exactly.
+        const auto edits = [&](auto apply, auto matches) {
+            const auto before = project.object(a);
+            const auto revision = project.revision();
+            const auto depth = project.history_usage().undo_entries;
+            if (!apply() || project.revision() != revision + 1 ||
+                project.history_usage().undo_entries != depth + 1 || !matches(*project.object(a))) return false;
+            const auto after = project.object(a);
+            if (!actions_.invoke("history.undo") || project.object(a) != before ||
+                !actions_.invoke("history.redo") || project.object(a) != after ||
+                !actions_.invoke("history.undo")) return false;
+            refresh();
+            return true;
+        };
+        viewport_.set_pose_mode(false);
+        viewport_.select_object(ids[1]);
+        refresh();
+        if (actions_.available("rig.slot_configure") || actions_.available("rig.slot_attachment") ||
+            !slot_rows_->isHidden() || slot_rows_->editor("slot.blend")) return fail(__LINE__);
+        viewport_.select_object(a);
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        dock->hide();
+        if (!actions_.invoke("rig.slot_configure") || dock->isHidden() || QApplication::activeModalWidget() ||
+            slot_rows_->isHidden() || !property_selector_->isHidden() || !numeric_[4]->isHidden())
+            return fail(__LINE__);
+        QCoreApplication::processEvents();
+        for (int i = 0; i < 40 && QApplication::activeWindow() != &window_; ++i) {
+            QEventLoop wait;
+            QTimer::singleShot(25, &wait, &QEventLoop::quit);
+            wait.exec();
+        }
+        if (!actions_.invoke("rig.slot_configure") ||
+            QApplication::focusWidget() != slot_rows_->editor("slot.parent")) return fail(__LINE__);
+        if (!actions_.invoke("rig.slot_attachment") ||
+            QApplication::focusWidget() != slot_rows_->editor("slot.key")) return fail(__LINE__);
+        const auto with = [&](auto change) {
+            return [&, change](const ObjectRecord& record) {
+                auto expected = SlotDefinition{0, "art"};
+                change(expected);
+                return std::get<SlotDefinition>(record.rig) == expected && record.parent == ids[1];
+            };
+        };
+        if (!edits([&] { return choose_slot_row("slot.parent", "Other"); }, [&](const ObjectRecord& record) {
+                return record.parent == ids[2] && std::get<SlotDefinition>(record.rig) == SlotDefinition{0, "art"};
+            })) return fail(__LINE__);
+        if (!edits([&] { return choose_slot_row("slot.key", "Hidden"); },
+                   with([](SlotDefinition& slot) { slot.key.clear(); }))) return fail(__LINE__);
+        if (!edits([&] { return choose_slot_row("slot.blend", "Screen"); },
+                   with([](SlotDefinition& slot) { slot.blend = RigBlend::screen; }))) return fail(__LINE__);
+        if (!edits([&] {
+                auto* visible = slot_rows_->editor("slot.visible");
+                visible->setFocus(Qt::TabFocusReason);
+                for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+                    QKeyEvent space(type, Qt::Key_Space, {}, " ");
+                    QCoreApplication::sendEvent(visible, &space);
+                }
+                return true;
+            }, with([](SlotDefinition& slot) { slot.visible = false; }))) return fail(__LINE__);
+        if (!edits([&] { return enter_slot_number("slot.order", 7); },
+                   with([](SlotDefinition& slot) { slot.order = 7; }))) return fail(__LINE__);
+        const std::array colors{
+            std::pair{"slot.red", 0}, std::pair{"slot.green", 1}, std::pair{"slot.blue", 2}, std::pair{"slot.alpha", 3},
+            std::pair{"slot.secondary_red", 4}, std::pair{"slot.secondary_green", 5}, std::pair{"slot.secondary_blue", 6}};
+        for (const auto& [field, index] : colors)
+            if (!edits([&] { return enter_slot_number(field, 0.123456); }, with([channel = index](SlotDefinition& slot) {
+                    if (channel < 4) slot.tint[static_cast<std::size_t>(channel)] = 0.123456;
+                    else slot.secondary_tint[static_cast<std::size_t>(channel - 4)] = 0.123456;
+                }))) return fail(__LINE__);
+        // Typing through the application reaches the field and Return applies it.
+        if (!edits([&] {
+                auto* order = slot_rows_->editor("slot.order");
+                order->setFocus(Qt::TabFocusReason);
+                dynamic_cast<PropertySpinBox*>(order)->selectAll();
+                for (const auto& [key, text] : {std::pair{Qt::Key_Minus, "-"}, std::pair{Qt::Key_3, "3"}, std::pair{Qt::Key_Return, "\r"}}) {
+                    QKeyEvent press(QEvent::KeyPress, key, {}, text);
+                    QCoreApplication::sendEvent(order, &press);
+                }
+                return true;
+            }, with([](SlotDefinition& slot) { slot.order = -3; }))) return fail(__LINE__);
+        // An unchanged field adds no history.
+        const auto idle = project.revision();
+        if (!enter_slot_number("slot.order", 0) || !choose_slot_row("slot.blend", "Normal") ||
+            project.revision() != idle) return fail(__LINE__);
+        // A rejected edit keeps the document, restores the value and shows the reason until the next edit.
+        auto* red = dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.red"));
+        red->setMaximum(5);
+        if (!enter_slot_number("slot.red", 5) || project.revision() != idle || slot_rows_->problem().isEmpty() ||
+            red->value() != 1) return fail(__LINE__);
+        red->setMaximum(1);
+        if (!enter_slot_number("slot.red", 0.5) || !slot_rows_->problem().isEmpty() || !project.undo())
+            return fail(__LINE__);
+        refresh();
+        // The wheel scrolls the panel unless the field has focus.
+        slot_rows_->editor("slot.key")->setFocus(Qt::OtherFocusReason);
+        const auto scroll_revision = project.revision();
+        for (const auto* field : {"slot.blend", "slot.order", "slot.red"}) {
+            auto* target = slot_rows_->editor(field);
+            const QPointF at(target->rect().center());
+            QWheelEvent wheel(at, target->mapToGlobal(at), {}, {0, -120}, Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(target, &wheel);
+        }
+        if (project.revision() != scroll_revision || slot_of(a) != SlotDefinition{0, "art"} || red->value() != 1 ||
+            qobject_cast<QComboBox*>(slot_rows_->editor("slot.blend"))->currentIndex() != 0) return fail(__LINE__);
+        // Reset appears only for a changed value.
+        if (slot_rows_->reset_button("slot.blend") || !choose_slot_row("slot.blend", "Multiply") ||
+            !slot_rows_->reset_button("slot.blend")) return fail(__LINE__);
+        slot_rows_->reset_button("slot.blend")->click();
+        if (slot_of(a).blend != RigBlend::normal || slot_rows_->reset_button("slot.blend") ||
+            project.revision() != scroll_revision + 2) return fail(__LINE__);
+        // Dragging a label previews without history. Escape restores and release applies once.
+        const auto drag = [&](bool apply) {
+            auto* label = slot_rows_->label("slot.alpha");
+            const auto pointer = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons held) {
+                const auto at = label->rect().center() + QPoint(dx, 0);
+                QMouseEvent event(type, at, label->mapToGlobal(at), button, held, {});
+                QCoreApplication::sendEvent(label, &event);
+            };
+            const auto revision = project.revision();
+            pointer(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+            pointer(QEvent::MouseMove, -20, Qt::NoButton, Qt::LeftButton);
+            const auto* alpha = dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.alpha"));
+            if (!property_scrub_ || std::abs(alpha->value() - 0.8) > 1e-9 || project.revision() != revision) return false;
+            if (apply) pointer(QEvent::MouseButtonRelease, -20, Qt::LeftButton, {});
+            else {
+                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+                QCoreApplication::sendEvent(label, &escape);
+            }
+            return !property_scrub_ && project.revision() == revision + (apply ? 1 : 0) &&
+                std::abs(alpha->value() - (apply ? 0.8 : 1.0)) < 1e-9;
+        };
+        if (!drag(false) || !drag(true) || !project.undo()) return fail(__LINE__);
+        refresh();
+        // Tab visits the fields in their visual order, and every field is named.
+        if (slot_rows_->reset_button("slot.key") || !choose_slot_row("slot.blend", "Multiply")) return fail(__LINE__);
+        const auto sequence = slot_rows_->focus_order();
+        if (sequence.size() != 16 || !std::ranges::contains(sequence, static_cast<QWidget*>(slot_rows_->reset_button("slot.blend"))))
+            return fail(__LINE__);
+        sequence.front()->setFocus(Qt::TabFocusReason);
+        for (std::size_t i = 0; i < sequence.size(); ++i) {
+            if (QApplication::focusWidget() != sequence[i] || sequence[i]->accessibleName().isEmpty()) {
+                qWarning() << "Slot focus order" << i << sequence[i]->objectName() << QApplication::focusWidget();
+                return fail(__LINE__);
+            }
+            QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, {});
+            QCoreApplication::sendEvent(sequence[i], &tab);
+        }
+        if (!project.undo()) return fail(__LINE__);
+        refresh();
+        // A changed document drops an edit that was prepared for the previous revision.
+        auto* stale = qobject_cast<QComboBox*>(slot_rows_->editor("slot.blend"));
+        if (!project.execute(RenameObject{ids[2], "Renamed"})) return fail(__LINE__);
+        const auto current = project.revision();
+        stale->setCurrentIndex(3);
+        QMetaObject::invokeMethod(stale, "activated", Qt::DirectConnection, Q_ARG(int, 3));
+        refresh();
+        if (project.revision() != current || slot_of(a).blend != RigBlend::normal || stale->currentIndex() != 0)
+            return fail(__LINE__);
+        // A key outside every skin stays visible and unchanged.
+        viewport_.select_object(b);
+        refresh();
+        auto* image = qobject_cast<QComboBox*>(slot_rows_->editor("slot.key"));
+        if (image->currentText() != "gone (not in any skin)" || image->findText("art") < 0) return fail(__LINE__);
+        // Several slots show mixed values and change together in one step.
+        viewport_.select_objects({a, b});
+        refresh();
+        const auto pair_revision = project.revision();
+        if (!dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.order"))->prefix().contains("Mixed") ||
+            qobject_cast<QComboBox*>(slot_rows_->editor("slot.key"))->currentIndex() != -1 ||
+            !choose_slot_row("slot.blend", "Additive") || project.revision() != pair_revision + 1 ||
+            slot_of(a).blend != RigBlend::additive || slot_of(b).blend != RigBlend::additive ||
+            !project.undo()) return fail(__LINE__);
+        // Other types keep their own fields.
+        viewport_.select_objects({a, ids[1]});
+        refresh();
+        if (!slot_rows_->isHidden()) return fail(__LINE__);
+        // Animate offers only keyable fields, stages them and keys them on request.
+        const auto setup = project.object(a);
+        viewport_.select_object(a);
+        if (!actions_.invoke("animation.mode") || !property_animation_ ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[8], 0)) return fail(__LINE__);
+        viewport_.select_object(a);
+        refresh();
+        if (slot_rows_->editor("slot.parent") || slot_rows_->editor("slot.blend") || slot_rows_->editor("slot.tint") ||
+            slot_rows_->editor("slot.secondary_red") || actions_.available("rig.slot_configure") ||
+            slot_rows_->reset_button("slot.key")) return fail(__LINE__);
+        const auto staged = project.revision();
+        if (!actions_.invoke("rig.slot_attachment") || !choose_slot_row("slot.key", "Hidden") ||
+            !enter_slot_number("slot.red", 0.25) || project.revision() != staged ||
+            !actions_.invoke("animation.key_edited") || project.revision() != staged + 1 || project.object(a) != setup)
+            return fail(__LINE__);
+        refresh();
+        if (!keyed_here_(a, AnimationChannel::attachment) || !keyed_here_(a, AnimationChannel::tint_r) ||
+            !slot_rows_->label("slot.red")->text().contains("◆") || slot_rows_->label("slot.green")->text().contains("◆"))
+            return fail(__LINE__);
+        // Moving the playhead updates the shown value and key marker without an edit.
+        const auto shown_red = [&] { return dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.red"))->value(); };
+        if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 24000)) return fail(__LINE__);
+        refresh();
+        if (slot_rows_->label("slot.red")->text().contains("◆") || !enter_slot_number("slot.red", 0.75) ||
+            shown_red() != 0.75 || !actions_.invoke("animation.key_edited")) return fail(__LINE__);
+        const auto two_keys = project.revision();
+        if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 0)) return fail(__LINE__);
+        refresh();
+        if (shown_red() != 0.25 || !slot_rows_->label("slot.red")->text().contains("◆") ||
+            project.revision() != two_keys) return fail(__LINE__);
+        if (!actions_.invoke("animation.mode")) return fail(__LINE__);
+        const auto evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_EVIDENCE");
+        if (!evidence.isEmpty()) {
+            viewport_.select_object(a);
+            dock->setMinimumWidth(320);
+            window_.resize(1080, 900);
+            refresh();
+            QCoreApplication::processEvents();
+            if (!dock->grab().save(evidence)) return fail(__LINE__);
+        }
+        qInfo("Slot fields verified for values, history, focus order, reset, drag, mixed selection, stale edits and keying");
+        return true;
+    }
     bool exercise_slot_secondary_tint() {
         return exercise_slot_secondary_tint_attachment(false) && exercise_slot_secondary_tint_attachment(true);
     }
@@ -4217,18 +4468,7 @@ class RigControls {
         const auto revision = project.revision();
         const auto depth = project.history_usage().undo_entries;
         viewport_.select_object(slot);
-        bool edited = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() != "dynamo.slot-dialog") return;
-            auto* red = dialog->findChild<QDoubleSpinBox*>("slot.secondary.0");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            if (!red || !buttons || red->value() != 0) { dialog->reject(); return; }
-            red->setValue(1);
-            edited = true;
-            buttons->button(QDialogButtonBox::Ok)->click();
-        });
-        if (!actions_.invoke("rig.slot_configure") || !edited ||
+        if (!actions_.invoke("rig.slot_configure") || !enter_slot_number("slot.secondary_red", 1) ||
             project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
             return fail(__LINE__);
         const auto authored = project.object(slot);
@@ -4543,6 +4783,9 @@ class RigControls {
         if (!same(capture(), left) || !actions_.invoke("history.redo") ||
             project.object(mask) != inverse || !same(capture(), right)) return fail(__LINE__);
         if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 0)) return fail(__LINE__);
+        // Choosing the slot image opens the Inspector. Open it first so both frames share one viewport width.
+        window_.findChild<QDockWidget*>("inspector")->show();
+        QCoreApplication::processEvents();
         viewport_.set_display_preferences({false, false, false});
         viewport_.prepare_authoring_frame();
         if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
@@ -4550,19 +4793,8 @@ class RigControls {
         if (!animate_masked || !animate_masked->red || !animate_masked->blue ||
             !property_animation_->exercise_ffd_reopened_clip(ids[8], 24000)) return fail(__LINE__);
         viewport_.select_object(ids[2]);
-        bool hidden = false;
-        QObject callbacks;
-        QTimer::singleShot(0, &callbacks, [&] {
-            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* combo = dialog->findChild<QComboBox*>();
-            if (!combo || combo->findText("Hidden") < 0) { dialog->reject(); return; }
-            combo->setCurrentIndex(combo->findText("Hidden"));
-            hidden = true;
-            dialog->accept();
-        });
         const auto before_key = project.revision();
-        if (!actions_.invoke("rig.slot_attachment") || !hidden ||
+        if (!actions_.invoke("rig.slot_attachment") || !choose_slot_row("slot.key", "Hidden") ||
             project.revision() != before_key || !actions_.invoke("animation.key_edited") ||
             project.revision() != before_key + 1) return fail(__LINE__);
         const auto keyed = project.object(ids[8]);
@@ -5108,17 +5340,7 @@ class RigControls {
         viewport_.select_object(ids[2]);
         const auto before_key = project.revision();
         const auto before_history = project.history_usage();
-        bool chosen = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* combo = dialog->findChild<QComboBox*>();
-            if (!combo || combo->findText("B") < 0) { dialog->reject(); return; }
-            combo->setCurrentIndex(combo->findText("B"));
-            chosen = true;
-            dialog->accept();
-        });
-        if (!actions_.invoke("rig.slot_attachment") || !chosen ||
+        if (!actions_.invoke("rig.slot_attachment") || !choose_slot_row("slot.key", "B") ||
             !matches(b, {{16,20},{16,23},{13,20}}, {13,20}, {16,23}) ||
             project.revision() != before_key || !actions_.invoke("animation.key_edited") ||
             project.revision() != before_key + 1 ||
@@ -6156,6 +6378,7 @@ class RigControls {
         inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
+        if (context_changed) slot_rows_->set_problem({});
         if (refresh_layout) {
             publish_authoring_context(animate, posed, clip);
             auto scopes = QStringList{};
@@ -6171,10 +6394,13 @@ class RigControls {
                 return project.object(object).has_value();
             });
             refresh_properties(animate, posed);
-        } else display_property();
+        } else {
+            // Playhead moves, staged keys and rejected edits change values without a new revision.
+            if (slot_rows_shown_) slot_rows_->refresh();
+            display_property();
+        }
         refresh_key_state(animate);
         configure_artwork_->hide();
-        slot_attachment_->hide();
         if (inspected_objects_.size() > 1) {
             refresh_multiple(project, animate);
             if (refresh_layout) update_inspector_sections(nullptr);
@@ -6212,12 +6438,7 @@ class RigControls {
                 configure_artwork_->setText(label);
                 configure_artwork_->setVisible(master_setup());
             };
-            if (std::holds_alternative<SlotDefinition>(record->rig)) {
-                assign_action("rig.slot_configure", "Configure Slot…");
-                slot_attachment_->setVisible(!posed && !viewport_.previewed_character() &&
-                    (!animate || (property_animation_ && property_animation_->can_edit_inspector_channel(
-                        record->id, AnimationChannel::attachment))));
-            } else if (std::holds_alternative<SkinDefinition>(record->rig)) {
+            if (std::holds_alternative<SkinDefinition>(record->rig)) {
                 assign_action("rig.skin_configure", "Configure Skin…");
             } else if (std::holds_alternative<RegionDefinition>(record->rig) ||
                        std::holds_alternative<MeshAttachmentDefinition>(record->rig)) {
@@ -6365,6 +6586,14 @@ class RigControls {
         property_fields_->setRowVisible(property_selector_, !show_constraint && property_selector_->count() > 0);
         property_fields_->setRowVisible(property_input_, property_selector_->count() > 0);
         property_fields_->setRowVisible(property_reset_, property_reset_->isEnabled());
+        if (slot_rows_shown_) {
+            // The rows show the same fields in place.
+            property_fields_->setRowVisible(property_selector_, false);
+            property_fields_->setRowVisible(property_input_, false);
+            property_fields_->setRowVisible(property_reset_, false);
+            property_fields_->setRowVisible(numeric_[4], false);
+            contextual = false;
+        }
         std::array<bool, 4> sections_visible{show_constraint, false, false, false};
         for (const auto& [index, button] : constraint_buttons_) {
             const bool visible = show_constraint && property_selector_->findData(index) >= 0;
@@ -6383,7 +6612,7 @@ class RigControls {
         configure_constraint_->setVisible(show_constraint && configure_constraint_->isEnabled());
         constraint_details_->setVisible(show_constraint);
         property_group_->setVisible(contextual || show_constraint || !configure_artwork_->isHidden() ||
-                                    !slot_attachment_->isHidden() || !key_edited_->isHidden());
+                                    !key_edited_->isHidden());
     }
 
     static std::size_t constraint_property_section(const inspector::Property& field) {
@@ -6452,23 +6681,185 @@ class RigControls {
             if (auto record = viewport_.inspector_source(id)) records.push_back(std::move(*record));
         if (!records.empty() && records.size() == inspected_objects_.size()) {
             const auto& fields = inspector::properties();
-            for (std::size_t i = 0; i < fields.size(); ++i) {
-                const auto& field = fields[i];
-                if (animate && (!field.channel || !property_animation_)) continue;
-                if (!animate && !posed && viewport_.previewed_character() && field.id.startsWith("constraint.")) continue;
-                if (posed && !animate && field.id != "bone.length" && field.id != "constraint.mix" &&
-                    field.id != "constraint.bend" && field.id != "control.value") continue;
-                if (std::ranges::all_of(records, [&](const auto& record) {
-                    if (!read_property(field, record)) return false;
-                    if (!animate) return true;
-                    const auto target = field.stack_owner ? stack_property(record, true)->binding : record.id;
-                    return property_animation_->can_edit_inspector_channel(target, *field.channel);
-                })) property_selector_->addItem(field.label, static_cast<int>(i));
-            }
+            for (std::size_t i = 0; i < fields.size(); ++i)
+                if (!fields[i].rows_only && property_applies(fields[i], records, animate, posed))
+                    property_selector_->addItem(fields[i].label, static_cast<int>(i));
         }
         if (const auto index = property_selector_->findData(previous); index >= 0)
             property_selector_->setCurrentIndex(index);
+        slot_options_.clear();
+        slot_rows_shown_ = slot_rows_->refresh();
         display_property();
+    }
+    bool property_applies(const inspector::Property& field, std::span<const ObjectRecord> records, bool animate,
+                          bool posed) const {
+        if (animate && (!field.channel || !property_animation_)) return false;
+        if (!animate && !posed && viewport_.previewed_character() && field.id.startsWith("constraint.")) return false;
+        if (posed && !animate && field.id != "bone.length" && field.id != "constraint.mix" &&
+            field.id != "constraint.bend" && field.id != "control.value") return false;
+        return std::ranges::all_of(records, [&](const auto& record) {
+            if (!read_property(field, record)) return false;
+            if (!animate) return true;
+            const auto target = field.stack_owner ? stack_property(record, true)->binding : record.id;
+            return property_animation_->can_edit_inspector_channel(target, *field.channel);
+        });
+    }
+
+    // Slot section. Its rows replace the slot and attachment dialogs.
+    void build_slot_rows(QWidget& parent, QVBoxLayout& layout) {
+        static constexpr inspector::RowSpec slot[] = {
+            {"slot.parent", "Bone"}, {"slot.key", "Image"}, {"slot.blend", "Blend"}, {"slot.visible", "Visible"},
+            {"slot.order", "Draw order"}, {"slot.tint", "Tint"}};
+        static constexpr inspector::RowSpec color[] = {
+            {"slot.red", "Tint red"}, {"slot.green", "Tint green"}, {"slot.blue", "Tint blue"},
+            {"slot.alpha", "Tint alpha"}, {"slot.secondary_red", "Secondary red"},
+            {"slot.secondary_green", "Secondary green"}, {"slot.secondary_blue", "Secondary blue"}};
+        static constexpr inspector::SectionSpec sections[] = {{"Slot", slot}, {"Color", color}};
+        slot_rows_ = new inspector::PropertyRows("slot", sections, {
+            [this](const inspector::Property& field) { return row_state(field); },
+            [this](const inspector::Property& field, const inspector::Value& value) {
+                property_problem_.clear();
+                apply_property(field, value);
+                slot_rows_->set_problem(property_problem_);
+            },
+            [this](const inspector::Property& field) {
+                const auto state = row_state(field);
+                if (const auto* current = state ? std::get_if<QColor>(&state->value) : nullptr)
+                    pick_color(field, *current);
+            },
+            [this](const inspector::Property& field) {
+                const auto index = property_selector_->findText(field.label);
+                if (index < 0) return false;
+                property_selector_->setCurrentIndex(index);
+                return begin_property_scrub();
+            },
+            [this](double distance) {
+                preview_property_scrub(distance);
+                return property_scrub_ ? std::optional{property_scrub_->value} : std::nullopt;
+            },
+            [this](bool apply) { finish_property_scrub(apply); }}, &parent);
+        layout.addWidget(slot_rows_);
+    }
+    void reveal_slot_field(const QString& field) {
+        refresh();
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        dock->show();
+        dock->raise();
+        static_cast<void>(slot_rows_->reveal(field));
+    }
+    std::optional<inspector::FieldState> row_state(const inspector::Property& field) const {
+        std::vector<ObjectRecord> records;
+        for (const auto id : inspected_objects_) {
+            auto record = viewport_.inspector_source(id);
+            if (!record || !std::holds_alternative<SlotDefinition>(record->rig)) return std::nullopt;
+            records.push_back(std::move(*record));
+        }
+        const auto animate = animating_();
+        if (records.empty() || !property_applies(field, records, animate, viewport_.authoring_pose())) return std::nullopt;
+        const auto current = evaluate_property(field);
+        if (!current) return std::nullopt;
+        inspector::FieldState state;
+        state.value = current->value;
+        state.mixed = current->mixed;
+        state.keys = current->keys;
+        state.objects = records.size();
+        state.writable = field.write && inspector_local_selection_;
+        const auto initial = field.default_value ? field.default_value() : std::nullopt;
+        state.resettable = !animate && initial && (state.mixed || *initial != state.value);
+        if (field.id == "slot.parent") {
+            const auto owner = skeleton_owner(records.front().id);
+            state.writable = state.writable && master_setup() && owner &&
+                std::ranges::all_of(records, [&](const auto& record) { return skeleton_owner(record.id) == owner; });
+            auto [cached, added] = slot_options_.try_emplace(field.id);
+            if (added && owner)
+                for (const auto& bone : rig_records<BoneDefinition>(owner))
+                    cached->second.emplace_back(rig_item_name(bone), bone.id);
+            state.options = cached->second;
+        } else if (field.id == "slot.key") {
+            // The default hides the slot. Hidden is an explicit choice in the list instead.
+            state.resettable = false;
+            // A slot can use the keys that skins map for it. Several slots share only common keys.
+            auto [cached, added] = slot_options_.try_emplace(field.id);
+            if (added) {
+                std::map<std::string, std::size_t> keys;
+                for (const auto& record : records) {
+                    std::set<std::string> own;
+                    for (const auto& skin : rig_records<SkinDefinition>(skeleton_owner(record.id)))
+                        for (const auto& entry : std::get<SkinDefinition>(skin.rig).entries)
+                            if (entry.slot == record.id) own.insert(entry.key);
+                    for (const auto& key : own) ++keys[key];
+                }
+                cached->second.emplace_back("Hidden", QString{});
+                for (const auto& [key, count] : keys)
+                    if (count == records.size() && !key.empty())
+                        cached->second.emplace_back(QString::fromStdString(key), QString::fromStdString(key));
+            }
+            state.options = cached->second;
+            const auto& key = std::get<QString>(state.value);
+            if (!state.mixed && !std::ranges::contains(state.options, state.value, &std::pair<QString, inspector::Value>::second))
+                state.options.emplace_back(key + " (not in any skin)", key);
+        }
+        return state;
+    }
+    void pick_color(const inspector::Property& field, const QColor& current) {
+        const auto session = property_session_;
+        const auto revision = property_revision_;
+        const auto selection = inspected_objects_;
+        const auto options = QColorDialog::ShowAlphaChannel;
+        const auto color = QColorDialog::getColor(current, &window_, "Property Color",
+            QApplication::testAttribute(Qt::AA_DontUseNativeDialogs)
+                ? options | QColorDialog::DontUseNativeDialog : QColorDialog::ColorDialogOptions(options));
+        if (color.isValid() && session == property_session_ && revision == property_revision_ &&
+            selection == inspected_objects_) apply_property(field, color);
+    }
+    struct EvaluatedProperty {
+        inspector::Value value;
+        bool mixed = false;
+        std::size_t keys = 0, overridden = 0;
+    };
+    /// Reads a field across the inspected objects, including character overrides and the animated pose.
+    std::optional<EvaluatedProperty> evaluate_property(const inspector::Property& field) const {
+        const auto linked = viewport_.authoring_pose() && !animating_() ? viewport_.document().object(viewport_.previewed_character())
+                                                       : std::nullopt;
+        const auto* character = linked ? std::get_if<CharacterDefinition>(&linked->rig) : nullptr;
+        std::optional<inspector::Value> first;
+        bool mixed = false;
+        std::size_t keys = 0, overridden = 0;
+        for (const auto id : inspected_objects_) {
+            const auto record = viewport_.inspector_source(id);
+            if (!record) return std::nullopt;
+            auto value = read_property(field, *record);
+            if (!value) return std::nullopt;
+            if (character) {
+                if (field.id == "bone.length") {
+                    const auto found = character->bones.find(id);
+                    if (found != character->bones.end() && found->second.length) { value = *found->second.length; ++overridden; }
+                } else if (field.id == "constraint.mix") {
+                    const auto found = character->constraints.find(id);
+                    if (found != character->constraints.end() && found->second.mix) { value = *found->second.mix; ++overridden; }
+                } else if (field.id == "constraint.bend") {
+                    const auto found = character->constraints.find(id);
+                    if (found != character->constraints.end() && found->second.bend) { value = *found->second.bend; ++overridden; }
+                } else if (field.id == "control.value") {
+                    const auto found = character->controls.find(id);
+                    if (found != character->controls.end()) { value = found->second; ++overridden; }
+                }
+            }
+            if (animating_() && field.channel && property_animation_) {
+                const auto target = field.stack_owner ? stack_property(*record, true)->binding : id;
+                if (keyed_here_(target, *field.channel)) ++keys;
+                if (const auto* number = std::get_if<double>(&*value))
+                    value = property_animation_->deformation_value(target, *field.channel, *number);
+                else if (const auto* integer = std::get_if<int>(&*value))
+                    value = static_cast<int>(property_animation_->deformation_value(target, *field.channel, *integer));
+                else if (const auto* text = std::get_if<QString>(&*value); text && *field.channel == AnimationChannel::attachment)
+                    value = QString::fromStdString(property_animation_->inspector_attachment(target, text->toStdString()));
+            }
+            mixed |= first && *first != *value;
+            if (!first) first = std::move(value);
+        }
+        if (!first) return std::nullopt;
+        return EvaluatedProperty{std::move(*first), mixed, keys, overridden};
     }
     void display_property() {
         const auto* field = active_property();
@@ -6491,43 +6882,10 @@ class RigControls {
         property_input_->setEnabled(writable);
         property_value_label_->setText("Value");
         if (!field) return;
-        std::optional<inspector::Value> first;
-        bool mixed = false;
-        std::size_t keys = 0, overridden = 0;
-        for (const auto id : inspected_objects_) {
-            const auto record = viewport_.inspector_source(id);
-            if (!record) return;
-            auto value = read_property(*field, *record);
-            if (!value) return;
-            if (character) {
-                if (field->id == "bone.length") {
-                    const auto found = character->bones.find(id);
-                    if (found != character->bones.end() && found->second.length) { value = *found->second.length; ++overridden; }
-                } else if (field->id == "constraint.mix") {
-                    const auto found = character->constraints.find(id);
-                    if (found != character->constraints.end() && found->second.mix) { value = *found->second.mix; ++overridden; }
-                } else if (field->id == "constraint.bend") {
-                    const auto found = character->constraints.find(id);
-                    if (found != character->constraints.end() && found->second.bend) { value = *found->second.bend; ++overridden; }
-                } else if (field->id == "control.value") {
-                    const auto found = character->controls.find(id);
-                    if (found != character->controls.end()) { value = found->second; ++overridden; }
-                }
-            }
-            if (animating_() && field->channel && property_animation_) {
-                const auto target = field->stack_owner ? stack_property(*record, true)->binding : id;
-                if (keyed_here_(target, *field->channel)) ++keys;
-                if (const auto* number = std::get_if<double>(&*value))
-                    value = property_animation_->deformation_value(target, *field->channel, *number);
-                else if (const auto* integer = std::get_if<int>(&*value))
-                    value = static_cast<int>(property_animation_->deformation_value(target, *field->channel, *integer));
-                else if (const auto* text = std::get_if<QString>(&*value); text && *field->channel == AnimationChannel::attachment)
-                    value = QString::fromStdString(property_animation_->inspector_attachment(target, text->toStdString()));
-            }
-            mixed |= first && *first != *value;
-            if (!first) first = std::move(value);
-        }
-        if (!first) return;
+        const auto evaluated = evaluate_property(*field);
+        if (!evaluated) return;
+        const auto* first = &evaluated->value;
+        const auto [mixed, keys, overridden] = std::tuple{evaluated->mixed, evaluated->keys, evaluated->overridden};
         current_value_ = *first;
         if (writable && field->id.startsWith("constraint.") && field->minimum == 0 && field->maximum == 1)
             if (const auto* value = std::get_if<double>(&*first)) {
@@ -6643,15 +7001,21 @@ class RigControls {
         } else display_property();
     }
     void edit_property(const inspector::Value& value, bool inherited = false) {
-        auto& project = viewport_.document();
         const auto* field = active_property();
-        if (refreshing_ || !field || !property_input_->isEnabled() || property_revision_ != project.revision() ||
+        if (field && property_input_->isEnabled() && value.index() == current_value_.index())
+            apply_property(*field, value, inherited);
+    }
+    /// Writes one field of every inspected object as one undo step, or stages it for keying in Animate.
+    /// An edit made against an outdated selection, revision or playhead is dropped.
+    void apply_property(const inspector::Property& target, const inspector::Value& value, bool inherited = false) {
+        auto& project = viewport_.document();
+        const auto* field = &target;
+        if (refreshing_ || property_revision_ != project.revision() ||
             property_session_ != viewport_.project_session() || animating_() != inspector_animate_ ||
             viewport_.authoring_pose() != inspector_pose_ || (animating_() && viewport_.authoring_tick() != inspected_tick_) ||
             !std::ranges::equal(viewport_.selected_objects(), inspected_objects_) ||
             viewport_.previewed_character() != inspector_character_ ||
-            (animating_() && property_animation_ && property_animation_->hierarchy_clip() != inspector_clip_) ||
-            value.index() != current_value_.index()) return;
+            (animating_() && property_animation_ && property_animation_->hierarchy_clip() != inspector_clip_)) return;
         if (viewport_.authoring_pose() && !animating_()) {
             const auto character = project.object(viewport_.previewed_character());
             const auto* existing = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
@@ -6713,8 +7077,10 @@ class RigControls {
                 else keys.push_back({id, *field->channel, number ? *number : std::get<int>(value)});
             } else if (*old != value) {
                 const auto asset = record->asset;
+                const auto parent = record->parent;
                 field->write(*record, value);
-                if (record->asset != asset) commands.emplace_back(AssignAsset{id, record->asset});
+                if (record->parent != parent) commands.emplace_back(ReparentObject{id, record->parent});
+                else if (record->asset != asset) commands.emplace_back(AssignAsset{id, record->asset});
                 else commands.emplace_back(UpdateRig{id, std::move(record->rig)});
             }
         }
@@ -6725,64 +7091,8 @@ class RigControls {
         refresh();
     }
 
-    class TransformScrubLabel final : public QLabel {
-      public:
-        using QLabel::QLabel;
-        std::function<bool()> start;
-        std::function<void(double)> move;
-        std::function<void(bool)> finish;
-      protected:
-        void mousePressEvent(QMouseEvent* event) override {
-            if (event->button() != Qt::LeftButton) return;
-            setFocusPolicy(Qt::ClickFocus);
-            setFocus(Qt::MouseFocusReason);
-            if (!start()) return;
-            origin_ = event->globalPosition().x();
-            active_ = true;
-            setProperty("dynamo.localInput", true);
-            event->accept();
-        }
-        void mouseMoveEvent(QMouseEvent* event) override {
-            if (active_) move(event->globalPosition().x() - origin_);
-        }
-        void mouseReleaseEvent(QMouseEvent* event) override {
-            if (event->button() == Qt::LeftButton) end(true);
-        }
-        void keyPressEvent(QKeyEvent* event) override {
-            if (active_ && event->key() == Qt::Key_Escape) {
-                end(false);
-                event->accept();
-            } else QLabel::keyPressEvent(event);
-        }
-        void focusOutEvent(QFocusEvent* event) override {
-            end(false);
-            QLabel::focusOutEvent(event);
-        }
-        bool event(QEvent* event) override {
-            if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide) end(false);
-            if (active_ && event->type() == QEvent::ShortcutOverride &&
-                static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
-                event->accept();
-                return true;
-            }
-            return QLabel::event(event);
-        }
-      private:
-        void end(bool commit) {
-            if (!std::exchange(active_, false)) return;
-            setProperty("dynamo.localInput", false);
-            finish(commit);
-        }
-        double origin_ = 0;
-        bool active_ = false;
-    };
-
-    class PropertySpinBox final : public QDoubleSpinBox {
-      public:
-        using QDoubleSpinBox::QDoubleSpinBox;
-        bool modified() const { return lineEdit()->isModified(); }
-        void clear_modified() { lineEdit()->setModified(false); }
-    };
+    using TransformScrubLabel = inspector::ScrubLabel;
+    using PropertySpinBox = inspector::PropertySpinBox;
 
     struct NumericScrub {
         std::size_t field;
@@ -7225,7 +7535,8 @@ class RigControls {
     bool edit_batch(std::span<const ProjectCommand> commands, EditContext context) {
         const auto result = viewport_.document().execute(commands, context);
         if (!result) {
-            window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
+            property_problem_ = QString::fromStdString(result.error().detail);
+            window_.statusBar()->showMessage(property_problem_, 4000);
             return false;
         }
         viewport_.redraw();
@@ -9229,32 +9540,29 @@ class RigControls {
         });
     }
 
-    void edit_slot(bool configure) {
+    void create_slot() {
         if (!master_setup()) return;
         const auto record = selected();
-        if (!record || (configure ? !std::holds_alternative<SlotDefinition>(record->rig)
-                                  : !std::holds_alternative<BoneDefinition>(record->rig))) return;
+        if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) return;
         const auto owner = skeleton_owner(record->id);
         if (!owner) return;
         auto slots = rig_records<SlotDefinition>(owner);
-        auto value = configure ? std::get<SlotDefinition>(record->rig) : SlotDefinition{};
-        if (!configure) {
-            for (const auto& slot : slots)
-                if (const auto order = std::get<SlotDefinition>(slot.rig).order; order < std::numeric_limits<int>::max())
-                    value.order = std::max(value.order, order + 1);
-        }
+        SlotDefinition value;
+        for (const auto& slot : slots)
+            if (const auto order = std::get<SlotDefinition>(slot.rig).order; order < std::numeric_limits<int>::max())
+                value.order = std::max(value.order, order + 1);
         QDialog dialog(&window_);
         dialog.setObjectName("dynamo.slot-dialog");
-        dialog.setWindowTitle(configure ? "Configure Slot" : "New Slot");
+        dialog.setWindowTitle("New Slot");
         QFormLayout form(&dialog);
-        QLineEdit label(configure ? QString::fromStdString(record->name) : QStringLiteral("Slot"));
+        QLineEdit label(QStringLiteral("Slot"));
         label.setObjectName("rig.name");
         QComboBox parent;
         parent.setObjectName("slot.bone");
         std::vector<std::pair<ObjectId, QString>> bones;
         for (const auto& bone : rig_records<BoneDefinition>(owner))
             bones.emplace_back(bone.id, rig_item_name(bone));
-        fill_rig_choices(parent, bones, configure ? record->parent : record->id);
+        fill_rig_choices(parent, bones, record->id);
         QComboBox blend;
         blend.setObjectName("slot.blend");
         blend.addItems({"Normal", "Additive", "Multiply", "Screen"});
@@ -9287,12 +9595,7 @@ class RigControls {
             const auto bone = rig_choice(parent, bones);
             const auto name = label.text().toStdString();
             std::vector<ProjectCommand> commands;
-            if (!configure) commands.emplace_back(CreateObject{name, bone, {}, {}, edited});
-            else {
-                if (name != record->name) commands.emplace_back(RenameObject{record->id, name});
-                if (bone != record->parent) commands.emplace_back(ReparentObject{record->id, bone});
-                if (edited != value) commands.emplace_back(UpdateRig{record->id, edited});
-            }
+            commands.emplace_back(CreateObject{name, bone, {}, {}, edited});
             return commands;
         });
     }
@@ -9673,44 +9976,6 @@ class RigControls {
             }
             return commands;
         });
-    }
-    void choose_slot_attachment() {
-        if (viewport_.authoring_pose() || viewport_.previewed_character()) return;
-        const auto record = selected();
-        const auto* original = record ? std::get_if<SlotDefinition>(&record->rig) : nullptr;
-        if (!original) return;
-        auto& project = viewport_.document();
-        const auto animate = animating_();
-        if (animate && (!property_animation_ ||
-                        !property_animation_->can_edit_inspector_channel(record->id, AnimationChannel::attachment))) return;
-        const auto revision = project.revision();
-        const auto session = viewport_.project_session();
-        std::set<std::string> keys;
-        for (const auto& skin : rig_records<SkinDefinition>(skeleton_owner(record->id)))
-            for (const auto& entry : std::get<SkinDefinition>(skin.rig).entries)
-                if (entry.slot == record->id) keys.insert(entry.key);
-        QStringList names{QStringLiteral("Hidden")};
-        for (const auto& key : keys) names.push_back(QString::fromStdString(key));
-        const auto current = animate ? property_animation_->inspector_attachment(record->id, original->key) : original->key;
-        const auto start = current.empty() ? 0 : std::max<qsizetype>(0, names.indexOf(QString::fromStdString(current), 1));
-        QInputDialog dialog(&window_);
-        dialog.setWindowTitle("Choose Slot Attachment");
-        dialog.setLabelText("Choose a logical key. A key missing from the active and fallback skins draws nothing.");
-        dialog.setComboBoxItems(names);
-        dialog.setTextValue(names[start]);
-        if (auto* options = dialog.findChild<QComboBox*>()) options->setCurrentIndex(static_cast<int>(start));
-        if (dialog.exec() != QDialog::Accepted || session != viewport_.project_session() ||
-            revision != project.revision() || animate != animating_()) return;
-        auto value = *original;
-        const auto* combo = dialog.findChild<QComboBox*>();
-        if (!combo) return;
-        value.key = combo->currentIndex() == 0 ? std::string{} : dialog.textValue().toStdString();
-        if (animate) {
-            const std::array preview{AnimationPreviewValue{record->id, AnimationChannel::attachment, 0, value.key}};
-            property_animation_->stage_inspector_values(preview);
-            inspected_revision_ = 0;
-            refresh();
-        } else if (value != *original) edit(UpdateRig{record->id, value});
     }
     std::vector<ProjectCommand> delete_rig_nodes(const std::vector<ObjectId>& roots) const {
         auto& project = viewport_.document();
@@ -10178,7 +10443,7 @@ class RigControls {
     bool needs_rebuild_ = true, inspector_animate_ = false, refreshing_ = false;
     std::array<PropertySpinBox*, 9> numeric_{};
     std::array<QLabel*, 9> scrub_labels_{};
-    QPushButton *key_edited_{}, *configure_constraint_{}, *configure_artwork_{}, *slot_attachment_{};
+    QPushButton *key_edited_{}, *configure_constraint_{}, *configure_artwork_{};
     class ConstraintSlider final : public QSlider {
       public:
         explicit ConstraintSlider(QWidget* parent) : QSlider(Qt::Horizontal, parent) {}
@@ -10235,6 +10500,11 @@ class RigControls {
     QListWidget* controls_list_ = nullptr;
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;
+    inspector::PropertyRows* slot_rows_{};
+    bool slot_rows_shown_ = false;
+    /// Project choices for the shown slot fields, read once per revision and selection.
+    mutable std::map<QString, std::vector<std::pair<QString, inspector::Value>>> slot_options_;
+    QString property_problem_;
     QLabel* property_value_label_{};
     QComboBox* property_selector_{};
     QStackedWidget* property_input_{};

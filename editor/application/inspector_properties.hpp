@@ -7,7 +7,7 @@
 
 namespace foundation::inspector {
 
-using Value = std::variant<double, int, bool, QString, QColor, AssetId>;
+using Value = std::variant<double, int, bool, QString, QColor, AssetId, ObjectId>;
 
 /// Stable field IDs, applicability, presentation and authoring mapping.
 struct Property {
@@ -19,6 +19,10 @@ struct Property {
     std::function<void(ObjectRecord&, const Value&)> write;
     std::function<std::optional<Value>()> default_value;
     bool stack_owner = false;
+    /// Choices come from the project instead of `choices`.
+    bool dynamic_options = false;
+    /// Edited only through Inspector rows, not the property selector.
+    bool rows_only = false;
 };
 
 template <typename Definition, typename Member>
@@ -78,7 +82,7 @@ Property component(QString id, QString label, Group Definition::*group, double G
 
 template <typename Definition, std::size_t Count>
 Property array_field(QString id, QString label, std::array<double, Count> Definition::*field,
-                     std::size_t index, AnimationChannel channel) {
+                     std::size_t index, std::optional<AnimationChannel> channel = {}) {
     return {std::move(id), std::move(label), {}, 0, 1, {}, channel,
         [field, index](const ObjectRecord& record) -> std::optional<Value> {
             const auto* definition = std::get_if<Definition>(&record.rig);
@@ -127,6 +131,21 @@ Property sequence_property(QString id, QString label, Member ImageSequence::*fie
         }, [field, value_of] { return std::optional<Value>{value_of(ImageSequence{}.*field)}; }};
 }
 
+/// The bone that holds a slot. Reparenting keeps the slot's object ID.
+inline Property slot_parent() {
+    return {"slot.parent", "Slot bone", {}, 0, 0, {}, {},
+        [](const ObjectRecord& record) -> std::optional<Value> {
+            return std::holds_alternative<SlotDefinition>(record.rig) ? std::optional<Value>{record.parent} : std::nullopt;
+        },
+        [](ObjectRecord& record, const Value& value) { record.parent = std::get<ObjectId>(value); },
+        {}, false, true, true};
+}
+
+inline Property with_options(Property field) {
+    field.dynamic_options = true;
+    return field;
+}
+
 inline const std::vector<Property>& properties() {
     using enum AnimationChannel;
     static const std::vector<Property> rows{
@@ -136,12 +155,16 @@ inline const std::vector<Property>& properties() {
         member("bone.visible", "Bone visibility", &BoneDefinition::visible),
         member("slot.visible", "Slot visibility", &SlotDefinition::visible),
         member("slot.blend", "Slot blend", &SlotDefinition::blend, 0, 3, {}, {"Normal", "Additive", "Multiply", "Screen"}),
-        member("slot.key", "Slot attachment key", &SlotDefinition::key, 0, 0, {}, {}, attachment),
+        slot_parent(),
+        with_options(member("slot.key", "Slot attachment key", &SlotDefinition::key, 0, 0, {}, {}, attachment)),
         member("slot.order", "Draw order", &SlotDefinition::order, -2147483648.0, 2147483647.0, {}, {}, draw_order),
         array_field("slot.red", "Tint red", &SlotDefinition::tint, 0, tint_r),
         array_field("slot.green", "Tint green", &SlotDefinition::tint, 1, tint_g),
         array_field("slot.blue", "Tint blue", &SlotDefinition::tint, 2, tint_b),
         array_field("slot.alpha", "Tint alpha", &SlotDefinition::tint, 3, tint_a),
+        array_field("slot.secondary_red", "Secondary tint red", &SlotDefinition::secondary_tint, 0),
+        array_field("slot.secondary_green", "Secondary tint green", &SlotDefinition::secondary_tint, 1),
+        array_field("slot.secondary_blue", "Secondary tint blue", &SlotDefinition::secondary_tint, 2),
         tint<SlotDefinition>("slot.tint"),
         tint<RegionDefinition>("region.tint"),
         tint<MeshAttachmentDefinition>("mesh_attachment.tint"),

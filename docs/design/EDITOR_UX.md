@@ -39,6 +39,16 @@ or the centralized `InputRouter` input model.
 - **Restore Defaults** resets the display switches and shows
   `Viewport display preferences restored to defaults` for 3000 ms.
 
+### Edit a slot
+
+- Select a slot. The Inspector shows its Slot and Color sections. Each change applies at once as one undo step.
+- **Slot Properties** and **Slot Image** open the Inspector and focus the matching field.
+- Tab moves through section headers, fields and reset buttons. Space opens or closes a section.
+- Drag a number's label to preview. Release applies the value and Escape restores it. The wheel changes a value only
+  while its field has focus.
+- A rejected edit shows its reason below the fields and restores the value.
+- In Animate, only keyable fields appear. ◆ marks a key at the playhead.
+
 ### Read the authoring context
 
 The status bar identifies the selected rig, preview character, active clip and any qualifier. It is plain text,

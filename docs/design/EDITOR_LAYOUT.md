@@ -2,7 +2,9 @@
 
 Status: owner-approved target design (2026-12-22). Slices 1 (menus) and 2 (viewport tools) are implemented
 locally with partial macOS verification under issues [#312](https://github.com/aydinuzmez/DynaMo2D/issues/312) and
-[#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slices 3 and 4 are **not implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
+[#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slice 3 (Properties) is in progress under
+[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot is implemented and 27 of 29 dialogs remain. Slice 4 is
+**not implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
 slice below lands and passes its checks.
 
@@ -197,12 +199,17 @@ and Windows.
 | 3. Properties | Move 29 property dialogs into sections, one object type at a time | Same values, validation and undo steps as the replaced dialog. |
 | 4. Animation panel | Full-width default, footer, Options | Existing timeline, graph, keyboard and rendering tests pass. |
 
-Slice 3 is the largest.
+Slice 3 is the largest. Progress by type:
+
+| Type | Actions | State |
+|---|---|---|
+| Slot | `rig.slot_configure`, `rig.slot_attachment` | Implemented |
+| Bone, image, constraint, skin, slot attachments, deformers, characters | The other 27 | Not started |
 
 ## Evidence and limits
 
 The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
-not run editor code. Slices 1 and 2 have partial native macOS evidence. Windows, screen reader and
+not run editor code. Slices 1 and 2 and the Slot part of slice 3 have partial native macOS evidence. Windows, screen reader and
 performance evidence does not exist for this design.
 
 ## Command map

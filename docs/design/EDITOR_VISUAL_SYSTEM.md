@@ -231,7 +231,7 @@ The panel UX pass is recorded in [the editor UX model](EDITOR_UX.md). Remaining 
 - Independent VoiceOver/Narrator announcement audit beyond the Qt accessible names and synthetic
   focus-traversal smoke checks.
 - Icon set design for tool and quick view buttons.
-- Moving dialog-driven property editors into Inspector sections, evaluated as a separate UI pass
+- Moving the remaining dialog-driven property editors into Inspector sections. Slot is done under #314
   (task-submenu grouping is complete for the long top-level menus).
 
 ## Approved editor refinements (#311)
