@@ -96,6 +96,7 @@ void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId w
     mesh_warp_ = warp;
     mesh_tool_ = tool;
     availability_dirty_ = true;
+    if (input_actions_) input_actions_->refresh_availability();
 }
 
 void Viewport::edit_stack_viewport_controls() {

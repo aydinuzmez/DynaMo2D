@@ -20,7 +20,7 @@ Mode and editor-context predicates live on registered actions and drive both Qt 
 
 The Views menu binds existing action IDs through the ActionRegistry. Tree, Inspector, Rig Controls and Metrics use the existing Qt docks. Dock visibility signals update the menu checkmarks, including after workspace restore. Animation views share one dock. Dopesheet and Timeline point to its timeline tab, and Graph and Curves point to its graph tab. Setup can open those tabs on request. Animations, Playback Controls and Ghosting are available from the Views menu in Animate.
 
-In the classic Timeline layout, Views uses the Animations browser dock for the Animations checkmark. Playback Controls opens or focuses the Timeline. The alternate Timeline layout opens its clip selector through the Animations action.
+Views uses the Animations browser dock for the Animations checkmark. Playback Controls opens or focuses the Timeline. The Timeline uses a single Graph and Dopesheet layout. Its panel menu exposes the clip frame rate through the registered animation.frame_rate action.
 
 Skins and character preview open their existing choosers. Slot Color reveals the supported tint property in the Inspector. Mesh Tools and Weights open the existing geometry and weights controls when a mesh is selected. Weight editing is Setup-only. Outline uses the viewport selection-overlays action. These entries reuse the current document, authoring rules and user layouts.
 

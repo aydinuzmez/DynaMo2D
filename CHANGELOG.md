@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Clarified key editing and Bézier units, separated event and playback markers, highlighted active rows and distinguished key frames from object counts. Improved tab focus, grouped controls and aligned the Graph and Dopesheet rulers.
+
+- Reduced overlapping viewport bone labels and added rounded Graph intervals, a distinct zero line and an accessible numeric channel list. Events remain in Dopesheet. Graph labels now shorten long paths at component boundaries while preserving full tooltips and accessible names.
+
+- Updated the local Animation Timeline with a labeled Graph scale, channel accents, key details, responsive playback controls, keying status, shortcut hints and keyboard feedback. Fixed a shortcut settings callback lifetime issue. [Verification scope](docs/development/PHASE_07_VERIFICATION.md#editor-panel-and-timeline-feedback).
+- Removed the Unity-style timeline and Animation Layout selector. Graph and Dopesheet now share one layout. Use the Animation panel menu to change the clip frame rate. The Unity runtime is unchanged.
+
+- Improved Tools guidance, active-tool and focus feedback, preset sizing, hierarchy density, empty Dopesheet guidance, time-field spacing and accessible text. [Local verification and limits](docs/development/PHASE_07_VERIFICATION.md#editor-panel-and-timeline-feedback).
+
 - Closed all core-v1.0 GitHub issues (17 total) with macOS ARM64 verification evidence: mesh editing, weight painting, FFD, animation visibility, shared editor preferences, structured diagnostics, visual design system, viewport navigation, project management, atomic history, performance benchmarks, demo workflows, runtimes, runtime export, packaging, website/roadmap, and Metal exposure resilience fix.
 
 - Implemented animation visibility (key display modes, hidden tracks/channels, curve visibility), playback speed, pause/restart transport, and persistent ghost colors/textured option.

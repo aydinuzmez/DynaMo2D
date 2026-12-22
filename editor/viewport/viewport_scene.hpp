@@ -83,6 +83,7 @@ class ViewportScene {
         Vector2 origin, tip;
         std::optional<Vector2> parent;
         std::uint32_t rgb;
+        bool in_active_clip = true;
     };
     struct TargetOverlay {
         ObjectId id;

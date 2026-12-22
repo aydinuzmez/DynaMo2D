@@ -424,7 +424,7 @@ QMenu& register_shortcut_settings(QMainWindow& window, input::ActionRegistry& ac
         }
     if (!menu) menu = window.menuBar()->addMenu(QStringLiteral("Settings"));
     actions.menu(*menu, {"settings.shortcuts", "Keyboard Shortcuts…", "Settings", {},
-                         input::InputContext::global, false, false, [&](input::Trigger) {
+                         input::InputContext::global, false, false, [&, profile_changed](input::Trigger) {
                              edit_shortcuts(window, actions, manager, settings);
                              if (profile_changed) profile_changed();
                          }});

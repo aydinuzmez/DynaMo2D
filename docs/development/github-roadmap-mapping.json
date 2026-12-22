@@ -3593,6 +3593,26 @@
       },
       "parent": "DYN-P07-M01"
     },
+    "DYN-P07-AC05-S01": {
+      "number": 311,
+      "node_id": "I_kwDOWQOmB88AAAABqyokIA",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/311",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhTnTJg",
+      "fields": {
+        "Title": "Improve editor tool feedback, workspace density and timeline clarity",
+        "Status": "Testing",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Priority": "High",
+        "Verification": "PARTIAL",
+        "Scope": "Core",
+        "Feature Priority": "Should Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "No"
+      },
+      "parent": "DYN-P07-AC05"
+    },
     "DYN-P07-AC06": {
       "number": 185,
       "node_id": "I_kwDOWQOmB88AAAABnvSy7w",

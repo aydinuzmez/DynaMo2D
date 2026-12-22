@@ -2550,3 +2550,50 @@ PASS on a packaged Unity 6000.3.23f1 Release Player, macOS ARM64, Apple M4 Pro M
 | 32 | 0.069000 | 0.080800 | 34,804,471 | 892,928 | 0 |
 
 CPU timings include pose evaluation, native draw-data construction and Unity mesh updates. GPU render time, active event subscribers and more complex rigs are outside this workload. Memory columns are host-wide snapshots. The Unity tracker rose by 5,656, 52,416 and 218,712 bytes against the same pre-creation sample. Managed heap estimates can vary with collections. macOS reported peak process RSS of 131,203,072 bytes across the entire smoke run. The allocation column covers managed allocations on the measured thread. The benchmark does not count native allocation calls or establish a universal frame budget. Unreal validation remains v1.1. Packaging and release gates are tracked separately.
+
+## Editor panel and timeline feedback
+
+[Issue #311](https://github.com/aydinuzmez/DynaMo2D/issues/311) follows DYN-P07-AC05, AC09, AC22, AC23 and AC36 (PRO-011, PRO-004, PRO-003 and PRO-048). Local candidate on `6fc8f98`, macOS ARM64 Release, Qt and Metal. Testing / PARTIAL. No new coverage.
+
+- Six presets and both modes were captured. At 1280×800, Deformation shows Warp and Play without scrolling. Animate shows five sample objects, grouped time fields and guidance for an absent clip. The initial mode width regression was fixed and the context test passed.
+- UI and UX reviews of the running candidate identified conflicting Setup guidance in Animate. The final review confirmed the Create prerequisite on its button, selected Move state and removal of generated markup from ordinary context descriptions. The native accessibility tree can combine adjacent labels. VoiceOver speech, physical keyboard focus appearance and Windows remain open.
+- 12 of 13 focused native tests passed. Passing checks cover workspaces, authoring context, GPU input, mesh, restart, mode integration, Dopesheet, timeline layout, profile switching, default timeline images, animation and input. Default macOS timeline fixtures were refreshed at 480, 850, 1200 and 1600 px. The old stored images already differed from the pre-change executable. Comparing fresh pre-change and candidate captures localized changes to the time fields.
+- `editor.gpu-timeline-unity-golden` failed against the stored 480 px reference (2,839 changed pixels). Fresh pre-change and final Unity profile captures were byte-identical at all four widths. Unity references remain unchanged pending separate review.
+
+### Single timeline follow-up
+
+The owner removed the alternate Unity-style timeline and layout picker to avoid confusion. The previous reference mismatch above remains historical. Removed the alternate reference images and replaced profile switching coverage with focused Graph and Dopesheet keyboard checks at 480 and 1200 px. Existing layout preferences are ignored. The Unity engine runtime is unaffected.
+
+The local macOS ARM64 Release build passed 12/12 focused native tests with the old environment override set. Checks covered workspaces, preferences, authoring context, restart, mode integration, ghosting, mix preview, Dopesheet, timeline geometry, keyboard navigation, timeline reference images and animation editing. The keyboard fixture also invoked the frame rate action and verified exact undo and redo. The retained images passed at 480, 850, 1200 and 1600 px. Native Setup and Animate captures confirmed the default presentation. Windows remains unverified.
+
+### Animation Timeline review
+
+The nine owner-approved changes cover Graph scale and grid, ruler clearance, active channel color and legend, selected key editing, responsive transport, Auto Key and unkeyed counts, icons and shortcut hints, narrow sizing and keyboard accessibility. Frame and numeric value edits use the existing interpolation dialog and command history. Discrete values remain read-only there. Multi-selection retains batch interpolation.
+
+The local macOS ARM64 Release candidate passed 14/14 focused tests including the earlier 12, input and GPU input. The keyboard test now sends a complete Space press and release, checks collision rejection, edits frame and value, and verifies undo. The first expanded run failed in workspace and preferences tests when a shortcut settings callback referenced an expired parameter. Capturing the callback by value fixed both failures. All four reviewed Dopesheet references were refreshed at 480, 850, 1200 and 1600 px with the Events row fully visible in the sample. No comparison thresholds changed.
+
+Four additional native checks passed for audio reference, bone transfer, FFD staging including the pending count, and FFD foldover playback. Both specialists reviewed the same running Beacon / Idle example on macOS. Dopesheet and Graph preserved Torso / Translate Y, frame 24, value 9 and Bézier. The peak cleared the ruler. The UI review recommends rounded tick intervals and a distinct zero line. The UX review found the selected key summary in accessibility metadata but also observed Translate X and Events entries outside the visible Graph rows. Investigate scrolling and accessibility exposure before claiming full parity. Overlapping viewport bone names remain separate. No VoiceOver speech or Windows evidence was collected.
+
+### Viewport labels, Graph scale and accessible channels
+
+Local follow-up to #311 on macOS ARM64 Release with Metal. The viewport gives selected bones first choice of label position, filters inactive rigs during clip playback and avoids repeated nearby names. It checks bounded placements with leader lines and omits a label if no candidate fits. The shared rig test checks on-screen bounds, unique bone IDs and pairwise label separation.
+
+Graph computes tick intervals from the available height and emphasizes zero. The layout test checks three interval calculations and rendered zero-line pixels. Graph builds a flat numeric channel list with full accessible names while Dopesheet retains groups and Events. The fixture compares both Graph rows to their native accessibility cells and verifies Dopesheet restoration.
+
+All 19 focused tests passed, including shared rig, workspace, preferences, audio, bone transfer, authoring context, input, FFD, restart, mode switching, ghosting, mix preview, animation, Dopesheet, timeline layout, keyboard and unchanged reference images. No Windows or VoiceOver speech acceptance is inferred.
+
+Both UI and UX specialists reviewed the running Beacon / Idle fixture at frame 24. They saw no duplicate or overlapping bone names in either view. Graph displayed ticks at 0, 2, 4, 6 and 8 with a distinct zero line. The accessible rows matched the two visible channels. Returning to Dopesheet restored Events and retained Translate Y, value 9 and Bézier. Long paths can lose the start of a name in the left column. The full path remains available below the graph and in accessibility metadata.
+
+### Graph channel path shortening
+
+The Graph list and curve legends now retain complete trailing path components and drop ancestors as space runs out. If the channel alone would overflow, an ellipsis replaces it. Only the painted text changes. The Graph list retains the original path for accessibility, tooltips and selection.
+
+The macOS ARM64 Release run passed 19/19 focused tests. The native layout test checks five width boundaries, full tooltip and accessible cell names, and Dopesheet restoration. The existing four Dopesheet reference images passed without changes.
+
+Both specialists inspected the running Beacon / Idle clip at frame 24. The left column showed `… / Root / Torso / Translate Y` and `Beacon / Root / Translate X`. The legend and macOS accessibility tree retained the full selected path. The value 9 and Bézier selection persisted across the view change. Windows and VoiceOver speech remain unverified.
+
+### Timeline interaction and alignment
+
+The follow-up to #311 identifies the target and channel when editing one key, explains normalized Bézier coordinates, separates event and playhead markers, highlights the active channel, and distinguishes object counts from key frames and current time. Arrow keys switch views and Tab enters the active canvas. Transport gaps collapse in compact mode. The toolbar uses a sliders icon for Edit Key and reduces spacing before overflowing. Graph and Dopesheet share a saved channel width and equal axis margins. Independent zoom and scroll remain available.
+
+At each step the focused native tests ran on macOS ARM64 Release. The marker test initially sampled the previous marker height. It now checks the new height and both colors on a shared frame. An initial spacing change caused premature overflow at 850 px. Adaptive gaps restored the visible controls. The final 19/19 run included keyboard tests at 480 and 1200 px, frame coordinate comparisons at the beginning, midpoint and end of the clip at matching zoom, and reviewed Dopesheet images at 480, 850, 1200 and 1600 px. The image thresholds were unchanged. Windows and VoiceOver speech are outside this evidence.

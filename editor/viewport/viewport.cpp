@@ -201,11 +201,24 @@ void Viewport::append_bone_names(double unit) {
         for (const auto& bone : scene_.bones) {
             if (names.size() == label_limit) return;
             if ((std::ranges::find(selected_, bone.id) != selected_.end()) != selected) continue;
+            if (!selected && !bone.in_active_clip) continue;
             const auto screen = camera_.screen(bone.origin);
             if (screen.x < -label_width || screen.x > width() ||
                 screen.y < -label_height || screen.y > height()) continue;
             if (const auto record = document().object(bone.id)) {
-                names.append(QString::fromStdString(record->name));
+                const auto name = QString::fromStdString(record->name);
+                bool duplicate = false;
+                for (std::size_t i = 0; i < origins.size(); ++i) {
+                    if (origins[i].first == bone.id) { duplicate = true; break; }
+                    if (names[static_cast<int>(i)] != name) continue;
+                    const auto other = camera_.screen(origins[i].second);
+                    if (std::hypot(other.x - screen.x, other.y - screen.y) < label_height) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (duplicate) continue;
+                names.append(name);
                 origins.emplace_back(bone.id, bone.origin);
             }
         }
@@ -261,17 +274,29 @@ void Viewport::append_bone_names(double unit) {
         const QPointF top_left(screen.x - label_size.width() - 8, top_right.y());
         const std::array corners{top_right, top_left, QPointF(top_right.x(), screen.y + 3),
                                  QPointF(top_left.x(), screen.y + 3)};
-        QRectF bounds(corners.front(), label_size);
-        for (const auto& corner : corners) {
-            const QRectF candidate(corner, label_size);
-            if (QRectF(0, 0, width(), height()).contains(candidate) &&
+        QRectF bounds;
+        const auto fits = [&](const QRectF& candidate) {
+            return QRectF(0, 0, width(), height()).contains(candidate) &&
                 std::ranges::none_of(bone_label_hits_, [&](const auto& placed) {
-                    return candidate.intersects(placed.bounds);
-                })) {
+                    return candidate.intersects(placed.bounds.adjusted(-2, -2, 2, 2));
+                });
+        };
+        for (int ring = 0; ring <= 4 && bounds.isEmpty(); ++ring) {
+            const auto offset = ring * (label_height + 3);
+            for (const auto& corner : corners) {
+                const bool above = corner.y() < screen.y;
+                const QRectF candidate(corner + QPointF(0, above ? -offset : offset), label_size);
+                if (!fits(candidate)) continue;
                 bounds = candidate;
+                if (ring > 0) {
+                    const auto edge = bounds.center().x() > screen.x ? bounds.left() : bounds.right();
+                    geometry_.line(origin, camera_.world({edge, bounds.center().y()}), unit,
+                                   {0.68f, 0.77f, 0.86f, 0.78f});
+                }
                 break;
             }
         }
+        if (bounds.isEmpty()) continue;
         bone_label_hits_.push_back({bounds, bone});
         const auto center = camera_.world({bounds.left() + label_width / 2., bounds.center().y()});
         const render::Item item{{}, {{}, center}, &mesh, bone_name_texture};
@@ -1209,7 +1234,17 @@ bool Viewport::exercise_bone_names() {
     QKeyEvent key(QEvent::KeyPress, Qt::Key_B,
                   input::primary_modifier() | Qt::ShiftModifier | Qt::AltModifier, "B");
     QCoreApplication::sendEvent(this, &key);
-    return bone_names_;
+    if (!bone_names_) return false;
+    bone_label_hits_.clear();
+    append_bone_names(1 / camera_.zoom);
+    if (bone_label_hits_.empty()) return false;
+    for (const auto& label : bone_label_hits_) {
+        if (!QRectF(0, 0, width(), height()).contains(label.bounds)) return false;
+        for (const auto& other : bone_label_hits_)
+            if (&label != &other && (label.bone == other.bone || label.bounds.intersects(other.bounds)))
+                return false;
+    }
+    return true;
 }
 bool Viewport::exercise_document_replacement(Vector2 release) {
     const auto session = project_session();
@@ -2260,9 +2295,10 @@ void Viewport::select_tool(char tool) {
         mesh_selection_.clear();
         warp_selection_.clear();
         availability_dirty_ = true;
-        if (input_actions_) input_actions_->refresh_availability();
     }
     mode_ = tool;
+    // Re-selecting the same transform also restores its checked Qt action.
+    if (input_actions_) input_actions_->refresh_availability();
     schedule_draw();
 }
 void Viewport::enter_animate_mode() {
@@ -2844,13 +2880,13 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     };
     const auto add = [&](QString id, QString label, QString group, QString name, auto fn,
                          InputContext context = InputContext::viewport, std::optional<EditorMode> required_mode = {},
-                         std::function<bool()> available = {}) -> QAction* {
+                         std::function<bool()> available = {}, std::function<bool()> checked = {}) -> QAction* {
         const bool owned = panel_owned(id);
         Action action{std::move(id), std::move(label), std::move(group), std::move(name), context, false, false,
                       [this, fn](Trigger) {
                           fn();
                           schedule_draw();
-                      }, std::move(available), required_mode};
+                      }, std::move(available), required_mode, std::move(checked)};
         if (owned) {
             registry.add(std::move(action));
             return nullptr;
@@ -2897,7 +2933,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
              std::tuple{"mesh.viewport_faces", "Edit Mesh Faces in Viewport", MeshTool::face},
              std::tuple{"mesh.viewport_warp", "Edit Selected Warp in Viewport", MeshTool::warp}}) {
         add(id, label, {}, {}, [toggle_mesh_tool, tool] { toggle_mesh_tool(tool); },
-            InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; });
+            InputContext::viewport, {}, [this, tool] { return mesh_tool_target(tool) != nullptr; },
+            [this, tool] { return mesh_tool_ == tool; });
     }
     for (const auto& [id, label, transform] : std::array{
              std::tuple{"ffd.translate", "FFD Translate", FfdTransform::translate},
@@ -2999,7 +3036,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         [this] { return viewport_mesh_record().has_value(); });
     add("tool.weights", "Paint Mesh Weights in Viewport", "Tools", "Weights Tool",
         [toggle_mesh_tool] { toggle_mesh_tool(MeshTool::weights); },
-        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; });
+        InputContext::viewport, EditorMode::setup, [this] { return mesh_tool_target(MeshTool::weights) != nullptr; },
+        [this] { return mesh_tool_ == MeshTool::weights; });
     const auto bone_selected = [this] {
         const auto record = document().object(selected_object());
         return record && std::holds_alternative<BoneDefinition>(record->rig);
@@ -3014,10 +3052,17 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         add(id, label, {}, {}, [this, mode] { weight_brush_.mode = mode; }, InputContext::viewport,
             EditorMode::setup, [this] { return mesh_tool_ == MeshTool::weights && mesh_item(); });
     }
-    add("tool.rotate", "Rotate", "Tools", "Rotate Tool", [this] { select_tool('r'); });
-    add("tool.translate", "Translate", "Tools", "Translate Tool", [this] { select_tool('g'); });
-    add("tool.scale", "Scale", "Tools", "Scale Tool", [this] { select_tool('s'); });
-    add("tool.shear", "Shear", "Tools", "Shear Tool", [this] { select_tool('h'); });
+    const auto transform_active = [this](char tool) {
+        return [this, tool] { return mesh_tool_ == MeshTool::none && mode_ == tool; };
+    };
+    add("tool.rotate", "Rotate", "Tools", "Rotate Tool", [this] { select_tool('r'); },
+        InputContext::viewport, {}, {}, transform_active('r'));
+    add("tool.translate", "Translate", "Tools", "Translate Tool", [this] { select_tool('g'); },
+        InputContext::viewport, {}, {}, transform_active('g'));
+    add("tool.scale", "Scale", "Tools", "Scale Tool", [this] { select_tool('s'); },
+        InputContext::viewport, {}, {}, transform_active('s'));
+    add("tool.shear", "Shear", "Tools", "Shear Tool", [this] { select_tool('h'); },
+        InputContext::viewport, {}, {}, transform_active('h'));
     for (const auto& [id, label, offset] : std::array{
              std::tuple{"up", "Nudge Up", Vector2{0, 1}},
              std::tuple{"down", "Nudge Down", Vector2{0, -1}},
@@ -3038,7 +3083,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     }
     add("tool.create", "Create Tool", "Tools", "Create Tool", [this] {
         select_tool('n');
-    }, InputContext::viewport, EditorMode::setup, [this] { return can_create_bone(); });
+    }, InputContext::viewport, EditorMode::setup, [this] { return can_create_bone(); }, transform_active('n'));
     add("tool.last", "Last Tool", "Tools", "Last Tool", [this] { select_tool(last_tool_); },
         InputContext::viewport, {}, [this] {
             return last_tool_ != 'n' || (input_actions_->mode() == EditorMode::setup && can_create_bone());

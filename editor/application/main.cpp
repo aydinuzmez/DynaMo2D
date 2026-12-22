@@ -1319,7 +1319,8 @@ class EditorWindow final : public QMainWindow {
         const auto full_name = QString::fromStdString(long_name);
         if (!project.execute(RenameObject{clip_ids[2], long_name}) ||
             !wait_context(QStringLiteral("Character: %1").arg(full_name))) return fail("rename");
-        if (context->sizeHint().width() > 260 || !mode->accessibleName().contains(full_name) ||
+        if (context->accessibleDescription() != "Switch to Animate." ||
+            context->sizeHint().width() > 260 || !mode->accessibleName().contains(full_name) ||
             context->accessibleName() != QStringLiteral("Character: %1").arg(full_name) ||
             !mode->toolTip().contains("&lt;b&gt;Linked preview&lt;/b&gt;")) return fail("bounded label with full plain text");
 
@@ -1328,6 +1329,11 @@ class EditorWindow final : public QMainWindow {
             return fail("document replacement clears identities and retains Pose Mode");
         mode->click();
         if (!wait_context(QStringLiteral("No active clip · No rig selected"))) return fail("empty Animate");
+        if (context->toolTip().contains("<p>") || mode->toolTip().contains("<p>") ||
+            context->accessibleDescription() != "Switch to Setup.") return fail("plain text mode hint");
+        auto* sheet = findChild<QWidget*>("dynamo.dopesheet");
+        if (!sheet || !sheet->accessibleDescription().contains("animation clip"))
+            return fail("empty Dopesheet guidance");
         qInfo() << "Setup/Animate mode context verified";
         return true;
     }
@@ -3106,8 +3112,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 profile && profile->diagnostics.empty())
                 shortcuts->use_profile(std::move(*profile));
         workspaces->sync_shortcut_hints(*shortcuts);
+        if (animation_panel) animation_panel->sync_shortcut_hints(*shortcuts);
         auto& settings_menu = foundation::register_shortcut_settings(window, actions, *shortcuts, *workspace_settings,
-            [controller = workspaces.get(), manager = shortcuts.get()] {
+            [controller = workspaces.get(), manager = shortcuts.get(), animation_panel] {
+                if (animation_panel && manager) animation_panel->sync_shortcut_hints(*manager);
                 if (controller && manager) controller->sync_shortcut_hints(*manager);
             });
         register_editor_preferences(settings_menu, actions, *workspace_settings, window,

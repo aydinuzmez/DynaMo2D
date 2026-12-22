@@ -128,8 +128,8 @@ LAYOUT_FACTS = (
     "compatibility feedback; full text is retained in its tooltip and accessible metadata.",
     "Panel-owned tool and display actions are registered on the ActionRegistry without duplicate menu items; "
     "shortcuts and Shortcut Settings keep them reachable. Menus keep one-shot commands and Views panel toggles.",
-    "One top-level Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences; "
-    "shortcut_settings.cpp extends the menu created by animation_panel.cpp and main.cpp adds display settings.",
+    "One top-level Settings menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences; "
+    "shortcut_settings.cpp creates or reuses the menu and main.cpp adds editor and display settings.",
 )
 # Primary sections for grouped top-level menus. The first action list is the menu's root entries.
 MENU_GROUPS = {
@@ -1185,7 +1185,7 @@ def render_markdown(snapshot: dict) -> str:
         "- [x] Dock roles keep a stable spatial identity across presets: Tools/Hierarchy left, Inspector/Viewport/Rig Controls right, Animation/Console/Diagnostics bottom.",
         "- [x] Presets change visibility and the active tab only; Weight Painting keeps Hierarchy visible.",
         "- [x] Visual tokens, spacing, component rules and focus styling are specified in `docs/design/EDITOR_VISUAL_SYSTEM.md`.",
-        "- [x] One top-level Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences.",
+        "- [x] One top-level Settings menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences.",
         "- [x] Long top-level menus keep root commands at the top and organize the remaining actions into task submenus: Animation, File, View, Rig, Mesh, Workspace and Views; all action ids and shortcuts stay unchanged.",
         "- [x] The Diagnostics dock toggle lives in Views > Docks instead of a duplicate one-item top-level menu.",
         "- [x] UX flows, explicit focus order, accessible names/states, profile-refreshed shortcut hints and Restore Defaults feedback are recorded in `docs/design/EDITOR_UX.md` and covered by `exercise_panels`.",
@@ -1305,7 +1305,7 @@ def findings(snapshot: dict, report: dict, output: Path) -> str:
         "- The Mode row is followed by a read-only, non-focusable authoring context label for the selected rig, preview character and active clip.",
         "- The Viewport panel hosts seven display checkboxes and five quick view commands, synced with viewport preferences.",
         f"- {sum(not a['menu_entry'] for a in snapshot['actions'])} panel-owned actions are registered on the ActionRegistry without duplicate menu items.",
-        "- One Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences.",
+        "- One Settings menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences.",
         "- Long top-level menus group one-shot commands into task submenus: Animation, File, View, Rig, Mesh, "
         "Workspace and Views; root commands stay at the top and action ids and shortcuts are unchanged.",
         "- The Diagnostics dock toggle lives in Views > Docks instead of a duplicate one-item top-level menu.",

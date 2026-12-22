@@ -208,7 +208,10 @@ void ActionRegistry::set_mode(EditorMode mode) {
 }
 void ActionRegistry::refresh_availability() const {
     for (const auto& [item, action] : mode_items_)
-        if (item) item->setEnabled(available(*action));
+        if (item) {
+            item->setEnabled(available(*action));
+            if (action->checked) item->setChecked(action->checked());
+        }
 }
 bool ActionRegistry::invoke(const QString& id, Trigger trigger) const {
     const auto found = actions_.find(id);
@@ -230,7 +233,11 @@ QAction* ActionRegistry::menu(QMenu& menu, Action action) {
 void ActionRegistry::bind(QAction& item, const QString& id) {
     const auto& action = actions_.at(id);
     item.setData(id);
-    if (action.required_mode || action.available) {
+    if (action.checked) {
+        item.setCheckable(true);
+        item.setChecked(action.checked());
+    }
+    if (action.required_mode || action.available || action.checked) {
         item.setEnabled(available(action));
         std::erase_if(mode_items_, [](const auto& bound) { return bound.first.isNull(); });
         mode_items_.emplace_back(&item, &action);

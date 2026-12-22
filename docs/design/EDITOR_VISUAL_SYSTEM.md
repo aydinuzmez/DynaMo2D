@@ -26,7 +26,8 @@ source of truth for both the Qt palette and panel stylesheet.
 | Panel hover | `#2e3642` | Hovered tool and quick view buttons |
 | Border | `#343d49` | Panel button and control borders |
 | Border hover | `#465263` | Hovered control borders |
-| Selected / accent | `#386290` | Focus rings, checked tool buttons, pressed controls |
+| Selected / accent | `#386290` | Checked tool buttons, pressed controls |
+| Tool focus | `#9acbff` | Tools and Viewport tool button focus outlines |
 | Active fill | `#2b4560` | Pressed and checked tool buttons |
 | Disabled fill | `#1d2229` | Disabled tool and quick view buttons |
 | Text | `#e1e7ef` | Primary labels and controls |
@@ -62,7 +63,7 @@ switches. Presets change visibility and the raised tab, never a panel's side.
 Geometry and persistence:
 
 - Default window size is 1280 x 800 logical pixels (`main.cpp`).
-- Tools and Hierarchy split the left area vertically 50/50; left width hint is 280 px. Inspector and
+- Tools uses its visible row heights and Hierarchy takes the remaining left area; left width hint is 280 px. Inspector and
   Viewport split the right area vertically at 3/5 and 2/5; right width hint is 320 px. Animation
   height hint is 220 px in Setup and 240 px in Animate. The compact Tools layout fits every preset
   without scrolling at the default window size, including Animation with its bottom dock open.
@@ -184,11 +185,11 @@ Synchronization:
 One primary home per input; menus keep panel toggles and one-shot commands, not duplicate tool or
 display controls. All persistent edits stay on the Command API and every action stays on the
 ActionRegistry. Action ownership in `UI_INVENTORY.md` records the adopted target surface: 15
-tools-panel, 12 viewport-panel, 107 dialog (ellipsis/labeled dialog actions) and 162 menu actions as
-of this pass (296 actions total). The 27 panel-owned actions are registered without a top-menu item (`menu_entry: no`)
+tools-panel, 12 viewport-panel, 109 dialog (ellipsis/labeled dialog actions) and 168 menu actions as
+of this pass (304 actions total). The 27 panel-owned actions are registered without a top-menu item (`menu_entry: no`)
 while remaining in shortcuts and Shortcut Settings. `Animation` no longer repeats Setup/Animate or
 Play Forward, `Workspace` no longer repeats Focus View, and `Settings` is one top-level menu holding
-Animation Layout, Keyboard Shortcuts and Viewport Preferences.
+Keyboard Shortcuts, Editor Preferences and Viewport Preferences.
 
 ### Grouped top-level menus
 
@@ -251,8 +252,8 @@ Workspace) and `dynamo.views.<section>` for Views. The UI inventory records each
   submenus.
 - `editor/application/rig_controls.hpp`: grouped Rig menu submenus through the shared organizer.
 - `editor/application/mesh_editor.cpp`: grouped Mesh menu submenus through the shared organizer.
-- `editor/application/shortcut_settings.cpp` / `.hpp`: extends the existing Settings menu so one
-  menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences, and notifies the
+- `editor/application/shortcut_settings.cpp` / `.hpp`: creates or reuses the Settings menu so one
+  menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences, and notifies the
   workspace panels after an accepted profile change.
 - `editor/input/input.hpp` / `input.cpp`: `ShortcutManager::binding_text` provides the active
   profile's display chord for panel hint tooltips and accessible descriptions.
@@ -287,3 +288,25 @@ The panel UX pass is recorded in [the editor UX model](EDITOR_UX.md). Remaining 
 - Icon set design for tool and quick view buttons.
 - Moving dialog-driven property editors into Inspector sections, evaluated as a separate UI pass
   (task-submenu grouping is complete for the long top-level menus).
+
+## Approved editor refinements (#311)
+
+Keep the existing docks. Put selection guidance below the Tools context, size preset Tools to visible rows, pair the short hierarchy summary with Reveal, and group time labels with fields. Use a persistent active fill and a separate light focus outline.
+
+## Single animation layout (#311)
+
+Use the top Graph and Dopesheet tabs with the channel tree, transport, time controls and separate Animations dock. Remove the secondary layout and its selector. Keep frame rate editing in the panel menu. Ignore legacy layout preferences.
+
+## Timeline review (#311)
+
+Graph reserves its ruler, numeric axis and legend. Match the active channel accent to the curve. Put key details, Auto Key and pending feedback in the header. Enlarge transport targets where space permits. Keep narrow panels usable with overflow and whole rows.
+
+### Viewport and Graph follow-up (#311)
+
+Prioritize selected bones and the animated rig. Use bounded, non-overlapping labels with leaders for displaced names. Give Graph a distinct zero line and round numeric intervals.
+
+Shorten Graph paths only at whole component boundaries. Preserve the channel and nearest parent when they fit, and retain full tooltips and accessible names.
+
+### Timeline alignment follow-up (#311)
+
+Separate event and playhead markers vertically. Tint the active row across the sheet. Group transport actions and toolbar commands with compact fallback. Give the curve editor a distinct icon. Align frame positions across views with shared channel width and plotting margins.

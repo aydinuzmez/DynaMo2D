@@ -67,6 +67,8 @@ struct Action {
     std::function<void(Trigger)> run;
     std::function<bool()> available{};
     std::optional<EditorMode> required_mode{};
+    // Optional authoritative toggle state for actions projected onto Qt controls.
+    std::function<bool()> checked{};
 };
 class ActionRegistry {
   public:

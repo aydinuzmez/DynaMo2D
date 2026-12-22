@@ -7,7 +7,7 @@ for later UI and UX passes.
 
 ## Inputs
 
-- Action inventory: `docs/design/UI_INVENTORY.md` (296 actions, 8 homes).
+- Action inventory: `docs/design/UI_INVENTORY.md` (304 actions, 8 homes).
 - Preset captures: 6 of 6 present.
 - Layout code: `editor/application/workspaces.cpp` (`apply_default`, `update_toolbar`) and
   `editor/application/editor_style.cpp` (`apply_editor_style`).
@@ -19,7 +19,7 @@ for later UI and UX passes.
 - The Mode row is followed by a read-only, non-focusable authoring context label for the selected rig, preview character and active clip.
 - The Viewport panel hosts seven display checkboxes and five quick view commands, synced with viewport preferences.
 - 27 panel-owned actions are registered on the ActionRegistry without duplicate menu items.
-- One Settings menu holds Animation Layout, Keyboard Shortcuts and Viewport Preferences.
+- One Settings menu holds Keyboard Shortcuts, Editor Preferences and Viewport Preferences.
 - Long top-level menus group one-shot commands into task submenus: Animation, File, View, Rig, Mesh, Workspace and Views; root commands stay at the top and action ids and shortcuts are unchanged.
 - The Diagnostics dock toggle lives in Views > Docks instead of a duplicate one-item top-level menu.
 - Presets share one stable dock map; diagnostics and console stay tabbed with the animation dock.

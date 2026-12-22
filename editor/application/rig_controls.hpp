@@ -81,6 +81,8 @@ class RigControls {
         dock->setTitleBarWidget(new DockTabHeader(window, *dock));
         auto* panel = new QWidget(dock);
         auto* layout = new QVBoxLayout(panel);
+        layout->setContentsMargins(6, 5, 6, 5);
+        layout->setSpacing(4);
         search_ = new QLineEdit(panel);
         search_->setPlaceholderText("Search hierarchy");
         search_->setAccessibleName("Search hierarchy");
@@ -93,16 +95,20 @@ class RigControls {
                                "FFD vertex", "Warp", "Warp point", "Rig control", "Driven parameter",
                                "Stack strength", "Attachments"});
         layout->addWidget(kind_filter_);
-        selection_visibility_ = new QLabel("0 selected", panel);
+        selection_visibility_ = new QLabel("0 objects selected", panel);
         selection_visibility_->setObjectName("dynamo.hierarchy.selection_visibility");
-        selection_visibility_->setWordWrap(true);
-        layout->addWidget(selection_visibility_);
-        reveal_selection_ = new QPushButton("Reveal Selection", panel);
+        auto* selection_row = new QFormLayout;
+        selection_row->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        selection_row->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        selection_row->setVerticalSpacing(2);
+        reveal_selection_ = new QPushButton("Reveal", panel);
+        reveal_selection_->setAccessibleName("Reveal Selection");
         reveal_selection_->setObjectName("dynamo.hierarchy.reveal_selection");
         reveal_selection_->setProperty("dynamo.localInput", true);
         reveal_selection_->setToolTip("Clear filters and reveal the selected objects");
         reveal_selection_->setEnabled(false);
-        layout->addWidget(reveal_selection_);
+        selection_row->addRow(selection_visibility_, reveal_selection_);
+        layout->addLayout(selection_row);
         QObject::connect(reveal_selection_, &QPushButton::clicked, &connection_context_, [this] {
             reveal_selection();
         });
@@ -110,6 +116,7 @@ class RigControls {
                          [this](int) { filter(); });
 
         auto* authoring_tree = new HierarchyTree(panel);
+        authoring_tree->setMinimumHeight(authoring_tree->fontMetrics().height() * 3);
         authoring_tree->begin = [this](ObjectId object) { return begin_tree_move(object); };
         auto* drag_scope = new QLabel(window_.statusBar());
         drag_scope->setObjectName("dynamo.tree-drop-scope");
@@ -1453,15 +1460,15 @@ class RigControls {
             const auto history = project.history_usage();
             const auto dirty = project.dirty();
             search_->setText("Tracked child");
-            if (selection_visibility_->text() != "2 selected · 0 hidden by filters") return false;
+            if (selection_visibility_->accessibleName() != "2 objects selected · 0 hidden by filters") return false;
             search_->setText("Parent bone");
-            if (selection_visibility_->text() != "2 selected · 1 hidden by filters") return false;
+            if (selection_visibility_->accessibleName() != "2 objects selected · 1 hidden by filters") return false;
             search_->clear();
             kind_filter_->setCurrentText("Slot");
-            if (selection_visibility_->text() != "2 selected · 2 hidden by filters") return false;
+            if (selection_visibility_->accessibleName() != "2 objects selected · 2 hidden by filters") return false;
             kind_filter_->setCurrentIndex(0);
             search_->setText("No matching selected row");
-            if (selection_visibility_->text() != "2 selected · 2 hidden by filters" ||
+            if (selection_visibility_->accessibleName() != "2 objects selected · 2 hidden by filters" ||
                 !reveal_selection_->isEnabled() || !await_hierarchy_focus()) return false;
             reveal_selection_->setFocus(Qt::TabFocusReason);
             if (!reveal_selection_->hasFocus()) return false;
@@ -1482,7 +1489,7 @@ class RigControls {
                 check(tree_->hasFocus(), "tree keyboard focus") &&
                 check(row->isSelected() && parent_row->isSelected() && tree_->selectedItems().size() == 2, "tree selection") &&
                 check(std::ranges::equal(viewport_.selected_objects(), expected), "ordered viewport selection") &&
-                check(selection_visibility_->text() == "2 selected · 0 hidden by filters", "visibility count") &&
+                check(selection_visibility_->text() == "2 objects selected" && reveal_selection_->accessibleName() == "Reveal Selection", "visibility count") &&
                 check(project.revision() == stamp && project.dirty() == dirty, "document state") &&
                 check(project.history_usage().undo_entries == history.undo_entries &&
                       project.history_usage().redo_entries == history.redo_entries, "history");
@@ -7799,9 +7806,14 @@ class RigControls {
             const auto item = items_.find(id);
             return item != items_.end() && item->second->isHidden();
         });
-        const auto text = QStringLiteral("%1 selected · %2 hidden by filters")
-            .arg(static_cast<qulonglong>(selection.size())).arg(hidden);
-        if (selection_visibility_->text() != text) selection_visibility_->setText(text);
+        const auto summary = selection.size() == 1 ? QStringLiteral("1 object selected")
+            : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(selection.size()));
+        const auto text = summary + QStringLiteral(" · %1 hidden by filters").arg(hidden);
+        if (selection_visibility_->accessibleName() != text) {
+            selection_visibility_->setAccessibleName(text);
+            selection_visibility_->setToolTip(text);
+            selection_visibility_->setText(hidden ? summary + QStringLiteral(" · %1 hidden").arg(hidden) : summary);
+        }
         reveal_selection_->setEnabled(std::ranges::any_of(selection, [&](ObjectId id) {
             return items_.contains(id);
         }));

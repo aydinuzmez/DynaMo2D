@@ -14,6 +14,7 @@
 
 class QCheckBox;
 class QLabel;
+class QGridLayout;
 class QMainWindow;
 class QAction;
 class QDockWidget;
@@ -58,6 +59,7 @@ class Workspaces {
     void apply_default(const QString& name);
     void build_panels(input::ActionRegistry& actions);
     void update_toolbar();
+    void update_tool_guidance();
     void sync_display_controls();
     void persist();
     void load_mode();
@@ -81,6 +83,8 @@ class Workspaces {
     QMap<QString, QLabel*> tool_sections_;
     QMap<QString, QStringList> section_actions_;
     QLabel* authoring_context_{};
+    QLabel* tool_guidance_{};
+    QGridLayout* mesh_grid_{};
     QToolButton* mode_button_{};
     std::unique_ptr<ExtensionPanels> extension_panels_;
 };

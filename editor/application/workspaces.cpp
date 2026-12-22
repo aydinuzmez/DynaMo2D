@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QTemporaryDir>
+#include <QTextDocument>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QInputDialog>
@@ -362,6 +363,9 @@ void Workspaces::build_panels(input::ActionRegistry& actions) {
     place_row(mode_row, "mode", "animation.mode");
     authoring_context_ = new AuthoringContextLabel(tools_content);
     tools_layout->addWidget(authoring_context_);
+    tool_guidance_ = new AuthoringContextLabel(tools_content);
+    tool_guidance_->setObjectName("dynamo.tool-guidance");
+    tools_layout->addWidget(tool_guidance_);
     set_authoring_context(QStringLiteral("No rig selected"));
     auto* transform_grid = section("transform", "Transform");
     place(transform_grid, "transform", "tool.translate", 0, 0);
@@ -370,6 +374,7 @@ void Workspaces::build_panels(input::ActionRegistry& actions) {
     place(transform_grid, "transform", "tool.shear", 1, 1);
     place(transform_grid, "transform", "tool.create", 2, 0, 2);
     auto* mesh_grid = section("mesh", "Mesh");
+    mesh_grid_ = mesh_grid;
     place(mesh_grid, "mesh", "mesh.viewport_vertices", 0, 0);
     place(mesh_grid, "mesh", "mesh.viewport_edges", 0, 1);
     place(mesh_grid, "mesh", "mesh.viewport_faces", 1, 0);
@@ -381,6 +386,8 @@ void Workspaces::build_panels(input::ActionRegistry& actions) {
     auto* view_grid = section("view", "View");
     place(view_grid, "view", "animation.play_forward", 0, 0);
     place(view_grid, "view", "workspace.maximize_viewport", 0, 1);
+    for (auto* action : toolbar_actions_)
+        QObject::connect(action, &QAction::enabledChanged, tools_content, [this] { update_tool_guidance(); });
     tools_layout->addStretch(1);
     tools_scroll->setWidget(tools_content);
     tools_dock_->setWidget(tools_scroll);
@@ -490,6 +497,7 @@ void Workspaces::sync_shortcut_hints(const input::ShortcutManager& shortcuts) {
         }
         if (auto* action = toolbar_actions_.value(it.key()); action && !mode) action->setToolTip(tooltip);
     }
+    update_tool_guidance();
     for (std::size_t i = 0; i < display_checks_.size(); ++i) {
         auto* box = display_checks_[i];
         if (!box) continue;
@@ -568,23 +576,30 @@ void Workspaces::apply_default(const QString& name) {
 
     // Size hints apply only to presets and Reset. Qt restores saved layouts independently.
     const int height = std::max(window_.height(), 560);
-    if (tools)
-        window_.resizeDocks({tools, docks_[0]},
-                            {std::max(160, height / 2), std::max(200, height / 2)}, Qt::Vertical);
     window_.resizeDocks({docks_[0]}, {280}, Qt::Horizontal);
     window_.resizeDocks({docks_[1]}, {320}, Qt::Horizontal);
     if (viewport_panel)
         window_.resizeDocks({docks_[1], viewport_panel}, {height * 3 / 5, height * 2 / 5}, Qt::Vertical);
     if (!docks_[2]->isHidden()) window_.resizeDocks({docks_[2]}, {animate_ ? 240 : 220}, Qt::Vertical);
+    if (tools) {
+        auto* content = static_cast<QScrollArea*>(tools->widget())->widget();
+        // Reserve one guidance line even when the current selection needs no hint.
+        const int spare = tool_guidance_->isHidden() ? tool_guidance_->sizeHint().height() + 2 : 0;
+        const int target = tools->titleBarWidget()->sizeHint().height() +
+                           content->layout()->sizeHint().height() + spare;
+        window_.layout()->activate();
+        const int available = tools->height() + docks_[0]->height();
+        window_.resizeDocks({tools, docks_[0]}, {target, std::max(1, available - target)}, Qt::Vertical);
+    }
 }
 
 bool Workspaces::activate(const QString& name) {
     if (!presets.contains(name) && !layouts_.contains(name)) return false;
     if (!active_.isEmpty()) layouts_[active_] = current_layout();
     maximized_layout_.clear();
-    if (!restore(layouts_.value(name))) apply_default(presets.contains(name) ? name : presets.front());
     active_ = name;
     update_toolbar();
+    if (!restore(layouts_.value(name))) apply_default(presets.contains(name) ? name : presets.front());
     window_.statusBar()->showMessage(QStringLiteral("Workspace — %1").arg(name), 2500);
     return true;
 }
@@ -658,11 +673,46 @@ void Workspaces::set_authoring_context(const QString& context) {
 
     authoring_context_->setText(context);
     authoring_context_->setAccessibleName(context);
-    const auto tooltip = QStringLiteral("<p>%1</p>").arg(accessible_name.toHtmlEscaped());
+    // Qt can expose a tooltip as an accessibility description. Keep arbitrary
+    // project names literal, even if Qt would interpret them as rich text.
+    authoring_context_->setAccessibleDescription(QStringLiteral("Switch to %1.").arg(destination));
+    const auto tooltip = Qt::mightBeRichText(accessible_name)
+        ? QStringLiteral("<p>%1</p>").arg(accessible_name.toHtmlEscaped()) : accessible_name;
     authoring_context_->setToolTip(tooltip);
     action->setToolTip(tooltip);
     mode_button_->setToolTip(tooltip);
     mode_button_->setAccessibleName(accessible_name);
+}
+
+void Workspaces::update_tool_guidance() {
+    const auto disabled = [this](const char* id) {
+        const auto* action = toolbar_actions_.value(QString::fromLatin1(id));
+        return action && action->isVisible() && !action->isEnabled();
+    };
+    QString hint;
+    if (disabled("mesh.viewport_warp"))
+        hint = "Select a warp on a visible mesh.";
+    else if (disabled("mesh.viewport_vertices"))
+        hint = "Select a visible mesh attachment.";
+    else if (disabled("tool.weights"))
+        hint = animate_ ? "Switch to Setup to paint weights." : "Select a visible mesh to paint.";
+    else if (disabled("mesh.viewport_uv") || disabled("mesh.viewport_split"))
+        hint = animate_ ? "Switch to Setup for UV or Split." : "UV: one vertex. Split: one edge.";
+    // Creation is a separate task. Do not direct an animator away from their clip.
+    if (auto* create = tool_widgets_.value("tool.create")) {
+        const auto base = toolbar_actions_.value("tool.create")->toolTip();
+        const auto reason = animate_ ? QStringLiteral("Switch to Setup to create bones.")
+                                     : QStringLiteral("Select a skeleton or parent bone.");
+        const auto help = disabled("tool.create") ? base + QStringLiteral(". ") + reason : base;
+        create->setToolTip(help);
+        create->setAccessibleDescription(help);
+        if (hint.isEmpty() && !animate_ && active_ == "Rigging" && disabled("tool.create"))
+            hint = reason;
+    }
+    tool_guidance_->setText(hint);
+    tool_guidance_->setToolTip(hint);
+    tool_guidance_->setAccessibleName(hint);
+    tool_guidance_->setVisible(!hint.isEmpty());
 }
 
 void Workspaces::update_toolbar() {
@@ -687,6 +737,11 @@ void Workspaces::update_toolbar() {
     show("mesh.viewport_split", mesh);
     show("tool.weights", weights || mesh);
     show("mesh.viewport_warp", deformation);
+    // In Deformation, use the otherwise hidden Edges cell beside Vertices.
+    if (auto* warp = tool_widgets_.value("mesh.viewport_warp")) {
+        mesh_grid_->removeWidget(warp);
+        mesh_grid_->addWidget(warp, deformation ? 0 : 2, 1);
+    }
     show("animation.play_forward", animation || deformation);
     for (auto it = tool_sections_.cbegin(); it != tool_sections_.cend(); ++it) {
         bool visible = custom;
@@ -701,6 +756,7 @@ void Workspaces::update_toolbar() {
         }
         if (auto* label = it.value()) label->setVisible(visible);
     }
+    update_tool_guidance();
 }
 
 
@@ -897,8 +953,17 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
             return action && widget && action->isVisible() && widget->isVisible();
         };
         if (visible("tool.rotate") != (!mesh && name != "Weight Painting")) return fail(__LINE__);
+        if (mesh && !toolbar_actions_.value("mesh.viewport_vertices")->isEnabled() &&
+            !tool_guidance_->text().contains("mesh")) return fail(__LINE__);
         if (visible("mesh.viewport_edges") != mesh) return fail(__LINE__);
         if (visible("mesh.viewport_warp") != (name == "Deformation")) return fail(__LINE__);
+        if (name == "Deformation") {
+            window_.layout()->activate();
+            auto* warp = tool_widgets_.value("mesh.viewport_warp");
+            auto* area = static_cast<QScrollArea*>(tools_dock_->widget())->viewport();
+            if (window_.height() >= 800 && warp->mapTo(area, warp->rect().bottomLeft()).y() >= area->height())
+                return fail(__LINE__);
+        }
     }
     if (!activate("Rigging")) return fail(__LINE__);
     auto* grid_action = window_.findChild<QCheckBox*>("dynamo.viewport-panel.grid");
@@ -1104,6 +1169,12 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
     auto* mode_button = qobject_cast<QToolButton*>(tool_widgets_.value(QStringLiteral("animation.mode")));
     auto* reset_button = window_.findChild<QPushButton*>("dynamo.viewport-panel.reset");
     if (!move_button || !mode_button || !reset_button) return fail(__LINE__);
+    auto* rotate = toolbar_actions_.value("tool.rotate");
+    if (!rotate || !actions.invoke("tool.translate") || !move_button->isChecked()) return fail(__LINE__);
+    move_button->click();
+    if (!move_button->isChecked() || !actions.invoke("tool.rotate") || !rotate->isChecked() ||
+        move_button->isChecked() || !actions.invoke("tool.last") || rotate->isChecked() ||
+        !move_button->isChecked()) return fail(__LINE__);
     if (move_button->accessibleName() != QStringLiteral("Move") ||
         move_button->accessibleDescription() != QStringLiteral("Translate. Shortcut: V") ||
         !move_button->toolTip().contains(QStringLiteral("Translate")) ||
@@ -1819,6 +1890,8 @@ bool Workspaces::exercise_modes(const input::ActionRegistry& actions) {
     docks_[1]->hide();
     if (!actions.invoke("animation.mode") || mode->text() != "Animate" ||
         create->isEnabled() || create->isEnabled() != actions.available("tool.create") ||
+        !tool_widgets_.value("tool.create")->accessibleDescription().contains("Switch to Setup") ||
+        tool_guidance_->text().contains("create bones") ||
         actions.invoke("tool.create") || actions.invoke("rig.bone_create") || actions.invoke("mesh.from_region") ||
         docks_[1]->isHidden() || docks_[2]->isHidden())
         return false;

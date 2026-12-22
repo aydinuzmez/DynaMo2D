@@ -19,7 +19,7 @@ default shortcut bindings or the centralized `InputRouter` input model.
 ### Switch a tool from the Tools panel
 
 - Pointer: click a visible tool button; the bound `ActionRegistry` action runs and the button shows
-  its active/checked state where the action is checkable (Setup/Animate).
+  its checked state for Setup/Animate, transform, mesh selection, warp and weight tools.
 - Keyboard: Tab reaches the visible, enabled buttons in visual order (table below); Space/Enter
   activates the focused button.
 - Discoverability: each button keeps its short visible label (`Move`, `Setup`, `Focus View`) as its
@@ -160,3 +160,19 @@ Limits and unverified areas:
   shortcut dialog closes.
 - `editor/application/main.cpp`: initial hint sync after saved-profile load and callback wiring.
 - `tests/input_tests.cpp`: shortcut hint lookup coverage.
+
+## Approved editor refinements (#311)
+
+Show actionable prerequisites without adding tab stops. Guide empty Dopesheet users to choose a rig and clip. Provide plain text accessibility metadata and mirror the viewport tool independently of keyboard focus. Preserve existing direct input, Last Tool and saved layouts.
+
+## Timeline review (#311)
+
+Retain shortcuts, shared command history and both timeline views. Expose selected key time, numeric value and interpolation with accessible names. Reflect active shortcut bindings, disabled states and keyboard focus.
+
+### Channel navigation (#311)
+
+Expose the visible curve channels in Graph. Retain Dopesheet hierarchy, events, selection and keyboard navigation when switching back.
+
+### Timeline interaction follow-up (#311)
+
+Identify the selected channel in the key dialog and describe normalized Bézier handles. Distinguish current time, key selection and object count. Preserve tab focus and keyboard access to the active surface.

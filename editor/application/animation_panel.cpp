@@ -36,6 +36,8 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QAccessible>
+#include <QStyledItemDelegate>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -53,8 +55,6 @@
 #include <QStatusBar>
 #include <QSplitter>
 #include <QSlider>
-#include <QStyleOptionSlider>
-#include <QStylePainter>
 #include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QTabBar>
@@ -74,28 +74,9 @@
 namespace foundation {
 namespace {
 
-struct TimelineLayoutProfile {
-    struct Preset {
-        const char* id;
-        int channel_min;
-        double channel_fraction;
-        int header_rows;
-        bool top_views;
-        bool tools;
-        bool bottom_views;
-        bool zoom_controls;
-        bool grouped_channels;
-    };
-    static constexpr Preset spine{"spine", 120, 0.0, 1, true, true, false, true, true};
-    static constexpr Preset unity{"unity", 220, 0.30, 2, false, false, true, false, false};
+struct TimelineLayout {
     static constexpr auto exclusive_timing_setting = "timeline/exclusiveTimingModes";
-    static constexpr auto profile_setting = "timeline/layoutProfile";
-    static constexpr auto unity_width_setting = "timeline/unityChannelWidth";
-    static constexpr int unity_clip_max_width = 220;
-    static constexpr int unity_clip_min_width = 42;
-    static constexpr int unity_left_inset = 8;
-    static constexpr int unity_header_row_height = 24;
-    static constexpr int channel_default_width = 200;
+    static constexpr int channel_default_width = 222;
     static constexpr int channel_min_width = 120;
     static constexpr int timeline_min_width = 180;
     static constexpr auto channel_width_setting = "timeline/channelWidth";
@@ -117,12 +98,12 @@ struct TimelineLayoutProfile {
     static constexpr int time_field_width = 44;
     static constexpr const char* views_order[]{"Graph", "Dopesheet"};
     static constexpr int ruler_height = 25;
-    static constexpr int row_height = 23;
+    static constexpr int row_height = 21;
     static constexpr int summary_center = ruler_height + row_height / 2;
     static constexpr int summary_key_radius = 4;
     static constexpr int header_height = ruler_height + row_height;
-    static constexpr int initial_rows = 5;
-    static constexpr int transport_button_width = 16;
+    static constexpr int initial_rows = 6;
+    static constexpr int transport_button_width = 22;
     static constexpr int transport_spacing = 2;
     static constexpr int compact_transport_spacing = 1;
     struct TransportControl { const char* label; const char* action; const char* symbol; };
@@ -137,7 +118,8 @@ struct TimelineLayoutProfile {
         {"Clip End", "animation.seek_end", "»"},
         {"Repeat", "animation.repeat", "↻"},
     };
-    static constexpr int transport_width = static_cast<int>(std::size(transport)) *
+    static constexpr int playback_group_gap = 5;
+    static constexpr int transport_width = 2 * (playback_group_gap + compact_transport_spacing) + static_cast<int>(std::size(transport)) *
         (transport_button_width + compact_transport_spacing) - compact_transport_spacing;
     struct Control {
         const char* label;
@@ -150,10 +132,10 @@ struct TimelineLayoutProfile {
                                      {"Key display options", "animation.key_display_options", false, "▤"}, {"Key Shown", "animation.key_shown", false, "◆"}};
     static constexpr Control filters[]{{"Filter", nullptr, false, nullptr}, {"Lock", "animation.lock_channels", false, "▣"}, {"Refresh", "animation.refresh_tracks", false, "↻"},
                                        {"Select", "animation.select_channel_target", false, "⌖"}};
-    static constexpr Control clipboard[]{{"Copy", "animation.copy_keys", true, "▤"}, {"Cut", "animation.cut_keys", true, "✂"},
+    static constexpr Control clipboard[]{{"Copy", "animation.copy_keys", true, "copy"}, {"Cut", "animation.cut_keys", true, "✂"},
                                          {"Delete", "animation.delete_keys", true, "×"}};
     static constexpr Control curves[]{{"Stepped", "animation.interpolation.stepped", true, "⌟"}, {"Linear", "animation.interpolation.linear", true, "╱"},
-                                      {"Bezier", "animation.interpolation.bezier", true, "∿"}, {"Preset", "animation.curve", true, "⋯"}};
+                                      {"Bezier", "animation.interpolation.bezier", true, "∿"}, {"Edit Key", "animation.curve", true, "curve-editor"}};
     static constexpr Control modes[]{{"Shift", "animation.timing_shift", false, nullptr}, {"Offset", "animation.timing_offset", false, nullptr}, {"Adjust", "animation.timing_adjust", false, nullptr}};
     static constexpr Control time[]{{"Current", nullptr, false, nullptr}, {"Frame", nullptr, false, nullptr},
                                     {"Loop Start", nullptr, false, nullptr}, {"End", nullptr, false, nullptr}};
@@ -172,10 +154,55 @@ QIcon timeline_icon(const QWidget& widget, const QString& symbol) {
     font.setPixelSize(size);
     painter.setFont(font);
     painter.setPen(widget.palette().color(QPalette::ButtonText));
-    painter.drawText(QRect(0, 0, size, size), Qt::AlignCenter, symbol);
+    if (symbol == "curve-editor") {
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(widget.palette().color(QPalette::ButtonText), 1.4));
+        for (const int y : {3, 7, 11}) {
+            painter.drawLine(1, y, 13, y);
+            const int x = y == 7 ? 4 : 10;
+            painter.drawLine(x, y - 2, x, y + 2);
+        }
+    } else if (symbol == "copy") {
+        painter.drawRect(1, 1, 8, 9);
+        painter.setBrush(widget.palette().color(QPalette::Button));
+        painter.drawRect(4, 4, 8, 9);
+    } else painter.drawText(QRect(0, 0, size, size), Qt::AlignCenter, symbol);
     painter.end();
     return QIcon(pixmap);
 }
+
+struct KeyDetailsButton final : QToolButton {
+    using QToolButton::QToolButton;
+    QSize minimumSizeHint() const override { return {64, QToolButton::minimumSizeHint().height()}; }
+    void resizeEvent(QResizeEvent* event) override {
+        QToolButton::resizeEvent(event);
+        setText(fontMetrics().horizontalAdvance(toolTip()) + 18 <= width() ? toolTip() : "Edit…");
+    }
+    QSize sizeHint() const override {
+        return {std::min(250, fontMetrics().horizontalAdvance(toolTip()) + 18), QToolButton::sizeHint().height()};
+    }
+};
+
+struct TimelineTransport final : QWidget {
+    using QWidget::QWidget;
+    QList<QToolButton*> controls;
+    QList<QWidget*> gaps;
+    QToolButton* more{};
+
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        if (!more) return;
+        const bool compact = width() < TimelineLayout::transport_width;
+        for (auto* gap : gaps) gap->setVisible(!compact);
+        for (auto* control : controls) {
+            const auto name = control->objectName();
+            const bool primary = name == "animation.previous_key" || name == "dynamo.play" ||
+                                 name == "animation.pause" || name == "animation.next_key";
+            control->setVisible(!compact || primary);
+        }
+        more->setVisible(compact);
+    }
+};
 
 struct TimelineNumber final : QLineEdit {
     using QLineEdit::QLineEdit;
@@ -207,10 +234,10 @@ class TimelineTools final : public QWidget {
 public:
     explicit TimelineTools(QWidget* parent) : QWidget(parent), row(new QHBoxLayout(this)),
         more(new QToolButton(this)), overflow(new QMenu(more)) {
-        setFixedHeight(TimelineLayoutProfile::toolbar_height);
+        setFixedHeight(TimelineLayout::toolbar_height);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         row->setContentsMargins(0, 0, 0, 0);
-        row->setSpacing(TimelineLayoutProfile::toolbar_spacing);
+        row->setSpacing(TimelineLayout::toolbar_spacing);
         row->addStretch();
         more->setText("»");
         more->setObjectName("dynamo.timeline.overflow");
@@ -218,7 +245,7 @@ public:
         more->setPopupMode(QToolButton::InstantPopup);
         more->setMenu(overflow);
         overflow->setToolTipsVisible(true);
-        more->setFixedWidth(TimelineLayoutProfile::zoom_control_width);
+        more->setFixedWidth(TimelineLayout::zoom_control_width);
         row->addWidget(more);
         more->hide();
     }
@@ -227,14 +254,14 @@ public:
         if (group != 0 && controls[group].empty()) {
             auto* divider = new QFrame(this);
             divider->setFrameShape(QFrame::VLine);
-            divider->setFixedWidth(1);
+            divider->setFixedWidth(4);
             dividers[group] = divider;
             row->insertWidget(row->count() - 2, divider);
         }
         auto* action = new QAction(label, this);
         auto* button = new QToolButton(this);
         button->setDefaultAction(action);
-        button->setFixedHeight(TimelineLayoutProfile::toolbar_height);
+        button->setFixedHeight(TimelineLayout::toolbar_height);
         button->setToolButtonStyle(Qt::ToolButtonTextOnly);
         controls[group].push_back({action, button});
         row->insertWidget(row->count() - 2, button);
@@ -265,7 +292,7 @@ public:
     }
 
     void fit() {
-        std::array<int, std::size(TimelineLayoutProfile::groups)> widths{};
+        std::array<int, std::size(TimelineLayout::groups)> widths{};
         std::array<bool, widths.size()> visible{};
         visible.fill(true);
         int total = 0;
@@ -277,19 +304,28 @@ public:
                 }
                 const auto text_width = button->fontMetrics().horizontalAdvance(action->text());
                 const auto target_width = action->icon().isNull()
-                    ? text_width + TimelineLayoutProfile::toolbar_padding +
-                          (action->menu() ? TimelineLayoutProfile::toolbar_padding : 0)
-                    : TimelineLayoutProfile::tool_icon_width;
+                    ? text_width + TimelineLayout::toolbar_padding +
+                          (action->menu() ? TimelineLayout::toolbar_padding : 0)
+                    : TimelineLayout::tool_icon_width;
                 button->setFixedWidth(target_width);
                 widths[group] += target_width + row->spacing();
             }
-            widths[group] += dividers[group] ? 1 + row->spacing() : 0;
+            widths[group] += dividers[group] ? 4 + row->spacing() : 0;
             total += widths[group];
+        }
+        // Tighten group gaps before sending commands to overflow.
+        const int divider_width = total <= width() ? 4 : (total - 2 * (static_cast<int>(controls.size()) - 1) <= width() ? 2 : 1);
+        for (std::size_t group = 0; group < controls.size(); ++group) {
+            if (!dividers[group]) continue;
+            const int reduction = 4 - divider_width;
+            total -= reduction;
+            widths[group] -= reduction;
+            dividers[group]->setFixedWidth(divider_width);
         }
         const bool needs_overflow = total > width();
         if (needs_overflow) {
             total += more->width() + row->spacing();
-            for (const auto group : TimelineLayoutProfile::overflow_order) {
+            for (const auto group : TimelineLayout::overflow_order) {
                 if (total <= width()) break;
                 visible[group] = false;
                 total -= widths[group];
@@ -320,45 +356,33 @@ private:
     QHBoxLayout* row;
     QToolButton* more;
     QMenu* overflow;
-    std::array<std::vector<Entry>, std::size(TimelineLayoutProfile::groups)> controls;
-    std::array<QFrame*, std::size(TimelineLayoutProfile::groups)> dividers{};
+    std::array<std::vector<Entry>, std::size(TimelineLayout::groups)> controls;
+    std::array<QFrame*, std::size(TimelineLayout::groups)> dividers{};
 };
 
 struct TimelineSplit final : QSplitter {
     explicit TimelineSplit(QWidget* parent) : QSplitter(Qt::Horizontal, parent) {
-        setHandleWidth(TimelineLayoutProfile::divider_width);
+        setHandleWidth(TimelineLayout::divider_width);
         setChildrenCollapsible(false);
         connect(this, &QSplitter::splitterMoved, this, [this](int position) {
-            channel_width = std::max(profile->channel_min, position);
-            QSettings("DynaMo", "DynaMo").setValue(width_setting(), *channel_width);
-            if (channel_resized) channel_resized(position);
+            channel_width = std::max(TimelineLayout::channel_min_width, position);
+            QSettings("DynaMo", "DynaMo").setValue(TimelineLayout::channel_width_setting, *channel_width);
         });
     }
 
-    void set_profile(const TimelineLayoutProfile::Preset& next) {
-        profile = &next;
-        const auto saved = QSettings("DynaMo", "DynaMo").value(width_setting());
+    void restore_channel_width() {
+        const auto saved = QSettings("DynaMo", "DynaMo").value(TimelineLayout::channel_width_setting);
         channel_width = saved.isValid() ? std::optional(saved.toInt()) : std::nullopt;
         apply_channel_width();
     }
 
-    std::function<void(int)> channel_resized;
-    std::function<int()> shared_channel_limit;
-
     void apply_channel_width() {
         if (count() != 2) return;
         const auto available = width() - handleWidth();
-        auto max_channel = std::max(profile->channel_min, available - TimelineLayoutProfile::timeline_min_width);
-        if (shared_channel_limit && profile == &TimelineLayoutProfile::unity) {
-            max_channel = std::min(max_channel, shared_channel_limit());
-            widget(0)->setMaximumWidth(max_channel);
-        }
-        const auto default_width = profile->channel_fraction > 0
-            ? static_cast<int>(std::lround(available * profile->channel_fraction))
-            : TimelineLayoutProfile::channel_default_width;
-        const auto left = std::clamp(channel_width.value_or(default_width), profile->channel_min, max_channel);
-        setSizes({left, std::max(TimelineLayoutProfile::timeline_min_width, available - left)});
-        if (channel_resized) channel_resized(sizes().front());
+        const auto max_channel = std::max(TimelineLayout::channel_min_width, available - TimelineLayout::timeline_min_width);
+        const auto left = std::clamp(channel_width.value_or(TimelineLayout::channel_default_width),
+                                     TimelineLayout::channel_min_width, max_channel);
+        setSizes({left, std::max(TimelineLayout::timeline_min_width, available - left)});
     }
 
     void resizeEvent(QResizeEvent* event) override {
@@ -367,189 +391,49 @@ struct TimelineSplit final : QSplitter {
     }
 
 private:
-    const char* width_setting() const {
-        return profile->top_views ? TimelineLayoutProfile::channel_width_setting : TimelineLayoutProfile::unity_width_setting;
-    }
-    const TimelineLayoutProfile::Preset* profile = &TimelineLayoutProfile::spine;
     std::optional<int> channel_width;
+};
+
+// Only shorten the painted path. The model, tooltip and accessibility name stay intact.
+QString graph_path_label(const QString& path, const QFontMetrics& metrics, int available) {
+    if (metrics.horizontalAdvance(path) <= available) return path;
+    const auto separator = QStringLiteral(" / ");
+    const auto prefix = QStringLiteral("… / ");
+    const auto leaf = path.section(separator, -1);
+    if (metrics.horizontalAdvance(prefix + leaf) > available) {
+        if (metrics.horizontalAdvance(leaf) <= available) return leaf;
+        return metrics.horizontalAdvance(QStringLiteral("…")) <= available ? QStringLiteral("…") : QString{};
+    }
+    auto start = path.lastIndexOf(separator);
+    while (start > 0) {
+        const auto previous = path.lastIndexOf(separator, start - 1);
+        if (previous < 0 || metrics.horizontalAdvance(prefix + path.mid(previous + separator.size())) > available)
+            break;
+        start = previous;
+    }
+    return prefix + path.mid(start + separator.size());
+}
+
+struct ChannelPathDelegate final : QStyledItemDelegate {
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (!option->rect.isValid() || !index.data(Qt::AccessibleTextRole).isValid()) return;
+        const auto* style = option->widget ? option->widget->style() : QApplication::style();
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, option, option->widget) + 1;
+        option->text = graph_path_label(option->text, option->fontMetrics, option->rect.width() - 2 * margin);
+        option->textElideMode = Qt::ElideNone;
+    }
 };
 
 struct DopesheetChannels final : QTreeWidget {
     using QTreeWidget::QTreeWidget;
 
     bool shared_scroll = true;
-    std::function<void(QString, QString, bool)> move_channel;
-    std::function<bool()> open_keyboard_menu;
-
-    void keyPressEvent(QKeyEvent* event) override {
-        const bool menu_key = (event->key() == Qt::Key_Menu && event->modifiers() == Qt::NoModifier) ||
-            (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier);
-        if (menu_key && open_keyboard_menu && open_keyboard_menu()) {
-            event->accept();
-            return;
-        }
-        QTreeWidget::keyPressEvent(event);
-    }
-    static constexpr int order_role = Qt::UserRole + 4;
-
-    void mousePressEvent(QMouseEvent* event) override {
-        drag_origin = event->position().toPoint();
-        const auto* row = itemAt(drag_origin);
-        drag_source = event->button() == Qt::LeftButton && row && !row->parent() &&
-            drag_origin.x() >= indentation() && drag_origin.x() < columnWidth(0)
-            ? row->data(0, order_role).toString() : QString{};
-        QTreeWidget::mousePressEvent(event);
-    }
-    void mouseMoveEvent(QMouseEvent* event) override {
-        if (drag_source.isEmpty() || !event->buttons().testFlag(Qt::LeftButton))
-            QTreeWidget::mouseMoveEvent(event);
-    }
-    void mouseReleaseEvent(QMouseEvent* event) override {
-        const auto source = std::exchange(drag_source, {});
-        if (move_channel && !source.isEmpty() &&
-            (event->position().toPoint() - drag_origin).manhattanLength() >= QApplication::startDragDistance()) {
-            auto* row = itemAt(event->position().toPoint());
-            while (row && row->parent()) row = row->parent();
-            if (row) {
-                const auto target = row->data(0, order_role).toString();
-                if (!target.isEmpty() && target != source)
-                    move_channel(source, target, event->position().y() > visualItemRect(row).center().y());
-            }
-        }
-        QTreeWidget::mouseReleaseEvent(event);
-    }
-    void paintEvent(QPaintEvent* event) override {
-        QTreeWidget::paintEvent(event);
-        if (!alternatingRowColors() || !topLevelItemCount()) return;
-        const auto bottom = visualItemRect(topLevelItem(topLevelItemCount() - 1)).bottom() + 1;
-        if (bottom <= 0 || bottom >= viewport()->height()) return;
-        QPainter painter(viewport());
-        painter.fillRect(0, bottom, viewport()->width(), viewport()->height() - bottom, palette().base());
-    }
-
-private:
-    QPoint drag_origin;
-    QString drag_source;
-
-public:
-
     void wheelEvent(QWheelEvent* event) override {
         if (shared_scroll) event->ignore();
         else QTreeWidget::wheelEvent(event);
     }
-};
-
-class TimelineClipPicker final : public QComboBox {
-public:
-    using QComboBox::QComboBox;
-    bool unity_layout{};
-
-    QSize sizeHint() const override {
-        auto hint = QComboBox::sizeHint();
-        if (unity_layout) {
-            QStyleOptionComboBox option;
-            initStyleOption(&option);
-            const QSize text_size(fontMetrics().horizontalAdvance(option.currentText), fontMetrics().height());
-            hint.setWidth(std::min(TimelineLayoutProfile::unity_clip_max_width,
-                style()->sizeFromContents(QStyle::CT_ComboBox, &option, text_size, this).width()));
-        }
-        return hint;
-    }
-
-    QSize minimumSizeHint() const override {
-        auto hint = QComboBox::minimumSizeHint();
-        if (unity_layout) hint.setWidth(TimelineLayoutProfile::unity_clip_min_width);
-        return hint;
-    }
-
-    QString visible_label() const {
-        QStyleOptionComboBox option;
-        initStyleOption(&option);
-        const auto field = style()->subControlRect(QStyle::CC_ComboBox, &option,
-                                                   QStyle::SC_ComboBoxEditField, this);
-        return fontMetrics().elidedText(option.currentText, Qt::ElideRight, std::max(0, field.width() - 2));
-    }
-
-protected:
-    void paintEvent(QPaintEvent* event) override {
-        if (!unity_layout) {
-            QComboBox::paintEvent(event);
-            return;
-        }
-        QStylePainter painter(this);
-        QStyleOptionComboBox option;
-        initStyleOption(&option);
-        option.currentText = visible_label();
-        painter.drawComplexControl(QStyle::CC_ComboBox, option);
-        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
-    }
-};
-
-class TimelineRange final : public QScrollBar {
-public:
-    using QScrollBar::QScrollBar;
-    bool zoom_handles{};
-    std::function<std::pair<double, double>()> visible_interval;
-    std::function<void(double, double)> set_interval;
-
-protected:
-    QRect thumb() const {
-        QStyleOptionSlider option;
-        initStyleOption(&option);
-        return style()->subControlRect(QStyle::CC_ScrollBar, &option, QStyle::SC_ScrollBarSlider, this);
-    }
-
-    void paintEvent(QPaintEvent* event) override {
-        QScrollBar::paintEvent(event);
-        if (!zoom_handles) return;
-        const auto slider = thumb();
-        if (slider.width() < 10) return;
-        QPainter painter(this);
-        painter.setPen(palette().color(QPalette::Midlight));
-        for (const auto x : {slider.left() + 3, slider.right() - 3})
-            painter.drawLine(x, slider.top() + 3, x, slider.bottom() - 3);
-    }
-
-    void mousePressEvent(QMouseEvent* event) override {
-        if (zoom_handles && event->button() == Qt::LeftButton) {
-            const auto slider = thumb();
-            const auto x = event->position().x();
-            if (slider.width() >= 10 && slider.contains(event->position().toPoint()) &&
-                (x - slider.left() < 7 || slider.right() - x < 7)) {
-                anchor = x;
-                left_edge = x - slider.left() < 7;
-                interval = visible_interval();
-                event->accept();
-                return;
-            }
-        }
-        QScrollBar::mousePressEvent(event);
-    }
-
-    void mouseMoveEvent(QMouseEvent* event) override {
-        if (!anchor) {
-            QScrollBar::mouseMoveEvent(event);
-            return;
-        }
-        const auto delta = (event->position().x() - *anchor) / std::max(1, width());
-        const auto [first, last] = interval;
-        constexpr auto minimum = 1.0 / TimelineLayoutProfile::maximum_zoom;
-        if (left_edge) set_interval(std::clamp(first + delta, 0.0, std::max(0.0, last - minimum)), last);
-        else set_interval(first, std::clamp(last + delta, std::min(1.0, first + minimum), 1.0));
-        event->accept();
-    }
-
-    void mouseReleaseEvent(QMouseEvent* event) override {
-        if (anchor) {
-            anchor.reset();
-            event->accept();
-        } else QScrollBar::mouseReleaseEvent(event);
-    }
-
-private:
-    std::optional<double> anchor;
-    bool left_edge{};
-    std::pair<double, double> interval{};
 };
 
 // Convert both subcurves into the animation format's endpoint-normalized handles.
@@ -599,27 +483,19 @@ bool split_offset_curve(AnimationKey& left, AnimationKey& seam, const AnimationK
 
 struct AnimationCanvas final : QWidget {
     bool graph{};
-    const TimelineLayoutProfile::Preset* profile = &TimelineLayoutProfile::spine;
-    bool seconds_ruler{};
-    QToolButton* ruler_options{};
-    void resizeEvent(QResizeEvent* event) override {
-        QWidget::resizeEvent(event);
-        if (ruler_options) ruler_options->move(width() - ruler_options->width(), 0);
-    }
-    int ruler_height() const { return profile->top_views ? TimelineLayoutProfile::ruler_height
-        : profile->header_rows * TimelineLayoutProfile::unity_header_row_height; }
-    int header_height() const { return ruler_height() + TimelineLayoutProfile::row_height; }
-    int time_right() const { return width() - (profile->top_views ? 0 : 24); }
+    QString active_channel;
+    static QColor channel_background() { return QColor(36, 58, 63); }
+    static QColor channel_accent() { return QColor(122, 232, 196); }
+    int ruler_height() const { return TimelineLayout::ruler_height; }
+    int header_height() const { return ruler_height() + TimelineLayout::row_height; }
+    int time_right() const { return width(); }
     int time_width() const { return std::max(1, time_right() - gutter() - 11); }
-    int summary_center() const { return ruler_height() + TimelineLayoutProfile::row_height / 2; }
+    int summary_center() const { return ruler_height() + TimelineLayout::row_height / 2; }
     QString ruler_label(double frame) const {
-        if (!seconds_ruler || profile->top_views || !ruler_fps) return QString::number(frame, 'f', 0);
-        const auto index = std::llround(frame);
-        return QStringLiteral("%1:%2").arg(index / ruler_fps).arg(index % ruler_fps, 2, 10, QLatin1Char('0'));
+        return QString::number(frame, 'f', 0);
     }
-    QColor key_color(bool marked, QColor spine_color) const {
-        if (profile->top_views) return marked ? QColor(255, 206, 121) : spine_color;
-        return palette().color(marked ? QPalette::Highlight : QPalette::Text);
+    QColor key_color(bool marked, QColor color) const {
+        return marked ? QColor(255, 206, 121) : color;
     }
     const AnimationTrack* track{};
     std::map<std::uint64_t, AnimationKey> adjust_preview;
@@ -662,7 +538,7 @@ struct AnimationCanvas final : QWidget {
     AnimationTick audio_offset{}, audio_duration{};
     QString audio_name;
     int hierarchy_rows{};
-    int audio_row() const { return header_height() + hierarchy_rows * TimelineLayoutProfile::row_height + 12; }
+    int audio_row() const { return header_height() + hierarchy_rows * TimelineLayout::row_height + TimelineLayout::row_height / 2; }
 
     std::set<std::uint64_t>& selected;
     std::optional<AnimationKey> preview;
@@ -699,10 +575,11 @@ struct AnimationCanvas final : QWidget {
         : QWidget(parent), graph(curve), selected(keys) {
         setMinimumHeight(140);
     }
-    int gutter() const { return graph ? 34 : 9; }
+    // Keep the same frame origin and scale when swapping timeline surfaces.
+    int gutter() const { return 64; }
     int lane_center(std::size_t index) const {
         const auto row = lanes[index].row < 0 ? static_cast<int>(index) : lanes[index].row;
-        return header_height() + row * TimelineLayoutProfile::row_height + 11;
+        return header_height() + row * TimelineLayout::row_height + TimelineLayout::row_height / 2;
     }
     double track_center() const {
         const auto lane = std::ranges::find(lanes, track, &Lane::track);
@@ -718,14 +595,24 @@ struct AnimationCanvas final : QWidget {
         return static_cast<AnimationTick>(
             std::llround(std::clamp(fraction, 0.0, 1.0) * static_cast<double>(duration)));
     }
+    int plot_top() const { return ruler_height() + 9; }
+    int plot_bottom() const { return height() - 25; }
+    int plot_height() const { return std::max(1, plot_bottom() - plot_top()); }
+    static double grid_interval(double span, int pixels, int spacing) {
+        const auto target = span / std::clamp(pixels / spacing, 2, 10);
+        const auto base = std::pow(10.0, std::floor(std::log10(target)));
+        for (const double multiple : {1., 2., 2.5, 5.})
+            if (multiple * base >= target) return multiple * base;
+        return 10 * base;
+    }
     double y(double value) const {
-        return graph ? height() - 19 - (value - low) / (high - low) * (height() - 34) : track_center();
+        return graph ? plot_bottom() - (value - low) / (high - low) * plot_height() : track_center();
     }
     double value(double position) const {
-        return low + (height() - 19 - position) / (height() - 34) * (high - low);
+        return low + (plot_bottom() - position) / plot_height() * (high - low);
     }
     const AnimationKey* graph_key_at(QPointF point) const {
-        if (!graph || !track || !rect().contains(point.toPoint())) return nullptr;
+        if (!graph || !track || point.y() < ruler_height() || !rect().contains(point.toPoint())) return nullptr;
         const AnimationKey* nearest = nullptr;
         double tolerance = 8;
         const auto first = std::ranges::lower_bound(track->keys, time(gutter()), {}, &AnimationKey::time);
@@ -776,44 +663,31 @@ struct AnimationCanvas final : QWidget {
         }
         return ticks;
     }
-    void paint_key_interpolation(QPainter& painter, QPointF center, Interpolation kind) const {
-        if (profile->top_views || graph) return;
-        painter.save();
-        painter.setPen(palette().color(QPalette::Base));
-        const auto point = [center](double x, double y) { return center + QPointF(x, y); };
-        switch (kind) {
-        case Interpolation::stepped:
-            painter.drawPolyline(QPolygonF{point(-2, 1), point(0, 1), point(0, -1), point(2, -1)});
-            break;
-        case Interpolation::linear:
-            painter.drawLine(point(-2, 1), point(2, -1));
-            break;
-        case Interpolation::bezier: {
-            QPainterPath curve(point(-2, 1));
-            curve.cubicTo(point(0, 1), point(0, -1), point(2, -1));
-            painter.drawPath(curve);
-            break;
-        }
-        }
-        painter.restore();
-    }
     void paintEvent(QPaintEvent* event) override {
         QPainter painter(this);
         painter.fillRect(rect(), QColor(28, 34, 42));
-        if (hasFocus() && show_keyboard_focus) {
-            painter.setPen(palette().highlight().color());
-            painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        const auto focus_border = qScopeGuard([&] {
+            if (!hasFocus() || !show_keyboard_focus) return;
+            painter.setClipping(false);
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(palette().highlight().color(), 2));
+            painter.drawRect(rect().adjusted(1, 1, -1, -1));
+        });
+        if (!graph && !ruler_fps && !accessibleDescription().isEmpty()) {
+            painter.setPen(palette().color(QPalette::WindowText));
+            painter.drawText(rect().adjusted(gutter() + 12, header_height(), -12, -8),
+                             Qt::AlignCenter | Qt::TextWordWrap, accessibleDescription());
         }
-        if (!profile->top_views && !graph) {
-            for (int row = 1; row < hierarchy_rows; row += 2) {
-                const auto y = header_height() + row * TimelineLayoutProfile::row_height;
-                if (y > event->rect().bottom()) break;
-                if (y + TimelineLayoutProfile::row_height >= event->rect().top())
-                    painter.fillRect(0, y, width(), TimelineLayoutProfile::row_height, palette().alternateBase());
-            }
+        if (!graph && track) {
+            const auto lane = std::ranges::find(lanes, track, &Lane::track);
+            if (lane != lanes.end() && lane->row >= 0)
+                painter.fillRect(0, header_height() + lane->row * TimelineLayout::row_height,
+                                 width(), TimelineLayout::row_height, channel_background());
         }
         const auto ruler_width = time_right() - gutter() - 11;
         if (ruler_fps && ruler_width > 0) {
+            painter.setPen(QColor(174, 191, 207));
+            painter.drawText(QRect(2, 0, gutter() - 9, 20), Qt::AlignRight | Qt::AlignVCenter, "Frame");
             painter.save();
             painter.setClipRect(QRect(gutter(), 0, time_right() - gutter(), height()));
             painter.fillRect(QRect(gutter(), 0, width() - gutter(), 20), QColor(38, 49, 62));
@@ -837,13 +711,25 @@ struct AnimationCanvas final : QWidget {
                 painter.drawLine(QPointF(px, 17), QPointF(px, height()));
                 painter.setPen(QColor(174, 191, 207));
                 const auto label = ruler_label(frame);
-                const auto text_x = px + (profile->top_views ? 4 : 8);
-                if (profile->top_views || text_x + painter.fontMetrics().horizontalAdvance(label) <= time_right())
-                    painter.drawText(QPointF(text_x, 14), label);
+                if (px >= time_right()) continue;
+                const auto text_x = std::min(px + 4, double(time_right() - painter.fontMetrics().horizontalAdvance(label) - 2));
+                painter.drawText(QPointF(text_x, 14), label);
             }
             painter.restore();
         }
         if (graph) {
+            const auto interval = grid_interval(high - low, plot_height(), fontMetrics().height() + 5);
+            const int first = static_cast<int>(std::ceil(low / interval));
+            const int last = static_cast<int>(std::floor(high / interval));
+            for (int i = first; i <= last; ++i) {
+                const double level = i * interval;
+                const int py = qRound(y(level));
+                painter.setPen(i == 0 ? QColor(126, 151, 176) : QColor(55, 68, 83));
+                painter.drawLine(gutter(), py, width(), py);
+                painter.setPen(i == 0 ? QColor(223, 234, 245) : QColor(174, 191, 207));
+                painter.drawText(QRect(1, py - 10, gutter() - 7, 20), Qt::AlignRight | Qt::AlignVCenter,
+                                 QString::number(level, 'g', 4));
+            }
             const auto draw_curve = [&](const AnimationTrack& row, QColor color, int step) {
                 painter.setPen(color);
                 auto adjusted = row;
@@ -863,27 +749,34 @@ struct AnimationCanvas final : QWidget {
                         started = true;
                     }
                 }
+                painter.save();
+                painter.setClipRect(rect().adjusted(gutter() - 5, ruler_height(), 0, -17));
                 painter.drawPath(curve);
+                painter.restore();
             };
             constexpr std::array colors{0x8ebafb, 0xeaa6db, 0xe4b98d, 0xc3adff};
-            int label_x = gutter();
+            painter.setPen(channel_accent());
+            const auto name = graph_path_label(active_channel, painter.fontMetrics(), width() - gutter() - 6);
+            painter.drawText(QPointF(gutter(), height() - 4), name);
+            int label_x = gutter() + painter.fontMetrics().horizontalAdvance(name) + 18;
             for (std::size_t index = 0; index < lanes.size(); ++index) {
                 const auto& row = lanes[index];
                 if (row.track == track) continue;
                 const auto color = QColor::fromRgb(static_cast<QRgb>(colors[index % colors.size()]));
                 draw_curve(*row.track, color, 2);
-                const auto label = painter.fontMetrics().elidedText(row.label, Qt::ElideRight, 150);
+                const auto label = graph_path_label(row.label, painter.fontMetrics(),
+                                                    std::min(150, width() - label_x - 4));
                 if (label_x < width()) painter.drawText(QPointF(label_x, height() - 3), label);
                 label_x += painter.fontMetrics().horizontalAdvance(label) + 14;
             }
-            if (track) draw_curve(*track, QColor(122, 232, 196), 1);
+            if (track) draw_curve(*track, channel_accent(), 1);
         }
         if (!graph && hierarchy_rows != 0 && event->rect().top() < header_height()) {
             painter.save();
-            const auto radius = profile->top_views ? TimelineLayoutProfile::summary_key_radius : 5;
+            const auto radius = TimelineLayout::summary_key_radius;
             const auto left = gutter() - radius;
             const QRect strip(left, ruler_height(), width() - left,
-                              TimelineLayoutProfile::row_height);
+                              TimelineLayout::row_height);
             painter.setClipRect(strip);
             painter.fillRect(strip, QColor(38, 49, 62));
             painter.setPen(Qt::NoPen);
@@ -899,33 +792,23 @@ struct AnimationCanvas final : QWidget {
         if (const auto cursor = x(playhead); cursor >= gutter() && cursor < time_right()) {
             const QColor active(110, 228, 190);
             painter.save();
-            const bool large_handle = !profile->top_views;
-            const int left = large_handle ? gutter() - 6 : gutter();
+            const int left = gutter();
             painter.setClipRect(QRect(left, 0, time_right() - left, height()));
             painter.setPen(QPen(active, 1.5));
-            if (large_handle && !graph) {
-                painter.drawLine(QPointF(cursor, 24), QPointF(cursor, ruler_height()));
-                painter.drawLine(QPointF(cursor, header_height()), QPointF(cursor, height()));
-            } else {
-                painter.drawLine(QPointF(cursor, 20), QPointF(cursor, height()));
-            }
+            painter.drawLine(QPointF(cursor, 20), QPointF(cursor, height()));
             painter.setPen(Qt::NoPen);
             painter.setBrush(active);
-            if (large_handle)
-                painter.drawPolygon(QPolygonF{{cursor - 6, 0}, {cursor + 6, 0}, {cursor + 6, 17},
-                                              {cursor, 24}, {cursor - 6, 17}});
-            else
-                painter.drawPolygon(QPolygonF{{cursor - 5, 15}, {cursor + 5, 15}, {cursor, 21}});
+            painter.drawPolygon(QPolygonF{{cursor - 5, 14}, {cursor + 5, 14}, {cursor, 19}});
             painter.restore();
         }
         if (!graph) {
             painter.save();
-            painter.setClipRect(QRect(gutter(), 16, width() - gutter(), 9));
+            painter.setClipRect(QRect(gutter() - 4, 20, width() - gutter() + 4, 5));
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(201, 163, 255));
             for (const auto& marker : markers) {
                 const auto position = x(marker.time);
-                painter.drawPolygon(QPolygonF{{position - 4, 16}, {position + 4, 16}, {position, 24}});
+                painter.drawPolygon(QPolygonF{{position - 4, 20}, {position + 4, 20}, {position, 25}});
             }
             painter.restore();
         }
@@ -933,7 +816,7 @@ struct AnimationCanvas final : QWidget {
             const auto exposed = event->rect();
             painter.setPen(QColor(70, 83, 99));
             for (int row = 0; row < hierarchy_rows; ++row) {
-                const auto bottom = header_height() + (row + 1) * TimelineLayoutProfile::row_height - 1;
+                const auto bottom = header_height() + (row + 1) * TimelineLayout::row_height - 1;
                 if (bottom >= exposed.top() && bottom <= exposed.bottom())
                     painter.drawLine(0, bottom, width(), bottom);
             }
@@ -943,7 +826,7 @@ struct AnimationCanvas final : QWidget {
             const auto last_tick = time(width());
             for (const auto& bone : bone_keys) {
                 const auto center = header_height() +
-                    bone.row * TimelineLayoutProfile::row_height + TimelineLayoutProfile::row_height / 2;
+                    bone.row * TimelineLayout::row_height + TimelineLayout::row_height / 2;
                 if (center < exposed.top() - 5 || center > exposed.bottom() + 5) continue;
                 for (const auto tick : bone.times) {
                     if (tick < first_tick || tick > last_tick) continue;
@@ -954,7 +837,7 @@ struct AnimationCanvas final : QWidget {
             }
             if (event_row >= 0) {
                 const auto center = header_height() +
-                    event_row * TimelineLayoutProfile::row_height + TimelineLayoutProfile::row_height / 2;
+                    event_row * TimelineLayout::row_height + TimelineLayout::row_height / 2;
                 painter.save();
                 painter.setClipRect(QRect(gutter() - 5, center - 7, width() - gutter() + 5, 15));
                 painter.setPen(Qt::NoPen);
@@ -984,10 +867,7 @@ struct AnimationCanvas final : QWidget {
                     const bool marked = selected.contains(key->id);
                     painter.setBrush(key_color(marked, QColor(103, 149, 186)));
                     const auto px = x(key->time + (marked ? drag_delta : 0));
-                    if (profile->top_views) painter.drawRect(QRectF(px - 3, center - 3, 6, 6));
-                    else painter.drawPolygon(QPolygonF{{px - 5, center + 0.0}, {px, center - 5.0},
-                                                      {px + 5, center + 0.0}, {px, center + 5.0}});
-                    paint_key_interpolation(painter, {px, center + 0.0}, key->interpolation);
+                    painter.drawRect(QRectF(px - 3, center - 3, 6, 6));
                 }
             }
         }
@@ -1007,6 +887,7 @@ struct AnimationCanvas final : QWidget {
             }
             painter.restore();
         }
+        if (graph) painter.setClipRect(rect().adjusted(gutter() - 5, ruler_height(), 0, -17));
         if (scale_box && scale_selection == selected) {
             painter.setPen(QPen(palette().highlight().color(), 2));
             for (const auto side : {scale_box->left(), scale_box->right()})
@@ -1048,7 +929,6 @@ struct AnimationCanvas final : QWidget {
             painter.setPen(Qt::NoPen);
             painter.drawPolygon(QPolygonF{center + QPointF(0, -5), center + QPointF(5, 0),
                                           center + QPointF(0, 5), center + QPointF(-5, 0)});
-            paint_key_interpolation(painter, center, key.interpolation);
         }
     }
     void mousePressEvent(QMouseEvent* event) override {
@@ -1087,14 +967,9 @@ struct AnimationCanvas final : QWidget {
             }
             if (ripple) return;
         }
-        if (!profile->top_views && event->position().y() < TimelineLayoutProfile::ruler_height &&
-            std::abs(event->position().x() - x(playhead)) <= 6) {
-            scrubbing = true;
-            return;
-        }
-        const auto event_top = header_height() + event_row * TimelineLayoutProfile::row_height;
+        const auto event_top = header_height() + event_row * TimelineLayout::row_height;
         if (!graph && event_row >= 0 && event->position().y() >= event_top &&
-            event->position().y() < event_top + TimelineLayoutProfile::row_height) {
+            event->position().y() < event_top + TimelineLayout::row_height) {
             selected_event.reset();
             event_drag.reset();
             auto distance = 8.0;
@@ -1124,7 +999,7 @@ struct AnimationCanvas final : QWidget {
         }
         if (!graph && event->position().y() >= header_height()) {
             const auto row = static_cast<int>((event->position().y() - header_height()) /
-                                              TimelineLayoutProfile::row_height);
+                                              TimelineLayout::row_height);
             const auto lane = std::ranges::find(lanes, row, &Lane::row);
             if (lane != lanes.end() && lane->track != track)
                 choose_lane(lane->channel);
@@ -1348,13 +1223,9 @@ struct AnimationCanvas final : QWidget {
         cancel_gesture();
     }
     void wheelEvent(QWheelEvent* event) override {
-        if (!profile->top_views && !graph && !event->modifiers().testFlag(input::primary_modifier())) {
-            event->ignore();
-            return;
-        }
         const auto anchor = static_cast<double>(time(event->position().x())) / static_cast<double>(duration);
         const auto local = (event->position().x() - gutter()) / time_width();
-        zoom = std::clamp(zoom * std::exp(event->angleDelta().y() / 600.0), 1.0, TimelineLayoutProfile::maximum_zoom);
+        zoom = std::clamp(zoom * std::exp(event->angleDelta().y() / 600.0), 1.0, TimelineLayout::maximum_zoom);
         offset = std::clamp(anchor * zoom - local, 0.0, zoom - 1);
         if (time_view_changed) time_view_changed();
         update();
@@ -1370,6 +1241,9 @@ struct AnimationPanel::State {
     std::function<void()> mode_changing;
     std::function<void(bool)> mode_changed;
     QComboBox *clips{}, *channels{};
+    QToolButton* auto_key_button{};
+    QToolButton* pending_button{};
+    QToolButton* key_details{};
     QLineEdit* filter{};
     QComboBox* property_type{};
     QTreeWidget* hierarchy{};
@@ -1389,22 +1263,6 @@ struct AnimationPanel::State {
     std::vector<ObjectId> inspected_selection;
     QLabel* status{};
     std::array<TimelineNumber*, 3> time_fields{};
-    TimelineNumber* unity_frame{};
-    QToolButton* unity_record{};
-    bool recording_key{};
-    void refresh_record() {
-        if (!unity_record) return;
-        const auto state = recording_key && auto_key ? QStringLiteral("Recording key")
-            : auto_key ? QStringLiteral("Auto Key armed") : QStringLiteral("Auto Key off");
-        unity_record->setChecked(auto_key);
-        unity_record->setToolTip(state);
-        unity_record->setAccessibleName(state);
-        unity_record->setIcon(timeline_icon(*unity_record,
-            recording_key && auto_key ? QStringLiteral("◆") : auto_key ? QStringLiteral("●") : QStringLiteral("○")));
-    }
-    QSpinBox* unity_samples{};
-    bool unity_layout{};
-    bool group_by_bone{};
     bool timing_shift{};
     bool sync_time_views{};
     std::optional<std::vector<ObjectId>> locked_channels;
@@ -1433,17 +1291,7 @@ struct AnimationPanel::State {
     std::optional<AdjustGesture> adjust_gesture;
     QActionGroup* timing_modes{};
     bool show_expanded_group_keys{};
-    QString channel_order_setting() const {
-        const auto project = viewport.document().id();
-        return QStringLiteral("timeline/channelOrder/%1-%2/%3-%4")
-            .arg(project.scope).arg(project.sequence).arg(id.scope).arg(id.sequence);
-    }
-    std::set<QString> collapsed_components;
-    QIcon channel_icon;
-    std::function<void(bool)> select_layout;
     QPushButton* overview{};
-    QPushButton* add_property_button{};
-    QLabel* add_property_scope{};
     QAction* add_property_menu{};
     QMenu* key_visibility_menu{};
     QMenu* key_display_menu{};
@@ -1456,6 +1304,7 @@ struct AnimationPanel::State {
     AnimationCanvas *timeline{}, *curve{};
     QScrollArea* dope_scroll{};
     QWidget* graph_page{};
+    bool graph_channels{};
     std::vector<ObjectId> ids;
     std::optional<AnimationDefinition> data;
     std::shared_ptr<const CompiledAnimation> compiled;
@@ -2154,6 +2003,37 @@ struct AnimationPanel::State {
         settings.setValue("ghost/v1/future_rgb", QStringLiteral("%1").arg(ghost_options.future_rgb, 6, 16, QLatin1Char('0')));
         settings.setValue("ghost/v1/textured", ghost_options.textured);
     }
+    void refresh_key_details() {
+        QString details;
+        if (animating() && data && selected_keys.size() == 1) {
+            for (const auto& row : data->tracks) {
+                const auto it = std::ranges::find(row.keys, *selected_keys.begin(), &AnimationKey::id);
+                if (it == row.keys.end()) continue;
+                const auto* number = std::get_if<double>(&it->value);
+                details = QStringLiteral("Key frame %1   Value %2   %3")
+                    .arg(static_cast<double>(it->time) * data->frames_per_second / animation_ticks_per_second, 0, 'g', 7)
+                    .arg(number ? QString::number(*number, 'g', 7) : QString::fromStdString(std::get<std::string>(it->value)))
+                    .arg(it->interpolation == Interpolation::bezier ? "Bézier" :
+                         it->interpolation == Interpolation::linear ? "Linear" : "Stepped");
+                break;
+            }
+        } else if (animating() && selected_keys.size() > 1) {
+            details = QStringLiteral("%1 keys · Interpolation…").arg(selected_keys.size());
+        }
+        key_details->setVisible(!details.isEmpty());
+        key_details->setToolTip(details);
+        key_details->setText(key_details->fontMetrics().horizontalAdvance(details) + 18 > key_details->width() ? "Edit…" : details);
+        if (!data) {
+            curve->setAccessibleDescription(timeline->accessibleDescription());
+            return;
+        }
+        const auto selection = details.isEmpty() ? QStringLiteral("No keys selected") : details;
+        const auto context = channels->currentText() + ". " + selection;
+        timeline->setAccessibleDescription("Dopesheet. " + context);
+        curve->setAccessibleDescription("Graph. " + context);
+        key_details->setAccessibleName("Edit selected keys. " + context);
+    }
+
     void draw() {
         refresh_add_property();
         if (pending_time != playback.time())
@@ -2174,7 +2054,7 @@ struct AnimationPanel::State {
         if (overview) {
             const auto clip = viewport.document().object(id);
             const auto name = clip ? QString::fromStdString(clip->name) : QString{};
-            overview->setText(unity_layout ? QString{} : name);
+            overview->setText(name);
             overview->setToolTip(name);
             overview->setEnabled(data.has_value());
         }
@@ -2205,6 +2085,13 @@ struct AnimationPanel::State {
             canvas->ruler_fps = data ? data->frames_per_second : 0;
             canvas->update();
         }
+        refresh_key_details();
+        auto_key_button->setEnabled(animating());
+        auto_key_button->setChecked(auto_key);
+        auto_key_button->setText(auto_key ? "Auto Key On" : "Auto Key Off");
+        pending_button->setVisible(animating() && !pending.empty());
+        pending_button->setText(QStringLiteral("%1 unkeyed").arg(pending.size()));
+        curve->active_channel = channels->currentText();
         curve->low = -1;
         curve->high = 1;
         curve->lanes.clear();
@@ -2252,27 +2139,8 @@ struct AnimationPanel::State {
         std::map<ObjectId, QTreeWidgetItem*> groups;
         std::map<QTreeWidgetItem*, int> track_rows;
         std::map<QTreeWidgetItem*, int> direct_tracks;
-        std::map<QString, QTreeWidgetItem*> component_groups;
         std::map<QTreeWidgetItem*, std::map<AnimationTick, unsigned>> bone_counts;
-        std::vector<std::size_t> track_order(data->tracks.size());
-        std::ranges::iota(track_order, std::size_t{0});
-        if (unity_layout) {
-            std::map<ObjectId, std::size_t> hierarchy_order;
-            std::vector<ObjectId> pending_objects{data->rig};
-            while (!pending_objects.empty()) {
-                const auto object = pending_objects.back();
-                pending_objects.pop_back();
-                hierarchy_order.emplace(object, hierarchy_order.size());
-                const auto children = viewport.document().ordered_children(object);
-                pending_objects.insert(pending_objects.end(), children.rbegin(), children.rend());
-            }
-            const auto rank = [&](std::size_t index) {
-                const auto found = hierarchy_order.find(data->tracks[index].target);
-                return found == hierarchy_order.end() ? hierarchy_order.size() : found->second;
-            };
-            std::ranges::stable_sort(track_order, {}, rank);
-        }
-        for (const auto i : track_order) {
+        for (std::size_t i = 0; i < data->tracks.size(); ++i) {
             const auto& track = data->tracks[i];
             const std::span<const ObjectId> channel_selection = locked_channels
                 ? std::span<const ObjectId>(*locked_channels) : viewport.selected_objects();
@@ -2294,40 +2162,20 @@ struct AnimationPanel::State {
             }
             if (!label.contains(filter->text(), Qt::CaseInsensitive))
                 continue;
+            // Graph exposes a flat curve selector. Build only the rows actually shown
+            // so native accessibility clients never inherit hidden Dopesheet groups.
+            if (graph_channels && std::ranges::none_of(track.keys, [](const auto& key) {
+                    return std::holds_alternative<double>(key.value);
+                })) continue;
             QTreeWidgetItem* parent = nullptr;
-            auto name = channel;
-            if (unity_layout && !group_by_bone && !ancestors.empty()) {
-                const auto owner = QString::fromStdString(ancestors.front().name);
-                name = owner + QStringLiteral(" : ") + channel;
-                const auto stable_id = QStringLiteral("%1-%2/").arg(track.target.scope).arg(track.target.sequence);
-                const auto axis = channel.lastIndexOf(' ');
-                if (axis > 0 && (channel.sliced(axis + 1) == "X" || channel.sliced(axis + 1) == "Y" ||
-                                 channel.sliced(axis + 1) == "Z")) {
-                    const auto title = owner + QStringLiteral(" : ") + channel.first(axis);
-                    const auto component = stable_id + channel.first(axis);
-                    auto [found, inserted] = component_groups.try_emplace(component, nullptr);
-                    if (inserted) {
-                        auto* item = new QTreeWidgetItem(hierarchy, {title, "⋯"});
-                        item->setIcon(0, channel_icon);
-                        item->setToolTip(0, label.first(label.size() - channel.size()) + channel.first(axis));
-                        item->setToolTip(1, "Channel actions (Shift+F10)");
-                        item->setData(0, DopesheetChannels::order_role, component);
-                        item->setSizeHint(0, QSize(0, TimelineLayoutProfile::row_height));
-                        item->setData(0, Qt::UserRole + 3, component);
-                        found->second = item;
-                    }
-                    parent = found->second;
-                    for (const auto& key : track.keys) ++bone_counts[parent][key.time];
-                    name = channel;
-                }
-            } else for (const auto& object : std::views::reverse(ancestors)) {
+            if (!graph_channels) for (const auto& object : std::views::reverse(ancestors)) {
                 const auto [position, added] = groups.try_emplace(object.id, nullptr);
                 if (added) {
                     auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(hierarchy);
                     const auto object_name = QString::fromStdString(object.name);
                     item->setText(0, object_name);
                     item->setToolTip(0, object_name);
-                    item->setSizeHint(0, QSize(0, TimelineLayoutProfile::row_height));
+                    item->setSizeHint(0, QSize(0, TimelineLayout::row_height));
                     item->setData(0, Qt::UserRole, static_cast<qulonglong>(object.id.scope));
                     item->setData(0, Qt::UserRole + 1, static_cast<qulonglong>(object.id.sequence));
                     position->second = item;
@@ -2341,16 +2189,9 @@ struct AnimationPanel::State {
             auto* item = new QTreeWidgetItem;
             if (parent) parent->insertChild(direct_tracks[parent]++, item);
             else hierarchy->addTopLevelItem(item);
-            item->setText(0, name);
-            if (unity_layout) {
-                if (!parent)
-                    item->setData(0, DopesheetChannels::order_role, QStringLiteral("%1-%2/%3")
-                        .arg(track.target.scope).arg(track.target.sequence).arg(static_cast<unsigned>(track.channel)));
-                item->setIcon(0, channel_icon);
-                item->setText(1, "⋯");
-                item->setToolTip(1, "Channel actions (Shift+F10)");
-            }
-            item->setSizeHint(0, QSize(0, TimelineLayoutProfile::row_height));
+            item->setText(0, graph_channels ? label : channel);
+            if (graph_channels) item->setData(0, Qt::AccessibleTextRole, label);
+            item->setSizeHint(0, QSize(0, TimelineLayout::row_height));
             item->setData(0, Qt::UserRole + 2, static_cast<int>(i));
             item->setSelected(selected_tracks.contains(track_id(track)));
             item->setToolTip(0, label);
@@ -2358,24 +2199,12 @@ struct AnimationPanel::State {
         }
         for (const auto& [group_id, item] : groups)
             item->setExpanded(!collapsed.contains(group_id));
-        if (unity_layout && !group_by_bone) {
-            const auto order = QSettings("DynaMo", "DynaMo").value(channel_order_setting()).toStringList();
-            int destination = 0;
-            for (const auto& key : order) {
-                for (int row = destination; row < hierarchy->topLevelItemCount(); ++row) {
-                    if (hierarchy->topLevelItem(row)->data(0, DopesheetChannels::order_role).toString() != key)
-                        continue;
-                    if (row != destination) hierarchy->insertTopLevelItem(destination, hierarchy->takeTopLevelItem(row));
-                    ++destination;
-                    break;
-                }
-            }
+        QTreeWidgetItem* events = nullptr;
+        if (!graph_channels) {
+            events = new QTreeWidgetItem(hierarchy, {"Events"});
+            events->setFlags(events->flags() & ~Qt::ItemIsSelectable);
+            events->setSizeHint(0, QSize(0, TimelineLayout::row_height));
         }
-        auto* events = new QTreeWidgetItem(hierarchy, {"Events"});
-        events->setFlags(events->flags() & ~Qt::ItemIsSelectable);
-        events->setSizeHint(0, QSize(0, TimelineLayoutProfile::row_height));
-        for (const auto& [component_id, group] : component_groups)
-            group->setExpanded(!collapsed_components.contains(component_id));
         hierarchy->doItemsLayout();
         QTreeWidgetItem* current = nullptr;
         for (auto* item = hierarchy->topLevelItem(0); item; item = hierarchy->itemBelow(item)) {
@@ -2386,7 +2215,7 @@ struct AnimationPanel::State {
                                        item->data(0, Qt::UserRole + 1).toULongLong()};
                 auto& aggregate = timeline->bone_keys.emplace_back(AnimationCanvas::BoneKeys{bone_id, row, {}});
                 for (const auto& [tick, count] : bone->second)
-                    if (!item->isExpanded() || show_expanded_group_keys || (!unity_layout && count > 1))
+                    if (!item->isExpanded() || show_expanded_group_keys || count > 1)
                         aggregate.times.push_back(tick);
             }
             const auto entry = track_rows.find(item);
@@ -2397,6 +2226,7 @@ struct AnimationPanel::State {
             if (entry->second == selected)
                 current = item;
         }
+        if (graph_channels && current) hierarchy->scrollToItem(current);
         if (current && hierarchy->hasFocus()) {
             // Restore keyboard focus after Cocoa has processed the rebuilt row model.
             const QPersistentModelIndex index(hierarchy->indexFromItem(current));
@@ -2414,11 +2244,23 @@ struct AnimationPanel::State {
             channels->addItem(lane->label, static_cast<int>(lane->track - data->tracks.data()));
         }
         timeline->setMinimumHeight(std::max(140, timeline->header_height() +
-            (timeline->hierarchy_rows + (timeline->audio_name.isEmpty() ? 0 : 1)) * TimelineLayoutProfile::row_height +
-            (unity_layout ? add_property_button->minimumHeight() : 0)));
+            (timeline->hierarchy_rows + (timeline->audio_name.isEmpty() ? 0 : 1)) * TimelineLayout::row_height));
         const auto index = channels->findData(selected);
         if (index >= 0)
             channels->setCurrentIndex(index);
+        highlight_channel();
+    }
+    void highlight_channel() {
+        const int active = channel_index();
+        for (QTreeWidgetItemIterator it(hierarchy); *it; ++it) {
+            const auto index = (*it)->data(0, Qt::UserRole + 2);
+            if (!index.isValid()) continue;
+            const bool primary = index.toInt() == active;
+            (*it)->setBackground(0, primary ? QBrush(AnimationCanvas::channel_background()) : QBrush{});
+            (*it)->setForeground(0, primary ? QBrush(AnimationCanvas::channel_accent()) : QBrush{});
+            (*it)->setData(0, Qt::AccessibleDescriptionRole,
+                           primary ? QStringLiteral("Active channel") : QString{});
+        }
     }
     void change_playhead(auto action) {
         const auto previous = playback.time();
@@ -2438,7 +2280,6 @@ struct AnimationPanel::State {
             timeline->selected_event.reset();
             viewport.cancel_animated_mesh_gesture();
             collapsed.clear();
-            collapsed_components.clear();
             pending.clear();
             selected_keys.clear();
             selected_tracks.clear();
@@ -2450,6 +2291,8 @@ struct AnimationPanel::State {
         auto compiled_result = compile_animation(viewport.document(), id);
         compiled = compiled_result ? *compiled_result : nullptr;
         data = compiled ? std::optional{compiled->clip()} : std::nullopt;
+        timeline->setAccessibleDescription(data ? QString{} :
+            QStringLiteral("Select a rig, then select or create an animation clip."));
         if (!data || (timeline->selected_event &&
             std::ranges::find(data->events, *timeline->selected_event, &AnimationEvent::id) == data->events.end()))
             timeline->selected_event.reset();
@@ -2668,13 +2511,6 @@ struct AnimationPanel::State {
                 static_cast<double>(*value) * data->frames_per_second / animation_ticks_per_second, 'g', 13) : QString{});
         };
         show_tick(time_fields[0], playback.time());
-        show_tick(unity_frame, playback.time());
-        refresh_record();
-        if (unity_samples && !unity_samples->hasFocus()) {
-            const QSignalBlocker blocker(unity_samples);
-            unity_samples->setEnabled(animating() && data.has_value());
-            unity_samples->setValue(data ? static_cast<int>(data->frames_per_second) : 24);
-        }
         show_tick(time_fields[1], data && data->loop && data->loop->first != 0 ? std::optional(data->loop->first) : std::nullopt);
         show_tick(time_fields[2], data && data->loop && data->loop->second != data->duration ? std::optional(data->loop->second) : std::nullopt);
     }
@@ -2915,13 +2751,6 @@ struct AnimationPanel::State {
         if (only.empty()) pending.clear();
         else for (const auto& value : only) pending.erase({value.target, value.channel});
         viewport.clear_animation_edits();
-        if (auto_key) {
-            recording_key = true;
-            QTimer::singleShot(350, &panel, [this] {
-                recording_key = false;
-                refresh_record();
-            });
-        }
         panel.refresh();
         return true;
     }
@@ -3154,21 +2983,18 @@ struct AnimationPanel::State {
     }
 
     void refresh_add_property() {
-        if (!add_property_scope || !add_property_menu) return;
+        if (!add_property_menu) return;
         const auto clip = viewport.document().object(id);
         const auto target = clip ? QString::fromStdString(clip->name) : QStringLiteral("No clip selected");
         const auto blocker = add_property_blocker();
         const auto scope = QStringLiteral("Clip: %1").arg(target);
         const auto detail = blocker.isEmpty() ? scope : scope + '\n' + blocker;
-        if (add_property_scope->text() != detail) {
-            add_property_scope->setText(detail);
-            add_property_scope->setAccessibleName(detail);
-            add_property_button->setToolTip(detail);
+        if (add_property_menu->toolTip() != detail) {
+            add_property_menu->setToolTip(detail);
             auto menu_detail = blocker.isEmpty() ? target : target + QStringLiteral(" · ") + blocker;
             menu_detail.replace(QStringLiteral("&"), QStringLiteral("&&"));
             add_property_menu->setText(QStringLiteral("Add Property (%1)").arg(menu_detail));
         }
-        add_property_button->setEnabled(blocker.isEmpty());
         add_property_menu->setEnabled(blocker.isEmpty());
     }
 
@@ -3277,7 +3103,6 @@ struct AnimationPanel::State {
         filter->clear();
         property_type->setCurrentIndex(0);
         collapsed.clear();
-        collapsed_components.clear();
         refresh_channels();
         for (const auto& lane : timeline->lanes)
             if (selected_tracks.contains(track_id(*lane.track))) {
@@ -3703,8 +3528,38 @@ struct AnimationPanel::State {
         dialog.setWindowTitle("Edit Selected Key Interpolation");
         dialog.setObjectName("animation.interpolation.dialog");
         QFormLayout form(&dialog);
-        QLabel count(QStringLiteral("%1 selected keys").arg(edits.edits.size()), &dialog);
+        QLabel count(&dialog);
+        count.setObjectName("animation.key.context");
+        count.setTextFormat(Qt::PlainText);
+        count.setWordWrap(true);
+        count.setMaximumWidth(420);
+        count.setText(QStringLiteral("%1 keys selected").arg(edits.edits.size()));
         form.addRow(&count);
+        const bool single = edits.edits.size() == 1;
+        QLineEdit frame, value;
+        const auto fps = data->frames_per_second;
+        const auto duration = data->duration;
+        const auto* numeric = std::get_if<double>(&initial.value);
+        std::set<AnimationTick> occupied;
+        if (single) {
+            dialog.setWindowTitle("Edit Selected Key");
+            const auto& entry = edits.edits.front();
+            const auto object = viewport.document().object(entry.target);
+            const auto channel = QString::fromLatin1(animation_channel_info(entry.channel).label);
+            count.setText(QStringLiteral("1 key selected · ") +
+                          (object ? QString::fromStdString(object->name) + " / " : QString{}) + channel);
+            for (const auto& track : data->tracks)
+                if (track.target == entry.target && track.channel == entry.channel)
+                    for (const auto& key : track.keys)
+                        if (key.id != initial.id) occupied.insert(key.time);
+            frame.setObjectName("animation.key.frame");
+            value.setObjectName("animation.key.value");
+            frame.setText(QString::number(static_cast<double>(initial.time) * fps / animation_ticks_per_second, 'g', 17));
+            value.setText(numeric ? QString::number(*numeric, 'g', 17) : QString::fromStdString(std::get<std::string>(initial.value)));
+            value.setReadOnly(!numeric || stepped_only);
+            form.addRow("&Frame", &frame);
+            form.addRow("&Value", &value);
+        }
         QComboBox mode(&dialog);
         mode.setObjectName("animation.interpolation.mode");
         mode.setAccessibleName("Interpolation");
@@ -3712,6 +3567,11 @@ struct AnimationPanel::State {
         if (!stepped_only) mode.addItems({"Linear", "Bézier"});
         mode.setCurrentIndex(stepped_only ? 0 : static_cast<int>(initial.interpolation));
         form.addRow("Interpolation", &mode);
+        QLabel units("Bézier handles use fractions of the interval between keys. "
+                     "Time runs from 0 to 1. Value runs from 0 at the first key to 1 at the next and can overshoot.", &dialog);
+        units.setWordWrap(true);
+        units.setMaximumWidth(420);
+        form.addRow(&units);
         constexpr std::array labels{"First time", "First value", "Second time", "Second value"};
         std::array<QDoubleSpinBox*, 4> handles{};
         for (std::size_t index = 0; index < handles.size(); ++index) {
@@ -3719,6 +3579,9 @@ struct AnimationPanel::State {
             handles[index] = field;
             field->setObjectName(QStringLiteral("animation.interpolation.handle.%1").arg(index));
             field->setAccessibleName(QString::fromLatin1(labels[index]));
+            field->setAccessibleDescription(index % 2 ? "Fraction of the value change, from -16 to 16"
+                                                       : "Fraction of elapsed time, from 0 to 1");
+            field->setToolTip(field->accessibleDescription());
             field->setDecimals(6);
             field->setRange(index % 2 ? -16.0 : 0.0, index % 2 ? 16.0 : 1.0);
             field->setValue(initial.handles[index]);
@@ -3731,11 +3594,31 @@ struct AnimationPanel::State {
         form.addRow(&buttons);
         const auto refresh_fields = [&] {
             const bool bezier = mode.currentIndex() == static_cast<int>(Interpolation::bezier);
+            units.setVisible(bezier);
             for (auto* field : handles) field->setEnabled(bezier);
+            if (single) {
+                bool valid_frame{}, valid_value{};
+                const auto position = frame.text().toDouble(&valid_frame);
+                const auto tick = valid_frame && std::isfinite(position) ? animation_time(position, fps) : std::nullopt;
+                const auto number = value.text().toDouble(&valid_value);
+                QString reason;
+                if (!tick || *tick < 0 || *tick > duration) reason = "Enter a frame within the clip.";
+                else if (occupied.contains(*tick)) reason = "This channel already has a key at that frame.";
+                else if (numeric && (!valid_value || !std::isfinite(number))) reason = "Enter a finite value.";
+                if (!reason.isEmpty()) {
+                    buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
+                    error.setText(reason);
+                    return;
+                }
+                edits.edits.front().value->time = *tick;
+                if (numeric) edits.edits.front().value->value = number;
+            }
             const bool valid = !bezier || handles[0]->value() <= handles[2]->value();
             buttons.button(QDialogButtonBox::Ok)->setEnabled(valid);
             error.setText(valid ? QString{} : QStringLiteral("First handle time must not exceed second handle time."));
         };
+        for (auto* field : {&frame, &value})
+            QObject::connect(field, &QLineEdit::textChanged, &dialog, refresh_fields);
         QObject::connect(&mode, &QComboBox::currentIndexChanged, &dialog, refresh_fields);
         for (auto* field : handles) QObject::connect(field, &QDoubleSpinBox::valueChanged, &dialog, refresh_fields);
         QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -3756,6 +3639,19 @@ struct AnimationPanel::State {
         edit(std::move(edits));
     }
 };
+
+void AnimationPanel::sync_shortcut_hints(const input::ShortcutManager& shortcuts) {
+    const auto update = [&](auto* item) {
+        const auto id = item->property("timelineBinding").toString();
+        if (id.isEmpty()) return;
+        if (!item->property("timelineHint").isValid()) item->setProperty("timelineHint", item->toolTip());
+        const auto label = item->property("timelineHint").toString();
+        const auto shortcut = shortcuts.binding_text(id);
+        item->setToolTip(shortcut.isEmpty() ? label : label + " · " + shortcut);
+    };
+    for (auto* action : findChildren<QAction*>()) update(action);
+    for (auto* button : findChildren<QToolButton*>()) update(button);
+}
 
 void AnimationPanel::reload_preferences() {
     if (!state_) return;
@@ -3781,75 +3677,63 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* view_tabs = new QTabBar(panel);
     view_tabs->setObjectName("dynamo.timeline.views");
     view_tabs->setAccessibleName("Animation view");
-    for (const auto* name : TimelineLayoutProfile::views_order) view_tabs->addTab(QString::fromLatin1(name));
+    view_tabs->setFocusPolicy(Qt::StrongFocus);
+    connect(view_tabs, &QTabBar::tabBarClicked, view_tabs, [view_tabs](int index) {
+        if (index >= 0) view_tabs->setFocus(Qt::MouseFocusReason);
+    });
+    for (const auto* name : TimelineLayout::views_order) view_tabs->addTab(QString::fromLatin1(name));
     view_tabs->setCurrentIndex(1);
-    class TimelineDockTitle final : public QWidget {
-    public:
-        using QWidget::QWidget;
-        QSize sizeHint() const override { return compact_ ? QSize(0, 0) : QWidget::sizeHint(); }
-        QSize minimumSizeHint() const override { return compact_ ? QSize(0, 0) : QWidget::minimumSizeHint(); }
-        void set_compact(bool compact) {
-            if (compact == compact_) return;
-            compact_ = compact;
-            setMaximumHeight(compact ? 0 : QWIDGETSIZE_MAX);
-            updateGeometry();
-        }
-
-    private:
-        bool compact_{};
-    };
-    auto* standard_title = new DockTabHeader(owner, *this);
-    auto* unity_title_bar = new TimelineDockTitle(this);
-    unity_title_bar->setObjectName("dynamoDockTabHeader");
-    install_dock_header_drag(*unity_title_bar, owner, *this);
-    unity_title_bar->setAttribute(Qt::WA_StyledBackground);
-    auto* unity_title_row = new QHBoxLayout(unity_title_bar);
-    unity_title_row->setContentsMargins(0, 0, 4, 0);
-    unity_title_row->setSpacing(0);
-    auto* unity_tab = new QLabel(windowTitle(), unity_title_bar);
-    unity_tab->setObjectName("dynamoDockSingleTab");
-    unity_tab->setAttribute(Qt::WA_TransparentForMouseEvents);
-    unity_title_row->addWidget(unity_tab);
-    unity_title_row->addStretch();
-    auto* lock = new QToolButton(panel);
-    lock->setIcon(timeline_icon(*lock, QString::fromUtf8("🔒")));
-    lock->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    const auto dock_button = [unity_title_bar, unity_title_row](const QString& text, const QString& label) {
-        auto* button = new QToolButton(unity_title_bar);
-        button->setIcon(timeline_icon(*button, text));
-        button->setAccessibleName(label);
-        button->setToolTip(label);
-        unity_title_row->addWidget(button);
-        return button;
-    };
-    auto* float_dock = dock_button("❐", "Float / Dock Animation");
-    auto* close_dock = dock_button("×", "Close Animation");
-    connect(float_dock, &QToolButton::clicked, this, [this] { setFloating(!isFloating()); });
-    connect(close_dock, &QToolButton::clicked, this, &QDockWidget::close);
-    lock->setAccessibleName("Lock Animation selection");
-    lock->setToolTip("Keep the Selected filter on its current objects");
-    lock->setCheckable(true);
+    setTitleBarWidget(new DockTabHeader(owner, *this));
     auto* panel_menu = new QToolButton(panel);
     panel_menu->setText("⋯");
     panel_menu->setObjectName("dynamo.timeline.panel_menu");
     panel_menu->setAccessibleName("Animation panel menu");
     panel_menu->setPopupMode(QToolButton::InstantPopup);
+    view_tabs->setAccessibleDescription("Dopesheet active");
     heading->addWidget(view_tabs);
+    s.key_details = new KeyDetailsButton(panel);
+    s.key_details->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    s.key_details->setObjectName("animation.key_details");
+    s.key_details->setFocusPolicy(Qt::StrongFocus);
+    s.key_details->hide();
+    connect(s.key_details, &QToolButton::clicked, this, [&registry] {
+        static_cast<void>(registry.invoke("animation.curve"));
+    });
+    heading->addWidget(s.key_details);
     heading->addStretch();
-    heading->addWidget(lock);
+    s.pending_button = new QToolButton(panel);
+    s.pending_button->setAccessibleName("Key edited channels");
+    s.pending_button->setToolTip("Key edited channels at the current frame");
+    s.pending_button->hide();
+    connect(s.pending_button, &QToolButton::clicked, this, [&registry] {
+        static_cast<void>(registry.invoke("animation.key_edited"));
+    });
+    heading->addWidget(s.pending_button);
+    s.auto_key_button = new QToolButton(panel);
+    s.auto_key_button->setProperty("timelineBinding", "animation.auto_key");
+    s.pending_button->setProperty("timelineBinding", "animation.key_edited");
+    s.auto_key_button->setCheckable(true);
+    s.auto_key_button->setAccessibleName("Auto Key");
+    s.auto_key_button->setToolTip("Automatically key edited channels");
+    connect(s.auto_key_button, &QToolButton::clicked, this, [&registry] {
+        static_cast<void>(registry.invoke("animation.auto_key"));
+    });
+    heading->addWidget(s.auto_key_button);
     heading->addWidget(panel_menu);
     layout->addLayout(heading);
     auto* toolbar = new TimelineTools(panel);
     toolbar->setObjectName("dynamo.timeline.tools");
     layout->addWidget(toolbar);
-    auto* transport_bar = new QWidget(panel);
+    auto* transport_bar = new TimelineTransport(panel);
     transport_bar->setObjectName("dynamo.timeline.transport");
     auto* transport = new QHBoxLayout(transport_bar);
     transport->setContentsMargins(0, 0, 0, 0);
-    transport->setSpacing(TimelineLayoutProfile::compact_transport_spacing);
-    transport_bar->setFixedSize(TimelineLayoutProfile::transport_width, TimelineLayoutProfile::ruler_height);
+    transport->setSpacing(TimelineLayout::compact_transport_spacing);
+    transport_bar->setFixedHeight(TimelineLayout::ruler_height);
+    transport_bar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 
-    s.clips = new TimelineClipPicker(panel);
+    s.clips = new QComboBox(panel);
+    s.clips->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     s.channels = new QComboBox(panel);
     s.filter = new QLineEdit(panel);
     s.filter->setPlaceholderText(QStringLiteral("Filter"));
@@ -3857,9 +3741,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.animated_only = new QCheckBox("Animated", panel);
     auto* channel_tree = new DopesheetChannels(panel);
     s.hierarchy = channel_tree;
-    s.hierarchy->setAccessibleName("Animation channels");
+    channel_tree->setItemDelegate(new ChannelPathDelegate(channel_tree));
+    s.hierarchy->setAccessibleName("Dopesheet channels");
     s.hierarchy->setHeaderHidden(true);
-    s.hierarchy->setIndentation(TimelineLayoutProfile::tree_indentation);
+    s.hierarchy->setIndentation(TimelineLayout::tree_indentation);
     s.hierarchy->setTextElideMode(Qt::ElideRight);
     s.hierarchy->setFrameShape(QFrame::NoFrame);
     s.hierarchy->setUniformRowHeights(true);
@@ -3945,7 +3830,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     tabs->setDocumentMode(true);
     s.dope_scroll = new QScrollArea(tabs);
     s.dope_scroll->setWidgetResizable(true);
-    s.dope_scroll->setMinimumHeight(TimelineLayoutProfile::header_height + TimelineLayoutProfile::initial_rows * TimelineLayoutProfile::row_height);
+    s.dope_scroll->setMinimumHeight(TimelineLayout::header_height + TimelineLayout::initial_rows * TimelineLayout::row_height);
     s.timeline = new AnimationCanvas(false, s.dope_scroll, s.selected_keys);
     s.timeline->choose_lane = [&s](int channel) {
         if (!s.data || channel < 0) return;
@@ -3958,104 +3843,23 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* sheet = new TimelineSplit(s.dope_scroll);
     s.dope_scroll->setFrameShape(QFrame::NoFrame);
     auto* channel_pane = new QWidget(sheet);
-    channel_pane->setMinimumWidth(TimelineLayoutProfile::channel_min_width);
-    s.timeline->setMinimumWidth(TimelineLayoutProfile::timeline_min_width);
+    channel_pane->setMinimumWidth(TimelineLayout::channel_min_width);
+    s.timeline->setMinimumWidth(TimelineLayout::timeline_min_width);
     auto* channel_column = new QVBoxLayout(channel_pane);
     channel_column->setContentsMargins(0, 0, 0, 0);
     channel_column->setSpacing(0);
-    channel_column->addWidget(transport_bar, 0, Qt::AlignLeft);
-    auto* unity_header = new QWidget(channel_pane);
-    unity_header->setObjectName("dynamo.timeline.unity.header");
-    auto* unity_rows = new QVBoxLayout(unity_header);
-    unity_rows->setContentsMargins(0, 0, 0, 0);
-    unity_rows->setSpacing(0);
-    auto* unity_top = new QHBoxLayout;
-    auto* unity_clip_row = new QHBoxLayout;
-    unity_top->setSpacing(2);
-    unity_clip_row->setSpacing(1);
-    unity_rows->addLayout(unity_top);
-    unity_rows->addLayout(unity_clip_row);
-    unity_header->setFixedHeight(TimelineLayoutProfile::unity.header_rows * TimelineLayoutProfile::unity_header_row_height);
-    channel_column->addWidget(unity_header);
-    unity_top->addWidget(new QLabel("Preview", unity_header));
-    const auto icon_button = [&](const QString& symbol, const QString& label, const QString& action) {
-        auto* button = new QToolButton(unity_header);
-        button->setIcon(timeline_icon(*button, symbol));
-        button->setAccessibleName(label);
-        button->setToolTip(label);
-        button->setFixedWidth(20);
-        connect(button, &QToolButton::clicked, this, [&registry, action] {
-            static_cast<void>(registry.invoke(action));
-        });
-        return button;
-    };
-    s.unity_record = icon_button("●", "Record (Auto Key)", "animation.auto_key");
-    s.unity_record->setCheckable(true);
-    unity_top->addWidget(s.unity_record);
-    unity_top->addStretch();
-    s.unity_frame = new TimelineNumber(unity_header);
-    s.unity_frame->setAccessibleName("Current frame");
-    s.unity_frame->setObjectName("dynamo.timeline.unity.frame");
-    s.unity_frame->setFixedWidth(TimelineLayoutProfile::time_field_width);
-    unity_top->addWidget(s.unity_frame);
-    connect(s.unity_frame, &QLineEdit::editingFinished, this, [&s] {
-        if (!s.unity_frame->isModified()) return;
-        s.unity_frame->setModified(false);
-        s.apply_time_field(0, s.unity_frame->text());
-    });
-    auto* samples_label = new QLabel("Samples", unity_header);
-    s.unity_samples = new QSpinBox(unity_header);
-    s.unity_samples->setAccessibleName("Samples (frames per second)");
-    s.unity_samples->setRange(1, 1000);
-    s.unity_samples->setFixedWidth(38);
-    s.unity_samples->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    s.unity_samples->setKeyboardTracking(false);
-    unity_clip_row->addStretch();
-    unity_clip_row->addWidget(samples_label);
-    unity_clip_row->addWidget(s.unity_samples);
-    const auto change_samples = [&s](int fps) {
-        if (!s.animating() || !s.data || s.data->frames_per_second == static_cast<unsigned>(fps)) return;
-        auto changed = *s.data;
-        changed.frames_per_second = static_cast<unsigned>(fps);
-        s.edit(UpdateRig{s.id, std::move(changed)});
-    };
-    connect(s.unity_samples, &QSpinBox::editingFinished, this, [&s, change_samples] {
-        change_samples(s.unity_samples->value());
-    });
-    auto* focus_playhead = icon_button("⌖", "Center playhead", "animation.focus_playhead");
-    auto* insert_key = icon_button("◇", "Key selected channels", "animation.key_tracks");
-    auto* insert_event = icon_button("⚑", "Add event at playhead", "animation.events");
-    for (auto* control : {focus_playhead, insert_key, insert_event}) {
-        control->setFixedWidth(18);
-        unity_clip_row->addWidget(control);
-    }
-
-
+    channel_column->addWidget(transport_bar);
     s.overview = new QPushButton(channel_pane);
     s.overview->setObjectName("dynamo.timeline.overview");
     s.overview->setAccessibleName("Select active animation");
     s.overview->setFlat(true);
-    s.overview->setFixedHeight(TimelineLayoutProfile::row_height);
+    s.overview->setFixedHeight(TimelineLayout::row_height);
     s.overview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     channel_column->addWidget(s.overview);
     connect(s.overview, &QPushButton::clicked, this, [&s] {
         if (s.data) s.viewport.select_object(s.id);
     });
     channel_column->addWidget(s.hierarchy, 1);
-    auto* add_property = new QPushButton("Add Property", channel_pane);
-    s.add_property_button = add_property;
-    add_property->setObjectName("dynamo.timeline.add_property");
-    add_property->setToolTip("Create the first key for an animation property at the playhead");
-    connect(add_property, &QPushButton::clicked, this, [&registry] {
-        static_cast<void>(registry.invoke("animation.add_property"));
-    });
-    add_property->setMinimumHeight(std::max(30, add_property->sizeHint().height()));
-    s.add_property_scope = new QLabel(channel_pane);
-    s.add_property_scope->setObjectName("dynamo.timeline.add_property_scope");
-    s.add_property_scope->setTextFormat(Qt::PlainText);
-    s.add_property_scope->setWordWrap(true);
-    channel_column->addWidget(s.add_property_scope);
-    channel_column->addWidget(add_property);
     s.hierarchy->setMinimumSize(0, 0);
     s.hierarchy->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
     sheet->addWidget(channel_pane);
@@ -4066,47 +3870,18 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         const auto rect = s.hierarchy->visualItemRect(item);
         if (rect.isEmpty()) return;
         const auto point = s.hierarchy->viewport()->mapTo(sheet, rect.center());
-        s.dope_scroll->ensureVisible(point.x(), point.y(), 0, TimelineLayoutProfile::row_height);
+        s.dope_scroll->ensureVisible(point.x(), point.y(), 0, TimelineLayout::row_height);
     });
-    s.graph_page = new QWidget(tabs);
-    auto* graph_layout = new QHBoxLayout(s.graph_page);
-    graph_layout->setContentsMargins(0, 0, 0, 0);
-    graph_layout->setSpacing(1);
-    s.curve = new AnimationCanvas(true, s.graph_page, s.selected_keys);
-    graph_layout->addWidget(s.curve, 1);
-    auto* curve_split = new TimelineSplit(s.graph_page);
-    curve_split->setObjectName("dynamo.timeline.curves_split");
-    curve_split->hide();
-    graph_layout->addWidget(curve_split, 1);
-    // Reserve the possible Dopesheet scrollbar in both views' resize limits.
-    const auto shared_channel_limit = [tabs, &s] {
-        return std::max(TimelineLayoutProfile::unity.channel_min,
-            tabs->contentsRect().width() - TimelineLayoutProfile::divider_width -
-            TimelineLayoutProfile::timeline_min_width - s.dope_scroll->verticalScrollBar()->sizeHint().width());
-    };
-    sheet->shared_channel_limit = shared_channel_limit;
-    curve_split->shared_channel_limit = shared_channel_limit;
-    const auto place_channels = [=, &s](bool graph) {
-        if (graph && s.unity_layout) {
-            curve_split->insertWidget(0, channel_pane);
-            curve_split->addWidget(s.curve);
-            curve_split->show();
-            s.curve->show();
-            curve_split->set_profile(TimelineLayoutProfile::unity);
-        } else {
-            if (s.curve->parentWidget() == curve_split) {
-                graph_layout->addWidget(s.curve, 1);
-                s.curve->show();
-            }
-            curve_split->hide();
-            if (graph) graph_layout->insertWidget(0, channel_pane);
-            else {
-                sheet->insertWidget(0, channel_pane);
-                if (s.unity_layout) sheet->set_profile(TimelineLayoutProfile::unity);
-                else sheet->apply_channel_width();
-            }
-        }
+    auto* graph_split = new TimelineSplit(tabs);
+    s.graph_page = graph_split;
+    s.curve = new AnimationCanvas(true, graph_split, s.selected_keys);
+    s.curve->setMinimumWidth(TimelineLayout::timeline_min_width);
+    graph_split->addWidget(s.curve);
+    const auto place_channels = [graph_split, channel_pane, sheet](bool graph) {
+        auto* target = graph ? graph_split : sheet;
+        target->insertWidget(0, channel_pane);
         channel_pane->show();
+        target->restore_channel_width();
     };
     tabs->addTab(s.dope_scroll, "Dopesheet");
     tabs->addTab(s.graph_page, "Graph");
@@ -4118,76 +3893,57 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.timeline->selected_event.reset();
             if (s.timeline->selection_changed) s.timeline->selection_changed();
         }
+        channel_tree->setAccessibleName(graph ? "Graph channels" : "Dopesheet channels");
+        view_tabs->setAccessibleDescription(graph ? "Graph active" : "Dopesheet active");
+        s.graph_channels = graph;
+        channel_tree->setRootIsDecorated(!graph);
+        channel_tree->setTextElideMode(graph ? Qt::ElideNone : Qt::ElideRight);
         channel_tree->shared_scroll = !graph;
         channel_tree->setVerticalScrollBarPolicy(graph ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
         if (!graph) channel_tree->verticalScrollBar()->setValue(0);
+        s.refresh_channels();
+        s.draw();
 
     });
     s.channels->hide();
     layout->addWidget(tabs, 1);
     auto* footer = new QHBoxLayout;
-    footer->setSpacing(TimelineLayoutProfile::transport_spacing);
-    auto* unity_footer = new QWidget(panel);
-    auto* unity_view_row = new QHBoxLayout(unity_footer);
-    unity_view_row->setContentsMargins(0, 0, 0, 0);
-    unity_view_row->addStretch();
-    auto* unity_views = new QTabBar(unity_footer);
-    unity_views->setObjectName("dynamo.timeline.unity.views");
-    unity_views->setAccessibleName("Animation view");
-    unity_views->addTab("Dopesheet");
-    unity_views->addTab("Curves");
-    unity_view_row->addWidget(unity_views);
-    footer->addWidget(unity_footer);
-    unity_footer->setObjectName("dynamo.timeline.unity.footer");
-    sheet->channel_resized = [unity_footer, tabs](int width) {
-        if (tabs->currentIndex() == 0) unity_footer->setFixedWidth(width);
-    };
-    curve_split->channel_resized = [unity_footer, tabs](int width) {
-        if (tabs->currentIndex() == 1) unity_footer->setFixedWidth(width);
-    };
-    connect(unity_views, &QTabBar::currentChanged, tabs, &QTabWidget::setCurrentIndex);
-    connect(tabs, &QTabWidget::currentChanged, unity_views, &QTabBar::setCurrentIndex);
+    footer->setSpacing(TimelineLayout::transport_spacing);
 
     auto* zoom_slider = new QSlider(Qt::Horizontal, panel);
     zoom_slider->setObjectName("dynamo.timeline.zoom");
     zoom_slider->setAccessibleName("Timeline zoom");
-    zoom_slider->setRange(0, TimelineLayoutProfile::zoom_steps);
-    zoom_slider->setFixedWidth(TimelineLayoutProfile::zoom_slider_width);
+    zoom_slider->setRange(0, TimelineLayout::zoom_steps);
+    zoom_slider->setFixedWidth(TimelineLayout::zoom_slider_width);
     const auto zoom_button = [&](const QString& text, const QString& label) {
         auto* button = new QToolButton(panel);
         button->setText(text);
         button->setAccessibleName(label);
         button->setToolTip(label);
-        button->setFixedWidth(TimelineLayoutProfile::zoom_control_width);
+        button->setFixedWidth(TimelineLayout::zoom_control_width);
         return button;
     };
     auto* zoom_out = zoom_button("−", "Zoom Out");
     auto* zoom_in = zoom_button("+", "Zoom In");
     auto* zoom_fit = zoom_button("↔", "Fit Clip");
-    auto* time_scroll = new TimelineRange(Qt::Horizontal, panel);
-    auto* scroll_left = zoom_button("‹", "Pan left");
-    auto* scroll_right = zoom_button("›", "Pan right");
+    auto* time_scroll = new QScrollBar(Qt::Horizontal, panel);
     time_scroll->setObjectName("dynamo.timeline.time_scroll");
     time_scroll->setAccessibleName("Animation time range");
     footer->addWidget(zoom_out);
     footer->addWidget(zoom_slider);
     footer->addWidget(zoom_in);
     footer->addWidget(zoom_fit);
-    footer->addWidget(scroll_left);
     footer->addWidget(time_scroll, 1);
-    footer->addWidget(scroll_right);
-    connect(scroll_left, &QToolButton::clicked, this, [time_scroll] {
-        time_scroll->triggerAction(QAbstractSlider::SliderSingleStepSub);
-    });
-    connect(scroll_right, &QToolButton::clicked, this, [time_scroll] {
-        time_scroll->triggerAction(QAbstractSlider::SliderSingleStepAdd);
-    });
     layout->addLayout(footer);
-    connect(view_tabs, &QTabBar::currentChanged, this, [tabs](int index) { tabs->setCurrentIndex(1 - index); });
+    connect(view_tabs, &QTabBar::currentChanged, this, [tabs, view_tabs](int index) {
+        const bool keep_focus = view_tabs->hasFocus();
+        tabs->setCurrentIndex(1 - index);
+        if (keep_focus) view_tabs->setFocus(Qt::TabFocusReason);
+    });
     connect(tabs, &QTabWidget::currentChanged, this, [view_tabs](int index) { view_tabs->setCurrentIndex(1 - index); });
     const auto active_canvas = [tabs, &s] { return tabs->currentIndex() == 0 ? s.timeline : s.curve; };
-    constexpr int scroll_units = TimelineLayoutProfile::time_scroll_units;
-    const double log_range = std::log(TimelineLayoutProfile::maximum_zoom);
+    constexpr int scroll_units = TimelineLayout::time_scroll_units;
+    const double log_range = std::log(TimelineLayout::maximum_zoom);
     const auto sync_scroll = [=] {
         const auto* canvas = active_canvas();
         const QSignalBlocker block(time_scroll);
@@ -4198,7 +3954,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         time_scroll->setSingleStep(std::max(1, page / 20));
         time_scroll->setValue(static_cast<int>(std::lround(canvas->offset * scroll_units / canvas->zoom)));
         zoom_slider->setValue(static_cast<int>(std::lround(
-            std::log(canvas->zoom) * TimelineLayoutProfile::zoom_steps / log_range)));
+            std::log(canvas->zoom) * TimelineLayout::zoom_steps / log_range)));
     };
     const auto update_time_view = [sync_scroll, &s](AnimationCanvas* source) {
         if (s.sync_time_views) {
@@ -4208,17 +3964,6 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             other->update();
         }
         sync_scroll();
-    };
-    time_scroll->visible_interval = [active_canvas] {
-        const auto* canvas = active_canvas();
-        return std::pair{canvas->offset / canvas->zoom, (canvas->offset + 1) / canvas->zoom};
-    };
-    time_scroll->set_interval = [active_canvas, update_time_view](double first, double last) {
-        auto* canvas = active_canvas();
-        canvas->zoom = 1.0 / (last - first);
-        canvas->offset = std::clamp(first * canvas->zoom, 0.0, canvas->zoom - 1);
-        update_time_view(canvas);
-        canvas->update();
     };
     s.timeline->time_view_changed = [update_time_view, &s] { update_time_view(s.timeline); };
     s.curve->time_view_changed = [update_time_view, &s] { update_time_view(s.curve); };
@@ -4232,7 +3977,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(zoom_slider, &QSlider::valueChanged, this, [=](int value) {
         auto* canvas = active_canvas();
         const auto center = (canvas->offset + 0.5) / canvas->zoom;
-        canvas->zoom = std::exp(value * log_range / TimelineLayoutProfile::zoom_steps);
+        canvas->zoom = std::exp(value * log_range / TimelineLayout::zoom_steps);
         canvas->offset = std::clamp(center * canvas->zoom - 0.5, 0.0, canvas->zoom - 1);
         update_time_view(canvas);
         canvas->update();
@@ -4266,353 +4011,35 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         else registry.add(std::move(action));
     };
     auto* panel_commands = new QMenu(panel_menu);
-    auto* preferences = owner.menuBar()->addMenu("Settings");
-    auto* profile_menu = preferences->addMenu("Animation Layout");
-    auto* profile_group = new QActionGroup(profile_menu);
-    profile_group->setExclusive(true);
-    auto* pick_unity = profile_group->addAction("Unity");
-    auto* pick_spine = profile_group->addAction("Spine");
-    profile_menu->addAction(pick_unity);
-    profile_menu->addAction(pick_spine);
-    pick_unity->setCheckable(true);
-    pick_spine->setCheckable(true);
-    pick_unity->setObjectName("dynamo.timeline.layout.unity");
-    pick_spine->setObjectName("dynamo.timeline.layout.spine");
-    panel_commands->addMenu(profile_menu);
-    s.group_by_bone = QSettings("DynaMo", "DynaMo").value("timeline/unityGroupByBone",
-        TimelineLayoutProfile::unity.grouped_channels).toBool();
-    auto* grouping = panel_commands->addAction("Group by bone");
-    grouping->setCheckable(true);
-    grouping->setObjectName("dynamo.timeline.unity.group");
-    grouping->setChecked(s.group_by_bone);
-    connect(grouping, &QAction::toggled, this, [&s](bool grouped) {
-        s.group_by_bone = grouped;
-        QSettings("DynaMo", "DynaMo").setValue("timeline/unityGroupByBone", grouped);
-        s.refresh_channels();
-        s.draw();
-    });
-    s.channel_icon = timeline_icon(*channel_tree, "◇");
     auto* expanded_group_keys = panel_commands->addAction("Group rows show keys when expanded");
     expanded_group_keys->setObjectName("dynamo.timeline.expanded_group_keys");
     expanded_group_keys->setCheckable(true);
-    const auto group_keys_setting = [](bool unity) {
-        return unity ? "timeline/unityExpandedGroupKeys" : "timeline/spineExpandedGroupKeys";
-    };
+    constexpr auto group_keys_setting = "timeline/spineExpandedGroupKeys";
+    s.show_expanded_group_keys = QSettings("DynaMo", "DynaMo").value(group_keys_setting, false).toBool();
+    expanded_group_keys->setChecked(s.show_expanded_group_keys);
     connect(expanded_group_keys, &QAction::toggled, this, [&s, group_keys_setting](bool checked) {
         s.show_expanded_group_keys = checked;
-        QSettings("DynaMo", "DynaMo").setValue(group_keys_setting(s.unity_layout), checked);
+        QSettings("DynaMo", "DynaMo").setValue(group_keys_setting, checked);
         s.refresh_channels();
         s.draw();
-    });
-    channel_tree->move_channel = [&s](const QString& source, const QString& target, bool after) {
-        if (!s.data || !s.unity_layout || s.group_by_bone) return;
-        QSettings settings("DynaMo", "DynaMo");
-        const auto key = s.channel_order_setting();
-        auto order = settings.value(key).toStringList();
-        for (int row = 0; row < s.hierarchy->topLevelItemCount(); ++row) {
-            const auto entry = s.hierarchy->topLevelItem(row)->data(0, DopesheetChannels::order_role).toString();
-            if (!entry.isEmpty() && !order.contains(entry)) order.append(entry);
-        }
-        order.removeAll(source);
-        const auto destination = order.indexOf(target);
-        if (destination < 0) return;
-        order.insert(destination + (after ? 1 : 0), source);
-        settings.setValue(key, order);
-        QTimer::singleShot(0, &s.panel, [&s] { s.refresh_channels(); s.draw(); });
-    };
-    auto* ruler_menu = new QMenu("Ruler format", panel_menu);
-    auto* ruler_formats = new QActionGroup(ruler_menu);
-    ruler_formats->setExclusive(true);
-    for (const bool seconds : {false, true}) {
-        auto* item = ruler_menu->addAction(seconds ? "Seconds:frames" : "Frames");
-        ruler_formats->addAction(item);
-        item->setCheckable(true);
-        const auto preference = QSettings("DynaMo", "DynaMo").value("timeline/unitySecondsRuler", true).toBool();
-        item->setChecked(seconds == preference);
-        connect(item, &QAction::triggered, this, [&s, seconds] {
-            QSettings("DynaMo", "DynaMo").setValue("timeline/unitySecondsRuler", seconds);
-            for (auto* canvas : {s.timeline, s.curve}) {
-                canvas->seconds_ruler = seconds;
-                canvas->update();
-            }
-        });
-    }
-    panel_commands->addMenu(ruler_menu);
-    auto* ruler_options = new QToolButton(s.timeline);
-    ruler_options->setObjectName("dynamo.timeline.ruler_menu");
-    ruler_options->setIcon(timeline_icon(*ruler_options, "⋯"));
-    ruler_options->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    ruler_options->setStyleSheet("QToolButton::menu-indicator { image: none; }");
-    ruler_options->setAccessibleName("Timeline ruler menu");
-    ruler_options->setPopupMode(QToolButton::InstantPopup);
-    ruler_options->setMenu(ruler_menu);
-    ruler_options->setFixedSize(22, TimelineLayoutProfile::ruler_height);
-    const auto place_ruler_menu = [ruler_options, &s](AnimationCanvas* canvas) {
-        ruler_options->setParent(canvas);
-        ruler_options->move(canvas->width() - ruler_options->width(), 0);
-        ruler_options->setVisible(s.unity_layout);
-    };
-    s.timeline->ruler_options = ruler_options;
-    connect(tabs, &QTabWidget::currentChanged, this, [=, &s](int index) {
-        s.timeline->ruler_options = index == 0 ? ruler_options : nullptr;
-        s.curve->ruler_options = index == 1 ? ruler_options : nullptr;
-        place_ruler_menu(index == 0 ? s.timeline : s.curve);
     });
     panel_menu->setMenu(panel_commands);
-    auto* strip_controls = new QWidget(&owner);
-    strip_controls->setObjectName("dynamoDockStripControls");
-    strip_controls->setAttribute(Qt::WA_StyledBackground);
-    auto* strip_layout = new QHBoxLayout(strip_controls);
-    strip_layout->setContentsMargins(0, 0, 0, 0);
-    strip_layout->setSpacing(0);
-    auto* strip_lock = new QToolButton(strip_controls);
-    strip_lock->setIcon(lock->icon());
-    strip_lock->setAccessibleName(lock->accessibleName());
-    strip_lock->setToolTip(lock->toolTip());
-    strip_lock->setCheckable(true);
-    connect(strip_lock, &QToolButton::clicked, lock, &QToolButton::click);
-    connect(lock, &QToolButton::toggled, strip_lock, &QToolButton::setChecked);
-    auto* strip_menu = new QToolButton(strip_controls);
-    strip_menu->setText(panel_menu->text());
-    strip_menu->setAccessibleName(panel_menu->accessibleName());
-    strip_menu->setPopupMode(QToolButton::InstantPopup);
-    strip_menu->setMenu(panel_commands);
-    strip_layout->addWidget(strip_lock);
-    strip_layout->addWidget(strip_menu);
-    strip_controls->hide();
-    connect(this, &QObject::destroyed, strip_controls, &QObject::deleteLater);
-    auto* dock_commands = panel_commands->addMenu("Dock");
-    dock_commands->addAction("Float / Dock Animation", float_dock, &QToolButton::click);
-    dock_commands->addAction("Close Animation", close_dock, &QToolButton::click);
-
-    const auto update_dock_strip = [this, &owner, &s, unity_title_bar, strip_controls] {
-        QTabBar* dock_bar = nullptr;
-        if (s.unity_layout && isVisible() && !isFloating() &&
-            owner.dockWidgetArea(this) == Qt::BottomDockWidgetArea &&
-            !owner.tabifiedDockWidgets(this).isEmpty()) {
-            for (auto* bar : owner.findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
-                const auto dock_top = mapTo(&owner, QPoint{}).y();
-                const auto bar_origin = bar->mapTo(&owner, QPoint{});
-                if (bar->isVisible() && bar->currentIndex() >= 0 &&
-                    bar->tabText(bar->currentIndex()) == windowTitle() &&
-                    std::abs(dock_top - bar_origin.y() - bar->height()) <= 4) {
-                    dock_bar = bar;
-                    break;
-                }
-            }
-        }
-        const auto controls = strip_controls->sizeHint();
-        const int right_edge = dock_bar ? std::min(width(), dock_bar->width()) - controls.width() : 0;
-        const bool fits = dock_bar && dock_bar->tabRect(dock_bar->count() - 1).right() + 8 < right_edge;
-        unity_title_bar->set_compact(fits);
-        if (fits) {
-            const auto origin = dock_bar->mapTo(&owner, QPoint{});
-            strip_controls->setGeometry(origin.x() + right_edge, origin.y(), controls.width(), dock_bar->height());
-            strip_controls->show();
-            strip_controls->raise();
-        } else {
-            strip_controls->hide();
-        }
-    };
-    auto* dock_strip_sync = new QTimer(this);
-    dock_strip_sync->setSingleShot(true);
-    connect(dock_strip_sync, &QTimer::timeout, this, update_dock_strip);
-    const auto schedule_dock_strip = [dock_strip_sync] { dock_strip_sync->start(0); };
-    connect(this, &QDockWidget::visibilityChanged, this, schedule_dock_strip);
-    connect(this, &QDockWidget::dockLocationChanged, this, schedule_dock_strip);
-    connect(this, &QDockWidget::topLevelChanged, this, schedule_dock_strip);
-    auto* unity_commands = panel_commands->addMenu("Timeline tools");
-    unity_commands->setToolTipsVisible(true);
-    auto* unity_context = new QMenu(panel);
-    unity_context->setObjectName("dynamo.timeline.context");
-    unity_context->setToolTipsVisible(true);
-    std::array<QMenu*, std::size(TimelineLayoutProfile::groups)> unity_groups{};
-    constexpr const char* group_names[]{"Sync", "Channels", "View and filter", "Clipboard",
-                                        "Interpolation", "Timing modes", "Loop range"};
-    for (std::size_t index = 0; index != unity_groups.size(); ++index) {
-        unity_groups[index] = unity_commands->addMenu(QString::fromLatin1(group_names[index]));
-        unity_groups[index]->setToolTipsVisible(true);
-        unity_context->addMenu(unity_groups[index]);
-    }
-    auto* compact_menu = panel_commands->addMenu("Clip controls");
-    compact_menu->addAction("Samples…", this, [&s, change_samples, panel] {
-        if (!s.animating() || !s.data) return;
-        bool ok = false;
-        const int fps = QInputDialog::getInt(panel, "Samples", "Frames per second",
-            static_cast<int>(s.data->frames_per_second), 1, 1000, 1, &ok);
-        if (ok) change_samples(fps);
-    });
-    for (const auto& [label, id] : {std::pair{"Center Playhead", "animation.focus_playhead"},
-                                   {"Key Selected Channels", "animation.key_tracks"},
-                                   {"Add Event at Playhead…", "animation.events"},
-                                   {"Reverse Playback", "animation.play_reverse"},
-                                   {"Repeat Playback", "animation.repeat"}}) {
-        compact_menu->addAction(QString::fromLatin1(label), this, [&registry, id] {
-            static_cast<void>(registry.invoke(QString::fromLatin1(id)));
-        });
-    }
+    registry.menu(*panel_commands, {"animation.frame_rate", "Frames Per Second…", {}, {},
+        input::InputContext::global, false, false, [&s, panel](input::Trigger) {
+            if (!s.data) return;
+            const auto clip = s.id;
+            const auto revision = s.viewport.document().revision();
+            bool ok = false;
+            const int fps = QInputDialog::getInt(panel, "Frames Per Second", "Frames per second",
+                static_cast<int>(s.data->frames_per_second), 1, 1000, 1, &ok);
+            if (!ok || !s.animating() || !s.data || clip != s.id || revision != s.viewport.document().revision() ||
+                s.data->frames_per_second == static_cast<unsigned>(fps)) return;
+            auto changed = *s.data;
+            changed.frames_per_second = static_cast<unsigned>(fps);
+            s.edit(UpdateRig{s.id, std::move(changed)});
+        }, [&s] { return s.data.has_value(); }, input::EditorMode::animate});
+    connect(panel_commands, &QMenu::aboutToShow, this, [&registry] { registry.refresh_availability(); });
     panel_commands->addAction("Float / Dock", this, [this] { setFloating(!isFloating()); });
-    const auto context_for = [=, &s, this](QWidget* target) {
-        target->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(target, &QWidget::customContextMenuRequested, this, [=, &s](QPoint at) {
-            if (!s.unity_layout) return;
-            if (target == s.curve) {
-                if (s.curve->preview || !s.curve->adjust_preview.empty() || s.curve->drag_delta) return;
-                if (const auto* key = s.curve->graph_key_at(at); key && !s.selected_keys.contains(key->id)) {
-                    s.selected_keys = {key->id};
-                    s.timeline->selected_event.reset();
-                    s.timeline->selection_changed();
-                }
-            } else if (target == s.timeline) {
-                for (std::size_t index = 0; index < s.timeline->lanes.size(); ++index) {
-                    if (std::abs(s.timeline->lane_center(index) - at.y()) > 7) continue;
-                    const auto& lane = s.timeline->lanes[index];
-                    const auto key = std::ranges::find_if(lane.track->keys, [&](const auto& entry) {
-                        return std::abs(s.timeline->x(entry.time) - at.x()) <= 6;
-                    });
-                    if (key != lane.track->keys.end() && !s.selected_keys.contains(key->id)) {
-                        s.selected_keys = {key->id};
-                        s.timeline->selected_event.reset();
-                        s.timeline->selection_changed();
-                    }
-                    break;
-                }
-            }
-            unity_context->popup(target->mapToGlobal(at));
-        });
-    };
-    context_for(s.timeline);
-    context_for(s.curve);
-    context_for(channel_tree->viewport());
-    channel_tree->open_keyboard_menu = [channel_tree, unity_context, &s] {
-        auto* row = channel_tree->currentItem();
-        if (!s.unity_layout || !row || row->text(1).isEmpty() || unity_context->isVisible()) return false;
-        const QPersistentModelIndex anchored_row(channel_tree->currentIndex().siblingAtColumn(0));
-        const auto menu_cell = channel_tree->visualRect(channel_tree->currentIndex().siblingAtColumn(1));
-        if (!menu_cell.intersects(channel_tree->viewport()->rect())) return false;
-        QObject::connect(unity_context, &QMenu::aboutToHide, channel_tree, [channel_tree, anchored_row] {
-            QTimer::singleShot(0, channel_tree, [channel_tree, anchored_row] {
-                if (!anchored_row.isValid() || !channel_tree->isVisible() || !channel_tree->window()->isActiveWindow() ||
-                    channel_tree->currentIndex().siblingAtColumn(0) != anchored_row || QApplication::activePopupWidget())
-                    return;
-                const auto* focus = QApplication::focusWidget();
-                if (!focus || focus == channel_tree || channel_tree->isAncestorOf(focus))
-                    channel_tree->setFocus(Qt::PopupFocusReason);
-            });
-        }, Qt::SingleShotConnection);
-        unity_context->popup(channel_tree->viewport()->mapToGlobal(menu_cell.bottomLeft()));
-        return true;
-    };
-    connect(channel_tree, &QTreeWidget::itemClicked, this, [=, &s](QTreeWidgetItem*, int column) {
-        if (s.unity_layout && column == 1) unity_context->popup(QCursor::pos());
-    });
-    class DockStripLayoutObserver final : public QObject {
-    public:
-        DockStripLayoutObserver(QMainWindow& owner, QDockWidget& dock, QTimer& timer)
-            : QObject(&dock), timer_(&timer) {
-            owner.installEventFilter(this);
-            dock.installEventFilter(this);
-        }
-
-        bool eventFilter(QObject* target, QEvent* event) override {
-            if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Move ||
-                event->type() == QEvent::Resize || event->type() == QEvent::Show ||
-                event->type() == QEvent::Hide)
-                if (timer_) timer_->start(0);
-            return QObject::eventFilter(target, event);
-        }
-
-    private:
-        QPointer<QTimer> timer_;
-    };
-    new DockStripLayoutObserver(owner, *this, *dock_strip_sync);
-    s.select_layout = [=, &s, this](bool unity) {
-        s.unity_layout = unity;
-        schedule_dock_strip();
-        s.show_expanded_group_keys = QSettings("DynaMo", "DynaMo").value(group_keys_setting(unity), unity).toBool();
-        const QSignalBlocker group_keys_blocker(expanded_group_keys);
-        expanded_group_keys->setChecked(s.show_expanded_group_keys);
-        const auto& preset = unity ? TimelineLayoutProfile::unity : TimelineLayoutProfile::spine;
-        pick_unity->setChecked(unity);
-        pick_spine->setChecked(!unity);
-        view_tabs->setVisible(preset.top_views);
-        if (unity) {
-            unity_title_row->addWidget(lock);
-            unity_title_row->addWidget(panel_menu);
-            setTitleBarWidget(unity_title_bar);
-            unity_title_bar->show();
-        } else {
-            setTitleBarWidget(standard_title);
-            unity_title_bar->hide();
-            heading->addWidget(lock);
-            heading->addWidget(panel_menu);
-        }
-        lock->setVisible(unity);
-        panel_menu->show();
-        unity_commands->menuAction()->setVisible(unity);
-        compact_menu->menuAction()->setVisible(unity);
-        toolbar->setVisible(preset.tools);
-        unity_header->setVisible(unity);
-        unity_footer->setVisible(preset.bottom_views);
-        add_property->setVisible(unity);
-        s.add_property_scope->setVisible(unity);
-        grouping->setVisible(unity);
-        ruler_menu->menuAction()->setVisible(unity);
-        time_scroll->zoom_handles = unity;
-        scroll_left->setVisible(unity);
-        scroll_right->setVisible(unity);
-        place_ruler_menu(tabs->currentIndex() == 0 ? s.timeline : s.curve);
-        channel_column->setContentsMargins(unity ? TimelineLayoutProfile::unity_left_inset : 0, 0, 0, 0);
-        channel_tree->setColumnCount(unity ? 2 : 1);
-        channel_tree->setAlternatingRowColors(unity);
-        if (unity) {
-            channel_tree->header()->setStretchLastSection(false);
-            channel_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-            channel_tree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-            channel_tree->header()->resizeSection(1, 23);
-        }
-        for (auto* control : std::array<QWidget*, 4>{zoom_out, zoom_slider, zoom_in, zoom_fit})
-            control->setVisible(preset.zoom_controls);
-        static_cast<TimelineClipPicker*>(s.clips)->unity_layout = unity;
-        s.clips->setSizePolicy(unity ? QSizePolicy::Preferred : QSizePolicy::Ignored, QSizePolicy::Fixed);
-        if (unity) {
-            unity_top->insertWidget(2, transport_bar);
-            unity_clip_row->insertWidget(0, s.clips);
-            s.animations_panel->hide();
-        } else {
-            channel_column->insertWidget(0, transport_bar, 0, Qt::AlignLeft);
-            clip_dock_layout->addWidget(s.clips);
-        }
-        transport_bar->show();
-        s.clips->show();
-        for (auto* button : transport_bar->findChildren<QToolButton*>())
-            button->setVisible(!unity || (button->objectName() != "animation.play_reverse" &&
-                                           button->objectName() != "animation.repeat"));
-        transport_bar->setFixedHeight(unity ? TimelineLayoutProfile::unity_header_row_height :
-                                              TimelineLayoutProfile::ruler_height);
-        transport_bar->setFixedWidth(unity ? 5 * (TimelineLayoutProfile::transport_button_width +
-                                                   TimelineLayoutProfile::compact_transport_spacing)
-                                          : TimelineLayoutProfile::transport_width);
-        s.timeline->profile = &preset;
-        s.curve->profile = &preset;
-        for (auto* canvas : {s.timeline, s.curve})
-            canvas->seconds_ruler = QSettings("DynaMo", "DynaMo").value("timeline/unitySecondsRuler", true).toBool();
-        s.dope_scroll->setMinimumHeight(s.timeline->header_height() +
-            (TimelineLayoutProfile::initial_rows + (unity ? 1 : 0)) * TimelineLayoutProfile::row_height);
-        channel_pane->setMinimumWidth(preset.channel_min);
-        if (!unity) channel_pane->setMaximumWidth(QWIDGETSIZE_MAX);
-        s.curve->setMinimumWidth(unity ? TimelineLayoutProfile::timeline_min_width : 0);
-        sheet->set_profile(preset);
-        place_channels(tabs->currentWidget() == s.graph_page);
-        s.refresh_channels();
-        s.draw();
-    };
-    for (const auto& [action, use_unity] : {std::pair{pick_unity, true}, {pick_spine, false}})
-        connect(action, &QAction::triggered, this, [&s, use_unity] {
-            QSettings("DynaMo", "DynaMo").setValue(TimelineLayoutProfile::profile_setting,
-                QString::fromLatin1(use_unity ? TimelineLayoutProfile::unity.id : TimelineLayoutProfile::spine.id));
-            s.select_layout(use_unity);
-        });
     add("animation.focus_playhead", "Center Playhead", {}, {}, [&s] {
         auto* canvas = s.timeline->isVisible() ? s.timeline : s.curve;
         const auto position = static_cast<double>(s.playback.time()) / static_cast<double>(canvas->duration);
@@ -4622,7 +4049,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
 
     panel_commands->addAction("Animations", &owner, [&s] {
-        if (!s.unity_layout) s.animations_panel->show();
+        s.animations_panel->show();
         s.clips->setFocus();
     });
     for (const auto& [label, id] : {std::pair{"Stop", "animation.stop"},
@@ -4914,6 +4341,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                               s.timeline->selected_event.reset();
                               const QSignalBlocker block(s.hierarchy);
                               s.hierarchy->clearSelection();
+                              s.refresh_key_details();
                               s.timeline->update();
                               s.curve->update();
                           }
@@ -4945,12 +4373,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     const auto expansion = [&s](QTreeWidgetItem* item, bool expanded) {
         const ObjectId group{item->data(0, Qt::UserRole).toULongLong(),
                              item->data(0, Qt::UserRole + 1).toULongLong()};
-        const auto component = item->data(0, Qt::UserRole + 3).toString();
-        if (!group && component.isEmpty()) return;
-        if (!component.isEmpty()) {
-            if (expanded) s.collapsed_components.erase(component);
-            else s.collapsed_components.insert(component);
-        } else if (expanded)
+        if (!group) return;
+        if (expanded)
             s.collapsed.erase(group);
         else
             s.collapsed.insert(group);
@@ -4990,11 +4414,19 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         item->setToolButtonStyle(Qt::ToolButtonIconOnly);
         item->setIcon(timeline_icon(*item, symbol));
         item->setIconSize(QSize(12, 12));
+        item->setProperty("timelineBinding", action);
         item->setToolTip(title);
         item->setAccessibleName(title);
-        item->setFixedSize(TimelineLayoutProfile::transport_button_width, TimelineLayoutProfile::ruler_height - 1);
+        item->setFixedSize(TimelineLayout::transport_button_width, TimelineLayout::ruler_height - 1);
         if (action == "animation.play_forward") item->setObjectName("dynamo.play");
         else item->setObjectName(action);
+        if (action == "animation.play_reverse" || action == "animation.next_key") {
+            auto* gap = new QWidget(transport_bar);
+            gap->setFixedWidth(TimelineLayout::playback_group_gap);
+            transport_bar->gaps.append(gap);
+            transport->addWidget(gap);
+        }
+        transport_bar->controls.append(item);
         transport->addWidget(item);
         connect(item, &QToolButton::clicked, this,
                 [&registry, action, &s] {
@@ -5003,13 +4435,33 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                 });
         return item;
     };
-    for (const auto& control : TimelineLayoutProfile::transport) {
+    for (const auto& control : TimelineLayout::transport) {
         auto* item = button(QString::fromLatin1(control.label), QString::fromLatin1(control.action),
                             QString::fromUtf8(control.symbol));
         if (item->objectName() == "animation.repeat") s.repeat_button = item;
     }
     s.repeat_button->setCheckable(true);
     s.repeat_button->setChecked(s.looping);
+    auto* more = new QToolButton(transport_bar);
+    transport_bar->more = more;
+    more->setText("…");
+    more->setAccessibleName("More playback controls");
+    more->setToolTip(more->accessibleName());
+    more->setFixedSize(TimelineLayout::transport_button_width, TimelineLayout::ruler_height - 1);
+    auto* playback_menu = new QMenu(more);
+    more->setMenu(playback_menu);
+    more->setPopupMode(QToolButton::InstantPopup);
+    connect(playback_menu, &QMenu::aboutToShow, this, [transport_bar, playback_menu] {
+        playback_menu->clear();
+        for (auto* control : transport_bar->controls) {
+            if (!control->isHidden()) continue;
+            auto* action = playback_menu->addAction(control->accessibleName(), control, &QToolButton::click);
+            action->setEnabled(control->isEnabled());
+            action->setCheckable(control->isCheckable());
+            action->setChecked(control->isChecked());
+        }
+    });
+    transport->addWidget(more);
     transport->addStretch();
     add("animation.refresh_tracks", "Refresh Tracks", {}, {}, [&s] {
         s.refresh_channels();
@@ -5018,7 +4470,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* mode_group = new QActionGroup(toolbar);
     s.timing_modes = mode_group;
     const auto exclusive = QSettings("DynaMo", "DynaMo")
-        .value(TimelineLayoutProfile::exclusive_timing_setting, true).toBool();
+        .value(TimelineLayout::exclusive_timing_setting, true).toBool();
     mode_group->setExclusionPolicy(exclusive ? QActionGroup::ExclusionPolicy::ExclusiveOptional
                                              : QActionGroup::ExclusionPolicy::None);
     add("animation.timing_shift", "Toggle Shift Mode", {}, {}, [&s] {
@@ -5050,19 +4502,15 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         if (s.sync_time_action) s.sync_time_action->setChecked(s.sync_time_views);
         if (s.sync_time_views) update_time_view(active_canvas());
     });
-    add("animation.lock_channels", "Lock Channel Selection", {}, {}, [&s, lock] {
+    add("animation.lock_channels", "Lock Channel Selection", {}, {}, [&s] {
         if (s.locked_channels) s.locked_channels.reset();
         else {
             const auto selection = s.viewport.selected_objects();
             s.locked_channels.emplace(selection.begin(), selection.end());
         }
-        lock->setChecked(s.locked_channels.has_value());
         if (s.lock_channels_action) s.lock_channels_action->setChecked(s.locked_channels.has_value());
         s.refresh_channels();
         s.draw();
-    });
-    connect(lock, &QToolButton::clicked, this, [&registry] {
-        static_cast<void>(registry.invoke("animation.lock_channels"));
     });
     static constexpr const char* animation_root[] = {"animation.create"};
     static constexpr const char* playback[] = {
@@ -5105,19 +4553,25 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         ui::MenuSection{"Audio", "dynamo.animation-menu.audio", audio},
         ui::MenuSection{"Timeline", "dynamo.animation-menu.timeline", timeline}};
     ui::organize_menu(*menu, std::span{animation_root}, std::span{animation_sections});
-    const auto add_group = [&](std::size_t group, std::span<const TimelineLayoutProfile::Control> controls) {
+    const auto add_group = [&](std::size_t group, std::span<const TimelineLayout::Control> controls) {
         for (const auto& control : controls) {
             auto* item = toolbar->append(group, QString::fromUtf8(control.label));
             if (control.action) {
                 const auto id = QString::fromLatin1(control.action);
-                if (controls.data() != TimelineLayoutProfile::modes)
+                auto binding = id;
+                // Both timeline contexts share the same profile category and command name.
+                if (controls.data() == TimelineLayout::clipboard)
+                    binding = id.chopped(5) + ".dopesheet";
+                if (id.startsWith("animation.interpolation.")) binding += ".dopesheet";
+                item->setProperty("timelineBinding", binding);
+                if (controls.data() != TimelineLayout::modes)
                     connect(item, &QAction::triggered, this, [&registry, id] {
                     static_cast<void>(registry.invoke(id));
                 });
                 if (control.needs_keys) s.key_toolbar_actions.push_back(item);
-                if (&control == &TimelineLayoutProfile::views[0])
+                if (&control == &TimelineLayout::views[0])
                     item->setToolTip("Expand every visible object group in the channel tree");
-            } else if (&control == &TimelineLayoutProfile::filters[0]) {
+            } else if (&control == &TimelineLayout::filters[0]) {
                 item->setMenu(filters);
                 toolbar->button_for(item)->setPopupMode(QToolButton::InstantPopup);
             } else {
@@ -5125,7 +4579,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                 item->setToolTip(QStringLiteral("Coming soon (yakında)"));
 
             }
-            if (controls.data() == TimelineLayoutProfile::time) {
+            if (controls.data() == TimelineLayout::time) {
                 const auto index = static_cast<std::size_t>(&control - controls.data());
                 item->setEnabled(true);
                 if (index == 0) {
@@ -5138,12 +4592,14 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                     const auto field = index - 1;
                     auto* box = new QWidget(toolbar);
                     auto* fields = new QHBoxLayout(box);
-                    fields->setContentsMargins(0, 0, 0, 0);
-                    fields->setSpacing(2);
+                    // Keep each pair together. The toolbar's trailing stretch takes surplus width.
+                    box->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+                    fields->setContentsMargins(field == 0 ? 2 : 8, 0, 0, 0);
+                    fields->setSpacing(4);
                     auto* number = new TimelineNumber(box);
                     number->setObjectName(QStringLiteral("dynamo.timeline.time.%1").arg(field));
                     number->setAccessibleName(item->text());
-                    number->setFixedWidth(TimelineLayoutProfile::time_field_width);
+                    number->setFixedWidth(TimelineLayout::time_field_width);
                     number->setAlignment(Qt::AlignRight);
                     if (field != 0) {
                         auto* label = new QLabel(item->text(), box);
@@ -5178,29 +4634,16 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                 button->setToolButtonStyle(Qt::ToolButtonIconOnly);
                 button->setAccessibleName(item->text());
                 item->setIcon(timeline_icon(*button, QString::fromUtf8(control.symbol)));
-                const auto label = item->text();
-                const auto shortcut = label == "Copy" ? QKeySequence(QKeySequence::Copy).toString(QKeySequence::NativeText)
-                    : label == "Cut" ? QKeySequence(QKeySequence::Cut).toString(QKeySequence::NativeText)
-                    : label == "Delete" ? QKeySequence(Qt::Key_Delete).toString(QKeySequence::NativeText)
-                    : label == "Stepped" || label == "Linear" || label == "Bezier"
-                        ? QKeySequence((input::primary_modifier() | Qt::AltModifier) |
-                              (label == "Stepped" ? Qt::Key_1 : label == "Linear" ? Qt::Key_2 : Qt::Key_3))
-                              .toString(QKeySequence::NativeText)
-                        : QStringLiteral("No shortcut");
-                item->setToolTip(label + QStringLiteral(" · ") + shortcut +
-                    (control.action ? QString{} : QStringLiteral(" · Coming soon (yakında)")) +
-                    (label == "Expand" ? QStringLiteral(" · Expand all channel groups") : QString{}));
             }
-            if (&control == &TimelineLayoutProfile::filters[1]) {
+            if (&control == &TimelineLayout::filters[1]) {
                 s.lock_channels_action = item;
                 item->setCheckable(true);
-                connect(item, &QAction::toggled, lock, &QToolButton::setChecked);
             }
-            if (&control == &TimelineLayoutProfile::sync[0]) {
+            if (&control == &TimelineLayout::sync[0]) {
                 s.sync_time_action = item;
                 item->setCheckable(true);
             }
-            if (controls.data() == TimelineLayoutProfile::modes) {
+            if (controls.data() == TimelineLayout::modes) {
                 item->setCheckable(true);
                 mode_group->addAction(item);
                 if (item->text() == "Shift")
@@ -5213,27 +4656,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                 if (item->text() == "Adjust")
                     connect(item, &QAction::toggled, this, [&s](bool enabled) { s.timing_adjust = enabled; });
             }
-            if (controls.data() != TimelineLayoutProfile::time || &control >= &TimelineLayoutProfile::time[2])
-                unity_groups[group]->addAction(item);
         }
     };
-    for (std::size_t group = 0; group < std::size(TimelineLayoutProfile::groups); ++group)
-        add_group(group, TimelineLayoutProfile::groups[group]);
-    for (const auto& [label, id] : {std::pair{"Offset Selected Key Times…", "animation.offset_time"},
-                                   {"Scale Selected Key Times…", "animation.scale_time"},
-                                   {"Set Loop Start at Playhead", "animation.loop_start"},
-                                   {"Set Loop End at Playhead", "animation.loop_end"}}) {
-        const auto group = QString::fromLatin1(id).startsWith("animation.loop_") ? 6u : 5u;
-        unity_groups[group]->addAction(QString::fromLatin1(label), this, [&registry, id] {
-            static_cast<void>(registry.invoke(QString::fromLatin1(id)));
-        });
-    }
-    auto* paste = unity_groups[3]->addAction("Paste Keys at Playhead", this, [&registry] {
-        static_cast<void>(registry.invoke("animation.paste_keys"));
-    });
-    connect(unity_groups[3], &QMenu::aboutToShow, this, [&s, paste] {
-        paste->setEnabled(s.animating() && s.data && !s.clipboard.empty());
-    });
+    for (std::size_t group = 0; group < std::size(TimelineLayout::groups); ++group)
+        add_group(group, TimelineLayout::groups[group]);
     toolbar->fit();
     s.timeline->edit_event = [&s](std::uint64_t id, std::optional<AnimationTick> tick) {
         s.change_event(id, tick);
@@ -5279,6 +4705,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         canvas->setAccessibleName(canvas == s.timeline ? "Dopesheet keys" : "Animation curves");
         canvas->setFocusPolicy(Qt::StrongFocus);
         canvas->selection_changed = [&s] {
+            s.refresh_key_details();
             if (s.offset_gesture && s.offset_gesture->selection != s.selected_keys)
                 s.offset_gesture.reset();
             for (auto* item : s.key_toolbar_actions)
@@ -5297,7 +4724,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.refresh_channels();
         s.draw();
     });
-    connect(s.channels, &QComboBox::currentIndexChanged, this, [&s] { s.draw(); });
+    connect(s.channels, &QComboBox::currentIndexChanged, this, [&s] {
+        s.highlight_channel();
+        s.draw();
+    });
     connect(s.channels, &QComboBox::activated, this, [&s](int row) {
         if (!s.data || row < 0) return;
         const auto index = static_cast<std::size_t>(s.channels->itemData(row).toInt());
@@ -5344,11 +4774,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         else s.stop_audio();
         s.draw();
     });
-    const auto requested = qEnvironmentVariable("DYNAMO_TIMELINE_PROFILE",
-        QSettings("DynaMo", "DynaMo").value(TimelineLayoutProfile::profile_setting,
-            QStringLiteral("unity")).toString());
     s.load_preferences();
-    s.select_layout(requested != "spine");
+    QWidget::setTabOrder(view_tabs, s.timeline);
+    QWidget::setTabOrder(s.timeline, s.curve);
+    place_channels(tabs->currentWidget() == s.graph_page);
     refresh();
 }
 void AnimationPanel::register_views(QMenu& menu, input::ActionRegistry& registry) {
@@ -5357,8 +4786,8 @@ void AnimationPanel::register_views(QMenu& menu, input::ActionRegistry& registry
     auto* tabs = findChild<QTabWidget*>();
     auto* animations = registry.menu(menu, {"view.animations", "Animations", "Views", {},
         InputContext::global, false, false, [&s](Trigger) {
-            if (!s.unity_layout) s.animations_panel->setVisible(s.animations_panel->isHidden());
-            if (s.unity_layout || !s.animations_panel->isHidden()) s.clips->setFocus();
+            s.animations_panel->setVisible(s.animations_panel->isHidden());
+            if (!s.animations_panel->isHidden()) s.clips->setFocus();
         }, {}, EditorMode::animate});
     const auto bind = [&](const char* id, const char* label) {
         auto* item = menu.addAction(QString::fromLatin1(label));
@@ -5826,6 +5255,8 @@ bool AnimationPanel::exercise_ffd_keys(ObjectId clip, const std::array<ObjectId,
     const auto original = project.object(clip);
     if (!original) return fail(__LINE__);
     const auto same_pending = [&](const std::array<Vector2, 2>& expected) {
+        if (s.pending_button->isHidden() || s.pending_button->text() != "4 unkeyed" ||
+            s.auto_key_button->isChecked() != s.auto_key) return fail(__LINE__);
         if (s.pending.size() != 4 || s.pending_time != 24000) return fail(__LINE__);
         for (std::size_t i = 0; i < bindings.size(); ++i) {
             for (const auto& [channel, value] : {std::pair{AnimationChannel::ffd_x, expected[i].x},
@@ -7023,13 +6454,11 @@ bool AnimationPanel::exercise_dopesheet_scale() {
     const auto first_key_before = project.object(source_id);
     const auto first_key_revision = project.revision();
     const auto first_key_history = project.history_usage().undo_entries;
-    auto* property_button = s.add_property_button;
     auto* property_menu = window()->findChild<QAction*>("dynamo.timeline.add_property_menu");
-    if (s.unity_layout ? !property_button->isVisible() : !property_menu || !property_menu->isVisible() ||
-        !qobject_cast<QMenu*>(property_menu->parent())) return fail("Add Property profile entry point");
+    if (!property_menu || !property_menu->isVisible() ||
+        !qobject_cast<QMenu*>(property_menu->parent())) return fail("Add Property menu entry point");
     const auto open_picker = [&] {
-        if (s.unity_layout) property_button->click();
-        else property_menu->trigger();
+        property_menu->trigger();
     };
     const auto choose_property = [&](bool duplicate) {
         bool checked = false;
@@ -7068,13 +6497,13 @@ bool AnimationPanel::exercise_dopesheet_scale() {
         open_picker();
         return checked;
     };
-    if (!property_button->isEnabled() || !property_menu || !property_menu->isEnabled() ||
-        s.add_property_scope->text() != "Clip: Idle" || !property_menu->text().contains("Idle"))
+    if (!property_menu || !property_menu->isEnabled() ||
+        property_menu->toolTip() != "Clip: Idle" || !property_menu->text().contains("Idle"))
         return fail("Add Property shows the exact writable clip before invocation");
     s.viewport.select_object({});
     s.panel.refresh();
-    if (property_button->isEnabled() || property_menu->isEnabled() ||
-        !s.add_property_scope->text().contains("Select an animatable object"))
+    if (property_menu->isEnabled() ||
+        !property_menu->toolTip().contains("Select an animatable object"))
         return fail("Add Property explains missing selection before invocation");
     s.viewport.select_object(target_object);
     s.panel.refresh();
@@ -7121,15 +6550,15 @@ bool AnimationPanel::exercise_dopesheet_scale() {
             dialog->reject();
         }
     });
-    if (property_button->isEnabled() || property_menu->isEnabled() ||
-        !s.add_property_scope->text().contains("Pinned source") || !property_menu->text().contains("Pinned source"))
+    if (property_menu->isEnabled() ||
+        !property_menu->toolTip().contains("Pinned source") || !property_menu->text().contains("Pinned source"))
         return fail("Add Property explains the pin before invocation");
     open_picker();
     QCoreApplication::processEvents();
     if (opened_on_pin || project.revision() != pin_revision || project.object(source_id) != added_record ||
         project.history_usage().undo_entries != pin_history.undo_entries ||
         project.history_usage().redo_entries != pin_history.redo_entries ||
-        !s.add_property_scope->text().contains("Clip: Idle"))
+        !property_menu->toolTip().contains("Clip: Idle"))
         return fail("Add Property pinned write is rejected");
     qInfo("Native Add Property clip and blockers are visible before invocation");
     qInfo("Native Add Property first key, exact Undo/Redo, duplicate and external pin rejection verified");
@@ -7145,271 +6574,27 @@ bool AnimationPanel::exercise_timeline_layout() {
     if (!s.animating()) s.mode();
     if (!s.animating()) return fail(__LINE__);
     QSettings settings("DynaMo", "DynaMo");
-    const auto saved_width = settings.value(TimelineLayoutProfile::channel_width_setting);
+    const auto saved_width = settings.value(TimelineLayout::channel_width_setting);
     const auto restore_settings = qScopeGuard([&] {
-        if (saved_width.isValid()) settings.setValue(TimelineLayoutProfile::channel_width_setting, saved_width);
-        else settings.remove(TimelineLayoutProfile::channel_width_setting);
+        if (saved_width.isValid()) settings.setValue(TimelineLayout::channel_width_setting, saved_width);
+        else settings.remove(TimelineLayout::channel_width_setting);
     });
     const auto panel_minimum = widget()->minimumWidth();
     const auto panel_maximum = widget()->maximumWidth();
-    if (qEnvironmentVariableIsSet("DYNAMO_TIMELINE_PROFILE_SWITCH")) {
-        const auto profile_key = TimelineLayoutProfile::profile_setting;
-        constexpr auto group_key = "timeline/unityGroupByBone";
-        const auto previous_profile = settings.value(profile_key);
-        const auto previous_grouping = settings.value(group_key);
-        const auto restore_profile = qScopeGuard([&] {
-            if (previous_profile.isValid()) settings.setValue(profile_key, previous_profile);
-            else settings.remove(profile_key);
-            if (previous_grouping.isValid()) settings.setValue(group_key, previous_grouping);
-            else settings.remove(group_key);
-        });
-        auto* unity_choice = window()->findChild<QAction*>("dynamo.timeline.layout.unity");
-        auto* spine_choice = window()->findChild<QAction*>("dynamo.timeline.layout.spine");
-        auto* group_choice = findChild<QAction*>("dynamo.timeline.unity.group");
-        auto* header = findChild<QWidget*>("dynamo.timeline.unity.header");
-        auto* tools = findChild<QWidget*>("dynamo.timeline.tools");
-        auto* views = findChild<QTabBar*>("dynamo.timeline.unity.views");
-        auto* add_property = findChild<QPushButton*>("dynamo.timeline.add_property");
-        auto* range = static_cast<TimelineRange*>(findChild<QScrollBar*>("dynamo.timeline.time_scroll"));
-        auto* split = static_cast<TimelineSplit*>(s.dope_scroll->widget());
-        if (!unity_choice || !spine_choice || !group_choice || !header || !tools || !views ||
-            !add_property || !range || !split) return fail(__LINE__);
-        widget()->setFixedWidth(850);
-        unity_choice->trigger();
-        group_choice->setChecked(false);
-        QCoreApplication::processEvents();
-        const auto capture = widget()->grab();
+    auto* view_tabs = findChild<QTabBar*>("dynamo.timeline.views");
+    if (!view_tabs || !view_tabs->isVisible() || view_tabs->count() != 2 ||
+        view_tabs->tabText(0) != "Graph" || view_tabs->tabText(1) != "Dopesheet")
+        return fail(__LINE__);
+    if (AnimationCanvas::grid_interval(10, 120, 20) != 2 ||
+        AnimationCanvas::grid_interval(10, 80, 20) != 2.5 ||
+        AnimationCanvas::grid_interval(2000, 100, 20) != 500) return fail(__LINE__);
+    if (s.curve->y(s.curve->high) < s.curve->ruler_height() + 8 ||
+        std::abs(s.curve->value(s.curve->y(0.75)) - 0.75) > 1e-8) return fail(__LINE__);
+    if (!s.active_track() || s.curve->active_channel.isEmpty() ||
+        s.curve->active_channel != s.channels->currentText()) return fail(__LINE__);
+    if (qEnvironmentVariableIsSet("DYNAMO_TIMELINE_KEYBOARD")) {
         const auto revision = s.viewport.document().revision();
         const auto clip = s.id;
-        if (capture.isNull() || settings.value(profile_key).toString() != "unity" ||
-            !header->isVisible() || tools->isVisible() || !views->isVisible() ||
-            !add_property->isVisible() || !s.add_property_scope->isVisible() ||
-            s.hierarchy->columnCount() != 2 || !s.hierarchy->alternatingRowColors() ||
-            !s.hierarchy->topLevelItem(0)->text(0).contains(" : ") ||
-            s.timeline->ruler_label(25).isEmpty()) return fail(__LINE__);
-        auto* groups_show = findChild<QAction*>("dynamo.timeline.expanded_group_keys");
-        if (!groups_show || !s.overview->text().isEmpty()) return fail(__LINE__);
-        const auto expanded_setting = settings.value("timeline/unityExpandedGroupKeys");
-        const auto order_setting = settings.value(s.channel_order_setting());
-        const auto order_key = s.channel_order_setting();
-        const auto restore_rows = qScopeGuard([&] {
-            if (expanded_setting.isValid()) settings.setValue("timeline/unityExpandedGroupKeys", expanded_setting);
-            else settings.remove("timeline/unityExpandedGroupKeys");
-            if (order_setting.isValid()) settings.setValue(order_key, order_setting);
-            else settings.remove(order_key);
-        });
-        settings.remove(order_key);
-        groups_show->setChecked(true);
-        s.refresh_channels();
-        if (!s.hierarchy->topLevelItem(0)->text(0).startsWith("Root :") ||
-            s.timeline->bone_keys.empty() || s.timeline->bone_keys.front().times.empty()) return fail(__LINE__);
-        groups_show->setChecked(false);
-        if (s.timeline->bone_keys.front().times.size() != 0) return fail(__LINE__);
-        groups_show->setChecked(true);
-        auto* channel_tree = static_cast<DopesheetChannels*>(s.hierarchy);
-        const auto source = channel_tree->visualItemRect(channel_tree->topLevelItem(0)).center();
-        const auto destination = channel_tree->visualItemRect(channel_tree->topLevelItem(1)).bottomLeft() + QPoint(32, -1);
-        const auto mouse = [](QWidget* target, QEvent::Type type, QPoint point, Qt::MouseButton button, Qt::MouseButtons buttons) {
-            QMouseEvent event(type, point, target->mapToGlobal(point), button, buttons, {});
-            QApplication::sendEvent(target, &event);
-        };
-        mouse(channel_tree->viewport(), QEvent::MouseButtonPress, source, Qt::LeftButton, Qt::LeftButton);
-        mouse(channel_tree->viewport(), QEvent::MouseMove, destination, Qt::NoButton, Qt::LeftButton);
-        mouse(channel_tree->viewport(), QEvent::MouseButtonRelease, destination, Qt::LeftButton, {});
-        QCoreApplication::processEvents();
-        if (!s.hierarchy->topLevelItem(0)->text(0).startsWith("Torso :") ||
-            settings.value(order_key).toStringList().size() != 2) return fail(__LINE__);
-        settings.remove(order_key);
-        s.refresh_channels();
-        group_choice->setChecked(true);
-        if (s.hierarchy->topLevelItem(0)->text(0).contains(" : ")) return fail(__LINE__);
-        group_choice->setChecked(false);
-        auto* picker = static_cast<TimelineClipPicker*>(s.clips);
-        const int clip_index = picker->currentIndex();
-        const auto original_name = picker->itemText(clip_index);
-        picker->setItemText(clip_index, "Beacon Idle Animation");
-        picker->updateGeometry();
-        const auto header_evidence = qEnvironmentVariable("DYNAMO_TIMELINE_HEADER_EVIDENCE");
-        for (const auto [width, channel_width] : {std::pair{480, TimelineLayoutProfile::unity.channel_min},
-                                                  std::pair{1200, 480}}) {
-            widget()->setFixedWidth(width);
-            QCoreApplication::processEvents();
-            split->setSizes({channel_width, width - channel_width - split->handleWidth()});
-            QCoreApplication::processEvents();
-            const auto fits_row = [header](QWidget* control, bool second) {
-                if (!control->isVisible()) return false;
-                const QRect bounds(control->mapTo(header, QPoint{}), control->size());
-                const int middle = TimelineLayoutProfile::unity_header_row_height;
-                return header->rect().contains(bounds) && (second ? bounds.top() >= middle : bounds.bottom() < middle);
-            };
-            if (split->sizes().front() < TimelineLayoutProfile::unity.channel_min ||
-                !fits_row(s.unity_frame, false) || !fits_row(s.unity_record, false) ||
-                !fits_row(s.unity_samples, true) || !fits_row(picker, true) ||
-                (width == 480 ? !picker->visible_label().endsWith(QChar(0x2026))
-                              : picker->visible_label() != picker->currentText())) {
-                qWarning() << "Unity header geometry" << width << split->sizes() << header->size()
-                           << s.unity_frame->geometry() << s.unity_record->geometry()
-                           << s.unity_samples->geometry() << picker->geometry()
-                           << picker->visible_label() << picker->currentText();
-                return fail(__LINE__);
-            }
-            for (auto* button : header->findChildren<QToolButton*>()) {
-                if (button->isHidden() && (button->objectName() == "animation.repeat" ||
-                                           button->objectName() == "animation.play_reverse")) continue;
-                const bool second = button->parentWidget() == header && button != s.unity_record;
-                if (!fits_row(button, second)) {
-                    qWarning() << "Unity header button outside its row" << button->objectName()
-                               << button->accessibleName() << button->mapTo(header, QPoint{})
-                               << button->size() << header->size();
-                    return fail(__LINE__);
-                }
-            }
-            if (!header_evidence.isEmpty() &&
-                !write_timeline_capture(QDir(header_evidence).filePath(QString("unity-header-%1.png").arg(width)),
-                                        widget()->grab().toImage())) return fail(__LINE__);
-        }
-        picker->setItemText(clip_index, original_name);
-        widget()->setFixedWidth(480);
-        split->setSizes({TimelineLayoutProfile::unity.channel_min, 480 - TimelineLayoutProfile::unity.channel_min});
-        QCoreApplication::processEvents();
-        qInfo("Native Unity Timeline controls remain on two rows and the clip name elides at minimum width");
-        views->setCurrentIndex(1);
-        if (!s.curve->isVisible()) return fail(__LINE__);
-        auto* graph_context = findChild<QMenu*>("dynamo.timeline.context");
-        if (!graph_context) return fail(__LINE__);
-        QAction* linear = nullptr;
-        for (auto* section : graph_context->actions())
-            if (section->menu())
-                for (auto* action : section->menu()->actions())
-                    if (action->text() == "Linear") linear = action;
-        if (!linear) return fail(__LINE__);
-        for (const int width : {480, 1200}) {
-            widget()->setFixedWidth(width);
-            QCoreApplication::processEvents();
-            if (!s.curve->track || s.curve->track->keys.size() < 2) return fail(__LINE__);
-            const auto first_key = s.curve->track->keys[0];
-            const auto target_key = s.curve->track->keys[1];
-            if (target_key.interpolation == Interpolation::linear) return fail(__LINE__);
-            const auto target_at = QPointF(s.curve->x(target_key.time),
-                s.curve->y(std::get<double>(target_key.value))).toPoint();
-            const auto popup = [&](QPoint at) {
-                QContextMenuEvent event(QContextMenuEvent::Mouse, at, s.curve->mapToGlobal(at));
-                QApplication::sendEvent(s.curve, &event);
-                return graph_context->isVisible();
-            };
-            const auto before = s.viewport.document().object(s.id);
-            const auto stamp = s.viewport.document().revision();
-            const auto history = s.viewport.document().history_usage();
-            const std::set multi{first_key.id, target_key.id};
-            s.selected_keys = multi;
-            if (!popup(target_at) || s.selected_keys != multi) return fail(__LINE__);
-            graph_context->hide();
-            const QPoint blank(s.curve->gutter() + 12, 24);
-            if (s.curve->graph_key_at(blank) || !popup(blank) || s.selected_keys != multi ||
-                s.viewport.document().revision() != stamp ||
-                s.viewport.document().history_usage().undo_entries != history.undo_entries ||
-                s.viewport.document().history_usage().redo_entries != history.redo_entries) return fail(__LINE__);
-            graph_context->hide();
-            s.selected_keys = {first_key.id};
-            if (!popup(target_at) || s.selected_keys != std::set{target_key.id} || !linear->isEnabled())
-                return fail(__LINE__);
-            linear->trigger();
-            graph_context->hide();
-            if (!before) return fail(__LINE__);
-            auto expected = *before;
-            for (auto& track : std::get<AnimationDefinition>(expected.rig).tracks)
-                for (auto& key : track.keys)
-                    if (key.id == target_key.id) key.interpolation = Interpolation::linear;
-            if (s.viewport.document().object(s.id) != expected || s.viewport.document().revision() != stamp + 1 ||
-                s.viewport.document().history_usage().undo_entries != history.undo_entries + 1 ||
-                !s.actions.invoke("history.undo") || s.viewport.document().object(s.id) != before)
-                return fail(__LINE__);
-            qInfo() << "Native Unity Curves context target, multiple selection, empty space and single Undo verified at" << width;
-        }
-        views->setCurrentIndex(0);
-        widget()->setFixedWidth(480);
-        if (!s.timeline->isVisible() || !range->zoom_handles) return fail(__LINE__);
-        const auto old_minimum = s.dope_scroll->minimumHeight();
-        const auto old_maximum = s.dope_scroll->maximumHeight();
-        s.dope_scroll->setFixedHeight(s.timeline->header_height() + TimelineLayoutProfile::row_height);
-        QCoreApplication::processEvents();
-        auto* vertical = s.dope_scroll->verticalScrollBar();
-        if (!vertical->isVisible() || vertical->maximum() < 1) return fail(__LINE__);
-        vertical->setValue(0);
-        s.dope_scroll->setMinimumHeight(old_minimum);
-        s.dope_scroll->setMaximumHeight(old_maximum);
-        QCoreApplication::processEvents();
-        const auto original_playhead = s.playback.time();
-        const int start_x = static_cast<int>(s.timeline->x(original_playhead));
-        const int dest_x = static_cast<int>(s.timeline->x(s.timeline->duration / 2));
-        mouse(s.timeline, QEvent::MouseButtonPress, {start_x - 5, 4}, Qt::LeftButton, Qt::LeftButton);
-        if (!s.timeline->scrubbing || s.playback.time() != original_playhead) return fail(__LINE__);
-        mouse(s.timeline, QEvent::MouseMove, {dest_x, 4}, Qt::NoButton, Qt::LeftButton);
-        mouse(s.timeline, QEvent::MouseButtonRelease, {dest_x, 4}, Qt::LeftButton, {});
-        if (s.playback.time() != s.timeline->time(dest_x) || s.timeline->scrubbing) return fail(__LINE__);
-        s.seek(original_playhead);
-        s.draw();
-        range->set_interval(0.25, 0.75);
-        if (s.timeline->zoom != 2.0 || s.timeline->time(s.timeline->gutter()) != s.timeline->duration / 4)
-            return fail(__LINE__);
-        const auto evidence = qEnvironmentVariable("DYNAMO_TIMELINE_MENU_EVIDENCE");
-        if (!evidence.isEmpty()) {
-            QDir directory(evidence);
-            widget()->setFixedWidth(850);
-            range->set_interval(0, 1);
-            QCoreApplication::processEvents();
-            const auto capture_widget = [&](const QString& name, QWidget* target) {
-                return target && write_timeline_capture(directory.filePath(name + ".png"), target->grab().toImage());
-            };
-            const auto capture_menu = [&](const QString& name, QMenu* menu) {
-                QCoreApplication::processEvents();
-                const bool ok = menu && menu->isVisible() && capture_widget(name, menu);
-                if (menu) menu->hide();
-                return ok;
-            };
-            for (const auto& [name, object] : {std::pair{"panel-menu", "dynamo.timeline.panel_menu"},
-                                              {"ruler-menu", "dynamo.timeline.ruler_menu"}}) {
-                auto* button = findChild<QToolButton*>(object);
-                if (!button || !button->menu()) return fail(__LINE__);
-                button->menu()->popup(button->mapToGlobal(button->rect().bottomLeft()));
-                if (!capture_menu(QString::fromLatin1(name), button->menu())) return fail(__LINE__);
-            }
-            auto* context = findChild<QMenu*>("dynamo.timeline.context");
-            const auto row = channel_tree->visualItemRect(channel_tree->topLevelItem(0));
-            const QPoint row_menu(channel_tree->columnWidth(0) + 4, row.center().y());
-            mouse(channel_tree->viewport(), QEvent::MouseButtonPress, row_menu, Qt::LeftButton, Qt::LeftButton);
-            mouse(channel_tree->viewport(), QEvent::MouseButtonRelease, row_menu, Qt::LeftButton, {});
-            if (!capture_menu("channel-menu", context)) return fail(__LINE__);
-            const auto& lane = s.timeline->lanes.front();
-            for (const auto& [name, at] : {
-                    std::pair{QStringLiteral("key-context"), QPoint(static_cast<int>(s.timeline->x(lane.track->keys.front().time)),
-                                                                   s.timeline->lane_center(0))},
-                    {QStringLiteral("empty-context"), QPoint(s.timeline->gutter() + 70, s.timeline->height() - 4)}}) {
-                QContextMenuEvent event(QContextMenuEvent::Mouse, at, s.timeline->mapToGlobal(at));
-                QApplication::sendEvent(s.timeline, &event);
-                if (!capture_menu(name, context)) return fail(__LINE__);
-            }
-            s.auto_key = false;
-            s.draw();
-            if (!capture_widget("record-off", widget())) return fail(__LINE__);
-            s.unity_record->click();
-            if (!s.auto_key || !capture_widget("record-armed", widget())) return fail(__LINE__);
-            const auto bone = s.data->tracks.front().target;
-            s.seek(2000);
-            const std::array gesture{ViewportScene::BoneTransformEdit{bone, {}, {}, {{}, {3, 5}}}};
-            if (!s.bone_edit(gesture) || !s.recording_key || !capture_widget("record-writing", widget()) ||
-                !s.actions.invoke("history.undo")) return fail(__LINE__);
-            s.unity_record->click();
-        }
-        if (evidence.isEmpty() && s.viewport.document().revision() != revision + 4) return fail(__LINE__);
-        const auto revision_before_switch = s.viewport.document().revision();
-        spine_choice->trigger();
-        QCoreApplication::processEvents();
-        if (settings.value(profile_key).toString() != "spine" || s.unity_layout ||
-            header->isVisible() || !tools->isVisible() || views->isVisible() ||
-            add_property->isVisible() || s.hierarchy->columnCount() != 1 || range->zoom_handles ||
-            s.id != clip || s.viewport.document().revision() != revision_before_switch)
-            return fail(__LINE__);
         const auto send_key = [](Qt::Key key, Qt::KeyboardModifiers modifiers = {}) {
             auto* focus = QApplication::focusWidget();
             if (!focus) return false;
@@ -7424,129 +6609,86 @@ bool AnimationPanel::exercise_timeline_layout() {
             }
             return false;
         };
-        auto* spine_tabs = findChild<QTabBar*>("dynamo.timeline.views");
-        if (!spine_tabs) return fail(__LINE__);
-        for (const bool unity : {false, true}) {
-            (unity ? unity_choice : spine_choice)->trigger();
-            auto* view_selector = unity ? views : spine_tabs;
-            for (const int width : {480, 1200}) {
-                widget()->setFixedWidth(width);
-                s.seek(0);
-                s.draw();
-                QCoreApplication::processEvents();
-                s.timeline->window()->activateWindow();
-                QCoreApplication::processEvents();
-                view_selector->setFocus(Qt::TabFocusReason);
-                const auto on_sheet = [&] { return QApplication::focusWidget() == s.timeline; };
-                const auto on_curve = [&] { return QApplication::focusWidget() == s.curve; };
-                if (!send_key(Qt::Key_D, Qt::AltModifier) || !on_sheet()) return fail(__LINE__);
-                view_selector->setFocus(Qt::TabFocusReason);
-                s.selected_keys.clear();
-                if (!tab_to(s.timeline)) return fail(__LINE__);
-                if (!send_key(Qt::Key_A, input::primary_modifier()) || s.selected_keys.empty()) return fail(__LINE__);
-                if (!send_key(Qt::Key_R) || s.playback.time() != animation_time(1, s.data->frames_per_second))
-                    return fail(__LINE__);
-                if (!send_key(Qt::Key_G, Qt::AltModifier) || !on_curve()) return fail(__LINE__);
-                view_selector->setFocus(Qt::TabFocusReason);
-                s.selected_keys.clear();
-                if (!tab_to(s.curve) || !send_key(Qt::Key_A, input::primary_modifier()) ||
-                    s.selected_keys.empty() || !send_key(Qt::Key_R) ||
-                    s.playback.time() != animation_time(2, s.data->frames_per_second) ||
-                    !send_key(Qt::Key_D, Qt::AltModifier) || !on_sheet()) return fail(__LINE__);
-                if (unity) {
-                    auto* tree = s.hierarchy;
-                    auto* row = tree->topLevelItem(0);
-                    auto* peer = tree->topLevelItem(1);
-                    if (!row || !peer || row->text(1).isEmpty()) return fail(__LINE__);
-                    tree->setFocus(Qt::TabFocusReason);
-                    tree->setCurrentItem(row, 0, QItemSelectionModel::ClearAndSelect);
-                    peer->setSelected(true);
-                    const QPersistentModelIndex current(tree->currentIndex());
-                    const auto selected_rows = tree->selectionModel()->selectedRows();
-                    const auto selection = s.selected_keys;
-                    const auto selected_tracks = s.selected_tracks;
-                    const auto revision_at_menu = s.viewport.document().revision();
-                    for (const auto shortcut : {Qt::Key_F10, Qt::Key_Menu}) {
-                        if (!send_key(shortcut, shortcut == Qt::Key_F10 ? Qt::ShiftModifier : Qt::NoModifier) ||
-                            !graph_context->isVisible() || QApplication::activePopupWidget() != graph_context)
-                            return fail(__LINE__);
-                        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
-                        QApplication::sendEvent(QApplication::activePopupWidget(), &escape);
-                        QCoreApplication::processEvents();
-                        if (graph_context->isVisible() || !tree->hasFocus() || tree->currentIndex() != current ||
-                            tree->selectionModel()->selectedRows() != selected_rows || s.selected_keys != selection ||
-                            s.selected_tracks != selected_tracks || s.viewport.document().revision() != revision_at_menu)
-                            return fail(__LINE__);
-                    }
-                    qInfo() << "Native Unity channel menu keyboard access and Escape focus/selection verified at" << width;
-                }
-                qInfo() << "Native Timeline keyboard focus, Tab and view/frame shortcuts verified"
-                        << (unity ? "Unity" : "Spine") << width;
-            }
-        }
-        auto* curve_split = static_cast<TimelineSplit*>(findChild<QSplitter*>("dynamo.timeline.curves_split"));
-        auto* unity_footer = findChild<QWidget*>("dynamo.timeline.unity.footer");
-        if (!curve_split || !unity_footer) return fail(__LINE__);
-        const auto width_key = TimelineLayoutProfile::unity_width_setting;
-        const auto prior_width = settings.value(width_key);
-        const auto restore_width = qScopeGuard([&] {
-            if (prior_width.isValid()) settings.setValue(width_key, prior_width);
-            else settings.remove(width_key);
-        });
-        const auto aligned = [&](TimelineSplit* active) {
-            return active->count() == 2 && active->handle(1)->isVisible() &&
-                active->sizes().front() == unity_footer->width() &&
-                active->handle(1)->mapToGlobal(QPoint{}).x() ==
-                    unity_footer->mapToGlobal(QPoint(unity_footer->width(), 0)).x();
-        };
-        const auto drag_handle = [](TimelineSplit* active, int delta) {
-            auto* handle = active->handle(1);
-            const auto start = handle->mapToGlobal(handle->rect().center());
-            const auto send = [&](QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons buttons) {
-                QMouseEvent event(type, handle->mapFromGlobal(at), at, button, buttons, {});
-                QApplication::sendEvent(handle, &event);
-            };
-            send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
-            send(QEvent::MouseMove, start + QPoint(delta, 0), Qt::NoButton, Qt::LeftButton);
-            send(QEvent::MouseButtonRelease, start + QPoint(delta, 0), Qt::LeftButton, {});
-        };
         for (const int width : {480, 1200}) {
             widget()->setFixedWidth(width);
-            settings.setValue(width_key, TimelineLayoutProfile::unity.channel_min);
-            split->set_profile(TimelineLayoutProfile::unity);
+            s.seek(0);
+            s.draw();
             QCoreApplication::processEvents();
-            if (!aligned(split)) return fail(__LINE__);
-            const auto minimum = split->sizes().front();
-            drag_handle(split, 22);
-            const auto sheet_width = split->sizes().front();
-            if (sheet_width <= minimum || !aligned(split)) return fail(__LINE__);
-            views->setCurrentIndex(1);
+            s.timeline->window()->activateWindow();
             QCoreApplication::processEvents();
-            if (!aligned(curve_split) || curve_split->sizes().front() != sheet_width) return fail(__LINE__);
-            drag_handle(curve_split, 14);
-            const auto curve_width = curve_split->sizes().front();
-            if (curve_width <= sheet_width || !aligned(curve_split) || settings.value(width_key).toInt() != curve_width)
+            view_tabs->setFocus(Qt::TabFocusReason);
+            const auto on_sheet = [&] { return QApplication::focusWidget() == s.timeline; };
+            const auto on_curve = [&] { return QApplication::focusWidget() == s.curve; };
+            if (!send_key(Qt::Key_Left) || view_tabs->currentIndex() != 0 || !view_tabs->hasFocus() ||
+                !send_key(Qt::Key_Tab) || !on_curve() || !s.curve->show_keyboard_focus) return fail(__LINE__);
+            view_tabs->setFocus(Qt::TabFocusReason);
+            if (!send_key(Qt::Key_Right) || view_tabs->currentIndex() != 1 || !view_tabs->hasFocus() ||
+                !send_key(Qt::Key_Tab) || !on_sheet() || !s.timeline->show_keyboard_focus) return fail(__LINE__);
+            if (!send_key(Qt::Key_D, Qt::AltModifier) || !on_sheet()) return fail(__LINE__);
+            view_tabs->setFocus(Qt::TabFocusReason);
+            s.selected_keys.clear();
+            if (!tab_to(s.timeline)) return fail(__LINE__);
+            if (!send_key(Qt::Key_A, input::primary_modifier()) || s.selected_keys.empty()) return fail(__LINE__);
+            if (!send_key(Qt::Key_R) || s.playback.time() != animation_time(1, s.data->frames_per_second))
                 return fail(__LINE__);
-            views->setCurrentIndex(0);
-            QCoreApplication::processEvents();
-            if (!aligned(split) || split->sizes().front() != curve_width) return fail(__LINE__);
-            const auto scroll_height = s.dope_scroll->maximumHeight();
-            s.dope_scroll->setMaximumHeight(s.dope_scroll->minimumHeight());
-            QCoreApplication::processEvents();
-            if (!s.dope_scroll->verticalScrollBar()->isVisible()) return fail(__LINE__);
-            views->setCurrentIndex(1);
-            QCoreApplication::processEvents();
-            drag_handle(curve_split, width);
-            const auto maximum = curve_split->sizes().front();
-            if (maximum <= curve_width || !aligned(curve_split)) return fail(__LINE__);
-            views->setCurrentIndex(0);
-            QCoreApplication::processEvents();
-            if (!aligned(split) || split->sizes().front() != maximum) return fail(__LINE__);
-            s.dope_scroll->setMaximumHeight(scroll_height);
-            qInfo() << "Native Unity Timeline shared channel width, divider and footer alignment verified at" << width;
+            if (!send_key(Qt::Key_G, Qt::AltModifier) || !on_curve()) return fail(__LINE__);
+            view_tabs->setFocus(Qt::TabFocusReason);
+            s.selected_keys.clear();
+            if (!tab_to(s.curve) || !send_key(Qt::Key_A, input::primary_modifier()) ||
+                s.selected_keys.empty() || !send_key(Qt::Key_R) ||
+                s.playback.time() != animation_time(2, s.data->frames_per_second) ||
+                !send_key(Qt::Key_D, Qt::AltModifier) || !on_sheet()) return fail(__LINE__);
         }
-        if (s.viewport.document().revision() != revision_before_switch) return fail(__LINE__);
-        qInfo("Native Timeline profiles switch without changing the animation document");
+        if (s.id != clip || s.viewport.document().revision() != revision) return fail(__LINE__);
+        auto& project = s.viewport.document();
+        const auto original = project.object(clip);
+        const auto& row = s.data->tracks.front();
+        if (row.keys.size() < 2) return fail(__LINE__);
+        s.selected_keys = {row.keys.front().id};
+        s.timeline->selection_changed();
+        if (!s.key_details->isVisible() || !s.timeline->accessibleDescription().contains("Key frame") ||
+            !s.curve->accessibleDescription().contains("Value")) return fail(__LINE__);
+        bool rejected_collision = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* frame = dialog->findChild<QLineEdit*>("animation.key.frame");
+            auto* value = dialog->findChild<QLineEdit*>("animation.key.value");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            auto* context = dialog->findChild<QLabel*>("animation.key.context");
+            if (!context || !context->isVisible() || !context->text().startsWith("1 key selected · ") ||
+                !context->text().contains(QString::fromLatin1(animation_channel_info(row.channel).label)) ||
+                !frame || !value || !buttons) { dialog->reject(); return; }
+            auto* ok = buttons->button(QDialogButtonBox::Ok);
+            frame->setText(QString::number(double(row.keys[1].time) * s.data->frames_per_second / animation_ticks_per_second));
+            rejected_collision = !ok->isEnabled();
+            frame->setText("1");
+            value->setText("3.25");
+            if (ok->isEnabled()) ok->click();
+            else dialog->reject();
+        });
+        s.key_details->setFocus(Qt::TabFocusReason);
+        if (!send_key(Qt::Key_Space)) return fail(__LINE__);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, {});
+        QApplication::sendEvent(s.key_details, &release);
+        if (!rejected_collision ||
+            s.data->tracks.front().keys.front().time != animation_time(1, s.data->frames_per_second) ||
+            std::get<double>(s.data->tracks.front().keys.front().value) != 3.25 ||
+            !s.actions.invoke("history.undo") || project.object(clip) != original) return fail(__LINE__);
+        const int fps = s.data->frames_per_second == 30 ? 24 : 30;
+        QTimer::singleShot(0, this, [fps] {
+            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setIntValue(fps);
+                dialog->accept();
+            }
+        });
+        if (!s.actions.invoke("animation.frame_rate") || !s.data ||
+            s.data->frames_per_second != static_cast<unsigned>(fps)) return fail(__LINE__);
+        const auto changed = project.object(clip);
+        if (changed == original || !project.undo() || project.object(clip) != original ||
+            !project.redo() || project.object(clip) != changed) return fail(__LINE__);
+        qInfo("Native Timeline frame rate edit, undo and redo verified");
+        qInfo("Native Timeline keyboard focus and view shortcuts verified");
         return true;
     }
     const auto golden_dir = qEnvironmentVariable("DYNAMO_TIMELINE_GOLDEN_DIR");
@@ -7554,24 +6696,21 @@ bool AnimationPanel::exercise_timeline_layout() {
         const bool update = qEnvironmentVariableIsSet("DYNAMO_UPDATE_TIMELINE_GOLDENS");
         const QDir directory(golden_dir);
         if (!directory.exists()) return fail(__LINE__);
-        const int height = s.unity_layout ? 310 : 260;
-        if (s.unity_layout) {
-            s.group_by_bone = false;
-            s.refresh_channels();
-            s.timeline->seconds_ruler = true;
-            s.draw();
-        }
+        constexpr int height = 260;
         widget()->setFixedHeight(height);
         auto* split = static_cast<TimelineSplit*>(s.dope_scroll->widget());
         for (const auto width : {480, 850, 1200, 1600}) {
             widget()->setFixedWidth(width);
             QCoreApplication::processEvents();
-            const int left = s.unity_layout ? std::max(TimelineLayoutProfile::unity.channel_min,
-                static_cast<int>(std::lround(width * TimelineLayoutProfile::unity.channel_fraction)))
-                : TimelineLayoutProfile::channel_default_width;
+            constexpr int left = TimelineLayout::channel_default_width;
             split->setSizes({left, width - left - split->handleWidth()});
-            if (s.unity_layout && split->channel_resized) split->channel_resized(split->sizes().front());
             QCoreApplication::processEvents();
+            const auto* bar = static_cast<TimelineTransport*>(findChild<QWidget*>("dynamo.timeline.transport"));
+            if (!bar || bar->more->isVisible() || !bar->gaps.front()->isVisible() ||
+                bar->controls.back()->geometry().right() >= bar->width()) return fail(__LINE__);
+            if (s.timeline->event_row < 0 || s.timeline->header_height() +
+                (s.timeline->event_row + 1) * TimelineLayout::row_height > s.dope_scroll->viewport()->height())
+                return fail(__LINE__);
             const auto screenshot = widget()->grab().toImage().scaled(width, height, Qt::IgnoreAspectRatio,
                 Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
             const auto path = directory.filePath(QStringLiteral("timeline-%1.png").arg(width));
@@ -7616,7 +6755,7 @@ bool AnimationPanel::exercise_timeline_layout() {
     });
     QCoreApplication::processEvents();
     auto* toolbar = static_cast<TimelineTools*>(findChild<QWidget*>("dynamo.timeline.tools"));
-    auto* views = findChild<QTabBar*>("dynamo.timeline.views");
+    auto* views = view_tabs;
     auto* transport = findChild<QWidget*>("dynamo.timeline.transport");
     auto* zoom = findChild<QSlider*>("dynamo.timeline.zoom");
     auto* time_scroll = findChild<QScrollBar*>("dynamo.timeline.time_scroll");
@@ -7626,7 +6765,7 @@ bool AnimationPanel::exercise_timeline_layout() {
         views->mapToGlobal(QPoint()).y() >= toolbar->mapToGlobal(QPoint()).y() ||
         zoom->mapToGlobal(QPoint()).y() <= s.timeline->mapToGlobal(QPoint()).y())
         return fail(__LINE__);
-    if (split->sizes().front() < TimelineLayoutProfile::channel_min_width || s.timeline->summary_keys().empty() ||
+    if (split->sizes().front() < TimelineLayout::channel_min_width || s.timeline->summary_keys().empty() ||
         transport->parentWidget()->parentWidget() != split || transport->y() != 0 ||
         transport->mapToGlobal(transport->rect().topRight()).x() >= s.timeline->mapToGlobal(QPoint()).x() || !split->handle(1)->isVisible())
         return fail(__LINE__);
@@ -7641,18 +6780,23 @@ bool AnimationPanel::exercise_timeline_layout() {
         send(QEvent::MouseMove, origin + QPoint(delta, 0), Qt::NoButton, Qt::LeftButton);
         send(QEvent::MouseButtonRelease, origin + QPoint(delta, 0), Qt::LeftButton, {});
     };
-    widget()->setFixedWidth(TimelineLayoutProfile::normal_smoke_width);
+    widget()->setFixedWidth(TimelineLayout::normal_smoke_width);
     QCoreApplication::processEvents();
     if (!toolbar->findChild<QToolButton*>("dynamo.timeline.overflow")->isHidden())
         return fail(__LINE__);
-    widget()->setFixedWidth(TimelineLayoutProfile::wide_smoke_width);
+    widget()->setFixedWidth(TimelineLayout::wide_smoke_width);
     QCoreApplication::processEvents();
-    if (toolbar->width() != TimelineLayoutProfile::wide_smoke_width ||
+    if (toolbar->width() != TimelineLayout::wide_smoke_width ||
         !toolbar->group_visible(5) || !toolbar->group_visible(6))
         return fail(__LINE__);
     drag_divider(-split->width());
-    if (split->sizes().front() != TimelineLayoutProfile::channel_min_width ||
-        settings.value(TimelineLayoutProfile::channel_width_setting).toInt() != TimelineLayoutProfile::channel_min_width)
+    QCoreApplication::processEvents();
+    auto* playback = static_cast<TimelineTransport*>(transport);
+    if (playback->gaps.size() != 2 || playback->gaps.front()->isVisible()) return fail(__LINE__);
+    if (!playback->more->isVisible() || !findChild<QToolButton*>("dynamo.play")->isVisible() ||
+        playback->more->geometry().right() >= playback->width()) return fail(__LINE__);
+    if (split->sizes().front() != TimelineLayout::channel_min_width ||
+        settings.value(TimelineLayout::channel_width_setting).toInt() != TimelineLayout::channel_min_width)
         return fail(__LINE__);
     const auto first_track = std::ranges::find_if(s.timeline->lanes, [](const auto& lane) {
         return lane.track && !lane.track->keys.empty();
@@ -7677,17 +6821,17 @@ bool AnimationPanel::exercise_timeline_layout() {
     leaf->setText(0, original);
     drag_divider(80);
     const auto dragged_width = split->sizes().front();
-    if (dragged_width <= TimelineLayoutProfile::channel_min_width ||
-        settings.value(TimelineLayoutProfile::channel_width_setting).toInt() != dragged_width)
+    if (dragged_width <= TimelineLayout::channel_min_width ||
+        settings.value(TimelineLayout::channel_width_setting).toInt() != dragged_width)
         return fail(__LINE__);
-    widget()->setFixedWidth(TimelineLayoutProfile::max_smoke_width);
+    widget()->setFixedWidth(TimelineLayout::max_smoke_width);
     QCoreApplication::processEvents();
     if (split->sizes().front() != dragged_width || !toolbar->group_visible(3) || !toolbar->group_visible(4))
         return fail(__LINE__);
-    widget()->setFixedWidth(TimelineLayoutProfile::narrow_smoke_width);
+    widget()->setFixedWidth(TimelineLayout::narrow_smoke_width);
     QCoreApplication::processEvents();
     auto* overflow = toolbar->findChild<QToolButton*>("dynamo.timeline.overflow");
-    if (toolbar->width() != TimelineLayoutProfile::narrow_smoke_width || !overflow ||
+    if (toolbar->width() != TimelineLayout::narrow_smoke_width || !overflow ||
         !overflow->isVisible() || !toolbar->rect().contains(overflow->geometry()) ||
         toolbar->group_visible(3) || toolbar->group_visible(4) ||
         !toolbar->group_visible(5) || !toolbar->group_visible(6))
@@ -7696,16 +6840,32 @@ bool AnimationPanel::exercise_timeline_layout() {
     const auto present = [&](const QString& label) {
         return std::ranges::any_of(overflow_actions, [&](auto* action) { return action->text() == label; });
     };
-    if (!present("Copy") || !present("Stepped") || present("Shift") || present("Current"))
+    if (!present("Edit Key") || !present("Copy") || !present("Stepped") || present("Shift") || present("Current"))
         return fail(__LINE__);
     const auto zero_x = static_cast<int>(s.timeline->x(0));
-    const auto summary_y = TimelineLayoutProfile::summary_center;
+    const auto summary_y = TimelineLayout::summary_center;
     QImage frame(s.timeline->size(), QImage::Format_ARGB32_Premultiplied);
     s.timeline->render(&frame);
+    if (frame.pixelColor(2, qRound(s.timeline->track_center())) != AnimationCanvas::channel_background())
+        return fail(__LINE__);
     const QColor summary_color(134, 219, 220);
     if (frame.pixelColor(zero_x - 2, summary_y) != summary_color ||
         frame.pixelColor(zero_x + 2, summary_y) != summary_color)
         return fail(__LINE__);
+    if (s.timeline->markers.empty()) return fail(__LINE__);
+    const auto saved_time = s.timeline->playhead;
+    s.timeline->playhead = s.timeline->markers.front().time;
+    s.timeline->render(&frame);
+    const int marker_x = static_cast<int>(s.timeline->x(s.timeline->playhead));
+    s.timeline->playhead = saved_time;
+    if (frame.pixelColor(marker_x, 15) != QColor(110, 228, 190) ||
+        frame.pixelColor(marker_x, 21) != QColor(201, 163, 255)) return fail(__LINE__);
+    const auto frame_positions = [](AnimationCanvas* canvas) {
+        const int origin = canvas->mapToGlobal(QPoint()).x();
+        return std::array{origin + canvas->x(0), origin + canvas->x(canvas->duration / 2),
+                          origin + canvas->x(canvas->duration)};
+    };
+    const auto sheet_positions = frame_positions(s.timeline);
     const auto revision = s.viewport.document().revision();
     zoom->setValue(zoom->maximum() / 2);
     if (s.timeline->zoom <= 1 || time_scroll->maximum() <= 0) return fail(__LINE__);
@@ -7713,13 +6873,54 @@ bool AnimationPanel::exercise_timeline_layout() {
     if (s.timeline->offset <= 0) return fail(__LINE__);
     views->setCurrentIndex(0);
     if (transport->parentWidget()->parentWidget() != s.graph_page || zoom->value() != 0) return fail(__LINE__);
+    QCoreApplication::processEvents();
+    if (frame_positions(s.curve) != sheet_positions) {
+        qWarning() << "Timeline geometry" << sheet_positions.front() << sheet_positions.back()
+                   << frame_positions(s.curve).front() << frame_positions(s.curve).back();
+        return fail(__LINE__);
+    }
+    const auto metrics = s.hierarchy->fontMetrics();
+    const auto path = QStringLiteral("Beacon / Root / Torso / Translate Y");
+    for (const auto& expected : {path, QStringLiteral("… / Torso / Translate Y"), QStringLiteral("… / Translate Y"),
+                                 QStringLiteral("Translate Y"), QStringLiteral("…")})
+        if (graph_path_label(path, metrics, metrics.horizontalAdvance(expected)) != expected) return fail(__LINE__);
+    auto* accessible = QAccessible::queryAccessibleInterface(s.hierarchy);
+    auto* table = accessible ? accessible->tableInterface() : nullptr;
+    if (!table || !s.graph_channels || s.timeline->event_row >= 0 ||
+        table->rowCount() != s.channels->count() || table->rowCount() != 2) return fail(__LINE__);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        auto* cell = table->cellAt(row, 0);
+        const auto* item = s.hierarchy->topLevelItem(row);
+        if (item && item->text(0) == s.curve->active_channel &&
+            item->background(0).color() != AnimationCanvas::channel_background()) return fail(__LINE__);
+        if (!cell || !item || item->toolTip(0) != item->text(0) ||
+            cell->text(QAccessible::Name) != item->text(0) ||
+            cell->state().invisible || !s.hierarchy->viewport()->rect().contains(s.hierarchy->visualItemRect(item)))
+            return fail(__LINE__);
+    }
+    QImage graph_image(s.curve->size(), QImage::Format_RGB32);
+    s.curve->render(&graph_image);
+    int baseline_pixels = 0;
+    for (int x = s.curve->gutter(); x < graph_image.width(); ++x)
+        if (graph_image.pixelColor(x, qRound(s.curve->y(0))) == QColor(126, 151, 176)) ++baseline_pixels;
+    if (baseline_pixels < 10) return fail(__LINE__);
     views->setCurrentIndex(1);
+    if (s.graph_channels || s.timeline->event_row < 0 || s.hierarchy->topLevelItemCount() < 2)
+        return fail(__LINE__);
     if (transport->parentWidget()->parentWidget() != split || time_scroll->value() == 0 ||
         s.viewport.document().revision() != revision)
         return fail(__LINE__);
     zoom->setValue(0);
-    widget()->setFixedWidth(TimelineLayoutProfile::normal_smoke_width);
+    widget()->setFixedWidth(TimelineLayout::normal_smoke_width);
     QCoreApplication::processEvents();
+    if (!s.timeline->accessibleDescription().startsWith("Dopesheet.")) return fail(__LINE__);
+    for (auto* field : s.time_fields) {
+        const auto* box = field->parentWidget();
+        if (box->width() != box->sizeHint().width()) return fail(__LINE__);
+        if (const auto* label = box->findChild<QLabel*>())
+            if (label->buddy() != field || field->x() - label->geometry().right() - 1 != 4)
+                return fail(__LINE__);
+    }
     const auto change_field = [&](std::size_t field, const QString& text, int key = Qt::Key_Return) {
         auto* input = s.time_fields[field];
         input->setFocus();
@@ -7749,8 +6950,8 @@ bool AnimationPanel::exercise_timeline_layout() {
     const auto initial_clip = *s.data;
     if (initial_clip.events.empty() || s.timeline->event_row < 0) return fail(__LINE__);
     const auto marker = initial_clip.events.front();
-    const auto y = TimelineLayoutProfile::header_height +
-        s.timeline->event_row * TimelineLayoutProfile::row_height + TimelineLayoutProfile::row_height / 2.0;
+    const auto y = TimelineLayout::header_height +
+        s.timeline->event_row * TimelineLayout::row_height + TimelineLayout::row_height / 2.0;
     const auto send_event_mouse = [&](QEvent::Type type, double x, Qt::MouseButton button, Qt::MouseButtons buttons) {
         const QPointF point(x, y);
         QMouseEvent event(type, point, point, button, buttons, {});
@@ -7866,6 +7067,8 @@ bool AnimationPanel::exercise() {
             fields[index] = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("animation.interpolation.handle.%1").arg(index));
         if (!mode || !buttons || std::ranges::find(fields, nullptr) != fields.end()) { dialog->reject(); return; }
         mode->setCurrentIndex(static_cast<int>(Interpolation::bezier));
+        if (!fields[0]->accessibleDescription().contains("elapsed time") ||
+            !fields[1]->toolTip().contains("value change")) { dialog->reject(); return; }
         fields[0]->setValue(1);
         fields[2]->setValue(0);
         invalid_blocked = !buttons->button(QDialogButtonBox::Ok)->isEnabled();
@@ -8129,7 +7332,7 @@ bool AnimationPanel::exercise() {
             const auto& lane = s.timeline->lanes[index];
             const auto bounds = s.hierarchy->visualItemRect(item);
             const auto center = s.hierarchy->viewport()->mapToGlobal(bounds.center()).y();
-            if (bounds.height() != TimelineLayoutProfile::row_height ||
+            if (bounds.height() != TimelineLayout::row_height ||
                 lane.track != &s.data->tracks[static_cast<std::size_t>(item->data(0, Qt::UserRole + 2).toInt())] ||
                 center != s.timeline->mapToGlobal(QPoint(0, s.timeline->lane_center(index))).y())
                 return false;
@@ -8143,10 +7346,10 @@ bool AnimationPanel::exercise() {
     auto* scroll = s.dope_scroll->verticalScrollBar();
     const auto scroll_end = scroll->maximum();
     const auto origin = s.timeline->mapToGlobal(QPoint()).y();
-    if (scroll_end < TimelineLayoutProfile::row_height || !aligned_rows())
+    if (scroll_end < TimelineLayout::row_height || !aligned_rows())
         return failed(__LINE__);
-    scroll->setValue(TimelineLayoutProfile::row_height);
-    if (s.timeline->mapToGlobal(QPoint()).y() != origin - TimelineLayoutProfile::row_height || !aligned_rows())
+    scroll->setValue(TimelineLayout::row_height);
+    if (s.timeline->mapToGlobal(QPoint()).y() != origin - TimelineLayout::row_height || !aligned_rows())
         return failed(__LINE__);
     scroll->setValue(0);
     s.timeline->setMinimumHeight(original_height);
@@ -8182,13 +7385,10 @@ bool AnimationPanel::exercise() {
     if (s.selection().size() != 2 || s.timeline->selected != s.curve->selected)
         return failed(__LINE__);
     const auto group = s.selection();
-    // Flat Unity rows remain visible when the rig group is collapsed.
-    const bool flat = s.unity_layout && !s.group_by_bone;
-    const auto lane_count = s.timeline->lanes.size();
     s.collapsed.insert(s.data->rig);
     s.refresh_channels();
     s.draw();
-    if (s.timeline->lanes.size() != (flat ? lane_count : 0) || s.selection() != group)
+    if (!s.timeline->lanes.empty() || s.selection() != group)
         return failed(__LINE__);
     s.collapsed.clear();
     s.refresh_channels();
@@ -8419,7 +7619,7 @@ bool AnimationPanel::exercise_events() {
     if (timeline.isNull()) return fail(__LINE__);
     s.timeline->render(&timeline);
     const auto marker_x = static_cast<int>(std::lround(s.timeline->x(24000)));
-    if (timeline.pixelColor(marker_x, 18) != QColor(201, 163, 255)) return fail(__LINE__);
+    if (timeline.pixelColor(marker_x, 21) != QColor(201, 163, 255)) return fail(__LINE__);
 
     auto compiled_events = compile_animation(project, clip_id);
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -8501,7 +7701,7 @@ bool AnimationPanel::measure_timeline() {
         sheet->track = canvas.track;
         sheet->duration = canvas.duration;
         sheet->ruler_fps = canvas.ruler_fps;
-        sheet->resize(870, 25 + static_cast<int>(rows.size()) * 23);
+        sheet->resize(870, TimelineLayout::ruler_height + static_cast<int>(rows.size()) * TimelineLayout::row_height);
         scroll.setWidget(sheet);
         scroll.render(&image);
         auto* scrollbar = scroll.verticalScrollBar();
