@@ -71,6 +71,8 @@ class Viewport final : public QWindow {
         scene_.preview_inspector_values(values, std::move(setup));
         schedule_draw();
     }
+    /// The local record, or the one of the shown pinned rig in any mode.
+    [[nodiscard]] std::optional<ObjectRecord> weight_source_record(ObjectId id) const;
     [[nodiscard]] std::optional<ObjectRecord> inspector_source(ObjectId id) const {
         if (auto local = scene_.document()->object(id)) return local;
         return scene_.external_inspector_record(id);
@@ -510,7 +512,6 @@ class Viewport final : public QWindow {
     [[nodiscard]] WeightCopyScope weight_copy_scope(const WeightCopyPreview& staged, const Project& source) const;
     [[nodiscard]] QString weight_copy_disclosure(const WeightCopyPreview& staged) const;
     [[nodiscard]] ProjectResult<std::unique_ptr<Project>> load_weight_pin(ObjectId character) const;
-    [[nodiscard]] std::optional<ObjectRecord> weight_source_record(ObjectId id) const;
     void dab_mesh_weights(Vector2 screen);
     void finish_mesh_weights();
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Linked character settings are now edited directly in the Inspector: skin, images with their offsets, meshes, bone lengths and positions, and weights. Lists show only what the character changes from its rig, and removing an entry returns to the rig. Edit Character Weights opens the Weights tab instead of a separate window. For an external character, the Inspector offers to show it first.
+
 - Fixed panels landing on the wrong side of existing panels when dropped on a window or viewport edge. They now dock where the preview shows, and neighboring panels keep their arrangement.
 
 - Warp, FFD point and deformer order settings are now edited directly in the Inspector: warp grid and strength, other meshes that a warp deforms, new grid points, and the stages of a mesh with their strength and affine values. Add Warp creates a warp that covers its mesh right away. Warp Lattice Values keeps its window for rotating and scaling several points.

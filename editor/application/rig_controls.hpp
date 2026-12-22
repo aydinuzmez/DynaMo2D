@@ -3,6 +3,7 @@
 #include "dock_tab_header.hpp"
 #include "../viewport/viewport.hpp"
 #include "../transform_components.hpp"
+#include "character_sections.hpp"
 #include "inspector_properties.hpp"
 #include "mesh_editor.hpp"
 #include "ordered_list.hpp"
@@ -699,12 +700,12 @@ class RigControls {
         }, {}, [this] { return has_rig_type<CharacterDefinition>(); });
         add(menu, "character.show_rigs", "", "", QStringLiteral("Show Rig Assets"),
             [this] { viewport_.preview_character({}); }, {});
-        add(menu, "character.skin", "", "", QStringLiteral("Character Skin…"),
-            [this] { edit_character_appearance(false); }, input::EditorMode::setup, [this] { return has_selected_character(); });
-        add(menu, "character.artwork", "", "", QStringLiteral("Character Artwork…"),
-            [this] { edit_character_appearance(true); }, input::EditorMode::setup, [this] { return has_selected_character(); });
-        add(menu, "character.mesh_attachment", "", "", QStringLiteral("Assign Character Mesh…"),
-            [this] { assign_character_mesh(); }, input::EditorMode::setup, [this] {
+        add(menu, "character.skin", "", "", QStringLiteral("Character Skin"),
+            [this] { reveal_character(CharacterPart::skin); }, input::EditorMode::setup, [this] { return has_selected_character(); });
+        add(menu, "character.artwork", "", "", QStringLiteral("Character Images"),
+            [this] { reveal_character(CharacterPart::images); }, input::EditorMode::setup, [this] { return has_selected_character(); });
+        add(menu, "character.mesh_attachment", "", "", QStringLiteral("Assign Character Mesh"),
+            [this] { reveal_character(CharacterPart::meshes); }, input::EditorMode::setup, [this] {
                 const auto row = selected();
                 const auto* link = row ? std::get_if<CharacterDefinition>(&row->rig) : nullptr;
                 return viewport_.selected_objects().size() == 1 && link && !link->external;
@@ -730,12 +731,12 @@ class RigControls {
                 return viewport_.selected_objects().size() == 1 && link && link->external;
             });
 #endif
-        add(menu, "character.translation", "", "", QStringLiteral("Character Bone Translation…"),
-            [this] { edit_character_translation(); }, input::EditorMode::setup, [this] { return has_selected_character(); });
-        add(menu, "character.length", "", "", QStringLiteral("Character Bone Length…"),
-            [this] { edit_character_length(false); }, input::EditorMode::setup, [this] { return has_selected_character(); });
-        add(menu, "character.reset_override", "", "", QStringLiteral("Reset Character Bone Override…"),
-            [this] { edit_character_length(true); }, input::EditorMode::setup, [this] { return has_selected_character(); });
+        add(menu, "character.translation", "", "", QStringLiteral("Character Bone Position"),
+            [this] { reveal_character(CharacterPart::bones); }, input::EditorMode::setup, [this] { return has_selected_character(); });
+        add(menu, "character.length", "", "", QStringLiteral("Character Bone Length"),
+            [this] { reveal_character(CharacterPart::bones); }, input::EditorMode::setup, [this] { return has_selected_character(); });
+        add(menu, "character.reset_override", "", "", QStringLiteral("Reset Character Bone"),
+            [this] { reveal_character(CharacterPart::bones); }, input::EditorMode::setup, [this] { return has_selected_character(); });
         add(menu, "rig.duplicate", "", "", QStringLiteral("Duplicate Rig…"), [this] {
             const auto record = selected();
             if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig))
@@ -2871,22 +2872,17 @@ class RigControls {
         viewport_.preview_character({});
         const auto master = project.object(green), peer = project.object(first);
         viewport_.select_object(second);
-        if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
-                auto* attachment = dialog.findChild<QComboBox*>("character.target");
-                auto* asset = dialog.findChild<QComboBox*>("character.asset");
-                auto* inherited = dialog.findChild<QCheckBox*>("character.inherit-offset");
-                auto* x = dialog.findChild<QDoubleSpinBox*>("character.offset-x");
-                if (!attachment || !asset || !inherited || !x || !choose_item(*attachment, "Green image") ||
-                    !choose_item(*asset, image_names[2])) return false;
-                inherited->setChecked(false);
-                x->setValue(1);
-                return true;
-            })) return fail(__LINE__);
+        const auto before_change = project.revision();
+        if (!actions_.invoke("character.artwork") || QApplication::activeModalWidget() ||
+            !open_change(character_sections_->images(), "Green image") || project.revision() != before_change ||
+            !choose_character("image", image_names[2]) || !enter_character("offset-x", 1) ||
+            project.revision() != before_change + 2) return fail(__LINE__);
         const auto edited = project.object(second);
         const auto& override = std::get<CharacterDefinition>(edited->rig).regions.at(green);
         if (!override.offset || override.offset->translation.x != 1 ||
+            !project.undo() || std::get<CharacterDefinition>(project.object(second)->rig).regions.at(green).offset ||
             !project.undo() || !std::get<CharacterDefinition>(project.object(second)->rig).regions.empty() ||
-            !project.redo() || project.object(second) != edited) return fail(__LINE__);
+            !project.redo() || !project.redo() || project.object(second) != edited) return fail(__LINE__);
         viewport_.preview_character(second);
         viewport_.select_object(front);
         const auto linked_order_revision = project.revision();
@@ -2902,40 +2898,24 @@ class RigControls {
 
         viewport_.select_object(second);
         const auto original_skin = project.object(default_skin);
-        const auto before_variant = project.revision();
-        bool stale_rejected = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = window_.findChild<QDialog*>("dynamo.character-mesh-dialog");
-            if (!dialog) return;
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            auto* problem = dialog->findChild<QLabel*>("rig.problem");
-            if (buttons && problem) {
-                viewport_.preview_character(first);
-                buttons->button(QDialogButtonBox::Ok)->click();
-                stale_rejected = dialog->isVisible() && !problem->text().isEmpty();
-            }
-            dialog->reject();
-        });
-        if (!actions_.invoke("character.mesh_attachment") || !stale_rejected ||
-            project.revision() != before_variant || project.object(first) != peer || project.object(second) != edited)
-            return fail(__LINE__);
-        viewport_.preview_character({});
-        viewport_.select_object(second);
-        if (!form("character.mesh_attachment", "dynamo.character-mesh-dialog", [&](QDialog& dialog) {
-                auto* mapping = dialog.findChild<QComboBox*>("character.mesh-mapping");
-                auto* mesh = dialog.findChild<QComboBox*>("character.mesh-attachment");
-                if (!mapping || !mesh) return false;
-                for (int i = 0; i < mapping->count(); ++i)
-                    if (mapping->itemText(i).startsWith("Front artwork") && mapping->itemText(i).endsWith("/ art")) {
-                        mapping->setCurrentIndex(i);
-                        return choose_item(*mesh, "Blue mesh");
-                    }
-                return false;
-            })) return fail(__LINE__);
+        if (!actions_.invoke("character.mesh_attachment") || QApplication::activeModalWidget()) return fail(__LINE__);
+        const auto mapping_choice = [&] {
+            auto* mapping = character_field<QComboBox>("mapping");
+            for (int i = 0; mapping && i < mapping->count(); ++i)
+                if (mapping->itemText(i).startsWith("Front artwork") && mapping->itemText(i).endsWith("/ art")) {
+                    mapping->setCurrentIndex(i);
+                    return true;
+                }
+            return false;
+        };
+        const auto mesh_revision = project.revision();
+        if (!mapping_choice() || press_character("assign") || !choose_character("mesh", "Blue mesh") ||
+            project.revision() != mesh_revision || !press_character("assign") ||
+            viewport_.selected_object() != second) return fail(__LINE__);
         const auto assigned = project.object(second);
         const auto& variant = std::get<CharacterDefinition>(assigned->rig);
         const auto variant_record = project.object(variant.skin);
-        if (!variant_record || project.revision() != before_variant + 1 ||
+        if (!variant_record || project.revision() != mesh_revision + 1 ||
             variant.regions != std::get<CharacterDefinition>(edited->rig).regions ||
             project.object(default_skin) != original_skin || project.object(first) != peer ||
             project.object(third) != twilight_before || project.object(fourth) != surveyor_before ||
@@ -2948,41 +2928,17 @@ class RigControls {
         viewport_.preview_character({});
 
         const auto inherited_mesh = project.object(ids[3]);
-        const auto edit_weights = [&](bool reset) {
-            viewport_.preview_character(second);
-            viewport_.select_object(blue);
-            bool applied = false;
-            QTimer::singleShot(0, &window_, [&] {
-                auto* editor = window_.findChild<QDialog*>("dynamo.mesh-geometry");
-                if (!editor) return;
-                const auto buttons = editor->findChildren<QPushButton*>();
-                const auto control = std::ranges::find_if(buttons, [&](const auto* button) {
-                    return button->text() == (reset ? "Reset All Character Weights" : "Assign Selected");
-                });
-                if (control != buttons.end()) {
-                    if (reset) {
-                        (*control)->click();
-                        applied = true;
-                    } else {
-                        const auto combos = editor->findChildren<QComboBox*>();
-                        const auto bones = std::ranges::find_if(combos, [](const auto* combo) {
-                            return combo->findText("Alternate bone") >= 0;
-                        });
-                        auto* vertices = editor->findChild<QTableWidget*>();
-                        if (bones != combos.end() && vertices) {
-                            (*bones)->setCurrentText("Alternate bone");
-                            vertices->selectRow(0);
-                            (*control)->click();
-                            applied = true;
-                        }
-                    }
-                }
-                editor->accept();
-            });
-            return actions_.invoke("mesh.edit_character_weights") && applied;
-        };
         const auto weight_revision = project.revision();
-        if (!edit_weights(false) || project.revision() != weight_revision + 1) return fail(__LINE__);
+        viewport_.preview_character(second);
+        viewport_.select_object(blue);
+        // The command opens the Weights tab on the shown image and leaves the project alone.
+        if (!actions_.invoke("mesh.edit_character_weights") || QApplication::activeModalWidget() ||
+            !viewport_.weight_tool_active() || viewport_.selected_object() != blue ||
+            project.revision() != weight_revision) return fail(__LINE__);
+        auto weight_link = std::get<CharacterDefinition>(assigned->rig);
+        weight_link.mesh_weights[ids[3]] = {std::get<MeshDefinition>(inherited_mesh->rig).topology_revision,
+                                            {{mesh.vertices.front().id, {{ids[2], 1}}}}};
+        if (!project.execute(UpdateRig{second, std::move(weight_link)})) return fail(__LINE__);
         const auto weighted = project.object(second);
         const auto& weights = std::get<CharacterDefinition>(weighted->rig).mesh_weights;
         const auto row = weights.find(ids[3]);
@@ -2992,7 +2948,9 @@ class RigControls {
             project.object(ids[3]) != inherited_mesh || project.object(first) != peer ||
             project.object(third) != twilight_before || project.object(fourth) != surveyor_before)
             return fail(__LINE__);
-        if (!edit_weights(true) || project.object(second) != assigned ||
+        viewport_.select_object(second);
+        if (!actions_.invoke("mesh.edit_character_weights") || !press_character("weights-reset") ||
+            press_character("weights-reset") || project.object(second) != assigned ||
             !project.undo() || project.object(second) != weighted ||
             !project.redo() || project.object(second) != assigned ||
             !project.undo() || project.object(second) != weighted)
@@ -3411,12 +3369,9 @@ class RigControls {
         kind_filter_->setCurrentIndex(0);
         viewport_.preview_character({});
         viewport_.select_object(external_id);
-        if (!form("character.artwork", "dynamo.character-appearance-dialog", [&](QDialog& dialog) {
-                auto* attachment = dialog.findChild<QComboBox*>("character.target");
-                auto* asset = dialog.findChild<QComboBox*>("character.asset");
-                return attachment && asset && choose_item(*attachment, "Green image") &&
-                    choose_item(*asset, image_names[2]);
-            }) || !capture_contains("external-override.png", 2) || !owner.undo() ||
+        if (!actions_.invoke("character.artwork") || viewport_.previewed_character() != external_id ||
+            !open_change(character_sections_->images(), "Green image") || !choose_character("image", image_names[2]) ||
+            !capture_contains("external-override.png", 2) || !owner.undo() ||
             !capture_contains("external-inherited.png", 1) || !owner.redo())
             return fail(__LINE__);
         const auto peer_link = ProjectFormat::link_rig_dependency(owner, project_file_path(directory.absolutePath()),
@@ -3424,28 +3379,26 @@ class RigControls {
         if (!peer_link) return fail(__LINE__);
         const auto external_peer = peer_link->created_objects.front();
         const auto external_peer_record = owner.object(external_peer);
-        const auto bone_override = [&](const QString& action, double value) {
+        const auto open_bone = [&](const char* action) {
             viewport_.select_object(external_id);
-            return form(action, "dynamo.character-bone-override", [&](QDialog& dialog) {
-                auto* target = dialog.findChild<QComboBox*>("character.bone");
-                auto* field = dialog.findChild<QDoubleSpinBox*>("character.bone.value");
-                auto* inherited = dialog.findChild<QLabel*>("character.bone.inherited");
-                if (!target || !inherited || !choose_item(*target, "Artwork bone") ||
-                    !inherited->text().contains("Source")) return false;
-                if (field) field->setValue(value);
-                return true;
-            });
+            return actions_.invoke(action) && !QApplication::activeModalWidget() &&
+                open_change(character_sections_->bones(), "Artwork bone");
         };
         const auto inherited_record = owner.object(external_id);
-        if (!bone_override("character.length", 30)) return fail(__LINE__);
+        if (!open_bone("character.length") || !enter_character("length", 30)) return fail(__LINE__);
         const auto length_record = owner.object(external_id);
-        if (!bone_override("character.translation", 4) ||
+        if (!open_bone("character.translation") || !enter_character("position-x", 4) ||
             bone_tip(external_id) != inherited_tips.front() + Vector2{10, 0} ||
             bone_tip(external_peer) != inherited_tips.front() ||
             owner.object(external_peer) != external_peer_record ||
             !owner.undo() || owner.object(external_id) != length_record)
             return fail(__LINE__);
-        if (!bone_override("character.reset_override", 0) ||
+        const auto remove_change = [&] {
+            if (!open_bone("character.reset_override")) return false;
+            character_sections_->bones().remove().click();
+            return true;
+        };
+        if (!remove_change() ||
             owner.object(external_id) != inherited_record ||
             !owner.undo() || owner.object(external_id) != length_record ||
             !owner.redo() || owner.object(external_id) != inherited_record ||
@@ -3507,22 +3460,10 @@ class RigControls {
         const auto before_stale_source = owner.object(external_id);
         const auto before_stale_revision = owner.revision();
         const auto before_stale_history = owner.history_usage();
-        bool stale_source_rejected = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = window_.findChild<QDialog*>("dynamo.character-bone-override");
-            if (!dialog) return;
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            auto* problem = dialog->findChild<QLabel*>("rig.problem");
-            auto* value = dialog->findChild<QDoubleSpinBox*>("character.bone.value");
-            if (buttons && problem && value &&
-                ProjectFormat::save(**updated_source, project_file_path(external_path))) {
-                value->setValue(value->value() + 1);
-                buttons->button(QDialogButtonBox::Ok)->click();
-                stale_source_rejected = dialog->isVisible() && problem->text().contains("pinned source");
-            }
-            dialog->reject();
-        });
-        if (!actions_.invoke("character.length") || !stale_source_rejected ||
+        // Checking the pin again on each edit keeps a changed source file from being mixed with older values.
+        if (!open_bone("character.length") ||
+            !ProjectFormat::save(**updated_source, project_file_path(external_path)) || !enter_character("length", 31) ||
+            !character_sections_->problem().contains("pinned source") ||
             owner.object(external_id) != before_stale_source || owner.revision() != before_stale_revision ||
             owner.history_usage().undo_entries != before_stale_history.undo_entries ||
             owner.history_usage().redo_entries != before_stale_history.redo_entries)
@@ -3613,20 +3554,10 @@ class RigControls {
         viewport_.preview_character(external_id);
         viewport_.select_object(external_id);
         const auto portable_session = viewport_.project_session();
-        bool stale_bone_rejected = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = window_.findChild<QDialog*>("dynamo.character-bone-override");
-            if (!dialog) return;
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            auto* problem = dialog->findChild<QLabel*>("rig.problem");
-            if (buttons && problem && viewport_.open_project(portable)) {
-                buttons->button(QDialogButtonBox::Ok)->click();
-                stale_bone_rejected = dialog->isVisible() && problem->text().contains("edit context changed");
-            }
-            dialog->reject();
-        });
-        if (!actions_.invoke("character.length") || !stale_bone_rejected ||
-            viewport_.project_session() == portable_session || viewport_.document().object(external_id) != refreshed ||
+        if (!open_change(character_sections_->bones(), "Artwork bone") || !viewport_.open_project(portable)) return fail(__LINE__);
+        // The reopened project replaced the shown one, so the former fields write nothing.
+        static_cast<void>(enter_character("length", 77));
+        if (viewport_.project_session() == portable_session || viewport_.document().object(external_id) != refreshed ||
             viewport_.document().history_usage().undo_entries != 0 ||
             viewport_.document().history_usage().redo_entries != 0 ||
             read_bytes(external_path) != source_bytes)
@@ -3979,6 +3910,43 @@ class RigControls {
         return false;
     }
     /// Adds the choice with this object name, as `Slot / Name [id]` or `Name [id]`.
+    template <class Field> Field* character_field(const char* name) const {
+        auto* field = character_sections_->findChild<Field*>("dynamo.inspector.character." + QString::fromLatin1(name));
+        return field && field->isVisible() ? field : nullptr;
+    }
+    bool choose_character(const char* name, const QString& text) const {
+        auto* combo = character_field<QComboBox>(name);
+        if (!combo) return false;
+        for (int i = 0; i < combo->count(); ++i) {
+            if (combo->itemText(i) != text && !combo->itemText(i).startsWith(text + " [")) continue;
+            combo->setCurrentIndex(i);
+            return QMetaObject::invokeMethod(combo, "activated", Qt::DirectConnection, Q_ARG(int, i));
+        }
+        return false;
+    }
+    bool enter_character(const char* name, double value) const {
+        auto* field = character_field<QDoubleSpinBox>(name);
+        auto* line = field ? field->findChild<QLineEdit*>() : nullptr;
+        if (!line) return false;
+        line->setText(field->textFromValue(value));
+        line->setModified(true);
+        return QMetaObject::invokeMethod(field, "editingFinished", Qt::DirectConnection);
+    }
+    bool press_character(const char* name) const {
+        auto* button = character_field<QAbstractButton>(name);
+        if (!button || !button->isEnabled()) return false;
+        button->click();
+        return true;
+    }
+    /// Makes one entry of a character list current, adding it when the character does not change it yet.
+    static bool open_change(inspector::OrderedList& list, const QString& name) {
+        for (int i = 0; i < list.list().count(); ++i) {
+            if (!list.list().item(i)->text().startsWith(name + " [")) continue;
+            list.list().setCurrentRow(i);
+            return true;
+        }
+        return add_to_list(list, name);
+    }
     static bool add_to_list(inspector::OrderedList& list, const QString& name) {
         if (!list.isVisible() || !list.add().isEnabled()) return false;
         auto* menu = list.add().menu();
@@ -5157,6 +5125,288 @@ class RigControls {
         if (!image_rows_->label("sequence.index")->text().contains("◆") || !actions_.invoke("animation.mode"))
             return fail(__LINE__);
         qInfo("Image fields verified for regions and meshes, history, frames, focus order, rejection, overrides and keys");
+        return true;
+    }
+    /// Edits the weights of the shown pinned character through the Inspector. The pinned rig is read only.
+    bool exercise_pinned_character_weights() {
+        const auto fail = [this](int line) {
+            qWarning() << "Pinned character weights failed" << line << character_sections_->problem();
+            return false;
+        };
+        auto& project = viewport_.document();
+        const auto character = viewport_.previewed_character();
+        const auto original = project.object(character);
+        const auto* link = original ? std::get_if<CharacterDefinition>(&original->rig) : nullptr;
+        if (!link || !link->external) return fail(__LINE__);
+        const auto rig = viewport_.preview_rig_records(character);
+        const auto source = std::ranges::find_if(rig, [](const auto& row) {
+            const auto* mesh = std::get_if<MeshDefinition>(&row.rig);
+            return mesh && mesh->bones.size() >= 2 && !mesh->vertices.empty();
+        });
+        if (source == rig.end()) return fail(__LINE__);
+        const auto& mesh = std::get<MeshDefinition>(source->rig);
+        auto cleared = *link;
+        cleared.mesh_weights.erase(source->id);
+        auto changed = cleared;
+        changed.mesh_weights[source->id] = {mesh.topology_revision, {{mesh.vertices.front().id, {{mesh.bones[1].id, 1}}}}};
+        if (!project.execute(UpdateRig{character, changed})) return fail(__LINE__);
+        const auto weighted = project.object(character);
+        // From a closed preview the command shows the character, which loads its pinned rig.
+        viewport_.preview_character({});
+        viewport_.select_object(character);
+        refresh();
+        show_inspector();
+        if (!character_field<QPushButton>("show") || !actions_.invoke("mesh.edit_character_weights") ||
+            QApplication::activeModalWidget() || viewport_.previewed_character() != character ||
+            character_field<QPushButton>("show") || character_field<QComboBox>("mapping") ||
+            !choose_character("weight-mesh", QString::fromStdString(source->name))) return fail(__LINE__);
+        const auto revision = project.revision();
+        if (!press_character("weights-reset") || project.revision() != revision + 1 ||
+            std::get<CharacterDefinition>(project.object(character)->rig) != cleared || !project.undo() ||
+            project.object(character) != weighted || !project.redo() ||
+            std::get<CharacterDefinition>(project.object(character)->rig) != cleared) return fail(__LINE__);
+        refresh();
+        const auto before_paint = project.revision();
+        if (!press_character("paint") || !viewport_.weight_tool_active() || project.revision() != before_paint ||
+            viewport_.preview_rig_records(character) != rig) return fail(__LINE__);
+        // Leave the project as it was found.
+        if (project.object(character) != original && !project.execute(UpdateRig{character, original->rig})) return fail(__LINE__);
+        return true;
+    }
+    bool exercise_character_inspector() {
+        const auto fail = [this](int line) {
+            qWarning() << "Character inspector failed" << line << character_sections_->problem() << QApplication::focusWidget();
+            return false;
+        };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        QTemporaryDir directory;
+        const auto png = render::encode_png({1, 1, {255, 0, 0, 255}});
+        for (const auto* name : {"body.png", "other.png"}) {
+            QFile file(directory.filePath(name));
+            if (!directory.isValid() || png.empty() || !file.open(QIODevice::WriteOnly) ||
+                file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                    static_cast<qint64>(png.size())) return fail(__LINE__);
+        }
+        const auto assets = project.execute(std::array<ProjectCommand, 3>{
+            RegisterAsset{"body.png", {}}, RegisterAsset{"other.png", {}}, RegisterAsset{"missing.png", {}}});
+        if (!assets) return fail(__LINE__);
+        const auto image = assets->created_assets[0], other = assets->created_assets[1];
+        MeshDefinition mesh;
+        for (int i = 0; i < 3; ++i)
+            mesh.vertices.push_back({{1, static_cast<std::uint64_t>(i + 1)}, {i == 1 ? 40.0 : 0.0, i == 2 ? 40.0 : 0.0},
+                                     {i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0}, {{ref(1), 1}}});
+        mesh.triangles = {{{1, 1}, {mesh.vertices[0].id, mesh.vertices[1].id, mesh.vertices[2].id}}};
+        mesh.bones = {{ref(1), {}}, {ref(2), {}}};
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Hero rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{.length = 20}},
+            CreateObject{"Arm & hand", ref(1), {{}, {10, 5}}, {}, BoneDefinition{.length = 30}},
+            CreateObject{"Body", ref(1), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Body mesh", ref(0), {}, {}, mesh},
+            CreateObject{"Round", ref(3), {}, image, MeshAttachmentDefinition{ref(4)}},
+            CreateObject{"Square", ref(3), {}, image, MeshAttachmentDefinition{ref(4)}},
+            CreateObject{"Flat", ref(3), {}, image, RegionDefinition{}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(3), "art", ref(5)}}}},
+            CreateObject{"Winter", ref(0), {}, {}, SkinDefinition{}},
+            CreateObject{"Hero", {}, {}, {}, CharacterDefinition{ref(0), {}, {}}},
+            CreateObject{"Friend", {}, {}, {}, CharacterDefinition{ref(0), {}, {}}}});
+        if (!fixture) {
+            qWarning() << QString::fromStdString(fixture.error().detail);
+            return fail(__LINE__);
+        }
+        if (!viewport_.save_project(directory.filePath("Hero.dynamo"))) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto root = ids[1], arm = ids[2], body = ids[3], geometry = ids[4], round = ids[5], square = ids[6];
+        const auto fallback = ids[8], winter = ids[9], hero = ids[10], peer = ids[11];
+        const auto master = [&] {
+            std::vector<std::optional<ObjectRecord>> rows;
+            for (const auto id : ids) if (id != hero) rows.push_back(project.object(id));
+            return rows;
+        };
+        const auto untouched = master();
+        window_.show();
+        window_.activateWindow();
+        for (int i = 0; i < 40 && QApplication::activeWindow() != &window_; ++i) {
+            QEventLoop wait;
+            QTimer::singleShot(25, &wait, &QEventLoop::quit);
+            wait.exec();
+        }
+        viewport_.set_pose_mode(false);
+        const auto show = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        const auto link = [&] { return std::get<CharacterDefinition>(project.object(hero)->rig); };
+        auto& images = character_sections_->images();
+        auto& bones = character_sections_->bones();
+        show(root);
+        if (!character_sections_->isHidden() || actions_.available("character.skin")) return fail(__LINE__);
+        show(hero);
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        // Each former dialog command opens the panel at its section, without a dialog.
+        const std::array<std::pair<const char*, const char*>, 7> commands{{
+            {"character.skin", "skin"}, {"character.artwork", "images.add"}, {"character.mesh_attachment", "mapping"},
+            {"character.translation", "bones.add"}, {"character.length", "bones.add"},
+            {"character.reset_override", "bones.add"}, {"mesh.edit_character_weights", "weight-mesh"}}};
+        for (const auto& [command, field] : commands) {
+            dock->hide();
+            if (!actions_.invoke(QString::fromLatin1(command)) || dock->isHidden() || QApplication::activeModalWidget())
+                return fail(__LINE__);
+            QCoreApplication::processEvents();
+            if (!actions_.invoke(QString::fromLatin1(command)) || !character_field<QWidget>(field) ||
+                QApplication::focusWidget() != character_field<QWidget>(field)) {
+                qWarning() << command;
+                return fail(__LINE__);
+            }
+        }
+        // Every edit is one undo step that gives exactly the expected character.
+        const auto edits = [&](auto apply, const CharacterDefinition& expected) {
+            const auto before = project.object(hero);
+            const auto revision = project.revision();
+            const auto depth = project.history_usage().undo_entries;
+            if (!apply() || project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1 ||
+                link() != expected || !character_sections_->problem().isEmpty()) return false;
+            const auto after = project.object(hero);
+            const bool same = actions_.invoke("history.undo") && project.object(hero) == before &&
+                actions_.invoke("history.redo") && project.object(hero) == after;
+            refresh();
+            return same;
+        };
+        auto expected = link();
+        expected.skin = winter;
+        if (!edits([&] { return choose_character("skin", "Winter"); }, expected)) return fail(__LINE__);
+        expected.skin = {};
+        if (!edits([&] { return choose_character("skin", "Rig default"); }, expected)) return fail(__LINE__);
+
+        // Adding an entry opens its fields. Nothing is written before the first value.
+        const auto idle = project.revision();
+        if (!open_change(images, "Round") || project.revision() != idle || images.list().count() != 1 ||
+            !images.list().currentItem()->text().contains("no change yet") ||
+            !character_field<QComboBox>("image") || press_character("offset-reset")) return fail(__LINE__);
+        images.remove().click();
+        if (project.revision() != idle || images.list().count() != 0 || character_field<QComboBox>("image"))
+            return fail(__LINE__);
+        if (!open_change(images, "Square")) return fail(__LINE__);
+        expected.regions[square].image = other;
+        if (!edits([&] { return choose_character("image", "other.png"); }, expected)) return fail(__LINE__);
+        expected.regions[square].offset = Transform2D{{}, {4, 0}};
+        if (!edits([&] { return enter_character("offset-x", 4); }, expected)) return fail(__LINE__);
+        expected.regions[square].offset->translation.y = -2.5;
+        if (!edits([&] { return enter_character("offset-y", -2.5); }, expected)) return fail(__LINE__);
+        // An unreadable image keeps the project and shows the former one with the reason.
+        const auto readable = project.revision();
+        if (!choose_character("image", "missing.png") || project.revision() != readable ||
+            !character_sections_->problem().contains("supported PNG") ||
+            character_field<QComboBox>("image")->currentText() != "other.png") return fail(__LINE__);
+        refresh();
+        // A second change sorts before the first and stays current.
+        if (!open_change(images, "Round") || images.list().currentRow() != 0 || images.list().count() != 2)
+            return fail(__LINE__);
+        expected.regions[round].offset = Transform2D{{}, {7, 0}};
+        if (!edits([&] { return enter_character("offset-x", 7); }, expected) || images.list().currentRow() != 0)
+            return fail(__LINE__);
+        expected.regions.erase(round);
+        // The entry stays open after its last change is reset, so another field can follow.
+        if (!edits([&] {
+                return press_character("offset-reset") && images.list().count() == 2 &&
+                    images.list().currentItem()->text().contains("no change yet");
+            }, expected)) return fail(__LINE__);
+        if (!open_change(images, "Square")) return fail(__LINE__);
+        expected.regions[square].offset.reset();
+        if (!edits([&] { return press_character("offset-reset"); }, expected)) return fail(__LINE__);
+
+        if (!open_change(bones, "Arm & hand") || character_field<QDoubleSpinBox>("length")->value() != 30 ||
+            character_field<QDoubleSpinBox>("position-x")->value() != 10) return fail(__LINE__);
+        const auto unchanged = project.revision();
+        if (!enter_character("length", 30) || project.revision() != unchanged) return fail(__LINE__);
+        expected.bones[arm].length = 45;
+        if (!edits([&] { return enter_character("length", 45); }, expected)) return fail(__LINE__);
+        // One axis keeps the rig's value of the other.
+        expected.bones[arm].translation = Vector2{10, 12};
+        if (!edits([&] { return enter_character("position-y", 12); }, expected)) return fail(__LINE__);
+        expected.bones[arm].length.reset();
+        if (!edits([&] { return press_character("length-reset"); }, expected)) return fail(__LINE__);
+        // Removing the entry clears every change, also those made in Test pose.
+        auto posed = link();
+        posed.bones[arm].rotation = 0.5;
+        if (!project.execute(UpdateRig{hero, posed})) return fail(__LINE__);
+        refresh();
+        if (!bones.list().currentItem()->text().contains("position, rotation")) return fail(__LINE__);
+        expected.bones.erase(arm);
+        if (!edits([&] { bones.remove().click(); return true; }, expected)) return fail(__LINE__);
+
+        // Assigning a mesh adds a variant skin and leaves the rig's skins alone.
+        const auto skins = rig_records<SkinDefinition>(ids[0]).size();
+        const auto before_mesh = project.object(hero);
+        if (press_character("assign") || !choose_character("mesh", "Square") || !press_character("assign") ||
+            viewport_.selected_object() != hero || rig_records<SkinDefinition>(ids[0]).size() != skins + 1)
+            return fail(__LINE__);
+        const auto variant = project.object(link().skin);
+        if (!variant || std::get<SkinDefinition>(variant->rig).entries != std::vector<SkinEntry>{{body, "art", square}} ||
+            project.object(fallback) != untouched[8] || !actions_.invoke("history.undo") ||
+            project.object(hero) != before_mesh || rig_records<SkinDefinition>(ids[0]).size() != skins) return fail(__LINE__);
+        refresh();
+
+        // An edit against an older state is dropped.
+        if (!open_change(bones, "Root")) return fail(__LINE__);
+        auto newer = link();
+        newer.skin = winter;
+        if (!project.execute(UpdateRig{hero, newer})) return fail(__LINE__);
+        const auto stale = project.revision();
+        if (!enter_character("length", 99) || project.revision() != stale || link() != newer ||
+            !project.undo()) return fail(__LINE__);
+        refresh();
+
+        auto weighted = link();
+        weighted.mesh_weights[geometry] = {std::get<MeshDefinition>(project.object(geometry)->rig).topology_revision,
+                                           {{mesh.vertices[0].id, {{arm, 1}}}}};
+        if (!project.execute(UpdateRig{hero, weighted})) return fail(__LINE__);
+        refresh();
+        if (!open_change(bones, "Arm & hand") || !enter_character("position-x", 14)) return fail(__LINE__);
+        const auto evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_EVIDENCE");
+        dock->setMinimumWidth(320);
+        window_.resize(1080, 1100);
+        for (int i = 0; i < 4; ++i) QCoreApplication::processEvents();
+        for (const auto* area : dock->findChildren<QScrollArea*>())
+            if (area->horizontalScrollBar()->maximum() > 0) return fail(__LINE__);
+        if (!evidence.isEmpty() && !dock->grab().save(evidence)) return fail(__LINE__);
+        // Tab visits the fields in their visual order.
+        const auto order = character_sections_->focus_order();
+        order.front()->setFocus(Qt::TabFocusReason);
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            if (QApplication::focusWidget() != order[i]) {
+                qWarning() << "Tab order" << i << order[i];
+                return fail(__LINE__);
+            }
+            QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+            QCoreApplication::sendEvent(order[i], &tab);
+        }
+        // The wheel leaves an unfocused choice alone.
+        const auto before_wheel = project.revision();
+        auto* skin = character_field<QComboBox>("skin");
+        bones.list().setFocus();
+        QWheelEvent wheel({5, 5}, skin->mapToGlobal(QPointF{5, 5}), {}, {0, -120}, {}, {}, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(skin, &wheel);
+        if (project.revision() != before_wheel) return fail(__LINE__);
+
+        auto cleared = link();
+        cleared.mesh_weights.clear();
+        if (!edits([&] { return press_character("weights-reset"); }, cleared) || press_character("weights-reset"))
+            return fail(__LINE__);
+        // Painting shows the character and selects the image that uses the mesh.
+        viewport_.preview_character({});
+        show(hero);
+        const auto before_paint = project.revision();
+        if (!press_character("paint") || viewport_.previewed_character() != hero || !viewport_.weight_tool_active() ||
+            viewport_.selected_object() != round || project.revision() != before_paint) return fail(__LINE__);
+        refresh();
+        if (!character_sections_->isHidden() || master() != untouched) return fail(__LINE__);
+        show(peer);
+        if (images.list().count() != 0 || bones.list().count() != 0) return fail(__LINE__);
+        viewport_.preview_character({});
+        qInfo("Character sections edit skin, images, meshes, bones and weights as single undo steps");
         return true;
     }
     bool exercise_skin_inspector() {
@@ -7682,7 +7932,12 @@ class RigControls {
                     reveal_list(*deform_stages_);
                     select_deform_stage();
                 },
-                [this] { reveal_strength_binding(); }};
+                [this] { reveal_strength_binding(); },
+                [this] { reveal_character(CharacterPart::weights); },
+                [this](ObjectId mesh) {
+                    if (!open_character_weights(mesh))
+                        window_.statusBar()->showMessage("This character does not show the selected mesh.", 5000);
+                }};
     }
 
     /// Receives the context from the same selection and clip refresh that updates the Inspector.
@@ -8169,6 +8424,7 @@ class RigControls {
         refresh_deform();
         refresh_skin();
         refresh_shape();
+        refresh_character();
         display_property();
     }
     bool property_applies(const inspector::Property& field, std::span<const ObjectRecord> records, bool animate,
@@ -8217,6 +8473,7 @@ class RigControls {
         build_deform_rows(parent, layout);
         build_skin_rows(parent, layout);
         build_shape_rows(parent, layout);
+        build_character_sections(parent, layout);
     }
     std::array<inspector::PropertyRows*, 7> row_groups() const {
         return {bone_rows_, slot_rows_, constraint_rows_, image_rows_, deform_rows_, skin_rows_, shape_rows_};
@@ -9183,6 +9440,196 @@ class RigControls {
         submit_definition(record->id, std::move(definition), *image_rows_);
     }
     /// Commits one whole definition from a list editor as one undo step.
+    // Values that a linked character changes from its rig.
+    using CharacterPart = inspector::CharacterSections::Part;
+    void build_character_sections(QWidget& parent, QVBoxLayout& layout) {
+        character_sections_ = new inspector::CharacterSections({
+            [this](CharacterDefinition next) { submit_character(std::move(next)); },
+            [this](const inspector::CharacterView::Mapping& mapping, ObjectId mesh) { assign_character_mesh(mapping, mesh); },
+            [this](ObjectId mesh) { paint_character_weights(mesh); },
+            [this] { show_character(); }}, &parent);
+        layout.addWidget(character_sections_);
+    }
+    /// The one inspected character while Setup values can be edited.
+    std::optional<ObjectRecord> inspected_character() const {
+        if (inspected_objects_.size() != 1 || animating_()) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        return record && std::holds_alternative<CharacterDefinition>(record->rig) ? std::move(record) : std::nullopt;
+    }
+    /// Every object below a rig of this project.
+    std::vector<ObjectRecord> rig_tree(ObjectId rig) const {
+        const auto& project = viewport_.document();
+        std::vector<ObjectRecord> result;
+        auto pending = project.ordered_children(rig);
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            auto record = project.object(pending[i]);
+            if (!record) continue;
+            const auto children = project.ordered_children(record->id);
+            pending.insert(pending.end(), children.begin(), children.end());
+            result.push_back(std::move(*record));
+        }
+        return result;
+    }
+    void refresh_character() {
+        const auto record = inspected_character();
+        if (!record) {
+            character_sections_->set(std::nullopt);
+            return;
+        }
+        const auto& project = viewport_.document();
+        inspector::CharacterView view{.id = record->id, .link = std::get<CharacterDefinition>(record->rig)};
+        const bool external = view.link.external.has_value();
+        const bool shown = viewport_.previewed_character() == record->id;
+        // A pinned rig lives in another file, which is read while its character is shown.
+        auto records = !external ? rig_tree(view.link.skeleton)
+                       : shown   ? viewport_.preview_rig_records(record->id) : std::vector<ObjectRecord>{};
+        if (external && records.empty()) {
+            view.can_show = !shown;
+            view.unavailable = shown ? "The pinned rig cannot be read. Check its source file."
+                                     : "Show this character to change its skin, images, bones or weights.";
+            character_sections_->set(std::move(view));
+            return;
+        }
+        for (auto& row : records) {
+            if (std::holds_alternative<SkinDefinition>(row.rig)) view.skins.push_back(std::move(row));
+            else if (std::holds_alternative<BoneDefinition>(row.rig)) view.bones.push_back(std::move(row));
+            else if (std::holds_alternative<RegionDefinition>(row.rig) ||
+                     std::holds_alternative<MeshAttachmentDefinition>(row.rig)) view.attachments.push_back(std::move(row));
+            else if (const auto* mesh = std::get_if<MeshDefinition>(&row.rig); mesh && !mesh->bones.empty())
+                view.meshes.push_back(std::move(row));
+        }
+        for (const auto id : project.asset_ids())
+            view.images.emplace_back(QString::fromStdString(project.asset(id)->path), id);
+        if (!external) {
+            for (auto& entry : character_skin_entries(view.link)) {
+                inspector::CharacterView::Mapping mapping{{}, entry.slot, entry.region, entry.key, {}};
+                for (const auto id : project.ordered_children(entry.slot))
+                    if (const auto row = project.object(id); row && std::holds_alternative<MeshAttachmentDefinition>(row->rig))
+                        mapping.meshes.emplace_back(rig_item_name(*row), id);
+                const auto slot = project.object(entry.slot);
+                if (mapping.meshes.empty() || !slot) continue;
+                mapping.label = QStringLiteral("%1 / %2").arg(rig_item_name(*slot), QString::fromStdString(entry.key));
+                view.mappings.push_back(std::move(mapping));
+            }
+        }
+        character_sections_->set(std::move(view));
+    }
+    /// The slot images of a linked character: those of the fallback skin, replaced by those of its own skin.
+    std::vector<SkinEntry> character_skin_entries(const CharacterDefinition& link) const {
+        std::vector<SkinEntry> entries;
+        for (const auto& row : rig_records<SkinDefinition>(link.skeleton))
+            if (const auto& skin = std::get<SkinDefinition>(row.rig); skin.fallback) entries = skin.entries;
+        if (const auto source = viewport_.document().object(link.skin))
+            for (const auto& row : std::get<SkinDefinition>(source->rig).entries) replace_skin_entry(entries, row);
+        return entries;
+    }
+    static void replace_skin_entry(std::vector<SkinEntry>& entries, const SkinEntry& row) {
+        const auto existing = std::ranges::find_if(entries, [&](const auto& entry) {
+            return entry.slot == row.slot && entry.key == row.key;
+        });
+        if (existing == entries.end()) entries.push_back(row);
+        else *existing = row;
+    }
+    void submit_character(CharacterDefinition next) {
+        const auto record = inspected_character();
+        if (!record || !inspector_current()) return;
+        const auto& before = std::get<CharacterDefinition>(record->rig);
+        const bool unreadable = std::ranges::any_of(next.regions, [&](const auto& entry) {
+            const auto prior = before.regions.find(entry.first);
+            return entry.second.image && (prior == before.regions.end() || prior->second.image != entry.second.image) &&
+                !viewport_.can_load_artwork(entry.second.image);
+        });
+        property_problem_ = unreadable ? QStringLiteral("The selected artwork is missing, inaccessible, or not a supported PNG.")
+                                       : pinned_source_problem(*record);
+        if (property_problem_.isEmpty()) {
+            const ProjectCommand command = UpdateRig{record->id, std::move(next)};
+            static_cast<void>(edit_batch(std::span{&command, 1}, {viewport_.document().id(), property_revision_}));
+        }
+        finish_character_edit();
+    }
+    void finish_character_edit() {
+        inspected_revision_ = 0;
+        refresh();
+        // A rejected edit leaves the revision alone, so the fields must return to the stored values here.
+        if (!property_problem_.isEmpty()) refresh_character();
+        character_sections_->set_problem(property_problem_);
+    }
+    /// Explains why the file of a pinned rig no longer matches its pin, or returns nothing.
+    QString pinned_source_problem(const ObjectRecord& character) const {
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        if (std::get<CharacterDefinition>(character.rig).external) {
+            const auto source = ProjectFormat::load_rig_dependency(viewport_.document(), character.id,
+                project_file_path(QFileInfo(viewport_.project_path()).absolutePath()));
+            if (!source)
+                return QStringLiteral("The pinned source cannot be verified. %1")
+                    .arg(QString::fromStdString(source.error().detail));
+        }
+#else
+        static_cast<void>(character);
+#endif
+        return {};
+    }
+    /// Creates a skin variant for this character. Existing skins stay as they are.
+    void assign_character_mesh(const inspector::CharacterView::Mapping& mapping, ObjectId mesh) {
+        const auto record = inspected_character();
+        if (!record || !inspector_current() || mesh == mapping.current) return;
+        auto link = std::get<CharacterDefinition>(record->rig);
+        if (link.external) return;
+        SkinDefinition variant;
+        if (const auto source = viewport_.document().object(link.skin))
+            variant.entries = std::get<SkinDefinition>(source->rig).entries;
+        replace_skin_entry(variant.entries, {mapping.slot, mapping.key, mesh});
+        const auto rig = link.skeleton;
+        link.skin = rig_transaction_ref(0);
+        property_problem_.clear();
+        const std::array<ProjectCommand, 2> commands{
+            CreateObject{record->name + " Mesh Variant", rig, {}, {}, std::move(variant)},
+            UpdateRig{record->id, std::move(link)}};
+        static_cast<void>(edit_batch(commands, {viewport_.document().id(), property_revision_}));
+        finish_character_edit();
+    }
+    void show_character() {
+        const auto record = inspected_character();
+        if (!record) return;
+        viewport_.preview_character(record->id);
+        viewport_.prepare_authoring_frame();
+        inspected_revision_ = 0;
+        refresh();
+        viewport_.redraw();
+    }
+    /// Opens the Weights tab on a visible image of the mesh.
+    void paint_character_weights(ObjectId mesh) {
+        const auto record = inspected_character();
+        if (!record || !inspector_current()) return;
+        if (viewport_.previewed_character() != record->id) show_character();
+        if (open_character_weights(mesh)) return;
+        refresh();
+        character_sections_->set_problem("This character does not show the mesh. Choose a skin or image that uses it first.");
+    }
+    bool open_character_weights(ObjectId mesh) {
+        const auto before = viewport_.selected_object();
+        for (const auto id : viewport_.rendered_attachments()) {
+            const auto attachment = viewport_.weight_source_record(id);
+            const auto* shown = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+            if (!shown || shown->mesh != mesh) continue;
+            viewport_.select_object(id);
+            viewport_.prepare_authoring_frame();
+            if (actions_.invoke("mesh.show_weights")) return true;
+            viewport_.select_object(before);
+            break;
+        }
+        return false;
+    }
+    void reveal_character(CharacterPart part) {
+        const auto record = selected();
+        const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
+        if (!link || animating_()) return;
+        refresh();
+        if (link->external && viewport_.previewed_character() != record->id) show_character();
+        show_inspector();
+        character_sections_->reveal(part);
+        scroll_to_focus();
+    }
     void submit_definition(ObjectId id, RigDefinition definition, inspector::PropertyRows& rows) {
         property_problem_.clear();
         const ProjectCommand command = UpdateRig{id, std::move(definition)};
@@ -11705,87 +12152,6 @@ class RigControls {
         dialog.exec();
     }
 #endif
-    void edit_character_translation() { edit_character_bone(true, false); }
-    void edit_character_length(bool reset) { edit_character_bone(false, reset); }
-
-    void edit_character_bone(bool translation, bool reset) {
-        const auto record = selected();
-        const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
-        if (!link || animating_() || viewport_.selected_objects().size() != 1) return;
-        std::vector<ObjectRecord> bones;
-        if (link->external) {
-            viewport_.preview_character(record->id);
-            viewport_.prepare_authoring_frame();
-            bones = viewport_.preview_rig_records(record->id);
-            std::erase_if(bones, [](const ObjectRecord& bone) {
-                return !std::holds_alternative<BoneDefinition>(bone.rig);
-            });
-        } else {
-            bones = rig_records<BoneDefinition>(link->skeleton);
-        }
-        if (bones.empty()) {
-            QMessageBox::warning(&window_, QStringLiteral("Character Bone Override"),
-                                 QStringLiteral("No bones are available in the pinned rig. Check the source reference."));
-            return;
-        }
-
-        QDialog dialog(&window_);
-        dialog.setObjectName(QStringLiteral("dynamo.character-bone-override"));
-        dialog.setWindowTitle(reset ? QStringLiteral("Reset Character Bone Override") :
-                              translation ? QStringLiteral("Character Bone Translation") :
-                                            QStringLiteral("Character Bone Length"));
-        QFormLayout form(&dialog);
-        QComboBox target;
-        target.setObjectName(QStringLiteral("character.bone"));
-        for (const auto& bone : bones) target.addItem(rig_item_name(bone));
-        form.addRow(QStringLiteral("Bone"), &target);
-        QLabel inherited;
-        inherited.setObjectName(QStringLiteral("character.bone.inherited"));
-        QLabel state;
-        form.addRow(&inherited);
-        form.addRow(&state);
-        QDoubleSpinBox x, y;
-        x.setObjectName(QStringLiteral("character.bone.value"));
-        for (auto* field : {&x, &y}) {
-            field->setRange(translation ? -1000000 : 0, 1000000);
-            field->setDecimals(6);
-        }
-        if (!reset) {
-            form.addRow(translation ? QStringLiteral("Translation X") : QStringLiteral("Length"), &x);
-            if (translation) form.addRow(QStringLiteral("Translation Y"), &y);
-        }
-        const auto show_value = [&] {
-            const auto& bone = bones.at(static_cast<std::size_t>(target.currentIndex()));
-            const auto found = link->bones.find(bone.id);
-            const auto value = found == link->bones.end() ? CharacterBoneOverride{} : found->second;
-            if (translation) {
-                const auto base = value.setup.value_or(bone.local).translation;
-                const auto effective = value.translation.value_or(base);
-                inherited.setText(QStringLiteral("Source translation %1, %2")
-                    .arg(bone.local.translation.x).arg(bone.local.translation.y));
-                x.setValue(effective.x);
-                y.setValue(effective.y);
-            } else {
-                const auto length = std::get<BoneDefinition>(bone.rig).length;
-                inherited.setText(QStringLiteral("Source length %1").arg(length));
-                x.setValue(value.length.value_or(length));
-            }
-            state.setText(found == link->bones.end() ? QStringLiteral("Inherited from source") :
-                          QStringLiteral("Character-specific bone override"));
-        };
-        show_value();
-        QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, [&](int) { show_value(); });
-        run_rig_form(dialog, form, [&] {
-            const auto id = bones.at(static_cast<std::size_t>(target.currentIndex())).id;
-            auto next = *link;
-            if (reset) next.bones.erase(id);
-            else if (translation) next.bones[id].translation = Vector2{x.value(), y.value()};
-            else next.bones[id].length = x.value();
-            std::vector<ProjectCommand> commands;
-            if (next != *link) commands.emplace_back(UpdateRig{record->id, std::move(next)});
-            return commands;
-        });
-    }
     bool master_setup() const {
         return !animating_() && !viewport_.authoring_pose() && !viewport_.previewed_character();
     }
@@ -11864,19 +12230,6 @@ class RigControls {
             }
             const auto commands = build();
             if (!commands.empty()) {
-#ifdef FOUNDATION_VIEWPORT_FORMAT
-                const auto record = viewport_.document().object(target);
-                const auto* link = record ? std::get_if<CharacterDefinition>(&record->rig) : nullptr;
-                if (link && link->external) {
-                    auto source = ProjectFormat::load_rig_dependency(viewport_.document(), target,
-                        project_file_path(QFileInfo(viewport_.project_path()).absolutePath()));
-                    if (!source) {
-                        problem.setText(QStringLiteral("The pinned source cannot be verified. %1")
-                            .arg(QString::fromStdString(source.error().detail)));
-                        return;
-                    }
-                }
-#endif
                 const auto invalid_artwork = std::ranges::any_of(commands, [&](const ProjectCommand& command) {
                     const auto invalid = [&](AssetId image) { return image && !viewport_.can_load_artwork(image); };
                     if (const auto* assignment = std::get_if<AssignAsset>(&command))
@@ -11885,17 +12238,7 @@ class RigControls {
                         return (std::holds_alternative<RegionDefinition>(create->rig) ||
                                 std::holds_alternative<MeshAttachmentDefinition>(create->rig) ||
                                 std::holds_alternative<ReferenceImageDefinition>(create->rig)) && invalid(create->asset);
-                    const auto* update = std::get_if<UpdateRig>(&command);
-                    const auto* character_update = update ? std::get_if<CharacterDefinition>(&update->definition) : nullptr;
-                    if (!character_update) return false;
-                    const auto original = viewport_.document().object(update->id);
-                    const auto* original_link = original ? std::get_if<CharacterDefinition>(&original->rig) : nullptr;
-                    if (!original_link) return false;
-                    return std::ranges::any_of(character_update->regions, [&](const auto& entry) {
-                        const auto prior = original_link->regions.find(entry.first);
-                        return (prior == original_link->regions.end() || prior->second.image != entry.second.image) &&
-                               invalid(entry.second.image);
-                    });
+                    return false;
                 });
                 if (invalid_artwork) {
                     problem.setText("The selected artwork is missing, inaccessible, or not a supported PNG.");
@@ -11937,185 +12280,6 @@ class RigControls {
         const auto current = found == skins.end() ? (step > 0 ? -1 : 0)
                                                   : static_cast<int>(found - skins.begin());
         viewport_.choose_skin(skins[static_cast<std::size_t>((current + step + size) % size)].id, owner);
-    }
-    void assign_character_mesh() {
-        const auto character = selected();
-        const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
-        if (!link || link->external || animating_()) return;
-        const auto& project = viewport_.document();
-        SkinDefinition variant;
-        const auto skins = rig_records<SkinDefinition>(link->skeleton);
-        for (const auto& row : skins) {
-            const auto& skin = std::get<SkinDefinition>(row.rig);
-            if (skin.fallback) variant.entries = skin.entries;
-        }
-        if (const auto source = project.object(link->skin)) {
-            for (const auto& row : std::get<SkinDefinition>(source->rig).entries) {
-                const auto existing = std::ranges::find_if(variant.entries, [&](const auto& entry) {
-                    return entry.slot == row.slot && entry.key == row.key;
-                });
-                if (existing == variant.entries.end()) variant.entries.push_back(row);
-                else *existing = row;
-            }
-        }
-
-        QDialog dialog(&window_);
-        dialog.setWindowTitle("Assign Character Mesh");
-        dialog.setObjectName("dynamo.character-mesh-dialog");
-        QFormLayout form(&dialog);
-        QLabel scope(QStringLiteral("Character: %1").arg(QString::fromStdString(character->name)));
-        form.addRow(&scope);
-        QComboBox mapping, attachment;
-        mapping.setObjectName("character.mesh-mapping");
-        attachment.setObjectName("character.mesh-attachment");
-        std::vector<std::vector<ObjectId>> candidates;
-        std::vector<std::size_t> mappings;
-        for (std::size_t i = 0; i < variant.entries.size(); ++i) {
-            const auto& entry = variant.entries[i];
-            std::vector<ObjectId> meshes;
-            for (const auto id : project.ordered_children(entry.slot))
-                if (const auto row = project.object(id); row && std::holds_alternative<MeshAttachmentDefinition>(row->rig))
-                    meshes.push_back(id);
-            if (meshes.empty()) continue;
-            mapping.addItem(QStringLiteral("%1 / %2").arg(rig_item_name(*project.object(entry.slot)),
-                            QString::fromStdString(entry.key)));
-            mappings.push_back(i);
-            candidates.push_back(std::move(meshes));
-        }
-        if (mappings.empty()) {
-            window_.statusBar()->showMessage("Author a mesh attachment and a skin mapping on the same slot first.", 5000);
-            return;
-        }
-        const auto populate = [&] {
-            attachment.clear();
-            const auto index = static_cast<std::size_t>(mapping.currentIndex());
-            for (const auto id : candidates[index])
-                attachment.addItem(rig_item_name(*project.object(id)));
-        };
-        populate();
-        QObject::connect(&mapping, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
-            if (index >= 0) populate();
-        });
-        form.addRow("Slot and skin key", &mapping);
-        form.addRow("Mesh attachment", &attachment);
-        QLabel ownership("Creates a skin variant for this character. Existing meshes and skin mappings stay intact.");
-        ownership.setWordWrap(true);
-        form.addRow(&ownership);
-        run_rig_form(dialog, form, [&] {
-            const auto index = static_cast<std::size_t>(mapping.currentIndex());
-            auto& entry = variant.entries[mappings[index]];
-            const auto mesh = candidates[index][static_cast<std::size_t>(attachment.currentIndex())];
-            if (entry.region == mesh) return std::vector<ProjectCommand>{};
-            SkinDefinition overrides;
-            if (const auto source = project.object(link->skin))
-                overrides.entries = std::get<SkinDefinition>(source->rig).entries;
-            const auto existing = std::ranges::find_if(overrides.entries, [&](const auto& row) {
-                return row.slot == entry.slot && row.key == entry.key;
-            });
-            auto replacement = entry;
-            replacement.region = mesh;
-            if (existing == overrides.entries.end()) overrides.entries.push_back(std::move(replacement));
-            else *existing = std::move(replacement);
-            auto updated = *link;
-            updated.skin = rig_transaction_ref(0);
-            return std::vector<ProjectCommand>{
-                CreateObject{character->name + " Mesh Variant", link->skeleton, {}, {}, std::move(overrides)},
-                UpdateRig{character->id, std::move(updated)}};
-        });
-    }
-    void edit_character_appearance(bool artwork) {
-        if (animating_()) return;
-        const auto character = selected();
-        const auto* current = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
-        if (!current) return;
-        std::vector<ObjectRecord> records;
-        if (current->external) {
-            viewport_.preview_character(character->id);
-            viewport_.prepare_authoring_frame();
-            records = viewport_.preview_rig_records(character->id);
-            if (records.empty()) {
-                QMessageBox::warning(&window_, QStringLiteral("External Rig"),
-                                     QStringLiteral("The pinned rig is unavailable or has no appearance records."));
-                return;
-            }
-        } else if (artwork) {
-            for (const auto& slot : rig_records<SlotDefinition>(current->skeleton))
-                for (const auto id : viewport_.document().children(slot.id))
-                    if (const auto attachment = viewport_.document().object(id)) records.push_back(*attachment);
-        } else records = rig_records<SkinDefinition>(current->skeleton);
-        std::vector<std::pair<ObjectId, QString>> choices;
-        if (!artwork) choices.emplace_back(ObjectId{}, QStringLiteral("Inherited fallback"));
-        for (const auto& record : records)
-            if (artwork ? std::holds_alternative<RegionDefinition>(record.rig) ||
-                          std::holds_alternative<MeshAttachmentDefinition>(record.rig)
-                        : std::holds_alternative<SkinDefinition>(record.rig))
-                choices.emplace_back(record.id, rig_item_name(record));
-        QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.character-appearance-dialog");
-        dialog.setWindowTitle(artwork ? "Character Artwork" : "Character Skin");
-        QFormLayout form(&dialog);
-        QComboBox target, asset;
-        target.setObjectName("character.target");
-        asset.setObjectName("character.asset");
-        fill_rig_choices(target, choices, current->skin);
-        form.addRow(artwork ? "Attachment" : "Skin", &target);
-        std::vector<std::pair<AssetId, QString>> images{{{}, QStringLiteral("Inherited image")}};
-        QCheckBox inherit_offset("Inherit attachment transform");
-        QDoubleSpinBox offset_x, offset_y;
-        inherit_offset.setObjectName("character.inherit-offset");
-        offset_x.setObjectName("character.offset-x");
-        for (auto* field : {&offset_x, &offset_y}) {
-            field->setRange(-1e9, 1e9);
-            field->setDecimals(8);
-        }
-        Vector2 displayed_offset;
-        const auto show_image = [&] {
-            const auto found = current->regions.find(rig_choice(target, choices));
-            fill_rig_choices(asset, images, found == current->regions.end() ? AssetId{} : found->second.image);
-            const auto offset = found == current->regions.end() ? std::optional<Transform2D>{} : found->second.offset;
-            inherit_offset.setChecked(!offset);
-            offset_x.setValue(offset ? offset->translation.x : 0);
-            offset_y.setValue(offset ? offset->translation.y : 0);
-            displayed_offset = {offset_x.value(), offset_y.value()};
-            offset_x.setEnabled(offset.has_value());
-            offset_y.setEnabled(offset.has_value());
-        };
-        if (artwork) {
-            for (auto id : viewport_.document().asset_ids()) {
-                const auto reference = viewport_.document().asset(id);
-                images.emplace_back(id, QString::fromStdString(reference->path));
-            }
-            show_image();
-            QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, [&](int) { show_image(); });
-            form.addRow("Registered image", &asset);
-            form.addRow(&inherit_offset);
-            form.addRow("Offset X", &offset_x);
-            form.addRow("Offset Y", &offset_y);
-            QObject::connect(&inherit_offset, &QCheckBox::toggled, &dialog, [&](bool inherited) {
-                offset_x.setEnabled(!inherited);
-                offset_y.setEnabled(!inherited);
-            });
-        }
-        run_rig_form(dialog, form, [&] {
-            auto next = *current;
-            const auto id = rig_choice(target, choices);
-            if (!artwork) next.skin = id;
-            else if (id) {
-                auto& override = next.regions[id];
-                override.image = rig_choice(asset, images);
-                if (inherit_offset.isChecked()) override.offset.reset();
-                else {
-                    auto offset = override.offset.value_or(Transform2D{});
-                    if (offset_x.value() != displayed_offset.x) offset.translation.x = offset_x.value();
-                    if (offset_y.value() != displayed_offset.y) offset.translation.y = offset_y.value();
-                    override.offset = offset;
-                }
-                if (!override.image && !override.offset && !override.uv_transform) next.regions.erase(id);
-            }
-            std::vector<ProjectCommand> commands;
-            if (next != *current) commands.emplace_back(UpdateRig{character->id, std::move(next)});
-            return commands;
-        });
     }
     void compensate_bone() {
         const auto record = selected();
@@ -13111,6 +13275,7 @@ class RigControls {
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;
     inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{}, *deform_rows_{}, *skin_rows_{}, *shape_rows_{};
+    inspector::CharacterSections* character_sections_{};
     inspector::OrderedList *path_chain_{}, *sequence_frames_{};
     inspector::OrderedList *skin_images_{}, *skin_bones_{}, *skin_constraints_{};
     /// Key and image of the current skin entry.

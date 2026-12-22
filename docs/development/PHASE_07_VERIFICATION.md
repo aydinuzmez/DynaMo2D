@@ -2608,7 +2608,7 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image, Skin, slot attachment, warp, FFD point and deformer order types are implemented. They replace 18 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure`, `rig.point_coordinates`, `mesh.create_warp`, `mesh.warp_targets`, `mesh.create_warp_point`, `mesh.edit_stack` and `mesh.bind_stack_strength`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image, Skin, slot attachment, warp, FFD point, deformer order and linked character types are implemented. They replace 25 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure`, `rig.point_coordinates`, `mesh.create_warp`, `mesh.warp_targets`, `mesh.create_warp_point`, `mesh.edit_stack`, `mesh.bind_stack_strength`, `character.skin`, `character.artwork`, `character.mesh_attachment`, `character.length`, `character.translation`, `character.reset_override` and `mesh.edit_character_weights`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2714,7 +2714,25 @@ Behavior changes: each value is its own undo step. The former dialogs took all p
 
 Behavior changes: each value is its own undo step. Adding a warp no longer asks for its settings first. A new point starts without an offset. Moves and edits that would break the Skinning rule are disabled instead of answered with a message. Warp Lattice Values keeps its dialog because the viewport tool cannot rotate or scale several warp points. Deformation Properties keeps its dialog for driven parameters and controls.
 
-The other 11 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+| Acceptance for characters | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.character-inspector` edits the skin, images, offsets, bone lengths and positions, and clears weights. Each edit is one history entry with exactly the expected character, and undo and redo restore it. A missing image is refused with a reason and the former choice returns. The rig and a second character stay unchanged. |
+| Action opens the section | All seven commands open a hidden Inspector and focus the matching control without a dialog. |
+| Lists | Adding an entry stores nothing before its first value. Resetting the last value keeps the entry open. Removing a bone entry also clears its rotation from Pose Mode. |
+| Meshes | Assigning a mesh creates one skin variant and links it in one undo step. The skins of the rig stay unchanged. |
+| Weights | Paint weights shows the character, selects an image that uses the mesh and opens the Weights tab without changing the project. |
+| External characters | `editor.attachment-authoring` edits an image, length and position of a pinned character and removes them. An edit after the source file changed is refused and leaves the project and history unchanged. `editor.gpu-mesh-smoke` clears weights, undoes, redoes and opens the Weights tab for a pinned character from a closed preview. |
+| Stale edits | Edits prepared for an older revision or a former project session are dropped. |
+| Keyboard and layout | Tab follows all controls in visual order. The panel fits 320 points without a horizontal scroll bar. The wheel does not change an unfocused choice. |
+
+- Existing artwork, mesh variant, weight, external character and texture mapping tests now use the sections. The capture was inspected.
+- The new tests found two defects before this checkpoint, both fixed: a refused image stayed in its field, and Paint weights did nothing for a pinned character in Setup.
+- Background preset: 135 of 135. Native preset, run serially: 68 of 68. The background preset includes the UI inventory suite. The character, skin, linked mesh, attachment and workspace tests also passed 5 of 5 in the ASan/UBSan build. Not built on Windows.
+- `editor.gpu-mesh-smoke` failed once in a framebuffer comparison of its embedded weight projection check and once in its pinned Weights dock check while this change was in development. The pinned part then failed 1 of 12 runs on its own. Alternated with a build of `2e8bb65`, both versions passed 30 of 30. The cause is unconfirmed, and the failures were not reproduced on the former version.
+
+Behavior changes: each value is its own undo step. Edit Character Weights no longer opens its own canvas window. The Weights tab replaces it, and Use rig weights clears one mesh at a time where the window cleared all of them. Rotation and scale of a character bone stay in Pose Mode.
+
+The other 4 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

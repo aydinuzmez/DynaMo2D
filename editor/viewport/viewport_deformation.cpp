@@ -6062,41 +6062,20 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const auto created_asset = document().execute(RegisterAsset{relative.toStdString(), {}});
         if (!created_asset) return fail(__LINE__);
         const auto replacement_id = created_asset->created_assets.front();
-        bool replacement_delivered = false;
-        bool rejected_with_diagnostic = false;
         select_object(link ? owner->id : *attachment_id);
-        const auto target_name = QStringLiteral("%1 [%2]").arg(QString::fromStdString(original_attachment->name))
-            .arg(attachment_id->sequence);
-        const auto stage_replacement = [&](const QString& asset_path) {
-            replacement_delivered = false;
-            rejected_with_diagnostic = false;
+        // The attachment is the only image that this character changes, so its fields are open.
+        const auto choose_image = [&](const char* command, const char* field, const QString& path) {
             select_object(link ? owner->id : *attachment_id);
-            QTimer::singleShot(0, &dialog_callbacks, [&, asset_path] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() !=
-                    (link ? "dynamo.character-appearance-dialog" : "dynamo.attachment-dialog")) return;
-                if (link) {
-                    auto* target = dialog->findChild<QComboBox*>("character.target");
-                    const auto index = target ? target->findText(target_name) : -1;
-                    if (index < 0) { dialog->reject(); return; }
-                    target->setCurrentIndex(index);
-                }
-                auto* images = dialog->findChild<QComboBox*>(link ? "character.asset" : "attachment.asset");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                const auto row = images ? images->findText(asset_path) : -1;
-                if (row < 0 || !buttons || !buttons->button(QDialogButtonBox::Ok)) {
-                    dialog->reject();
-                    return;
-                }
-                images->setCurrentIndex(row);
-                replacement_delivered = true;
-                buttons->button(QDialogButtonBox::Ok)->click();
-                if (dialog->isVisible()) {
-                    const auto* problem = dialog->findChild<QLabel*>("rig.problem");
-                    rejected_with_diagnostic = problem && problem->text().contains("not a supported PNG");
-                    dialog->reject();
-                }
-            });
+            if (!menu_action(command)) return false;
+            auto* images = window.findChild<QComboBox*>(field);
+            const auto row = images && images->isVisible() ? images->findText(path) : -1;
+            if (row < 0) return false;
+            images->setCurrentIndex(row);
+            return QMetaObject::invokeMethod(images, "activated", Qt::DirectConnection, Q_ARG(int, row));
+        };
+        const auto replace_image = [&](const QString& path) {
+            return link ? choose_image("character.artwork", "dynamo.inspector.character.image", path)
+                        : choose_image("rig.attachment_configure", "dynamo.property.attachment.image", path);
         };
         if (link) {
             const auto asset_dir = QFileInfo(project_path()).dir();
@@ -6119,8 +6098,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             const auto history = document().history_usage();
             const auto master = document().object(final_mesh->parent);
             for (const auto& path : paths) {
-                stage_replacement(path);
-                if (!menu_action("character.artwork") || !replacement_delivered || !rejected_with_diagnostic ||
+                const auto* problem = window.findChild<QLabel*>("dynamo.inspector.character.problem");
+                if (!replace_image(path) || !problem || !problem->text().contains("not a supported PNG") ||
                     document().revision() != invalid_revision || document().history_usage().undo_entries != history.undo_entries ||
                     document().history_usage().redo_entries != history.redo_entries ||
                     document().object(edited_id) != dragged || document().object(*attachment_id) != original_attachment ||
@@ -6132,16 +6111,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const auto before_revision = document().revision();
         const auto before_history = document().history_usage();
         const auto replacement_path = QString::fromStdString(document().asset(replacement_id)->path);
-        const auto replace_in_inspector = [&] {
-            if (!menu_action("rig.attachment_configure")) return false;
-            auto* images = window.findChild<QComboBox*>("dynamo.property.attachment.image");
-            const auto row = images ? images->findText(replacement_path) : -1;
-            if (row < 0) return false;
-            images->setCurrentIndex(row);
-            return QMetaObject::invokeMethod(images, "activated", Qt::DirectConnection, Q_ARG(int, row));
-        };
-        if (link) stage_replacement(replacement_path);
-        if (!(link ? menu_action("character.artwork") && replacement_delivered : replace_in_inspector()) ||
+        if (!replace_image(replacement_path) ||
             document().revision() != before_revision + 1 ||
             document().history_usage().undo_entries != before_history.undo_entries + 1 ||
             document().object(mesh_id) != final_mesh) return fail(__LINE__);

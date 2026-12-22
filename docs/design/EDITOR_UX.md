@@ -108,6 +108,19 @@ or the centralized `InputRouter` input model.
 - In Animate only strength and offsets are shown, and edits wait for a key like other fields.
 - **Warp Lattice Values** still opens a window, because it can rotate and scale several points together.
 
+### Edit a linked character
+
+- Select a linked character in Setup. The sections change only this character. The rig stays as it is.
+- **Character images** and **Character bones** list what differs from the rig. **Change image** or **Change bone** opens
+  an entry. Nothing is stored before its first value. Remove an entry to return to the rig in one undo step.
+- The reset button next to a value returns that value alone.
+- **Character meshes** chooses another mesh for a slot and key. **Assign mesh** creates a skin for this character.
+- **Character weights** shows how many vertices differ. **Paint weights** opens the Weights tab, and **Use rig weights**
+  clears the changes of that mesh.
+- An external character is read while it is shown. **Show character** opens the sections, and its Rig commands do so
+  themselves. A changed source file blocks edits and shows the reason. Meshes cannot be assigned.
+- Rotation and scale of a bone are set in the pose, not here. Removing the bone entry clears them as well.
+
 ### Edit a slot
 
 - Select a slot. The Inspector shows its Slot and Color sections. Each change applies at once as one undo step.

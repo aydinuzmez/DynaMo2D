@@ -2248,6 +2248,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool slot_tint_smoke = arguments.contains(QStringLiteral("--gpu-slot-tint-smoke"));
     const bool image_inspector_smoke = arguments.contains(QStringLiteral("--gpu-image-inspector-smoke"));
     const bool skin_inspector_smoke = arguments.contains(QStringLiteral("--gpu-skin-inspector-smoke"));
+    const bool character_inspector_smoke = arguments.contains(QStringLiteral("--gpu-character-inspector-smoke"));
     const bool deform_inspector_smoke = arguments.contains(QStringLiteral("--gpu-deform-inspector-smoke"));
     const bool shape_inspector_smoke = arguments.contains(QStringLiteral("--gpu-shape-inspector-smoke"));
     const bool constraint_inspector_smoke = arguments.contains(QStringLiteral("--gpu-constraint-inspector-smoke"));
@@ -2444,7 +2445,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 });
                 return;
             }
-            if (linked_mesh_smoke || image_sequence_smoke || slot_tint_smoke || image_inspector_smoke || skin_inspector_smoke || shape_inspector_smoke || deform_inspector_smoke || constraint_inspector_smoke || bone_inspector_smoke || slot_inspector_smoke || draw_order_group_smoke) {
+            if (linked_mesh_smoke || image_sequence_smoke || slot_tint_smoke || image_inspector_smoke || skin_inspector_smoke || character_inspector_smoke || shape_inspector_smoke || deform_inspector_smoke || constraint_inspector_smoke || bone_inspector_smoke || slot_inspector_smoke || draw_order_group_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
@@ -2454,6 +2455,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                          slot_tint_smoke ? rig_controls->exercise_slot_secondary_tint() :
                          image_inspector_smoke ? rig_controls->exercise_image_inspector() :
                          skin_inspector_smoke ? rig_controls->exercise_skin_inspector() :
+                         character_inspector_smoke ? rig_controls->exercise_character_inspector() :
                          deform_inspector_smoke ? rig_controls->exercise_deform_inspector() :
                          shape_inspector_smoke ? rig_controls->exercise_shape_inspector() :
                          constraint_inspector_smoke ? rig_controls->exercise_constraint_inspector() :
@@ -2643,7 +2645,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                         }
                         if (external_weight_smoke) {
                             const bool ok = viewport->exercise_pinned_weight_dock(window) &&
-                                foundation::exercise_mesh_editor(window, *viewport, {}) &&
+                                rig_controls->exercise_pinned_character_weights() &&
                                 viewport->exercise_weight_copy_dock(window, true);
                             qInfo() << "External character weights numeric paint reset undo redo" << ok;
                             app.exit(ok ? 0 : 1);
