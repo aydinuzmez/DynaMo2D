@@ -134,15 +134,16 @@ inline Property with_decimals(Property field, int decimals) {
     return field;
 }
 
-/// An object that a constraint refers to. The choices come from its rig, and the row has no neutral value to reset to.
-inline Property constraint_reference(QString id, QString label, ObjectId ConstraintDefinition::*reference) {
+/// An object that a definition refers to. The choices come from its rig, and the row has no neutral value to reset to.
+template <typename Definition>
+Property object_reference(QString id, QString label, ObjectId Definition::*reference) {
     return {std::move(id), std::move(label), {}, 0, 0, {}, {},
         [reference](const ObjectRecord& record) -> std::optional<Value> {
-            const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
-            return constraint ? std::optional<Value>{constraint->*reference} : std::nullopt;
+            const auto* definition = std::get_if<Definition>(&record.rig);
+            return definition ? std::optional<Value>{definition->*reference} : std::nullopt;
         },
         [reference](ObjectRecord& record, const Value& value) {
-            std::get<ConstraintDefinition>(record.rig).*reference = std::get<ObjectId>(value);
+            std::get<Definition>(record.rig).*reference = std::get<ObjectId>(value);
         },
         {}, false, true, true};
 }
@@ -266,12 +267,15 @@ inline const std::vector<Property>& properties() {
         member("region.visible", "Region visibility", &RegionDefinition::visible),
         member("mesh_attachment.visible", "Mesh attachment visibility", &MeshAttachmentDefinition::visible),
         member("skin.fallback", "Fallback skin", &SkinDefinition::fallback),
+        object_reference("clipping.end_slot", "Clipping end slot", &ClippingAttachmentDefinition::end_slot),
+        member("clipping.inverse", "Inverse clipping", &ClippingAttachmentDefinition::inverse),
+        member("path.closed", "Closed path", &PathAttachmentDefinition::closed),
         with_decimals(member("constraint.mix", "Constraint mix", &ConstraintDefinition::mix, 0, 1, {}, {}, constraint_mix), 10),
         member("constraint.enabled", "Constraint enabled", &ConstraintDefinition::enabled),
-        for_kinds(constraint_reference("constraint.bone", "Constrained bone", &ConstraintDefinition::bone),
+        for_kinds(object_reference("constraint.bone", "Constrained bone", &ConstraintDefinition::bone),
                   {aim, two_bone, transform, physics}),
-        for_kinds(constraint_reference("constraint.child", "Chain child", &ConstraintDefinition::child), {two_bone}),
-        for_kinds(constraint_reference("constraint.target", "Constraint target", &ConstraintDefinition::target),
+        for_kinds(object_reference("constraint.child", "Chain child", &ConstraintDefinition::child), {two_bone}),
+        for_kinds(object_reference("constraint.target", "Constraint target", &ConstraintDefinition::target),
                   {aim, two_bone, transform, path}),
         for_kinds(member("constraint.local", "Local coordinates", &ConstraintDefinition::local), {transform}),
         member("constraint.order", "Evaluation order", &ConstraintDefinition::order, -2147483648.0, 2147483647.0),

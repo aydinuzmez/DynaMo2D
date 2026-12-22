@@ -2608,7 +2608,7 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image and Skin types are implemented. They replace 8 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv` and `rig.skin_configure`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image, Skin and slot attachment types are implemented. They replace 13 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure` and `rig.point_coordinates`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2678,9 +2678,25 @@ Behavior changes: each value is its own undo step. Position is edited in the Tra
 | Keyboard and layout | Tab follows the fields, lists and entry fields in visual order. The panel fits 320 points without a horizontal scroll bar. The wheel does not change an unfocused image choice. |
 
 - Existing artwork, skin membership and hitbox tests now use the sections. The Skin capture was inspected.
-- Native preset, run serially on an idle Mac: 65 of 65 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17.
+- At the Skin checkpoint the native preset, run serially on an idle Mac, passed 65 of 65, the background preset 134 of 134 and the UI inventory suite 17 of 17.
 
 Behavior changes: each value is its own undo step. The name is edited in the Inspector name field. An entry keeps its slot, so moving an image to another slot means adding the new entry and removing the old one. New Skin still opens its dialog. The keyboard order check does not cover the image menu itself or physical input.
+
+| Acceptance for slot attachments | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.shape-inspector` edits points, end slot, inverse, closed, knots, handles and weights. Each edit is one history entry with exactly the expected definition, and undo and redo restore it. Editing one axis keeps the full precision of the other. Crossing edges, a closed path with two knots and a weight sum of zero are refused with a reason, and the stored value returns. |
+| Action opens the section | All five commands open a hidden Inspector and focus the matching list, field or world values without a dialog. |
+| Points and knots | A new point lies halfway to the next one. A new knot splits the curve at its middle, checked against exact expected values, and gets an unused ID. Moving a knot keeps its ID. Three points, two open knots or three closed knots always remain. |
+| References | The end slot offers only other slots of the same rig. Weights offer each bone of the rig once. |
+| World values | The values equal the evaluated bounds and point. They follow an edit with the next drawn frame. A box that the pose does not show says so. |
+| Mode, selection and stale edits | Edits prepared for an older revision are dropped. Several shapes and Animate hide the lists. A point keeps its world values in Animate. The lists also stay hidden for a previewed linked character, which this test does not cover. |
+| Keyboard and layout | Tab follows fields, lists and entry fields in visual order. All four kinds fit 320 points without a horizontal scroll bar. The wheel does not change an unfocused number. |
+
+- Existing clipping, path, hitbox and point tests now use the sections. The clipping test opens the Inspector before its first capture so that all frames share one viewport width. Its pixel limits are unchanged. The four captures were inspected.
+- The new test found three defects before this checkpoint, all fixed: a refused value stayed in its field, Tab skipped from the last handle back to an earlier one, and world values stayed one edit behind.
+- Native preset, run serially: 66 of 66 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17. Not built on Windows.
+
+Behavior changes: each value is its own undo step. The former dialogs took all points or knots as text, so a whole shape could be pasted at once. The sections edit one entry at a time, and only the dialogs for new shapes still accept a pasted list. The name is edited in the Inspector name field. Dragging points in the viewport is not part of this change.
 
 The other 21 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 

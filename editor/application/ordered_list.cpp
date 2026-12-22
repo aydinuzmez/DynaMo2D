@@ -38,8 +38,13 @@ OrderedList::OrderedList(const QString& name, Options options, Commit commit, QW
     add_ = new QPushButton(options_.add, body);
     add_->setObjectName(name + ".add");
     add_->setFocusPolicy(Qt::StrongFocus);
-    auto* menu = new QMenu(add_);
-    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+    auto* menu = options_.create ? nullptr : new QMenu(add_);
+    if (!menu) connect(add_, &QPushButton::clicked, this, [this] {
+        next_row_ = list_->currentRow() + 1;
+        options_.create();
+        next_row_.reset();
+    });
+    else connect(menu, &QMenu::aboutToShow, this, [this, menu] {
         menu->clear();
         for (const auto& [text, value] : choices_) {
             if (options_.unique && std::ranges::contains(items_, value, &Entry::second)) continue;
@@ -51,7 +56,7 @@ OrderedList::OrderedList(const QString& name, Options options, Commit commit, QW
             });
         }
     });
-    add_->setMenu(menu);
+    if (menu) add_->setMenu(menu);
     buttons->addWidget(add_, 1);
     const auto button = [&](const QString& text, const QString& label, const char* suffix) {
         auto* added = new QToolButton(body);
@@ -113,9 +118,9 @@ void OrderedList::set(std::vector<Entry> choices, std::vector<Entry> items) {
     const auto shown = std::clamp(list_->count(), 2, 6);
     list_->setFixedHeight(shown * std::max(list_->sizeHintForRow(0), 18) + 2 * list_->frameWidth());
     add_->setEnabled(items_.size() < options_.maximum &&
-        std::ranges::any_of(choices_, [this](const Entry& choice) {
+        (options_.create || std::ranges::any_of(choices_, [this](const Entry& choice) {
             return !options_.unique || !std::ranges::contains(items_, choice.second, &Entry::second);
-        }));
+        })));
     update_buttons();
 }
 
@@ -126,6 +131,11 @@ void OrderedList::reveal() {
 
 void OrderedList::append(QWidget& widget) {
     body_->layout()->addWidget(&widget);
+}
+
+void OrderedList::set_minimum(std::size_t minimum) {
+    options_.minimum = minimum;
+    update_buttons();
 }
 
 std::vector<Value> OrderedList::values() const {

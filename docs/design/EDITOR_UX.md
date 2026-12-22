@@ -82,6 +82,19 @@ or the centralized `InputRouter` input model.
 - **Skin bones** and **Skin constraints** list the parts that work only with this skin. Each is offered once.
 - The lists appear for one skin in Setup while no linked character is previewed.
 
+### Edit a bounding box, clipping shape, path or point
+
+- **Points** lists the corners of a bounding box or clipping shape in order. Choose one to edit its X and Y below the
+  list. **Add point** puts a point halfway to the next one. An outline whose edges cross is refused with a reason.
+- **Clip through** is the last slot that a clipping shape cuts. **Inverse** hides the inside instead of the outside.
+- **Knots** lists the knots of a path. Choose one to edit the knot and its two handles. **Add knot** splits the curve
+  behind the current knot without changing its shape. Behind the end of an open path it continues along the last handle.
+- **Knot weights** lists the bones that move the part chosen in **Weights of**: the knot, the handle in or the handle
+  out. Weights are relative. Without bones the part follows the slot.
+- A bounding box shows its world bounds and a point shows its world position and heading. They follow the drawn pose,
+  also while animating. **Inspect Evaluated Bounds** and **Inspect Evaluated Point** focus them, and the text can be copied.
+- The lists appear for one object in Setup while no linked character is previewed.
+
 ### Edit a slot
 
 - Select a slot. The Inspector shows its Slot and Color sections. Each change applies at once as one undo step.

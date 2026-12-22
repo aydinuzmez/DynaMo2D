@@ -5,6 +5,7 @@
 #include "../transform_components.hpp"
 #include "inspector_properties.hpp"
 #include "ordered_list.hpp"
+#include "point_editor.hpp"
 #include "property_rows.hpp"
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
@@ -600,64 +601,42 @@ class RigControls {
             return master_setup() && viewport_.selected_objects().size() == 1 && reference();
         });
         add(menu, "rig.attachment_path", "", "", QStringLiteral("New Bézier Path…"),
-            [this] { edit_path(false); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+            [this] { create_path(); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
-        add(menu, "rig.path_configure", "", "", QStringLiteral("Configure Bézier Path…"),
-            [this] { edit_path(true); }, input::EditorMode::setup, [this, path = one_of({21})] {
+        add(menu, "rig.path_configure", "", "", QStringLiteral("Path Properties"),
+            [this] { reveal_list(*path_knots_); }, input::EditorMode::setup, [this, path = one_of({21})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && path();
             });
         add(menu, "rig.attachment_clipping", "", "", QStringLiteral("New Clipping Attachment…"),
-            [this] { edit_hitbox(false, true); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+            [this] { create_polygon(true); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
-        add(menu, "rig.clipping_configure", "", "", QStringLiteral("Configure Clipping…"),
-            [this] { edit_hitbox(true, true); }, input::EditorMode::setup, [this, mask = one_of({20})] {
+        add(menu, "rig.clipping_configure", "", "", QStringLiteral("Clipping Properties"),
+            [this] { reveal_field("clipping.end_slot"); }, input::EditorMode::setup, [this, mask = one_of({20})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && mask();
             });
         add(menu, "rig.attachment_hitbox", "", "", QStringLiteral("New Bounding Box Attachment…"),
-            [this] { edit_hitbox(false); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+            [this] { create_polygon(false); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
-        add(menu, "rig.hitbox_configure", "", "", QStringLiteral("Configure Bounding Box…"),
-            [this] { edit_hitbox(true); }, input::EditorMode::setup, [this, box = one_of({19})] {
+        add(menu, "rig.hitbox_configure", "", "", QStringLiteral("Bounding Box Properties"),
+            [this] { reveal_list(*polygon_points_); }, input::EditorMode::setup, [this, box = one_of({19})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && box();
             });
-        add(menu, "rig.hitbox_bounds", "", "", QStringLiteral("Inspect Evaluated Bounds…"), [this] {
-            viewport_.prepare_authoring_frame();
-            QStringList values;
-            for (const auto& box : viewport_.evaluated_hitboxes())
-                if (box.id == viewport_.selected_object())
-                    values << QStringLiteral("Min (%1, %2)  Max (%3, %4)")
-                        .arg(box.bounds.minimum.x, 0, 'g', 12).arg(box.bounds.minimum.y, 0, 'g', 12)
-                        .arg(box.bounds.maximum.x, 0, 'g', 12).arg(box.bounds.maximum.y, 0, 'g', 12);
-            QMessageBox::information(&window_, "Evaluated Bounding Box",
-                values.empty() ? QStringLiteral("This attachment is inactive in the current pose.") : values.join("\n"));
-        }, {}, one_of({19}));
+        add(menu, "rig.hitbox_bounds", "", "", QStringLiteral("Inspect Evaluated Bounds"), [this] { reveal_world_values(); }, {}, one_of({19}));
         add(menu, "rig.attachment_point", "", "", QStringLiteral("New Point Attachment…"),
             [this] { create_point_attachment(); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
-        add(menu, "rig.point_coordinates", "", "", QStringLiteral("Inspect Evaluated Point…"), [this] {
-            viewport_.prepare_authoring_frame();
-            const auto point = viewport_.evaluated_point(viewport_.selected_object());
-            if (!point) return;
-            const auto axis = point->linear * Vector2{1, 0};
-            const auto heading = std::atan2(axis.y, axis.x) * 180 / std::numbers::pi;
-            QMessageBox::information(&window_, "Evaluated Point",
-                QStringLiteral("World X: %1\nWorld Y: %2\nWorld heading: %3°")
-                    .arg(point->translation.x, 0, 'g', 12).arg(point->translation.y, 0, 'g', 12).arg(heading, 0, 'g', 12));
-        }, {}, one_of({17}));
+        add(menu, "rig.point_coordinates", "", "", QStringLiteral("Inspect Evaluated Point"), [this] { reveal_world_values(); }, {}, one_of({17}));
         add(menu, "rig.attachment_region", "", "", QStringLiteral("New Region Attachment…"),
             [this] { create_attachment(false); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.attachment_mesh", "", "", QStringLiteral("New Mesh Attachment…"),
             [this] { create_attachment(true); }, input::EditorMode::setup, [this, slot = one_of({3})] { return master_setup() && slot(); });
         add(menu, "rig.image_sequence", "", "", QStringLiteral("Image Sequence"),
             [this] {
-                refresh();
-                show_inspector();
-                sequence_frames_->reveal();
-                scroll_to_focus();
+                reveal_list(*sequence_frames_);
             }, input::EditorMode::setup, [this, attachment = one_of({4, 10})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && attachment();
             });
@@ -4027,6 +4006,330 @@ class RigControls {
         number->setValue(value);
         return QMetaObject::invokeMethod(number, "editingFinished", Qt::DirectConnection);
     }
+    static bool enter_number(inspector::PropertySpinBox& number, double value) {
+        if (!number.isVisible() || !number.isEnabled()) return false;
+        number.setValue(value);
+        return QMetaObject::invokeMethod(&number, "editingFinished", Qt::DirectConnection);
+    }
+    /// Covers bounding boxes, clipping shapes, paths and points.
+    bool exercise_shape_inspector() {
+        const auto fail = [this](int line) {
+            qWarning() << "Shape inspector failed" << line << shape_rows_->problem() << shape_problem_->text()
+                       << world_values_->text() << QApplication::focusWidget();
+            return false;
+        };
+        using Axis = inspector::PointEditor::Axis;
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        const double third = 1. / 3;
+        const std::vector<Vector2> square{{third, 0}, {8, 0}, {8, 8}, {0, 8}};
+        PathAttachmentDefinition curve;
+        curve.knots = {{{1, 1}, {{0, 0}}, {{-8, 0}}, {{8, 0}}}, {{1, 5}, {{32, 0}}, {{24, 8}}, {{40, -8}}}};
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Shape rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {{0, -1, 1, 0}, {10, 20}}, {}, BoneDefinition{}},
+            CreateObject{"Tip", ref(1), {{}, {10, 0}}, {}, BoneDefinition{}},
+            CreateObject{"Body", ref(1), {}, {}, SlotDefinition{0, "box"}},
+            CreateObject{"Hat", ref(1), {}, {}, SlotDefinition{1, ""}},
+            CreateObject{"Box", ref(3), {}, {}, BoundingBoxAttachmentDefinition{square}},
+            CreateObject{"Spare box", ref(3), {}, {}, BoundingBoxAttachmentDefinition{square}},
+            CreateObject{"Mask", ref(3), {}, {}, ClippingAttachmentDefinition{square, ref(4), false}},
+            CreateObject{"Rail", ref(3), {}, {}, curve},
+            CreateObject{"Muzzle", ref(3), {{}, {2, 3}}, {}, PointAttachmentDefinition{}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(3), "box", ref(5)}}}},
+            CreateObject{"Other rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Other root", ref(11), {}, {}, BoneDefinition{}},
+            CreateObject{"Other slot", ref(12), {}, {}, SlotDefinition{0, ""}},
+            CreateObject{"Belt", ref(1), {}, {}, SlotDefinition{2, ""}}});
+        if (!fixture) {
+            qWarning() << QString::fromStdString(fixture.error().detail);
+            return fail(__LINE__);
+        }
+        const auto ids = fixture->created_objects;
+        const auto tip = ids[2], hat = ids[4], box = ids[5], spare = ids[6], mask = ids[7], rail = ids[8], muzzle = ids[9];
+        const auto belt = ids[14];
+        window_.show();
+        window_.activateWindow();
+        const auto settle = [](int milliseconds) {
+            QEventLoop wait;
+            QTimer::singleShot(milliseconds, &wait, &QEventLoop::quit);
+            wait.exec();
+        };
+        for (int i = 0; i < 40 && QApplication::activeWindow() != &window_; ++i) settle(25);
+        viewport_.set_pose_mode(false);
+        const auto show = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        const std::array lists{polygon_points_, path_knots_, path_weights_};
+        const auto shown = [&](bool points, bool knots) {
+            return polygon_points_->isHidden() == !points && path_knots_->isHidden() == !knots &&
+                path_weights_->isHidden() == !knots;
+        };
+        // Every edit is one undo step that gives exactly the expected definition.
+        const auto edits = [&](ObjectId id, auto apply, const RigDefinition& expected) {
+            const auto before = project.object(id);
+            const auto revision = project.revision();
+            const auto depth = project.history_usage().undo_entries;
+            if (!apply() || project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1 ||
+                project.object(id)->rig != expected || !shape_problem_->isHidden() || !shape_rows_->problem().isEmpty())
+                return false;
+            const auto after = project.object(id);
+            const bool same = actions_.invoke("history.undo") && project.object(id) == before &&
+                actions_.invoke("history.redo") && project.object(id) == after;
+            refresh();
+            return same;
+        };
+        const auto press = [](QAbstractButton& button) {
+            return [&button] {
+                if (!button.isVisible() || !button.isEnabled()) return false;
+                button.click();
+                return true;
+            };
+        };
+        const auto enter = [](inspector::PointEditor& point, Axis axis, double value) {
+            return [&point, axis, value] { return enter_number(point.field(axis), value); };
+        };
+        // A rejected edit keeps the project, says why and shows the stored value again.
+        const auto rejected = [&](auto apply) {
+            const auto revision = project.revision();
+            return apply() && project.revision() == revision && !shape_problem_->isHidden() && !shape_problem_->text().isEmpty();
+        };
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        const auto opens = [&](const char* action, QWidget& focus) {
+            dock->hide();
+            if (!actions_.invoke(action) || dock->isHidden() || QApplication::activeModalWidget()) return false;
+            QCoreApplication::processEvents();
+            return actions_.invoke(action) && QApplication::focusWidget() == &focus;
+        };
+        const auto evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_EVIDENCE");
+        const auto fits = [&](const char* kind) {
+            dock->setMinimumWidth(320);
+            window_.resize(1080, 1000);
+            for (int i = 0; i < 4; ++i) QCoreApplication::processEvents();
+            for (const auto* area : dock->findChildren<QScrollArea*>())
+                if (area->horizontalScrollBar()->maximum() > 0) return false;
+            return evidence.isEmpty() || dock->grab().save(
+                QString(evidence).replace(".bmp", QStringLiteral("-%1.bmp").arg(QString::fromLatin1(kind))));
+        };
+        const auto toggle = [](const inspector::OrderedList* list) {
+            return list->findChild<QToolButton*>({}, Qt::FindDirectChildrenOnly);
+        };
+        const auto tabs = [&](std::vector<QWidget*> order) {
+            order.front()->setFocus(Qt::TabFocusReason);
+            for (std::size_t i = 0; i < order.size(); ++i) {
+                if (QApplication::focusWidget() != order[i]) {
+                    qWarning() << "Shape focus order" << i << order[i];
+                    return false;
+                }
+                QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, {});
+                QCoreApplication::sendEvent(order[i], &tab);
+            }
+            return true;
+        };
+        show(ids[1]);
+        if (!shown(false, false) || !shape_rows_->isHidden() || !world_values_->isHidden() ||
+            actions_.available("rig.hitbox_configure") || actions_.available("rig.clipping_configure") ||
+            actions_.available("rig.path_configure") || actions_.available("rig.point_coordinates"))
+            return fail(__LINE__);
+
+        // Bounding box
+        show(box);
+        if (!opens("rig.hitbox_configure", polygon_points_->list()) || !shown(true, false) ||
+            polygon_points_->list().count() != 4) return fail(__LINE__);
+        auto points = square;
+        const auto boxed = [&] { return BoundingBoxAttachmentDefinition{points}; };
+        // Changing one axis keeps the full precision of the other.
+        points[0].y = -2;
+        if (!edits(box, enter(*polygon_point_, Axis::y, -2), boxed())) return fail(__LINE__);
+        const auto idle = project.revision();
+        if (!enter(*polygon_point_, Axis::x, polygon_point_->field(Axis::x).value())() || project.revision() != idle)
+            return fail(__LINE__);
+        QWheelEvent wheel({5, 5}, polygon_point_->field(Axis::x).mapToGlobal(QPointF{5, 5}), {}, {0, -120}, {}, {},
+                          Qt::NoScrollPhase, false);
+        polygon_points_->list().setFocus();
+        QCoreApplication::sendEvent(&polygon_point_->field(Axis::x), &wheel);
+        if (project.revision() != idle || polygon_point_->field(Axis::x).hasFocus()) return fail(__LINE__);
+        // A new point lies halfway to the next one and becomes current. The last point is followed by the first.
+        polygon_points_->list().setCurrentRow(1);
+        points.insert(points.begin() + 2, {8, 4});
+        if (!edits(box, press(polygon_points_->add()), boxed()) || polygon_points_->list().currentRow() != 2 ||
+            polygon_point_->field(Axis::x).value() != 8 || polygon_point_->field(Axis::y).value() != 4) return fail(__LINE__);
+        points[2].x = 12;
+        if (!edits(box, enter(*polygon_point_, Axis::x, 12), boxed()) || polygon_points_->list().currentRow() != 2)
+            return fail(__LINE__);
+        polygon_points_->list().setCurrentRow(4);
+        points.push_back((points[4] + points[0]) * 0.5);
+        if (!edits(box, press(polygon_points_->add()), boxed()) || polygon_points_->list().currentRow() != 5) return fail(__LINE__);
+        points.pop_back();
+        if (!edits(box, press(polygon_points_->remove()), boxed())) return fail(__LINE__);
+        // Crossing edges are refused, by a value and by a move.
+        polygon_points_->list().setCurrentRow(0);
+        if (!rejected(enter(*polygon_point_, Axis::y, 12)) || polygon_point_->field(Axis::y).value() != -2 ||
+            !rejected(press(polygon_points_->down())) || polygon_points_->list().currentRow() != 0) return fail(__LINE__);
+        if (!fits("box")) return fail(__LINE__);
+        points.erase(points.begin() + 2);
+        polygon_points_->list().setCurrentRow(2);
+        if (!edits(box, press(polygon_points_->remove()), boxed()) || !shape_problem_->isHidden()) return fail(__LINE__);
+        points.erase(points.begin() + 3);
+        polygon_points_->list().setCurrentRow(3);
+        if (!edits(box, press(polygon_points_->remove()), boxed()) || polygon_points_->remove().isEnabled()) return fail(__LINE__);
+        // Another shape starts at its first point.
+        polygon_points_->list().setCurrentRow(2);
+        show(spare);
+        if (polygon_points_->list().currentRow() != 0) return fail(__LINE__);
+        // World values follow the drawn pose. The slot shows only the first box.
+        if (!opens("rig.hitbox_bounds", *world_values_) || world_values_->text() != "Not shown in the current pose.")
+            return fail(__LINE__);
+        show(box);
+        if (!actions_.invoke("rig.hitbox_bounds")) return fail(__LINE__);
+        const auto boxes = viewport_.evaluated_hitboxes();
+        if (boxes.size() != 1 || boxes.front().id != box || world_values_->text() !=
+            QStringLiteral("World min: %1, %2\nWorld max: %3, %4").arg(boxes.front().bounds.minimum.x, 0, 'g', 12)
+                .arg(boxes.front().bounds.minimum.y, 0, 'g', 12).arg(boxes.front().bounds.maximum.x, 0, 'g', 12)
+                .arg(boxes.front().bounds.maximum.y, 0, 'g', 12)) return fail(__LINE__);
+        // An edit reaches the values with the next drawn frame.
+        const auto drawn = world_values_->text();
+        points[0].y = -5;
+        polygon_points_->list().setCurrentRow(0);
+        if (!edits(box, enter(*polygon_point_, Axis::y, -5), boxed())) return fail(__LINE__);
+        for (int i = 0; i < 40 && world_values_->text() == drawn; ++i) settle(25);
+        if (world_values_->text() == drawn) return fail(__LINE__);
+
+        // Point. The next drawn frame updates the values without another command.
+        show(muzzle);
+        if (!opens("rig.point_coordinates", *world_values_) || !shown(false, false)) return fail(__LINE__);
+        const auto reads = [&](Vector2 world) {
+            return world_values_->text().startsWith(QStringLiteral("World X: %1\nWorld Y: %2\nWorld heading: ")
+                .arg(world.x, 0, 'g', 12).arg(world.y, 0, 'g', 12));
+        };
+        const auto before = viewport_.evaluated_point(muzzle);
+        if (!before || !reads(before->translation)) return fail(__LINE__);
+        const auto local = project.object(muzzle)->local;
+        if (!project.execute(UpdateTransform{muzzle, {local.linear, {5, 3}}})) return fail(__LINE__);
+        for (int i = 0; i < 40 && reads(before->translation); ++i) settle(25);
+        const auto after = viewport_.evaluated_point(muzzle);
+        if (!after || after->translation == before->translation || !reads(after->translation) || !fits("point"))
+            return fail(__LINE__);
+
+        // Clipping
+        show(mask);
+        if (!opens("rig.clipping_configure", *row_editor("clipping.end_slot")) || !shown(true, false) ||
+            !world_values_->isHidden()) return fail(__LINE__);
+        ClippingAttachmentDefinition clip{square, hat, false};
+        // Its own slot and other rigs cannot end the mask.
+        if (choose_row("clipping.end_slot", "Body") || choose_row("clipping.end_slot", "Other slot")) return fail(__LINE__);
+        clip.end_slot = belt;
+        if (!edits(mask, [&] { return choose_row("clipping.end_slot", "Belt"); }, clip)) return fail(__LINE__);
+        clip.inverse = true;
+        if (!edits(mask, press(*qobject_cast<QCheckBox*>(row_editor("clipping.inverse"))), clip)) return fail(__LINE__);
+        polygon_points_->list().setCurrentRow(2);
+        clip.vertices[2] = {8, 10};
+        if (!edits(mask, enter(*polygon_point_, Axis::y, 10), clip) || !fits("clipping")) return fail(__LINE__);
+        const auto polygon_tabs = [&] {
+            auto order = shape_rows_->focus_order();
+            for (QWidget* next : std::initializer_list<QWidget*>{toggle(polygon_points_), &polygon_points_->list(),
+                     &polygon_points_->add(), &polygon_points_->up(), &polygon_points_->down(), &polygon_points_->remove(),
+                     &polygon_point_->field(Axis::x), &polygon_point_->field(Axis::y)}) order.push_back(next);
+            return order;
+        };
+        if (!tabs(polygon_tabs())) return fail(__LINE__);
+
+        // Path
+        show(rail);
+        if (!opens("rig.path_configure", path_knots_->list()) || !shown(false, true) ||
+            inspector_context_->text() != QStringLiteral("Bézier Path") || path_knots_->remove().isEnabled())
+            return fail(__LINE__);
+        const auto close = press(*qobject_cast<QCheckBox*>(row_editor("path.closed")));
+        const auto two_knots = project.revision();
+        if (!close() || project.revision() != two_knots || shape_rows_->problem().isEmpty()) return fail(__LINE__);
+        // Splitting a curve keeps its shape, and the new knot gets an unused ID.
+        path_knots_->list().setCurrentRow(0);
+        curve.knots[0].outgoing.position = {4, 0};
+        curve.knots[1].incoming.position = {28, 4};
+        curve.knots.insert(curve.knots.begin() + 1, PathKnot{{1, 6}, {{16, 3}}, {{10, 2}}, {{22, 4}}});
+        if (!edits(rail, press(path_knots_->add()), curve) || path_knots_->list().currentRow() != 1) return fail(__LINE__);
+        // Behind an open end the path continues along the last handle.
+        path_knots_->list().setCurrentRow(2);
+        curve.knots.push_back({{1, 7}, {{56, -24}}, {{48, -16}}, {{64, -32}}});
+        if (!edits(rail, press(path_knots_->add()), curve) || path_knots_->list().currentRow() != 3) return fail(__LINE__);
+        // Moving a knot keeps its identity.
+        std::swap(curve.knots[2], curve.knots[3]);
+        if (!edits(rail, press(path_knots_->up()), curve) || path_knots_->list().currentRow() != 2) return fail(__LINE__);
+        curve.closed = true;
+        if (!edits(rail, close, curve)) return fail(__LINE__);
+        curve.knots.erase(curve.knots.begin() + 2);
+        if (!edits(rail, press(path_knots_->remove()), curve) || path_knots_->remove().isEnabled()) return fail(__LINE__);
+        path_knots_->list().setCurrentRow(1);
+        curve.knots[1].position.position.x = 17;
+        if (!edits(rail, enter(*path_controls_[0], Axis::x, 17), curve)) return fail(__LINE__);
+        curve.knots[1].incoming.position.y = 1.5;
+        if (!edits(rail, enter(*path_controls_[1], Axis::y, 1.5), curve)) return fail(__LINE__);
+        curve.knots[1].outgoing.position.x = 23;
+        if (!edits(rail, enter(*path_controls_[2], Axis::x, 23), curve)) return fail(__LINE__);
+        // Weights belong to the chosen part of the current knot.
+        if (path_weight_->isEnabled() || add_to_list(*path_weights_, "Other root")) return fail(__LINE__);
+        path_part_->setCurrentIndex(1);
+        curve.knots[1].incoming.influences = {{tip, 1}};
+        if (!edits(rail, [&] { return add_to_list(*path_weights_, "Tip"); }, curve) || path_weight_->value() != 1)
+            return fail(__LINE__);
+        curve.knots[1].incoming.influences.push_back({ids[1], 1});
+        if (!edits(rail, [&] { return add_to_list(*path_weights_, "Root"); }, curve) ||
+            path_weights_->list().currentRow() != 1 || path_weights_->add().isEnabled()) return fail(__LINE__);
+        curve.knots[1].incoming.influences[1].weight = 0.25;
+        if (!edits(rail, [&] { return enter_number(*path_weight_, 0.25); }, curve) ||
+            path_weights_->list().currentRow() != 1) return fail(__LINE__);
+        // The other parts and knots have no weights.
+        path_part_->setCurrentIndex(0);
+        if (path_weights_->list().count()) return fail(__LINE__);
+        path_part_->setCurrentIndex(1);
+        path_knots_->list().setCurrentRow(0);
+        if (path_weights_->list().count()) return fail(__LINE__);
+        path_knots_->list().setCurrentRow(1);
+        if (path_weights_->list().count() != 2) return fail(__LINE__);
+        path_weights_->list().setCurrentRow(0);
+        curve.knots[1].incoming.influences.erase(curve.knots[1].incoming.influences.begin());
+        if (!edits(rail, press(path_weights_->remove()), curve)) return fail(__LINE__);
+        // The only bone needs a weight above zero.
+        if (!rejected([&] { return enter_number(*path_weight_, 0); }) || path_weight_->value() != 0.25) return fail(__LINE__);
+        if (!fits("path")) return fail(__LINE__);
+        // An edit prepared for an older revision is dropped.
+        const auto kept = project.object(rail);
+        if (!project.execute(RenameObject{box, "Renamed"})) return fail(__LINE__);
+        const auto current = project.revision();
+        path_knots_->add().click();
+        static_cast<void>(enter_number(*path_weight_, 0.75));
+        static_cast<void>(enter_number(path_controls_[0]->field(Axis::x), 99));
+        if (project.revision() != current || project.object(rail) != kept) return fail(__LINE__);
+        refresh();
+        if (path_controls_[0]->field(Axis::x).value() != 17 || path_weight_->value() != 0.25) return fail(__LINE__);
+        curve.closed = false;
+        if (!edits(rail, close, curve)) return fail(__LINE__);
+        auto order = shape_rows_->focus_order();
+        for (QWidget* next : std::initializer_list<QWidget*>{toggle(path_knots_), &path_knots_->list(), &path_knots_->add(),
+                 &path_knots_->up(), &path_knots_->down(), &path_knots_->remove()}) order.push_back(next);
+        for (const auto* control : path_controls_)
+            for (const auto axis : {Axis::x, Axis::y}) order.push_back(&control->field(axis));
+        for (QWidget* next : std::initializer_list<QWidget*>{toggle(path_weights_), &path_weights_->list(),
+                 &path_weights_->add(), &path_weights_->remove(), path_part_, path_weight_}) order.push_back(next);
+        if (!tabs(order)) return fail(__LINE__);
+
+        // Several shapes and Animate do not offer the lists.
+        viewport_.select_objects({box, spare});
+        refresh();
+        if (!shown(false, false) || !world_values_->isHidden() || actions_.available("rig.hitbox_configure")) return fail(__LINE__);
+        show(rail);
+        if (!shown(false, true) || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        refresh();
+        if (!std::ranges::all_of(lists, [](const auto* list) { return list->isHidden(); }) || !shape_rows_->isHidden())
+            return fail(__LINE__);
+        // World values stay available while animating.
+        show(muzzle);
+        if (world_values_->isHidden() || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        qInfo("Shape fields verified for polygons, clipping, paths, weights, world values, history, focus order and rejection");
+        return true;
+    }
     bool exercise_bone_inspector() {
         const auto fail = [this](int line) {
             qWarning() << "Bone inspector failed" << line << bone_rows_->problem() << QApplication::focusWidget();
@@ -5627,7 +5930,7 @@ class RigControls {
         const auto path = directory.filePath("Clip.dynamo");
         if (!rig || !viewport_.save_project(path)) return fail(__LINE__);
         const auto ids = rig->created_objects;
-        const auto configure = [&](bool create, bool inverse) {
+        const auto create = [&] {
             bool delivered = false;
             QObject callbacks;
             QTimer::singleShot(0, &callbacks, [&] {
@@ -5640,16 +5943,15 @@ class RigControls {
                 if (points && end && invert && buttons && end->findText("Inclusive end", Qt::MatchStartsWith) >= 0) {
                     end->setCurrentIndex(end->findText("Inclusive end", Qt::MatchStartsWith));
                     points->setPlainText("-32 -32\n0 -32\n0 32\n-32 32");
-                    invert->setChecked(inverse);
                     buttons->button(QDialogButtonBox::Ok)->click();
                     delivered = !dialog->isVisible();
                 }
                 if (dialog->isVisible()) dialog->reject();
             });
-            return actions_.invoke(create ? "rig.attachment_clipping" : "rig.clipping_configure") && delivered;
+            return actions_.invoke("rig.attachment_clipping") && delivered;
         };
         viewport_.select_object(ids[2]);
-        if (!configure(true, false)) return fail(__LINE__);
+        if (!create()) return fail(__LINE__);
         const auto mask = viewport_.selected_object();
         const auto normal = project.object(mask);
         if (!normal || normal->parent != ids[2] ||
@@ -5657,6 +5959,9 @@ class RigControls {
         auto skin = std::get<SkinDefinition>(project.object(ids[7])->rig);
         skin.entries.push_back({ids[2], "mask", mask});
         if (!project.execute(UpdateRig{ids[7], skin})) return fail(__LINE__);
+        // Editing the mask opens the Inspector. Open it first so all frames share one viewport width.
+        window_.findChild<QDockWidget*>("inspector")->show();
+        QCoreApplication::processEvents();
         viewport_.prepare_authoring_frame();
         if (!actions_.invoke("viewport.frame_all")) return fail(__LINE__);
         struct Sample { std::uint64_t red{}, blue{}, sum_x{}; std::uint32_t width{}, height{}; };
@@ -5688,7 +5993,13 @@ class RigControls {
         const auto left = capture();
         viewport_.select_object(mask);
         const auto history = project.history_usage();
-        if (!left || left->red < 100 || left->blue < 100 || !configure(false, true) ||
+        const auto invert = [&] {
+            auto* box = actions_.invoke("rig.clipping_configure")
+                ? qobject_cast<QCheckBox*>(row_editor("clipping.inverse")) : nullptr;
+            if (box) box->click();
+            return box != nullptr;
+        };
+        if (!left || left->red < 100 || left->blue < 100 || !invert() ||
             project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
         const auto inverse = project.object(mask);
         const auto right = capture();
@@ -5953,7 +6264,7 @@ class RigControls {
             CreateObject{"Path slot", ref(1), {}, {}, SlotDefinition{0, "path"}}});
         if (!fixture) return fail(__LINE__);
         const auto ids = fixture->created_objects;
-        const auto form = [&](bool edit, bool closed, bool accept) {
+        const auto form = [&](bool accept) {
             bool delivered = false;
             QObject context;
             QTimer::singleShot(0, &context, [&] {
@@ -5964,7 +6275,6 @@ class RigControls {
                 auto* buttons = dialog->findChild<QDialogButtonBox*>();
                 if (!knots || !mode || !buttons) { dialog->reject(); return; }
                 knots->setPlainText("1 -30 0 - -40 0 - -10 20 -\n2 30 0 2:1 10 20 2:1 40 0 -\n3 0 -25 - 20 -20 - -20 -20 -");
-                mode->setChecked(closed);
                 buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
                 delivered = !dialog->isVisible();
                 if (!delivered) {
@@ -5972,13 +6282,13 @@ class RigControls {
                     dialog->reject();
                 }
             });
-            return actions_.invoke(edit ? "rig.path_configure" : "rig.attachment_path") && delivered;
+            return actions_.invoke("rig.attachment_path") && delivered;
         };
         viewport_.select_object(ids[3]);
         const auto revision = project.revision();
         const auto depth = project.history_usage().undo_entries;
-        if (!form(false, false, false) || project.revision() != revision ||
-            !form(false, false, true) || project.revision() != revision + 1 ||
+        if (!form(false) || project.revision() != revision ||
+            !form(true) || project.revision() != revision + 1 ||
             project.history_usage().undo_entries != depth + 1) return fail(__LINE__);
         const auto id = viewport_.selected_object();
         const auto open = project.object(id);
@@ -5987,7 +6297,8 @@ class RigControls {
         if (knots.size() != 3 || knots[1].position.influences != std::vector<MeshInfluence>{{ids[2], 1}})
             return fail(__LINE__);
         viewport_.select_object(id);
-        if (!form(true, true, true)) return fail(__LINE__);
+        if (!actions_.invoke("rig.path_configure")) return fail(__LINE__);
+        qobject_cast<QCheckBox*>(row_editor("path.closed"))->click();
         const auto closed = project.object(id);
         if (!closed || !std::get<PathAttachmentDefinition>(closed->rig).closed ||
             std::get<PathAttachmentDefinition>(closed->rig).knots != knots ||
@@ -6166,12 +6477,16 @@ class RigControls {
             !actions_.invoke("history.undo") || project.object(a) ||
             !actions_.invoke("history.redo") || project.object(a) != original) return fail(__LINE__);
         viewport_.select_object(a);
-        if (!form("rig.hitbox_configure", "A", "0 0\n6 0\n6 2\n0 2", true)) return fail(__LINE__);
+        if (!actions_.invoke("rig.hitbox_configure")) return fail(__LINE__);
+        for (const int row : {1, 2}) {
+            polygon_points_->list().setCurrentRow(row);
+            if (!enter_number(polygon_point_->field(inspector::PointEditor::Axis::x), 6)) return fail(__LINE__);
+        }
         const auto edited = project.object(a);
         if (!edited || std::get<BoundingBoxAttachmentDefinition>(edited->rig).vertices !=
             std::vector<Vector2>{{0, 0}, {6, 0}, {6, 2}, {0, 2}} ||
-            !actions_.invoke("history.undo") || project.object(a) != original ||
-            !actions_.invoke("history.redo") || project.object(a) != edited) return fail(__LINE__);
+            !actions_.invoke("history.undo") || !actions_.invoke("history.undo") || project.object(a) != original ||
+            !actions_.invoke("history.redo") || !actions_.invoke("history.redo") || project.object(a) != edited) return fail(__LINE__);
         viewport_.select_object(ids[2]);
         if (!form("rig.attachment_hitbox", "B", "0 0\n3 0\n0 3", true)) return fail(__LINE__);
         const auto b = viewport_.selected_object();
@@ -6311,15 +6626,8 @@ class RigControls {
                 !std::ranges::contains(viewport_.rendered_attachments(), id);
         };
         if (!matches({7, 22})) return fail(__LINE__);
-        bool reported = false;
-        QObject report_callbacks;
-        QTimer::singleShot(0, &report_callbacks, [&] {
-            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                reported = box->text().contains("World X: 7") && box->text().contains("World Y: 22");
-                box->accept();
-            }
-        });
-        if (!actions_.invoke("rig.point_coordinates") || !reported) return fail(__LINE__);
+        if (!actions_.invoke("rig.point_coordinates") || !world_values_->text().contains("World X: 7") ||
+            !world_values_->text().contains("World Y: 22")) return fail(__LINE__);
         const auto clip = project.execute(CreateObject{"Marker animation", {}, {}, {},
             AnimationDefinition{ids[0], 48000, 24, {}, {
                 {ids[1], AnimationChannel::translation_x, {{1, 0, 0.}, {2, 48000, 8.}}}}}});
@@ -7231,8 +7539,11 @@ class RigControls {
             clip != inspector_clip_ || character != inspector_character_ ||
             inspector_animate_ != animate || inspector_pose_ != posed;
         if (!context_changed && !hierarchy_selection_dirty_ && inspected_revision_ == project.revision() &&
-            channel == inspector_channel_ && (!animate || inspected_tick_ == tick))
+            channel == inspector_channel_ && (!animate || inspected_tick_ == tick)) {
+            // The frame that shows an edit is drawn after the edit refreshed this panel.
+            if (!world_values_->isHidden()) refresh_world_values();
             return;
+        }
         if (property_scrub_) {
             property_scrub_.reset();
             viewport_.preview_inspector_values({});
@@ -7262,8 +7573,10 @@ class RigControls {
         inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
-        if (context_changed)
+        if (context_changed) {
             for (auto* rows : row_groups()) rows->set_problem({});
+            shape_problem_->hide();
+        }
         if (refresh_layout) {
             publish_authoring_context(animate, posed, clip);
             auto scopes = QStringList{};
@@ -7282,6 +7595,7 @@ class RigControls {
         } else {
             // Playhead moves, staged keys and rejected edits change values without a new revision.
             refresh_constraint_details();
+            refresh_world_values();
             if (property_rows_shown_)
                 for (auto* rows : row_groups()) rows->refresh();
             display_property();
@@ -7414,7 +7728,7 @@ class RigControls {
             "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
             "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image", "Bounding Box Attachment", "Clipping Attachment", "Bézier Path"};
         const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
-            record ? QString::fromLatin1(titles.at(record->rig.index())) : QStringLiteral("Properties");
+            record ? QString::fromUtf8(titles.at(record->rig.index())) : QStringLiteral("Properties");
         const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
         inspector_context_->setText(title);
         inspector_context_->setVisible(record || !inspected_objects_.empty());
@@ -7523,6 +7837,7 @@ class RigControls {
         refresh_constraint();
         refresh_sequence_frames();
         refresh_skin();
+        refresh_shape();
         display_property();
     }
     bool property_applies(const inspector::Property& field, std::span<const ObjectRecord> records, bool animate,
@@ -7569,9 +7884,307 @@ class RigControls {
         build_constraint_rows(parent, layout);
         build_image_rows(parent, layout);
         build_skin_rows(parent, layout);
+        build_shape_rows(parent, layout);
     }
-    std::array<inspector::PropertyRows*, 5> row_groups() const {
-        return {bone_rows_, slot_rows_, constraint_rows_, image_rows_, skin_rows_};
+    std::array<inspector::PropertyRows*, 6> row_groups() const {
+        return {bone_rows_, slot_rows_, constraint_rows_, image_rows_, skin_rows_, shape_rows_};
+    }
+    // Bounding boxes, clipping shapes, paths and points.
+    void build_shape_rows(QWidget& parent, QVBoxLayout& layout) {
+        world_values_ = new QLabel(&parent);
+        world_values_->setObjectName("dynamo.inspector.world-values");
+        world_values_->setAccessibleName("World values in the current pose");
+        world_values_->setTextFormat(Qt::PlainText);
+        world_values_->setWordWrap(true);
+        world_values_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        // Selecting and copying text must not run editor shortcuts.
+        world_values_->setProperty("dynamo.localInput", true);
+        world_values_->setFocusPolicy(Qt::StrongFocus);
+        world_values_->hide();
+        layout.addWidget(world_values_);
+        static constexpr inspector::RowSpec clipping[] = {
+            {"clipping.end_slot", "Clip through"}, {"clipping.inverse", "Inverse"}};
+        static constexpr inspector::RowSpec path[] = {{"path.closed", "Closed"}};
+        static constexpr inspector::SectionSpec sections[] = {{"Clipping", clipping}, {"Path", path}};
+        shape_rows_ = make_property_rows("shape", sections, parent);
+        layout.addWidget(shape_rows_);
+        const auto form_in = [](inspector::OrderedList& list) {
+            auto* fields = new QWidget;
+            auto* form = new QFormLayout(fields);
+            form->setContentsMargins(0, 0, 0, 0);
+            form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+            list.append(*fields);
+            return form;
+        };
+        polygon_points_ = new inspector::OrderedList("dynamo.inspector.polygon.points",
+            {.title = "Points", .add = "Add point", .item = "point",
+             .hint = "The outline visits the points in this order. Its edges must not cross.", .minimum = 3, .maximum = 256,
+             .create = [this] {
+                 edit_polygon([this](auto& points) {
+                     points = inspector::insert_polygon_point(std::move(points), current_row(*polygon_points_));
+                 });
+             }},
+            [this](std::vector<inspector::Value> order) {
+                edit_polygon([&](auto& points) { points = reordered(points, order); });
+            }, &parent);
+        layout.addWidget(polygon_points_);
+        using Axis = inspector::PointEditor::Axis;
+        const auto assign = [](Vector2& point, Axis axis, double value) { (axis == Axis::x ? point.x : point.y) = value; };
+        polygon_point_ = new inspector::PointEditor("dynamo.inspector.polygon.point", "Point", [this, assign](Axis axis, double value) {
+            edit_polygon([&](auto& points) { assign(points.at(current_row(*polygon_points_)), axis, value); });
+        }, nullptr);
+        form_in(*polygon_points_)->addRow("X, Y", polygon_point_);
+        path_knots_ = new inspector::OrderedList("dynamo.inspector.path.knots",
+            {.title = "Knots", .add = "Add knot", .item = "knot",
+             .hint = "The curve visits the knots in this order. A new knot follows the current one.", .minimum = 2,
+             .maximum = 256,
+             .create = [this] {
+                 edit_path([this](auto& edited) {
+                     edited = inspector::insert_path_knot(std::move(edited), current_row(*path_knots_));
+                 });
+             }},
+            [this](std::vector<inspector::Value> order) {
+                edit_path([&](auto& edited) { edited.knots = reordered(edited.knots, order); });
+            }, &parent);
+        layout.addWidget(path_knots_);
+        auto* knot = form_in(*path_knots_);
+        static constexpr std::array labels{"Knot", "Handle in", "Handle out"};
+        for (std::size_t i = 0; i < labels.size(); ++i) {
+            const auto label = QString::fromLatin1(labels[i]);
+            path_controls_[i] = new inspector::PointEditor("dynamo.inspector.path." + QString(label).toLower().replace(' ', '-'),
+                label, [this, assign, i](Axis axis, double value) {
+                    edit_path([&](auto& edited) {
+                        assign(path_control(edited.knots.at(current_row(*path_knots_)), i).position, axis, value);
+                    });
+                }, nullptr);
+            knot->addRow(label, path_controls_[i]);
+        }
+        path_weights_ = new inspector::OrderedList("dynamo.inspector.path.weights",
+            {.title = "Knot weights", .add = "Add bone", .item = "bone",
+             .hint = "These bones move the chosen part of the current knot. Without bones it follows the slot.",
+             .unique = true, .ordered = false},
+            [this](std::vector<inspector::Value> bones) { edit_path_bones(bones); }, &parent);
+        layout.addWidget(path_weights_);
+        auto* weights = form_in(*path_weights_);
+        path_part_ = new QComboBox;
+        path_part_->setObjectName("dynamo.inspector.path.part");
+        path_part_->setAccessibleName("Part of the knot that the weights move");
+        path_part_->setFocusPolicy(Qt::StrongFocus);
+        path_part_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        for (const auto* label : labels) path_part_->addItem(label);
+        inspector::guard_wheel(*path_part_);
+        weights->addRow("Weights of", path_part_);
+        path_weight_ = new PropertySpinBox;
+        path_weight_->setObjectName("dynamo.inspector.path.weight");
+        path_weight_->setAccessibleName("Weight of the current bone");
+        path_weight_->setToolTip("Weights are relative. Their sum does not have to be 1.");
+        path_weight_->setKeyboardTracking(false);
+        path_weight_->setProperty("dynamo.localInput", true);
+        path_weight_->setDecimals(10);
+        path_weight_->setRange(0, 1e12);
+        path_weight_->setSingleStep(0.05);
+        path_weight_->setMinimumWidth(56);
+        path_weight_->setFocusPolicy(Qt::StrongFocus);
+        inspector::guard_wheel(*path_weight_);
+        weights->addRow("Weight", path_weight_);
+        shape_problem_ = new QLabel(&parent);
+        shape_problem_->setObjectName("dynamo.inspector.shape.problem");
+        shape_problem_->setTextFormat(Qt::PlainText);
+        shape_problem_->setWordWrap(true);
+        shape_problem_->hide();
+        layout.addWidget(shape_problem_);
+        // The shared lists put their own fields last.
+        const auto chain = [](QWidget* last, std::initializer_list<QWidget*> widgets) {
+            for (auto* next : widgets) {
+                QWidget::setTabOrder(last, next);
+                last = next;
+            }
+        };
+        const auto axes = [](const inspector::PointEditor* point) {
+            return std::array<QWidget*, 2>{&point->field(Axis::x), &point->field(Axis::y)};
+        };
+        const auto point = axes(polygon_point_);
+        chain(&polygon_points_->remove(), {point[0], point[1]});
+        const auto a = axes(path_controls_[0]), b = axes(path_controls_[1]), c = axes(path_controls_[2]);
+        chain(&path_knots_->remove(), {a[0], a[1], b[0], b[1], c[0], c[1]});
+        chain(&path_weights_->remove(), {path_part_, path_weight_});
+        QObject::connect(&polygon_points_->list(), &QListWidget::currentRowChanged, &connection_context_, [this] { show_shape_entry(); });
+        QObject::connect(&path_knots_->list(), &QListWidget::currentRowChanged, &connection_context_, [this] { show_shape_entry(); });
+        QObject::connect(path_part_, &QComboBox::currentIndexChanged, &connection_context_, [this] { show_shape_entry(); });
+        QObject::connect(&path_weights_->list(), &QListWidget::currentRowChanged, &connection_context_, [this] { show_path_weight(); });
+        QObject::connect(path_weight_, &QDoubleSpinBox::editingFinished, &connection_context_, [this] {
+            if (path_weight_->value() == path_weight_shown_) return;
+            path_weight_shown_ = path_weight_->value();
+            edit_path([this](auto& edited) {
+                path_control(edited.knots.at(current_row(*path_knots_)), current_part())
+                    .influences.at(current_row(*path_weights_)).weight = path_weight_->value();
+            });
+        });
+    }
+    static std::size_t current_row(const inspector::OrderedList& list) {
+        return static_cast<std::size_t>(std::max(0, list.list().currentRow()));
+    }
+    std::size_t current_part() const { return static_cast<std::size_t>(std::max(0, path_part_->currentIndex())); }
+    template <class Knot>
+    static auto& path_control(Knot& knot, std::size_t part) {
+        return part == 0 ? knot.position : part == 1 ? knot.incoming : knot.outgoing;
+    }
+    /// The entries that a list kept, in its new order. List values are positions in `before`.
+    template <class Item>
+    static std::vector<Item> reordered(const std::vector<Item>& before, const std::vector<inspector::Value>& order) {
+        std::vector<Item> result;
+        for (const auto& index : order) result.push_back(before.at(static_cast<std::size_t>(std::get<int>(index))));
+        return result;
+    }
+    static const std::vector<Vector2>* polygon(const RigDefinition& rig) {
+        if (const auto* box = std::get_if<BoundingBoxAttachmentDefinition>(&rig)) return &box->vertices;
+        if (const auto* mask = std::get_if<ClippingAttachmentDefinition>(&rig)) return &mask->vertices;
+        return nullptr;
+    }
+    /// The one inspected polygon or path while its rig can be edited.
+    std::optional<ObjectRecord> inspected_shape() const {
+        if (inspected_objects_.size() != 1 || !master_setup()) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        return record && (polygon(record->rig) || std::holds_alternative<PathAttachmentDefinition>(record->rig))
+            ? std::move(record) : std::nullopt;
+    }
+    void refresh_shape() {
+        refresh_world_values();
+        const auto record = inspected_shape();
+        const auto* points = record ? polygon(record->rig) : nullptr;
+        const auto* path = record ? std::get_if<PathAttachmentDefinition>(&record->rig) : nullptr;
+        polygon_points_->setVisible(points != nullptr);
+        path_knots_->setVisible(path != nullptr);
+        path_weights_->setVisible(path != nullptr);
+        if (!record) return;
+        // Another shape starts at its first entry.
+        if (std::exchange(shown_shape_, record->id) != record->id)
+            for (auto* list : {polygon_points_, path_knots_}) {
+                const QSignalBlocker blocked(list->list());
+                list->list().setCurrentRow(list->list().count() ? 0 : -1);
+            }
+        std::vector<inspector::OrderedList::Entry> entries;
+        const auto add = [&](Vector2 point) {
+            entries.emplace_back(QStringLiteral("%1, %2").arg(point.x, 0, 'g', 6).arg(point.y, 0, 'g', 6),
+                                 static_cast<int>(entries.size()));
+        };
+        if (points) for (const auto point : *points) add(point);
+        else {
+            for (const auto& knot : path->knots) add(knot.position.position);
+            path_knots_->set_minimum(path->closed ? 3 : 2);
+        }
+        (points ? polygon_points_ : path_knots_)->set({}, std::move(entries));
+        show_shape_entry();
+    }
+    /// Shows the values of the current point or knot.
+    void show_shape_entry() {
+        const auto record = inspected_shape();
+        if (!record) return;
+        if (const auto* points = polygon(record->rig)) {
+            if (const auto row = current_row(*polygon_points_); row < points->size()) polygon_point_->set((*points)[row]);
+            return;
+        }
+        const auto& knots = std::get<PathAttachmentDefinition>(record->rig).knots;
+        const auto row = current_row(*path_knots_);
+        if (row >= knots.size()) return;
+        for (std::size_t i = 0; i < path_controls_.size(); ++i) path_controls_[i]->set(path_control(knots[row], i).position);
+        std::vector<inspector::OrderedList::Entry> bones, weights;
+        for (const auto& bone : rig_records<BoneDefinition>(skeleton_owner(record->id)))
+            bones.emplace_back(rig_item_name(bone), bone.id);
+        for (const auto& influence : path_control(knots[row], current_part()).influences) {
+            const auto bone = viewport_.document().object(influence.bone);
+            weights.emplace_back(QStringLiteral("%1 · %2").arg(bone ? rig_item_name(*bone) : QStringLiteral("Missing"))
+                .arg(influence.weight, 0, 'g', 6), influence.bone);
+        }
+        path_weights_->set(std::move(bones), std::move(weights));
+        show_path_weight();
+    }
+    void show_path_weight() {
+        const auto record = inspected_shape();
+        const auto* path = record ? std::get_if<PathAttachmentDefinition>(&record->rig) : nullptr;
+        const auto knot = current_row(*path_knots_), row = current_row(*path_weights_);
+        const auto* influences = path && knot < path->knots.size()
+            ? &path_control(path->knots[knot], current_part()).influences : nullptr;
+        const bool shown = influences && row < influences->size();
+        path_weight_->setEnabled(shown);
+        const QSignalBlocker blocked(path_weight_);
+        path_weight_->setValue(shown ? (*influences)[row].weight : 0);
+        path_weight_shown_ = path_weight_->value();
+        path_weight_->clear_modified();
+    }
+    template <class Change>
+    void edit_polygon(Change change) {
+        const auto record = inspected_shape();
+        if (!record || !inspector_current()) return;
+        auto definition = record->rig;
+        if (auto* box = std::get_if<BoundingBoxAttachmentDefinition>(&definition)) change(box->vertices);
+        else if (auto* mask = std::get_if<ClippingAttachmentDefinition>(&definition)) change(mask->vertices);
+        else return;
+        submit_shape(*record, std::move(definition));
+    }
+    template <class Change>
+    void edit_path(Change change) {
+        const auto record = inspected_shape();
+        if (!record || !inspector_current() || !std::holds_alternative<PathAttachmentDefinition>(record->rig)) return;
+        auto edited = std::get<PathAttachmentDefinition>(record->rig);
+        change(edited);
+        submit_shape(*record, std::move(edited));
+    }
+    /// Kept bones keep their weight. An added bone starts at 1.
+    void edit_path_bones(const std::vector<inspector::Value>& bones) {
+        edit_path([&](auto& edited) {
+            auto& influences = path_control(edited.knots.at(current_row(*path_knots_)), current_part()).influences;
+            const auto before = std::exchange(influences, {});
+            for (const auto& value : bones) {
+                const auto bone = std::get<ObjectId>(value);
+                const auto kept = std::ranges::find(before, bone, &MeshInfluence::bone);
+                influences.push_back(kept == before.end() ? MeshInfluence{bone, 1} : *kept);
+            }
+        });
+    }
+    void submit_shape(const ObjectRecord& record, RigDefinition definition) {
+        if (definition == record.rig) return;
+        submit_definition(record.id, std::move(definition), *shape_rows_);
+        // A rejected edit changes no revision, so the fields still show what was typed.
+        show_shape_entry();
+        show_shape_problem();
+    }
+    /// Bounding boxes have no rows, so list problems appear below the lists.
+    void show_shape_problem() {
+        shape_problem_->setText(property_problem_);
+        shape_problem_->setVisible(!property_problem_.isEmpty());
+        if (!property_problem_.isEmpty()) shape_rows_->set_problem({});
+    }
+    /// Shows where the pose puts a point or bounding box.
+    void refresh_world_values() {
+        const auto record = inspected_objects_.size() == 1 ? viewport_.inspector_source(inspected_objects_.front()) : std::nullopt;
+        const bool point = record && std::holds_alternative<PointAttachmentDefinition>(record->rig);
+        const bool box = record && std::holds_alternative<BoundingBoxAttachmentDefinition>(record->rig);
+        world_values_->setVisible(point || box);
+        if (!point && !box) return;
+        const auto number = [](double value) { return QString::number(value, 'g', 12); };
+        QStringList lines;
+        if (point) {
+            if (const auto world = viewport_.evaluated_point(record->id)) {
+                const auto axis = world->linear * Vector2{1, 0};
+                lines << "World X: " + number(world->translation.x) << "World Y: " + number(world->translation.y)
+                      << "World heading: " + number(std::atan2(axis.y, axis.x) * 180 / std::numbers::pi) + "°";
+            }
+        } else
+            for (const auto& bounds : viewport_.evaluated_hitboxes())
+                if (bounds.id == record->id)
+                    lines << QStringLiteral("World min: %1, %2").arg(number(bounds.bounds.minimum.x), number(bounds.bounds.minimum.y))
+                          << QStringLiteral("World max: %1, %2").arg(number(bounds.bounds.maximum.x), number(bounds.bounds.maximum.y));
+        const auto text = lines.empty() ? QStringLiteral("Not shown in the current pose.") : lines.join("\n");
+        // Setting the same text again would clear a text selection.
+        if (world_values_->text() != text) world_values_->setText(text);
+    }
+    void reveal_world_values() {
+        viewport_.prepare_authoring_frame();
+        refresh();
+        show_inspector();
+        world_values_->setFocus(Qt::ShortcutFocusReason);
+        scroll_to_focus();
     }
     void build_skin_rows(QWidget& parent, QVBoxLayout& layout) {
         static constexpr inspector::RowSpec skin[] = {{"skin.fallback", "Use as fallback"}};
@@ -7929,6 +8542,7 @@ class RigControls {
             property_problem_.clear();
             apply();
             for (auto* rows : row_groups()) rows->set_problem(property_problem_);
+            shape_problem_->hide();
         };
         return new inspector::PropertyRows(name, sections, {
             [this](const inspector::Property& field) { return row_state(field); },
@@ -8072,6 +8686,12 @@ class RigControls {
             if (rows->reveal(field)) break;
         scroll_to_focus();
     }
+    void reveal_list(inspector::OrderedList& list) {
+        refresh();
+        show_inspector();
+        list.reveal();
+        scroll_to_focus();
+    }
     void show_inspector() {
         auto* dock = window_.findChild<QDockWidget*>("inspector");
         dock->show();
@@ -8143,6 +8763,19 @@ class RigControls {
             });
             auto [cached, added] = row_options_.try_emplace(field.id);
             if (added) cached->second = constraint_choices(field.id, records.front().parent, first);
+            state.options = cached->second;
+        } else if (field.id == "clipping.inverse" || field.id == "path.closed") {
+            state.writable = state.writable && master_setup();
+        } else if (field.id == "clipping.end_slot") {
+            const auto owner = skeleton_owner(records.front().id);
+            state.writable = state.writable && master_setup() && owner &&
+                std::ranges::all_of(records, [&](const auto& record) { return skeleton_owner(record.id) == owner; });
+            auto [cached, added] = row_options_.try_emplace(field.id);
+            // A mask cannot end at its own slot.
+            if (added && owner)
+                for (const auto& slot : rig_records<SlotDefinition>(owner))
+                    if (!std::ranges::contains(records, slot.id, &ObjectRecord::parent))
+                        cached->second.emplace_back(rig_item_name(slot), slot.id);
             state.options = cached->second;
         } else if (field.id == "slot.parent") {
             const auto owner = skeleton_owner(records.front().id);
@@ -10845,41 +11478,23 @@ class RigControls {
         });
     }
 
-    void edit_path(bool configure) {
+    void create_path() {
         if (!master_setup() || viewport_.selected_objects().size() != 1) return;
         const auto record = selected();
-        if (!record) return;
-        const auto* path = std::get_if<PathAttachmentDefinition>(&record->rig);
-        if (configure ? !path : !std::holds_alternative<SlotDefinition>(record->rig)) return;
-        const auto slot = configure ? record->parent : record->id;
+        if (!record || !std::holds_alternative<SlotDefinition>(record->rig)) return;
+        const auto slot = record->id;
         const auto bones = rig_records<BoneDefinition>(skeleton_owner(slot));
         QDialog dialog(&window_);
         dialog.setObjectName("dynamo.path-dialog");
-        dialog.setWindowTitle(configure ? "Configure Bézier Path" : "New Bézier Path");
+        dialog.setWindowTitle("New Bézier Path");
         QFormLayout form(&dialog);
-        QLineEdit name(configure ? QString::fromStdString(record->name) : QStringLiteral("Path"));
+        QLineEdit name(QStringLiteral("Path"));
         QCheckBox closed("Closed path");
         closed.setObjectName("path.closed");
-        closed.setChecked(path && path->closed);
         QPlainTextEdit points;
         points.setObjectName("path.knots");
         points.setAccessibleName("Bézier knots and control weights");
-        QStringList lines;
-        if (path) for (const auto& knot : path->knots) {
-            QStringList fields{QString::number(knot.id.sequence)};
-            for (const auto* control : {&knot.position, &knot.incoming, &knot.outgoing}) {
-                fields << QString::number(control->position.x, 'g', 17) << QString::number(control->position.y, 'g', 17);
-                QStringList weights;
-                for (const auto& influence : control->influences) {
-                    const auto bone = std::ranges::find(bones, influence.bone, &ObjectRecord::id);
-                    if (bone != bones.end()) weights << QStringLiteral("%1:%2").arg(bone - bones.begin() + 1)
-                        .arg(influence.weight, 0, 'g', 17);
-                }
-                fields << (weights.empty() ? QStringLiteral("-") : weights.join(','));
-            }
-            lines << fields.join(' ');
-        } else lines << "1 -30 0 - -40 0 - -10 20 -" << "2 30 0 - 10 20 - 40 0 -";
-        points.setPlainText(lines.join('\n'));
+        points.setPlainText("1 -30 0 - -40 0 - -10 20 -\n2 30 0 - 10 20 - 40 0 -");
         QLabel hint("Each row: knot ID, then X Y weights for the anchor, incoming handle and outgoing handle. "
                     "Use - for rigid controls or comma-separated bone:weight pairs.");
         hint.setWordWrap(true);
@@ -10904,10 +11519,6 @@ class RigControls {
                 if (!valid || !id) { edited.knots.clear(); break; }
                 PathKnot knot;
                 knot.id = {1, id};
-                if (path) {
-                    const auto prior = std::ranges::find_if(path->knots, [&](const auto& item) { return item.id.sequence == id; });
-                    if (prior != path->knots.end()) knot.id = prior->id;
-                }
                 int field = 1;
                 for (auto* control : {&knot.position, &knot.incoming, &knot.outgoing}) {
                     bool x_ok = false, y_ok = false;
@@ -10927,52 +11538,37 @@ class RigControls {
                 if (!valid) { edited.knots.clear(); break; }
                 edited.knots.push_back(std::move(knot));
             }
-            std::vector<ProjectCommand> commands;
-            const auto label = name.text().trimmed().toStdString();
-            if (!configure) commands.emplace_back(CreateObject{label, slot, {}, {}, std::move(edited)});
-            else {
-                if (label != record->name) commands.emplace_back(RenameObject{record->id, label});
-                if (edited != *path) commands.emplace_back(UpdateRig{record->id, std::move(edited)});
-            }
-            return commands;
+            return std::vector<ProjectCommand>{
+                CreateObject{name.text().trimmed().toStdString(), slot, {}, {}, std::move(edited)}};
         });
     }
 
-    void edit_hitbox(bool configure, bool mask = false) {
+    void create_polygon(bool mask) {
         if (!master_setup() || viewport_.selected_objects().size() != 1) return;
         const auto target = selected();
-        if (!target || target->rig.index() != (configure ? (mask ? 20U : 19U) : 3U)) return;
-        const auto slot = configure ? target->parent : target->id;
-        const auto original_mask = configure && mask ? std::get<ClippingAttachmentDefinition>(target->rig) :
-            ClippingAttachmentDefinition{};
-        const auto original = !configure ? std::vector<Vector2>{{-20, -20}, {20, -20}, {20, 20}, {-20, 20}} :
-            mask ? original_mask.vertices : std::get<BoundingBoxAttachmentDefinition>(target->rig).vertices;
+        if (!target || !std::holds_alternative<SlotDefinition>(target->rig)) return;
+        const auto slot = target->id;
         QDialog dialog(&window_);
         dialog.setObjectName(mask ? "dynamo.clipping-dialog" : "dynamo.hitbox-dialog");
-        dialog.setWindowTitle(mask ? (configure ? "Configure Clipping" : "New Clipping Attachment") :
-                                    (configure ? "Configure Bounding Box" : "New Bounding Box Attachment"));
+        dialog.setWindowTitle(mask ? "New Clipping Attachment" : "New Bounding Box Attachment");
         QFormLayout form(&dialog);
-        QLineEdit name(configure ? QString::fromStdString(target->name) : (mask ? QStringLiteral("Mask") : QStringLiteral("Hitbox")));
+        QLineEdit name(mask ? QStringLiteral("Mask") : QStringLiteral("Hitbox"));
         name.setObjectName("hitbox.name");
         QPlainTextEdit vertices;
         vertices.setObjectName("hitbox.vertices");
         vertices.setAccessibleName("Local polygon vertices");
-        QStringList rows;
-        for (const auto point : original)
-            rows << QStringLiteral("%1 %2").arg(point.x, 0, 'g', 17).arg(point.y, 0, 'g', 17);
-        vertices.setPlainText(rows.join("\n"));
+        vertices.setPlainText("-20 -20\n20 -20\n20 20\n-20 20");
         form.addRow("Name", &name);
         form.addRow("Local X Y per line (3–256, ordered)", &vertices);
         QComboBox end;
         end.setObjectName("clipping.end-slot");
         QCheckBox inverse("Inverse clipping");
         inverse.setObjectName("clipping.inverse");
-        inverse.setChecked(original_mask.inverse);
         std::vector<std::pair<ObjectId, QString>> slots;
         if (mask) {
             for (const auto& record : rig_records<SlotDefinition>(skeleton_owner(slot)))
                 if (record.id != slot) slots.emplace_back(record.id, rig_item_name(record));
-            fill_rig_choices(end, slots, original_mask.end_slot);
+            fill_rig_choices(end, slots, ObjectId{});
             form.addRow("Inclusive end slot", &end);
             form.addRow(&inverse);
         }
@@ -10990,17 +11586,11 @@ class RigControls {
                 }
                 if (!x_ok || !y_ok || box.vertices.size() > 256) { box.vertices.clear(); break; }
             }
-            std::vector<ProjectCommand> commands;
-            const auto label = name.text().trimmed().toStdString();
             RigDefinition definition = mask
                 ? RigDefinition{ClippingAttachmentDefinition{std::move(box.vertices), rig_choice(end, slots), inverse.isChecked()}}
                 : RigDefinition{std::move(box)};
-            if (!configure) commands.emplace_back(CreateObject{label, slot, {}, {}, definition});
-            else {
-                if (label != target->name) commands.emplace_back(RenameObject{target->id, label});
-                if (definition != target->rig) commands.emplace_back(UpdateRig{target->id, definition});
-            }
-            return commands;
+            return std::vector<ProjectCommand>{
+                CreateObject{name.text().trimmed().toStdString(), slot, {}, {}, std::move(definition)}};
         });
     }
 
@@ -11781,7 +12371,7 @@ class RigControls {
     QListWidget* controls_list_ = nullptr;
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;
-    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{}, *skin_rows_{};
+    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{}, *skin_rows_{}, *shape_rows_{};
     inspector::OrderedList *path_chain_{}, *sequence_frames_{};
     inspector::OrderedList *skin_images_{}, *skin_bones_{}, *skin_constraints_{};
     /// Key and image of the current skin entry.
@@ -11789,6 +12379,15 @@ class RigControls {
     QLineEdit* skin_key_{};
     QComboBox* skin_image_{};
     std::vector<ObjectId> skin_image_choices_;
+    inspector::OrderedList *polygon_points_{}, *path_knots_{}, *path_weights_{};
+    inspector::PointEditor* polygon_point_{};
+    /// The knot, its incoming handle and its outgoing handle.
+    std::array<inspector::PointEditor*, 3> path_controls_{};
+    QComboBox* path_part_{};
+    PropertySpinBox* path_weight_{};
+    double path_weight_shown_{};
+    QLabel *shape_problem_{}, *world_values_{};
+    ObjectId shown_shape_{};
     bool property_rows_shown_ = false;
     struct BoneConstraint {
         ObjectId id;

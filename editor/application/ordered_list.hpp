@@ -35,6 +35,8 @@ class OrderedList final : public QWidget {
         bool unique = false;
         /// Numbers the entries and offers to move them. Turn off where the order has no meaning.
         bool ordered = true;
+        /// Adds an entry behind the current one in place of a menu of choices. The owner writes the project.
+        std::function<void()> create{};
     };
     OrderedList(const QString& name, Options options, Commit commit, QWidget* parent);
 
@@ -44,6 +46,8 @@ class OrderedList final : public QWidget {
     void reveal();
     /// Adds a widget below the buttons, such as fields for the current entry.
     void append(QWidget& widget);
+    /// Changes how many entries must remain.
+    void set_minimum(std::size_t minimum);
 
     [[nodiscard]] QListWidget& list() const { return *list_; }
     [[nodiscard]] QPushButton& add() const { return *add_; }
