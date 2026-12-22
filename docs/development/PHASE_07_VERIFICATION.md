@@ -2608,7 +2608,7 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image, Skin and slot attachment types are implemented. They replace 13 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure` and `rig.point_coordinates`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image, Skin, slot attachment, warp, FFD point and deformer order types are implemented. They replace 18 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure`, `rig.point_coordinates`, `mesh.create_warp`, `mesh.warp_targets`, `mesh.create_warp_point`, `mesh.edit_stack` and `mesh.bind_stack_strength`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2694,11 +2694,27 @@ Behavior changes: each value is its own undo step. The name is edited in the Ins
 
 - Existing clipping, path, hitbox and point tests now use the sections. The clipping test opens the Inspector before its first capture so that all frames share one viewport width. Its pixel limits are unchanged. The four captures were inspected.
 - The new test found three defects before this checkpoint, all fixed: a refused value stayed in its field, Tab skipped from the last handle back to an earlier one, and world values stayed one edit behind.
-- Native preset, run serially: 66 of 66 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17. Not built on Windows.
+- At the slot attachment checkpoint the native preset, run serially, passed 66 of 66, the background preset 134 of 134 and the UI inventory suite 17 of 17.
 
 Behavior changes: each value is its own undo step. The former dialogs took all points or knots as text, so a whole shape could be pasted at once. The sections edit one entry at a time, and only the dialogs for new shapes still accept a pasted list. The name is edited in the Inspector name field. Dragging points in the viewport is not part of this change.
 
-The other 21 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+| Acceptance for deformers | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.deform-inspector` edits warp strength, state, grid, bounds and other meshes, FFD and warp point offsets, and the order, state, strength and affine values of stages. Each edit is one history entry with exactly the expected definition, and undo and redo restore it. Inverted bounds, a new grid size for a warp with contents and removing a stage with an animatable strength are refused with a reason. |
+| Action opens the section | Warp, FFD and warp point properties, warp targets, new warp points, the deformer order and stage strength open a hidden Inspector and focus the matching control without a dialog. |
+| New warps and points | A new warp is one undo step and covers its mesh, or copies the grid of its parent warp. A chosen free cell gets one point in one undo step. A used cell selects its point. A point shows its cell but cannot change it, which matches the engine rule. |
+| Order | A mesh without a stored order shows the stages it uses, and the first edit stores them. Skinning stays last and only affine stages can be removed. The list and the viewport stage selection stay together. |
+| Mode, selection and stale edits | Animate hides the order, grid and target controls and stages an FFD offset without changing Setup. Edits prepared for an older revision are dropped. The order stays editable while an embedded character of the same rig is previewed. |
+| Keyboard and layout | Tab follows the list, buttons and stage fields. The warp, grid point and order sections fit 320 points without a horizontal scroll bar. |
+
+- Existing warp, stack and target tests now use the sections and direct commands. The stack test lets the window settle before its first capture because the command now opens the Inspector. Its pixel limits are unchanged. The restart integration test restores the saved Inspector visibility after that command. The four captures were inspected.
+- Background preset: 134 of 134. UI inventory suite: 17 of 17. Not built on Windows.
+- Native preset on the final code, run serially: no single run passed completely. The first passed 65 of 67. `editor.gpu-ffd-stage-one-smoke` and `editor.gpu-ffd-foldover-playback-smoke` failed after their window lost exposure, then passed 3 of 3 repeats and the second run. The second passed 66 of 67. `editor.gpu-first-frame-recovery` crashed once. Every test passed in at least one of the two runs.
+- The crash is in Qt's queued macOS `displayLayer` callback while the fixture hides its window container. The CPU container case was alternated with a build of `91993ab`: 3 crashes in 154 runs with this change and 3 in 154 without it. It is therefore not caused by this change. It is unresolved.
+
+Behavior changes: each value is its own undo step. Adding a warp no longer asks for its settings first. A new point starts without an offset. Moves and edits that would break the Skinning rule are disabled instead of answered with a message. Warp Lattice Values keeps its dialog because the viewport tool cannot rotate or scale several warp points. Deformation Properties keeps its dialog for driven parameters and controls.
+
+The other 11 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

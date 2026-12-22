@@ -188,6 +188,31 @@ inline Property mesh_reference(QString id, QString label, ObjectId MeshAttachmen
         {}, false, true, true};
 }
 
+/// One component of the control grid of a warp.
+template <typename Access>
+Property warp_grid(QString id, QString label, double minimum, double maximum, QStringList choices, Access access) {
+    using Member = std::remove_cvref_t<decltype(access(std::declval<WarpGrid&>()))>;
+    return {std::move(id), std::move(label), {}, minimum, maximum, std::move(choices), {},
+        [access](const ObjectRecord& record) -> std::optional<Value> {
+            const auto* warp = std::get_if<WarpDefinition>(&record.rig);
+            if (!warp) return std::nullopt;
+            auto grid = warp->grid;
+            if constexpr (std::is_same_v<Member, double>) return access(grid);
+            else return static_cast<int>(access(grid));
+        },
+        [access](ObjectRecord& record, const Value& value) {
+            auto& member = access(std::get<WarpDefinition>(record.rig).grid);
+            if constexpr (std::is_same_v<Member, double>) member = std::get<double>(value);
+            else member = static_cast<Member>(std::get<int>(value));
+        },
+        // The default also marks a whole number. Bounds depend on the mesh, so they have none.
+        [access]() -> std::optional<Value> {
+            WarpGrid grid{{}, {}, 3, 3};
+            const auto value = access(grid);
+            return std::is_same_v<Member, double> ? std::nullopt : std::optional<Value>{static_cast<int>(value)};
+        }, false, false, true, 10};
+}
+
 /// Sequence inheritance needs a source attachment.
 inline Property with_source(Property field) {
     field.read = [read = std::move(field.read)](const ObjectRecord& record) -> std::optional<Value> {
@@ -228,6 +253,11 @@ inline Property slot_parent() {
         },
         [](ObjectRecord& record, const Value& value) { record.parent = std::get<ObjectId>(value); },
         {}, false, true, true};
+}
+
+inline Property rows_only(Property field) {
+    field.rows_only = true;
+    return field;
 }
 
 inline Property with_options(Property field) {
@@ -346,6 +376,16 @@ inline const std::vector<Property>& properties() {
          [] { return std::optional<Value>{1.0}; }, true},
         member("warp.strength", "Warp strength", &WarpDefinition::strength, 0, 1, {}, {}, warp_strength),
         member("warp.enabled", "Warp enabled", &WarpDefinition::enabled),
+        warp_grid("warp.columns", "Warp columns", 2, 256, {}, [](WarpGrid& grid) -> auto& { return grid.columns; }),
+        warp_grid("warp.rows", "Warp rows", 2, 256, {}, [](WarpGrid& grid) -> auto& { return grid.rows; }),
+        warp_grid("warp.interpolation", "Warp interpolation", 0, 1, {"Bilinear", "Cubic B-spline"},
+                  [](WarpGrid& grid) -> auto& { return grid.interpolation; }),
+        warp_grid("warp.min_x", "Warp minimum X", -1e12, 1e12, {}, [](WarpGrid& grid) -> auto& { return grid.minimum.x; }),
+        warp_grid("warp.min_y", "Warp minimum Y", -1e12, 1e12, {}, [](WarpGrid& grid) -> auto& { return grid.minimum.y; }),
+        warp_grid("warp.max_x", "Warp maximum X", -1e12, 1e12, {}, [](WarpGrid& grid) -> auto& { return grid.maximum.x; }),
+        warp_grid("warp.max_y", "Warp maximum Y", -1e12, 1e12, {}, [](WarpGrid& grid) -> auto& { return grid.maximum.y; }),
+        rows_only(member("warp_point.column", "Warp point column", &WarpPointDefinition::column, 0, 255)),
+        rows_only(member("warp_point.row", "Warp point row", &WarpPointDefinition::row, 0, 255)),
         component("ffd.x", "FFD offset X", &FfdVertexDefinition::offset, &Vector2::x, -1e6, 1e6, " units", ffd_x),
         component("ffd.y", "FFD offset Y", &FfdVertexDefinition::offset, &Vector2::y, -1e6, 1e6, " units", ffd_y),
         component("warp_point.x", "Warp offset X", &WarpPointDefinition::offset, &Vector2::x, -1e6, 1e6, " units", warp_point_x),

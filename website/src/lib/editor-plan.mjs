@@ -10,9 +10,9 @@ const steps = [
   },
   {
     id: 'DYN-P07-AC05-S04', title: 'Edit in the Inspector',
-    detail: 'Change settings directly in the panel instead of opening windows. Slots, bones, constraints, images, skins and slot shapes are done.',
+    detail: 'Change settings directly in the panel instead of opening windows. Slots, bones, constraints, images, skins, slot shapes and most deformer settings are done.',
     // Counted in docs/design/EDITOR_LAYOUT.md. Update both together.
-    count: {done: 13, total: 29, label: 'windows replaced'},
+    count: {done: 18, total: 29, label: 'windows replaced'},
   },
   {
     id: null, title: 'Animation panel',

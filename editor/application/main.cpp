@@ -2248,6 +2248,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool slot_tint_smoke = arguments.contains(QStringLiteral("--gpu-slot-tint-smoke"));
     const bool image_inspector_smoke = arguments.contains(QStringLiteral("--gpu-image-inspector-smoke"));
     const bool skin_inspector_smoke = arguments.contains(QStringLiteral("--gpu-skin-inspector-smoke"));
+    const bool deform_inspector_smoke = arguments.contains(QStringLiteral("--gpu-deform-inspector-smoke"));
     const bool shape_inspector_smoke = arguments.contains(QStringLiteral("--gpu-shape-inspector-smoke"));
     const bool constraint_inspector_smoke = arguments.contains(QStringLiteral("--gpu-constraint-inspector-smoke"));
     const bool bone_inspector_smoke = arguments.contains(QStringLiteral("--gpu-bone-inspector-smoke"));
@@ -2444,7 +2445,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 });
                 return;
             }
-            if (linked_mesh_smoke || image_sequence_smoke || slot_tint_smoke || image_inspector_smoke || skin_inspector_smoke || shape_inspector_smoke || constraint_inspector_smoke || bone_inspector_smoke || slot_inspector_smoke || draw_order_group_smoke) {
+            if (linked_mesh_smoke || image_sequence_smoke || slot_tint_smoke || image_inspector_smoke || skin_inspector_smoke || shape_inspector_smoke || deform_inspector_smoke || constraint_inspector_smoke || bone_inspector_smoke || slot_inspector_smoke || draw_order_group_smoke) {
                 if (stage != Stage::initial) return;
                 stage = Stage::finished;
                 QTimer::singleShot(0, &app, [&] {
@@ -2454,6 +2455,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                          slot_tint_smoke ? rig_controls->exercise_slot_secondary_tint() :
                          image_inspector_smoke ? rig_controls->exercise_image_inspector() :
                          skin_inspector_smoke ? rig_controls->exercise_skin_inspector() :
+                         deform_inspector_smoke ? rig_controls->exercise_deform_inspector() :
                          shape_inspector_smoke ? rig_controls->exercise_shape_inspector() :
                          constraint_inspector_smoke ? rig_controls->exercise_constraint_inspector() :
                          bone_inspector_smoke ? rig_controls->exercise_bone_inspector() :
@@ -3037,7 +3039,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         animation_panel = new foundation::AnimationPanel(window, *viewport, actions);
         viewport->use_animation_panel(*animation_panel);
         rig_controls->use_animation_panel(*animation_panel);
-        foundation::register_mesh_editor(window, *viewport, *animation_panel, actions);
+        foundation::register_mesh_editor(window, *viewport, *animation_panel, actions, rig_controls->deform_inspector());
         auto* views = window.menuBar()->addMenu(QStringLiteral("Views"));
         views->setObjectName("dynamo.views");
         using namespace foundation::input;

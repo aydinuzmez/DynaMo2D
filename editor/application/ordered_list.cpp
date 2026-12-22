@@ -161,8 +161,9 @@ void OrderedList::submit(std::vector<Value> values, int row) {
 void OrderedList::update_buttons() {
     const auto row = list_->currentRow();
     const std::pair<QToolButton*, bool> states[]{
-        {up_, row > 0}, {down_, row >= 0 && row + 1 < list_->count()},
-        {remove_, row >= 0 && items_.size() > options_.minimum}};
+        {up_, row > 0 && (!options_.movable || options_.movable(row, -1))},
+        {down_, row >= 0 && row + 1 < list_->count() && (!options_.movable || options_.movable(row, 1))},
+        {remove_, row >= 0 && items_.size() > options_.minimum && (!options_.removable || options_.removable(row))}};
     for (const auto& [button, enabled] : states) {
         // Keyboard focus stays in this section when its button turns off.
         if (!enabled && button->hasFocus())

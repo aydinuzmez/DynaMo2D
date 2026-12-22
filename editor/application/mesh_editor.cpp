@@ -454,70 +454,6 @@ class PropertyDialog {
     QFormLayout form_;
 };
 
-class WarpCanvas final : public QWidget {
-  public:
-    WarpCanvas(WarpGrid grid, WarpPointDefinition point, QDoubleSpinBox& x, QDoubleSpinBox& y)
-        : grid_(grid), point_(point), x_(x), y_(y) {
-        setMinimumSize(340, 260);
-        QObject::connect(&x_, &QDoubleSpinBox::valueChanged, this, [this] { update(); });
-        QObject::connect(&y_, &QDoubleSpinBox::valueChanged, this, [this] { update(); });
-    }
-
-  protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter painter(this);
-        painter.fillRect(rect(), QColor(31, 35, 43));
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QColor(92, 106, 122));
-        for (std::uint32_t y = 0; y < grid_.rows; ++y)
-            painter.drawLine(screen(rest(0, y)), screen(rest(grid_.columns - 1, y)));
-        for (std::uint32_t x = 0; x < grid_.columns; ++x)
-            painter.drawLine(screen(rest(x, 0)), screen(rest(x, grid_.rows - 1)));
-        painter.setPen(QPen(QColor(135, 223, 218), 2));
-        const auto target = rest(point_.column, point_.row);
-        const auto moved = screen(target + Vector2{x_.value(), y_.value()});
-        painter.drawLine(screen(target), moved);
-        painter.setBrush(QColor(135, 223, 218));
-        painter.drawEllipse(moved, 6, 6);
-    }
-    void mousePressEvent(QMouseEvent* event) override {
-        const auto target = screen(rest(point_.column, point_.row) + Vector2{x_.value(), y_.value()});
-        if (event->button() == Qt::LeftButton && QLineF(target, event->position()).length() <= 12) {
-            start_ = event->position();
-            original_ = {x_.value(), y_.value()};
-        }
-    }
-    void mouseMoveEvent(QMouseEvent* event) override {
-        if (!start_ || !event->buttons().testFlag(Qt::LeftButton))
-            return;
-        const auto delta = event->position() - *start_;
-        x_.setValue(original_.x + delta.x() / scale());
-        y_.setValue(original_.y - delta.y() / scale());
-    }
-    void mouseReleaseEvent(QMouseEvent*) override { start_.reset(); }
-
-  private:
-    Vector2 rest(std::uint32_t column, std::uint32_t row) const {
-        return {std::lerp(grid_.minimum.x, grid_.maximum.x, static_cast<double>(column) / (grid_.columns - 1)),
-                std::lerp(grid_.minimum.y, grid_.maximum.y, static_cast<double>(row) / (grid_.rows - 1))};
-    }
-    double scale() const {
-        const auto size = grid_.maximum - grid_.minimum;
-        return std::min((width() - 56) / size.x, (height() - 56) / size.y);
-    }
-    QPointF screen(Vector2 value) const {
-        const auto center = (grid_.minimum + grid_.maximum) * 0.5;
-        const auto delta = (value - center) * scale();
-        return {width() * 0.5 + delta.x, height() * 0.5 - delta.y};
-    }
-    WarpGrid grid_;
-    WarpPointDefinition point_;
-    QDoubleSpinBox& x_;
-    QDoubleSpinBox& y_;
-    std::optional<QPointF> start_;
-    Vector2 original_;
-};
-
 class LatticeEditor final : public QWidget {
   public:
     struct Point { ObjectId object; Vector2 initial, value; };
@@ -735,13 +671,6 @@ void edit_lattice(QMainWindow& window, Viewport& viewport, AnimationPanel& anima
     }
 }
 
-std::optional<WarpGrid> grid_for(const Project& project, const ObjectRecord& point) {
-    const auto parent = project.object(point.parent);
-    if (const auto* warp = parent ? std::get_if<WarpDefinition>(&parent->rig) : nullptr)
-        return warp->grid;
-    return {};
-}
-
 void edit_animation_property(QMainWindow& window, Viewport& viewport, AnimationPanel& animation,
                              const ObjectRecord& selected) {
     PropertyDialog dialog(window, QStringLiteral("Animate Deformation"));
@@ -756,17 +685,7 @@ void edit_animation_property(QMainWindow& window, Viewport& viewport, AnimationP
     const auto& definition = selected.rig;
     using enum AnimationChannel;
     const auto* control = std::get_if<ControlDefinition>(&definition);
-    if (const auto* ffd = std::get_if<FfdVertexDefinition>(&definition)) {
-        add(ffd_x, ffd->offset.x);
-        add(ffd_y, ffd->offset.y);
-    } else if (const auto* warp = std::get_if<WarpDefinition>(&definition)) {
-        add(warp_strength, warp->strength, 0, 1);
-    } else if (const auto* point = std::get_if<WarpPointDefinition>(&definition)) {
-        auto* x = add(warp_point_x, point->offset.x);
-        auto* y = add(warp_point_y, point->offset.y);
-        if (const auto grid = grid_for(viewport.document(), selected))
-            dialog.add(new WarpCanvas(*grid, *point, *x, *y));
-    } else if (const auto* stack = std::get_if<StackStrengthDefinition>(&definition)) {
+    if (const auto* stack = std::get_if<StackStrengthDefinition>(&definition)) {
         const auto parent = viewport.document().object(selected.parent);
         if (const auto mesh = parent ? std::get_if<MeshDefinition>(&parent->rig) : nullptr) {
             const auto operation = std::ranges::find(mesh->stack, stack->operation, &DeformerOperation::id);
@@ -979,26 +898,9 @@ class DriveResponseGraph final : public QWidget {
     double input_{};
 };
 
-bool edit_property(QMainWindow& window, RigDefinition& definition, std::optional<WarpGrid> grid = {}) {
+/// Edits a driven parameter with its response curve.
+bool edit_property(QMainWindow& window, RigDefinition& definition) {
     PropertyDialog fields(window, QStringLiteral("Deformation Properties"));
-    if (auto* warp = std::get_if<WarpDefinition>(&definition)) {
-        auto* x0 = fields.number("Minimum X", warp->grid.minimum.x);
-        auto* y0 = fields.number("Minimum Y", warp->grid.minimum.y);
-        auto* x1 = fields.number("Maximum X", warp->grid.maximum.x);
-        auto* y1 = fields.number("Maximum Y", warp->grid.maximum.y);
-        auto* columns = fields.integer("Columns", static_cast<int>(warp->grid.columns), 2, 256);
-        auto* rows = fields.integer("Rows", static_cast<int>(warp->grid.rows), 2, 256);
-        auto* mode = fields.options("Interpolation", {"Bilinear", "Cubic B-spline"},
-                                    static_cast<int>(warp->grid.interpolation));
-        auto* strength = fields.number("Strength", warp->strength, 0, 1);
-        auto* enabled = fields.check("Enabled", warp->enabled);
-        if (!fields.accept()) return false;
-        auto additional = std::move(warp->additional_meshes);
-        *warp = {{{x0->value(), y0->value()}, {x1->value(), y1->value()},
-                  static_cast<std::uint32_t>(columns->value()), static_cast<std::uint32_t>(rows->value()),
-                  static_cast<WarpInterpolation>(mode->currentIndex())}, strength->value(), enabled->isChecked(), std::move(additional)};
-        return true;
-    }
     if (auto* drive = std::get_if<DriveDefinition>(&definition)) {
         auto* mode = fields.options("Response", {"Stepped", "Linear", "Smooth"}, static_cast<int>(drive->interpolation));
         auto* combination = fields.options("Contribution", {"Override", "Add", "Multiply"}, static_cast<int>(drive->combination));
@@ -1101,141 +1003,7 @@ bool edit_property(QMainWindow& window, RigDefinition& definition, std::optional
         drive->response = std::move(keys);
         return true;
     }
-    auto* ffd = std::get_if<FfdVertexDefinition>(&definition);
-    auto* point = std::get_if<WarpPointDefinition>(&definition);
-    auto* offset = ffd ? &ffd->offset : point ? &point->offset : nullptr;
-    if (!offset)
-        return false;
-    auto* x = fields.number("Offset X", offset->x);
-    auto* y = fields.number("Offset Y", offset->y);
-    if (point && grid)
-        fields.add(new WarpCanvas(*grid, *point, *x, *y));
-    if (!fields.accept()) return false;
-    *offset = {x->value(), y->value()};
-    return true;
-}
-
-bool edit_stack(QMainWindow& window, MeshDefinition& mesh, std::uint64_t& selected_operation) {
-    if (mesh.stack.empty())
-        mesh.stack = {{1, DeformerKind::ffd, true, 1, {}}, {2, DeformerKind::warp, true, 1, {}},
-                      {3, DeformerKind::skinning, true, 1, {}}};
-    std::uint64_t next = 1;
-    for (const auto& operation : mesh.stack)
-        next = std::max(next, operation.id);
-    QDialog dialog(&window);
-    dialog.setWindowTitle(QStringLiteral("Deformer Stack"));
-    QVBoxLayout layout(&dialog);
-    QListWidget list(&dialog);
-    layout.addWidget(&list);
-    const auto refresh = [&](int selected) {
-        list.clear();
-        const std::array names{"FFD", "Warp", "Affine", "Skinning"};
-        for (const auto& operation : mesh.stack)
-            list.addItem(QStringLiteral("%1 · %2 · %3").arg(QString::fromLatin1(names[static_cast<unsigned>(operation.kind)]))
-                .arg(operation.strength).arg(operation.enabled ? QStringLiteral("Enabled") : QStringLiteral("Disabled")));
-        list.setCurrentRow(selected);
-    };
-    auto* buttons = new QHBoxLayout;
-    layout.addLayout(buttons);
-    const auto button = [&](QString text, auto callback) {
-        auto* item = new QPushButton(std::move(text), &dialog);
-        QObject::connect(item, &QPushButton::clicked, &dialog, std::move(callback));
-        buttons->addWidget(item);
-    };
-    QLabel diagnostic(&dialog);
-    diagnostic.setObjectName(QStringLiteral("stack.order.diagnostic"));
-    diagnostic.setWordWrap(true);
-    layout.addWidget(&diagnostic);
-    const auto move = [&](int delta) {
-        diagnostic.clear();
-        const auto from = list.currentRow();
-        if (from < 0) {
-            diagnostic.setText(QStringLiteral("Select a stage to move."));
-            return;
-        }
-        const auto to = from + delta;
-        if (from == list.count() - 1 || to == list.count() - 1) {
-            diagnostic.setText(QStringLiteral("Skinning must remain the final stage."));
-            return;
-        }
-        if (to < 0 || to >= list.count()) {
-            diagnostic.setText(QStringLiteral("The stage is already at the end of its allowed range."));
-            return;
-        }
-        std::swap(mesh.stack[static_cast<std::size_t>(from)], mesh.stack[static_cast<std::size_t>(to)]);
-        refresh(to);
-    };
-    button("Up", [&] { move(-1); });
-    button("Down", [&] { move(1); });
-    button("Add Affine", [&] {
-        diagnostic.clear();
-        if (next == std::numeric_limits<std::uint64_t>::max()) {
-            diagnostic.setText(QStringLiteral("Cannot add an Affine stage: no stage IDs remain."));
-            return;
-        }
-        mesh.stack.insert(std::prev(mesh.stack.end()), {++next, DeformerKind::affine, true, 1, {}});
-        refresh(static_cast<int>(mesh.stack.size()) - 2);
-    });
-    button("Remove Affine", [&] {
-        diagnostic.clear();
-        const auto index = list.currentRow();
-        if (index < 0) {
-            diagnostic.setText(QStringLiteral("Select an Affine stage to remove."));
-            return;
-        }
-        if (mesh.stack[static_cast<std::size_t>(index)].kind != DeformerKind::affine) {
-            diagnostic.setText(QStringLiteral("Only Affine stages can be removed. Disable FFD or Warp to bypass them."));
-            return;
-        }
-        mesh.stack.erase(mesh.stack.begin() + index);
-        refresh(index);
-    });
-    button("Edit", [&] {
-        diagnostic.clear();
-        const auto index = list.currentRow();
-        if (index < 0) {
-            diagnostic.setText(QStringLiteral("Select a stage to edit."));
-            return;
-        }
-        auto& operation = mesh.stack[static_cast<std::size_t>(index)];
-        if (operation.kind == DeformerKind::skinning) {
-            diagnostic.setText(QStringLiteral("Skinning must remain enabled at full strength."));
-            return;
-        }
-        PropertyDialog fields(window, QStringLiteral("Deformer Operation"));
-        auto* enabled = fields.check("Enabled", operation.enabled);
-        auto* strength = fields.number("Strength", operation.strength, 0, 1);
-        std::array<QDoubleSpinBox*, 6> affine{};
-        if (operation.kind == DeformerKind::affine) {
-            const auto& matrix = operation.affine.linear;
-            affine = {fields.number("XX", matrix.m00), fields.number("XY", matrix.m01),
-                      fields.number("YX", matrix.m10), fields.number("YY", matrix.m11),
-                      fields.number("Translation X", operation.affine.translation.x),
-                      fields.number("Translation Y", operation.affine.translation.y)};
-            constexpr std::array names{"stack.affine.xx", "stack.affine.xy", "stack.affine.yx", "stack.affine.yy",
-                                      "stack.affine.tx", "stack.affine.ty"};
-            for (std::size_t i = 0; i < affine.size(); ++i)
-                affine[i]->setObjectName(QString::fromLatin1(names[i]));
-        }
-        if (!fields.accept()) return;
-        operation.enabled = enabled->isChecked();
-        operation.strength = strength->value();
-        if (affine[0])
-            operation.affine = {{affine[0]->value(), affine[1]->value(), affine[2]->value(), affine[3]->value()},
-                                {affine[4]->value(), affine[5]->value()}};
-        refresh(index);
-    });
-    QDialogButtonBox choices(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    QObject::connect(&choices, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(&choices, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout.addWidget(&choices);
-    const auto previous = std::ranges::find(mesh.stack, selected_operation, &DeformerOperation::id);
-    refresh(previous == mesh.stack.end() ? 0 : static_cast<int>(previous - mesh.stack.begin()));
-    QObject::connect(&list, &QListWidget::currentRowChanged, &dialog, [&](int row) {
-        if (row >= 0) selected_operation = mesh.stack[static_cast<std::size_t>(row)].id;
-    });
-    if (list.currentRow() >= 0) selected_operation = mesh.stack[static_cast<std::size_t>(list.currentRow())].id;
-    return dialog.exec() == QDialog::Accepted;
+    return false;
 }
 
 class DeformerStackDock final : public QDockWidget {
@@ -1288,7 +1056,7 @@ class DeformerStackDock final : public QDockWidget {
         ffd_form->addRow(ffd_buttons);
         layout->addWidget(ffd_fields_);
         QObject::connect(ffd_binding_, &QComboBox::currentIndexChanged, this, [this] { load_ffd(); });
-        arrange_ = add_button(*layout, "Edit Order, Stages and Parameters…", "stack.arrange", [this] {
+        arrange_ = add_button(*layout, "Edit in Inspector", "stack.arrange", [this] {
             if (editable()) {
                 viewport_.select_object(record_->id);
                 static_cast<void>(actions_.invoke("mesh.edit_stack"));
@@ -2941,7 +2709,8 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     return true;
 }
 
-void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPanel& animation, input::ActionRegistry& registry) {
+void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPanel& animation, input::ActionRegistry& registry,
+                          DeformInspector inspector) {
     auto* menu = window.menuBar()->addMenu(QStringLiteral("Mesh"));
     menu->setObjectName(QStringLiteral("dynamo.mesh-menu"));
     const auto action = [&](QString id, QString label, auto accepts, auto handler) {
@@ -2956,11 +2725,16 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         }, input::EditorMode::setup});
     };
     registry.menu(*menu, {"mesh.edit_deformation", "Edit Deformation Properties…", "Mesh", {},
-        input::InputContext::global, false, false, [&window, &viewport, &animation, &registry](input::Trigger) {
+        input::InputContext::global, false, false, [&window, &viewport, &animation, &registry, inspector](input::Trigger) {
             auto& project = viewport.document();
             const auto selected = project.object(viewport.selected_object());
             if (!selected)
                 return;
+            if (std::holds_alternative<WarpDefinition>(selected->rig) || std::holds_alternative<WarpPointDefinition>(selected->rig) ||
+                std::holds_alternative<FfdVertexDefinition>(selected->rig)) {
+                inspector.properties();
+                return;
+            }
             if (animation.is_animating()) {
                 edit_animation_property(window, viewport, animation, *selected);
                 return;
@@ -2980,7 +2754,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 return !viewport.authoring_pose() && (!link || (!link->external && link->skeleton == selected->parent));
             };
             if (drive && !can_edit_drive()) return;
-            if (edit_property(window, definition, grid_for(project, *selected)) &&
+            if (edit_property(window, definition) &&
                 (!drive || (!animation.is_animating() && viewport.project_session() == session &&
                  viewport.previewed_character() == character && viewport.selected_object() == selected->id &&
                  can_edit_drive())) && definition != selected->rig)
@@ -3012,8 +2786,8 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         }
         return parent;
     };
-    registry.menu(*menu, {"mesh.create_warp", "Add Warp…", "Mesh", {}, input::InputContext::global,
-        false, false, [&window, &viewport, &animation, warp_parent](input::Trigger) {
+    registry.menu(*menu, {"mesh.create_warp", "Add Warp", "Mesh", {}, input::InputContext::global,
+        false, false, [&window, &viewport, warp_parent, inspector](input::Trigger) {
             const auto parent = warp_parent();
             if (!parent) return;
             WarpGrid grid{{-64, -64}, {64, 64}, 3, 3};
@@ -3026,81 +2800,20 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             } else {
                 grid = std::get<WarpDefinition>(parent->rig).grid;
             }
-            const auto selected = viewport.selected_object();
-            const auto character = viewport.previewed_character();
-            const auto session = viewport.project_session();
             const auto& project = viewport.document();
-            const EditContext context{project.id(), project.revision()};
-            RigDefinition definition = WarpDefinition{grid};
-            if (edit_property(window, definition) && !animation.is_animating() && viewport.project_session() == session &&
-                viewport.previewed_character() == character && viewport.selected_object() == selected)
-                apply_property(window, viewport, CreateObject{"Warp", parent->id, {}, {}, std::move(definition)}, context);
+            if (apply_property(window, viewport, CreateObject{"Warp", parent->id, {}, {}, WarpDefinition{grid}},
+                               {project.id(), project.revision()}))
+                inspector.properties();
         }, [warp_parent] { return warp_parent().has_value(); }, input::EditorMode::setup});
-    action("mesh.warp_targets", "Edit Warp Targets…", [](const RigDefinition& rig) {
+    action("mesh.warp_targets", "Warp Targets", [](const RigDefinition& rig) {
         return std::holds_alternative<WarpDefinition>(rig);
-    }, [&window, &viewport](const auto& selected, EditContext context) {
-        const auto* source = std::get_if<WarpDefinition>(&selected.rig);
-        auto& project = viewport.document();
-        const auto mesh = project.object(selected.parent);
-        if (!source || !mesh || !std::holds_alternative<MeshDefinition>(mesh->rig))
-            return;
-        PropertyDialog dialog(window, QStringLiteral("Additional Mesh Targets"));
-        auto* list = new QListWidget;
-        std::vector<ObjectId> ids;
-        for (const auto id : project.children(mesh->parent)) {
-            const auto candidate = project.object(id);
-            if (id == mesh->id || !candidate || !std::holds_alternative<MeshDefinition>(candidate->rig))
-                continue;
-            ids.push_back(id);
-            auto* item = new QListWidgetItem(QString::fromStdString(candidate->name), list);
-            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-            item->setCheckState(std::ranges::find(source->additional_meshes, id) ==
-                source->additional_meshes.end() ? Qt::Unchecked : Qt::Checked);
-        }
-        dialog.add(list);
-        if (!dialog.accept())
-            return;
-        auto warp = *source;
-        warp.additional_meshes.clear();
-        for (int i = 0; i < list->count(); ++i)
-            if (list->item(i)->checkState() == Qt::Checked)
-                warp.additional_meshes.push_back(ids[static_cast<std::size_t>(i)]);
-        apply_property(window, viewport, UpdateRig{selected.id, std::move(warp)}, context);
-    });
-    action("mesh.create_warp_point", "Add Warp Control Point…", [](const RigDefinition& rig) {
+    }, [inspector](const auto&, EditContext) { inspector.warp_targets(); });
+    action("mesh.create_warp_point", "Add Warp Control Point", [](const RigDefinition& rig) {
         return std::holds_alternative<WarpDefinition>(rig);
-    }, [&window, &viewport](const auto& selected, EditContext context) {
-        const auto warp = std::get_if<WarpDefinition>(&selected.rig);
-        if (!warp) return;
-        PropertyDialog fields(window, QStringLiteral("Warp Control Point"));
-        auto* column = fields.integer("Column", 0, 0, static_cast<int>(warp->grid.columns - 1));
-        auto* row = fields.integer("Row", 0, 0, static_cast<int>(warp->grid.rows - 1));
-        auto* x = fields.number("Offset X", 0);
-        auto* y = fields.number("Offset Y", 0);
-        if (fields.accept())
-            apply_property(window, viewport, CreateObject{"Warp Control Point", selected.id, {}, {},
-                WarpPointDefinition{static_cast<std::uint32_t>(column->value()), static_cast<std::uint32_t>(row->value()),
-                                    {x->value(), y->value()}}}, context);
-    });
-    action("mesh.edit_stack", "Edit Deformer Stack…", [](const RigDefinition& rig) {
-        return std::holds_alternative<MeshDefinition>(rig);
-    }, [&window, &viewport, &animation](const auto& selected, EditContext context) {
-        const auto geometry = std::get_if<MeshDefinition>(&selected.rig);
-        if (!geometry) return;
-        const auto session = viewport.project_session();
-        const auto character = viewport.previewed_character();
-        const auto owner = viewport.document().object(character);
-        const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
-        if (link && (link->external || link->skeleton != selected.parent)) return;
-        auto stack = *geometry;
-        const auto current = viewport.selected_stack_stage();
-        std::uint64_t operation = current && current->mesh == selected.id ? current->operation : 0;
-        if (edit_stack(window, stack, operation) && !animation.is_animating() &&
-            viewport.project_session() == session && viewport.previewed_character() == character &&
-            viewport.selected_object() == selected.id &&
-            apply_property(window, viewport, UpdateRig{selected.id, std::move(stack)}, context))
-            viewport.select_stack_stage({selected.id, operation});
-    });
+    }, [inspector](const auto&, EditContext) { inspector.warp_point(); });
+    action("mesh.edit_stack", "Deformer Order", [](const RigDefinition& rig) {
+        return std::holds_alternative<MeshDefinition>(rig) || std::holds_alternative<MeshAttachmentDefinition>(rig);
+    }, [inspector](const auto&, EditContext) { inspector.stack(); });
     auto* stage_controls = menu->addAction(QStringLiteral("Edit Selected Stage Controls in Viewport"));
     registry.bind(*stage_controls, QStringLiteral("mesh.stack_viewport_controls"));
     auto* stage_preview = menu->addAction(QStringLiteral("Toggle Selected Stage Result in Viewport"));
@@ -3144,35 +2857,9 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             fill(0);
             static_cast<void>(dialog.accept());
         }});
-    action("mesh.bind_stack_strength", "Bind Stack Strength…", [](const RigDefinition& rig) {
-        return std::holds_alternative<MeshDefinition>(rig);
-    }, [&window, &viewport](const auto& selected, EditContext context) {
-        const auto mesh = std::get_if<MeshDefinition>(&selected.rig);
-        if (!mesh) return;
-        PropertyDialog fields(window, QStringLiteral("Stack Strength Binding"));
-        QStringList names;
-        std::vector<std::uint64_t> operations;
-        std::set<std::uint64_t> bound;
-        for (const auto id : viewport.document().children(selected.id)) {
-            const auto object = viewport.document().object(id);
-            if (const auto* value = object ? std::get_if<StackStrengthDefinition>(&object->rig) : nullptr)
-                bound.insert(value->operation);
-        }
-        const std::array labels{"FFD", "Warp", "Affine", "Skinning"};
-        for (const auto& operation : mesh->stack) {
-            if (operation.kind == DeformerKind::skinning || bound.contains(operation.id)) continue;
-            operations.push_back(operation.id);
-            names.push_back(QStringLiteral("%1 (%2)").arg(QString::fromLatin1(labels[static_cast<unsigned>(operation.kind)]))
-                                                        .arg(operation.id));
-        }
-        if (names.empty()) return;
-        auto* selector = fields.options("Operation", names, 0);
-        if (fields.accept()) {
-            const auto index = static_cast<std::size_t>(selector->currentIndex());
-            apply_property(window, viewport, CreateObject{names[selector->currentIndex()].toStdString(), selected.id, {}, {},
-                StackStrengthDefinition{operations[index]}}, context);
-        }
-    });
+    action("mesh.bind_stack_strength", "Animate Stage Strength", [](const RigDefinition& rig) {
+        return std::holds_alternative<MeshDefinition>(rig) || std::holds_alternative<MeshAttachmentDefinition>(rig);
+    }, [inspector](const auto&, EditContext) { inspector.bind_strength(); });
     action("mesh.create_drive", "Add Driven Parameter…", [](const RigDefinition& rig) {
         const auto* control = std::get_if<ControlDefinition>(&rig); return control && control->minimum != control->maximum;
     }, [&window, &viewport, &registry](const auto& selected, EditContext context) {

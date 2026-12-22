@@ -30,6 +30,7 @@
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QListWidget>
+#include <QMenu>
 #include <QDir>
 #include <QDataStream>
 #include <QEventLoop>
@@ -49,6 +50,19 @@
 #include <utility>
 
 namespace foundation {
+namespace {
+// Test access to the Inspector, which another part of the editor owns.
+template <class Widget>
+Widget* inspector_widget(const QString& name) {
+    for (auto* widget : QApplication::allWidgets())
+        if (widget->objectName() == name)
+            if (auto* found = qobject_cast<Widget*>(widget)) return found;
+    return nullptr;
+}
+QListWidget* inspector_list(const QString& name) {
+    return inspector_widget<QListWidget>("dynamo.inspector." + name + ".list");
+}
+} // namespace
 
 const render::Item* Viewport::mesh_item() const {
     const auto found = std::ranges::find(scene_.items, mesh_attachment_, &render::Item::id);
@@ -6834,20 +6848,10 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
             const auto operation = std::ranges::find(definition->stack, kind, &DeformerOperation::kind);
             if (operation == definition->stack.end()) return false;
             const auto index = static_cast<int>(operation - definition->stack.begin());
-            bool delivered = false;
-            QObject callbacks;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog) return;
-                auto* list = dialog->findChild<QListWidget*>();
-                auto* choices = dialog->findChild<QDialogButtonBox*>();
-                auto* ok = choices ? choices->button(QDialogButtonBox::Ok) : nullptr;
-                if (!list || !ok || index >= list->count()) { dialog->reject(); return; }
-                list->setCurrentRow(index);
-                delivered = true;
-                ok->click();
-            });
-            return invoke("mesh.edit_stack") && delivered && selected_stack_stage() == StackSelection{mesh->id, operation->id};
+            auto* list = inspector_list("deform.stages");
+            if (!list || !invoke("mesh.edit_stack") || !list->isVisible() || index >= list->count()) return false;
+            list->setCurrentRow(index);
+            return selected_stack_stage() == StackSelection{mesh->id, operation->id};
         };
         select_object(mesh->id);
         if (!select_stage(DeformerKind::ffd) || !invoke("mesh.stack_viewport_controls") ||
@@ -6948,6 +6952,8 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
             return render::decode_png({reinterpret_cast<const std::uint8_t*>(bytes.constData()),
                                       static_cast<std::size_t>(bytes.size())});
         };
+        // Opening the Inspector lays the window out once more. Both frames need the same size.
+        for (int i = 0; i < 20; ++i) QCoreApplication::processEvents();
         const auto selected_before_frame = selected_stack_stage();
         const auto before = capture_frame("stack-plain.png");
         if (!before) return fail(__LINE__);
@@ -6964,7 +6970,12 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         if (!std::ranges::equal(expected, stack_preview_->stage.positions, near)) return fail(__LINE__);
         const auto with_stage = capture_frame("stack-intermediate.png");
         if (!with_stage || with_stage->width != before->width || with_stage->height != before->height ||
-            !stack_preview_current()) return fail(__LINE__);
+            !stack_preview_current()) {
+            qWarning() << "Deformer Stack frames" << before->width << before->height
+                       << (with_stage ? with_stage->width : 0) << (with_stage ? with_stage->height : 0)
+                       << stack_preview_current();
+            return fail(__LINE__);
+        }
         auto projection = camera_;
         const auto dpr = devicePixelRatio();
         projection.viewport = {with_stage->width / dpr, with_stage->height / dpr};
@@ -7156,46 +7167,28 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         auto* arrange = dock->findChild<QPushButton*>("stack.arrange");
         if (!arrange) return fail(__LINE__);
         select_object(mesh->id);
-        const auto edit_order = [&](int row, const char* command, const char* rejection = nullptr) {
+        // The dock opens the Inspector, which edits the order.
+        const auto order_button = [&](int row, const char* command) -> QAbstractButton* {
             // Reopen the dock to refresh the displayed model after history changes.
             dock->hide();
             dock->show();
-            if (!arrange->isEnabled()) return false;
-            QObject callbacks;
-            bool delivered = false;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog) return;
-                auto* list = dialog->findChild<QListWidget*>();
-                auto* box = dialog->findChild<QDialogButtonBox*>();
-                const auto buttons = dialog->findChildren<QPushButton*>();
-                const auto button = std::ranges::find_if(buttons, [&](const auto* candidate) {
-                    return candidate->text() == QString::fromLatin1(command);
-                });
-                auto* ok = box ? box->button(QDialogButtonBox::Ok) : nullptr;
-                if (!list || !ok || row < 0 || row >= list->count() || button == buttons.end()) {
-                    dialog->reject();
-                    return;
-                }
-                list->setCurrentRow(row);
-                QStringList before;
-                for (int i = 0; i < list->count(); ++i) before.append(list->item(i)->text());
-                (*button)->click();
-                if (rejection) {
-                    QStringList after;
-                    for (int i = 0; i < list->count(); ++i) after.append(list->item(i)->text());
-                    const auto* diagnostic = dialog->findChild<QLabel*>("stack.order.diagnostic");
-                    if (!diagnostic || diagnostic->text() != QString::fromLatin1(rejection) ||
-                        after != before || list->currentRow() != row) {
-                        dialog->reject();
-                        return;
-                    }
-                }
-                delivered = true;
-                ok->click();
-            });
+            if (!arrange->isEnabled()) return nullptr;
             arrange->click();
-            return delivered;
+            auto* list = inspector_list("deform.stages");
+            if (QApplication::activeModalWidget() || !list || !list->isVisible() || row < 0 || row >= list->count())
+                return nullptr;
+            list->setCurrentRow(row);
+            return inspector_widget<QAbstractButton>(QStringLiteral("dynamo.inspector.deform.stages.") + command);
+        };
+        const auto edit_order = [&](int row, const char* command) {
+            auto* button = order_button(row, command);
+            if (!button || !button->isEnabled()) return false;
+            button->click();
+            return true;
+        };
+        const auto blocked = [&](int row, const char* command) {
+            const auto* button = order_button(row, command);
+            return button && !button->isEnabled();
         };
         auto expected_order = expected_mesh;
         auto& authored_order = std::get<MeshDefinition>(expected_order.rig).stack;
@@ -7212,18 +7205,17 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
                 invoke("history.redo") && document().object(mesh->id) == expected_order;
         };
         authored_order.insert(std::prev(authored_order.end()), {next_id, DeformerKind::affine, true, 1, {}});
-        if (!check_order_edit(first_new_index, "Add Affine", expected_mesh)) return fail(__LINE__);
+        if (!check_order_edit(first_new_index, "add", expected_mesh)) return fail(__LINE__);
 
         // Both directions across the terminal boundary must be blocked.
         const auto order_revision = document().revision();
         const auto order_history = document().history_usage();
         const auto order_dirty = document().dirty();
-        constexpr auto terminal = "Skinning must remain the final stage.";
-        if (!edit_order(first_new_index, "Down", terminal) ||
-            !edit_order(first_new_index + 1, "Up", terminal) ||
-            !edit_order(first_new_index + 1, "Edit", "Skinning must remain enabled at full strength.") ||
-            !edit_order(warp_row, "Remove Affine",
-                "Only Affine stages can be removed. Disable FFD or Warp to bypass them.") ||
+        if (!blocked(first_new_index, "down") || !blocked(first_new_index + 1, "up") ||
+            !blocked(first_new_index + 1, "remove") ||
+            inspector_widget<QCheckBox>("dynamo.inspector.deform.enabled")->isEnabled() ||
+            inspector_widget<QDoubleSpinBox>("dynamo.inspector.deform.strength")->isEnabled() ||
+            !blocked(warp_row, "remove") ||
             document().object(mesh->id) != expected_order || document().revision() != order_revision ||
             document().dirty() != order_dirty ||
             document().history_usage().undo_entries != order_history.undo_entries ||
@@ -7241,10 +7233,10 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         const auto added = expected_order;
         std::swap(authored_order[static_cast<std::size_t>(first_new_index)],
                   authored_order[static_cast<std::size_t>(first_new_index - 1)]);
-        if (!check_order_edit(first_new_index, "Up", added)) return fail(__LINE__);
+        if (!check_order_edit(first_new_index, "up", added)) return fail(__LINE__);
         const auto reordered = expected_order;
         authored_order.erase(authored_order.begin() + first_new_index - 1);
-        if (!check_order_edit(first_new_index - 1, "Remove Affine", reordered) ||
+        if (!check_order_edit(first_new_index - 1, "remove", reordered) ||
             document().object(mesh->id) != expected_mesh) return fail(__LINE__);
         qInfo("Native Deformer Stack affine add/remove, reorder and terminal rejection verified");
 
@@ -7302,7 +7294,7 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
         auto expected_swap = *original_stack;
         auto& swapped = std::get<MeshDefinition>(expected_swap.rig).stack;
         std::swap(swapped[0], swapped[1]);
-        if (!edit_order(1, "Up") || document().object(mesh->id) != expected_swap ||
+        if (!edit_order(1, "up") || document().object(mesh->id) != expected_swap ||
             document().revision() != geometry_revision + 1 ||
             document().history_usage().undo_entries != geometry_history.undo_entries + 1 ||
             !check_positions("after", scale_then_translate) ||
@@ -7312,43 +7304,21 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
             !check_positions("redo", scale_then_translate)) return fail(__LINE__);
         qInfo("Native Deformer Stack noncommuting panel reorder geometry and history verified");
 
-        dock->hide();
-        dock->show();
-        if (!arrange->isEnabled()) return fail(__LINE__);
-        bool parameter_dialog_delivered = false;
-        QObject parameter_callbacks;
-        QTimer::singleShot(0, &parameter_callbacks, [&] {
-            auto* order_dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!order_dialog) return;
-            auto* list = order_dialog->findChild<QListWidget*>();
-            auto* choices = order_dialog->findChild<QDialogButtonBox*>();
-            const auto buttons = order_dialog->findChildren<QPushButton*>();
-            const auto edit = std::ranges::find_if(buttons, [](const auto* button) { return button->text() == "Edit"; });
-            if (!list || !choices || edit == buttons.end()) { order_dialog->reject(); return; }
-            list->setCurrentRow(0);
-            QTimer::singleShot(0, &parameter_callbacks, [&] {
-                auto* parameters = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!parameters) return;
-                auto* box = parameters->findChild<QDialogButtonBox*>();
-                const std::array fields{"stack.affine.xx", "stack.affine.xy", "stack.affine.yx",
-                                        "stack.affine.yy", "stack.affine.tx", "stack.affine.ty"};
-                const std::array values{1.1, 0.25, -0.125, 0.9, 5.0, -3.0};
-                if (!box) { parameters->reject(); return; }
-                for (std::size_t i = 0; i < fields.size(); ++i) {
-                    auto* field = parameters->findChild<QDoubleSpinBox*>(fields[i]);
-                    if (!field) { parameters->reject(); return; }
-                    field->setValue(values[i]);
-                }
-                parameter_dialog_delivered = true;
-                box->button(QDialogButtonBox::Ok)->click();
-            });
-            (*edit)->click();
-            if (parameter_dialog_delivered) choices->button(QDialogButtonBox::Ok)->click();
-            else order_dialog->reject();
-        });
         const auto parameter_revision = document().revision();
         const auto parameter_history = document().history_usage();
-        arrange->click();
+        // Each value is its own undo step.
+        const std::array parameters{std::pair{"basis-x.x", 1.1}, std::pair{"basis-x.y", -0.125}, std::pair{"basis-y.x", 0.25},
+                                    std::pair{"basis-y.y", 0.9}, std::pair{"move.x", 5.0}, std::pair{"move.y", -3.0}};
+        if (!order_button(0, "up")) return fail(__LINE__);
+        for (const auto& [name, value] : parameters) {
+            auto* field = inspector_widget<QDoubleSpinBox>(QStringLiteral("dynamo.inspector.deform.") + name);
+            if (!field || !field->isVisible()) return fail(__LINE__);
+            field->setValue(value);
+            QMetaObject::invokeMethod(field, "editingFinished", Qt::DirectConnection);
+        }
+        const auto replay = [&](const char* command) {
+            return std::ranges::all_of(parameters, [&](const auto&) { return invoke(command); });
+        };
         auto expected_parameter_edit = expected_swap;
         std::get<MeshDefinition>(expected_parameter_edit.rig).stack.front().affine =
             {{1.1, 0.25, -0.125, 0.9}, {5, -3}};
@@ -7358,13 +7328,13 @@ bool Viewport::exercise_stack_viewport_controls(QWidget& window) {
             edited_affine.push_back(order_placement.local_to_world({
                 1.1 * p.x + 0.25 * p.y + 17, -0.125 * p.x + 0.9 * p.y - 11}));
         }
-        if (!parameter_dialog_delivered || document().object(mesh->id) != expected_parameter_edit ||
-            document().revision() != parameter_revision + 1 ||
-            document().history_usage().undo_entries != parameter_history.undo_entries + 1 ||
+        if (document().object(mesh->id) != expected_parameter_edit ||
+            document().revision() != parameter_revision + parameters.size() ||
+            document().history_usage().undo_entries != parameter_history.undo_entries + parameters.size() ||
             !check_positions("affine edit", edited_affine) ||
-            !invoke("history.undo") || document().object(mesh->id) != expected_swap ||
+            !replay("history.undo") || document().object(mesh->id) != expected_swap ||
             !check_positions("affine undo", scale_then_translate) ||
-            !invoke("history.redo") || document().object(mesh->id) != expected_parameter_edit ||
+            !replay("history.redo") || document().object(mesh->id) != expected_parameter_edit ||
             !check_positions("affine redo", edited_affine)) return fail(__LINE__);
         qInfo("Native Deformer Stack Affine parameters and evaluated history verified");
 
@@ -7977,67 +7947,55 @@ bool Viewport::exercise_nested_warp_viewport() {
             cell_at(neighbor_col, neighbor_row).id != moved_neighbor.id ||
             !near(cell_at(neighbor_col, neighbor_row).definition.offset, expected * 0.5)) return fail(__LINE__);
         qInfo("Native nested Warp soft selection weighted neighbor, cancellation and history verified");
-        const auto warp_dialog = [&](const char* action, bool confirm, bool configure, bool editing = false, bool resize = true) {
-            bool delivered = false;
-            QObject callbacks;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog) return;
-                auto* box = dialog->findChild<QDialogButtonBox*>();
-                if (!box) { dialog->reject(); return; }
-                if (configure) {
-                    const auto size = dialog->findChildren<QSpinBox*>();
-                    const auto numbers = dialog->findChildren<QDoubleSpinBox*>();
-                    auto* interpolation = dialog->findChild<QComboBox*>();
-                    auto* enabled = dialog->findChild<QCheckBox*>();
-                    if (size.size() != 2 || numbers.size() != 5 || !interpolation || !enabled) {
-                        dialog->reject();
-                        return;
-                    }
-                    if (resize) {
-                        size[0]->setValue(editing ? 5 : 4);
-                        size[1]->setValue(editing ? 6 : 5);
-                    }
-                    interpolation->setCurrentIndex(static_cast<int>(editing ? WarpInterpolation::bilinear :
-                                                                  WarpInterpolation::cubic_bspline));
-                    numbers[4]->setValue(editing ? 0.75 : 0.375);
-                    enabled->setChecked(editing);
-                }
-                if (auto* button = box->button(confirm ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)) {
-                    delivered = true;
-                    button->click();
-                } else {
-                    dialog->reject();
-                }
-            });
-            return invoke(action) && delivered;
+        // The Inspector test covers single fields. Here one command sets all of them.
+        const auto configure_warp = [&](bool editing, bool resize = true) {
+            const auto record = document().object(selected_object());
+            const auto* current = record ? std::get_if<WarpDefinition>(&record->rig) : nullptr;
+            if (!current) return false;
+            auto edited = *current;
+            if (resize) {
+                edited.grid.columns = editing ? 5 : 4;
+                edited.grid.rows = editing ? 6 : 5;
+            }
+            edited.grid.interpolation = editing ? WarpInterpolation::bilinear : WarpInterpolation::cubic_bspline;
+            edited.strength = editing ? 0.75 : 0.375;
+            edited.enabled = editing;
+            const bool done = document().execute(UpdateRig{record->id, std::move(edited)}).has_value();
+            redraw();
+            return done;
         };
         select_object(attachment->id);
         const auto authored_attachment = document().object(attachment->id);
         const auto authored_mesh = document().object(mesh->id);
         const auto create_revision = document().revision();
         const auto create_history = document().history_usage();
-        if (!warp_dialog("mesh.create_warp", false, false) || document().revision() != create_revision ||
-            document().history_usage().undo_entries != create_history.undo_entries ||
-            !warp_dialog("mesh.create_warp", true, true)) return fail(__LINE__);
+        // A new warp covers its mesh.
+        BoundingBox2D covered;
+        for (const auto& vertex : std::get<MeshDefinition>(mesh->rig).vertices) covered.expand(vertex.position);
+        if (!invoke("mesh.create_warp")) return fail(__LINE__);
+        const auto new_warp_record = document().object(selected_object());
+        if (!new_warp_record || new_warp_record->rig != RigDefinition{WarpDefinition{{covered.minimum, covered.maximum, 3, 3}}} ||
+            !configure_warp(false)) return fail(__LINE__);
         const auto new_root = selected_object();
         const auto root_record = document().object(new_root);
         const auto* new_warp = root_record ? std::get_if<WarpDefinition>(&root_record->rig) : nullptr;
         if (!new_warp || root_record->parent != mesh->id || new_warp->grid.columns != 4 ||
             new_warp->grid.rows != 5 || new_warp->grid.interpolation != WarpInterpolation::cubic_bspline ||
             new_warp->strength != 0.375 || new_warp->enabled ||
-            document().revision() != create_revision + 1 ||
-            document().history_usage().undo_entries != create_history.undo_entries + 1 ||
-            !warp_dialog("mesh.create_warp", true, false)) return fail(__LINE__);
+            document().revision() != create_revision + 2 ||
+            document().history_usage().undo_entries != create_history.undo_entries + 2 ||
+            !invoke("mesh.create_warp")) return fail(__LINE__);
         const auto nested = selected_object();
         const auto nested_record = document().object(nested);
         const auto* nested_warp = nested_record ? std::get_if<WarpDefinition>(&nested_record->rig) : nullptr;
         if (!nested_warp || nested_record->parent != new_root || nested_warp->grid != new_warp->grid ||
             document().object(mesh->id) != authored_mesh || document().object(attachment->id) != authored_attachment ||
-            document().revision() != create_revision + 2 ||
-            document().history_usage().undo_entries != create_history.undo_entries + 2 ||
+            document().revision() != create_revision + 3 ||
+            document().history_usage().undo_entries != create_history.undo_entries + 3 ||
             !invoke("history.undo") || document().object(nested) || document().object(new_root) != root_record ||
+            !invoke("history.undo") || document().object(new_root) != new_warp_record ||
             !invoke("history.undo") || document().object(new_root) ||
+            !invoke("history.redo") || document().object(new_root) != new_warp_record ||
             !invoke("history.redo") || document().object(new_root) != root_record ||
             !invoke("history.redo") || document().object(nested) != nested_record) return fail(__LINE__);
         qInfo("Native nested Warp attachment creation, lattice properties and history verified");
@@ -8046,7 +8004,8 @@ bool Viewport::exercise_nested_warp_viewport() {
         // child records prevent resizing without a topology migration.
         const auto resize_revision = document().revision();
         const auto resize_history = document().history_usage();
-        if (!warp_dialog("mesh.edit_deformation", true, true, true)) return fail(__LINE__);
+        select_object(nested);
+        if (!configure_warp(true)) return fail(__LINE__);
         const auto resized = document().object(nested);
         auto expected_nested = *nested_record;
         auto nested_grid = *nested_warp;
@@ -8110,7 +8069,7 @@ bool Viewport::exercise_nested_warp_viewport() {
         select_object(new_root);
         const auto restore_revision = document().revision();
         const auto restore_history = document().history_usage();
-        if (!warp_dialog("mesh.edit_deformation", true, true, true, false)) return fail(__LINE__);
+        if (!configure_warp(true, false)) return fail(__LINE__);
         const auto configured = document().object(new_root);
         auto expected_config = *new_warp;
         expected_config.grid.interpolation = WarpInterpolation::bilinear;
@@ -8130,20 +8089,11 @@ bool Viewport::exercise_nested_warp_viewport() {
         qInfo("Native nested Warp post-creation settings and evaluated history verified");
 
         const auto toggle_stage = [&](bool enabled) {
-            bool delivered = false;
-            QObject callbacks;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog) return;
-                auto* checkbox = dialog->findChild<QCheckBox*>();
-                auto* box = dialog->findChild<QDialogButtonBox*>();
-                auto* button = box ? box->button(QDialogButtonBox::Ok) : nullptr;
-                if (!checkbox || !button || checkbox->isChecked() == enabled) { dialog->reject(); return; }
-                checkbox->click();
-                delivered = true;
-                button->click();
-            });
-            return invoke("mesh.edit_deformation") && delivered;
+            auto* checkbox = inspector_widget<QCheckBox>("dynamo.property.warp.enabled");
+            if (!invoke("mesh.edit_deformation") || !checkbox || !checkbox->isVisible() || checkbox->isChecked() == enabled)
+                return false;
+            checkbox->click();
+            return true;
         };
         auto disabled_root = *configured;
         std::get<WarpDefinition>(disabled_root.rig).enabled = false;
@@ -8169,21 +8119,23 @@ bool Viewport::exercise_nested_warp_viewport() {
         qInfo("Native nested Warp isolated enabled-state deformation and history verified");
 
         const auto set_target = [&](bool assign) {
-            bool delivered = false;
-            QObject callbacks;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog) return;
-                auto* list = dialog->findChild<QListWidget*>();
-                auto* box = dialog->findChild<QDialogButtonBox*>();
-                const auto found = list ? list->findItems("Warp test target", Qt::MatchExactly) : QList<QListWidgetItem*>{};
-                auto* button = box ? box->button(QDialogButtonBox::Ok) : nullptr;
-                if (found.size() != 1 || !button) { dialog->reject(); return; }
-                found.front()->setCheckState(assign ? Qt::Checked : Qt::Unchecked);
-                delivered = true;
-                button->click();
-            });
-            return invoke("mesh.warp_targets") && delivered;
+            auto* list = inspector_list("warp.targets");
+            if (!invoke("mesh.warp_targets") || !list) return false;
+            auto* remove = inspector_widget<QToolButton>("dynamo.inspector.warp.targets.remove");
+            auto* add = inspector_widget<QPushButton>("dynamo.inspector.warp.targets.add");
+            if (!remove || !add) return false;
+            if (!assign) {
+                const bool shown = list->count() == 1 && remove->isEnabled();
+                remove->click();
+                return shown;
+            }
+            QMetaObject::invokeMethod(add->menu(), "aboutToShow", Qt::DirectConnection);
+            for (auto* choice : add->menu()->actions())
+                if (choice->text().startsWith("Warp test target [")) {
+                    choice->trigger();
+                    return true;
+                }
+            return false;
         };
         const auto extra_mesh = document().object(ids[0]);
         const auto extra_attachment = document().object(ids[2]);
@@ -8286,16 +8238,10 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
     if (mesh_record && !std::get<MeshDefinition>(mesh_record->rig).stack.empty()) {
         const auto operation = std::get<MeshDefinition>(mesh_record->rig).stack.back().id;
         select_object(mesh);
-        QTimer::singleShot(0, this, [] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            if (auto* list = dialog->findChild<QListWidget*>()) {
-                list->setCurrentRow(list->count() - 1);
-                dialog->accept();
-            } else dialog->reject();
-        });
-        if (!input_actions_->invoke("mesh.edit_stack") || selected_stack_stage() != StackSelection{mesh, operation})
-            return false;
+        auto* list = inspector_list("deform.stages");
+        if (!list || !input_actions_->invoke("mesh.edit_stack")) return false;
+        list->setCurrentRow(list->count() - 1);
+        if (selected_stack_stage() != StackSelection{mesh, operation}) return false;
     }
     const auto send = [&](QEvent::Type type, Vector2 where, Qt::MouseButton button, Qt::MouseButtons held) {
         const QPointF position(where.x, where.y);

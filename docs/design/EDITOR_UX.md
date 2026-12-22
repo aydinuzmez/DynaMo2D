@@ -95,6 +95,19 @@ or the centralized `InputRouter` input model.
   also while animating. **Inspect Evaluated Bounds** and **Inspect Evaluated Point** focus them, and the text can be copied.
 - The lists appear for one object in Setup while no linked character is previewed.
 
+### Edit a warp or the deformer order
+
+- **Add Warp** creates a 3 × 3 warp that covers the selected mesh. Inside another warp it starts with the same grid.
+- A grid that already holds points or other warps keeps its columns and rows. The reason appears below the fields.
+- **Other meshes** lists further meshes that the warp deforms. It appears for a warp directly on a mesh.
+- **Grid points** chooses a cell by column and row. **Add point** adds the point and moves to its offset. The button
+  reads **Select point** when the cell already has one. A point keeps its cell.
+- **Deform** lists the stages of a mesh in the order they run. Skinning stays last. Choose a stage to turn it off or
+  change its strength. **Add affine** adds a stage with two basis vectors and a move. Only affine stages can be removed.
+- **Animate strength** lets clips key the strength of the current stage. The stage then stays until that property is removed.
+- In Animate only strength and offsets are shown, and edits wait for a key like other fields.
+- **Warp Lattice Values** still opens a window, because it can rotate and scale several points together.
+
 ### Edit a slot
 
 - Select a slot. The Inspector shows its Slot and Color sections. Each change applies at once as one undo step.

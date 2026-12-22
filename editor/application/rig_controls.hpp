@@ -4,6 +4,7 @@
 #include "../viewport/viewport.hpp"
 #include "../transform_components.hpp"
 #include "inspector_properties.hpp"
+#include "mesh_editor.hpp"
 #include "ordered_list.hpp"
 #include "point_editor.hpp"
 #include "property_rows.hpp"
@@ -883,7 +884,11 @@ class RigControls {
             QCoreApplication::processEvents();
             if (!viewport_.exercise_bone_tool({}, true)) return fail(__LINE__);
             qInfo("Native Create Bone document replacement and fresh gesture verified");
+            // The deformer order command opens the Inspector. The restart check expects the saved layout.
+            auto* inspector = window_.findChild<QDockWidget*>("inspector");
+            const bool hidden = inspector->isHidden();
             if (!viewport_.exercise_mesh_viewport({}, {}, true)) return fail(__LINE__);
+            inspector->setHidden(hidden);
             qInfo("Integration project reopened with the authored bone pose");
             refresh();
             return true;
@@ -4330,6 +4335,306 @@ class RigControls {
         qInfo("Shape fields verified for polygons, clipping, paths, weights, world values, history, focus order and rejection");
         return true;
     }
+    /// Covers warps, warp points, FFD vertices and the deformer order of a mesh.
+    bool exercise_deform_inspector() {
+        const auto fail = [this](int line) {
+            qWarning() << "Deform inspector failed" << line << deform_rows_->problem() << shape_problem_->text()
+                       << QApplication::focusWidget();
+            return false;
+        };
+        using Axis = inspector::PointEditor::Axis;
+        QTemporaryDir directory;
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto png = render::encode_png({1, 1, {255, 0, 0, 255}});
+        QFile file(directory.filePath("red.png"));
+        if (!directory.isValid() || png.empty() || !file.open(QIODevice::WriteOnly) ||
+            file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                static_cast<qint64>(png.size())) return fail(__LINE__);
+        file.close();
+        const auto asset = project.execute(RegisterAsset{"red.png", {}});
+        if (!asset) return fail(__LINE__);
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        MeshDefinition geometry;
+        geometry.vertices = {{{2, 1}, {-32, -32}, {0, 1}, {{ref(1), 1}}}, {{2, 2}, {32, -32}, {1, 1}, {{ref(1), 1}}},
+                             {{2, 3}, {32, 32}, {1, 0}, {{ref(1), 1}}}};
+        geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+        geometry.bones = {{ref(1), {}}};
+        const double third = 1. / 3;
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Deform rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Slot", ref(1), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Shape", ref(0), {}, {}, geometry},
+            CreateObject{"Sleeve & cuff", ref(0), {}, {}, geometry},
+            CreateObject{"Art", ref(2), {}, asset->created_assets.front(), MeshAttachmentDefinition{ref(3)}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(2), "art", ref(5)}}}},
+            CreateObject{"Bend", ref(3), {}, {}, WarpDefinition{{{-32, -32}, {32, 32 + third}, 2, 2}}},
+            CreateObject{"Corner", ref(3), {}, {}, FfdVertexDefinition{{2, 1}, {0, third}}},
+            CreateObject{"Linked", {}, {}, {}, CharacterDefinition{ref(0), {}, {}}},
+            CreateObject{"Clip", {}, {}, {}, AnimationDefinition{.rig = ref(0), .duration = 48000}}});
+        if (!fixture) {
+            qWarning() << QString::fromStdString(fixture.error().detail);
+            return fail(__LINE__);
+        }
+        if (!viewport_.save_project(directory.filePath("Deform.dynamo"))) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto shape = ids[3], sleeve = ids[4], art = ids[5], bend = ids[7], corner = ids[8];
+        const auto character = ids[9], clip = ids[10];
+        window_.show();
+        window_.activateWindow();
+        for (int i = 0; i < 40 && QApplication::activeWindow() != &window_; ++i) {
+            QEventLoop wait;
+            QTimer::singleShot(25, &wait, &QEventLoop::quit);
+            wait.exec();
+        }
+        viewport_.set_pose_mode(false);
+        const auto show = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        // Every edit is one undo step that gives exactly the expected definition.
+        const auto edits = [&](ObjectId id, auto apply, const RigDefinition& expected) {
+            const auto before = project.object(id);
+            const auto revision = project.revision();
+            const auto depth = project.history_usage().undo_entries;
+            if (!apply() || project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1 ||
+                project.object(id)->rig != expected || !shape_problem_->isHidden() || !deform_rows_->problem().isEmpty())
+                return false;
+            const auto after = project.object(id);
+            const bool same = actions_.invoke("history.undo") && project.object(id) == before &&
+                actions_.invoke("history.redo") && project.object(id) == after;
+            refresh();
+            return same;
+        };
+        const auto press = [](QAbstractButton& button) {
+            return [&button] {
+                if (!button.isVisible() || !button.isEnabled()) return false;
+                button.click();
+                return true;
+            };
+        };
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        const auto opens = [&](const char* action, auto focus) {
+            dock->hide();
+            if (!actions_.invoke(action) || dock->isHidden() || QApplication::activeModalWidget()) return false;
+            QCoreApplication::processEvents();
+            return actions_.invoke(action) && QApplication::focusWidget() == focus();
+        };
+        const auto evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_EVIDENCE");
+        const auto fits = [&](const char* kind) {
+            dock->setMinimumWidth(320);
+            window_.resize(1080, 1000);
+            for (int i = 0; i < 4; ++i) QCoreApplication::processEvents();
+            for (const auto* area : dock->findChildren<QScrollArea*>())
+                if (area->horizontalScrollBar()->maximum() > 0) return false;
+            return evidence.isEmpty() || dock->grab().save(
+                QString(evidence).replace(".bmp", QStringLiteral("-%1.bmp").arg(QString::fromLatin1(kind))));
+        };
+
+        // Warp
+        show(bend);
+        if (!opens("mesh.edit_deformation", [&] { return row_editor("warp.enabled"); }) || warp_targets_->isHidden() ||
+            !deform_stages_->isHidden()) return fail(__LINE__);
+        auto warp = std::get<WarpDefinition>(project.object(bend)->rig);
+        warp.enabled = false;
+        if (!edits(bend, press(*qobject_cast<QCheckBox*>(row_editor("warp.enabled"))), warp)) return fail(__LINE__);
+        warp.strength = 0.25;
+        if (!edits(bend, [&] { return enter_row_number("warp.strength", 0.25); }, warp)) return fail(__LINE__);
+        warp.grid.columns = 4;
+        if (!edits(bend, [&] { return enter_row_number("warp.columns", 4); }, warp)) return fail(__LINE__);
+        warp.grid.rows = 3;
+        if (!edits(bend, [&] { return enter_row_number("warp.rows", 3); }, warp)) return fail(__LINE__);
+        warp.grid.interpolation = WarpInterpolation::cubic_bspline;
+        if (!edits(bend, [&] { return choose_row("warp.interpolation", "Cubic B-spline"); }, warp)) return fail(__LINE__);
+        // The untouched bound keeps its full precision.
+        warp.grid.minimum.x = -40;
+        if (!edits(bend, [&] { return enter_row_number("warp.min_x", -40); }, warp)) return fail(__LINE__);
+        warp.grid.maximum.x = 40;
+        if (!edits(bend, [&] { return enter_row_number("warp.max_x", 40); }, warp)) return fail(__LINE__);
+        const auto valid = project.revision();
+        if (!enter_row_number("warp.max_x", -50) || project.revision() != valid || deform_rows_->problem().isEmpty())
+            return fail(__LINE__);
+        if (!opens("mesh.warp_targets", [&] { return static_cast<QWidget*>(&warp_targets_->add()); })) return fail(__LINE__);
+        warp.additional_meshes = {sleeve};
+        if (!edits(bend, [&] { return add_to_list(*warp_targets_, "Sleeve & cuff"); }, warp) ||
+            warp_targets_->add().isEnabled() || !fits("warp")) return fail(__LINE__);
+        warp.additional_meshes.clear();
+        if (!edits(bend, press(warp_targets_->remove()), warp)) return fail(__LINE__);
+        // Only a warp directly on a mesh can deform other meshes.
+        const auto nesting = project.history_usage().undo_entries;
+        if (!actions_.invoke("mesh.create_warp") || QApplication::activeModalWidget() ||
+            project.history_usage().undo_entries != nesting + 1) return fail(__LINE__);
+        const auto nested = viewport_.selected_object();
+        // A warp inside another one starts with the same grid.
+        if (project.object(nested)->parent != bend || project.object(nested)->rig != RigDefinition{WarpDefinition{warp.grid}} ||
+            QApplication::focusWidget() != row_editor("warp.enabled") || !warp_targets_->isHidden() ||
+            !row_editor("warp.columns")->isVisible()) return fail(__LINE__);
+        // The grid of a warp with contents keeps its size.
+        show(bend);
+        const auto occupied = project.revision();
+        if (!enter_row_number("warp.columns", 5) || project.revision() != occupied || deform_rows_->problem().isEmpty() ||
+            static_cast<PropertySpinBox*>(row_editor("warp.columns"))->value() != 4) return fail(__LINE__);
+
+        // Grid points: choose a cell, then add its point or select the one it has.
+        const auto cell = [&](double column, double row, const char* button) {
+            show(nested);
+            if (!opens("mesh.create_warp_point", [&] { return static_cast<QWidget*>(warp_cell_[0]); })) return false;
+            warp_cell_[0]->setValue(column);
+            warp_cell_[1]->setValue(row);
+            return warp_cell_open_->text() == button;
+        };
+        const auto empty = project.revision();
+        const auto points_depth = project.history_usage().undo_entries;
+        if (!cell(2, 1, "Add point") || project.revision() != empty || !fits("grid-points")) return fail(__LINE__);
+        warp_cell_open_->click();
+        const auto second = viewport_.selected_object();
+        WarpPointDefinition point{2, 1, {}};
+        if (project.history_usage().undo_entries != points_depth + 1 || project.object(second)->parent != nested ||
+            project.object(second)->rig != RigDefinition{point} || QApplication::focusWidget() != row_editor("warp_point.x") ||
+            row_editor("warp_point.column")->isEnabled() || row_editor("warp_point.row")->isEnabled()) return fail(__LINE__);
+        point.offset.x = 3;
+        if (!edits(second, [&] { return enter_row_number("warp_point.x", 3); }, point)) return fail(__LINE__);
+        const auto filled = project.revision();
+        if (!cell(2, 1, "Select point")) return fail(__LINE__);
+        warp_cell_open_->click();
+        if (project.revision() != filled || viewport_.selected_object() != second) return fail(__LINE__);
+        // A warp opens at its first free cell.
+        if (!cell(0, 0, "Add point")) return fail(__LINE__);
+        warp_cell_open_->click();
+        show(nested);
+        if (warp_cell() != std::array<std::uint32_t, 2>{1, 0} || project.revision() != filled + 1) return fail(__LINE__);
+
+        // FFD
+        show(corner);
+        if (!opens("mesh.edit_deformation", [&] { return row_editor("ffd.x"); })) return fail(__LINE__);
+        if (!edits(corner, [&] { return enter_row_number("ffd.x", 5); }, FfdVertexDefinition{{2, 1}, {5, third}}))
+            return fail(__LINE__);
+
+        // Deformer order. A mesh without a stack shows the stages that it uses anyway.
+        show(art);
+        if (!opens("mesh.edit_stack", [&] { return static_cast<QWidget*>(&deform_stages_->list()); }) ||
+            deform_stages_->list().count() != 3 || viewport_.selected_stack_stage() !=
+                Viewport::StackSelection{shape, 0, DeformerKind::ffd}) return fail(__LINE__);
+        const auto unedited = project.revision();
+        deform_stages_->list().setCurrentRow(2);
+        if (stage_enabled_->isEnabled() || stage_strength_->isEnabled() || !stage_bind_->isHidden() ||
+            deform_stages_->up().isEnabled() || deform_stages_->remove().isEnabled()) return fail(__LINE__);
+        deform_stages_->list().setCurrentRow(1);
+        if (deform_stages_->down().isEnabled() || !deform_stages_->up().isEnabled() || deform_stages_->remove().isEnabled() ||
+            stage_affine_[0]->isVisible() || project.revision() != unedited) return fail(__LINE__);
+        auto mesh = std::get<MeshDefinition>(project.object(shape)->rig);
+        mesh.stack = {{2, DeformerKind::warp, true, 1, {}}, {1, DeformerKind::ffd, true, 1, {}},
+                      {3, DeformerKind::skinning, true, 1, {}}};
+        if (!edits(shape, press(deform_stages_->up()), mesh)) return fail(__LINE__);
+        deform_stages_->list().setCurrentRow(0);
+        mesh.stack[0].strength = 0.5;
+        if (!edits(shape, [&] { return enter_number(*stage_strength_, 0.5); }, mesh)) return fail(__LINE__);
+        mesh.stack[0].enabled = false;
+        if (!edits(shape, press(*stage_enabled_), mesh) || deform_stages_->list().currentItem()->text() != "1. Warp · 0.5 · off")
+            return fail(__LINE__);
+        mesh.stack.insert(mesh.stack.begin() + 2, {4, DeformerKind::affine, true, 1, {}});
+        if (!edits(shape, press(deform_stages_->add()), mesh) || deform_stages_->list().currentRow() != 2 ||
+            viewport_.selected_stack_stage() != Viewport::StackSelection{shape, 4}) return fail(__LINE__);
+        const auto component = [&](std::size_t editor, Axis axis, double value) {
+            return [&, editor, axis, value] { return enter_number(stage_affine_[editor]->field(axis), value); };
+        };
+        mesh.stack[2].affine.linear.m00 = 2;
+        if (!edits(shape, component(0, Axis::x, 2), mesh)) return fail(__LINE__);
+        mesh.stack[2].affine.linear.m10 = 0.5;
+        if (!edits(shape, component(0, Axis::y, 0.5), mesh)) return fail(__LINE__);
+        mesh.stack[2].affine.linear.m01 = 0.25;
+        if (!edits(shape, component(1, Axis::x, 0.25), mesh)) return fail(__LINE__);
+        mesh.stack[2].affine.linear.m11 = 3;
+        if (!edits(shape, component(1, Axis::y, 3), mesh)) return fail(__LINE__);
+        mesh.stack[2].affine.translation.x = 7;
+        if (!edits(shape, component(2, Axis::x, 7), mesh)) return fail(__LINE__);
+        mesh.stack[2].affine.translation.y = -7;
+        if (!edits(shape, component(2, Axis::y, -7), mesh)) return fail(__LINE__);
+        std::swap(mesh.stack[1], mesh.stack[2]);
+        if (!edits(shape, press(deform_stages_->up()), mesh) || deform_stages_->list().currentRow() != 1 ||
+            viewport_.selected_stack_stage() != Viewport::StackSelection{shape, 4} || !fits("order")) return fail(__LINE__);
+        for (auto* area : dock->findChildren<QScrollArea*>())
+            area->verticalScrollBar()->setValue(area->verticalScrollBar()->maximum());
+        if (!fits("stage")) return fail(__LINE__);
+        // Tab follows the list and the fields of the current stage.
+        const auto order = [&] {
+            std::vector<QWidget*> result{&deform_stages_->list(), &deform_stages_->add(), &deform_stages_->up(),
+                                         &deform_stages_->down(), &deform_stages_->remove(), stage_enabled_, stage_strength_};
+            for (const auto* editor : stage_affine_)
+                for (const auto axis : {Axis::x, Axis::y}) result.push_back(&editor->field(axis));
+            result.push_back(stage_bind_);
+            return result;
+        }();
+        order.front()->setFocus(Qt::TabFocusReason);
+        // Focusing the list may end an edit, so the buttons settle first.
+        deform_stages_->refresh_buttons();
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            if (order[i] == &deform_stages_->down() && !deform_stages_->down().isEnabled()) continue;
+            if (QApplication::focusWidget() != order[i]) {
+                qWarning() << "Deform focus order" << i << order[i];
+                return fail(__LINE__);
+            }
+            QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, {});
+            QCoreApplication::sendEvent(order[i], &tab);
+        }
+        // A stage gets one animatable strength.
+        if (!opens("mesh.bind_stack_strength", [&] { return static_cast<QWidget*>(stage_bind_); })) return fail(__LINE__);
+        const auto children = project.children(shape).size();
+        const auto bind_depth = project.history_usage().undo_entries;
+        stage_bind_->click();
+        if (project.children(shape).size() != children + 1 || project.history_usage().undo_entries != bind_depth + 1 ||
+            !strength_bound(shape, 4) || !stage_bind_->isHidden() || viewport_.selected_object() != art) return fail(__LINE__);
+        // The engine keeps a stage whose strength is animatable. The reason is shown.
+        const auto bound = project.revision();
+        if (!press(deform_stages_->remove())() || project.revision() != bound || shape_problem_->isHidden() ||
+            deform_stages_->list().count() != 4) return fail(__LINE__);
+        if (!actions_.invoke("history.undo")) return fail(__LINE__);
+        refresh();
+        mesh.stack.erase(mesh.stack.begin() + 1);
+        if (!edits(shape, press(deform_stages_->remove()), mesh)) return fail(__LINE__);
+        // Binding a stage of a mesh without a stack stores both in one step.
+        show(sleeve);
+        const auto plain = project.object(sleeve);
+        const auto sleeve_depth = project.history_usage().undo_entries;
+        if (!actions_.invoke("mesh.bind_stack_strength") || !press(*stage_bind_)() || !strength_bound(sleeve, 1) ||
+            project.history_usage().undo_entries != sleeve_depth + 1 || !actions_.invoke("history.undo") ||
+            project.object(sleeve) != plain || strength_bound(sleeve, 1)) return fail(__LINE__);
+        refresh();
+        // An edit prepared for an older revision is dropped.
+        show(art);
+        const auto kept = project.object(shape);
+        if (!project.execute(RenameObject{bend, "Renamed"})) return fail(__LINE__);
+        const auto current = project.revision();
+        deform_stages_->add().click();
+        static_cast<void>(enter_number(*stage_strength_, 0.75));
+        if (project.revision() != current || project.object(shape) != kept) return fail(__LINE__);
+        refresh();
+        // An embedded linked character shows the same rig, so its deformers stay editable.
+        viewport_.preview_character(character);
+        show(art);
+        if (deform_stages_->isHidden()) return fail(__LINE__);
+        viewport_.preview_character({});
+        // Animate offers the keyable fields only and stages them without changing Setup.
+        if (!property_animation_->exercise_ffd_reopened_clip(clip, 0)) return fail(__LINE__);
+        show(art);
+        if (!deform_stages_->isHidden()) return fail(__LINE__);
+        show(corner);
+        const auto setup = project.object(corner);
+        const auto staged = project.revision();
+        if (!opens("mesh.edit_deformation", [&] { return row_editor("ffd.x"); }) || !enter_row_number("ffd.x", 9) ||
+            project.revision() != staged || !property_animation_->exercise_ffd_pending(corner, AnimationChannel::ffd_x, 9) ||
+            !actions_.invoke("animation.key_edited") || project.object(corner) != setup) return fail(__LINE__);
+        show(bend);
+        if (!opens("mesh.edit_deformation", [&] { return row_editor("warp.strength"); }) || !warp_targets_->isHidden() ||
+            !warp_cells_->isHidden() ||
+            row_editor("warp.columns")) return fail(__LINE__);
+        show(second);
+        if (!opens("mesh.edit_deformation", [&] { return row_editor("warp_point.x"); }) ||
+            row_editor("warp_point.column") || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        qInfo("Deform fields verified for warps, grid points, targets, FFD, order, affine stages, bindings and keying");
+        return true;
+    }
     bool exercise_bone_inspector() {
         const auto fail = [this](int line) {
             qWarning() << "Bone inspector failed" << line << bone_rows_->problem() << QApplication::focusWidget();
@@ -7355,6 +7660,31 @@ class RigControls {
         return true;
     }
 
+    [[nodiscard]] DeformInspector deform_inspector() {
+        return {[this] {
+                    refresh();
+                    const auto record = viewport_.document().object(viewport_.selected_object());
+                    if (!record) return;
+                    reveal_field(std::holds_alternative<FfdVertexDefinition>(record->rig) ? "ffd.x"
+                        : std::holds_alternative<WarpPointDefinition>(record->rig)
+                            ? "warp_point.x"
+                            : animating_() ? "warp.strength" : "warp.enabled");
+                },
+                [this] { reveal_list(*warp_targets_); },
+                [this] {
+                    refresh();
+                    show_inspector();
+                    warp_cell_toggle_->setChecked(true);
+                    warp_cell_[0]->setFocus(Qt::ShortcutFocusReason);
+                    scroll_to_focus();
+                },
+                [this] {
+                    reveal_list(*deform_stages_);
+                    select_deform_stage();
+                },
+                [this] { reveal_strength_binding(); }};
+    }
+
     /// Receives the context from the same selection and clip refresh that updates the Inspector.
     void on_authoring_context(std::function<void(const QString&)> callback) {
         authoring_context_changed_ = std::move(callback);
@@ -7836,6 +8166,7 @@ class RigControls {
         refresh_bone_constraints();
         refresh_constraint();
         refresh_sequence_frames();
+        refresh_deform();
         refresh_skin();
         refresh_shape();
         display_property();
@@ -7883,11 +8214,416 @@ class RigControls {
         layout.addWidget(slot_rows_);
         build_constraint_rows(parent, layout);
         build_image_rows(parent, layout);
+        build_deform_rows(parent, layout);
         build_skin_rows(parent, layout);
         build_shape_rows(parent, layout);
     }
-    std::array<inspector::PropertyRows*, 6> row_groups() const {
-        return {bone_rows_, slot_rows_, constraint_rows_, image_rows_, skin_rows_, shape_rows_};
+    std::array<inspector::PropertyRows*, 7> row_groups() const {
+        return {bone_rows_, slot_rows_, constraint_rows_, image_rows_, deform_rows_, skin_rows_, shape_rows_};
+    }
+    // Warps, FFD vertices and the order in which a mesh is deformed.
+    void build_deform_rows(QWidget& parent, QVBoxLayout& layout) {
+        static constexpr inspector::RowSpec warp[] = {{"warp.enabled", "Enabled"}, {"warp.strength", "Strength", true}};
+        static constexpr inspector::RowSpec grid[] = {
+            {"warp.columns", "Columns"}, {"warp.rows", "Rows"}, {"warp.interpolation", "Interpolation"},
+            {"warp.min_x", "Minimum X"}, {"warp.min_y", "Minimum Y"}, {"warp.max_x", "Maximum X"}, {"warp.max_y", "Maximum Y"}};
+        static constexpr inspector::RowSpec point[] = {
+            {"warp_point.column", "Column"}, {"warp_point.row", "Row"}, {"warp_point.x", "Offset X"}, {"warp_point.y", "Offset Y"}};
+        static constexpr inspector::RowSpec ffd[] = {{"ffd.x", "Offset X"}, {"ffd.y", "Offset Y"}};
+        static constexpr inspector::SectionSpec sections[] = {
+            {"Warp", warp}, {"Grid", grid}, {"Warp point", point}, {"FFD point", ffd}};
+        deform_rows_ = make_property_rows("deform", sections, parent);
+        layout.addWidget(deform_rows_);
+        warp_targets_ = new inspector::OrderedList("dynamo.inspector.warp.targets",
+            {.title = "Other meshes", .add = "Add mesh", .item = "mesh",
+             .hint = "This warp also deforms these meshes.", .unique = true, .ordered = false},
+            [this](std::vector<inspector::Value> meshes) {
+                const auto record = inspected_warp();
+                if (!record || !inspector_current()) return;
+                auto edited = std::get<WarpDefinition>(record->rig);
+                edited.additional_meshes.clear();
+                for (const auto& mesh : meshes) edited.additional_meshes.push_back(std::get<ObjectId>(mesh));
+                submit_deform(*record, std::move(edited));
+            }, &parent);
+        layout.addWidget(warp_targets_);
+        build_warp_cell(parent, layout);
+        deform_stages_ = new inspector::OrderedList("dynamo.inspector.deform.stages",
+            {.title = "Deform", .add = "Add affine", .item = "stage",
+             .hint = "The mesh is deformed in this order. Skinning stays last. Turn a stage off to skip it.",
+             .create = [this] { add_affine_stage(); },
+             .movable = [this](int row, int distance) {
+                 // Skinning stays last.
+                 const auto last = deform_stages_->list().count() - 1;
+                 return row != last && row + distance != last;
+             },
+             .removable = [this](int row) {
+                 const auto mesh = inspected_mesh();
+                 return mesh && deform_stack(*mesh).at(static_cast<std::size_t>(row)).kind == DeformerKind::affine;
+             }},
+            [this](std::vector<inspector::Value> order) {
+                edit_deform_stack([&](auto& stack) { stack = reordered(stack, order); });
+            }, &parent);
+        layout.addWidget(deform_stages_);
+        auto* fields = new QWidget;
+        stage_form_ = new QFormLayout(fields);
+        stage_form_->setContentsMargins(0, 0, 0, 0);
+        stage_form_->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        deform_stages_->append(*fields);
+        stage_enabled_ = new QCheckBox;
+        stage_enabled_->setObjectName("dynamo.inspector.deform.enabled");
+        stage_enabled_->setAccessibleName("Stage enabled");
+        stage_enabled_->setFocusPolicy(Qt::StrongFocus);
+        stage_form_->addRow("Enabled", stage_enabled_);
+        stage_strength_ = new PropertySpinBox;
+        stage_strength_->setObjectName("dynamo.inspector.deform.strength");
+        stage_strength_->setAccessibleName("Stage strength");
+        stage_strength_->setKeyboardTracking(false);
+        stage_strength_->setProperty("dynamo.localInput", true);
+        stage_strength_->setDecimals(10);
+        stage_strength_->setRange(0, 1);
+        stage_strength_->setSingleStep(0.05);
+        stage_strength_->setMinimumWidth(56);
+        stage_strength_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        stage_strength_->setFocusPolicy(Qt::StrongFocus);
+        inspector::guard_wheel(*stage_strength_);
+        stage_form_->addRow("Strength", stage_strength_);
+        using Axis = inspector::PointEditor::Axis;
+        static constexpr std::array affine{"Basis X", "Basis Y", "Move"};
+        for (std::size_t i = 0; i < affine.size(); ++i) {
+            stage_affine_[i] = new inspector::PointEditor("dynamo.inspector.deform." + QString(affine[i]).toLower().replace(' ', '-'),
+                affine[i], [this, i](Axis axis, double value) {
+                    edit_deform_stage([&](DeformerOperation& stage) {
+                        auto& m = stage.affine.linear;
+                        auto& t = stage.affine.translation;
+                        const bool x = axis == Axis::x;
+                        // Each basis row holds what one local axis turns into.
+                        (i == 0 ? (x ? m.m00 : m.m10) : i == 1 ? (x ? m.m01 : m.m11) : (x ? t.x : t.y)) = value;
+                    });
+                }, nullptr);
+            stage_form_->addRow(affine[i], stage_affine_[i]);
+        }
+        stage_bind_ = new QPushButton("Animate strength");
+        stage_bind_->setObjectName("dynamo.inspector.deform.bind");
+        stage_bind_->setToolTip("Lets clips key the strength of this stage.");
+        stage_bind_->setFocusPolicy(Qt::StrongFocus);
+        stage_form_->addRow(stage_bind_);
+        QWidget* last = &deform_stages_->remove();
+        for (QWidget* next : std::initializer_list<QWidget*>{stage_enabled_, stage_strength_,
+                 &stage_affine_[0]->field(Axis::x), &stage_affine_[0]->field(Axis::y), &stage_affine_[1]->field(Axis::x),
+                 &stage_affine_[1]->field(Axis::y), &stage_affine_[2]->field(Axis::x), &stage_affine_[2]->field(Axis::y),
+                 stage_bind_}) {
+            QWidget::setTabOrder(last, next);
+            last = next;
+        }
+        QObject::connect(&deform_stages_->list(), &QListWidget::currentRowChanged, &connection_context_, [this] {
+            show_deform_stage();
+            select_deform_stage();
+        });
+        QObject::connect(stage_enabled_, &QCheckBox::clicked, &connection_context_, [this](bool enabled) {
+            edit_deform_stage([enabled](DeformerOperation& stage) { stage.enabled = enabled; });
+        });
+        QObject::connect(stage_strength_, &QDoubleSpinBox::editingFinished, &connection_context_, [this] {
+            if (stage_strength_->value() == stage_strength_shown_) return;
+            stage_strength_shown_ = stage_strength_->value();
+            edit_deform_stage([this](DeformerOperation& stage) { stage.strength = stage_strength_->value(); });
+        });
+        QObject::connect(stage_bind_, &QPushButton::clicked, &connection_context_, [this] { bind_stage_strength(); });
+    }
+    /// A warp point keeps its cell for good, so the cell is chosen before the point exists.
+    void build_warp_cell(QWidget& parent, QVBoxLayout& layout) {
+        warp_cells_ = new QWidget(&parent);
+        warp_cells_->setObjectName("dynamo.inspector.warp.cell");
+        auto* column = new QVBoxLayout(warp_cells_);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(4);
+        auto* body = new QWidget(warp_cells_);
+        warp_cell_toggle_ = inspector::section_toggle("Grid points", *body, *warp_cells_);
+        column->addWidget(warp_cell_toggle_);
+        column->addWidget(body);
+        auto* form = new QFormLayout(body);
+        form->setContentsMargins(12, 0, 0, 2);
+        form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        static constexpr std::array names{"Column", "Row"};
+        for (std::size_t i = 0; i < warp_cell_.size(); ++i) {
+            auto* number = warp_cell_[i] = new inspector::PropertySpinBox;
+            number->setObjectName("dynamo.inspector.warp.cell." + QString(names[i]).toLower());
+            number->setAccessibleName("Grid point " + QString(names[i]).toLower());
+            number->setProperty("dynamo.localInput", true);
+            number->setDecimals(0);
+            number->setMinimumWidth(56);
+            number->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            number->setFocusPolicy(Qt::StrongFocus);
+            inspector::guard_wheel(*number);
+            form->addRow(names[i], number);
+            QObject::connect(number, &QDoubleSpinBox::valueChanged, &connection_context_, [this] { show_warp_cell(); });
+        }
+        warp_cell_open_ = new QPushButton("Add point");
+        warp_cell_open_->setObjectName("dynamo.inspector.warp.cell.open");
+        warp_cell_open_->setFocusPolicy(Qt::StrongFocus);
+        form->addRow(warp_cell_open_);
+        QObject::connect(warp_cell_open_, &QPushButton::clicked, &connection_context_, [this] { open_warp_cell(); });
+        layout.addWidget(warp_cells_);
+    }
+    /// The one inspected warp, on a mesh or inside another warp, while its rig can be edited.
+    std::optional<ObjectRecord> gridded_warp() const {
+        if (inspected_objects_.size() != 1) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        return record && std::holds_alternative<WarpDefinition>(record->rig) && rig_setup(record->id) ? std::move(record)
+                                                                                                     : std::nullopt;
+    }
+    /// The point that already uses a cell of the warp.
+    ObjectId warp_point_at(ObjectId warp, std::uint32_t column, std::uint32_t row) const {
+        for (const auto id : viewport_.document().children(warp)) {
+            const auto child = viewport_.document().object(id);
+            const auto* point = child ? std::get_if<WarpPointDefinition>(&child->rig) : nullptr;
+            if (point && point->column == column && point->row == row) return id;
+        }
+        return {};
+    }
+    std::array<std::uint32_t, 2> warp_cell() const {
+        return {static_cast<std::uint32_t>(warp_cell_[0]->value()), static_cast<std::uint32_t>(warp_cell_[1]->value())};
+    }
+    void refresh_warp_cell() {
+        const auto warp = gridded_warp();
+        warp_cells_->setVisible(warp.has_value());
+        const bool other = std::exchange(shown_warp_, warp ? warp->id : ObjectId{}) != shown_warp_;
+        if (!warp) return;
+        const auto& grid = std::get<WarpDefinition>(warp->rig).grid;
+        {
+            const QSignalBlocker column(warp_cell_[0]), row(warp_cell_[1]);
+            warp_cell_[0]->setRange(0, grid.columns - 1);
+            warp_cell_[1]->setRange(0, grid.rows - 1);
+            if (other) {
+                // A newly shown warp starts at its first free cell.
+                std::set<std::pair<std::uint32_t, std::uint32_t>> used;
+                for (const auto id : viewport_.document().children(warp->id)) {
+                    const auto child = viewport_.document().object(id);
+                    if (const auto* point = child ? std::get_if<WarpPointDefinition>(&child->rig) : nullptr)
+                        used.emplace(point->row, point->column);
+                }
+                std::uint32_t cell = 0;
+                const auto cells = grid.columns * grid.rows;
+                while (cell < cells && used.contains({cell / grid.columns, cell % grid.columns})) ++cell;
+                if (cell == cells) cell = 0;
+                warp_cell_[0]->setValue(cell % grid.columns);
+                warp_cell_[1]->setValue(cell / grid.columns);
+            }
+        }
+        show_warp_cell();
+    }
+    void show_warp_cell() {
+        const auto [column, row] = warp_cell();
+        const bool exists = shown_warp_ && warp_point_at(shown_warp_, column, row);
+        warp_cell_open_->setText(exists ? "Select point" : "Add point");
+        warp_cell_open_->setToolTip(exists ? "Selects the point of this cell." : "Adds a point that bends the grid here.");
+    }
+    /// Selects the point of the chosen cell. Adds it first when the cell is free.
+    void open_warp_cell() {
+        const auto warp = gridded_warp();
+        if (!warp || !inspector_current()) return;
+        const auto [column, row] = warp_cell();
+        if (!warp_point_at(warp->id, column, row))
+            submit_deform(std::vector<ProjectCommand>{
+                CreateObject{"Warp Control Point", warp->id, {}, {}, WarpPointDefinition{column, row, {}}}});
+        if (const auto point = warp_point_at(warp->id, column, row)) {
+            viewport_.select_object(point);
+            reveal_field("warp_point.x");
+        }
+    }
+    /// Setup of the rig that owns `id`. An embedded linked character shows the same rig, so it may stay previewed.
+    bool rig_setup(ObjectId id) const {
+        if (animating_() || viewport_.authoring_pose()) return false;
+        const auto character = viewport_.document().object(viewport_.previewed_character());
+        const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
+        return !viewport_.previewed_character() || (link && !link->external && link->skeleton == skeleton_owner(id));
+    }
+    /// The one inspected warp that belongs directly to a mesh. Only such a warp can deform other meshes.
+    std::optional<ObjectRecord> inspected_warp() const {
+        if (inspected_objects_.size() != 1) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        if (!record || !std::holds_alternative<WarpDefinition>(record->rig) || !rig_setup(record->id)) return std::nullopt;
+        const auto parent = viewport_.document().object(record->parent);
+        return parent && std::holds_alternative<MeshDefinition>(parent->rig) ? std::move(record) : std::nullopt;
+    }
+    /// The mesh of the one inspected mesh or mesh attachment while its rig can be edited.
+    std::optional<ObjectRecord> inspected_mesh() const {
+        if (inspected_objects_.size() != 1) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        if (const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr)
+            record = viewport_.document().object(attachment->mesh);
+        return record && std::holds_alternative<MeshDefinition>(record->rig) && rig_setup(record->id)
+            ? std::move(record) : std::nullopt;
+    }
+    /// A mesh without its own stack uses these stages. The first edit stores them.
+    static std::vector<DeformerOperation> deform_stack(const ObjectRecord& mesh) {
+        auto stack = std::get<MeshDefinition>(mesh.rig).stack;
+        if (stack.empty())
+            stack = {{1, DeformerKind::ffd, true, 1, {}}, {2, DeformerKind::warp, true, 1, {}},
+                     {3, DeformerKind::skinning, true, 1, {}}};
+        return stack;
+    }
+    bool strength_bound(ObjectId mesh, std::uint64_t operation) const {
+        return std::ranges::any_of(viewport_.document().children(mesh), [&](ObjectId id) {
+            const auto child = viewport_.document().object(id);
+            const auto* binding = child ? std::get_if<StackStrengthDefinition>(&child->rig) : nullptr;
+            return binding && binding->operation == operation;
+        });
+    }
+    static QString stage_name(DeformerKind kind) {
+        static constexpr std::array names{"FFD", "Warp", "Affine", "Skinning"};
+        return QString::fromLatin1(names.at(static_cast<std::size_t>(kind)));
+    }
+    void refresh_deform() {
+        const auto warp = inspected_warp();
+        std::vector<inspector::OrderedList::Entry> choices, targets;
+        if (warp) {
+            for (const auto& mesh : rig_records<MeshDefinition>(skeleton_owner(warp->id)))
+                if (mesh.id != warp->parent) choices.emplace_back(rig_item_name(mesh), mesh.id);
+            for (const auto id : std::get<WarpDefinition>(warp->rig).additional_meshes)
+                if (const auto mesh = viewport_.document().object(id)) targets.emplace_back(rig_item_name(*mesh), id);
+        }
+        refresh_warp_cell();
+        warp_targets_->setVisible(warp && !choices.empty());
+        if (warp) warp_targets_->set(std::move(choices), std::move(targets));
+        const auto mesh = inspected_mesh();
+        deform_stages_->setVisible(mesh.has_value());
+        if (!mesh) return;
+        const auto stack = deform_stack(*mesh);
+        std::vector<inspector::OrderedList::Entry> stages;
+        for (const auto& stage : stack)
+            stages.emplace_back(QStringLiteral("%1 · %2%3").arg(stage_name(stage.kind)).arg(stage.strength, 0, 'g', 6)
+                .arg(stage.enabled ? QString{} : QStringLiteral(" · off")), static_cast<int>(stages.size()));
+        const bool other = std::exchange(shown_mesh_, mesh->id) != mesh->id;
+        deform_stages_->set({}, std::move(stages));
+        // Another command or panel may have chosen the stage.
+        const auto selected = viewport_.selected_stack_stage();
+        const auto found = selected && selected->mesh == mesh->id
+            ? std::ranges::find_if(stack, [&](const auto& stage) {
+                  return selected->implicit_kind ? stage.kind == *selected->implicit_kind : stage.id == selected->operation;
+              }) : stack.end();
+        if (found != stack.end() || other) {
+            const QSignalBlocker blocked(deform_stages_->list());
+            deform_stages_->list().setCurrentRow(found == stack.end() ? 0 : static_cast<int>(found - stack.begin()));
+        }
+        deform_stages_->refresh_buttons();
+        show_deform_stage();
+    }
+    void show_deform_stage() {
+        const auto mesh = inspected_mesh();
+        if (!mesh) return;
+        const auto stack = deform_stack(*mesh);
+        const auto row = current_row(*deform_stages_);
+        if (row >= stack.size()) return;
+        const auto& stage = stack[row];
+        const bool editable = stage.kind != DeformerKind::skinning;
+        const QSignalBlocker enabled(stage_enabled_), strength(stage_strength_);
+        stage_enabled_->setEnabled(editable);
+        stage_enabled_->setChecked(stage.enabled);
+        stage_strength_->setEnabled(editable);
+        stage_strength_->setValue(stage.strength);
+        stage_strength_shown_ = stage_strength_->value();
+        stage_strength_->clear_modified();
+        const auto& m = stage.affine.linear;
+        const std::array values{Vector2{m.m00, m.m10}, Vector2{m.m01, m.m11}, stage.affine.translation};
+        for (std::size_t i = 0; i < stage_affine_.size(); ++i) {
+            stage_affine_[i]->set(values[i]);
+            stage_form_->setRowVisible(stage_affine_[i], stage.kind == DeformerKind::affine);
+        }
+        const bool bindable = editable && !strength_bound(mesh->id, stage.id);
+        // Keyboard focus stays in this section when the button goes away.
+        if (!bindable && stage_bind_->hasFocus()) deform_stages_->list().setFocus(Qt::OtherFocusReason);
+        stage_form_->setRowVisible(stage_bind_, bindable);
+    }
+    /// Lets the viewport stage commands work on the current entry.
+    void select_deform_stage() {
+        const auto mesh = inspected_mesh();
+        if (!mesh || refreshing_) return;
+        const auto stack = deform_stack(*mesh);
+        const auto row = current_row(*deform_stages_);
+        if (row >= stack.size()) return;
+        if (std::get<MeshDefinition>(mesh->rig).stack.empty())
+            viewport_.select_stack_stage({mesh->id, 0, stack[row].kind});
+        else viewport_.select_stack_stage({mesh->id, stack[row].id});
+    }
+    template <class Change>
+    void edit_deform_stack(Change change) {
+        const auto mesh = inspected_mesh();
+        if (!mesh || !inspector_current()) return;
+        auto edited = std::get<MeshDefinition>(mesh->rig);
+        auto stack = deform_stack(*mesh);
+        change(stack);
+        if (stack == deform_stack(*mesh)) return;
+        edited.stack = std::move(stack);
+        submit_deform(*mesh, std::move(edited));
+    }
+    template <class Change>
+    void edit_deform_stage(Change change) {
+        edit_deform_stack([&](auto& stack) { change(stack.at(current_row(*deform_stages_))); });
+    }
+    void add_affine_stage() {
+        bool added = false;
+        edit_deform_stack([&](auto& stack) {
+            const auto last = std::ranges::max(stack, {}, &DeformerOperation::id).id;
+            if (last == std::numeric_limits<std::uint64_t>::max()) {
+                show_deform_problem("Cannot add an affine stage: no stage IDs remain.");
+                return;
+            }
+            stack.insert(std::prev(stack.end()), {last + 1, DeformerKind::affine, true, 1, {}});
+            added = true;
+        });
+        if (added) deform_stages_->list().setCurrentRow(deform_stages_->list().count() - 2);
+    }
+    void submit_deform(const ObjectRecord& record, RigDefinition definition) {
+        submit_deform(std::vector<ProjectCommand>{UpdateRig{record.id, std::move(definition)}});
+    }
+    void submit_deform(const std::vector<ProjectCommand>& commands) {
+        property_problem_.clear();
+        // The problem of an earlier field edit no longer applies.
+        deform_rows_->set_problem({});
+        const bool done = edit_batch(commands, {viewport_.document().id(), property_revision_});
+        inspected_revision_ = 0;
+        refresh();
+        // A rejected edit changes no revision, so the fields still show what was typed.
+        if (done) select_deform_stage();
+        else refresh_deform();
+        show_deform_problem(property_problem_);
+    }
+    void show_deform_problem(const QString& text) {
+        shape_problem_->setText(text);
+        shape_problem_->setVisible(!text.isEmpty());
+    }
+    void bind_stage_strength() {
+        const auto mesh = inspected_mesh();
+        if (!mesh || !inspector_current()) return;
+        const auto stack = deform_stack(*mesh);
+        const auto& stage = stack.at(current_row(*deform_stages_));
+        if (stage.kind == DeformerKind::skinning || strength_bound(mesh->id, stage.id)) return;
+        std::vector<ProjectCommand> commands;
+        auto edited = std::get<MeshDefinition>(mesh->rig);
+        if (edited.stack.empty()) {
+            edited.stack = stack;
+            commands.emplace_back(UpdateRig{mesh->id, std::move(edited)});
+        }
+        commands.emplace_back(CreateObject{QStringLiteral("%1 (%2)").arg(stage_name(stage.kind)).arg(stage.id).toStdString(),
+                                           mesh->id, {}, {}, StackStrengthDefinition{stage.id}});
+        submit_deform(commands);
+    }
+    /// Focuses the button on the current stage, or on the first stage that is not animatable yet.
+    void reveal_strength_binding() {
+        reveal_list(*deform_stages_);
+        const auto mesh = inspected_mesh();
+        if (!mesh) return;
+        const auto stack = deform_stack(*mesh);
+        const auto free = [&](const DeformerOperation& stage) {
+            return stage.kind != DeformerKind::skinning && !strength_bound(mesh->id, stage.id);
+        };
+        if (const auto row = current_row(*deform_stages_); row >= stack.size() || !free(stack[row])) {
+            const auto next = std::ranges::find_if(stack, free);
+            if (next == stack.end()) return;
+            deform_stages_->list().setCurrentRow(static_cast<int>(next - stack.begin()));
+        }
+        select_deform_stage();
+        stage_bind_->setFocus(Qt::ShortcutFocusReason);
     }
     // Bounding boxes, clipping shapes, paths and points.
     void build_shape_rows(QWidget& parent, QVBoxLayout& layout) {
@@ -8751,6 +9487,9 @@ class RigControls {
             state.options = cached->second;
         } else if (field.id.startsWith("attachment.basis_") || field.id.startsWith("mesh_attachment.inherit_")) {
             state.writable = state.writable && master_setup();
+        } else if (field.id == "warp_point.column" || field.id == "warp_point.row") {
+            // Keys and bindings follow the cell, so a point keeps it.
+            state.writable = state.resettable = false;
         } else if (field.id == "constraint.bend") {
             state.options = {{"Negative", -1}, {"Positive", 1}};
         } else if (field.id == "constraint.bone" || field.id == "constraint.child" || field.id == "constraint.target") {
@@ -10619,7 +11358,7 @@ class RigControls {
         } else if (is(std::type_identity<RegionDefinition>{})) {
             add_all({"rig.attachment_configure", "rig.image_sequence", "mesh.from_region"});
         } else if (is(std::type_identity<MeshAttachmentDefinition>{})) {
-            add_all({"rig.attachment_configure", "rig.image_sequence"});
+            add_all({"rig.attachment_configure", "rig.image_sequence", "mesh.edit_stack"});
         } else if (is(std::type_identity<ConstraintDefinition>{})) {
             add_all({"rig.constraint_configure"});
         } else if (is(std::type_identity<SkinDefinition>{})) {
@@ -12371,7 +13110,7 @@ class RigControls {
     QListWidget* controls_list_ = nullptr;
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;
-    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{}, *skin_rows_{}, *shape_rows_{};
+    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{}, *deform_rows_{}, *skin_rows_{}, *shape_rows_{};
     inspector::OrderedList *path_chain_{}, *sequence_frames_{};
     inspector::OrderedList *skin_images_{}, *skin_bones_{}, *skin_constraints_{};
     /// Key and image of the current skin entry.
@@ -12379,6 +13118,21 @@ class RigControls {
     QLineEdit* skin_key_{};
     QComboBox* skin_image_{};
     std::vector<ObjectId> skin_image_choices_;
+    inspector::OrderedList *warp_targets_{}, *deform_stages_{};
+    QFormLayout* stage_form_{};
+    QCheckBox* stage_enabled_{};
+    PropertySpinBox* stage_strength_{};
+    double stage_strength_shown_{};
+    /// The two basis vectors and the translation of an affine stage.
+    std::array<inspector::PointEditor*, 3> stage_affine_{};
+    QPushButton* stage_bind_{};
+    ObjectId shown_mesh_{};
+    QWidget* warp_cells_{};
+    QToolButton* warp_cell_toggle_{};
+    /// Column and row of the cell for a new warp point.
+    std::array<inspector::PropertySpinBox*, 2> warp_cell_{};
+    QPushButton* warp_cell_open_{};
+    ObjectId shown_warp_{};
     inspector::OrderedList *polygon_points_{}, *path_knots_{}, *path_weights_{};
     inspector::PointEditor* polygon_point_{};
     /// The knot, its incoming handle and its outgoing handle.

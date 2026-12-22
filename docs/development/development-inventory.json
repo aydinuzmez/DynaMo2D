@@ -3000,7 +3000,7 @@
                   "evidence": [
                     "docs/development/PHASE_07_VERIFICATION.md#properties-sections"
                   ],
-                  "acceptance_evidence": "Slot, Bone, Constraint, Image, Skin and slot attachments are edited in the Inspector on macOS ARM64 Release with native coverage for values, undo, focus order, mixed selection, stale edits and keying. This replaces 13 of 29 property dialogs. Windows and screen readers remain unverified.",
+                  "acceptance_evidence": "Slot, Bone, Constraint, Image, Skin, slot attachments, warps, FFD points and the deformer order are edited in the Inspector on macOS ARM64 Release with native coverage for values, undo, focus order, mixed selection, stale edits and keying. This replaces 18 of 29 property dialogs. Windows and screen readers remain unverified.",
                   "scope": "Core",
                   "feature_priority": "Should Have",
                   "release": "v1.0",

@@ -37,6 +37,9 @@ class OrderedList final : public QWidget {
         bool ordered = true;
         /// Adds an entry behind the current one in place of a menu of choices. The owner writes the project.
         std::function<void()> create{};
+        /// Whether the entry at a row may move by a distance or be removed. Without a rule every entry may.
+        std::function<bool(int, int)> movable{};
+        std::function<bool(int)> removable{};
     };
     OrderedList(const QString& name, Options options, Commit commit, QWidget* parent);
 
@@ -48,6 +51,8 @@ class OrderedList final : public QWidget {
     void append(QWidget& widget);
     /// Changes how many entries must remain.
     void set_minimum(std::size_t minimum);
+    /// Applies the rules again after something other than the entries changed.
+    void refresh_buttons() { update_buttons(); }
 
     [[nodiscard]] QListWidget& list() const { return *list_; }
     [[nodiscard]] QPushButton& add() const { return *add_; }
