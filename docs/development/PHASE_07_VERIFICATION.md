@@ -2608,7 +2608,7 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot type is implemented. It replaces 2 of the 29 property dialogs: `rig.slot_configure` and `rig.slot_attachment`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot and Bone types are implemented. They replace 3 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment` and `rig.bone_length`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2618,11 +2618,25 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 | Keyboard and names | Tab follows the visual order through section headers, fields and reset buttons, and each has an accessible name. Typed digits reach the field, Return applies and Escape cancels a label drag. |
 
 - Existing attachment, secondary tint, clipping and hitbox tests now use the section. The clipping test opens the Inspector before its first capture because the image action now reveals that panel and narrows the viewport. Its pixel limits are unchanged.
-- Native preset, run alone: 61 of 61 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17. The Inspector capture was inspected.
+- At the Slot checkpoint the native preset, run alone, passed 61 of 61, the background preset 134 of 134 and the UI inventory suite 17 of 17. The Inspector capture was inspected.
 
 Behavior changes: the old dialog applied name, bone and appearance together in one undo step, and the section applies each field separately. The Image field offers keys from the rig's skins and Hidden. The former free-text key field is not shown for slots.
 
-The other 27 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+| Acceptance for Bone | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.bone-inspector` edits length, inheritance and visibility. Each edit is one history entry, changes only its own value, and undo restores the bone exactly. Length keeps the former range of 0 to 1000000. |
+| Action opens the section | Bone Length opens a hidden Inspector and focuses the field without a dialog. |
+| Mode, selection and stale edits | Mixed lengths across two bones change in one step. An edit prepared for an older revision is dropped. In a character pose, Length writes the character override, reset returns to the master value and the master bone stays unchanged. |
+| Constraints | The section lists only constraints that move the bone, with kind and off state. A link selects its constraint without changing the project. Add constraint offers the same commands as the other Add menus. |
+| Keyboard and names | Tab follows fields, links and Add constraint in visual order. An unrelated edit keeps focus on the same link. A keyboard reset keeps focus on the row. A mouse reset returns focus to the viewport, so its shortcuts keep working. |
+
+- Existing constraint, compensation, bone override and selection tests now use the Bone section.
+- An earlier run on the final build failed `editor.gpu-ffd-stage-one-smoke`, and 3 of 4 repeats failed at different checks, including window exposure checks, while the desktop was in use. With the desktop idle, the previous commit and this candidate each passed 5 of 5 alternating runs. The failures are consistent with the test window being covered. The cause is not confirmed.
+- Native preset, run alone on an idle desktop: 62 of 62 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17. The Bone capture was inspected.
+
+New constraints still open their existing dialogs. Bone Length now also accepts several selected bones and is unavailable in Pose Mode, where the former dialog changed the master bone. Edit the character override in the section instead.
+
+The other 26 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

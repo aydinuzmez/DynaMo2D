@@ -55,11 +55,16 @@ struct FieldState {
     bool mixed = false;
     bool writable = false;
     bool resettable = false;
+    /// Set when a linked character replaces the master value. Reset then returns to the master value.
+    bool overridden = false;
     std::size_t keys = 0;
     std::size_t objects = 1;
     /// Choices that depend on the project, such as the bones of a rig.
     std::vector<std::pair<QString, Value>> options;
 };
+
+/// A header button that shows or hides `body`. It stays reachable with Tab.
+QToolButton* section_toggle(const QString& title, QWidget& body, QWidget& parent);
 
 struct RowSpec {
     const char* field;
@@ -78,6 +83,7 @@ class PropertyRows final : public QWidget {
         /// An empty result hides the row.
         std::function<std::optional<FieldState>(const Property&)> state;
         std::function<void(const Property&, const Value&)> commit;
+        std::function<void(const Property&)> reset;
         std::function<void(const Property&)> pick_color;
         std::function<bool(const Property&)> scrub_start;
         /// Returns the previewed value.

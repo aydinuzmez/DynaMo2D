@@ -39,11 +39,21 @@ or the centralized `InputRouter` input model.
 - **Restore Defaults** resets the display switches and shows
   `Viewport display preferences restored to defaults` for 3000 ms.
 
+### Edit a bone
+
+- Select a bone. The Bone section holds Length, Inheritance and Visible. **Bone Length** focuses the length field.
+- Constraints lists what moves the bone. Choose an entry to select that constraint. **Add constraint** opens the
+  create commands.
+- In a character pose, Length changes only that character. The label shows *override* and reset returns to the
+  master value.
+- Field, reset, drag and keyboard rules match slots, described next.
+
 ### Edit a slot
 
 - Select a slot. The Inspector shows its Slot and Color sections. Each change applies at once as one undo step.
 - **Slot Properties** and **Slot Image** open the Inspector and focus the matching field.
-- Tab moves through section headers, fields and reset buttons. Space opens or closes a section.
+- Tab moves through section headers, fields and reset buttons. After a mouse click on reset, focus returns to the
+  viewport. Space opens or closes a section.
 - Drag a number's label to preview. Release applies the value and Escape restores it. The wheel changes a value only
   while its field has focus.
 - A rejected edit shows its reason below the fields and restores the value.

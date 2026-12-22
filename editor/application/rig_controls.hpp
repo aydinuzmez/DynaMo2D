@@ -287,7 +287,7 @@ class RigControls {
                     body->setVisible(open);
                 });
         }
-        build_slot_rows(*properties, *property_layout);
+        build_property_rows(*properties, *property_layout);
         property_layout->addWidget(category);
         auto* fields = property_fields_;
         const std::array labels{"Local X", "Local Y", "Bone Length", "Constraint Mix", "Slot Draw Order",
@@ -338,23 +338,9 @@ class RigControls {
         QObject::connect(key_edited_, &QPushButton::clicked, &connection_context_, [this] {
             static_cast<void>(actions_.invoke("animation.key_edited"));
         });
-        inheritance_ = new QComboBox(properties);
-        inheritance_->setAccessibleName("Bone inheritance");
-        inheritance_->addItems({"Full", "Translation Only", "No Rotation or Reflection", "No Scale",
-                                "No Scale or Reflection"});
-        inheritance_->setPlaceholderText("Select a bone");
-        fields->addRow("Inheritance", inheritance_);
         enabled_ = new QCheckBox("Enabled", properties);
         enabled_->setAccessibleName("Constraint enabled");
         fields->addRow("Constraint", enabled_);
-        QObject::connect(inheritance_, &QComboBox::activated, &connection_context_, [this](int value) {
-            const auto record = property_record();
-            const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
-            if (!bone || value < 0 || value >= inheritance_->count()) return;
-            auto updated = *bone;
-            updated.inheritance = static_cast<Inheritance>(value);
-            if (updated != *bone) submit_property(UpdateRig{record->id, updated});
-        });
         QObject::connect(enabled_, &QCheckBox::clicked, &connection_context_, [this](bool checked) {
             const auto record = property_record();
             const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
@@ -568,20 +554,14 @@ class RigControls {
             name(QStringLiteral("Node name"), QString::fromStdString(record->name),
                  [&](std::string value) { edit(RenameObject{record->id, std::move(value)}); });
         }, input::EditorMode::setup, [this] { return selected().has_value(); });
-        add(menu, "rig.bone_length", "", "", QStringLiteral("Bone Length…"), [this] {
-            const auto record = selected();
-            if (!record || record->rig.index() != 2)
-                return;
-            auto bone = std::get<BoneDefinition>(record->rig);
-            bool ok = false;
-            const auto length =
-                QInputDialog::getDouble(&window_, QStringLiteral("Bone Length"), QStringLiteral("Length"),
-                                        bone.length, 0, 1000000, 2, &ok);
-            if (ok) {
-                bone.length = length;
-                edit(UpdateRig{record->id, bone});
-            }
-        }, input::EditorMode::setup, one_of({2}));
+        add(menu, "rig.bone_length", "", "", QStringLiteral("Bone Length"), [this] { reveal_field("bone.length"); },
+            input::EditorMode::setup, [this] {
+                const auto ids = viewport_.selected_objects();
+                return !viewport_.authoring_pose() && !ids.empty() && std::ranges::all_of(ids, [this](ObjectId id) {
+                    const auto record = viewport_.document().object(id);
+                    return record && std::holds_alternative<BoneDefinition>(record->rig);
+                });
+            });
         add(menu, "rig.bone_visibility", "Selection", "Visibility", QStringLiteral("Toggle Selected Visibility"), [this] {
             if (animating_()) return;
             auto& project = viewport_.document();
@@ -672,7 +652,7 @@ class RigControls {
         add(menu, "editor.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
             [this] { create_slot(); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.slot_configure", "", "", QStringLiteral("Slot Properties"),
-            [this] { reveal_slot_field("slot.parent"); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+            [this] { reveal_field("slot.parent"); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
         add(menu, "rig.reference_image", "", "", QStringLiteral("New Reference Image…"),
@@ -749,7 +729,7 @@ class RigControls {
         add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
             [this] { edit_skin(true); });
         add(menu, "rig.slot_attachment", "", "", QStringLiteral("Slot Image"),
-            [this] { reveal_slot_field("slot.key"); }, {}, [this, slot = one_of({3})] {
+            [this] { reveal_field("slot.key"); }, {}, [this, slot = one_of({3})] {
                 return !viewport_.authoring_pose() && !viewport_.previewed_character() &&
                     viewport_.selected_objects().size() == 1 && slot() &&
                     (!animating_() || (property_animation_ && property_animation_->can_edit_inspector_channel(
@@ -760,7 +740,7 @@ class RigControls {
                 viewport_.choose_skin(id);
         }, {}, [this] { return has_rig_type<SkinDefinition>(); });
         actions_.add({"view.slot_color", "Slot Color", "Views", {}, input::InputContext::global, false, false,
-            [this](input::Trigger) { reveal_slot_field(animating_() ? "slot.red" : "slot.tint");
+            [this](input::Trigger) { reveal_field(animating_() ? "slot.red" : "slot.tint");
             }, [this] {
                 const auto row = selected();
                 if (!row || viewport_.selected_objects().size() != 1 || viewport_.authoring_pose()) return false;
@@ -1818,33 +1798,34 @@ class RigControls {
     }
 
     bool exercise_inherited_properties() {
+        const auto fail = [](int line) { qWarning() << "Inherited property check failed" << line; return false; };
         auto& project = viewport_.document();
         const auto target = viewport_.selected_object();
         const auto master = viewport_.inspector_source(target);
         const auto character = project.object(viewport_.previewed_character());
-        if (!master || !character) return false;
+        if (!master || !character) return fail(__LINE__);
         auto overrides = std::get<CharacterDefinition>(character->rig);
         QFile source;
         QByteArray source_bytes;
         if (overrides.external) {
             const auto asset = project.asset(character->asset);
-            if (!asset) return false;
+            if (!asset) return fail(__LINE__);
             source.setFileName(QDir(QFileInfo(viewport_.project_path()).absolutePath())
                                    .filePath(QString::fromStdString(asset->path)));
-            if (!source.open(QIODevice::ReadOnly)) return false;
+            if (!source.open(QIODevice::ReadOnly)) return fail(__LINE__);
             source_bytes = source.readAll();
             source.close();
         }
         overrides.bones[target].setup = master->local;
-        if (!project.execute(UpdateRig{character->id, overrides})) return false;
+        if (!project.execute(UpdateRig{character->id, overrides})) return fail(__LINE__);
         viewport_.select_object(target);
         refresh();
-        property_selector_->setCurrentText("Bone length");
-        if (property_selector_->currentText() != "Bone length") return false;
+        if (!bone_rows_->editor("bone.length") || bone_rows_->reset_button("bone.length") ||
+            bone_rows_->editor("bone.inheritance")) return fail(__LINE__);
         const auto revision = project.revision();
         viewport_.prepare_authoring_frame();
         const auto original_tip = viewport_.inspector_bone_tip(target);
-        auto* label = property_value_label_;
+        auto* label = bone_rows_->label("bone.length");
         const auto pointer = [&](QEvent::Type type, int dx, Qt::MouseButton button, Qt::MouseButtons held) {
             const auto point = label->rect().center() + QPoint(dx, 0);
             QMouseEvent event(type, point, label->mapToGlobal(point), button, held, {});
@@ -1856,26 +1837,29 @@ class RigControls {
             return property_scrub_ && project.revision() == revision &&
                    viewport_.inspector_bone_tip(target) != original_tip;
         };
-        if (!original_tip || !drag()) return false;
+        if (!original_tip || !drag()) return fail(__LINE__);
         QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
         QCoreApplication::sendEvent(label, &cancel);
         if (viewport_.inspector_bone_tip(target) != original_tip || project.revision() != revision || !drag())
-            return false;
+            return fail(__LINE__);
         const auto preview_tip = viewport_.inspector_bone_tip(target);
         pointer(QEvent::MouseButtonRelease, 700, Qt::LeftButton, {});
         viewport_.prepare_authoring_frame();
-        if (viewport_.inspector_bone_tip(target) != preview_tip) return false;
+        if (viewport_.inspector_bone_tip(target) != preview_tip) return fail(__LINE__);
         const auto changed = project.object(character->id);
         if (!changed || project.revision() != revision + 1 || viewport_.inspector_source(target) != master ||
-            !std::get<CharacterDefinition>(changed->rig).bones.at(target).length) return false;
-        property_reset_->click();
+            !std::get<CharacterDefinition>(changed->rig).bones.at(target).length) return fail(__LINE__);
+        refresh();
+        auto* inherit = bone_rows_->reset_button("bone.length");
+        if (!inherit || !bone_rows_->label("bone.length")->text().contains("override")) return fail(__LINE__);
+        inherit->click();
         const auto reset = project.object(character->id);
         if (!reset || std::get<CharacterDefinition>(reset->rig) != overrides ||
             project.revision() != revision + 2 || !project.undo() ||
             project.object(character->id) != changed || !project.redo() || project.object(character->id) != reset)
-            return false;
+            return fail(__LINE__);
         if (!source_bytes.isEmpty()) {
-            if (!source.open(QIODevice::ReadOnly) || source.readAll() != source_bytes) return false;
+            if (!source.open(QIODevice::ReadOnly) || source.readAll() != source_bytes) return fail(__LINE__);
             qInfo("External pinned source bytes survived Inspector override and history");
         }
         qInfo("Inspector inherited length reset retained the unrelated character transform override");
@@ -2132,16 +2116,13 @@ class RigControls {
 
         viewport_.select_object(ids[6]);
         refresh();
-        if (!inheritance_->isEnabled()) return fail(__LINE__);
-        QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection,
-                                  static_cast<int>(Inheritance::translation_only));
+        if (!choose_row("bone.inheritance", "Translation only")) return fail(__LINE__);
         if (std::get<BoneDefinition>(project.object(ids[6])->rig).inheritance != Inheritance::translation_only ||
             !near(tip(ids[6]), look_tip)) return fail(__LINE__);
 
         viewport_.select_object(ids[2]);
         refresh();
-        QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection,
-                                  static_cast<int>(Inheritance::translation_only));
+        if (!choose_row("bone.inheritance", "Translation only")) return fail(__LINE__);
         viewport_.prepare_authoring_frame();
         const auto unsupported = viewport_.inspect_constraint_overlay(ik);
         if (!unsupported || unsupported->diagnostic.isEmpty() || !project.undo() ||
@@ -2420,9 +2401,9 @@ class RigControls {
         };
         for (unsigned i = 0; i < expected.size(); ++i) {
             refresh();
-            if (!inheritance_->isEnabled()) return fail(__LINE__);
-            inheritance_->setCurrentIndex(static_cast<int>(i));
-            QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection, static_cast<int>(i));
+            const auto* inheritance = qobject_cast<QComboBox*>(row_editor("bone.inheritance"));
+            if (!inheritance || !choose_row("bone.inheritance", inheritance->itemText(static_cast<int>(i))))
+                return fail(__LINE__);
             if (std::get<BoneDefinition>(project.object(ids[2])->rig).inheritance != static_cast<Inheritance>(i) ||
                 !tip(ids[2], expected[i])) return fail(__LINE__);
         }
@@ -2618,7 +2599,7 @@ class RigControls {
             return fail(__LINE__);
         viewport_.select_object(front);
         const auto parent_revision = project.revision();
-        if (!actions_.invoke("rig.slot_configure") || !choose_slot_row("slot.parent", "Alternate bone") ||
+        if (!actions_.invoke("rig.slot_configure") || !choose_row("slot.parent", "Alternate bone") ||
             project.revision() != parent_revision + 1 || project.object(front)->parent != ids[2] ||
             !project.execute(RenameObject{front, "Front artwork"})) return fail(__LINE__);
 
@@ -2665,7 +2646,7 @@ class RigControls {
         const auto alternate_skin = viewport_.selected_object();
         const auto choose_key = [&](ObjectId slot, const QString& key) {
             viewport_.select_object(slot);
-            return actions_.invoke("rig.slot_attachment") && choose_slot_row("slot.key", key);
+            return actions_.invoke("rig.slot_attachment") && choose_row("slot.key", key);
         };
         if (!choose_key(back, "art") || !choose_key(front, "art")) return fail(__LINE__);
         const auto order = [&](ObjectId first, ObjectId second) {
@@ -2943,7 +2924,7 @@ class RigControls {
         if (!invalid_image.open(QIODevice::ReadOnly) || invalid_image.readAll() != invalid_png) return fail(__LINE__);
 
         viewport_.select_object(front);
-        if (!actions_.invoke("rig.slot_configure") || !choose_slot_row("slot.blend", "Additive") ||
+        if (!actions_.invoke("rig.slot_configure") || !choose_row("slot.blend", "Additive") ||
             !capture_contains("overlap-additive.png", 3) ||
             !project.undo() || !capture_contains("overlap-normal.png", 1)) return fail(__LINE__);
 
@@ -4117,9 +4098,14 @@ class RigControls {
         return true;
     }
 
-    /// Picks a choice in the Slot section as a pointer or keyboard user would.
-    bool choose_slot_row(const QString& field, const QString& text) {
-        auto* choice = qobject_cast<QComboBox*>(slot_rows_->editor(field));
+    QWidget* row_editor(const QString& field) const {
+        for (const auto* rows : {bone_rows_, slot_rows_})
+            if (auto* editor = rows->editor(field)) return editor;
+        return nullptr;
+    }
+    /// Picks a choice in a property row as a pointer or keyboard user would.
+    bool choose_row(const QString& field, const QString& text) {
+        auto* choice = qobject_cast<QComboBox*>(row_editor(field));
         if (!choice || !choice->isEnabled()) return false;
         for (int i = 0; i < choice->count(); ++i)
             if (choice->itemText(i) == text || choice->itemText(i).startsWith(text + " [")) {
@@ -4128,11 +4114,210 @@ class RigControls {
             }
         return false;
     }
-    bool enter_slot_number(const QString& field, double value) {
-        auto* number = dynamic_cast<PropertySpinBox*>(slot_rows_->editor(field));
+    bool enter_row_number(const QString& field, double value) {
+        auto* number = dynamic_cast<PropertySpinBox*>(row_editor(field));
         if (!number || !number->isEnabled()) return false;
         number->setValue(value);
         return QMetaObject::invokeMethod(number, "editingFinished", Qt::DirectConnection);
+    }
+    bool exercise_bone_inspector() {
+        const auto fail = [this](int line) {
+            qWarning() << "Bone inspector failed" << line << bone_rows_->problem() << QApplication::focusWidget();
+            return false;
+        };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Bone rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Upper", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Lower", ref(1), {{}, {40, 0}}, {}, BoneDefinition{25}},
+            CreateObject{"Free", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Reach & hold", ref(0), {}, {},
+                ConstraintDefinition{.kind = ConstraintKind::two_bone, .bone = ref(1), .child = ref(2), .position = {50, 20}}},
+            CreateObject{"Look", ref(0), {}, {},
+                ConstraintDefinition{.kind = ConstraintKind::aim, .bone = ref(2), .position = {50, 20}, .order = 1, .enabled = false}},
+            CreateObject{"Slot", ref(1), {}, {}, SlotDefinition{}},
+            CreateObject{"Linked", {}, {}, {}, CharacterDefinition{ref(0), {}, {}}},
+            CreateObject{"Clip", {}, {}, {}, AnimationDefinition{.rig = ref(0), .duration = 48000}}});
+        if (!fixture) {
+            qWarning() << QString::fromStdString(fixture.error().detail);
+            return fail(__LINE__);
+        }
+        const auto ids = fixture->created_objects;
+        const auto upper = ids[1], lower = ids[2], free = ids[3];
+        window_.show();
+        window_.activateWindow();
+        for (int i = 0; i < 40 && QApplication::activeWindow() != &window_; ++i) {
+            QEventLoop wait;
+            QTimer::singleShot(25, &wait, &QEventLoop::quit);
+            wait.exec();
+        }
+        const auto bone_of = [&](ObjectId id) { return std::get<BoneDefinition>(project.object(id)->rig); };
+        viewport_.set_pose_mode(false);
+        viewport_.select_object(ids[6]);
+        refresh();
+        if (actions_.available("rig.bone_length") || !bone_rows_->isHidden() || !bone_constraints_->isHidden())
+            return fail(__LINE__);
+        // The former dialog command opens the panel and focuses the field.
+        viewport_.select_object(upper);
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        dock->hide();
+        if (!actions_.invoke("rig.bone_length") || dock->isHidden() || QApplication::activeModalWidget() ||
+            bone_rows_->isHidden() || !slot_rows_->isHidden() || !property_selector_->isHidden() ||
+            !numeric_[2]->isHidden()) return fail(__LINE__);
+        QCoreApplication::processEvents();
+        if (!actions_.invoke("rig.bone_length") || QApplication::focusWidget() != row_editor("bone.length"))
+            return fail(__LINE__);
+        // Every edit changes only its own value, in one undo step, and undo restores the object exactly.
+        const auto edits = [&](auto apply, BoneDefinition expected) {
+            const auto before = project.object(upper);
+            const auto revision = project.revision();
+            const auto depth = project.history_usage().undo_entries;
+            if (!apply() || project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1 ||
+                bone_of(upper) != expected || project.object(upper)->local != before->local) return false;
+            const auto after = project.object(upper);
+            if (!actions_.invoke("history.undo") || project.object(upper) != before ||
+                !actions_.invoke("history.redo") || project.object(upper) != after ||
+                !actions_.invoke("history.undo")) return false;
+            refresh();
+            return true;
+        };
+        if (!edits([&] { return enter_row_number("bone.length", 61.25); }, BoneDefinition{61.25}) ||
+            !edits([&] { return enter_row_number("bone.length", 0); }, BoneDefinition{0}) ||
+            !edits([&] { return choose_row("bone.inheritance", "No scale"); },
+                   BoneDefinition{40, Inheritance::no_scale}) ||
+            !edits([&] {
+                qobject_cast<QCheckBox*>(row_editor("bone.visible"))->click();
+                return true;
+            }, BoneDefinition{40, Inheritance::full, false})) return fail(__LINE__);
+        // Out of range input stays in range, as in the former dialog.
+        if (!edits([&] { return enter_row_number("bone.length", 2e6); }, BoneDefinition{1e6})) return fail(__LINE__);
+        const auto idle = project.revision();
+        if (!enter_row_number("bone.length", 40) || project.revision() != idle ||
+            bone_rows_->reset_button("bone.length") || !enter_row_number("bone.length", 12) ||
+            !bone_rows_->reset_button("bone.length")) return fail(__LINE__);
+        // A keyboard reset keeps focus on the row. A mouse reset returns it to the viewport for its shortcuts.
+        bone_rows_->reset_button("bone.length")->setFocus(Qt::TabFocusReason);
+        bone_rows_->reset_button("bone.length")->click();
+        if (bone_of(upper).length != 40 || project.revision() != idle + 2 ||
+            QApplication::focusWidget() != row_editor("bone.length")) return fail(__LINE__);
+        refresh();
+        if (!enter_row_number("bone.length", 12)) return fail(__LINE__);
+        auto* pointer_reset = bone_rows_->reset_button("bone.length");
+        // Only system events move focus on a click, so give the button focus the way a click does.
+        pointer_reset->setFocus(Qt::MouseFocusReason);
+        pointer_reset->click();
+        if (bone_of(upper).length != 40 || bone_rows_->isAncestorOf(QApplication::focusWidget())) return fail(__LINE__);
+        refresh();
+        // Constraints list only entries that move this bone, with their state.
+        const auto labels = [&] {
+            QStringList result;
+            for (const auto& entry : bone_constraint_entries_) result.append(entry.label);
+            return result;
+        };
+        if (bone_constraints_->isHidden() || labels() != QStringList{"Reach & hold · Two-Bone IK"} ||
+            !bone_constraints_empty_->isHidden()) return fail(__LINE__);
+        viewport_.select_object(lower);
+        refresh();
+        if (labels() != QStringList{"Reach & hold · Two-Bone IK", "Look · Aim / One-Bone IK · off"}) return fail(__LINE__);
+        // Tab visits fields, links and Add constraint in their visual order.
+        auto sequence = bone_rows_->focus_order();
+        sequence.push_back(bone_constraints_toggle_);
+        sequence.insert(sequence.end(), bone_constraint_links_.begin(), bone_constraint_links_.end());
+        sequence.push_back(add_constraint_);
+        sequence.front()->setFocus(Qt::TabFocusReason);
+        for (std::size_t i = 0; i < sequence.size(); ++i) {
+            if (QApplication::focusWidget() != sequence[i]) {
+                qWarning() << "Bone focus order" << i << sequence[i];
+                return fail(__LINE__);
+            }
+            QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, {});
+            QCoreApplication::sendEvent(sequence[i], &tab);
+        }
+        // An unrelated edit keeps the links and their focus.
+        auto* kept = bone_constraint_links_.back();
+        kept->setFocus(Qt::TabFocusReason);
+        if (!project.execute(RenameObject{free, "Free bone"})) return fail(__LINE__);
+        refresh();
+        if (bone_constraint_links_.back() != kept || QApplication::focusWidget() != kept) return fail(__LINE__);
+        const auto evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_EVIDENCE");
+        if (!evidence.isEmpty()) {
+            dock->setMinimumWidth(320);
+            window_.resize(1080, 900);
+            QCoreApplication::processEvents();
+            if (!dock->grab().save(evidence)) return fail(__LINE__);
+        }
+        const auto link_revision = project.revision();
+        kept->click();
+        if (viewport_.selected_object() != ids[5] || project.revision() != link_revision ||
+            !bone_constraints_->isHidden() || !bone_rows_->isHidden() ||
+            QApplication::focusWidget() != constraint_sections_[0].toggle) return fail(__LINE__);
+        viewport_.select_object(free);
+        refresh();
+        if (!labels().isEmpty() || bone_constraints_empty_->isHidden()) return fail(__LINE__);
+        // Add constraint offers the same commands as the other Add menus.
+        auto* menu = add_constraint_->menu();
+        QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
+        if (menu->actions().size() != static_cast<qsizetype>(std::size(ui::add_constraints)) ||
+            !std::ranges::all_of(menu->actions(), &QAction::isEnabled)) return fail(__LINE__);
+        // Several bones show mixed values and change in one step. A mixed type selection hides the section.
+        viewport_.select_objects({upper, lower});
+        refresh();
+        const auto pair_revision = project.revision();
+        if (!actions_.available("rig.bone_length") || !bone_constraints_->isHidden() ||
+            !dynamic_cast<PropertySpinBox*>(row_editor("bone.length"))->prefix().contains("Mixed") ||
+            !enter_row_number("bone.length", 33) || project.revision() != pair_revision + 1 ||
+            bone_of(upper).length != 33 || bone_of(lower).length != 33 || !project.undo() ||
+            bone_of(upper).length != 40 || bone_of(lower).length != 25) return fail(__LINE__);
+        viewport_.select_objects({upper, ids[6]});
+        refresh();
+        if (actions_.available("rig.bone_length") || !bone_rows_->isHidden() || !slot_rows_->isHidden())
+            return fail(__LINE__);
+        // An edit prepared for an older revision is dropped.
+        viewport_.select_object(upper);
+        refresh();
+        auto* stale = dynamic_cast<PropertySpinBox*>(row_editor("bone.length"));
+        if (!project.execute(RenameObject{free, "Free"})) return fail(__LINE__);
+        const auto current = project.revision();
+        stale->setValue(77);
+        QMetaObject::invokeMethod(stale, "editingFinished", Qt::DirectConnection);
+        refresh();
+        if (project.revision() != current || bone_of(upper).length != 40 || stale->value() != 40) return fail(__LINE__);
+        // In a character pose the length belongs to the character and the master stays unchanged.
+        const auto master = project.object(upper);
+        viewport_.preview_character(ids[7]);
+        viewport_.set_pose_mode(true);
+        viewport_.select_object(upper);
+        refresh();
+        const auto override_length = [&]() -> std::optional<double> {
+            const auto bones = std::get<CharacterDefinition>(project.object(ids[7])->rig).bones;
+            const auto found = bones.find(upper);
+            return found == bones.end() ? std::nullopt : found->second.length;
+        };
+        if (!viewport_.authoring_pose() || actions_.available("rig.bone_length") || row_editor("bone.inheritance") ||
+            row_editor("bone.visible") || add_constraint_->isEnabled() || bone_rows_->reset_button("bone.length") ||
+            !enter_row_number("bone.length", 55) || override_length() != 55 || project.object(upper) != master)
+            return fail(__LINE__);
+        refresh();
+        if (!bone_rows_->label("bone.length")->text().contains("override") || !bone_rows_->reset_button("bone.length"))
+            return fail(__LINE__);
+        bone_rows_->reset_button("bone.length")->click();
+        if (override_length() || project.object(upper) != master ||
+            dynamic_cast<PropertySpinBox*>(row_editor("bone.length"))->value() != 40) return fail(__LINE__);
+        viewport_.set_pose_mode(false);
+        viewport_.preview_character({});
+        // Animate has no keyable bone fields here. The constraint links stay available.
+        viewport_.select_object(upper);
+        if (!actions_.invoke("animation.mode") || !property_animation_ ||
+            !property_animation_->exercise_ffd_reopened_clip(ids[8], 0)) return fail(__LINE__);
+        viewport_.select_object(upper);
+        refresh();
+        if (!bone_rows_->isHidden() || bone_constraints_->isHidden() || bone_constraint_links_.size() != 1 ||
+            add_constraint_->isEnabled() || actions_.available("rig.bone_length") || !actions_.invoke("animation.mode"))
+            return fail(__LINE__);
+        qInfo("Bone fields verified for values, history, focus order, constraint links, mixed selection, stale edits and overrides");
+        return true;
     }
     bool exercise_slot_inspector() {
         const auto fail = [this](int line) {
@@ -4215,12 +4400,12 @@ class RigControls {
                 return std::get<SlotDefinition>(record.rig) == expected && record.parent == ids[1];
             };
         };
-        if (!edits([&] { return choose_slot_row("slot.parent", "Other"); }, [&](const ObjectRecord& record) {
+        if (!edits([&] { return choose_row("slot.parent", "Other"); }, [&](const ObjectRecord& record) {
                 return record.parent == ids[2] && std::get<SlotDefinition>(record.rig) == SlotDefinition{0, "art"};
             })) return fail(__LINE__);
-        if (!edits([&] { return choose_slot_row("slot.key", "Hidden"); },
+        if (!edits([&] { return choose_row("slot.key", "Hidden"); },
                    with([](SlotDefinition& slot) { slot.key.clear(); }))) return fail(__LINE__);
-        if (!edits([&] { return choose_slot_row("slot.blend", "Screen"); },
+        if (!edits([&] { return choose_row("slot.blend", "Screen"); },
                    with([](SlotDefinition& slot) { slot.blend = RigBlend::screen; }))) return fail(__LINE__);
         if (!edits([&] {
                 auto* visible = slot_rows_->editor("slot.visible");
@@ -4231,13 +4416,13 @@ class RigControls {
                 }
                 return true;
             }, with([](SlotDefinition& slot) { slot.visible = false; }))) return fail(__LINE__);
-        if (!edits([&] { return enter_slot_number("slot.order", 7); },
+        if (!edits([&] { return enter_row_number("slot.order", 7); },
                    with([](SlotDefinition& slot) { slot.order = 7; }))) return fail(__LINE__);
         const std::array colors{
             std::pair{"slot.red", 0}, std::pair{"slot.green", 1}, std::pair{"slot.blue", 2}, std::pair{"slot.alpha", 3},
             std::pair{"slot.secondary_red", 4}, std::pair{"slot.secondary_green", 5}, std::pair{"slot.secondary_blue", 6}};
         for (const auto& [field, index] : colors)
-            if (!edits([&] { return enter_slot_number(field, 0.123456); }, with([channel = index](SlotDefinition& slot) {
+            if (!edits([&] { return enter_row_number(field, 0.123456); }, with([channel = index](SlotDefinition& slot) {
                     if (channel < 4) slot.tint[static_cast<std::size_t>(channel)] = 0.123456;
                     else slot.secondary_tint[static_cast<std::size_t>(channel - 4)] = 0.123456;
                 }))) return fail(__LINE__);
@@ -4254,15 +4439,15 @@ class RigControls {
             }, with([](SlotDefinition& slot) { slot.order = -3; }))) return fail(__LINE__);
         // An unchanged field adds no history.
         const auto idle = project.revision();
-        if (!enter_slot_number("slot.order", 0) || !choose_slot_row("slot.blend", "Normal") ||
+        if (!enter_row_number("slot.order", 0) || !choose_row("slot.blend", "Normal") ||
             project.revision() != idle) return fail(__LINE__);
         // A rejected edit keeps the document, restores the value and shows the reason until the next edit.
         auto* red = dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.red"));
         red->setMaximum(5);
-        if (!enter_slot_number("slot.red", 5) || project.revision() != idle || slot_rows_->problem().isEmpty() ||
+        if (!enter_row_number("slot.red", 5) || project.revision() != idle || slot_rows_->problem().isEmpty() ||
             red->value() != 1) return fail(__LINE__);
         red->setMaximum(1);
-        if (!enter_slot_number("slot.red", 0.5) || !slot_rows_->problem().isEmpty() || !project.undo())
+        if (!enter_row_number("slot.red", 0.5) || !slot_rows_->problem().isEmpty() || !project.undo())
             return fail(__LINE__);
         refresh();
         // The wheel scrolls the panel unless the field has focus.
@@ -4277,7 +4462,7 @@ class RigControls {
         if (project.revision() != scroll_revision || slot_of(a) != SlotDefinition{0, "art"} || red->value() != 1 ||
             qobject_cast<QComboBox*>(slot_rows_->editor("slot.blend"))->currentIndex() != 0) return fail(__LINE__);
         // Reset appears only for a changed value.
-        if (slot_rows_->reset_button("slot.blend") || !choose_slot_row("slot.blend", "Multiply") ||
+        if (slot_rows_->reset_button("slot.blend") || !choose_row("slot.blend", "Multiply") ||
             !slot_rows_->reset_button("slot.blend")) return fail(__LINE__);
         slot_rows_->reset_button("slot.blend")->click();
         if (slot_of(a).blend != RigBlend::normal || slot_rows_->reset_button("slot.blend") ||
@@ -4306,7 +4491,7 @@ class RigControls {
         if (!drag(false) || !drag(true) || !project.undo()) return fail(__LINE__);
         refresh();
         // Tab visits the fields in their visual order, and every field is named.
-        if (slot_rows_->reset_button("slot.key") || !choose_slot_row("slot.blend", "Multiply")) return fail(__LINE__);
+        if (slot_rows_->reset_button("slot.key") || !choose_row("slot.blend", "Multiply")) return fail(__LINE__);
         const auto sequence = slot_rows_->focus_order();
         if (sequence.size() != 16 || !std::ranges::contains(sequence, static_cast<QWidget*>(slot_rows_->reset_button("slot.blend"))))
             return fail(__LINE__);
@@ -4341,7 +4526,7 @@ class RigControls {
         const auto pair_revision = project.revision();
         if (!dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.order"))->prefix().contains("Mixed") ||
             qobject_cast<QComboBox*>(slot_rows_->editor("slot.key"))->currentIndex() != -1 ||
-            !choose_slot_row("slot.blend", "Additive") || project.revision() != pair_revision + 1 ||
+            !choose_row("slot.blend", "Additive") || project.revision() != pair_revision + 1 ||
             slot_of(a).blend != RigBlend::additive || slot_of(b).blend != RigBlend::additive ||
             !project.undo()) return fail(__LINE__);
         // Other types keep their own fields.
@@ -4359,8 +4544,8 @@ class RigControls {
             slot_rows_->editor("slot.secondary_red") || actions_.available("rig.slot_configure") ||
             slot_rows_->reset_button("slot.key")) return fail(__LINE__);
         const auto staged = project.revision();
-        if (!actions_.invoke("rig.slot_attachment") || !choose_slot_row("slot.key", "Hidden") ||
-            !enter_slot_number("slot.red", 0.25) || project.revision() != staged ||
+        if (!actions_.invoke("rig.slot_attachment") || !choose_row("slot.key", "Hidden") ||
+            !enter_row_number("slot.red", 0.25) || project.revision() != staged ||
             !actions_.invoke("animation.key_edited") || project.revision() != staged + 1 || project.object(a) != setup)
             return fail(__LINE__);
         refresh();
@@ -4371,7 +4556,7 @@ class RigControls {
         const auto shown_red = [&] { return dynamic_cast<PropertySpinBox*>(slot_rows_->editor("slot.red"))->value(); };
         if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 24000)) return fail(__LINE__);
         refresh();
-        if (slot_rows_->label("slot.red")->text().contains("◆") || !enter_slot_number("slot.red", 0.75) ||
+        if (slot_rows_->label("slot.red")->text().contains("◆") || !enter_row_number("slot.red", 0.75) ||
             shown_red() != 0.75 || !actions_.invoke("animation.key_edited")) return fail(__LINE__);
         const auto two_keys = project.revision();
         if (!property_animation_->exercise_ffd_reopened_clip(ids[8], 0)) return fail(__LINE__);
@@ -4468,7 +4653,7 @@ class RigControls {
         const auto revision = project.revision();
         const auto depth = project.history_usage().undo_entries;
         viewport_.select_object(slot);
-        if (!actions_.invoke("rig.slot_configure") || !enter_slot_number("slot.secondary_red", 1) ||
+        if (!actions_.invoke("rig.slot_configure") || !enter_row_number("slot.secondary_red", 1) ||
             project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
             return fail(__LINE__);
         const auto authored = project.object(slot);
@@ -4794,7 +4979,7 @@ class RigControls {
             !property_animation_->exercise_ffd_reopened_clip(ids[8], 24000)) return fail(__LINE__);
         viewport_.select_object(ids[2]);
         const auto before_key = project.revision();
-        if (!actions_.invoke("rig.slot_attachment") || !choose_slot_row("slot.key", "Hidden") ||
+        if (!actions_.invoke("rig.slot_attachment") || !choose_row("slot.key", "Hidden") ||
             project.revision() != before_key || !actions_.invoke("animation.key_edited") ||
             project.revision() != before_key + 1) return fail(__LINE__);
         const auto keyed = project.object(ids[8]);
@@ -5340,7 +5525,7 @@ class RigControls {
         viewport_.select_object(ids[2]);
         const auto before_key = project.revision();
         const auto before_history = project.history_usage();
-        if (!actions_.invoke("rig.slot_attachment") || !choose_slot_row("slot.key", "B") ||
+        if (!actions_.invoke("rig.slot_attachment") || !choose_row("slot.key", "B") ||
             !matches(b, {{16,20},{16,23},{13,20}}, {13,20}, {16,23}) ||
             project.revision() != before_key || !actions_.invoke("animation.key_edited") ||
             project.revision() != before_key + 1 ||
@@ -5705,12 +5890,10 @@ class RigControls {
         const auto bone = created_rig->created_objects[1], aim = created_rig->created_objects[2];
         viewport_.select_object(bone);
         refresh();
-        if (!set_number(2, 13.5) || std::get<BoneDefinition>(project.object(bone)->rig).length != 13.5)
+        if (!enter_row_number("bone.length", 13.5) || std::get<BoneDefinition>(project.object(bone)->rig).length != 13.5)
             return false;
-        inheritance_->setCurrentIndex(static_cast<int>(Inheritance::translation_only));
-        QMetaObject::invokeMethod(inheritance_, "activated", Qt::DirectConnection,
-                                  Q_ARG(int, static_cast<int>(Inheritance::translation_only)));
-        if (std::get<BoneDefinition>(project.object(bone)->rig).inheritance != Inheritance::translation_only)
+        if (!choose_row("bone.inheritance", "Translation only") ||
+            std::get<BoneDefinition>(project.object(bone)->rig).inheritance != Inheritance::translation_only)
             return false;
         viewport_.select_object(aim);
         refresh();
@@ -5797,7 +5980,8 @@ class RigControls {
             !project.undo()) { qWarning("Numeric atomic commit failed"); return false; }
         refresh();
         qInfo("Numeric drag verified preview without mutation, Escape and one-step grouped commit");
-        if (numeric_[2]->prefix().isEmpty() || name_->isEnabled()) {
+        auto* length = dynamic_cast<PropertySpinBox*>(row_editor("bone.length"));
+        if (!length || length->prefix().isEmpty() || name_->isEnabled()) {
             qWarning() << "Expected mixed bone length and disabled name";
             return false;
         }
@@ -5821,8 +6005,8 @@ class RigControls {
         qInfo().nospace() << "Selection and Inspector refresh (60 samples): median " << samples[29]
                           << " ms, P95 " << samples[56] << " ms, P99 " << samples[59] << " ms";
         const auto before_batch = project.revision();
-        numeric_[2]->selectAll();
-        auto* input = numeric_[2]->findChild<QLineEdit*>();
+        length->selectAll();
+        auto* input = length->findChild<QLineEdit*>();
         QKeyEvent digit2(QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, "2");
         QKeyEvent digit3(QEvent::KeyPress, Qt::Key_3, Qt::NoModifier, "3");
         QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
@@ -5830,7 +6014,7 @@ class RigControls {
         QCoreApplication::sendEvent(input, &digit3);
         QCoreApplication::sendEvent(input, &enter);
         refresh();
-        if (project.revision() != before_batch + 1 || !numeric_[2]->prefix().isEmpty() ||
+        if (project.revision() != before_batch + 1 || !length->prefix().isEmpty() ||
             std::get<BoneDefinition>(project.object(bone)->rig).length != 23 ||
             std::get<BoneDefinition>(project.object(sibling)->rig).length != 23 ||
             !project.undo() || std::get<BoneDefinition>(project.object(bone)->rig).length != 13.5 ||
@@ -6378,7 +6562,8 @@ class RigControls {
         inspected_objects_.assign(selected_ids.begin(), selected_ids.end());
         property_revision_ = project.revision();
         property_session_ = viewport_.project_session();
-        if (context_changed) slot_rows_->set_problem({});
+        if (context_changed)
+            for (auto* rows : {bone_rows_, slot_rows_}) rows->set_problem({});
         if (refresh_layout) {
             publish_authoring_context(animate, posed, clip);
             auto scopes = QStringList{};
@@ -6396,7 +6581,8 @@ class RigControls {
             refresh_properties(animate, posed);
         } else {
             // Playhead moves, staged keys and rejected edits change values without a new revision.
-            if (slot_rows_shown_) slot_rows_->refresh();
+            if (property_rows_shown_)
+                for (auto* rows : {bone_rows_, slot_rows_}) rows->refresh();
             display_property();
         }
         refresh_key_state(animate);
@@ -6416,10 +6602,7 @@ class RigControls {
         const bool local_record = inspector_local_selection_;
         name_->setEnabled(local_record && !animate && !posed);
         name_->setText(record ? QString::fromStdString(record->name) : QString{});
-        const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
         const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
-        inheritance_->setEnabled(local_record && bone && !animate && !posed);
-        inheritance_->setCurrentIndex(bone ? static_cast<int>(bone->inheritance) : -1);
         enabled_->setEnabled(local_record && constraint && !animate && !posed && !viewport_.previewed_character());
         enabled_->setChecked(constraint && constraint->enabled);
         configure_constraint_->setVisible(constraint != nullptr);
@@ -6578,19 +6761,18 @@ class RigControls {
             }
         }
         transform_group_->setVisible(transforms);
-        const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
         const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
-        property_fields_->setRowVisible(inheritance_, bone && inheritance_->isEnabled());
         property_fields_->setRowVisible(enabled_, constraint && enabled_->isEnabled());
         const bool show_constraint = constraint != nullptr && inspected_objects_.size() == 1;
         property_fields_->setRowVisible(property_selector_, !show_constraint && property_selector_->count() > 0);
         property_fields_->setRowVisible(property_input_, property_selector_->count() > 0);
         property_fields_->setRowVisible(property_reset_, property_reset_->isEnabled());
-        if (slot_rows_shown_) {
+        if (property_rows_shown_) {
             // The rows show the same fields in place.
             property_fields_->setRowVisible(property_selector_, false);
             property_fields_->setRowVisible(property_input_, false);
             property_fields_->setRowVisible(property_reset_, false);
+            property_fields_->setRowVisible(numeric_[2], false);
             property_fields_->setRowVisible(numeric_[4], false);
             contextual = false;
         }
@@ -6688,7 +6870,10 @@ class RigControls {
         if (const auto index = property_selector_->findData(previous); index >= 0)
             property_selector_->setCurrentIndex(index);
         slot_options_.clear();
-        slot_rows_shown_ = slot_rows_->refresh();
+        // Every group refreshes, so a previous type's rows hide.
+        const bool bone_shown = bone_rows_->refresh();
+        property_rows_shown_ = slot_rows_->refresh() || bone_shown;
+        refresh_bone_constraints();
         display_property();
     }
     bool property_applies(const inspector::Property& field, std::span<const ObjectRecord> records, bool animate,
@@ -6705,8 +6890,14 @@ class RigControls {
         });
     }
 
-    // Slot section. Its rows replace the slot and attachment dialogs.
-    void build_slot_rows(QWidget& parent, QVBoxLayout& layout) {
+    // Bone and slot sections. Their rows replace the matching dialogs.
+    void build_property_rows(QWidget& parent, QVBoxLayout& layout) {
+        static constexpr inspector::RowSpec bone[] = {
+            {"bone.length", "Length"}, {"bone.inheritance", "Inheritance"}, {"bone.visible", "Visible"}};
+        static constexpr inspector::SectionSpec bone_sections[] = {{"Bone", bone}};
+        bone_rows_ = make_property_rows("bone", bone_sections, parent);
+        layout.addWidget(bone_rows_);
+        build_bone_constraints(parent, layout);
         static constexpr inspector::RowSpec slot[] = {
             {"slot.parent", "Bone"}, {"slot.key", "Image"}, {"slot.blend", "Blend"}, {"slot.visible", "Visible"},
             {"slot.order", "Draw order"}, {"slot.tint", "Tint"}};
@@ -6715,12 +6906,27 @@ class RigControls {
             {"slot.alpha", "Tint alpha"}, {"slot.secondary_red", "Secondary red"},
             {"slot.secondary_green", "Secondary green"}, {"slot.secondary_blue", "Secondary blue"}};
         static constexpr inspector::SectionSpec sections[] = {{"Slot", slot}, {"Color", color}};
-        slot_rows_ = new inspector::PropertyRows("slot", sections, {
+        slot_rows_ = make_property_rows("slot", sections, parent);
+        layout.addWidget(slot_rows_);
+    }
+    inspector::PropertyRows* make_property_rows(const QString& name, std::span<const inspector::SectionSpec> sections,
+                                                QWidget& parent) {
+        const auto report = [this](auto apply) {
+            property_problem_.clear();
+            apply();
+            for (auto* rows : {bone_rows_, slot_rows_}) rows->set_problem(property_problem_);
+        };
+        return new inspector::PropertyRows(name, sections, {
             [this](const inspector::Property& field) { return row_state(field); },
-            [this](const inspector::Property& field, const inspector::Value& value) {
-                property_problem_.clear();
-                apply_property(field, value);
-                slot_rows_->set_problem(property_problem_);
+            [this, report](const inspector::Property& field, const inspector::Value& value) {
+                report([&] { apply_property(field, value); });
+            },
+            [this, report](const inspector::Property& field) {
+                const auto state = row_state(field);
+                if (!state) return;
+                if (state->overridden) report([&] { apply_property(field, state->value, true); });
+                else if (const auto initial = field.default_value ? field.default_value() : std::nullopt)
+                    report([&] { apply_property(field, *initial); });
             },
             [this](const inspector::Property& field) {
                 const auto state = row_state(field);
@@ -6738,20 +6944,102 @@ class RigControls {
                 return property_scrub_ ? std::optional{property_scrub_->value} : std::nullopt;
             },
             [this](bool apply) { finish_property_scrub(apply); }}, &parent);
-        layout.addWidget(slot_rows_);
     }
-    void reveal_slot_field(const QString& field) {
+    // Lists the constraints that move the selected bone. Each entry selects its constraint.
+    void build_bone_constraints(QWidget& parent, QVBoxLayout& layout) {
+        bone_constraints_ = new QWidget(&parent);
+        bone_constraints_->setObjectName("dynamo.inspector.bone.constraints");
+        auto* column = new QVBoxLayout(bone_constraints_);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(4);
+        auto* body = new QWidget(bone_constraints_);
+        bone_constraints_toggle_ = inspector::section_toggle("Constraints", *body, *bone_constraints_);
+        column->addWidget(bone_constraints_toggle_);
+        column->addWidget(body);
+        bone_constraint_rows_ = new QVBoxLayout(body);
+        bone_constraint_rows_->setContentsMargins(12, 0, 0, 2);
+        bone_constraints_empty_ = new QLabel("No constraint moves this bone.", body);
+        bone_constraints_empty_->setWordWrap(true);
+        bone_constraint_rows_->addWidget(bone_constraints_empty_);
+        add_constraint_ = new QPushButton("Add constraint", body);
+        add_constraint_->setObjectName("dynamo.inspector.bone.add-constraint");
+        add_constraint_->setFocusPolicy(Qt::StrongFocus);
+        auto* menu = new QMenu(add_constraint_);
+        menu->setToolTipsVisible(true);
+        QObject::connect(menu, &QMenu::aboutToShow, &connection_context_, [this, menu] {
+            menu->clear();
+            ui::add_commands(*menu, actions_, ui::add_constraints);
+        });
+        add_constraint_->setMenu(menu);
+        bone_constraint_rows_->addWidget(add_constraint_);
+        bone_constraints_->hide();
+        layout.addWidget(bone_constraints_);
+    }
+    void refresh_bone_constraints() {
+        static constexpr std::array kinds{"Aim / One-Bone IK", "Two-Bone IK", "Transform", "Path", "Physics"};
+        const auto bone = inspected_objects_.size() == 1 ? viewport_.document().object(inspected_objects_.front())
+                                                         : std::nullopt;
+        const bool shown = bone && std::holds_alternative<BoneDefinition>(bone->rig);
+        bone_constraints_->setVisible(shown);
+        if (!shown) return;
+        add_constraint_->setEnabled(master_setup());
+        std::vector<BoneConstraint> entries;
+        for (const auto& record : rig_records<ConstraintDefinition>(skeleton_owner(bone->id))) {
+            const auto& constraint = std::get<ConstraintDefinition>(record.rig);
+            if (constraint.bone != bone->id && constraint.child != bone->id &&
+                std::ranges::find(constraint.path_bones, bone->id) == constraint.path_bones.end()) continue;
+            entries.push_back({record.id,
+                QStringLiteral("%1 · %2%3").arg(QString::fromStdString(record.name),
+                    QString::fromLatin1(kinds.at(static_cast<std::size_t>(constraint.kind))),
+                    constraint.enabled ? QString{} : QStringLiteral(" · off")),
+                describe_constraint(constraint)});
+        }
+        // Keep the buttons, and keyboard focus with them, while the list stays the same.
+        if (entries == bone_constraint_entries_) return;
+        bone_constraint_entries_ = std::move(entries);
+        for (auto* button : bone_constraint_links_) {
+            button->hide();
+            button->deleteLater();
+        }
+        bone_constraint_links_.clear();
+        bone_constraints_empty_->setVisible(bone_constraint_entries_.empty());
+        QWidget* last = bone_constraints_toggle_;
+        for (const auto& entry : bone_constraint_entries_) {
+            auto* link = new QPushButton(add_constraint_->parentWidget());
+            // A name may contain an ampersand, which would otherwise mark a mnemonic.
+            link->setText(QString(entry.label).replace("&", "&&"));
+            link->setAccessibleName("Select constraint " + entry.label);
+            link->setToolTip(entry.detail);
+            link->setFocusPolicy(Qt::StrongFocus);
+            // A long name must not widen the panel.
+            link->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            QObject::connect(link, &QPushButton::clicked, &connection_context_, [this, id = entry.id] {
+                if (!viewport_.document().object(id)) return;
+                viewport_.select_object(id);
+                refresh();
+                constraint_sections_[0].toggle->setFocus(Qt::OtherFocusReason);
+            });
+            bone_constraint_rows_->insertWidget(bone_constraint_rows_->count() - 1, link);
+            link->show();
+            QWidget::setTabOrder(last, link);
+            last = link;
+            bone_constraint_links_.push_back(link);
+        }
+        QWidget::setTabOrder(last, add_constraint_);
+    }
+    void reveal_field(const QString& field) {
         refresh();
         auto* dock = window_.findChild<QDockWidget*>("inspector");
         dock->show();
         dock->raise();
-        static_cast<void>(slot_rows_->reveal(field));
+        for (auto* rows : {bone_rows_, slot_rows_})
+            if (rows->reveal(field)) break;
     }
     std::optional<inspector::FieldState> row_state(const inspector::Property& field) const {
         std::vector<ObjectRecord> records;
         for (const auto id : inspected_objects_) {
             auto record = viewport_.inspector_source(id);
-            if (!record || !std::holds_alternative<SlotDefinition>(record->rig)) return std::nullopt;
+            if (!record) return std::nullopt;
             records.push_back(std::move(*record));
         }
         const auto animate = animating_();
@@ -6763,9 +7051,13 @@ class RigControls {
         state.mixed = current->mixed;
         state.keys = current->keys;
         state.objects = records.size();
-        state.writable = field.write && inspector_local_selection_;
+        const bool posed = viewport_.authoring_pose() && !animate;
+        const bool character = posed && viewport_.previewed_character();
+        state.writable = field.write && (character || (inspector_local_selection_ && !posed));
         const auto initial = field.default_value ? field.default_value() : std::nullopt;
-        state.resettable = !animate && initial && (state.mixed || *initial != state.value);
+        state.overridden = current->overridden > 0;
+        state.resettable = character ? state.overridden
+                                     : !animate && initial && (state.mixed || *initial != state.value);
         if (field.id == "slot.parent") {
             const auto owner = skeleton_owner(records.front().id);
             state.writable = state.writable && master_setup() && owner &&
@@ -7230,8 +7522,6 @@ class RigControls {
     void refresh_multiple(const Project& project, bool animate) {
         name_->clear();
         name_->setEnabled(false);
-        inheritance_->setCurrentIndex(-1);
-        inheritance_->setEnabled(false);
         enabled_->setChecked(false);
         enabled_->setEnabled(false);
         for (std::size_t field = 0; field < numeric_.size(); ++field) {
@@ -10486,7 +10776,6 @@ class RigControls {
         ObjectId character;
     };
     std::optional<TreeMove> tree_move_;
-    QComboBox* inheritance_{};
     QCheckBox* enabled_{};
     QComboBox* kind_filter_{};
     QLabel* selection_visibility_{};
@@ -10500,8 +10789,20 @@ class RigControls {
     QListWidget* controls_list_ = nullptr;
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;
-    inspector::PropertyRows* slot_rows_{};
-    bool slot_rows_shown_ = false;
+    inspector::PropertyRows *bone_rows_{}, *slot_rows_{};
+    bool property_rows_shown_ = false;
+    struct BoneConstraint {
+        ObjectId id;
+        QString label, detail;
+        bool operator==(const BoneConstraint&) const = default;
+    };
+    std::vector<BoneConstraint> bone_constraint_entries_;
+    std::vector<QPushButton*> bone_constraint_links_;
+    QWidget* bone_constraints_{};
+    QToolButton* bone_constraints_toggle_{};
+    QVBoxLayout* bone_constraint_rows_{};
+    QLabel* bone_constraints_empty_{};
+    QPushButton* add_constraint_{};
     /// Project choices for the shown slot fields, read once per revision and selection.
     mutable std::map<QString, std::vector<std::pair<QString, inspector::Value>>> slot_options_;
     QString property_problem_;

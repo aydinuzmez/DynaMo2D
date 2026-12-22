@@ -1,4 +1,5 @@
 #include "property_rows.hpp"
+#include "tool_strip.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -49,6 +50,24 @@ const Property& find_property(const QString& id) {
 
 } // namespace
 
+QToolButton* section_toggle(const QString& title, QWidget& body, QWidget& parent) {
+    auto* toggle = new QToolButton(&parent);
+    toggle->setText(title);
+    toggle->setAccessibleName(title + " section");
+    toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    toggle->setCheckable(true);
+    toggle->setChecked(true);
+    toggle->setArrowType(Qt::DownArrow);
+    toggle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    // macOS skips tab-only buttons unless full keyboard navigation is on.
+    toggle->setFocusPolicy(Qt::StrongFocus);
+    QObject::connect(toggle, &QToolButton::toggled, &body, [toggle, &body](bool open) {
+        toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+        body.setVisible(open);
+    });
+    return toggle;
+}
+
 void ScrubLabel::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || !start) return;
     setFocusPolicy(Qt::ClickFocus);
@@ -98,28 +117,14 @@ PropertyRows::PropertyRows(QString name, std::span<const SectionSpec> sections, 
     column->setSpacing(4);
     for (const auto& spec : sections) {
         Section section;
-        section.toggle = new QToolButton(this);
-        section.toggle->setText(QString::fromUtf8(spec.title));
-        section.toggle->setObjectName(objectName() + "." + QString::fromUtf8(spec.title).toLower() + ".toggle");
-        section.toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        section.toggle->setCheckable(true);
-        section.toggle->setAccessibleName(QString::fromUtf8(spec.title) + " section");
-        // macOS skips tab-only buttons unless full keyboard navigation is on.
-        section.toggle->setFocusPolicy(Qt::StrongFocus);
-        section.toggle->setChecked(true);
-        section.toggle->setArrowType(Qt::DownArrow);
-        section.toggle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         section.body = new QWidget(this);
+        section.toggle = section_toggle(QString::fromUtf8(spec.title), *section.body, *this);
+        section.toggle->setObjectName(objectName() + "." + QString::fromUtf8(spec.title).toLower() + ".toggle");
         section.form = new QFormLayout(section.body);
         section.form->setContentsMargins(12, 0, 0, 2);
         section.form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
         column->addWidget(section.toggle);
         column->addWidget(section.body);
-        connect(section.toggle, &QToolButton::toggled, section.body,
-                [toggle = section.toggle, body = section.body](bool open) {
-                    toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
-                    body->setVisible(open);
-                });
         sections_.push_back(section);
         for (const auto& row : spec.rows) {
             auto& added = rows_.emplace_back();
@@ -201,19 +206,16 @@ void PropertyRows::build(Row& row) {
     row.reset = new QToolButton;
     row.reset->setText(QStringLiteral("↺"));
     row.reset->setAutoRaise(true);
-    row.reset->setFocusPolicy(Qt::StrongFocus);
+    keep_viewport_focus(*row.reset);
     row.reset->setObjectName(name + ".reset");
-    row.reset->setAccessibleName("Reset " + row.title);
-    row.reset->setToolTip("Reset " + row.title);
     auto policy = row.reset->sizePolicy();
     policy.setRetainSizeWhenHidden(true);
     row.reset->setSizePolicy(policy);
     connect(row.reset, &QToolButton::clicked, this, [this, &row] {
-        auto value = row.field->default_value ? row.field->default_value() : std::nullopt;
-        if (!value) return;
+        if (!row.state || !row.state->writable) return;
         // The button hides after the reset. Keep keyboard focus on the row.
-        row.editor->setFocus(Qt::OtherFocusReason);
-        commit(row, *value);
+        if (row.reset->hasFocus()) row.editor->setFocus(Qt::OtherFocusReason);
+        callbacks_.reset(*row.field);
     });
 
     row.holder = new QWidget(sections_[row.section].body);
@@ -249,10 +251,15 @@ void PropertyRows::show(Row& row) {
     const QSignalBlocker blocked(row.editor);
     row.editor->setEnabled(state.writable);
     row.reset->setVisible(state.writable && state.resettable);
-    row.label->setText(state.keys == 0 ? row.title
-                                       : row.title + (state.keys == state.objects ? QStringLiteral(" ◆")
-                                                                                  : QStringLiteral(" ◇")));
-    const auto detail = state.keys == 0 ? QString{}
+    const auto reset = (state.overridden ? "Use the master value for " : "Reset ") + row.title;
+    row.reset->setAccessibleName(reset);
+    row.reset->setToolTip(reset);
+    row.label->setText(state.overridden ? row.title + QStringLiteral(" · override")
+                       : state.keys == 0 ? row.title
+                                         : row.title + (state.keys == state.objects ? QStringLiteral(" ◆")
+                                                                                    : QStringLiteral(" ◇")));
+    const auto detail = state.overridden ? QStringLiteral("Replaces the master value for this character")
+        : state.keys == 0 ? QString{}
         : QStringLiteral("%1 of %2 selected objects have a key at the playhead").arg(state.keys).arg(state.objects);
     row.editor->setAccessibleDescription(state.mixed ? QStringLiteral("Mixed values. ") + detail : detail);
     row.editor->setToolTip(detail);
