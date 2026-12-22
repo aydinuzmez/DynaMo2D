@@ -106,6 +106,10 @@ QToolButton* section_toggle(const QString& title, QWidget& body, QWidget& parent
     return toggle;
 }
 
+void guard_wheel(QWidget& editor) {
+    editor.installEventFilter(new WheelGuard(&editor));
+}
+
 void ScrubLabel::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton || !start) return;
     setFocusPolicy(Qt::ClickFocus);
@@ -244,7 +248,7 @@ void PropertyRows::build(Row& row) {
     row.editor->setObjectName(name);
     row.editor->setAccessibleName(row.title);
     row.editor->setFocusPolicy(Qt::StrongFocus);
-    row.editor->installEventFilter(new WheelGuard(row.editor));
+    guard_wheel(*row.editor);
 
     row.reset = new QToolButton;
     row.reset->setText(QStringLiteral("↺"));
@@ -268,7 +272,7 @@ void PropertyRows::build(Row& row) {
     if (row.slider) {
         row.slider->setObjectName(name + ".slider");
         row.slider->setAccessibleName(row.title + " slider");
-        row.slider->installEventFilter(new WheelGuard(row.slider));
+        guard_wheel(*row.slider);
         connect(row.slider, &QSlider::valueChanged, this, [this, &row](int value) {
             commit(row, static_cast<double>(value) / slider_steps);
         });

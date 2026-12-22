@@ -16,8 +16,8 @@ class QToolButton;
 
 namespace foundation::inspector {
 
-/// Edits an ordered list of project references, such as the bones on a path or the frames of a sequence.
-/// The owner writes the project. The list reports each complete new order.
+/// Edits a list of project references, such as the bones on a path, the frames of a sequence or the images of a skin.
+/// The owner writes the project. The list reports each complete new content.
 class OrderedList final : public QWidget {
   public:
     using Entry = std::pair<QString, Value>;
@@ -33,6 +33,8 @@ class OrderedList final : public QWidget {
         std::size_t maximum = std::numeric_limits<std::size_t>::max();
         /// Offers each choice only once.
         bool unique = false;
+        /// Numbers the entries and offers to move them. Turn off where the order has no meaning.
+        bool ordered = true;
     };
     OrderedList(const QString& name, Options options, Commit commit, QWidget* parent);
 
@@ -40,6 +42,8 @@ class OrderedList final : public QWidget {
     void set(std::vector<Entry> choices, std::vector<Entry> items);
     /// Opens the section and gives the list, or the add button of an empty list, keyboard focus.
     void reveal();
+    /// Adds a widget below the buttons, such as fields for the current entry.
+    void append(QWidget& widget);
 
     [[nodiscard]] QListWidget& list() const { return *list_; }
     [[nodiscard]] QPushButton& add() const { return *add_; }
@@ -59,6 +63,7 @@ class OrderedList final : public QWidget {
     std::vector<Entry> choices_, items_;
     std::optional<int> next_row_;
     QToolButton* toggle_{};
+    QWidget* body_{};
     QListWidget* list_{};
     QPushButton* add_{};
     QToolButton *up_{}, *down_{}, *remove_{};

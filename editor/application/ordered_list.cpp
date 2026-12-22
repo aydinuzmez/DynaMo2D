@@ -18,7 +18,7 @@ OrderedList::OrderedList(const QString& name, Options options, Commit commit, QW
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(4);
-    auto* body = new QWidget(this);
+    auto* body = body_ = new QWidget(this);
     toggle_ = section_toggle(options_.title, *body, *this);
     column->addWidget(toggle_);
     column->addWidget(body);
@@ -26,7 +26,7 @@ OrderedList::OrderedList(const QString& name, Options options, Commit commit, QW
     rows->setContentsMargins(12, 0, 0, 2);
     list_ = new QListWidget(body);
     list_->setObjectName(name + ".list");
-    list_->setAccessibleName(options_.title + " in order");
+    list_->setAccessibleName(options_.ordered ? options_.title + " in order" : options_.title);
     list_->setToolTip(options_.hint);
     // Arrow keys choose an entry instead of running editor shortcuts.
     list_->setProperty("dynamo.localInput", true);
@@ -66,6 +66,8 @@ OrderedList::OrderedList(const QString& name, Options options, Commit commit, QW
     up_ = button(QStringLiteral("↑"), "Move " + options_.item + " up", "up");
     down_ = button(QStringLiteral("↓"), "Move " + options_.item + " down", "down");
     remove_ = button(QStringLiteral("−"), "Remove " + options_.item, "remove");
+    up_->setVisible(options_.ordered);
+    down_->setVisible(options_.ordered);
     connect(up_, &QToolButton::clicked, this, [this] { move(-1); });
     connect(down_, &QToolButton::clicked, this, [this] { move(1); });
     connect(remove_, &QToolButton::clicked, this, [this] {
@@ -90,14 +92,18 @@ void OrderedList::set(std::vector<Entry> choices, std::vector<Entry> items) {
     const auto row = list_->currentRow();
     // Undo or another selection may replace the list. Keep the row only while it shows the same entry.
     const bool same = row >= 0 && static_cast<std::size_t>(row) < std::min(items.size(), items_.size()) &&
-        items[static_cast<std::size_t>(row)] == items_[static_cast<std::size_t>(row)];
+        items[static_cast<std::size_t>(row)].second == items_[static_cast<std::size_t>(row)].second;
     choices_ = std::move(choices);
     items_ = std::move(items);
     {
         const QSignalBlocker blocked(list_);
         list_->clear();
-        for (std::size_t i = 0; i < items_.size(); ++i)
-            list_->addItem(QStringLiteral("%1. %2").arg(i + 1).arg(items_[i].first));
+        for (std::size_t i = 0; i < items_.size(); ++i) {
+            const auto& text = items_[i].first;
+            auto* item = new QListWidgetItem(options_.ordered ? QStringLiteral("%1. %2").arg(i + 1).arg(text) : text, list_);
+            // A narrow panel cuts long names.
+            if (!options_.ordered) item->setToolTip(text);
+        }
         const auto wanted = next_row_ ? *next_row_ : same ? row : 0;
         list_->setCurrentRow(std::clamp(wanted, -1, list_->count() - 1));
     }
@@ -116,6 +122,10 @@ void OrderedList::set(std::vector<Entry> choices, std::vector<Entry> items) {
 void OrderedList::reveal() {
     toggle_->setChecked(true);
     (items_.empty() ? static_cast<QWidget*>(add_) : list_)->setFocus(Qt::ShortcutFocusReason);
+}
+
+void OrderedList::append(QWidget& widget) {
+    body_->layout()->addWidget(&widget);
 }
 
 std::vector<Value> OrderedList::values() const {

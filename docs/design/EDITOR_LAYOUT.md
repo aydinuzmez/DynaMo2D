@@ -3,7 +3,7 @@
 Status: owner-approved target design (2026-12-22). Slices 1 (menus) and 2 (viewport tools) are implemented
 locally with partial macOS verification under issues [#312](https://github.com/aydinuzmez/DynaMo2D/issues/312) and
 [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slice 3 (Properties) is in progress under
-[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot, Bone, Constraint and Image are implemented and 22 of 29 dialogs remain. Slice 4 is
+[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot, Bone, Constraint, Image and Skin are implemented and 21 of 29 dialogs remain. Slice 4 is
 **not implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
 slice below lands and passes its checks.
@@ -207,12 +207,13 @@ Slice 3 is the largest. Progress by type:
 | Bone, with Constraints links and Add constraint | `rig.bone_length` | Implemented |
 | Constraint, all five kinds | `rig.constraint_configure` | Implemented |
 | Image and mesh attachments | `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv` | Implemented |
-| Skin, slot attachments, deformers, characters | The other 22 | Not started |
+| Skin | `rig.skin_configure` | Implemented |
+| Slot attachments, deformers, characters | The other 21 | Not started |
 
 ## Evidence and limits
 
 The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
-not run editor code. Slices 1 and 2 and the Slot, Bone, Constraint and Image parts of slice 3 have partial native macOS evidence. Windows, screen reader and
+not run editor code. Slices 1 and 2 and the Slot, Bone, Constraint, Image and Skin parts of slice 3 have partial native macOS evidence. Windows, screen reader and
 performance evidence does not exist for this design.
 
 ## Command map

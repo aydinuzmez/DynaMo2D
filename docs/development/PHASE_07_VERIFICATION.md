@@ -2608,7 +2608,7 @@ Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph
 
 ## Properties sections
 
-[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint and Image types are implemented. They replace 7 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence` and `mesh.attachment_uv`.
+[Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image and Skin types are implemented. They replace 8 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv` and `rig.skin_configure`.
 
 | Acceptance for Slot | Evidence |
 |---|---|
@@ -2663,12 +2663,26 @@ Behavior changes: the former dialogs applied all values in one undo step, and th
 | Keyboard and layout | Tab follows fields and the frame list in visual order. Region and mesh panels fit 320 points without a horizontal scroll bar. The Transform group was too wide before this change. |
 
 - Existing attachment, linked mesh, image sequence and mesh deformation tests now use the sections. The region, mesh and expanded mesh captures were inspected.
-- Native preset, run serially on an idle Mac: 64 of 64 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17.
+- At the Image checkpoint the native preset, run serially on an idle Mac, passed 64 of 64, the background preset 134 of 134 and the UI inventory suite 17 of 17.
 - An earlier native run of the same build passed 63 of 64 while other checks ran on the Mac. `editor.gpu-mesh-smoke` failed a framebuffer comparison after reopening a project in its CPU weight copy check. It then passed 3 of 3 repeats and the next full run. The cause is unconfirmed.
 
 Behavior changes: each value is its own undo step. Position is edited in the Transform group, and the exact matrix in Basis matrix. The former Reset of a texture mapping is now one reset per field on the attachment, while a character override still resets as a whole. Creating an attachment, Drag Attachment UV and Character Artwork keep their dialogs.
 
-The other 22 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+| Acceptance for Skin | Evidence |
+|---|---|
+| Same values, validation and undo | `editor.skin-inspector` adds, changes and removes images, keys, bones and constraints. Each edit is one history entry with exactly the expected skin, and undo and redo restore it. An empty or repeated key is refused with a reason and the former key stays. Point attachments are not offered, as before. |
+| Action opens the section | Skin Properties opens a hidden Inspector and focuses Use as fallback without a dialog. It is unavailable for other objects, several objects, a previewed character and Animate. |
+| Fallback | A new fallback clears the former one of the same rig in one undo step. Another rig keeps its fallback. |
+| Default keys | A new image takes the slot's key, then the image name, then a numbered name. The same key can serve two slots. |
+| Selection and stale edits | The current entry stays selected after its key changes and after undo. Edits prepared for an older revision are dropped. Several skins, a previewed character and Animate hide the lists. |
+| Keyboard and layout | Tab follows the fields, lists and entry fields in visual order. The panel fits 320 points without a horizontal scroll bar. The wheel does not change an unfocused image choice. |
+
+- Existing artwork, skin membership and hitbox tests now use the sections. The Skin capture was inspected.
+- Native preset, run serially on an idle Mac: 65 of 65 passed. Background preset: 134 of 134. UI inventory suite: 17 of 17.
+
+Behavior changes: each value is its own undo step. The name is edited in the Inspector name field. An entry keeps its slot, so moving an image to another slot means adding the new entry and removing the old one. New Skin still opens its dialog. The keyboard order check does not cover the image menu itself or physical input.
+
+The other 21 property dialogs are unchanged. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
 ## Workspace tabs and viewport tools
 

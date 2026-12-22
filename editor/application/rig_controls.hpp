@@ -301,11 +301,6 @@ class RigControls {
                 edit_number(i);
             });
         }
-        configure_artwork_ = new QPushButton(properties);
-        fields->addRow(configure_artwork_);
-        QObject::connect(configure_artwork_, &QPushButton::clicked, &connection_context_, [this] {
-            static_cast<void>(actions_.invoke(configure_artwork_->property("action").toString()));
-        });
         key_edited_ = new QPushButton("Key Edited", properties);
         key_edited_->setVisible(false);
         fields->addRow(key_edited_);
@@ -672,9 +667,11 @@ class RigControls {
             });
         viewport_.on_edit_attachment_uv([this] { reveal_field("mesh_attachment.uv_x"); });
         add(menu, "editor.new.new_skin", "New", "New Skin", QStringLiteral("New Skin…"),
-            [this] { edit_skin(false); }, input::EditorMode::setup, [this] { return master_setup() && skeleton_owner(viewport_.selected_object()); });
-        add(menu, "rig.skin_configure", "", "", QStringLiteral("Configure Skin…"),
-            [this] { edit_skin(true); });
+            [this] { create_skin(); }, input::EditorMode::setup, [this] { return master_setup() && skeleton_owner(viewport_.selected_object()); });
+        add(menu, "rig.skin_configure", "", "", QStringLiteral("Skin Properties"),
+            [this] { reveal_field("skin.fallback"); }, input::EditorMode::setup, [this, skin = one_of({5})] {
+                return master_setup() && viewport_.selected_objects().size() == 1 && skin();
+            });
         add(menu, "rig.slot_attachment", "", "", QStringLiteral("Slot Image"),
             [this] { reveal_field("slot.key"); }, {}, [this, slot = one_of({3})] {
                 return !viewport_.authoring_pose() && !viewport_.previewed_character() &&
@@ -2831,9 +2828,7 @@ class RigControls {
             !project.undo() || !capture_contains("overlap-normal.png", 1)) return fail(__LINE__);
 
         viewport_.select_object(alternate_skin);
-        if (!form("rig.skin_configure", "dynamo.skin-dialog", [&](QDialog& dialog) {
-                return map(dialog, "Front artwork", "art", "Green image");
-            })) return fail(__LINE__);
+        if (!actions_.invoke("rig.skin_configure") || !choose_skin_image("Green image")) return fail(__LINE__);
         viewport_.choose_skin(alternate_skin, ids[0]);
         if (!order(red, green) || !project.undo() || !order(red, blue)) return fail(__LINE__);
         viewport_.choose_skin(default_skin, ids[0]);
@@ -3999,6 +3994,33 @@ class RigControls {
             }
         return false;
     }
+    /// Adds the choice with this object name, as `Slot / Name [id]` or `Name [id]`.
+    static bool add_to_list(inspector::OrderedList& list, const QString& name) {
+        if (!list.isVisible() || !list.add().isEnabled()) return false;
+        auto* menu = list.add().menu();
+        QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
+        for (auto* action : menu->actions()) {
+            const auto text = action->text().replace("&&", "&").section(" / ", -1);
+            if (text != name && !text.startsWith(name + " [")) continue;
+            action->trigger();
+            return true;
+        }
+        return false;
+    }
+    bool enter_skin_key(const QString& key) {
+        if (!skin_key_->isVisible()) return false;
+        skin_key_->setText(key);
+        skin_key_->setModified(true);
+        return QMetaObject::invokeMethod(skin_key_, "editingFinished", Qt::DirectConnection);
+    }
+    bool choose_skin_image(const QString& name) {
+        for (int i = 0; skin_image_->isVisible() && i < skin_image_->count(); ++i)
+            if (skin_image_->itemText(i).startsWith(name + " [")) {
+                skin_image_->setCurrentIndex(i);
+                return QMetaObject::invokeMethod(skin_image_, "activated", Qt::DirectConnection, Q_ARG(int, i));
+            }
+        return false;
+    }
     bool enter_row_number(const QString& field, double value) {
         auto* number = dynamic_cast<PropertySpinBox*>(row_editor(field));
         if (!number || !number->isEnabled()) return false;
@@ -4284,7 +4306,7 @@ class RigControls {
         show(region);
         if (!opens("rig.attachment_configure", [&] { return row_editor("attachment.image"); }) ||
             !opens("rig.image_sequence", [&] { return static_cast<QWidget*>(&sequence_frames_->add()); }) ||
-            !property_selector_->isHidden() || !configure_artwork_->isHidden()) return fail(__LINE__);
+            !property_selector_->isHidden()) return fail(__LINE__);
         show(copy);
         viewport_.prepare_authoring_frame();
         actions_.refresh_availability();
@@ -4527,6 +4549,200 @@ class RigControls {
         if (!image_rows_->label("sequence.index")->text().contains("◆") || !actions_.invoke("animation.mode"))
             return fail(__LINE__);
         qInfo("Image fields verified for regions and meshes, history, frames, focus order, rejection, overrides and keys");
+        return true;
+    }
+    bool exercise_skin_inspector() {
+        const auto fail = [this](int line) {
+            qWarning() << "Skin inspector failed" << line << skin_rows_->problem() << QApplication::focusWidget();
+            return false;
+        };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        QTemporaryDir directory;
+        const auto png = render::encode_png({1, 1, {255, 0, 0, 255}});
+        QFile file(directory.filePath("skin.png"));
+        if (!directory.isValid() || png.empty() || !file.open(QIODevice::WriteOnly) ||
+            file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                static_cast<qint64>(png.size())) return fail(__LINE__);
+        file.close();
+        const auto asset = project.execute(RegisterAsset{"skin.png", {}});
+        if (!asset) return fail(__LINE__);
+        const auto image = asset->created_assets.front();
+        const auto fixture = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Skin rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Cape & hood", ref(1), {{}, {20, 0}}, {}, BoneDefinition{}},
+            CreateObject{"Body", ref(1), {}, {}, SlotDefinition{0, "art"}},
+            CreateObject{"Hat", ref(1), {}, {}, SlotDefinition{1, ""}},
+            CreateObject{"Red", ref(3), {}, image, RegionDefinition{}},
+            CreateObject{"Blue", ref(3), {}, image, RegionDefinition{}},
+            CreateObject{"Cap", ref(4), {}, image, RegionDefinition{}},
+            CreateObject{"Marker", ref(4), {}, {}, PointAttachmentDefinition{}},
+            CreateObject{"Aim", ref(0), {}, {}, ConstraintDefinition{.bone = ref(2), .position = {40, 0}}},
+            CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(3), "art", ref(5)}}}},
+            CreateObject{"Variant", ref(0), {}, {}, SkinDefinition{}},
+            CreateObject{"Linked", {}, {}, {}, CharacterDefinition{ref(0), {}, {}}},
+            CreateObject{"Other rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Other root", ref(13), {}, {}, BoneDefinition{}},
+            CreateObject{"Other default", ref(13), {}, {}, SkinDefinition{true, {}}}});
+        if (!fixture) {
+            qWarning() << QString::fromStdString(fixture.error().detail);
+            return fail(__LINE__);
+        }
+        if (!viewport_.save_project(directory.filePath("Skin.dynamo"))) return fail(__LINE__);
+        const auto ids = fixture->created_objects;
+        const auto bone = ids[2], body = ids[3], hat = ids[4], red = ids[5], blue = ids[6], cap = ids[7], aim = ids[9];
+        const auto fallback = ids[10], variant = ids[11], character = ids[12], foreign = ids[15];
+        window_.show();
+        window_.activateWindow();
+        for (int i = 0; i < 40 && QApplication::activeWindow() != &window_; ++i) {
+            QEventLoop wait;
+            QTimer::singleShot(25, &wait, &QEventLoop::quit);
+            wait.exec();
+        }
+        viewport_.set_pose_mode(false);
+        const auto show = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        const auto skin_of = [&](ObjectId id) { return std::get<SkinDefinition>(project.object(id)->rig); };
+        const std::array lists{skin_images_, skin_bones_, skin_constraints_};
+        const auto lists_hidden = [&] {
+            return std::ranges::all_of(lists, [](const auto* list) { return list->isHidden(); });
+        };
+        show(ids[1]);
+        if (actions_.available("rig.skin_configure") || !skin_rows_->isHidden() || !lists_hidden()) return fail(__LINE__);
+        // The former dialog command opens the panel and focuses the first field, without a dialog.
+        show(variant);
+        auto* dock = window_.findChild<QDockWidget*>("inspector");
+        dock->hide();
+        if (!actions_.invoke("rig.skin_configure") || dock->isHidden() || QApplication::activeModalWidget())
+            return fail(__LINE__);
+        QCoreApplication::processEvents();
+        if (!actions_.invoke("rig.skin_configure") || QApplication::focusWidget() != row_editor("skin.fallback") ||
+            !property_selector_->isHidden() || lists_hidden() || !skin_entry_->isHidden() ||
+            !skin_images_->up().isHidden() || !skin_images_->down().isHidden()) return fail(__LINE__);
+        // Every edit is one undo step that gives exactly the expected skin.
+        const auto edits = [&](auto apply, const SkinDefinition& expected) {
+            const auto before = project.object(variant);
+            const auto revision = project.revision();
+            const auto depth = project.history_usage().undo_entries;
+            if (!apply() || project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1 ||
+                skin_of(variant) != expected || !skin_rows_->problem().isEmpty()) return false;
+            const auto after = project.object(variant);
+            const bool same = actions_.invoke("history.undo") && project.object(variant) == before &&
+                actions_.invoke("history.redo") && project.object(variant) == after;
+            refresh();
+            return same;
+        };
+        const auto pick = [&](int row) { skin_images_->list().setCurrentRow(row); return true; };
+        SkinDefinition expected;
+        // The slot's key comes first. A used or missing key falls back to the image name.
+        expected.entries = {{body, "art", blue}};
+        if (!edits([&] { return add_to_list(*skin_images_, "Blue"); }, expected)) return fail(__LINE__);
+        expected.entries.push_back({body, "Red", red});
+        if (!edits([&] { return add_to_list(*skin_images_, "Red"); }, expected)) return fail(__LINE__);
+        if (skin_images_->list().currentRow() != 1 || skin_key_->text() != "Red" ||
+            !skin_image_->currentText().startsWith("Red [")) return fail(__LINE__);
+        expected.entries.push_back({body, "Red 2", red});
+        if (!edits([&] { return add_to_list(*skin_images_, "Red"); }, expected)) return fail(__LINE__);
+        expected.entries.push_back({hat, "Cap", cap});
+        if (!edits([&] { return add_to_list(*skin_images_, "Cap"); }, expected)) return fail(__LINE__);
+        // Points cannot be shown by a skin.
+        if (add_to_list(*skin_images_, "Marker") || skin_image_->count() != 1) return fail(__LINE__);
+        // Choosing an entry shows its values without an edit.
+        const auto idle = project.revision();
+        if (!pick(0) || skin_key_->text() != "art" || skin_image_->count() != 2 ||
+            !skin_image_->currentText().startsWith("Blue [") || project.revision() != idle) return fail(__LINE__);
+        QMetaObject::invokeMethod(skin_key_, "editingFinished", Qt::DirectConnection);
+        if (project.revision() != idle) return fail(__LINE__);
+        // The wheel scrolls the panel and leaves an unfocused choice alone.
+        QWheelEvent wheel({5, 5}, skin_image_->mapToGlobal(QPointF{5, 5}), {}, {0, -120}, {}, {}, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(skin_image_, &wheel);
+        if (project.revision() != idle || !skin_image_->currentText().startsWith("Blue [")) return fail(__LINE__);
+        // An empty or used key keeps the project, explains why and shows the former key.
+        for (const auto* key : {"", "Red"})
+            if (!enter_skin_key(key) || project.revision() != idle || skin_rows_->problem().isEmpty() ||
+                skin_key_->text() != "art") return fail(__LINE__);
+        // The same key may serve another slot.
+        pick(3);
+        expected.entries[3].key = "art";
+        if (!edits([&] { return enter_skin_key("art"); }, expected) || skin_images_->list().currentRow() != 3)
+            return fail(__LINE__);
+        pick(1);
+        expected.entries[1].region = blue;
+        if (!edits([&] { return choose_skin_image("Blue"); }, expected)) return fail(__LINE__);
+        pick(2);
+        expected.entries.erase(expected.entries.begin() + 2);
+        if (!edits([&] { skin_images_->remove().click(); return true; }, expected)) return fail(__LINE__);
+        // A bone or constraint is offered once, and only from the same rig.
+        expected.bones = {bone};
+        if (!edits([&] { return add_to_list(*skin_bones_, "Cape & hood"); }, expected)) return fail(__LINE__);
+        if (add_to_list(*skin_bones_, "Cape & hood") || add_to_list(*skin_bones_, "Other root")) return fail(__LINE__);
+        expected.constraints = {aim};
+        if (!edits([&] { return add_to_list(*skin_constraints_, "Aim"); }, expected) ||
+            skin_constraints_->add().isEnabled()) return fail(__LINE__);
+        const auto evidence = qEnvironmentVariable("DYNAMO_INSPECTOR_EVIDENCE");
+        dock->setMinimumWidth(320);
+        window_.resize(1080, 1000);
+        pick(0);
+        for (int i = 0; i < 4; ++i) QCoreApplication::processEvents();
+        for (const auto* area : dock->findChildren<QScrollArea*>())
+            if (area->horizontalScrollBar()->maximum() > 0) return fail(__LINE__);
+        if (!evidence.isEmpty() && !dock->grab().save(evidence)) return fail(__LINE__);
+        // Tab visits the sections, lists and entry fields in their visual order.
+        const auto toggle = [](const inspector::OrderedList* list) {
+            return list->findChild<QToolButton*>({}, Qt::FindDirectChildrenOnly);
+        };
+        auto order = skin_rows_->focus_order();
+        for (QWidget* next : std::initializer_list<QWidget*>{toggle(skin_images_), &skin_images_->list(),
+                 &skin_images_->add(), &skin_images_->remove(), skin_key_, skin_image_, toggle(skin_bones_),
+                 &skin_bones_->list(), &skin_bones_->add(), &skin_bones_->remove(), toggle(skin_constraints_),
+                 &skin_constraints_->list()}) order.push_back(next);
+        order.front()->setFocus(Qt::TabFocusReason);
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            if (QApplication::focusWidget() != order[i]) {
+                qWarning() << "Skin focus order" << i << order[i];
+                return fail(__LINE__);
+            }
+            QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, {});
+            QCoreApplication::sendEvent(order[i], &tab);
+        }
+        expected.bones.clear();
+        if (!edits([&] { skin_bones_->remove().click(); return true; }, expected)) return fail(__LINE__);
+        expected.constraints.clear();
+        if (!edits([&] { skin_constraints_->remove().click(); return true; }, expected)) return fail(__LINE__);
+        // A new fallback replaces the former one of its rig in the same step. Other rigs keep theirs.
+        const auto check = [&] { qobject_cast<QCheckBox*>(row_editor("skin.fallback"))->click(); return true; };
+        const auto former = project.object(fallback);
+        expected.fallback = true;
+        if (!edits(check, expected) || skin_of(fallback).fallback || !skin_of(foreign).fallback ||
+            !project.undo() || project.object(fallback) != former) return fail(__LINE__);
+        refresh();
+        // An edit prepared for an older revision is dropped.
+        const auto kept = project.object(variant);
+        if (!project.execute(RenameObject{red, "Renamed"})) return fail(__LINE__);
+        const auto current = project.revision();
+        skin_images_->remove().click();
+        static_cast<void>(enter_skin_key("late"));
+        if (project.revision() != current || project.object(variant) != kept) return fail(__LINE__);
+        refresh();
+        // Several skins, a previewed character and Animate do not offer the lists.
+        viewport_.select_objects({fallback, variant});
+        refresh();
+        if (!lists_hidden() || actions_.available("rig.skin_configure")) return fail(__LINE__);
+        show(variant);
+        if (lists_hidden()) return fail(__LINE__);
+        viewport_.preview_character(character);
+        refresh();
+        if (!lists_hidden() || actions_.available("rig.skin_configure")) return fail(__LINE__);
+        viewport_.preview_character({});
+        show(variant);
+        if (lists_hidden() || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        refresh();
+        if (!lists_hidden() || !skin_rows_->isHidden() || !actions_.invoke("animation.mode")) return fail(__LINE__);
+        qInfo("Skin fields verified for images, keys, members, fallback, history, focus order and rejection");
         return true;
     }
     bool exercise_constraint_inspector() {
@@ -5869,26 +6085,7 @@ class RigControls {
         const auto original = project.object(ids[7]);
         const auto revision = project.revision();
         const auto depth = project.history_usage().undo_entries;
-        bool delivered = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() != "dynamo.skin-dialog") return;
-            auto* bones = dialog->findChild<QListWidget*>("skin.bones");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            if (bones && buttons) {
-                const auto matches = bones->findItems("Optional", Qt::MatchStartsWith);
-                if (matches.size() == 1) {
-                    matches.front()->setCheckState(Qt::Checked);
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                    delivered = !dialog->isVisible();
-                    if (!delivered)
-                        if (const auto* problem = dialog->findChild<QLabel*>("rig.problem"))
-                            qWarning() << problem->text();
-                }
-            }
-            if (dialog->isVisible()) dialog->reject();
-        });
-        if (!actions_.invoke("rig.skin_configure") || !delivered ||
+        if (!actions_.invoke("rig.skin_configure") || !add_to_list(*skin_bones_, "Optional") ||
             project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
             return fail(__LINE__);
         const auto edited = project.object(ids[7]);
@@ -5979,29 +6176,10 @@ class RigControls {
         if (!form("rig.attachment_hitbox", "B", "0 0\n3 0\n0 3", true)) return fail(__LINE__);
         const auto b = viewport_.selected_object();
         viewport_.select_object(ids[3]);
-        bool mapped = false;
-        QTimer::singleShot(0, &window_, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() != "dynamo.skin-dialog") return;
-            auto* slot = dialog->findChild<QComboBox*>("skin.slot");
-            auto* attachment = dialog->findChild<QComboBox*>("skin.attachment");
-            auto* key = dialog->findChild<QLineEdit*>("skin.key");
-            auto* assign = dialog->findChild<QPushButton*>("skin.assign");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            if (!slot || !attachment || !key || !assign || !buttons || slot->count() != 1 ||
-                attachment->count() != 2) { dialog->reject(); return; }
-            for (const auto* name : {"A", "B"}) {
-                const int index = attachment->findText(name, Qt::MatchStartsWith);
-                if (index < 0) { dialog->reject(); return; }
-                attachment->setCurrentIndex(index);
-                key->setText(name);
-                assign->click();
-            }
-            mapped = true;
-            buttons->button(QDialogButtonBox::Ok)->click();
-            if (dialog->isVisible()) dialog->reject();
-        });
-        if (!actions_.invoke("rig.skin_configure") || !mapped) return fail(__LINE__);
+        // Every slot in this skin starts with one key, so both boxes get their own.
+        for (const auto* name : {"A", "B"})
+            if (!actions_.invoke("rig.skin_configure") || !add_to_list(*skin_images_, name) || !enter_skin_key(name))
+                return fail(__LINE__);
         const auto matches = [&](ObjectId expected, std::vector<Vector2> points, Vector2 minimum, Vector2 maximum) {
             viewport_.prepare_authoring_frame();
             const auto boxes = viewport_.evaluated_hitboxes();
@@ -7109,7 +7287,6 @@ class RigControls {
             display_property();
         }
         refresh_key_state(animate);
-        configure_artwork_->hide();
         if (inspected_objects_.size() > 1) {
             refresh_multiple(project, animate);
             if (refresh_layout) update_inspector_sections(nullptr);
@@ -7125,16 +7302,6 @@ class RigControls {
         const bool local_record = inspector_local_selection_;
         name_->setEnabled(local_record && !animate && !posed);
         name_->setText(record ? QString::fromStdString(record->name) : QString{});
-        if (record) {
-            const auto assign_action = [&](const QString& action, const QString& label) {
-                configure_artwork_->setProperty("action", action);
-                configure_artwork_->setText(label);
-                configure_artwork_->setVisible(master_setup());
-            };
-            if (std::holds_alternative<SkinDefinition>(record->rig)) {
-                assign_action("rig.skin_configure", "Configure Skin…");
-            }
-        }
         for (std::size_t i = 0; i < numeric_.size(); ++i) {
             const QSignalBlocker block(numeric_[i]);
             const auto value = record ? displayed_property(*record, i, animate || posed) : std::nullopt;
@@ -7281,8 +7448,7 @@ class RigControls {
             property_fields_->setRowVisible(numeric_[4], false);
             contextual = false;
         }
-        property_group_->setVisible(contextual || !configure_artwork_->isHidden() ||
-                                    !key_edited_->isHidden());
+        property_group_->setVisible(contextual || !key_edited_->isHidden());
     }
 
     const inspector::Property* active_property() const {
@@ -7356,6 +7522,7 @@ class RigControls {
         refresh_bone_constraints();
         refresh_constraint();
         refresh_sequence_frames();
+        refresh_skin();
         display_property();
     }
     bool property_applies(const inspector::Property& field, std::span<const ObjectRecord> records, bool animate,
@@ -7401,9 +7568,198 @@ class RigControls {
         layout.addWidget(slot_rows_);
         build_constraint_rows(parent, layout);
         build_image_rows(parent, layout);
+        build_skin_rows(parent, layout);
     }
-    std::array<inspector::PropertyRows*, 4> row_groups() const {
-        return {bone_rows_, slot_rows_, constraint_rows_, image_rows_};
+    std::array<inspector::PropertyRows*, 5> row_groups() const {
+        return {bone_rows_, slot_rows_, constraint_rows_, image_rows_, skin_rows_};
+    }
+    void build_skin_rows(QWidget& parent, QVBoxLayout& layout) {
+        static constexpr inspector::RowSpec skin[] = {{"skin.fallback", "Use as fallback"}};
+        static constexpr inspector::SectionSpec sections[] = {{"Skin", skin}};
+        skin_rows_ = make_property_rows("skin", sections, parent);
+        layout.addWidget(skin_rows_);
+        skin_images_ = new inspector::OrderedList("dynamo.inspector.skin.images",
+            {.title = "Skin images", .add = "Add image", .item = "image",
+             .hint = "Each entry gives a slot one image under a key. The slot shows the image of its current key.",
+             .ordered = false},
+            [this](std::vector<inspector::Value> values) { edit_skin_images(values); }, &parent);
+        layout.addWidget(skin_images_);
+        skin_entry_ = new QWidget;
+        auto* form = new QFormLayout(skin_entry_);
+        form->setContentsMargins(0, 0, 0, 0);
+        form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        skin_key_ = new QLineEdit(skin_entry_);
+        skin_key_->setObjectName("dynamo.inspector.skin.key");
+        skin_key_->setAccessibleName("Key of the current image");
+        skin_key_->setToolTip("Skins that use the same key for a slot can replace each other's image.");
+        skin_image_ = new QComboBox(skin_entry_);
+        skin_image_->setObjectName("dynamo.inspector.skin.image");
+        skin_image_->setAccessibleName("Image for the current key");
+        skin_image_->setFocusPolicy(Qt::StrongFocus);
+        // Long names must not widen the panel.
+        skin_image_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        skin_image_->setMinimumContentsLength(8);
+        skin_image_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        inspector::guard_wheel(*skin_image_);
+        form->addRow("Key", skin_key_);
+        form->addRow("Image", skin_image_);
+        skin_images_->append(*skin_entry_);
+        QWidget::setTabOrder(&skin_images_->remove(), skin_key_);
+        QWidget::setTabOrder(skin_key_, skin_image_);
+        QObject::connect(&skin_images_->list(), &QListWidget::currentRowChanged, &connection_context_,
+                         [this] { show_skin_entry(); });
+        QObject::connect(skin_key_, &QLineEdit::editingFinished, &connection_context_, [this] {
+            if (!skin_key_->isModified()) return;
+            skin_key_->setModified(false);
+            edit_skin_entry([key = skin_key_->text().toStdString()](SkinEntry& entry) { entry.key = key; });
+        });
+        QObject::connect(skin_image_, &QComboBox::activated, &connection_context_, [this](int index) {
+            if (index < 0 || static_cast<std::size_t>(index) >= skin_image_choices_.size()) return;
+            edit_skin_entry([image = skin_image_choices_[static_cast<std::size_t>(index)]](SkinEntry& entry) {
+                entry.region = image;
+            });
+        });
+        const auto members = [&](const char* name, const char* title, const char* add, const char* item, const char* hint,
+                                 std::vector<ObjectId> SkinDefinition::*field) {
+            auto* list = new inspector::OrderedList(QString::fromLatin1(name),
+                {.title = title, .add = add, .item = item, .hint = hint, .unique = true, .ordered = false},
+                [this, field](std::vector<inspector::Value> values) { edit_skin_members(values, field); }, &parent);
+            layout.addWidget(list);
+            return list;
+        };
+        skin_bones_ = members("dynamo.inspector.skin.bones", "Skin bones", "Add bone", "bone",
+            "These bones work only while a skin that lists them is in use.", &SkinDefinition::bones);
+        skin_constraints_ = members("dynamo.inspector.skin.constraints", "Skin constraints", "Add constraint", "constraint",
+            "These constraints work only while a skin that lists them is in use.", &SkinDefinition::constraints);
+    }
+    /// Whether a skin can show this object in a slot.
+    static bool skin_attachment(const RigDefinition& rig) {
+        return std::holds_alternative<RegionDefinition>(rig) || std::holds_alternative<MeshAttachmentDefinition>(rig) ||
+            std::holds_alternative<BoundingBoxAttachmentDefinition>(rig) ||
+            std::holds_alternative<ClippingAttachmentDefinition>(rig) || std::holds_alternative<PathAttachmentDefinition>(rig);
+    }
+    std::vector<ObjectRecord> slot_attachments(ObjectId slot) const {
+        std::vector<ObjectRecord> result;
+        for (const auto id : viewport_.document().ordered_children(slot))
+            if (auto record = viewport_.document().object(id); record && skin_attachment(record->rig))
+                result.push_back(std::move(*record));
+        return result;
+    }
+    /// The one inspected skin while its rig can be edited.
+    std::optional<ObjectRecord> inspected_skin() const {
+        if (inspected_objects_.size() != 1 || !master_setup()) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        return record && std::holds_alternative<SkinDefinition>(record->rig) ? std::move(record) : std::nullopt;
+    }
+    void refresh_skin() {
+        const auto record = inspected_skin();
+        for (auto* list : {skin_images_, skin_bones_, skin_constraints_}) list->setVisible(record.has_value());
+        if (!record) return;
+        const auto& project = viewport_.document();
+        const auto& skin = std::get<SkinDefinition>(record->rig);
+        const auto name = [&](ObjectId id) {
+            const auto object = project.object(id);
+            return object ? rig_item_name(*object) : QStringLiteral("Missing");
+        };
+        std::vector<inspector::OrderedList::Entry> choices, images;
+        for (const auto& slot : rig_records<SlotDefinition>(record->parent))
+            for (const auto& attachment : slot_attachments(slot.id))
+                choices.emplace_back(QString::fromStdString(slot.name) + " / " + rig_item_name(attachment), attachment.id);
+        for (std::size_t i = 0; i < skin.entries.size(); ++i) {
+            const auto& entry = skin.entries[i];
+            const auto slot = project.object(entry.slot);
+            images.emplace_back(QStringLiteral("%1 / %2 → %3")
+                .arg(slot ? QString::fromStdString(slot->name) : QStringLiteral("Missing"),
+                     QString::fromStdString(entry.key), name(entry.region)), static_cast<int>(i));
+        }
+        skin_images_->set(std::move(choices), std::move(images));
+        show_skin_entry();
+        const auto fill = [&](inspector::OrderedList& list, const std::vector<ObjectRecord>& records,
+                              const std::vector<ObjectId>& ids) {
+            std::vector<inspector::OrderedList::Entry> all, members;
+            for (const auto& member : records) all.emplace_back(rig_item_name(member), member.id);
+            for (const auto id : ids) members.emplace_back(name(id), id);
+            list.set(std::move(all), std::move(members));
+        };
+        fill(*skin_bones_, rig_records<BoneDefinition>(record->parent), skin.bones);
+        fill(*skin_constraints_, rig_records<ConstraintDefinition>(record->parent), skin.constraints);
+    }
+    /// Shows the key and image of the current list entry.
+    void show_skin_entry() {
+        const auto record = inspected_skin();
+        const auto row = skin_images_->list().currentRow();
+        const auto* skin = record ? std::get_if<SkinDefinition>(&record->rig) : nullptr;
+        const bool shown = skin && row >= 0 && static_cast<std::size_t>(row) < skin->entries.size();
+        skin_entry_->setVisible(shown);
+        skin_image_choices_.clear();
+        skin_image_->clear();
+        if (!shown) return;
+        const auto& entry = skin->entries[static_cast<std::size_t>(row)];
+        skin_key_->setText(QString::fromStdString(entry.key));
+        for (const auto& attachment : slot_attachments(entry.slot)) {
+            skin_image_choices_.push_back(attachment.id);
+            skin_image_->addItem(rig_item_name(attachment));
+        }
+        const auto current = std::ranges::find(skin_image_choices_, entry.region);
+        skin_image_->setCurrentIndex(current == skin_image_choices_.end() ? -1
+            : static_cast<int>(current - skin_image_choices_.begin()));
+    }
+    void edit_skin_entry(const std::function<void(SkinEntry&)>& change) {
+        const auto record = inspected_skin();
+        const auto row = skin_images_->list().currentRow();
+        if (!record || !inspector_current() || row < 0) return;
+        auto skin = std::get<SkinDefinition>(record->rig);
+        if (static_cast<std::size_t>(row) >= skin.entries.size()) return;
+        auto& entry = skin.entries[static_cast<std::size_t>(row)];
+        const auto before = entry;
+        change(entry);
+        if (entry == before) return;
+        const auto same = std::ranges::count_if(skin.entries, [&](const auto& other) {
+            return other.slot == entry.slot && other.key == entry.key;
+        });
+        if (entry.key.empty() || same > 1) {
+            skin_rows_->set_problem(entry.key.empty() ? "Enter a key for this image."
+                                                      : "This slot already uses that key in the skin.");
+            show_skin_entry();
+            return;
+        }
+        submit_definition(record->id, std::move(skin), *skin_rows_);
+    }
+    /// Kept entries arrive as their index and an added image as its object.
+    void edit_skin_images(const std::vector<inspector::Value>& values) {
+        const auto record = inspected_skin();
+        if (!record || !inspector_current()) return;
+        auto skin = std::get<SkinDefinition>(record->rig);
+        const auto before = std::exchange(skin.entries, {});
+        for (const auto& value : values) {
+            if (const auto* index = std::get_if<int>(&value)) {
+                skin.entries.push_back(before.at(static_cast<std::size_t>(*index)));
+                continue;
+            }
+            const auto attachment = viewport_.document().object(std::get<ObjectId>(value));
+            const auto slot = attachment ? viewport_.document().object(attachment->parent) : std::nullopt;
+            if (!slot || !std::holds_alternative<SlotDefinition>(slot->rig)) return;
+            const auto used = [&](const std::string& key) {
+                return key.empty() || std::ranges::any_of(skin.entries, [&](const auto& entry) {
+                    return entry.slot == slot->id && entry.key == key;
+                });
+            };
+            // The slot's own key makes the image visible at once. Further images start with their name.
+            auto key = std::get<SlotDefinition>(slot->rig).key;
+            const auto base = attachment->name.empty() ? std::string("image") : attachment->name;
+            if (used(key)) key = base;
+            for (int number = 2; used(key); ++number) key = base + " " + std::to_string(number);
+            skin.entries.push_back({slot->id, std::move(key), attachment->id});
+        }
+        submit_definition(record->id, std::move(skin), *skin_rows_);
+    }
+    void edit_skin_members(const std::vector<inspector::Value>& values, std::vector<ObjectId> SkinDefinition::*field) {
+        const auto record = inspected_skin();
+        if (!record || !inspector_current()) return;
+        auto skin = std::get<SkinDefinition>(record->rig);
+        (skin.*field).clear();
+        for (const auto& value : values) (skin.*field).push_back(std::get<ObjectId>(value));
+        submit_definition(record->id, std::move(skin), *skin_rows_);
     }
     void build_image_rows(QWidget& parent, QVBoxLayout& layout) {
         static constexpr inspector::RowSpec image[] = {
@@ -8196,6 +8552,20 @@ class RigControls {
             }
         }
         for (auto& [id, mesh] : stack_edits) commands.emplace_back(UpdateRig{id, std::move(mesh)});
+        if (field->id == "skin.fallback" && value == inspector::Value{true} && !commands.empty()) {
+            // A rig has one fallback skin, so the new one replaces the former one in the same step.
+            std::vector<ProjectCommand> cleared;
+            std::set<ObjectId> rigs;
+            for (const auto id : inspected_objects_) rigs.insert(skeleton_owner(id));
+            for (const auto rig : rigs)
+                for (const auto& skin : rig_records<SkinDefinition>(rig)) {
+                    auto former = std::get<SkinDefinition>(skin.rig);
+                    if (!former.fallback || std::ranges::contains(inspected_objects_, skin.id)) continue;
+                    former.fallback = false;
+                    cleared.emplace_back(UpdateRig{skin.id, std::move(former)});
+                }
+            commands.insert(commands.begin(), cleared.begin(), cleared.end());
+        }
         if (!keys.empty() && property_animation_) property_animation_->stage_inspector_values(keys);
         if (!commands.empty()) static_cast<void>(edit_batch(commands, {project.id(), property_revision_}));
         inspected_revision_ = 0;
@@ -10819,25 +11189,24 @@ class RigControls {
             return commands;
         });
     }
-    void edit_skin(bool configure) {
+    void create_skin() {
         if (!master_setup()) return;
         const auto record = selected();
-        if (!record || (configure && !std::holds_alternative<SkinDefinition>(record->rig))) return;
+        if (!record) return;
         const auto owner = skeleton_owner(record->id);
         if (!owner) return;
         auto& project = viewport_.document();
-        auto draft = configure ? std::get<SkinDefinition>(record->rig) : SkinDefinition{};
-        const auto original = draft;
+        SkinDefinition draft;
         const auto skins = rig_records<SkinDefinition>(owner);
         const auto slots = rig_records<SlotDefinition>(owner);
         QDialog dialog(&window_);
         dialog.setObjectName("dynamo.skin-dialog");
-        dialog.setWindowTitle(configure ? "Configure Skin" : "New Skin");
+        dialog.setWindowTitle("New Skin");
         QFormLayout form(&dialog);
-        QLineEdit label(configure ? QString::fromStdString(record->name) : QStringLiteral("Skin"));
+        QLineEdit label(QStringLiteral("Skin"));
         label.setObjectName("rig.name");
         QCheckBox fallback("Use as fallback skin");
-        fallback.setChecked(configure ? draft.fallback : skins.empty());
+        fallback.setChecked(skins.empty());
         QComboBox slot, attachment;
         slot.setObjectName("skin.slot");
         attachment.setObjectName("skin.attachment");
@@ -10854,17 +11223,14 @@ class RigControls {
         constraint_members.setObjectName("skin.constraints");
         bone_members.setMaximumHeight(120);
         constraint_members.setMaximumHeight(120);
-        const auto fill_members = [&](QListWidget& list, const auto& records, const auto& selected_ids) {
-            for (const auto& member : records) {
-                auto* item = new QListWidgetItem(rig_item_name(member), &list);
-                item->setCheckState(std::ranges::find(selected_ids, member.id) == selected_ids.end()
-                    ? Qt::Unchecked : Qt::Checked);
-            }
+        const auto fill_members = [&](QListWidget& list, const auto& records) {
+            for (const auto& member : records)
+                (new QListWidgetItem(rig_item_name(member), &list))->setCheckState(Qt::Unchecked);
         };
         const auto bones = rig_records<BoneDefinition>(owner);
         const auto constraints = rig_records<ConstraintDefinition>(owner);
-        fill_members(bone_members, bones, draft.bones);
-        fill_members(constraint_members, constraints, draft.constraints);
+        fill_members(bone_members, bones);
+        fill_members(constraint_members, constraints);
         form.addRow("Name", &label);
         form.addRow("Skin-specific bones", &bone_members);
         form.addRow("Skin-specific constraints", &constraint_members);
@@ -10881,15 +11247,7 @@ class RigControls {
         const auto update_attachments = [&] {
             attachments.clear();
             if (const auto parent = rig_choice(slot, slot_choices)) {
-                for (auto id : project.ordered_children(parent)) {
-                    const auto item = project.object(id);
-                    if (item && (std::holds_alternative<RegionDefinition>(item->rig) ||
-                                 std::holds_alternative<MeshAttachmentDefinition>(item->rig) ||
-                                 std::holds_alternative<BoundingBoxAttachmentDefinition>(item->rig) ||
-                                 std::holds_alternative<ClippingAttachmentDefinition>(item->rig) ||
-                                 std::holds_alternative<PathAttachmentDefinition>(item->rig)))
-                        attachments.emplace_back(id, rig_item_name(*item));
-                }
+                for (const auto& item : slot_attachments(parent)) attachments.emplace_back(item.id, rig_item_name(item));
             }
             fill_rig_choices(attachment, attachments, ObjectId{});
         };
@@ -10937,18 +11295,9 @@ class RigControls {
         run_rig_form(dialog, form, [&] {
             draft.fallback = fallback.isChecked();
             const auto read_members = [](const QListWidget& list, const auto& records, auto& ids) {
-                auto updated = ids;
-                std::erase_if(updated, [&](ObjectId id) {
-                    const auto record = std::ranges::find(records, id, &ObjectRecord::id);
-                    return record != records.end() &&
-                        list.item(static_cast<int>(record - records.begin()))->checkState() != Qt::Checked;
-                });
-                for (int i = 0; i < list.count(); ++i) {
-                    const auto id = records[static_cast<std::size_t>(i)].id;
-                    if (list.item(i)->checkState() == Qt::Checked && std::ranges::find(updated, id) == updated.end())
-                        updated.push_back(id);
-                }
-                ids = std::move(updated);
+                ids.clear();
+                for (int i = 0; i < list.count(); ++i)
+                    if (list.item(i)->checkState() == Qt::Checked) ids.push_back(records[static_cast<std::size_t>(i)].id);
             };
             read_members(bone_members, bones, draft.bones);
             read_members(constraint_members, constraints, draft.constraints);
@@ -10957,17 +11306,13 @@ class RigControls {
             if (draft.fallback) {
                 for (const auto& skin : skins) {
                     auto value = std::get<SkinDefinition>(skin.rig);
-                    if ((!configure || skin.id != record->id) && value.fallback) {
+                    if (value.fallback) {
                         value.fallback = false;
                         commands.emplace_back(UpdateRig{skin.id, std::move(value)});
                     }
                 }
             }
-            if (!configure) commands.emplace_back(CreateObject{name, owner, {}, {}, draft});
-            else {
-                if (name != record->name) commands.emplace_back(RenameObject{record->id, name});
-                if (original != draft) commands.emplace_back(UpdateRig{record->id, draft});
-            }
+            commands.emplace_back(CreateObject{name, owner, {}, {}, draft});
             return commands;
         });
     }
@@ -11403,7 +11748,7 @@ class RigControls {
     bool needs_rebuild_ = true, inspector_animate_ = false, refreshing_ = false;
     std::array<PropertySpinBox*, 9> numeric_{};
     std::array<QLabel*, 9> scrub_labels_{};
-    QPushButton *key_edited_{}, *configure_artwork_{};
+    QPushButton *key_edited_{};
     QLabel* constraint_details_{};
     std::vector<ObjectId> inspected_objects_;
     std::optional<Viewport::StackSelection> inspected_stage_;
@@ -11436,8 +11781,14 @@ class RigControls {
     QListWidget* controls_list_ = nullptr;
     std::map<ObjectId, QListWidgetItem*> control_items_;
     std::vector<ObjectId> controls_selection_;
-    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{};
+    inspector::PropertyRows *bone_rows_{}, *slot_rows_{}, *constraint_rows_{}, *image_rows_{}, *skin_rows_{};
     inspector::OrderedList *path_chain_{}, *sequence_frames_{};
+    inspector::OrderedList *skin_images_{}, *skin_bones_{}, *skin_constraints_{};
+    /// Key and image of the current skin entry.
+    QWidget* skin_entry_{};
+    QLineEdit* skin_key_{};
+    QComboBox* skin_image_{};
+    std::vector<ObjectId> skin_image_choices_;
     bool property_rows_shown_ = false;
     struct BoneConstraint {
         ObjectId id;

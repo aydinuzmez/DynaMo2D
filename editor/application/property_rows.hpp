@@ -68,6 +68,8 @@ struct FieldState {
 
 /// A header button that shows or hides `body`. It stays reachable with Tab.
 QToolButton* section_toggle(const QString& title, QWidget& body, QWidget& parent);
+/// Lets the wheel scroll the panel instead of changing an editor that does not have keyboard focus.
+void guard_wheel(QWidget& editor);
 
 struct RowSpec {
     const char* field;

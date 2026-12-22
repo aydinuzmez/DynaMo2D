@@ -71,6 +71,17 @@ or the centralized `InputRouter` input model.
 - While a linked character is previewed, **Texture Mapping** changes only that character. The label shows
   *override* and reset returns the whole mapping to the master value.
 
+### Edit a skin
+
+- Select a skin. **Skin Properties** focuses **Use as fallback**. A new fallback replaces the former one of the same
+  rig in the same step.
+- **Skin images** lists each image as slot / key → image. **Add image** offers the images of every slot. The new entry
+  uses the slot's own key, or the image name when that key is taken or empty.
+- Choose an entry to edit its **Key** and **Image** below the list. An empty key, or a key the slot already uses in
+  this skin, is refused with a reason and the former key stays.
+- **Skin bones** and **Skin constraints** list the parts that work only with this skin. Each is offered once.
+- The lists appear for one skin in Setup while no linked character is previewed.
+
 ### Edit a slot
 
 - Select a slot. The Inspector shows its Slot and Color sections. Each change applies at once as one undo step.
