@@ -69,6 +69,36 @@ const render::Item* Viewport::mesh_item() const {
     return found == scene_.items.end() || !found->visible || !found->mesh ? nullptr : &*found;
 }
 
+std::optional<MeshDefinition> Viewport::vertex_tool_geometry(ObjectId mesh) const {
+    if (mesh_tool_ != MeshTool::vertex && mesh_tool_ != MeshTool::weights) return std::nullopt;
+    const auto attachment = scene_.document()->object(mesh_attachment_);
+    const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+    const auto record = binding && binding->mesh == mesh ? scene_.document()->object(mesh) : std::nullopt;
+    const auto* geometry = record ? std::get_if<MeshDefinition>(&record->rig) : nullptr;
+    return geometry ? std::optional{*geometry} : std::nullopt;
+}
+
+std::optional<MeshVertexId> Viewport::selected_mesh_vertex(ObjectId mesh) const {
+    if (mesh_selection_.size() != 1) return std::nullopt;
+    const auto geometry = vertex_tool_geometry(mesh);
+    const auto element = *mesh_selection_.begin();
+    if (!geometry || geometry->topology_revision != mesh_selection_topology_ || element[0] != element[1] ||
+        element[0] != element[2] || element[0] >= geometry->vertices.size()) return std::nullopt;
+    return geometry->vertices[element[0]].id;
+}
+
+void Viewport::select_mesh_vertex(ObjectId mesh, MeshVertexId vertex) {
+    const auto geometry = vertex_tool_geometry(mesh);
+    if (!geometry || mesh_gesture_ || paint_gesture_) return;
+    const auto found = std::ranges::find(geometry->vertices, vertex, &MeshVertex::id);
+    if (found == geometry->vertices.end()) return;
+    const auto index = static_cast<std::uint32_t>(found - geometry->vertices.begin());
+    mesh_selection_ = {{index, index, index}};
+    mesh_selection_topology_ = geometry->topology_revision;
+    availability_dirty_ = true;
+    schedule_draw();
+}
+
 const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
     const auto& project = *scene_.document();
     const auto character = project.object(previewed_character());
@@ -8604,6 +8634,22 @@ bool Viewport::exercise_mesh_viewport(const QString& directory, ObjectId interru
             document().history_usage().undo_entries != before_stroke.undo_entries ||
             document().history_usage().redo_entries != before_stroke.redo_entries)
             return false;
+        std::array<qint64, 100> preview_samples{};
+        for (auto& sample : preview_samples) {
+            QElapsedTimer timer;
+            timer.start();
+            const bool pressed = send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+            sample = timer.nsecsElapsed();
+            if (!pressed || scene_.previewed_weight_vertices() == 0 || document().revision() != revision) return false;
+            QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QCoreApplication::sendEvent(this, &cancel);
+            send(QEvent::MouseButtonRelease, at, Qt::LeftButton, {});
+            if (paint_gesture_ || scene_.previewed_weight_vertices() != 0) return false;
+        }
+        std::ranges::sort(preview_samples);
+        qInfo("Weight input to viewport geometry (100 strokes): median %.3f ms, P95 %.3f ms, P99 %.3f ms",
+              static_cast<double>(preview_samples[49]) / 1e6, static_cast<double>(preview_samples[94]) / 1e6,
+              static_cast<double>(preview_samples[98]) / 1e6);
         qInfo() << "Native weight stroke scope and Escape verified" << expected_scope;
         const auto cancelled_without_write = [&] {
             return !paint_gesture_ && scene_.previewed_weight_vertices() == 0 &&

@@ -1014,25 +1014,9 @@ class RigControls {
         }
         const auto first_character = project.object(beacon), second_character = project.object(ember);
         const auto original_geometry = project.object(mesh);
-        QTimer::singleShot(0, &window_, [&] {
-            auto* geometry = window_.findChild<QDialog*>("dynamo.mesh-geometry");
-            if (!geometry) return;
-            auto* add = geometry->findChild<QPushButton*>("dynamo.mesh-add-vertex");
-            if (add && !add->isHidden()) {
-                QTimer::singleShot(0, geometry, [] {
-                    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                    if (!dialog) return;
-                    auto* x = dialog->findChild<QDoubleSpinBox*>("dynamo.mesh-vertex-x");
-                    auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                    if (!x || !buttons) { dialog->reject(); return; }
-                    x->setValue(250);
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                });
-                add->click();
-            }
-            geometry->accept();
-        });
-        if (!actions_.invoke("mesh.inspect_geometry")) return fail(__LINE__);
+        if (!actions_.invoke("mesh.inspect_geometry") || QApplication::focusWidget() != vertex_index_ ||
+            !project.execute(AddMeshVertex{mesh, std::get<MeshDefinition>(original_geometry->rig).topology_revision,
+                                           {250, 0}, {0.5, 0.5}})) return fail(__LINE__);
         const auto geometry = project.object(mesh);
         if (std::get<MeshDefinition>(geometry->rig).vertices.size() !=
             std::get<MeshDefinition>(original_geometry->rig).vertices.size() + 1) return fail(__LINE__);
@@ -4549,6 +4533,41 @@ class RigControls {
             QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, {});
             QCoreApplication::sendEvent(order[i], &tab);
         }
+        // The exact values of one vertex.
+        if (vertex_index_->isVisible() || !opens("mesh.inspect_geometry", [&] { return static_cast<QWidget*>(vertex_index_); }) ||
+            vertex_index_->value() != 1 || vertex_index_->text() != "1 of 3") return fail(__LINE__);
+        vertex_index_->setValue(2);
+        auto moved = std::get<MeshDefinition>(project.object(shape)->rig);
+        moved.vertices[1].position.x = 40;
+        if (!edits(shape, [&] { return enter_number(vertex_position_->field(Axis::x), 40); }, moved)) return fail(__LINE__);
+        moved.vertices[1].uv.y = 0.75;
+        if (!edits(shape, [&] { return enter_number(vertex_uv_->field(Axis::y), 0.75); }, moved) ||
+            vertex_index_->value() != 2 || !fits("vertex")) return fail(__LINE__);
+        mesh.vertices = moved.vertices;
+        // The vertex tool and these fields show the same vertex.
+        if (viewport_.selected_mesh_vertex(shape) || !actions_.invoke("mesh.viewport_vertices")) return fail(__LINE__);
+        vertex_index_->setValue(3);
+        if (viewport_.selected_mesh_vertex(shape) != MeshVertexId{2, 3}) return fail(__LINE__);
+        viewport_.select_mesh_vertex(shape, {2, 1});
+        refresh();
+        if (vertex_index_->value() != 1 || !actions_.invoke("tool.translate")) return fail(__LINE__);
+        // Each stage reports where it leaves the vertex.
+        const auto results = viewport_.inspect_mesh_stages(art);
+        if (!opens("mesh.inspect_stages", [&] { return static_cast<QWidget*>(vertex_stages_); }) || !results ||
+            vertex_stages_->text().count('\n') != static_cast<qsizetype>(results->size()) ||
+            !vertex_stages_->text().endsWith(QStringLiteral("Skinning: %1, %2")
+                .arg(results->back().positions[0].x, 0, 'g', 8).arg(results->back().positions[0].y, 0, 'g', 8)))
+            return fail(__LINE__);
+        // A bound vertex leads to its FFD point. Another vertex gets one.
+        if (vertex_ffd_->text() != "Select FFD point" || !press(*vertex_ffd_)() || viewport_.selected_object() != corner)
+            return fail(__LINE__);
+        show(art);
+        vertex_index_->setValue(2);
+        const auto points = project.children(shape).size();
+        if (vertex_ffd_->text() != "Add FFD point" || !press(*vertex_ffd_)() || project.children(shape).size() != points + 1 ||
+            std::get<FfdVertexDefinition>(project.object(viewport_.selected_object())->rig).vertex != MeshVertexId{2, 2} ||
+            !actions_.invoke("history.undo") || project.children(shape).size() != points) return fail(__LINE__);
+        show(art);
         // A stage gets one animatable strength.
         if (!opens("mesh.bind_stack_strength", [&] { return static_cast<QWidget*>(stage_bind_); })) return fail(__LINE__);
         const auto children = project.children(shape).size();
@@ -4600,6 +4619,16 @@ class RigControls {
         if (!property_animation_->exercise_ffd_reopened_clip(clip, 0)) return fail(__LINE__);
         show(art);
         if (!deform_stages_->isHidden()) return fail(__LINE__);
+        // Animate shows the vertex, selects FFD points that exist and edits nothing here.
+        if (!opens("mesh.inspect_geometry", [&] { return static_cast<QWidget*>(vertex_index_); })) return fail(__LINE__);
+        vertex_index_->setValue(2);
+        if (vertex_position_->isEnabled() || vertex_uv_->isEnabled() || vertex_ffd_->isEnabled()) return fail(__LINE__);
+        vertex_index_->setValue(1);
+        if (!vertex_ffd_->isEnabled() || !actions_.invoke("mesh.show_tools")) return fail(__LINE__);
+        // Only an active vertex tool takes a vertex.
+        viewport_.select_mesh_vertex(shape, {2, 1});
+        if (viewport_.selected_mesh_vertex(shape) != MeshVertexId{2, 1} || !actions_.invoke("tool.translate"))
+            return fail(__LINE__);
         show(corner);
         const auto setup = project.object(corner);
         const auto staged = project.revision();
@@ -7963,6 +7992,14 @@ class RigControls {
                     reveal_list(*deform_stages_);
                     select_deform_stage();
                 },
+                [this](bool stages) {
+                    refresh();
+                    show_inspector();
+                    vertex_toggle_->setChecked(true);
+                    refresh_mesh_vertex();
+                    (stages ? static_cast<QWidget*>(vertex_stages_) : vertex_index_)->setFocus(Qt::ShortcutFocusReason);
+                    scroll_to_focus();
+                },
                 [this] { reveal_strength_binding(); },
                 [this] { reveal_character(CharacterPart::weights); },
                 [this](ObjectId mesh) {
@@ -8158,6 +8195,7 @@ class RigControls {
             channel == inspector_channel_ && (!animate || inspected_tick_ == tick)) {
             // The frame that shows an edit is drawn after the edit refreshed this panel.
             if (!world_values_->isHidden()) refresh_world_values();
+            follow_mesh_vertex();
             return;
         }
         if (property_scrub_) {
@@ -8630,6 +8668,166 @@ class RigControls {
             edit_deform_stage([this](DeformerOperation& stage) { stage.strength = stage_strength_->value(); });
         });
         QObject::connect(stage_bind_, &QPushButton::clicked, &connection_context_, [this] { bind_stage_strength(); });
+        build_mesh_vertex(parent, layout);
+    }
+    /// The exact values of one mesh vertex and its position after each deformation stage.
+    void build_mesh_vertex(QWidget& parent, QVBoxLayout& layout) {
+        vertices_ = new QWidget(&parent);
+        vertices_->setObjectName("dynamo.inspector.mesh.vertex");
+        auto* column = new QVBoxLayout(vertices_);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(4);
+        auto* body = new QWidget(vertices_);
+        vertex_toggle_ = inspector::section_toggle("Vertex", *body, *vertices_);
+        column->addWidget(vertex_toggle_);
+        column->addWidget(body);
+        auto* form = new QFormLayout(body);
+        form->setContentsMargins(12, 0, 0, 2);
+        form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        vertex_index_ = new inspector::PropertySpinBox;
+        vertex_index_->setObjectName("dynamo.inspector.mesh.vertex.number");
+        vertex_index_->setAccessibleName("Vertex number");
+        vertex_index_->setToolTip("The vertex that these fields show. A vertex selected in the viewport appears here.");
+        vertex_index_->setProperty("dynamo.localInput", true);
+        vertex_index_->setDecimals(0);
+        vertex_index_->setMinimumWidth(56);
+        vertex_index_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        vertex_index_->setFocusPolicy(Qt::StrongFocus);
+        inspector::guard_wheel(*vertex_index_);
+        form->addRow("Vertex", vertex_index_);
+        QObject::connect(vertex_index_, &QDoubleSpinBox::valueChanged, &connection_context_, [this] {
+            const auto mesh = shown_mesh();
+            const auto* vertex = mesh ? mesh_vertex(*mesh) : nullptr;
+            if (!vertex) return;
+            shown_vertex_ = vertex->id;
+            viewport_.select_mesh_vertex(mesh->id, vertex->id);
+            refresh_mesh_vertex();
+        });
+        using Axis = inspector::PointEditor::Axis;
+        const auto point = [&](const char* name, const QString& label, bool uv) {
+            auto* editor = new inspector::PointEditor(name, label, [this, uv](Axis axis, double value) {
+                const auto mesh = inspected_mesh();
+                const auto* vertex = mesh ? mesh_vertex(*mesh) : nullptr;
+                if (!vertex || !inspector_current()) return;
+                auto changed = uv ? vertex->uv : vertex->position;
+                (axis == Axis::x ? changed.x : changed.y) = value;
+                MeshVertexEdit edit{vertex->id};
+                (uv ? edit.uv : edit.position) = changed;
+                submit_deform({EditMeshVertices{mesh->id, std::get<MeshDefinition>(mesh->rig).topology_revision, {edit}}});
+            }, nullptr);
+            form->addRow(uv ? "U, V" : "X, Y", editor);
+            return editor;
+        };
+        vertex_position_ = point("dynamo.inspector.mesh.vertex.position", "Vertex", false);
+        vertex_uv_ = point("dynamo.inspector.mesh.vertex.uv", "Texture", true);
+        vertex_ffd_ = new QPushButton("Add FFD point");
+        vertex_ffd_->setObjectName("dynamo.inspector.mesh.vertex.ffd");
+        vertex_ffd_->setFocusPolicy(Qt::StrongFocus);
+        form->addRow(vertex_ffd_);
+        QObject::connect(vertex_ffd_, &QPushButton::clicked, &connection_context_, [this] { open_vertex_ffd(); });
+        vertex_stages_ = new QLabel;
+        vertex_stages_->setObjectName("dynamo.inspector.mesh.vertex.stages");
+        vertex_stages_->setAccessibleName("Vertex position after each deformation stage");
+        vertex_stages_->setToolTip("The position after each stage in the current pose.");
+        vertex_stages_->setTextFormat(Qt::PlainText);
+        vertex_stages_->setWordWrap(true);
+        vertex_stages_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        vertex_stages_->setProperty("dynamo.localInput", true);
+        vertex_stages_->setFocusPolicy(Qt::StrongFocus);
+        form->addRow(vertex_stages_);
+        QObject::connect(vertex_toggle_, &QToolButton::toggled, &connection_context_, [this] { show_vertex_stages(); });
+        // Most edits happen in the viewport, so the exact values start closed.
+        vertex_toggle_->setChecked(false);
+        vertices_->hide();
+        layout.addWidget(vertices_);
+    }
+    /// The mesh of the one inspected mesh or mesh attachment, in setup and while animating.
+    std::optional<ObjectRecord> shown_mesh() const {
+        if (inspected_objects_.size() != 1) return std::nullopt;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        if (const auto* attachment = record ? std::get_if<MeshAttachmentDefinition>(&record->rig) : nullptr)
+            record = viewport_.document().object(attachment->mesh);
+        return record && std::holds_alternative<MeshDefinition>(record->rig) ? std::move(record) : std::nullopt;
+    }
+    std::size_t vertex_row() const { return static_cast<std::size_t>(std::max(1., vertex_index_->value())) - 1; }
+    const MeshVertex* mesh_vertex(const ObjectRecord& mesh) const {
+        const auto& vertices = std::get<MeshDefinition>(mesh.rig).vertices;
+        return vertex_row() < vertices.size() ? &vertices[vertex_row()] : nullptr;
+    }
+    ObjectId ffd_point_at(ObjectId mesh, MeshVertexId vertex) const {
+        for (const auto id : viewport_.document().children(mesh)) {
+            const auto child = viewport_.document().object(id);
+            const auto* point = child ? std::get_if<FfdVertexDefinition>(&child->rig) : nullptr;
+            if (point && point->vertex == vertex) return id;
+        }
+        return {};
+    }
+    void refresh_mesh_vertex() {
+        const auto mesh = shown_mesh();
+        const bool filled = mesh && !std::get<MeshDefinition>(mesh->rig).vertices.empty();
+        vertices_->setVisible(filled);
+        if (!filled) return;
+        const auto& vertices = std::get<MeshDefinition>(mesh->rig).vertices;
+        // Another mesh starts at its first vertex. Topology edits keep the same vertex.
+        if (std::exchange(vertex_mesh_, mesh->id) != mesh->id) shown_vertex_ = vertices.front().id;
+        if (const auto selected = viewport_.selected_mesh_vertex(mesh->id)) shown_vertex_ = *selected;
+        auto found = std::ranges::find(vertices, shown_vertex_, &MeshVertex::id);
+        if (found == vertices.end()) found = vertices.begin() + static_cast<std::ptrdiff_t>(
+            std::min(vertex_row(), vertices.size() - 1));
+        shown_vertex_ = found->id;
+        const QSignalBlocker blocked(vertex_index_);
+        vertex_index_->setRange(1, static_cast<double>(vertices.size()));
+        vertex_index_->setSuffix(QStringLiteral(" of %1").arg(vertices.size()));
+        vertex_index_->setValue(static_cast<double>(found - vertices.begin()) + 1);
+        const bool setup = rig_setup(mesh->id);
+        vertex_position_->set(found->position);
+        vertex_uv_->set(found->uv);
+        vertex_position_->setEnabled(setup);
+        vertex_uv_->setEnabled(setup);
+        const bool bound = static_cast<bool>(ffd_point_at(mesh->id, found->id));
+        vertex_ffd_->setText(bound || !setup ? "Select FFD point" : "Add FFD point");
+        vertex_ffd_->setEnabled(bound || setup);
+        vertex_ffd_->setToolTip(bound ? "Selects the point that moves this vertex."
+            : setup ? "Adds a point that moves this vertex and can be animated."
+                    : "This vertex has no FFD point. Add points in the Mesh tab.");
+        show_vertex_stages();
+    }
+    /// Follows a vertex picked in the viewport and the current pose.
+    void follow_mesh_vertex() {
+        if (vertices_->isHidden() || !vertex_toggle_->isChecked()) return;
+        const auto selected = viewport_.selected_mesh_vertex(vertex_mesh_);
+        if (selected && *selected != shown_vertex_) refresh_mesh_vertex();
+        else show_vertex_stages();
+    }
+    void show_vertex_stages() {
+        if (vertices_->isHidden() || !vertex_toggle_->isChecked()) return;
+        const auto stages = viewport_.inspect_mesh_stages(inspected_objects_.front());
+        QStringList lines;
+        const auto row = vertex_row();
+        if (stages) for (const auto& stage : *stages) {
+            if (row >= stage.positions.size()) continue;
+            const auto point = stage.positions[row];
+            lines.push_back(QStringLiteral("%1%2: %3, %4").arg(stage_name(stage.kind),
+                stage.enabled ? QString{} : QStringLiteral(" (off)")).arg(point.x, 0, 'g', 8).arg(point.y, 0, 'g', 8));
+        }
+        const auto text = lines.isEmpty() ? QStringLiteral("Not shown in the current pose.")
+                                          : QStringLiteral("After each stage\n") + lines.join('\n');
+        // Setting the same text would drop a selection that is about to be copied.
+        if (vertex_stages_->text() != text) vertex_stages_->setText(text);
+    }
+    /// Selects the FFD point of the shown vertex. Adds it first when the vertex has none.
+    void open_vertex_ffd() {
+        const auto mesh = shown_mesh();
+        const auto* vertex = mesh ? mesh_vertex(*mesh) : nullptr;
+        if (!vertex || !inspector_current()) return;
+        const auto id = vertex->id;
+        if (!ffd_point_at(mesh->id, id) && rig_setup(mesh->id))
+            submit_deform(std::vector<ProjectCommand>{
+                CreateObject{"FFD Vertex", mesh->id, {}, {}, FfdVertexDefinition{id, {}}}});
+        if (const auto point = ffd_point_at(mesh->id, id)) {
+            viewport_.select_object(point);
+            reveal_field("ffd.x");
+        }
     }
     /// A warp point keeps its cell for good, so the cell is chosen before the point exists.
     void build_warp_cell(QWidget& parent, QVBoxLayout& layout) {
@@ -8808,6 +9006,7 @@ class RigControls {
         }
         refresh_warp_cell();
         refresh_drive();
+        refresh_mesh_vertex();
         warp_targets_->setVisible(warp && !choices.empty());
         if (warp) warp_targets_->set(std::move(choices), std::move(targets));
         const auto mesh = inspected_mesh();
@@ -13357,6 +13556,14 @@ class RigControls {
     std::vector<ObjectId> skin_image_choices_;
     inspector::OrderedList *warp_targets_{}, *deform_stages_{};
     inspector::ResponseEditor* response_{};
+    QWidget* vertices_{};
+    QToolButton* vertex_toggle_{};
+    inspector::PropertySpinBox* vertex_index_{};
+    inspector::PointEditor *vertex_position_{}, *vertex_uv_{};
+    QPushButton* vertex_ffd_{};
+    QLabel* vertex_stages_{};
+    ObjectId vertex_mesh_{};
+    MeshVertexId shown_vertex_{};
     ObjectId shown_drive_{};
     QFormLayout* stage_form_{};
     QCheckBox* stage_enabled_{};

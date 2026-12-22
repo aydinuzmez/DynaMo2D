@@ -2744,7 +2744,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             app.exit(production_path && direct ? 0 : 1);
                             return;
                         }
-                        const bool ok = production_path && direct && foundation::exercise_mesh_editor(window, *viewport, capture_path) &&
+                        const bool ok = production_path && direct &&
                             animation_panel && animation_panel->exercise_deformation([&](foundation::ObjectId clip) {
                                 return viewport->exercise_viewport_auto_key(
                                     clip, capture_path.isEmpty() ? QString{} : QFileInfo(capture_path).absolutePath());

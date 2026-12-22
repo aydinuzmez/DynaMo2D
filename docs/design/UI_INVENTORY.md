@@ -190,7 +190,7 @@ Total: **347** registered actions across **10** menus or groups.
 | Application | 4 | 0 | 0 | 0 | 0 |
 | File | 17 | 0 | 0 | 0 | 1 |
 | Hierarchy | 24 | 0 | 0 | 0 | 24 |
-| Mesh | 30 | 14 | 3 | 0 | 3 |
+| Mesh | 30 | 14 | 4 | 0 | 4 |
 | Rig | 67 | 51 | 2 | 0 | 0 |
 | Settings | 3 | 0 | 0 | 0 | 0 |
 | View | 89 | 11 | 5 | 0 | 0 |
@@ -334,65 +334,65 @@ Total: **347** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.tree.child` | Child | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.child_bone` | Child Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.collapse` | Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11735` | menu |
-| `editor.tree.expand` | Expand | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11732` | menu |
-| `editor.tree.expand_collapse` | Expand/Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11738` | menu |
-| `editor.tree.next_sibling` | Next Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.next_sibling_bone` | Next Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.parent` | Parent | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.parent_bone` | Parent Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.previous_sibling` | Previous Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.previous_sibling_bone` | Previous Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11717` | menu |
-| `editor.tree.replace` | Replace | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11744` | menu |
-| `editor.tree.scroll_to_selection` | Scroll To Selection | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11741` | menu |
-| `editor.tree.search` | Search | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11745` | menu |
-| `editor.tree.search_clear` | Search - Clear | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11753` | menu |
-| `editor.tree.search_next` | Search - Next | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11746` | menu |
-| `editor.tree.search_previous` | Search - Previous | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11747` | menu |
-| `editor.tree.search_select_all` | Search - Select All | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11748` | menu |
-| `editor.tree.tree_down` | Tree Down | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11729` | menu |
-| `editor.tree.tree_filter` | Tree Filter | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11754` | menu |
-| `editor.tree.tree_filter_attachments` | Tree Filter - Attachments | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11757` | menu |
-| `editor.tree.tree_filter_bones` | Tree Filter - Bones | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11755` | menu |
-| `editor.tree.tree_filter_slots` | Tree Filter - Slots | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11756` | menu |
-| `editor.tree.tree_up` | Tree Up | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11726` | menu |
+| `editor.tree.child` | Child | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.child_bone` | Child Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.collapse` | Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11930` | menu |
+| `editor.tree.expand` | Expand | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11927` | menu |
+| `editor.tree.expand_collapse` | Expand/Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11933` | menu |
+| `editor.tree.next_sibling` | Next Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.next_sibling_bone` | Next Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.parent` | Parent | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.parent_bone` | Parent Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.previous_sibling` | Previous Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.previous_sibling_bone` | Previous Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11912` | menu |
+| `editor.tree.replace` | Replace | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11939` | menu |
+| `editor.tree.scroll_to_selection` | Scroll To Selection | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11936` | menu |
+| `editor.tree.search` | Search | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11940` | menu |
+| `editor.tree.search_clear` | Search - Clear | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11948` | menu |
+| `editor.tree.search_next` | Search - Next | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11941` | menu |
+| `editor.tree.search_previous` | Search - Previous | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11942` | menu |
+| `editor.tree.search_select_all` | Search - Select All | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11943` | menu |
+| `editor.tree.tree_down` | Tree Down | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11924` | menu |
+| `editor.tree.tree_filter` | Tree Filter | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11949` | menu |
+| `editor.tree.tree_filter_attachments` | Tree Filter - Attachments | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11952` | menu |
+| `editor.tree.tree_filter_bones` | Tree Filter - Bones | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11950` | menu |
+| `editor.tree.tree_filter_slots` | Tree Filter - Slots | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11951` | menu |
+| `editor.tree.tree_up` | Tree Up | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:11921` | menu |
 
 #### Mesh
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `mesh.apply_boundary_weld` | Apply Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2898` | viewport-tools |
-| `mesh.apply_weight_cleanup` | Apply Weight Cleanup | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2649` | viewport-tools |
-| `mesh.apply_weight_copy` | Apply Explicit Weight Copy | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2768` | viewport-tools |
-| `mesh.apply_weight_projection` | Apply Weight Projection | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2773` | viewport-tools |
-| `mesh.bind_stack_strength` | Animate Stage Strength | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:2297` | menu |
-| `mesh.cancel_boundary_weld` | Cancel Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2906` | viewport-tools |
-| `mesh.create_drive` | Add Driven Parameter… | existing | yes |  | Deformation and Controls | Setup |  | `editor/application/mesh_editor.cpp:2300` | dialog |
-| `mesh.create_rig_control` | Add Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:2360` | dialog |
-| `mesh.create_warp` | Add Warp | existing | yes |  | Warp | Setup |  | `editor/application/mesh_editor.cpp:2226` | menu |
-| `mesh.create_warp_point` | Add Warp Control Point | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:2248` | menu |
-| `mesh.edit` | Edit Mesh in Viewport | existing | yes | yes |  |  | yes | `editor/application/mesh_editor.cpp:2507` | viewport-tools |
-| `mesh.edit_character_weights` | Edit Character Weights | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:2501` | menu |
-| `mesh.edit_deformation` | Edit Deformation Properties | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:2180` | menu |
-| `mesh.edit_stack` | Deformer Order | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:2251` | menu |
-| `mesh.edit_warp_lattice` | Edit Warp Lattice in Viewport | existing | yes | yes | Warp |  | yes | `editor/application/mesh_editor.cpp:2200` | viewport-tools |
-| `mesh.from_region` | Create Mesh from Region… | existing | yes | yes | Geometry | Setup |  | `editor/application/mesh_editor.cpp:2457` | viewport-tools |
-| `mesh.inspect_geometry` | Mesh Geometry Values… | existing | yes |  | Geometry |  |  | `editor/application/mesh_editor.cpp:2530` | dialog |
-| `mesh.inspect_stages` | Inspect Deformation Stages… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:2261` | dialog |
-| `mesh.inspect_warp_lattice` | Warp Point Values | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:2204` | menu |
-| `mesh.preview_boundary_weld` | Preview Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2872` | viewport-tools |
-| `mesh.preview_weight_cleanup` | Preview Selected Weight Cleanup | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2639` | viewport-tools |
-| `mesh.preview_weight_copy` | Preview Explicit Weight Copy | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2730` | viewport-tools |
-| `mesh.preview_weight_projection` | Preview Weight Projection | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2753` | viewport-tools |
-| `mesh.show_stack` | Deformer Stack | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:2259` | menu |
-| `mesh.show_tools` | Mesh Tools | existing | yes |  | Geometry |  |  | `editor/application/mesh_editor.cpp:2532` | menu |
-| `mesh.show_weights` | Weights | existing | yes | yes | Geometry | Setup | yes | `editor/application/mesh_editor.cpp:3037` | viewport-tools |
-| `mesh.warp_targets` | Warp Targets | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:2245` | menu |
-| `rig.animate_control` | Animate Rig Control Value… | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:2395` | dialog |
-| `rig.edit_control` | Edit Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:2360` | dialog |
-| `rig.reset_control` | Reset Rig Control to Setup | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:2381` | menu |
+| `mesh.apply_boundary_weld` | Apply Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1906` | viewport-tools |
+| `mesh.apply_weight_cleanup` | Apply Weight Cleanup | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1657` | viewport-tools |
+| `mesh.apply_weight_copy` | Apply Explicit Weight Copy | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1776` | viewport-tools |
+| `mesh.apply_weight_projection` | Apply Weight Projection | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1781` | viewport-tools |
+| `mesh.bind_stack_strength` | Animate Stage Strength | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1312` | menu |
+| `mesh.cancel_boundary_weld` | Cancel Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1914` | viewport-tools |
+| `mesh.create_drive` | Add Driven Parameter… | existing | yes |  | Deformation and Controls | Setup |  | `editor/application/mesh_editor.cpp:1315` | dialog |
+| `mesh.create_rig_control` | Add Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1375` | dialog |
+| `mesh.create_warp` | Add Warp | existing | yes |  | Warp | Setup |  | `editor/application/mesh_editor.cpp:1270` | menu |
+| `mesh.create_warp_point` | Add Warp Control Point | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1292` | menu |
+| `mesh.edit` | Edit Mesh in Viewport | existing | yes | yes |  |  | yes | `editor/application/mesh_editor.cpp:1513` | viewport-tools |
+| `mesh.edit_character_weights` | Edit Character Weights | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1507` | menu |
+| `mesh.edit_deformation` | Edit Deformation Properties | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1224` | menu |
+| `mesh.edit_stack` | Deformer Order | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1295` | menu |
+| `mesh.edit_warp_lattice` | Edit Warp Lattice in Viewport | existing | yes | yes | Warp |  | yes | `editor/application/mesh_editor.cpp:1244` | viewport-tools |
+| `mesh.from_region` | Create Mesh from Region… | existing | yes | yes | Geometry | Setup |  | `editor/application/mesh_editor.cpp:1472` | viewport-tools |
+| `mesh.inspect_geometry` | Mesh Vertex Values | existing | yes |  | Geometry |  |  | `editor/application/mesh_editor.cpp:1531` | menu |
+| `mesh.inspect_stages` | Deformation Stage Values | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1310` | menu |
+| `mesh.inspect_warp_lattice` | Warp Point Values | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1248` | menu |
+| `mesh.preview_boundary_weld` | Preview Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1880` | viewport-tools |
+| `mesh.preview_weight_cleanup` | Preview Selected Weight Cleanup | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1647` | viewport-tools |
+| `mesh.preview_weight_copy` | Preview Explicit Weight Copy | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1738` | viewport-tools |
+| `mesh.preview_weight_projection` | Preview Weight Projection | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1761` | viewport-tools |
+| `mesh.show_stack` | Deformer Stack | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1308` | menu |
+| `mesh.show_tools` | Mesh Tools | existing | yes |  | Geometry | Animate | yes | `editor/application/mesh_editor.cpp:1534` | menu |
+| `mesh.show_weights` | Weights | existing | yes | yes | Geometry | Setup | yes | `editor/application/mesh_editor.cpp:2045` | viewport-tools |
+| `mesh.warp_targets` | Warp Targets | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1289` | menu |
+| `rig.animate_control` | Animate Rig Control Value… | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1410` | dialog |
+| `rig.edit_control` | Edit Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1375` | dialog |
+| `rig.reset_control` | Reset Rig Control to Setup | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1396` | menu |
 
 #### Rig
 

@@ -2055,7 +2055,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2068,7 +2068,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2081,7 +2081,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11735",
+   "source": "editor/application/rig_controls.hpp:11930",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2094,7 +2094,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11732",
+   "source": "editor/application/rig_controls.hpp:11927",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2107,7 +2107,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11738",
+   "source": "editor/application/rig_controls.hpp:11933",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2120,7 +2120,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2133,7 +2133,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2146,7 +2146,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2159,7 +2159,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2172,7 +2172,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2185,7 +2185,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11717",
+   "source": "editor/application/rig_controls.hpp:11912",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2198,7 +2198,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11744",
+   "source": "editor/application/rig_controls.hpp:11939",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2211,7 +2211,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11741",
+   "source": "editor/application/rig_controls.hpp:11936",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2224,7 +2224,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11745",
+   "source": "editor/application/rig_controls.hpp:11940",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2237,7 +2237,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11753",
+   "source": "editor/application/rig_controls.hpp:11948",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2250,7 +2250,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11746",
+   "source": "editor/application/rig_controls.hpp:11941",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2263,7 +2263,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11747",
+   "source": "editor/application/rig_controls.hpp:11942",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2276,7 +2276,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11748",
+   "source": "editor/application/rig_controls.hpp:11943",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2289,7 +2289,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11729",
+   "source": "editor/application/rig_controls.hpp:11924",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2302,7 +2302,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11754",
+   "source": "editor/application/rig_controls.hpp:11949",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2315,7 +2315,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11757",
+   "source": "editor/application/rig_controls.hpp:11952",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2328,7 +2328,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11755",
+   "source": "editor/application/rig_controls.hpp:11950",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2341,7 +2341,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11756",
+   "source": "editor/application/rig_controls.hpp:11951",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2354,7 +2354,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/rig_controls.hpp:11726",
+   "source": "editor/application/rig_controls.hpp:11921",
    "registered_through": "helper add_action",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2601,7 +2601,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2898",
+   "source": "editor/application/mesh_editor.cpp:1906",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2618,7 +2618,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2649",
+   "source": "editor/application/mesh_editor.cpp:1657",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2635,7 +2635,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2768",
+   "source": "editor/application/mesh_editor.cpp:1776",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2652,7 +2652,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2773",
+   "source": "editor/application/mesh_editor.cpp:1781",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2683,7 +2683,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2297",
+   "source": "editor/application/mesh_editor.cpp:1312",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2701,7 +2701,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2906",
+   "source": "editor/application/mesh_editor.cpp:1914",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2718,7 +2718,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2300",
+   "source": "editor/application/mesh_editor.cpp:1315",
    "registered_through": "helper action",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -2732,7 +2732,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2360",
+   "source": "editor/application/mesh_editor.cpp:1375",
    "registered_through": "registry.add (loop)",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -2750,7 +2750,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2226",
+   "source": "editor/application/mesh_editor.cpp:1270",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2764,7 +2764,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2248",
+   "source": "editor/application/mesh_editor.cpp:1292",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2796,7 +2796,7 @@
    "toolbar": true,
    "mode": null,
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:2507",
+   "source": "editor/application/mesh_editor.cpp:1513",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2814,7 +2814,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2501",
+   "source": "editor/application/mesh_editor.cpp:1507",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2832,7 +2832,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2180",
+   "source": "editor/application/mesh_editor.cpp:1224",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2846,7 +2846,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2251",
+   "source": "editor/application/mesh_editor.cpp:1295",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2860,7 +2860,7 @@
    "toolbar": true,
    "mode": null,
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:2200",
+   "source": "editor/application/mesh_editor.cpp:1244",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2878,7 +2878,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2457",
+   "source": "editor/application/mesh_editor.cpp:1472",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2904,29 +2904,29 @@
   },
   {
    "id": "mesh.inspect_geometry",
-   "label": "Mesh Geometry Values…",
+   "label": "Mesh Vertex Values",
    "home": "Mesh",
    "status": "existing",
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2530",
+   "source": "editor/application/mesh_editor.cpp:1531",
    "registered_through": "registry.menu",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Geometry"
   },
   {
    "id": "mesh.inspect_stages",
-   "label": "Inspect Deformation Stages…",
+   "label": "Deformation Stage Values",
    "home": "Mesh",
    "status": "existing",
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2261",
+   "source": "editor/application/mesh_editor.cpp:1310",
    "registered_through": "registry.menu",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Deformation and Controls"
   },
@@ -2938,7 +2938,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2204",
+   "source": "editor/application/mesh_editor.cpp:1248",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2956,7 +2956,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2872",
+   "source": "editor/application/mesh_editor.cpp:1880",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2973,7 +2973,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2639",
+   "source": "editor/application/mesh_editor.cpp:1647",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2990,7 +2990,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2730",
+   "source": "editor/application/mesh_editor.cpp:1738",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3007,7 +3007,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2753",
+   "source": "editor/application/mesh_editor.cpp:1761",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -3020,7 +3020,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2259",
+   "source": "editor/application/mesh_editor.cpp:1308",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3032,9 +3032,13 @@
    "home": "Mesh",
    "status": "existing",
    "toolbar": false,
-   "mode": null,
-   "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2532",
+   "mode": {
+    "setup": false,
+    "animate": true,
+    "basis": "literal"
+   },
+   "availability": true,
+   "source": "editor/application/mesh_editor.cpp:1534",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3052,7 +3056,7 @@
     "basis": "literal"
    },
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:3037",
+   "source": "editor/application/mesh_editor.cpp:2045",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3380,7 +3384,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2245",
+   "source": "editor/application/mesh_editor.cpp:1289",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3640,7 +3644,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2395",
+   "source": "editor/application/mesh_editor.cpp:1410",
    "registered_through": "registry.menu",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4006,7 +4010,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2360",
+   "source": "editor/application/mesh_editor.cpp:1375",
    "registered_through": "registry.add (loop)",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4214,7 +4218,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:2381",
+   "source": "editor/application/mesh_editor.cpp:1396",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,

@@ -12,7 +12,6 @@ class Viewport;
 class AnimationPanel;
 namespace input { class ActionRegistry; }
 
-[[nodiscard]] bool exercise_mesh_editor(QMainWindow& window, Viewport& viewport, const QString& capture);
 [[nodiscard]] bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, AnimationPanel& animation,
                                                  input::ActionRegistry& registry);
 /// Open the Inspector at the deformer settings of the selected object.
@@ -23,6 +22,8 @@ struct DeformInspector {
     /// The choice of a grid cell for a warp point.
     std::function<void()> warp_point;
     std::function<void()> stack;
+    /// The values of one mesh vertex, or its position after each deformation stage.
+    std::function<void(bool stages)> vertex;
     /// The button that makes the strength of a stage animatable.
     std::function<void()> bind_strength;
     /// The weights that the selected linked character changes.

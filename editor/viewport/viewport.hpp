@@ -60,6 +60,10 @@ class Viewport final : public QWindow {
     [[nodiscard]] ProjectResult<std::vector<MeshStageResult>> inspect_mesh_stages(ObjectId mesh) const {
         return scene_.inspect_mesh_stages(mesh);
     }
+    /// The one vertex of `mesh` that the active vertex or weight tool has selected.
+    [[nodiscard]] std::optional<MeshVertexId> selected_mesh_vertex(ObjectId mesh) const;
+    /// Selects one vertex while the vertex or weight tool edits `mesh`. Other tools keep their selection.
+    void select_mesh_vertex(ObjectId mesh, MeshVertexId vertex);
     [[nodiscard]] ObjectId selected_object() const {
         return selected_.empty() ? ObjectId{} : selected_.front();
     }
@@ -387,6 +391,8 @@ class Viewport final : public QWindow {
     void drag_attachment_uv();
     void draw_mesh_edit();
     [[nodiscard]] const render::Item* mesh_item() const;
+    /// The geometry of `mesh` while the vertex or weight tool edits it.
+    [[nodiscard]] std::optional<MeshDefinition> vertex_tool_geometry(ObjectId mesh) const;
     [[nodiscard]] const render::Item* mesh_tool_target(MeshTool tool) const;
     void activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId warp = {});
     void edit_stack_viewport_controls();
