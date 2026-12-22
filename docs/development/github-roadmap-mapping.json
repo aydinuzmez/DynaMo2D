@@ -3673,6 +3673,26 @@
       },
       "parent": "DYN-P07-AC05"
     },
+    "DYN-P07-AC05-S05": {
+      "number": 315,
+      "node_id": "I_kwDOWQOmB88AAAABrRNbbw",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/315",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhUEA5c",
+      "fields": {
+        "Title": "Rebuild the Animation panel header, footer and Options",
+        "Status": "Testing",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Priority": "High",
+        "Verification": "PARTIAL",
+        "Scope": "Core",
+        "Feature Priority": "Should Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "No"
+      },
+      "parent": "DYN-P07-AC05"
+    },
     "DYN-P07-AC06": {
       "number": 185,
       "node_id": "I_kwDOWQOmB88AAAABnvSy7w",

@@ -19,7 +19,6 @@
 #include "renderer/png.hpp"
 
 #include <QApplication>
-#include <QActionGroup>
 #include <QToolButton>
 #include <QWidgetAction>
 #include <QCheckBox>
@@ -61,6 +60,7 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QDateTime>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -96,7 +96,7 @@ struct TimelineLayout {
     static constexpr int toolbar_spacing = 2;
     static constexpr int toolbar_padding = 7;
     static constexpr int tool_icon_width = 22;
-    static constexpr int time_field_width = 44;
+    static constexpr int time_field_width = 60;
     static constexpr const char* views_order[]{"Graph", "Dopesheet"};
     static constexpr int ruler_height = 25;
     static constexpr int row_height = 21;
@@ -128,20 +128,13 @@ struct TimelineLayout {
         bool needs_keys;
         const char* symbol;
     };
-    static constexpr Control sync[]{{"Sync", "animation.sync_time_views", false, nullptr}};
-    static constexpr Control views[]{{"Expand", "animation.expand_all", false, "⌄"}, {"Key visibility", "animation.key_visibility", false, "◇"},
-                                     {"Key display options", "animation.key_display_options", false, "▤"}, {"Key Shown", "animation.key_shown", false, "◆"}};
-    static constexpr Control filters[]{{"Filter", nullptr, false, nullptr}, {"Lock", "animation.lock_channels", false, "▣"}, {"Refresh", "animation.refresh_tracks", false, "↻"},
-                                       {"Select", "animation.select_channel_target", false, "⌖"}};
-    static constexpr Control clipboard[]{{"Copy", "animation.copy_keys", true, "copy"}, {"Cut", "animation.cut_keys", true, "✂"},
-                                         {"Delete", "animation.delete_keys", true, "×"}};
     static constexpr Control curves[]{{"Stepped", "animation.interpolation.stepped", true, "⌟"}, {"Linear", "animation.interpolation.linear", true, "╱"},
-                                      {"Bezier", "animation.interpolation.bezier", true, "∿"}, {"Edit Key", "animation.curve", true, "curve-editor"}};
-    static constexpr Control modes[]{{"Shift", "animation.timing_shift", false, nullptr}, {"Offset", "animation.timing_offset", false, nullptr}, {"Adjust", "animation.timing_adjust", false, nullptr}};
-    static constexpr Control time[]{{"Current", nullptr, false, nullptr}, {"Frame", nullptr, false, nullptr},
-                                    {"Loop Start", nullptr, false, nullptr}, {"End", nullptr, false, nullptr}};
-    static constexpr std::span<const Control> groups[]{sync, views, filters, clipboard, curves, modes, time};
-    static constexpr std::size_t overflow_order[]{4, 3, 0, 1, 2, 5, 6};
+                                      {"Bezier", "animation.interpolation.bezier", true, "∿"}};
+    // Header groups. Clip settings leave a narrow header first. They stay in the overflow menu.
+    enum HeaderGroup : std::size_t { clip_group, frame_group, settings_group, header_groups };
+    static constexpr std::size_t overflow_order[]{settings_group, clip_group, frame_group};
+    static constexpr int clip_picker_width = 150;
+    static constexpr int compact_footer_width = 660;
 };
 
 QIcon timeline_icon(const QWidget& widget, const QString& symbol) {
@@ -163,10 +156,11 @@ QIcon timeline_icon(const QWidget& widget, const QString& symbol) {
             const int x = y == 7 ? 4 : 10;
             painter.drawLine(x, y - 2, x, y + 2);
         }
-    } else if (symbol == "copy") {
-        painter.drawRect(1, 1, 8, 9);
-        painter.setBrush(widget.palette().color(QPalette::Button));
-        painter.drawRect(4, 4, 8, 9);
+    } else if (symbol == "filter") {
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(widget.palette().color(QPalette::ButtonText));
+        painter.setPen(Qt::NoPen);
+        painter.drawPolygon(QPolygonF{{2, 3}, {12, 3}, {8, 7.5}, {8, 12}, {6, 10.5}, {6, 7.5}});
     } else painter.drawText(QRect(0, 0, size, size), Qt::AlignCenter, symbol);
     painter.end();
     return QIcon(pixmap);
@@ -225,7 +219,20 @@ struct KeyEditorDialog final : QDialog {
 struct TimelineNumber final : QLineEdit {
     using QLineEdit::QLineEdit;
     std::function<void()> reset;
+    /// Restores the current value after Escape.
+    std::function<void()> revert;
 
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape && isModified() && revert) {
+            setModified(false);
+            revert();
+            event->accept();
+            return;
+        }
+        QLineEdit::keyPressEvent(event);
+        // A menu around the field must not read Return as a choice.
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) event->accept();
+    }
     void mouseDoubleClickEvent(QMouseEvent* event) override {
         if (reset && event->button() == Qt::LeftButton) {
             reset();
@@ -248,6 +255,39 @@ bool write_timeline_capture(const QString& path, const QImage& screenshot) {
         file.write(reinterpret_cast<const char*>(png.data()), size) == size && file.commit();
 }
 
+/// Accepts both decimal marks, so a typed point never turns 1.5 into 15.
+std::optional<double> parse_number(QString text) {
+    bool valid = false;
+    const auto value = text.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&valid);
+    return valid && std::isfinite(value) ? std::optional(value) : std::nullopt;
+}
+
+QString frame_text(double frame) {
+    auto text = QString::number(frame, 'f', 3);
+    while (text.endsWith(QLatin1Char('0'))) text.chop(1);
+    if (text.endsWith(QLatin1Char('.'))) text.chop(1);
+    return text.replace(QLatin1Char('.'), QLocale().decimalPoint());
+}
+
+/// Scrolling past the header must not switch the open clip.
+struct ClipPicker final : QComboBox {
+    using QComboBox::QComboBox;
+    void wheelEvent(QWheelEvent* event) override { event->ignore(); }
+};
+
+struct TimelineFooter final : QWidget {
+    using QWidget::QWidget;
+    QList<QToolButton*> curves;
+    QList<QWidget*> wide_only;
+
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        const bool compact = width() < TimelineLayout::compact_footer_width;
+        for (auto* button : curves) button->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        for (auto* control : wide_only) control->setVisible(!compact);
+    }
+};
+
 class TimelineTools final : public QWidget {
 public:
     explicit TimelineTools(QWidget* parent) : QWidget(parent), row(new QHBoxLayout(this)),
@@ -259,7 +299,8 @@ public:
         row->addStretch();
         more->setText("»");
         more->setObjectName("dynamo.timeline.overflow");
-        more->setAccessibleName("More Timeline tools");
+        more->setAccessibleName("More clip settings");
+        more->setToolTip(more->accessibleName());
         more->setPopupMode(QToolButton::InstantPopup);
         more->setMenu(overflow);
         overflow->setToolTipsVisible(true);
@@ -278,6 +319,7 @@ public:
         }
         auto* action = new QAction(label, this);
         auto* button = new QToolButton(this);
+        button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         button->setDefaultAction(action);
         button->setFixedHeight(TimelineLayout::toolbar_height);
         button->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -310,7 +352,7 @@ public:
     }
 
     void fit() {
-        std::array<int, std::size(TimelineLayout::groups)> widths{};
+        std::array<int, TimelineLayout::header_groups> widths{};
         std::array<bool, widths.size()> visible{};
         visible.fill(true);
         int total = 0;
@@ -320,7 +362,7 @@ public:
                     widths[group] += button->sizeHint().width() + row->spacing();
                     continue;
                 }
-                const auto text_width = button->fontMetrics().horizontalAdvance(action->text());
+                const auto text_width = button->fontMetrics().horizontalAdvance(action->text()) + TimelineLayout::toolbar_padding;
                 const auto target_width = action->icon().isNull()
                     ? text_width + TimelineLayout::toolbar_padding +
                           (action->menu() ? TimelineLayout::toolbar_padding : 0)
@@ -374,8 +416,8 @@ private:
     QHBoxLayout* row;
     QToolButton* more;
     QMenu* overflow;
-    std::array<std::vector<Entry>, std::size(TimelineLayout::groups)> controls;
-    std::array<QFrame*, std::size(TimelineLayout::groups)> dividers{};
+    std::array<std::vector<Entry>, TimelineLayout::header_groups> controls;
+    std::array<QFrame*, TimelineLayout::header_groups> dividers{};
 };
 
 struct TimelineSplit final : QSplitter {
@@ -524,6 +566,8 @@ struct AnimationCanvas final : QWidget {
         int row = -1;
     };
     std::vector<Lane> lanes;
+    /// Every channel that passes the filters, including those inside collapsed groups.
+    std::vector<const AnimationTrack*> summary_tracks;
     std::set<std::pair<ObjectId, AnimationChannel>> hidden_tracks;
     enum KeyDisplayMode { all_keys = 0, keyed_only = 1 };
     KeyDisplayMode key_display_mode = all_keys;
@@ -537,6 +581,7 @@ struct AnimationCanvas final : QWidget {
         ObjectId bone;
         int row;
         std::vector<AnimationTick> times;
+        std::map<AnimationTick, std::vector<std::uint64_t>> keys{};
     };
     std::vector<BoneKeys> bone_keys;
     std::function<void(int)> choose_lane;
@@ -575,7 +620,23 @@ struct AnimationCanvas final : QWidget {
     std::function<void(std::optional<std::uint64_t>, AnimationTick, bool, bool)> reject_outside_clip;
     AnimationTick drag_delta{};
     std::function<void(AnimationTick)> seek;
+    /// Nearest frame while Snap to Frames is on. Returns the input otherwise.
+    std::function<AnimationTick(AnimationTick)> snap_tick;
+    std::function<void()> edit_selected;
     std::function<void()> time_view_changed;
+    /// Every key behind one summary or group diamond.
+    struct KeyGroup { AnimationTick tick; std::vector<std::uint64_t> keys; };
+    struct GroupDrag {
+        AnimationTick tick;
+        std::uint64_t key;
+        double press_x;
+        bool select_only{}; ///< The press only changed the selection.
+        bool moving{};      ///< The pointer left the click distance.
+    };
+    std::optional<GroupDrag> group_drag;
+    std::optional<std::pair<AnimationTick, AnimationTick>> loop_range;
+    bool open_key_settings{};
+    QPointF press_point;
     bool scrubbing{};
     bool duplicate_drag{};
     struct Ripple { AnimationTick anchor; std::optional<std::uint64_t> key; bool overview; };
@@ -588,7 +649,6 @@ struct AnimationCanvas final : QWidget {
     bool unsnapped_drag{};
     std::function<void()> selection_changed;
     std::function<void(AnimationKey, const std::set<std::uint64_t>&, bool, bool, bool)> edit;
-    std::function<void()> delete_selected;
     AnimationCanvas(bool curve, QWidget* parent, std::set<std::uint64_t>& keys)
         : QWidget(parent), graph(curve), selected(keys) {
         setMinimumHeight(140);
@@ -612,6 +672,56 @@ struct AnimationCanvas final : QWidget {
         const auto fraction = ((position - gutter()) / time_width() + offset) / zoom;
         return static_cast<AnimationTick>(
             std::llround(std::clamp(fraction, 0.0, 1.0) * static_cast<double>(duration)));
+    }
+    AnimationTick playhead_time(const QMouseEvent& event) const {
+        const auto tick = time(event.position().x());
+        return snap_tick && !event.modifiers().testFlag(Qt::ShiftModifier) ? std::min(snap_tick(tick), duration) : tick;
+    }
+    std::optional<KeyGroup> group_at(QPointF point) const {
+        constexpr double reach = 6;
+        if (graph || point.x() < gutter() - reach || point.y() < ruler_height()) return {};
+        double nearest = reach;
+        std::optional<KeyGroup> found;
+        const auto closer = [&](AnimationTick tick) {
+            const auto distance = std::abs(x(tick) - point.x());
+            if (distance >= nearest) return false;
+            nearest = distance;
+            return true;
+        };
+        if (point.y() < header_height()) {
+            for (const auto tick : summary_keys())
+                if (closer(tick)) found = KeyGroup{tick, {}};
+            if (found)
+                for (const auto* row : summary_tracks)
+                    if (!hidden_tracks.contains({row->target, row->channel}))
+                        for (const auto& key : row->keys)
+                            if (key.time == found->tick) found->keys.push_back(key.id);
+        } else {
+            const auto row = static_cast<int>((point.y() - header_height()) / TimelineLayout::row_height);
+            const auto bone = std::ranges::find(bone_keys, row, &BoneKeys::row);
+            if (bone == bone_keys.end()) return {};
+            for (const auto tick : bone->times)
+                if (closer(tick)) found = KeyGroup{tick, {}};
+            if (found)
+                if (const auto entry = bone->keys.find(found->tick); entry != bone->keys.end()) found->keys = entry->second;
+        }
+        return found && !found->keys.empty() ? found : std::nullopt;
+    }
+    /// Diamond positions with their selection state. A whole selected group follows the pointer while it moves.
+    std::map<AnimationTick, bool> summary_marks() const {
+        std::map<AnimationTick, bool> marks;
+        for (const auto* row : summary_tracks) {
+            if (hidden_tracks.contains({row->target, row->channel})) continue;
+            const auto first = std::ranges::lower_bound(row->keys, time(gutter()), {}, &AnimationKey::time);
+            const auto last = std::ranges::upper_bound(row->keys, time(width()), {}, &AnimationKey::time);
+            for (auto key = first; key != last; ++key) {
+                const bool marked = selected.contains(key->id);
+                const auto tick = key->time + (marked ? drag_delta : 0);
+                const auto [entry, added] = marks.try_emplace(tick, marked);
+                if (!added) entry->second = entry->second && marked;
+            }
+        }
+        return marks;
     }
     int plot_top() const { return ruler_height() + 9; }
     int plot_bottom() const { return height() - 25; }
@@ -672,12 +782,11 @@ struct AnimationCanvas final : QWidget {
     }
     std::set<AnimationTick> summary_keys() const {
         std::set<AnimationTick> ticks;
-        for (const auto& lane : lanes) {
-            if (hidden_tracks.contains({lane.track->target, lane.track->channel})) continue;
-            const auto first = std::ranges::lower_bound(lane.track->keys, time(gutter()), {}, &AnimationKey::time);
-            const auto last = std::ranges::upper_bound(lane.track->keys, time(width()), {}, &AnimationKey::time);
-            for (auto key = first; key != last; ++key)
-                if (key_visible(lane, key->time)) ticks.insert(key->time);
+        for (const auto* row : summary_tracks) {
+            if (hidden_tracks.contains({row->target, row->channel})) continue;
+            const auto first = std::ranges::lower_bound(row->keys, time(gutter()), {}, &AnimationKey::time);
+            const auto last = std::ranges::upper_bound(row->keys, time(width()), {}, &AnimationKey::time);
+            for (auto key = first; key != last; ++key) ticks.insert(key->time);
         }
         return ticks;
     }
@@ -709,6 +818,9 @@ struct AnimationCanvas final : QWidget {
             painter.save();
             painter.setClipRect(QRect(gutter(), 0, time_right() - gutter(), height()));
             painter.fillRect(QRect(gutter(), 0, width() - gutter(), 20), QColor(38, 49, 62));
+            if (loop_range)
+                painter.fillRect(QRectF(QPointF(x(loop_range->first), 0), QPointF(x(loop_range->second), 3)),
+                                 channel_accent());
             const auto first = frame_number(time(gutter()));
             const auto last = frame_number(time(gutter() + ruler_width));
             const auto label_width = std::max(48, painter.fontMetrics().horizontalAdvance(
@@ -798,8 +910,8 @@ struct AnimationCanvas final : QWidget {
             painter.setClipRect(strip);
             painter.fillRect(strip, QColor(38, 49, 62));
             painter.setPen(Qt::NoPen);
-            painter.setBrush(key_color(false, QColor(134, 219, 220)));
-            for (const auto tick : summary_keys()) {
+            for (const auto& [tick, marked] : summary_marks()) {
+                painter.setBrush(key_color(marked, QColor(134, 219, 220)));
                 const auto px = x(tick);
                 const QPointF center(px, summary_center());
                 painter.drawPolygon(QPolygonF{center + QPointF(-radius, 0), center + QPointF(0, -radius),
@@ -844,7 +956,6 @@ struct AnimationCanvas final : QWidget {
                     painter.drawLine(0, bottom, width(), bottom);
             }
             painter.setPen(Qt::NoPen);
-            painter.setBrush(key_color(false, QColor(103, 149, 186)));
             const auto first_tick = time(gutter());
             const auto last_tick = time(width());
             for (const auto& bone : bone_keys) {
@@ -853,7 +964,11 @@ struct AnimationCanvas final : QWidget {
                 if (center < exposed.top() - 5 || center > exposed.bottom() + 5) continue;
                 for (const auto tick : bone.times) {
                     if (tick < first_tick || tick > last_tick) continue;
-                    const auto px = x(tick);
+                    const auto group = bone.keys.find(tick);
+                    const bool marked = group != bone.keys.end() && !group->second.empty() &&
+                        std::ranges::all_of(group->second, [this](auto id) { return selected.contains(id); });
+                    painter.setBrush(key_color(marked, QColor(103, 149, 186)));
+                    const auto px = x(tick + (marked ? drag_delta : 0));
                     painter.drawPolygon(QPolygonF{{px - 3, center + 0.0}, {px, center - 3.0},
                                                   {px + 3, center + 0.0}, {px, center + 3.0}});
                 }
@@ -961,6 +1076,9 @@ struct AnimationCanvas final : QWidget {
         }
         if (event->button() != Qt::LeftButton)
             return;
+        group_drag.reset();
+        open_key_settings = false;
+        press_point = event->position();
         if (scale_box && scale_selection == selected &&
             event->position().y() >= scale_box->top() && event->position().y() <= scale_box->bottom()) {
             const auto left = std::abs(event->position().x() - scale_box->left());
@@ -1009,6 +1127,29 @@ struct AnimationCanvas final : QWidget {
             return;
         }
         selected_event.reset();
+        const bool remove_box = event->modifiers().testFlag(Qt::AltModifier);
+        if (const auto group = remove_box ? std::nullopt : group_at(event->position())) {
+            const bool add = event->modifiers().testFlag(Qt::ShiftModifier);
+            const bool command = event->modifiers().testFlag(input::primary_modifier());
+            const bool all = std::ranges::all_of(group->keys, [this](auto id) { return selected.contains(id); });
+            if (command && !add) {
+                for (const auto id : group->keys) {
+                    if (all) selected.erase(id);
+                    else selected.insert(id);
+                }
+                group_drag = GroupDrag{group->tick, group->keys.front(), event->position().x(), true};
+            } else {
+                if (!add && !all) selected.clear();
+                selected.insert(group->keys.begin(), group->keys.end());
+                group_drag = GroupDrag{group->tick, group->keys.front(), event->position().x(), wants_ripple};
+                duplicate_drag = command && add;
+                unsnapped_drag = false;
+                seek(group->tick);
+            }
+            selection_changed();
+            update();
+            return;
+        }
         if (!graph && event->position().x() >= gutter() && event->position().y() >= ruler_height() &&
             event->position().y() < header_height()) {
             marquee = QRectF(event->position(), event->position());
@@ -1017,7 +1158,7 @@ struct AnimationCanvas final : QWidget {
         }
         if (!graph && event->position().x() >= gutter() && event->position().y() < header_height()) {
             scrubbing = true;
-            seek(time(event->position().x()));
+            seek(playhead_time(*event));
             return;
         }
         if (!graph && event->position().y() >= header_height()) {
@@ -1080,7 +1221,7 @@ struct AnimationCanvas final : QWidget {
         if (preview)
             selected.insert(preview->id);
         selection_changed();
-        seek(preview ? preview->time : time(event->position().x()));
+        seek(preview ? preview->time : playhead_time(*event));
         update();
     }
     void mouseMoveEvent(QMouseEvent* event) override {
@@ -1097,7 +1238,13 @@ struct AnimationCanvas final : QWidget {
         } else if (event_pressed) {
             event_drag = time(event->position().x());
         } else if (scrubbing) {
-            seek(time(event->position().x()));
+            seek(playhead_time(*event));
+        } else if (group_drag) {
+            group_drag->moving = !group_drag->select_only && (group_drag->moving ||
+                std::abs(event->position().x() - group_drag->press_x) >= QApplication::startDragDistance());
+            if (!group_drag->moving) return;
+            unsnapped_drag = event->modifiers().testFlag(Qt::ShiftModifier) && !duplicate_drag;
+            drag_delta = time(event->position().x()) - time(group_drag->press_x);
         } else if (marquee) {
             marquee->setBottomRight(event->position());
         } else if (handle && preview) {
@@ -1120,7 +1267,7 @@ struct AnimationCanvas final : QWidget {
             if (graph && std::holds_alternative<double>(preview->value))
                 preview->value = value(event->position().y());
         } else if (event->buttons().testFlag(Qt::LeftButton))
-            seek(time(event->position().x()));
+            seek(playhead_time(*event));
         update();
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
@@ -1139,11 +1286,28 @@ struct AnimationCanvas final : QWidget {
             update();
             return;
         }
+        if (std::exchange(open_key_settings, false) && !handle && (preview || (ripple && ripple->key)) &&
+            (event->position() - press_point).manhattanLength() < QApplication::startDragDistance()) {
+            const auto key = preview ? preview->id : *ripple->key;
+            cancel_gesture();
+            selected = {key};
+            selection_changed();
+            if (edit_selected) edit_selected();
+            return;
+        }
         if (const auto move = std::exchange(ripple, std::nullopt)) {
             drag_delta = 0;
             const auto position = event->position().x();
             const auto target = time(position);
-            if (position == ripple_press_x) { update(); return; }
+            if (position == ripple_press_x) {
+                if (const auto group = move->overview ? group_at(event->position()) : std::nullopt) {
+                    selected = {group->keys.begin(), group->keys.end()};
+                    seek(group->tick);
+                    selection_changed();
+                }
+                update();
+                return;
+            }
             if (outside_clip(position)) reject_outside_clip(move->key, move->anchor, move->overview, false);
             else if (target != move->anchor && move_ripple)
                 move_ripple(*move, target, event->modifiers().testFlag(Qt::ShiftModifier), cyclic_drag, selected);
@@ -1157,13 +1321,27 @@ struct AnimationCanvas final : QWidget {
             return;
         }
         if (std::exchange(scrubbing, false)) return;
+        if (const auto group = std::exchange(group_drag, std::nullopt)) {
+            const auto delta = std::exchange(drag_delta, 0);
+            if (delta != 0) {
+                if (outside_clip(event->position().x())) reject_outside_clip(group->key, group->tick, false, false);
+                else {
+                    AnimationKey key;
+                    key.id = group->key;
+                    key.time = group->tick + delta;
+                    edit(std::move(key), selected, false, duplicate_drag, unsnapped_drag);
+                }
+            }
+            update();
+            return;
+        }
         if (marquee) {
             marquee->setBottomRight(event->position());
             const auto bounds = marquee->normalized();
             scale_overview = !graph && marquee->top() >= ruler_height() && marquee->top() < header_height();
             if (scale_overview && bounds.width() < QApplication::startDragDistance()) {
                 marquee.reset();
-                seek(time(event->position().x()));
+                seek(playhead_time(*event));
                 return;
             }
             const auto area = bounds.adjusted(-3, -3, 3, 3);
@@ -1212,16 +1390,14 @@ struct AnimationCanvas final : QWidget {
     }
     void mouseDoubleClickEvent(QMouseEvent* event) override {
         if (graph || event->button() != Qt::LeftButton || event->modifiers() != Qt::NoModifier) return;
+        // The second press can still start a drag, so settings open on release.
         mousePressEvent(event);
-        if (!preview || !delete_selected) return;
-        const auto id = preview->id;
-        cancel_gesture();
-        selected = {id};
-        delete_selected();
-        selection_changed();
+        open_key_settings = preview || (ripple && ripple->key);
     }
     void cancel_gesture() {
         ripple.reset();
+        group_drag.reset();
+        open_key_settings = false;
         event_pressed = false;
         event_drag.reset();
         scrubbing = false;
@@ -1265,6 +1441,7 @@ struct AnimationPanel::State {
     std::function<void(bool)> mode_changed;
     QComboBox *clips{}, *channels{};
     QToolButton* auto_key_button{};
+    QToolButton* key_button{};
     QToolButton* pending_button{};
     QToolButton* key_details{};
     QLineEdit* filter{};
@@ -1285,12 +1462,12 @@ struct AnimationPanel::State {
     static TrackId track_id(const AnimationTrack& track) { return {track.target, track.channel}; }
     std::vector<ObjectId> inspected_selection;
     QLabel* status{};
-    std::array<TimelineNumber*, 3> time_fields{};
+    std::array<TimelineNumber*, 5> time_fields{};
+    QComboBox* clip_picker{};
+    QToolButton* mode_state{};
     bool timing_shift{};
     bool sync_time_views{};
     std::optional<std::vector<ObjectId>> locked_channels;
-    QAction* lock_channels_action{};
-    QAction* sync_time_action{};
     bool timing_adjust{};
     bool timing_offset{};
     struct OffsetGesture {
@@ -1312,7 +1489,6 @@ struct AnimationPanel::State {
         ObjectId character;
     };
     std::optional<AdjustGesture> adjust_gesture;
-    QActionGroup* timing_modes{};
     bool show_expanded_group_keys{};
     QPushButton* overview{};
     QAction* add_property_menu{};
@@ -1320,7 +1496,7 @@ struct AnimationPanel::State {
     QMenu* key_display_menu{};
     QMenu* curve_visibility_menu{};
     QAction* key_display_group{};
-    QAction* speed_action{};
+    QAction* speed_option{};
     QDockWidget* animations_panel{};
     std::vector<QAction*> key_toolbar_actions;
     QToolButton* repeat_button{};
@@ -1499,10 +1675,15 @@ struct AnimationPanel::State {
     State(AnimationPanel& owner, Viewport& target, input::ActionRegistry& registry)
         : panel(owner), viewport(target), actions(registry) {}
     bool animating() const { return actions.mode() == input::EditorMode::animate; }
+    static constexpr int notice_ms = 4500;
     void reject_timing(const QString& message) {
         status->setText(message);
         if (auto* window = qobject_cast<QMainWindow*>(panel.window()))
-            window->statusBar()->showMessage(message, 4500);
+        {
+            // The viewport reports its metrics here too. Keep a refusal readable for its full time.
+            window->statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + notice_ms);
+            window->statusBar()->showMessage(message, notice_ms);
+        }
     }
     void reject_at(const QString& message, const QString& channel, AnimationTick tick, bool source_frame = false) {
         const auto frame = static_cast<double>(tick) * data->frames_per_second / animation_ticks_per_second;
@@ -1980,12 +2161,16 @@ struct AnimationPanel::State {
         if (!playback.speed(bounded) || !incoming_clock.speed(bounded)) return;
         playback_speed = bounded;
         QSettings("DynaMo", "DynaMo").setValue("playback/v1/speed", bounded);
-        if (speed_action) speed_action->setText(QStringLiteral("Playback Speed… (%1×)").arg(bounded, 0, 'g', 3));
+        label_speed();
         status->setText(QStringLiteral("Playback speed %1×").arg(bounded, 0, 'g', 3));
+    }
+    void label_speed() {
+        if (speed_option) speed_option->setText(QStringLiteral("Playback Speed… (%1×)").arg(QLocale().toString(playback_speed, 'g', 3)));
     }
     void load_preferences() {
         QSettings settings("DynaMo", "DynaMo");
         playback_speed = std::clamp(settings.value("playback/v1/speed", 1.0).toDouble(), 0.05, 8.0);
+        label_speed();
         playback.repeat(looping);
         if (!playback.speed(playback_speed)) static_cast<void>(playback.speed(1.0));
         incoming_clock.repeat(looping);
@@ -2074,19 +2259,22 @@ struct AnimationPanel::State {
                                 static_cast<double>(transition_progress) /
                                     static_cast<double>(transition_ticks));
         refresh_time_fields();
+        refresh_mode_state();
+        if (clip_picker) {
+            const QSignalBlocker block(clip_picker);
+            clip_picker->setCurrentIndex(clips->currentIndex());
+            clip_picker->setToolTip(clips->currentText());
+        }
         if (overview) {
             const auto clip = viewport.document().object(id);
             const auto name = clip ? QString::fromStdString(clip->name) : QString{};
-            overview->setText(name);
-            overview->setToolTip(name);
+            overview->setToolTip(name.isEmpty() ? QString{} : QStringLiteral("Select %1 in the Hierarchy").arg(name));
             overview->setEnabled(data.has_value());
         }
         if (offset_gesture && (offset_gesture->selection != selected_keys || offset_gesture->clip != id ||
                                offset_gesture->revision != viewport.document().revision()))
             offset_gesture.reset();
-        for (auto* item : key_toolbar_actions)
-            item->setEnabled(animating() && (!selected_keys.empty() ||
-                (item->text() == "Delete" && timeline->isVisible() && timeline->selected_event)));
+        for (auto* item : key_toolbar_actions) item->setEnabled(animating() && !selected_keys.empty());
         status->setText(
             (animating() ? QStringLiteral("Animate") : QStringLiteral("Setup")) +
             QStringLiteral("   Frame %1   ·   %2 s")
@@ -2105,11 +2293,14 @@ struct AnimationPanel::State {
             canvas->track = track;
             canvas->duration = data ? std::max<AnimationTick>(1, data->duration) : 1;
             canvas->playhead = playback.time();
+            canvas->loop_range = data && data->loop != std::pair<AnimationTick, AnimationTick>{0, data->duration}
+                ? data->loop : std::nullopt;
             canvas->ruler_fps = data ? data->frames_per_second : 0;
             canvas->update();
         }
         refresh_key_details();
         auto_key_button->setEnabled(animating());
+        key_button->setEnabled(animating() && data.has_value());
         auto_key_button->setChecked(auto_key);
         auto_key_button->setText(auto_key ? "Auto Key On" : "Auto Key Off");
         pending_button->setVisible(animating() && !pending.empty());
@@ -2148,6 +2339,7 @@ struct AnimationPanel::State {
         const auto restore_updates = qScopeGuard([&] { hierarchy->setUpdatesEnabled(updates_enabled); });
         channels->clear();
         timeline->lanes.clear();
+        timeline->summary_tracks.clear();
         timeline->bone_keys.clear();
         timeline->hierarchy_rows = 0;
         timeline->event_row = -1;
@@ -2162,7 +2354,8 @@ struct AnimationPanel::State {
         std::map<ObjectId, QTreeWidgetItem*> groups;
         std::map<QTreeWidgetItem*, int> track_rows;
         std::map<QTreeWidgetItem*, int> direct_tracks;
-        std::map<QTreeWidgetItem*, std::map<AnimationTick, unsigned>> bone_counts;
+        struct GroupTick { unsigned count{}; std::vector<std::uint64_t> visible; };
+        std::map<QTreeWidgetItem*, std::map<AnimationTick, GroupTick>> bone_counts;
         for (std::size_t i = 0; i < data->tracks.size(); ++i) {
             const auto& track = data->tracks[i];
             const std::span<const ObjectId> channel_selection = locked_channels
@@ -2190,6 +2383,7 @@ struct AnimationPanel::State {
             if (graph_channels && std::ranges::none_of(track.keys, [](const auto& key) {
                     return std::holds_alternative<double>(key.value);
                 })) continue;
+            timeline->summary_tracks.push_back(&track);
             QTreeWidgetItem* parent = nullptr;
             if (!graph_channels) for (const auto& object : std::views::reverse(ancestors)) {
                 const auto [position, added] = groups.try_emplace(object.id, nullptr);
@@ -2206,7 +2400,12 @@ struct AnimationPanel::State {
                 parent = position->second;
                 if (std::holds_alternative<BoneDefinition>(object.rig)) {
                     auto& counts = bone_counts[parent];
-                    for (const auto& key : track.keys) ++counts[key.time];
+                    const bool hidden = hidden_tracks.contains(identity);
+                    for (const auto& key : track.keys) {
+                        auto& entry = counts[key.time];
+                        ++entry.count;
+                        if (!hidden) entry.visible.push_back(key.id);
+                    }
                 }
             }
             auto* item = new QTreeWidgetItem;
@@ -2220,6 +2419,7 @@ struct AnimationPanel::State {
             item->setToolTip(0, label);
             track_rows.emplace(item, static_cast<int>(i));
         }
+        if (overview) overview->setText(timeline->summary_tracks.size() < data->tracks.size() ? "Filtered Keys" : "All Keys");
         for (const auto& [group_id, item] : groups)
             item->setExpanded(!collapsed.contains(group_id));
         QTreeWidgetItem* events = nullptr;
@@ -2237,9 +2437,11 @@ struct AnimationPanel::State {
                 const ObjectId bone_id{item->data(0, Qt::UserRole).toULongLong(),
                                        item->data(0, Qt::UserRole + 1).toULongLong()};
                 auto& aggregate = timeline->bone_keys.emplace_back(AnimationCanvas::BoneKeys{bone_id, row, {}});
-                for (const auto& [tick, count] : bone->second)
-                    if (!item->isExpanded() || show_expanded_group_keys || count > 1)
+                for (const auto& [tick, entry] : bone->second)
+                    if (!item->isExpanded() || show_expanded_group_keys || entry.count > 1) {
                         aggregate.times.push_back(tick);
+                        aggregate.keys.emplace(tick, entry.visible);
+                    }
             }
             const auto entry = track_rows.find(item);
             if (entry == track_rows.end()) continue;
@@ -2297,6 +2499,20 @@ struct AnimationPanel::State {
         if (timer.isActive()) sync_audio();
         else if (animating()) static_cast<void>(emit_audio(playback.time(), false, true));
     }
+    AnimationTick nearest_frame(AnimationTick tick) const {
+        if (!snap || !data) return tick;
+        const auto frame = std::round(static_cast<double>(tick) * data->frames_per_second / animation_ticks_per_second);
+        const auto snapped = animation_time(frame, data->frames_per_second);
+        return snapped ? std::min(*snapped, data->duration) : tick;
+    }
+    void pause_playback() {
+        const bool playing = timer.isActive();
+        playback.pause();
+        timer.stop();
+        stop_audio();
+        if (playing) change_playhead([&] { playback.seek(nearest_frame(playback.time())); });
+        draw();
+    }
     void choose(ObjectId next) {
         timeline->cancel_gesture();
         if (id != next) {
@@ -2308,6 +2524,7 @@ struct AnimationPanel::State {
             selected_tracks.clear();
             revealed_properties.clear();
         }
+        const bool was_playing = timer.isActive();
         const auto previous = id == next ? playback.time() : 0;
         id = next;
         event_notice.clear();
@@ -2340,7 +2557,7 @@ struct AnimationPanel::State {
         incoming.reset();
         playback.bind(compiled);
         playback.repeat(looping);
-        playback.seek(previous);
+        playback.seek(was_playing ? nearest_frame(previous) : previous);
         timer.stop();
         draw();
     }
@@ -2351,11 +2568,7 @@ struct AnimationPanel::State {
         if (animating()) {
             viewport.enter_animate_mode();
             if (!mode_changed) panel.show();
-        } else {
-            playback.pause();
-            timer.stop();
-            stop_audio();
-        }
+        } else pause_playback();
         if (mode_changed) mode_changed(animating());
         draw();
         actions.refresh_availability();
@@ -2365,12 +2578,7 @@ struct AnimationPanel::State {
             mode();
         if (!compiled)
             return;
-        if (timer.isActive()) {
-            playback.pause();
-            timer.stop();
-            stop_audio();
-            return;
-        }
+        if (timer.isActive()) return pause_playback();
         if (!reverse && playback.time() == compiled->clip().duration)
             seek(0);
         if (reverse && playback.time() == 0)
@@ -2530,12 +2738,46 @@ struct AnimationPanel::State {
         const auto show_tick = [&](TimelineNumber* input, std::optional<AnimationTick> value) {
             if (!input || (input->hasFocus() && input->isModified())) return;
             input->setEnabled(animating() && data.has_value());
-            input->setText(value && data ? QString::number(
-                static_cast<double>(*value) * data->frames_per_second / animation_ticks_per_second, 'g', 13) : QString{});
+            input->setText(value && data ? frame_text(
+                static_cast<double>(*value) * data->frames_per_second / animation_ticks_per_second) : QString{});
+            input->setCursorPosition(0);
         };
         show_tick(time_fields[0], playback.time());
         show_tick(time_fields[1], data && data->loop && data->loop->first != 0 ? std::optional(data->loop->first) : std::nullopt);
         show_tick(time_fields[2], data && data->loop && data->loop->second != data->duration ? std::optional(data->loop->second) : std::nullopt);
+        show_tick(time_fields[3], data ? std::optional(data->duration) : std::nullopt);
+        if (auto* rate = time_fields[4]; rate && !(rate->hasFocus() && rate->isModified())) {
+            rate->setEnabled(animating() && data.has_value());
+            rate->setText(data ? QString::number(data->frames_per_second) : QString{});
+        }
+    }
+    void refresh_mode_state() {
+        if (!mode_state) return;
+        QStringList active;
+        if (timing_shift) active << "Move Later Keys";
+        if (timing_offset) active << "Offset Loop";
+        if (timing_adjust) active << "Adjust Keys";
+        if (!snap) active << "Snap Off";
+        if (locked_channels) active << "Channels Locked";
+        mode_state->setText(active.size() > 1 ? QStringLiteral("%1 modes on").arg(active.size()) : active.join(QString{}));
+        mode_state->setToolTip("Active in Options: " + active.join(", "));
+        mode_state->setAccessibleName(mode_state->toolTip());
+        mode_state->setVisible(!active.isEmpty());
+    }
+    void toggle_timing(bool State::*mode) {
+        const bool enabled = !(this->*mode);
+        if (enabled && QSettings("DynaMo", "DynaMo").value(TimelineLayout::exclusive_timing_setting, true).toBool())
+            timing_shift = timing_offset = timing_adjust = false;
+        this->*mode = enabled;
+        if (!timing_offset) offset_gesture.reset();
+        refresh_mode_state();
+        actions.refresh_availability();
+    }
+    void set_frame_rate(unsigned fps) {
+        if (!animating() || !data || data->frames_per_second == fps) return;
+        auto changed = *data;
+        changed.frames_per_second = fps;
+        edit(UpdateRig{id, std::move(changed)});
     }
 
     void set_loop_bound(bool end, std::optional<AnimationTick> tick) {
@@ -2545,7 +2787,8 @@ struct AnimationPanel::State {
         auto range = changed.loop.value_or(full);
         if (end) range.second = tick.value_or(full.second);
         else range.first = tick.value_or(full.first);
-        if (range.first < 0 || range.second > changed.duration || range.first >= range.second) return;
+        if (range.first < 0 || range.second > changed.duration || range.first >= range.second)
+            return reject_timing("The loop needs a start before its end, inside the clip.");
         changed.loop = range == full && !tick ? std::nullopt : std::optional(range);
         if (changed.loop != data->loop) edit(UpdateRig{id, std::move(changed)});
     }
@@ -2554,15 +2797,25 @@ struct AnimationPanel::State {
 
     void apply_time_field(std::size_t field, const QString& text) {
         if (!animating() || !data) return;
-        bool valid = false;
-        const auto frame = text.trimmed().toDouble(&valid);
-        const auto tick = valid ? animation_time(frame, data->frames_per_second) : std::nullopt;
+        const auto number = parse_number(text);
+        const auto tick = number ? animation_time(*number, data->frames_per_second) : std::nullopt;
         if (field == 0) {
-            if (tick && *tick <= data->duration) seek(*tick);
+            if (tick && *tick >= 0 && *tick <= data->duration) {
+                seek(*tick);
+                draw();
+            } else reject_timing("Enter a frame inside the clip.");
+        } else if (field == 3) {
+            if (tick && *tick > 0) set_duration(*tick);
+            else reject_timing("Enter a clip length above 0 frames.");
+        } else if (field == 4) {
+            if (number && *number >= 1 && *number <= 1000 && *number == std::floor(*number))
+                set_frame_rate(static_cast<unsigned>(*number));
+            else reject_timing("Enter a whole frame rate from 1 to 1000.");
         } else if (tick || text.trimmed().isEmpty()) {
             set_loop_bound(field == 2, tick);
-        }
-        draw();
+        } else reject_timing("Enter a loop frame inside the clip.");
+        // A full redraw would replace the refusal in the status bar.
+        refresh_time_fields();
     }
     void change_event(std::uint64_t event, std::optional<AnimationTick> target) {
         if (!animating() || !data || viewport.document().revision() != revision) return;
@@ -3167,26 +3420,46 @@ struct AnimationPanel::State {
             auto key = sample_key(track, *record, ++watermark);
             batch.edits.push_back({track.target, track.channel, key.id, std::move(key)});
         }
-        if (!batch.edits.empty())
+        if (batch.edits.empty())
+            reject_timing("Nothing new to key at this frame. Edit a property or add a channel first.");
+        else
             edit(std::move(batch));
     }
+    /// The rig for a new clip: the selection first, then the open clip, then the only rig.
+    std::optional<ObjectId> new_clip_rig() const {
+        const auto& project = viewport.document();
+        for (auto object = project.object(viewport.selected_object()); object; object = project.object(object->parent)) {
+            if (std::holds_alternative<SkeletonDefinition>(object->rig)) return object->id;
+            if (const auto* clip = std::get_if<AnimationDefinition>(&object->rig)) return clip->rig;
+            if (const auto* actor = std::get_if<CharacterDefinition>(&object->rig); actor && !actor->external)
+                if (const auto rig = project.object(actor->skeleton);
+                    rig && std::holds_alternative<SkeletonDefinition>(rig->rig)) return rig->id;
+        }
+        if (data) return data->rig;
+        std::optional<ObjectId> only;
+        for (const auto candidate : project.children()) {
+            const auto object = project.object(candidate);
+            if (!object || !std::holds_alternative<SkeletonDefinition>(object->rig)) continue;
+            if (only) return {};
+            only = candidate;
+        }
+        return only;
+    }
     void create() {
-        auto selected = viewport.document().object(viewport.selected_object());
-        while (selected && !std::holds_alternative<SkeletonDefinition>(selected->rig))
-            selected = viewport.document().object(selected->parent);
-        if (!selected)
-            return;
+        for (auto object = viewport.document().object(viewport.selected_object()); object;
+             object = viewport.document().object(object->parent))
+            if (const auto* actor = std::get_if<CharacterDefinition>(&object->rig); actor && actor->external)
+                return reject_timing("An external character uses the clips of its own project. Select a rig in this project.");
+        const auto rig = new_clip_rig();
+        if (!rig) return reject_timing("Select a rig, then create an animation.");
         bool ok = false;
         const auto name =
             QInputDialog::getText(&panel, "Animation", "Name", QLineEdit::Normal, "Animation", &ok);
         if (!ok || name.isEmpty())
             return;
         const auto result = viewport.document().execute(
-            CreateObject{name.toStdString(), {}, {}, {}, AnimationDefinition{selected->id, 48000, 24}});
-        if (!result) {
-            status->setText(QString::fromStdString(result.error().detail));
-            return;
-        }
+            CreateObject{name.toStdString(), {}, {}, {}, AnimationDefinition{*rig, 48000, 24}});
+        if (!result) return reject_timing(QString::fromStdString(result.error().detail));
         id = result->created_objects.front();
         panel.refresh();
         if (!animating())
@@ -3224,11 +3497,13 @@ struct AnimationPanel::State {
     }
     void drag(AnimationKey key, const std::set<std::uint64_t>& selected, bool graph,
               bool duplicate = false, bool unsnapped = false) {
-        const auto* track = active_track();
-        if (!animating() || !track)
+        if (!animating() || !data)
             return;
-        const auto original = std::ranges::find(track->keys, key.id, &AnimationKey::id);
-        if (original == track->keys.end())
+        const AnimationKey* original = nullptr;
+        for (const auto& row : data->tracks)
+            if (const auto found = std::ranges::find(row.keys, key.id, &AnimationKey::id); found != row.keys.end())
+                original = &*found;
+        if (!original)
             return;
         if (snap && !unsnapped && key.time != original->time) {
             const auto frame = static_cast<double>(key.time) * data->frames_per_second / 48000;
@@ -3344,14 +3619,23 @@ struct AnimationPanel::State {
                     return reject();
             }
         }
+        for (const auto& item : clipboard) {
+            const TrackId target{mapping ? mapping->at(item.target) : item.target, item.channel};
+            const auto tick = start + (item.value->time - origin);
+            const auto row = std::ranges::find_if(data->tracks, [&](const auto& track) { return track_id(track) == target; });
+            if (row != data->tracks.end() && std::ranges::find(row->keys, tick, &AnimationKey::time) != row->keys.end())
+                return reject_at("A key already exists here. No keys were pasted.", target, tick);
+        }
         auto watermark = viewport.document().animation_key_watermark(id);
         if (clipboard.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
             return;
         EditAnimationKeys edits{id, {}};
+        std::set<std::uint64_t> pasted;
         for (auto item : clipboard) {
             if (mapping) item.target = mapping->at(item.target);
             item.id = ++watermark;
             item.value->id = item.id;
+            pasted.insert(item.id);
             item.value->time = start + (item.value->time - origin);
             if (hold) item.value->interpolation = Interpolation::stepped;
             edits.edits.push_back(std::move(item));
@@ -3361,6 +3645,11 @@ struct AnimationPanel::State {
             QStringLiteral("Deform key target · %1").arg(viewport.ffd_rig_scope(data->rig));
         if (!scope.isEmpty()) status->setText(scope);
         edit(std::move(edits));
+        if (viewport.document().revision() != write_revision) {
+            selected_keys = std::move(pasted);
+            timeline->selected_event.reset();
+            draw();
+        }
         if (!scope.isEmpty() && viewport.document().revision() != write_revision)
             status->setText(scope);
     }
@@ -3501,8 +3790,14 @@ struct AnimationPanel::State {
                                     static_cast<double>(data->duration) / 48000, 0, 360000, 4, &ok);
         if (!ok)
             return;
+        set_duration(std::llround(seconds * 48000));
+    }
+    void set_duration(AnimationTick duration) {
+        if (duration == data->duration) return;
         auto changed = *data;
-        changed.duration = std::llround(seconds * 48000);
+        changed.duration = duration;
+        // A loop over the whole clip keeps covering the whole clip.
+        if (changed.loop == std::pair<AnimationTick, AnimationTick>{0, data->duration}) changed.loop->second = duration;
         if (changed.loop && changed.loop->second > changed.duration)
             changed.loop.reset();
         edit(UpdateRig{id, std::move(changed)});
@@ -3626,21 +3921,20 @@ struct AnimationPanel::State {
             units.setVisible(bezier);
             for (auto* field : handles) field->setEnabled(bezier);
             if (single) {
-                bool valid_frame{}, valid_value{};
-                const auto position = frame.text().toDouble(&valid_frame);
-                const auto tick = valid_frame && std::isfinite(position) ? animation_time(position, fps) : std::nullopt;
-                const auto number = value.text().toDouble(&valid_value);
+                const auto position = parse_number(frame.text());
+                const auto tick = position ? animation_time(*position, fps) : std::nullopt;
+                const auto number = parse_number(value.text());
                 QString reason;
                 if (!tick || *tick < 0 || *tick > duration) reason = "Enter a frame within the clip.";
                 else if (occupied.contains(*tick)) reason = "This channel already has a key at that frame.";
-                else if (numeric && (!valid_value || !std::isfinite(number))) reason = "Enter a finite value.";
+                else if (numeric && !number) reason = "Enter a finite value.";
                 if (!reason.isEmpty()) {
                     buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
                     error.setText(reason);
                     return;
                 }
                 edits.edits.front().value->time = *tick;
-                if (numeric) edits.edits.front().value->value = number;
+                if (numeric) edits.edits.front().value->value = *number;
             }
             const bool valid = !bezier || handles[0]->value() <= handles[2]->value();
             buttons.button(QDialogButtonBox::Ok)->setEnabled(valid);
@@ -3702,7 +3996,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    auto* heading = new QHBoxLayout;
+    auto* header_bar = new QWidget(panel);
+    header_bar->setObjectName("dynamo.timeline.header");
+    header_bar->setProperty("timelineBar", true);
+    header_bar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    auto* heading = new QHBoxLayout(header_bar);
+    heading->setContentsMargins(4, 2, 4, 2);
     auto* view_tabs = new QTabBar(panel);
     view_tabs->setObjectName("dynamo.timeline.views");
     view_tabs->setAccessibleName("Animation view");
@@ -3714,12 +4013,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     view_tabs->setCurrentIndex(1);
     setTitleBarWidget(new DockTabHeader(owner, *this));
     auto* panel_menu = new QToolButton(panel);
-    panel_menu->setText("⋯");
+    panel_menu->setText("Options");
     panel_menu->setObjectName("dynamo.timeline.panel_menu");
-    panel_menu->setAccessibleName("Animation panel menu");
+    panel_menu->setAccessibleName("Animation options");
+    panel_menu->setToolTip("Playback, timing, key, clip and view options");
     panel_menu->setPopupMode(QToolButton::InstantPopup);
     view_tabs->setAccessibleDescription("Dopesheet active");
-    heading->addWidget(view_tabs);
     s.key_details = new KeyDetailsButton(panel);
     s.key_details->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     s.key_details->setObjectName("animation.key_details");
@@ -3728,8 +4027,6 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(s.key_details, &QToolButton::clicked, this, [&registry] {
         static_cast<void>(registry.invoke("animation.curve"));
     });
-    heading->addWidget(s.key_details);
-    heading->addStretch();
     s.pending_button = new QToolButton(panel);
     s.pending_button->setAccessibleName("Key edited channels");
     s.pending_button->setToolTip("Key edited channels at the current frame");
@@ -3737,7 +4034,6 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(s.pending_button, &QToolButton::clicked, this, [&registry] {
         static_cast<void>(registry.invoke("animation.key_edited"));
     });
-    heading->addWidget(s.pending_button);
     s.auto_key_button = new QToolButton(panel);
     s.auto_key_button->setProperty("timelineBinding", "animation.auto_key");
     s.pending_button->setProperty("timelineBinding", "animation.key_edited");
@@ -3747,13 +4043,27 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(s.auto_key_button, &QToolButton::clicked, this, [&registry] {
         static_cast<void>(registry.invoke("animation.auto_key"));
     });
-    heading->addWidget(s.auto_key_button);
-    heading->addWidget(panel_menu);
-    layout->addLayout(heading);
+    auto* key_button = new QToolButton(panel);
+    s.key_button = key_button;
+    key_button->setText("Key");
+    key_button->setObjectName("dynamo.timeline.key");
+    key_button->setAccessibleName("Key selected objects");
+    key_button->setToolTip("Key the channels of the selected objects at the current frame");
+    key_button->setProperty("timelineBinding", "animation.key_selected");
+    key_button->setPopupMode(QToolButton::MenuButtonPopup);
+    connect(key_button, &QToolButton::clicked, this, [&registry] {
+        static_cast<void>(registry.invoke("animation.key_selected"));
+    });
     auto* toolbar = new TimelineTools(panel);
     toolbar->setObjectName("dynamo.timeline.tools");
     toolbar->setProperty("timelineControls", true);
-    layout->addWidget(toolbar);
+    heading->setSpacing(TimelineLayout::transport_spacing);
+    heading->addWidget(s.auto_key_button);
+    heading->addWidget(key_button);
+    heading->addWidget(s.pending_button);
+    heading->addWidget(toolbar, 1);
+    heading->addWidget(s.key_details);
+    layout->addWidget(header_bar);
     auto* transport_bar = new TimelineTransport(panel);
     transport_bar->setObjectName("dynamo.timeline.transport");
     transport_bar->setProperty("timelineControls", true);
@@ -3773,6 +4083,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* channel_tree = new DopesheetChannels(panel);
     s.hierarchy = channel_tree;
     channel_tree->setItemDelegate(new ChannelPathDelegate(channel_tree));
+    s.hierarchy->setObjectName("dynamo.timeline.channels");
     s.hierarchy->setAccessibleName("Dopesheet channels");
     s.hierarchy->setHeaderHidden(true);
     s.hierarchy->setIndentation(TimelineLayout::tree_indentation);
@@ -3880,13 +4191,40 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     channel_column->setContentsMargins(0, 0, 0, 0);
     channel_column->setSpacing(0);
     channel_column->addWidget(transport_bar);
-    s.overview = new QPushButton(channel_pane);
+    // A fixed bar keeps the channel rows level with their keys.
+    auto* overview_bar = new QWidget(channel_pane);
+    overview_bar->setFixedHeight(TimelineLayout::row_height);
+    auto* overview_row = new QHBoxLayout(overview_bar);
+    overview_row->setContentsMargins(0, 0, 0, 0);
+    overview_row->setSpacing(0);
+    s.overview = new QPushButton("All Keys", channel_pane);
     s.overview->setObjectName("dynamo.timeline.overview");
     s.overview->setAccessibleName("Select active animation");
     s.overview->setFlat(true);
+    s.overview->setStyleSheet("padding: 0px;");
     s.overview->setFixedHeight(TimelineLayout::row_height);
     s.overview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    channel_column->addWidget(s.overview);
+    overview_row->addWidget(s.overview, 1);
+    const auto channel_tool = [&](const char* label, const char* tip, const char* symbol) {
+        auto* tool = new QToolButton(channel_pane);
+        tool->setAutoRaise(true);
+        tool->setIcon(timeline_icon(*tool, QString::fromUtf8(symbol)));
+        tool->setFixedSize(TimelineLayout::tool_icon_width, TimelineLayout::row_height);
+        tool->setAccessibleName(QString::fromLatin1(label));
+        tool->setToolTip(QString::fromLatin1(tip));
+        overview_row->addWidget(tool);
+        return tool;
+    };
+    auto* expand_tool = channel_tool("Expand all tracks", "Expand every object group in the channel list", "⌄");
+    connect(expand_tool, &QToolButton::clicked, this, [&registry] {
+        static_cast<void>(registry.invoke("animation.expand_all"));
+    });
+    auto* filter_tool = channel_tool("Filter channels", "Show only matching channels", "filter");
+    filter_tool->setObjectName("dynamo.timeline.filter");
+    filter_tool->setMenu(filters);
+    filter_tool->setPopupMode(QToolButton::InstantPopup);
+    overview_bar->setProperty("timelineControls", true);
+    channel_column->addWidget(overview_bar);
     connect(s.overview, &QPushButton::clicked, this, [&s] {
         if (s.data) s.viewport.select_object(s.id);
     });
@@ -3938,7 +4276,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     s.channels->hide();
     layout->addWidget(tabs, 1);
-    auto* footer = new QHBoxLayout;
+    auto* footer_bar = new TimelineFooter(panel);
+    footer_bar->setObjectName("dynamo.timeline.footer");
+    footer_bar->setProperty("timelineBar", true);
+    footer_bar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    auto* footer = new QHBoxLayout(footer_bar);
+    footer->setContentsMargins(4, 2, 4, 2);
     footer->setSpacing(TimelineLayout::transport_spacing);
 
     auto* zoom_slider = new QSlider(Qt::Horizontal, panel);
@@ -3960,12 +4303,37 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* time_scroll = new QScrollBar(Qt::Horizontal, panel);
     time_scroll->setObjectName("dynamo.timeline.time_scroll");
     time_scroll->setAccessibleName("Animation time range");
+    footer->addWidget(view_tabs);
+    for (const auto& control : TimelineLayout::curves) {
+        const auto id = QString::fromLatin1(control.action);
+        auto* button = new QToolButton(footer_bar);
+        auto* item = new QAction(QString::fromLatin1(control.label), button);
+        item->setIcon(timeline_icon(*button, QString::fromUtf8(control.symbol)));
+        item->setToolTip(QStringLiteral("%1 between the selected keys and the next ones").arg(item->text()));
+        // Both timeline contexts share the same profile category and command name.
+        item->setProperty("timelineBinding", id + ".dopesheet");
+        item->setEnabled(false);
+        connect(item, &QAction::triggered, this, [&registry, id] { static_cast<void>(registry.invoke(id)); });
+        button->setDefaultAction(item);
+        button->setAccessibleName(item->text());
+        button->setObjectName(id);
+        footer->addWidget(button);
+        footer_bar->curves.append(button);
+        s.key_toolbar_actions.push_back(item);
+    }
+    footer_bar->wide_only = {zoom_slider, zoom_out, zoom_in};
     footer->addWidget(zoom_out);
     footer->addWidget(zoom_slider);
     footer->addWidget(zoom_in);
     footer->addWidget(zoom_fit);
     footer->addWidget(time_scroll, 1);
-    layout->addLayout(footer);
+    s.mode_state = new QToolButton(footer_bar);
+    s.mode_state->setObjectName("dynamo.timeline.mode_state");
+    s.mode_state->hide();
+    connect(s.mode_state, &QToolButton::clicked, panel_menu, &QToolButton::showMenu);
+    footer->addWidget(s.mode_state);
+    footer->addWidget(panel_menu);
+    layout->addWidget(footer_bar);
     connect(view_tabs, &QTabBar::currentChanged, this, [tabs, view_tabs](int index) {
         const bool keep_focus = view_tabs->hasFocus();
         tabs->setCurrentIndex(1 - index);
@@ -4034,15 +4402,17 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     auto* menu = owner.menuBar()->addMenu("Animation");
     menu->setObjectName("dynamo.animation-menu");
     const auto add = [&](QString id, QString label, QString category, QString reference, auto fn,
-                         std::optional<input::EditorMode> required_mode = {}, bool menu_item = true) {
+                         std::optional<input::EditorMode> required_mode = {}, bool menu_item = true,
+                         std::function<bool()> checked = {}) {
         input::Action action{std::move(id), std::move(label), std::move(category), std::move(reference),
                              input::InputContext::global, false, false, [fn](input::Trigger) { fn(); }, {},
-                             required_mode};
+                             required_mode, std::move(checked)};
         if (menu_item) registry.menu(*menu, std::move(action));
         else registry.add(std::move(action));
     };
     auto* panel_commands = new QMenu(panel_menu);
-    auto* expanded_group_keys = panel_commands->addAction("Group rows show keys when expanded");
+    panel_commands->setToolTipsVisible(true);
+    auto* expanded_group_keys = new QAction("Group Rows Show Keys When Expanded", panel_commands);
     expanded_group_keys->setObjectName("dynamo.timeline.expanded_group_keys");
     expanded_group_keys->setCheckable(true);
     constexpr auto group_keys_setting = "timeline/spineExpandedGroupKeys";
@@ -4055,7 +4425,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.draw();
     });
     panel_menu->setMenu(panel_commands);
-    registry.menu(*panel_commands, {"animation.frame_rate", "Frames Per Second…", {}, {},
+    static_cast<void>(registry.add({"animation.frame_rate", "Frames Per Second…", {}, {},
         input::InputContext::global, false, false, [&s, panel](input::Trigger) {
             if (!s.data) return;
             const auto clip = s.id;
@@ -4065,12 +4435,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                 static_cast<int>(s.data->frames_per_second), 1, 1000, 1, &ok);
             if (!ok || !s.animating() || !s.data || clip != s.id || revision != s.viewport.document().revision() ||
                 s.data->frames_per_second == static_cast<unsigned>(fps)) return;
-            auto changed = *s.data;
-            changed.frames_per_second = static_cast<unsigned>(fps);
-            s.edit(UpdateRig{s.id, std::move(changed)});
-        }, [&s] { return s.data.has_value(); }, input::EditorMode::animate});
+            s.set_frame_rate(static_cast<unsigned>(fps));
+        }, [&s] { return s.data.has_value(); }, input::EditorMode::animate}));
     connect(panel_commands, &QMenu::aboutToShow, this, [&registry] { registry.refresh_availability(); });
-    panel_commands->addAction("Float / Dock", this, [this] { setFloating(!isFloating()); });
     add("animation.focus_playhead", "Center Playhead", {}, {}, [&s] {
         auto* canvas = s.timeline->isVisible() ? s.timeline : s.curve;
         const auto position = static_cast<double>(s.playback.time()) / static_cast<double>(canvas->duration);
@@ -4079,16 +4446,6 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         canvas->update();
     });
 
-    panel_commands->addAction("Animations", &owner, [&s] {
-        s.animations_panel->show();
-        s.clips->setFocus();
-    });
-    for (const auto& [label, id] : {std::pair{"Stop", "animation.stop"},
-                                   {"Collapse Tracks", "animation.collapse_all"}}) {
-        panel_commands->addAction(QString::fromLatin1(label), this, [&registry, id] {
-            static_cast<void>(registry.invoke(QString::fromLatin1(id)));
-        });
-    }
     add("animation.seek_start", "Go to Clip Start", {}, {}, [&s] { s.seek(0); s.draw(); });
     add("animation.seek_end", "Go to Clip End", {}, {}, [&s] {
         if (s.data) s.seek(s.data->duration);
@@ -4154,7 +4511,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.reverse_time", "Reverse Selected Key Times", {}, {}, [&s] { s.reverse_key_times(); }, input::EditorMode::animate);
     add("animation.paste_hold", "Paste Keys at Playhead as Stepped", {}, {}, [&s] { s.paste_keys(true); }, input::EditorMode::animate);
     add("animation.scale_time", "Scale Selected Key Times…", {}, {}, [&s] { s.scale_key_times(); });
-    add("animation.snap", "Toggle Frame Snapping", {}, {}, [&s] { s.snap = !s.snap; });
+    add("animation.snap", "Snap to Frames", {}, {}, [&s] {
+        s.snap = !s.snap;
+        s.refresh_mode_state();
+        s.actions.refresh_availability();
+    }, std::nullopt, true, [&s] { return s.snap; });
     add("animation.duration", "Set Duration…", {}, {}, [&s] { s.duration(); });
     add("animation.remove_track", "Remove Track", {}, {}, [&s] { s.remove_track(); });
     add("animation.play_forward", "Play Forward", "Playback", "Play Forward", [&s] {
@@ -4226,14 +4587,10 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.looping = !s.looping;
             s.playback.repeat(s.looping);
             if (s.repeat_button) s.repeat_button->setChecked(s.looping);
+            s.actions.refresh_availability();
         }
-    });
-    add("animation.pause", "Pause", "Playback", "Pause", [&s] {
-        s.playback.pause();
-        s.timer.stop();
-        s.stop_audio();
-        s.draw();
-    });
+    }, std::nullopt, true, [&s] { return s.looping; });
+    add("animation.pause", "Pause", "Playback", "Pause", [&s] { s.pause_playback(); });
     add("animation.restart", "Restart", "Playback", "Restart", [&s] {
         if (!s.animating() || !s.data) return;
         s.playback.pause();
@@ -4361,6 +4718,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                       false, false, [&s](input::Trigger) {
                           const auto interacting = [](const AnimationCanvas& canvas) {
                               return canvas.preview || canvas.marquee || canvas.pan || canvas.event_pressed || canvas.ripple ||
+                                     canvas.group_drag ||
                                      canvas.scale_left.has_value();
                           };
                           const bool active = interacting(*s.timeline) || interacting(*s.curve);
@@ -4498,24 +4856,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.refresh_channels();
         s.draw();
     });
-    auto* mode_group = new QActionGroup(toolbar);
-    s.timing_modes = mode_group;
-    const auto exclusive = QSettings("DynaMo", "DynaMo")
-        .value(TimelineLayout::exclusive_timing_setting, true).toBool();
-    mode_group->setExclusionPolicy(exclusive ? QActionGroup::ExclusionPolicy::ExclusiveOptional
-                                             : QActionGroup::ExclusionPolicy::None);
-    add("animation.timing_shift", "Toggle Shift Mode", {}, {}, [&s] {
-        for (auto* item : s.timing_modes->actions())
-            if (item->text() == "Shift") item->setChecked(!item->isChecked());
-    });
-    add("animation.timing_adjust", "Toggle Adjust Mode", {}, {}, [&s] {
-        for (auto* item : s.timing_modes->actions())
-            if (item->text() == "Adjust") item->setChecked(!item->isChecked());
-    });
-    add("animation.timing_offset", "Toggle Offset Mode", {}, {}, [&s] {
-        for (auto* item : s.timing_modes->actions())
-            if (item->text() == "Offset") item->setChecked(!item->isChecked());
-    });
+    add("animation.timing_shift", "Move Later Keys Too", {}, {}, [&s] { s.toggle_timing(&State::timing_shift); },
+        std::nullopt, true, [&s] { return s.timing_shift; });
+    add("animation.timing_adjust", "Adjust Selected Keys While Posing", {}, {},
+        [&s] { s.toggle_timing(&State::timing_adjust); }, std::nullopt, true, [&s] { return s.timing_adjust; });
+    add("animation.timing_offset", "Offset Keys Around the Loop", {}, {},
+        [&s] { s.toggle_timing(&State::timing_offset); }, std::nullopt, true, [&s] { return s.timing_offset; });
     add("animation.select_channel_target", "Select Channel Objects", {}, {}, [&s] {
         if (!s.animating() || !s.data) return;
         std::vector<ObjectId> targets;
@@ -4530,19 +4876,19 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     add("animation.sync_time_views", "Sync Dopesheet and Curves", {}, {}, [&s, active_canvas, update_time_view] {
         s.sync_time_views = !s.sync_time_views;
-        if (s.sync_time_action) s.sync_time_action->setChecked(s.sync_time_views);
         if (s.sync_time_views) update_time_view(active_canvas());
-    });
+        s.actions.refresh_availability();
+    }, std::nullopt, true, [&s] { return s.sync_time_views; });
     add("animation.lock_channels", "Lock Channel Selection", {}, {}, [&s] {
         if (s.locked_channels) s.locked_channels.reset();
         else {
             const auto selection = s.viewport.selected_objects();
             s.locked_channels.emplace(selection.begin(), selection.end());
         }
-        if (s.lock_channels_action) s.lock_channels_action->setChecked(s.locked_channels.has_value());
         s.refresh_channels();
         s.draw();
-    });
+        s.actions.refresh_availability();
+    }, std::nullopt, true, [&s] { return s.locked_channels.has_value(); });
     static constexpr const char* animation_root[] = {"animation.create"};
     static constexpr const char* playback[] = {
         "animation.play_reverse", "animation.pause", "animation.restart", "animation.stop", "animation.repeat", nullptr,
@@ -4584,113 +4930,153 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         ui::MenuSection{"Audio", "dynamo.animation-menu.audio", audio},
         ui::MenuSection{"Timeline", "dynamo.animation-menu.timeline", timeline}};
     ui::organize_menu(*menu, std::span{animation_root}, std::span{animation_sections});
-    const auto add_group = [&](std::size_t group, std::span<const TimelineLayout::Control> controls) {
-        for (const auto& control : controls) {
-            auto* item = toolbar->append(group, QString::fromUtf8(control.label));
-            if (control.action) {
-                const auto id = QString::fromLatin1(control.action);
-                auto binding = id;
-                // Both timeline contexts share the same profile category and command name.
-                if (controls.data() == TimelineLayout::clipboard)
-                    binding = id.chopped(5) + ".dopesheet";
-                if (id.startsWith("animation.interpolation.")) binding += ".dopesheet";
-                item->setProperty("timelineBinding", binding);
-                if (controls.data() != TimelineLayout::modes)
-                    connect(item, &QAction::triggered, this, [&registry, id] {
-                    static_cast<void>(registry.invoke(id));
-                });
-                if (control.needs_keys) s.key_toolbar_actions.push_back(item);
-                if (&control == &TimelineLayout::views[0])
-                    item->setToolTip("Expand every visible object group in the channel tree");
-            } else if (&control == &TimelineLayout::filters[0]) {
-                item->setMenu(filters);
-                toolbar->button_for(item)->setPopupMode(QToolButton::InstantPopup);
-            } else {
-                item->setEnabled(false);
-                item->setToolTip(QStringLiteral("Coming soon (yakında)"));
+    s.clip_picker = new ClipPicker(toolbar);
+    s.clip_picker->setObjectName("dynamo.timeline.clip");
+    s.clip_picker->setAccessibleName("Open animation");
+    s.clip_picker->setPlaceholderText("No animation");
+    s.clip_picker->setFocusPolicy(Qt::StrongFocus);
+    s.clip_picker->setModel(s.clips->model());
+    s.clip_picker->setFixedWidth(TimelineLayout::clip_picker_width);
+    connect(s.clip_picker, &QComboBox::activated, s.clips, &QComboBox::setCurrentIndex);
+    auto* clip_item = toolbar->append(TimelineLayout::clip_group, "Animation…");
+    toolbar->replace_control(clip_item, s.clip_picker);
+    connect(clip_item, &QAction::triggered, this, [&s] {
+        s.animations_panel->show();
+        s.clips->setFocus();
+    });
+    auto* new_item = toolbar->append(TimelineLayout::clip_group, "New");
+    new_item->setToolTip("Create an animation for the current rig");
+    connect(new_item, &QAction::triggered, this, [&registry] { static_cast<void>(registry.invoke("animation.create")); });
+    const auto number_field = [&](std::size_t field, const char* label, const char* tip, QWidget* parent) {
+        auto* box = new QWidget(parent);
+        auto* fields = new QHBoxLayout(box);
+        // Keep each pair together. The toolbar's trailing stretch takes surplus width.
+        box->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+        fields->setContentsMargins(6, 0, 0, 0);
+        fields->setSpacing(4);
+        auto* number = new TimelineNumber(box);
+        number->setObjectName(QStringLiteral("dynamo.timeline.time.%1").arg(field));
+        number->setAccessibleName(QString::fromLatin1(label));
+        number->setToolTip(QString::fromLatin1(tip));
+        number->setFixedWidth(TimelineLayout::time_field_width);
+        number->setAlignment(Qt::AlignRight);
+        auto* caption = new QLabel(QString::fromLatin1(label), box);
+        caption->setBuddy(number);
+        fields->addWidget(caption);
+        fields->addWidget(number);
+        s.time_fields[field] = number;
+        number->revert = [&s] { s.refresh_time_fields(); };
+        connect(number, &QLineEdit::editingFinished, this, [&s, field, number] {
+            if (!number->isModified()) return;
+            number->setModified(false);
+            s.apply_time_field(field, number->text());
+        });
+        return box;
+    };
+    const auto header_number = [&](std::size_t group, std::size_t field, const char* label, const char* tip) {
+        auto* item = toolbar->append(group, QString::fromLatin1(label));
+        toolbar->replace_control(item, number_field(field, label, tip, toolbar));
+        // Return hands the keyboard back to the timeline, so Paste and Delete act on keys.
+        connect(s.time_fields[field], &QLineEdit::returnPressed, this, [active_canvas] {
+            active_canvas()->setFocus(Qt::OtherFocusReason);
+        });
+        return item;
+    };
+    auto* frame_item = header_number(TimelineLayout::frame_group, 0, "Frame", "Current frame");
+    connect(frame_item, &QAction::triggered, this, [this, &s] {
+        if (!s.animating() || !s.data) return;
+        bool ok = false;
+        const auto text = QInputDialog::getText(this, "Current Frame", "Frame", QLineEdit::Normal,
+                                                s.time_fields[0]->text(), &ok);
+        if (ok) s.apply_time_field(0, text);
+    });
+    connect(header_number(TimelineLayout::settings_group, 3, "Length", "Clip length in frames"), &QAction::triggered,
+            this, [&registry] { static_cast<void>(registry.invoke("animation.duration")); });
+    connect(header_number(TimelineLayout::settings_group, 4, "FPS", "Frames per second"), &QAction::triggered,
+            this, [&registry] { static_cast<void>(registry.invoke("animation.frame_rate")); });
 
+    // Options projects registered commands. Identity, availability and shortcuts stay with the registry.
+    const auto project_items = [&registry](QMenu* target, std::span<const char* const> ids) {
+        for (const auto* id : ids) {
+            if (!id) {
+                target->addSeparator();
+                continue;
             }
-            if (controls.data() == TimelineLayout::time) {
-                const auto index = static_cast<std::size_t>(&control - controls.data());
-                item->setEnabled(true);
-                if (index == 0) {
-                    item->setToolTip("Edit the current frame");
-                    connect(item, &QAction::triggered, this, [&s] {
-                        s.time_fields[0]->setFocus();
-                        s.time_fields[0]->selectAll();
-                    });
-                } else {
-                    const auto field = index - 1;
-                    auto* box = new QWidget(toolbar);
-                    auto* fields = new QHBoxLayout(box);
-                    // Keep each pair together. The toolbar's trailing stretch takes surplus width.
-                    box->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-                    fields->setContentsMargins(field == 0 ? 2 : 8, 0, 0, 0);
-                    fields->setSpacing(4);
-                    auto* number = new TimelineNumber(box);
-                    number->setObjectName(QStringLiteral("dynamo.timeline.time.%1").arg(field));
-                    number->setAccessibleName(item->text());
-                    number->setFixedWidth(TimelineLayout::time_field_width);
-                    number->setAlignment(Qt::AlignRight);
-                    if (field != 0) {
-                        auto* label = new QLabel(item->text(), box);
-                        label->setBuddy(number);
-                        fields->addWidget(label);
-                        number->setPlaceholderText("—");
-                        number->setToolTip("Double-click or clear to restore the clip boundary");
-                        number->reset = [&s, field, number] {
-                            number->setModified(false);
-                            s.apply_time_field(field, {});
-                        };
-                    }
-                    fields->addWidget(number);
-                    s.time_fields[field] = number;
-                    toolbar->replace_control(item, box);
-                    connect(number, &QLineEdit::editingFinished, this, [&s, field, number] {
-                        if (!number->isModified()) return;
-                        number->setModified(false);
-                        s.apply_time_field(field, number->text());
-                    });
-                    connect(item, &QAction::triggered, this, [this, &s, field, item, number] {
-                        if (!s.animating() || !s.data) return;
-                        bool ok = false;
-                        const auto text = QInputDialog::getText(this, item->text(), "Frame", QLineEdit::Normal,
-                                                                number->text(), &ok);
-                        if (ok) s.apply_time_field(field, text);
-                    });
-                }
-            }
-            if (control.symbol) {
-                auto* button = toolbar->button_for(item);
-                button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-                button->setAccessibleName(item->text());
-                item->setIcon(timeline_icon(*button, QString::fromUtf8(control.symbol)));
-            }
-            if (&control == &TimelineLayout::filters[1]) {
-                s.lock_channels_action = item;
-                item->setCheckable(true);
-            }
-            if (&control == &TimelineLayout::sync[0]) {
-                s.sync_time_action = item;
-                item->setCheckable(true);
-            }
-            if (controls.data() == TimelineLayout::modes) {
-                item->setCheckable(true);
-                mode_group->addAction(item);
-                if (item->text() == "Shift")
-                    connect(item, &QAction::toggled, this, [&s](bool enabled) { s.timing_shift = enabled; });
-                if (item->text() == "Offset")
-                    connect(item, &QAction::toggled, this, [&s](bool enabled) {
-                        s.timing_offset = enabled;
-                        if (!enabled) s.offset_gesture.reset();
-                    });
-                if (item->text() == "Adjust")
-                    connect(item, &QAction::toggled, this, [&s](bool enabled) { s.timing_adjust = enabled; });
-            }
+            const auto key = QString::fromLatin1(id);
+            auto* item = target->addAction(registry.actions().at(key).label);
+            item->setProperty("timelineBinding", key);
+            registry.bind(*item, key);
         }
     };
-    for (std::size_t group = 0; group < std::size(TimelineLayout::groups); ++group)
-        add_group(group, TimelineLayout::groups[group]);
+    const auto option_group = [&](const char* title, std::span<const char* const> ids) {
+        auto* group = panel_commands->addMenu(QString::fromLatin1(title));
+        group->setObjectName(QStringLiteral("dynamo.timeline.options.%1").arg(QString::fromLatin1(title).section(' ', -1).toLower()));
+        group->setToolTipsVisible(true);
+        project_items(group, ids);
+        return group;
+    };
+    static constexpr const char* option_playback[] = {"animation.repeat", "animation.playback_speed"};
+    static constexpr const char* option_timing[] = {
+        "animation.snap", "animation.timing_shift", "animation.timing_offset", "animation.timing_adjust", nullptr,
+        "animation.lock_channels", "animation.sync_time_views", nullptr};
+    static constexpr const char* option_keys[] = {
+        "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_hold",
+        "animation.duplicate_keys", "animation.delete_keys", nullptr,
+        "animation.offset_time", "animation.scale_time", "animation.reverse_time", nullptr, "animation.curve"};
+    static constexpr const char* option_keying[] = {
+        "animation.key_edited", "animation.key", "animation.key_active", "animation.key_selected",
+        "animation.key_tracks", "animation.key_shown", nullptr,
+        "animation.add_property", "animation.track", "animation.remove_track", "animation.physics_reset"};
+    static constexpr const char* option_clip[] = {
+        "animation.duration", "animation.frame_rate", "animation.events", nullptr,
+        "animation.loop_start", "animation.loop_end", nullptr,
+        "animation.transition", "animation.mix_preview"};
+    static constexpr const char* option_audio[] = {
+        "animation.audio_import", "animation.audio_offset", "animation.audio_remove", "animation.audio_export"};
+    static constexpr const char* option_view[] = {
+        "animation.focus_playhead", "animation.curve_frame", nullptr,
+        "animation.expand_all", "animation.collapse_all", "animation.refresh_tracks",
+        "animation.select_channel_target", nullptr,
+        "animation.key_visibility", "animation.key_display_options", "animation.curve_visibility"};
+    project_items(panel_commands, option_playback);
+    s.speed_option = panel_commands->actions().back();
+    auto* loop_box = new QWidget(panel_commands);
+    auto* loop_row = new QHBoxLayout(loop_box);
+    loop_row->setContentsMargins(16, 2, 12, 2);
+    for (const auto field : {std::size_t{1}, std::size_t{2}}) {
+        loop_row->addWidget(number_field(field, field == 1 ? "Loop Start" : "End",
+            "Loop boundary in frames. Double-click or clear to restore the clip boundary", loop_box));
+        auto* number = s.time_fields[field];
+        number->setPlaceholderText("—");
+        number->reset = [&s, field, number] {
+            number->setModified(false);
+            s.apply_time_field(field, {});
+        };
+    }
+    loop_row->addStretch();
+    auto* loop_item = new QWidgetAction(panel_commands);
+    loop_item->setDefaultWidget(loop_box);
+    panel_commands->addAction(loop_item);
+    panel_commands->addSeparator();
+    project_items(panel_commands, option_timing);
+    option_group("Selected Keys", option_keys);
+    option_group("Add Keys", option_keying)->setObjectName("dynamo.timeline.options.keying");
+    option_group("Clip", option_clip);
+    option_group("Audio", option_audio);
+    auto* view_options = option_group("View", option_view);
+    view_options->addSeparator();
+    view_options->addAction(expanded_group_keys);
+    panel_commands->addSeparator();
+    panel_commands->addAction("Show Animations List", &owner, [&s] {
+        s.animations_panel->show();
+        s.clips->setFocus();
+    });
+    panel_commands->addAction("Float / Dock", this, [this] { setFloating(!isFloating()); });
+    auto* key_menu = new QMenu(key_button);
+    static constexpr const char* key_choices[] = {
+        "animation.key_selected", "animation.key_active", "animation.key_tracks", "animation.key_shown"};
+    project_items(key_menu, key_choices);
+    key_button->setMenu(key_menu);
     toolbar->fit();
     s.timeline->edit_event = [&s](std::uint64_t id, std::optional<AnimationTick> tick) {
         s.change_event(id, tick);
@@ -4739,9 +5125,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.refresh_key_details();
             if (s.offset_gesture && s.offset_gesture->selection != s.selected_keys)
                 s.offset_gesture.reset();
-            for (auto* item : s.key_toolbar_actions)
-                item->setEnabled(s.animating() && (!s.selected_keys.empty() ||
-                    (item->text() == "Delete" && s.timeline->isVisible() && s.timeline->selected_event)));
+            for (auto* item : s.key_toolbar_actions) item->setEnabled(s.animating() && !s.selected_keys.empty());
             s.timeline->update();
             s.curve->update();
         };
@@ -4749,7 +5133,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                              bool duplicate, bool unsnapped) {
             s.drag(std::move(key), selected, graph, duplicate, unsnapped);
         };
-        canvas->delete_selected = [&s] { s.delete_keys(); };
+        canvas->snap_tick = [&s](AnimationTick tick) { return s.nearest_frame(tick); };
+        // Leave the mouse handler before the modal dialog opens.
+        canvas->edit_selected = [this, &s] { QTimer::singleShot(0, this, [&s] { s.change_curve(); }); };
     }
     connect(s.filter, &QLineEdit::textChanged, this, [&s] {
         s.refresh_channels();
@@ -4992,7 +5378,7 @@ void AnimationPanel::refresh() {
     const bool source_changed = s.viewport_session != session || s.document != project.id();
     if (source_changed) {
         s.locked_channels.reset();
-        if (s.lock_channels_action) s.lock_channels_action->setChecked(false);
+        s.actions.refresh_availability();
         s.id = {};
         s.viewport_session = session;
         s.selected_tracks.clear();
@@ -6599,6 +6985,241 @@ bool AnimationPanel::exercise_dopesheet_scale() {
     return true;
 }
 
+bool AnimationPanel::exercise_timeline_header() {
+    auto& s = *state_;
+    auto& project = s.viewport.document();
+    const auto fail = [&](int line) {
+        qWarning() << "Timeline header failed at" << line << s.status->text() << s.playback.time();
+        return false;
+    };
+    if (!s.data || s.data->tracks.size() < 2 || !s.snap) return fail(__LINE__);
+    const auto original = *s.data;
+    const auto clip = s.id;
+    const auto mouse = [&](QEvent::Type type, QPointF at, Qt::KeyboardModifiers modifiers = {}) {
+        QMouseEvent event(type, at, at, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, modifiers);
+        QCoreApplication::sendEvent(s.timeline, &event);
+    };
+    const auto click = [&](QPointF at, Qt::KeyboardModifiers modifiers = {}) {
+        mouse(QEvent::MouseButtonPress, at, modifiers);
+        mouse(QEvent::MouseButtonRelease, at, modifiers);
+    };
+    const auto frame = [&](double number) { return *animation_time(number, s.data->frames_per_second); };
+    const auto undone = [&] { return s.actions.invoke("history.undo") && *s.data == original; };
+
+    // The ruler lands on frames. Shift or turning Snap to Frames off keeps the exact position.
+    click({s.timeline->x(frame(6.3)), 10});
+    if (s.playback.time() != frame(6)) return fail(__LINE__);
+    click({s.timeline->x(frame(6.4)), 10}, Qt::ShiftModifier);
+    if (s.playback.time() == frame(6)) return fail(__LINE__);
+    auto* mode_state = findChild<QToolButton*>("dynamo.timeline.mode_state");
+    if (!mode_state || !mode_state->isHidden() || !s.actions.invoke("animation.snap") || mode_state->isHidden() ||
+        mode_state->text() != "Snap Off") return fail(__LINE__);
+    click({s.timeline->x(frame(9.4)), 10});
+    if (s.playback.time() == frame(9) || !s.actions.invoke("animation.snap") || !mode_state->isHidden())
+        return fail(__LINE__);
+    if (!s.actions.invoke("animation.play_forward")) return fail(__LINE__);
+    s.playback.seek(frame(7.4));
+    if (!s.actions.invoke("animation.pause") || s.playback.time() != frame(7)) return fail(__LINE__);
+
+    // Summary diamonds select and move every key on that frame as one step.
+    const auto middle = original.tracks[0].keys[1].time;
+    std::set<std::uint64_t> column;
+    for (const auto& track : original.tracks)
+        for (const auto& key : track.keys)
+            if (key.time == middle) column.insert(key.id);
+    const double summary_y = TimelineLayout::summary_center;
+    const QPointF summary{s.timeline->x(middle), summary_y};
+    if (column.size() < 2) return fail(__LINE__);
+    click(summary);
+    if (s.selected_keys != column || s.playback.time() != middle || *s.data != original) return fail(__LINE__);
+    click(summary, input::primary_modifier());
+    if (!s.selected_keys.empty()) return fail(__LINE__);
+    const auto drag_group = [&](QPointF from, AnimationTick target, Qt::KeyboardModifiers modifiers = {}) {
+        const QPointF to{s.timeline->x(target), from.y()};
+        mouse(QEvent::MouseButtonPress, from, modifiers);
+        mouse(QEvent::MouseMove, to, modifiers);
+        mouse(QEvent::MouseButtonRelease, to, modifiers);
+    };
+    const auto column_at = [&](AnimationTick tick) {
+        std::size_t moved = 0;
+        for (const auto& track : s.data->tracks)
+            for (const auto& key : track.keys) moved += column.contains(key.id) && key.time == tick;
+        return moved == column.size();
+    };
+    const auto destination = middle - frame(4);
+    auto history = project.history_usage().undo_entries;
+    drag_group(summary, destination);
+    if (!column_at(destination) || project.history_usage().undo_entries != history + 1 || !undone()) return fail(__LINE__);
+    s.selected_keys.clear();
+    drag_group(summary, destination, input::primary_modifier() | Qt::ShiftModifier);
+    if (!column_at(middle) || s.selected_keys.size() != column.size() || s.selected_keys == column || !undone())
+        return fail(__LINE__);
+    const auto group = std::ranges::find_if(s.timeline->bone_keys, [&](const auto& row) { return row.keys.contains(middle); });
+    if (group == s.timeline->bone_keys.end()) return fail(__LINE__);
+    const QPointF bone{s.timeline->x(middle), double(TimelineLayout::header_height +
+        group->row * TimelineLayout::row_height + TimelineLayout::row_height / 2)};
+    s.selected_keys.clear();
+    drag_group(bone, destination);
+    if (*s.data == original || !undone()) return fail(__LINE__);
+    mouse(QEvent::MouseButtonPress, summary);
+    mouse(QEvent::MouseMove, {s.timeline->x(destination), summary_y});
+    s.timeline->cancel_gesture();
+    mouse(QEvent::MouseButtonRelease, {s.timeline->x(destination), summary_y});
+    if (*s.data != original) return fail(__LINE__);
+
+    // Hand tremor on a click never retimes a pose, and a toggle never drags or scrubs.
+    s.selected_keys.clear();
+    s.seek(0);
+    mouse(QEvent::MouseButtonPress, summary);
+    mouse(QEvent::MouseMove, summary + QPointF(2, 0));
+    if (s.timeline->drag_delta != 0) return fail(__LINE__);
+    mouse(QEvent::MouseButtonRelease, summary + QPointF(2, 0));
+    drag_group(summary, 0, input::primary_modifier());
+    if (*s.data != original || !s.selected_keys.empty() || s.playback.time() != middle) return fail(__LINE__);
+    // Keys inside collapsed groups move with their pose. Filtered channels stay, and the row says so.
+    s.collapsed.insert(s.data->rig);
+    s.refresh_channels();
+    if (!s.timeline->lanes.empty() || s.overview->text() != "All Keys") return fail(__LINE__);
+    drag_group(summary, destination);
+    if (!column_at(destination) || !undone()) return fail(__LINE__);
+    s.collapsed.clear();
+    s.filter->setText("Translate Y");
+    if (s.overview->text() != "Filtered Keys" || s.timeline->summary_tracks.size() != 1) return fail(__LINE__);
+    s.filter->clear();
+    if (s.overview->text() != "All Keys") return fail(__LINE__);
+    // Double-click also opens settings while a timing mode owns the drag.
+    s.channels->setCurrentIndex(0);
+    s.draw();
+    for (const auto* timing : {"animation.timing_shift", "animation.timing_offset"}) {
+        bool opened = false;
+        QTimer watcher;
+        watcher.setInterval(1);
+        connect(&watcher, &QTimer::timeout, this, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* position = dialog->findChild<QLineEdit*>("animation.key.frame");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (position && buttons) {
+                position->setText("5,5");
+                opened = buttons->button(QDialogButtonBox::Ok)->isEnabled();
+            }
+            dialog->reject();
+        });
+        if (!s.actions.invoke(timing) || mode_state->isHidden()) return fail(__LINE__);
+        const QPointF key{s.timeline->x(s.active_track()->keys.front().time), s.timeline->track_center()};
+        watcher.start();
+        mouse(QEvent::MouseButtonDblClick, key);
+        mouse(QEvent::MouseButtonRelease, key);
+        QCoreApplication::processEvents();
+        watcher.stop();
+        if (!opened || *s.data != original || !s.actions.invoke(timing) || !mode_state->isHidden()) return fail(__LINE__);
+    }
+    // Playback that stops because of an edit also leaves the playhead on a frame.
+    if (!s.actions.invoke("animation.play_forward")) return fail(__LINE__);
+    s.playback.seek(frame(7.4));
+    s.choose(clip);
+    if (s.timer.isActive() || s.playback.time() != frame(7)) return fail(__LINE__);
+
+    // Header fields accept both decimal marks and edit through one undo step.
+    const auto enter = [&](std::size_t field, const QString& text) {
+        auto* input = s.time_fields[field];
+        input->setFocus();
+        input->setText(text);
+        input->setModified(true);
+        QKeyEvent commit(QEvent::KeyPress, Qt::Key_Return, {});
+        QApplication::sendEvent(input, &commit);
+    };
+    for (const auto* text : {"1.5", "1,5"}) {
+        s.seek(0);
+        enter(0, text);
+        if (s.playback.time() != frame(1.5)) return fail(__LINE__);
+    }
+    if (QApplication::focusWidget() != s.timeline) return fail(__LINE__);
+    history = project.history_usage().undo_entries;
+    enter(3, "72");
+    if (s.data->duration != frame(72) || project.history_usage().undo_entries != history + 1 || !undone())
+        return fail(__LINE__);
+    enter(4, "30");
+    if (s.data->frames_per_second != 30 || !undone()) return fail(__LINE__);
+    for (const auto& [field, text] : {std::pair{std::size_t{3}, "0"}, {std::size_t{3}, "word"}, {std::size_t{4}, "0"},
+                                      {std::size_t{4}, "12.5"}, {std::size_t{0}, "99999"}}) {
+        enter(field, text);
+        const auto* bar = qobject_cast<QMainWindow*>(window())->statusBar();
+        if (*s.data != original || s.time_fields[field]->text() == QLatin1String(text) ||
+            !bar->currentMessage().startsWith("Enter a")) return fail(__LINE__);
+        s.draw();
+        QCoreApplication::processEvents();
+        if (!bar->currentMessage().startsWith("Enter a")) return fail(__LINE__);
+    }
+    auto* length = s.time_fields[3];
+    const auto shown_length = length->text();
+    length->setFocus();
+    length->setText("60");
+    length->setModified(true);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+    QApplication::sendEvent(length, &escape);
+    s.timeline->setFocus();
+    if (*s.data != original || length->text() != shown_length) return fail(__LINE__);
+    // Return in the loop fields belongs to the field, not to the menu around it.
+    QKeyEvent commit(QEvent::KeyPress, Qt::Key_Return, {});
+    commit.ignore();
+    QApplication::sendEvent(s.time_fields[1], &commit);
+    if (!commit.isAccepted()) return fail(__LINE__);
+
+    // A typed point is the decimal mark in number dialogs, also where the system uses a comma.
+    QDoubleSpinBox spin(this);
+    spin.setLocale(QLocale(QLocale::German, QLocale::Germany));
+    spin.setRange(0, 100);
+    spin.setProperty("dynamo.localInput", true);
+    spin.selectAll();
+    for (const auto& [code, text] : {std::pair{Qt::Key_1, "1"}, {Qt::Key_Period, "."}, {Qt::Key_5, "5"}}) {
+        QKeyEvent typed(QEvent::KeyPress, code, {}, QString::fromLatin1(text));
+        QCoreApplication::sendEvent(&spin, &typed);
+    }
+    if (spin.value() != 1.5) {
+        qWarning() << "Decimal input" << spin.text() << spin.value();
+        return fail(__LINE__);
+    }
+
+    // Pasted keys become the selection, also with keyboard focus in the channel list.
+    s.selected_keys = column;
+    s.copy_keys();
+    s.seek(destination);
+    s.draw();
+    s.hierarchy->setFocus();
+    QKeyEvent paste(QEvent::KeyPress, Qt::Key_V, input::primary_modifier(), "v");
+    QCoreApplication::sendEvent(s.hierarchy, &paste);
+    if (*s.data == original || s.selected_keys.size() != column.size() || s.selected_keys == column || !undone())
+        return fail(__LINE__);
+
+    // The header opens clips, and New works while a clip is selected.
+    if (s.clip_picker->count() < 2 || s.clip_picker->currentIndex() != s.clips->currentIndex()) return fail(__LINE__);
+    const int active = s.clip_picker->currentIndex();
+    const int other = active == 0 ? 1 : 0;
+    s.clip_picker->setCurrentIndex(other);
+    s.clip_picker->activated(other);
+    if (s.id == clip || s.id != s.ids[static_cast<std::size_t>(other)]) return fail(__LINE__);
+    s.viewport.select_object(s.id);
+    const auto rig = s.data->rig;
+    const auto count = s.ids.size();
+    QTimer::singleShot(0, this, [] {
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setTextValue("Wave");
+            dialog->accept();
+        }
+    });
+    if (!s.actions.invoke("animation.create") || s.ids.size() != count + 1 || !s.data || s.data->rig != rig ||
+        s.clip_picker->currentText() != "Wave" || !s.actions.invoke("history.undo")) return fail(__LINE__);
+    s.clips->setCurrentIndex(active);
+    s.selected_keys.clear();
+    s.seek(0);
+    s.draw();
+    if (s.id != clip || *s.data != original) return fail(__LINE__);
+    qInfo("Native Timeline frame snapping, group diamonds, header fields and clip switching verified");
+    return true;
+}
+
 bool AnimationPanel::exercise_timeline_layout() {
     auto& s = *state_;
     const auto fail = [](int line) { qWarning() << "Timeline layout failed at" << line; return false; };
@@ -6815,7 +7436,8 @@ bool AnimationPanel::exercise_timeline_layout() {
     auto* split = static_cast<TimelineSplit*>(s.dope_scroll->widget());
     if (!toolbar || !views || !transport || !zoom || !time_scroll || !split ||
         views->tabText(0) != "Graph" || views->tabText(1) != "Dopesheet" ||
-        views->mapToGlobal(QPoint()).y() >= toolbar->mapToGlobal(QPoint()).y() ||
+        views->mapToGlobal(QPoint()).y() <= s.timeline->mapToGlobal(QPoint()).y() ||
+        toolbar->mapToGlobal(QPoint()).y() >= transport->mapToGlobal(QPoint()).y() ||
         zoom->mapToGlobal(QPoint()).y() <= s.timeline->mapToGlobal(QPoint()).y())
         return fail(__LINE__);
     if (split->sizes().front() < TimelineLayout::channel_min_width || s.timeline->summary_keys().empty() ||
@@ -6839,8 +7461,11 @@ bool AnimationPanel::exercise_timeline_layout() {
         return fail(__LINE__);
     widget()->setFixedWidth(TimelineLayout::wide_smoke_width);
     QCoreApplication::processEvents();
-    if (toolbar->width() != TimelineLayout::wide_smoke_width ||
-        !toolbar->group_visible(5) || !toolbar->group_visible(6))
+    const auto header_shows = [&](std::initializer_list<std::size_t> groups) {
+        return std::ranges::all_of(groups, [&](auto group) { return toolbar->group_visible(group); });
+    };
+    if (toolbar->width() <= TimelineLayout::wide_smoke_width / 2 ||
+        !header_shows({TimelineLayout::clip_group, TimelineLayout::frame_group, TimelineLayout::settings_group}))
         return fail(__LINE__);
     drag_divider(-split->width());
     QCoreApplication::processEvents();
@@ -6879,22 +7504,39 @@ bool AnimationPanel::exercise_timeline_layout() {
         return fail(__LINE__);
     widget()->setFixedWidth(TimelineLayout::max_smoke_width);
     QCoreApplication::processEvents();
-    if (split->sizes().front() != dragged_width || !toolbar->group_visible(3) || !toolbar->group_visible(4))
+    if (split->sizes().front() != dragged_width || !header_shows({TimelineLayout::clip_group, TimelineLayout::settings_group}))
         return fail(__LINE__);
     widget()->setFixedWidth(TimelineLayout::narrow_smoke_width);
     QCoreApplication::processEvents();
     auto* overflow = toolbar->findChild<QToolButton*>("dynamo.timeline.overflow");
-    if (toolbar->width() != TimelineLayout::narrow_smoke_width || !overflow ||
-        !overflow->isVisible() || !toolbar->rect().contains(overflow->geometry()) ||
-        toolbar->group_visible(3) || toolbar->group_visible(4) ||
-        !toolbar->group_visible(5) || !toolbar->group_visible(6))
+    if (!overflow || !overflow->isVisible() || !toolbar->rect().contains(overflow->geometry()) ||
+        header_shows({TimelineLayout::settings_group}) || !header_shows({TimelineLayout::frame_group}))
         return fail(__LINE__);
+    // Every footer control stays inside the narrow panel.
+    auto* footer = findChild<QWidget*>("dynamo.timeline.footer");
+    auto* options = findChild<QToolButton*>("dynamo.timeline.panel_menu");
+    if (!footer || !options || footer->width() != TimelineLayout::narrow_smoke_width) return fail(__LINE__);
+    for (auto* control : footer->findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
+        if (control->isVisible() && !footer->rect().contains(control->geometry())) {
+            qWarning() << "Footer control is clipped" << control << control->geometry();
+            return fail(__LINE__);
+        }
     const auto overflow_actions = overflow->menu()->actions();
     const auto present = [&](const QString& label) {
         return std::ranges::any_of(overflow_actions, [&](auto* action) { return action->text() == label; });
     };
-    if (!present("Edit Key") || !present("Copy") || !present("Stepped") || present("Shift") || present("Current"))
-        return fail(__LINE__);
+    if (!present("Length") || !present("FPS") || present("Frame")) return fail(__LINE__);
+    for (const auto* id : {"animation.repeat", "animation.playback_speed", "animation.snap", "animation.lock_channels",
+                           "animation.sync_time_views", "animation.timing_shift", "animation.timing_offset",
+                           "animation.timing_adjust", "animation.copy_keys", "animation.cut_keys", "animation.paste_keys",
+                           "animation.delete_keys", "animation.curve", "animation.key_visibility",
+                           "animation.key_display_options", "animation.key_shown", "animation.refresh_tracks",
+                           "animation.select_channel_target", "animation.expand_all", "animation.collapse_all",
+                           "animation.duration", "animation.frame_rate", "animation.transition", "animation.audio_offset"})
+        if (!ui::find_menu_action(*options->menu(), id)) {
+            qWarning() << "Options is missing" << id;
+            return fail(__LINE__);
+        }
     const auto zero_x = static_cast<int>(s.timeline->x(0));
     const auto summary_y = TimelineLayout::summary_center;
     QImage frame(s.timeline->size(), QImage::Format_ARGB32_Premultiplied);
@@ -6971,7 +7613,7 @@ bool AnimationPanel::exercise_timeline_layout() {
     if (!s.timeline->accessibleDescription().startsWith("Dopesheet.")) return fail(__LINE__);
     for (auto* field : s.time_fields) {
         const auto* box = field->parentWidget();
-        if (box->width() != box->sizeHint().width()) return fail(__LINE__);
+        if (field->isVisible() && box->width() != box->sizeHint().width()) return fail(__LINE__);
         if (const auto* label = box->findChild<QLabel*>())
             if (label->buddy() != field || field->x() - label->geometry().right() - 1 != 4)
                 return fail(__LINE__);
@@ -6988,7 +7630,7 @@ bool AnimationPanel::exercise_timeline_layout() {
     if (s.playback.time() != animation_time(1.5, s.data->frames_per_second) ||
         s.viewport.document().revision() != revision) return fail(__LINE__);
     change_field(1, "2.5");
-    change_field(2, "10.25", Qt::Key_Tab);
+    change_field(2, "10,25");
     if (!s.data->loop || s.data->loop->first != animation_time(2.5, s.data->frames_per_second) ||
         s.data->loop->second != animation_time(10.25, s.data->frames_per_second))
         return fail(__LINE__);
@@ -6997,7 +7639,7 @@ bool AnimationPanel::exercise_timeline_layout() {
     QMouseEvent reset_end(QEvent::MouseButtonDblClick, QPointF(5, 5), QPointF(5, 5), Qt::LeftButton,
                           Qt::LeftButton, {});
     QApplication::sendEvent(end_field, &reset_end);
-    if (s.data->loop || !s.overview->isEnabled() || s.overview->text() != "Idle")
+    if (s.data->loop || !s.overview->isEnabled() || !s.overview->toolTip().contains("Idle"))
         return fail(__LINE__);
     s.overview->click();
     if (s.viewport.selected_object() != s.id) return fail(__LINE__);
@@ -7054,6 +7696,10 @@ bool AnimationPanel::exercise_timeline_layout() {
     root_row->setExpanded(false);
     QCoreApplication::processEvents();
     if (root_ticks() != std::vector<AnimationTick>{0, single, 48000, 96000}) return fail(__LINE__);
+    root_row->setExpanded(true);
+    QCoreApplication::processEvents();
+    // Last, because pasted keys advance the clip's identity counter even after Undo.
+    if (!s.actions.invoke("history.undo") || !exercise_timeline_header()) return fail(__LINE__);
     qInfo("Native Timeline fractional fields, Overview selection, event history and bone summaries verified");
     qInfo("Native Timeline layout, splitter, overflow and zoom verified");
     return true;
@@ -7212,14 +7858,36 @@ bool AnimationPanel::exercise() {
     if (copy == s.active_track()->keys.end() || copy->id == first_key.id || copy->value != first_key.value ||
         !s.selected_keys.contains(copy->id) || !s.actions.invoke("history.undo") || *s.data != original_clip ||
         !s.actions.invoke("history.redo")) return failed(__LINE__);
+    const auto copied_clip = *s.data;
+    bool settings_opened = false;
+    // The dialog opens from a queued call after the release, so watch for it in the same loop.
+    QTimer watcher;
+    watcher.setInterval(1);
+    connect(&watcher, &QTimer::timeout, this, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        settings_opened = dialog->objectName() == "animation.interpolation.dialog";
+        dialog->reject();
+    });
+    watcher.start();
     gesture(QEvent::MouseButtonDblClick, 4000, Qt::LeftButton, Qt::LeftButton, {});
-    if (std::ranges::find(s.active_track()->keys, AnimationTick{4000}, &AnimationKey::time) != s.active_track()->keys.end() ||
-        !s.actions.invoke("history.undo") || !s.actions.invoke("history.undo") || *s.data != original_clip)
+    gesture(QEvent::MouseButtonRelease, 4000, Qt::LeftButton, {}, {});
+    QCoreApplication::processEvents();
+    watcher.stop();
+    if (!settings_opened || *s.data != copied_clip || s.selected_keys.size() != 1 ||
+        !s.actions.invoke("history.undo") || *s.data != original_clip)
+        return failed(__LINE__);
+    // A drag that starts with the second press moves the key and opens nothing.
+    gesture(QEvent::MouseButtonDblClick, first_key.time, Qt::LeftButton, Qt::LeftButton, {});
+    gesture(QEvent::MouseMove, 4000, Qt::NoButton, Qt::LeftButton, {});
+    gesture(QEvent::MouseButtonRelease, 4000, Qt::LeftButton, {}, {});
+    if (std::ranges::find(s.active_track()->keys, first_key.id, &AnimationKey::id)->time != 4000 ||
+        QApplication::activeModalWidget() || !s.actions.invoke("history.undo") || *s.data != original_clip)
         return failed(__LINE__);
     s.selected_keys.clear();
     s.seek(0);
     s.draw();
-    qInfo("Native Timeline row and clip selection, copy drag and double-click deletion verified");
+    qInfo("Native Timeline row and clip selection, copy drag and double-click settings verified");
     const auto cut_source = *s.data;
     const auto cut_key = s.active_track()->keys.front();
     s.selected_keys = {cut_key.id};
@@ -7397,6 +8065,8 @@ bool AnimationPanel::exercise() {
     };
     const auto original_height = s.timeline->minimumHeight();
     s.timeline->setMinimumHeight(std::max(original_height, s.dope_scroll->viewport()->height() + 69));
+    // The scroll range follows one layout pass after the new height.
+    QCoreApplication::processEvents();
     QCoreApplication::processEvents();
     auto* scroll = s.dope_scroll->verticalScrollBar();
     const auto scroll_end = scroll->maximum();

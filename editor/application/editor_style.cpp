@@ -698,6 +698,18 @@ void apply_editor_style(QApplication& app) {
         "QWidget[timelineControls=true] QToolButton:disabled { background: transparent; color: #7e8996; }"
         "QWidget[timelineControls=true] QToolButton:focus { border-color: #9acbff; }"
         "QToolButton { padding: 4px 6px; }"
+        "QWidget[timelineBar=true] > QToolButton { padding: 3px 7px; border: 1px solid transparent; border-radius: 3px;"
+        " background: rgba(128, 148, 172, 22); }"
+        "QWidget[timelineBar=true] > QToolButton[popupMode=\"1\"], QWidget[timelineBar=true] > QToolButton[popupMode=\"2\"] {"
+        " padding-right: 18px; }"
+        "QWidget[timelineBar=true] > QToolButton::menu-button { width: 16px; border: none; }"
+        "QWidget[timelineBar=true] > QToolButton::menu-indicator { width: 8px; height: 8px;"
+        " subcontrol-position: right center; right: 5px; }"
+        "QWidget[timelineBar=true] > QToolButton:hover { background: #303b48; border-color: #48596d; }"
+        "QWidget[timelineBar=true] > QToolButton:pressed, QWidget[timelineBar=true] > QToolButton:checked {"
+        " background: #2b4560; border-color: #507da5; }"
+        "QWidget[timelineBar=true] > QToolButton:disabled { background: transparent; color: #7e8996; }"
+        "QWidget[timelineBar=true] > QToolButton:focus { border-color: #9acbff; }"
         "QToolButton:hover { background: palette(button); }"
         "QToolButton:focus { border: 1px solid palette(highlight); }"));
 }

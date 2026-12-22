@@ -432,7 +432,9 @@ bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     auto context = target == &viewport_ ? InputContext::viewport : InputContext::global;
     if (hierarchy_search || qobject_cast<QTreeView*>(target))
         context = InputContext::tree;
-    if (target->objectName() == QStringLiteral("dynamo.dopesheet"))
+    // The channel list belongs to the Dopesheet, so Copy, Paste and Delete act on keys there too.
+    if (target->objectName() == QStringLiteral("dynamo.dopesheet") ||
+        target->objectName() == QStringLiteral("dynamo.timeline.channels"))
         context = InputContext::dopesheet;
     if (target->objectName() == QStringLiteral("dynamo.graph"))
         context = InputContext::graph;

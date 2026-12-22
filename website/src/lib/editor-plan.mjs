@@ -15,8 +15,8 @@ const steps = [
     count: {done: 25, total: 29, label: 'windows replaced'},
   },
   {
-    id: null, title: 'Animation panel',
-    detail: 'A full-width timeline with playback controls and options in one place.',
+    id: 'DYN-P07-AC05-S05', title: 'Animation panel',
+    detail: 'A full-width timeline with clips, playback, key tools and options in one place.',
   },
 ];
 

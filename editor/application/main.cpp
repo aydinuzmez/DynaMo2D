@@ -58,7 +58,11 @@
 #include <QPixmap>
 #include <QListWidget>
 #include <QVBoxLayout>
+#include <QDateTime>
+#include <QDoubleSpinBox>
 #include <QElapsedTimer>
+#include <QKeyEvent>
+#include <QLocale>
 #include <QFileDialog>
 #include <QComboBox>
 #include <QScrollArea>
@@ -103,6 +107,33 @@ class MenuActivationGuard final : public QObject {
                 });
         }
         return false;
+    }
+};
+
+// Some systems use a decimal comma. Qt reads a typed point there as a group separator and turns 1.5 into 15.
+class DecimalPointInput final : public QObject {
+  public:
+    explicit DecimalPointInput(QApplication& app) {
+        auto locale = QLocale();
+        // Pasted text with a point is refused instead of misread.
+        locale.setNumberOptions(locale.numberOptions() | QLocale::RejectGroupSeparator);
+        QLocale::setDefault(locale);
+        app.installEventFilter(this);
+    }
+
+  private:
+    bool eventFilter(QObject* target, QEvent* event) override {
+        if (event->type() != QEvent::KeyPress) return false;
+        const auto& key = *static_cast<QKeyEvent*>(event);
+        if (key.text() != QLatin1String(".") || !target->isWidgetType()) return false;
+        const auto* field = qobject_cast<QDoubleSpinBox*>(target);
+        if (!field) field = qobject_cast<QDoubleSpinBox*>(target->parent());
+        if (!field) return false;
+        const auto point = field->locale().decimalPoint();
+        if (point == key.text()) return false;
+        QKeyEvent typed(QEvent::KeyPress, key.key(), key.modifiers(), point, key.isAutoRepeat());
+        QCoreApplication::sendEvent(target, &typed);
+        return true;
     }
 };
 
@@ -1145,7 +1176,8 @@ class EditorWindow final : public QMainWindow {
             {}, InputContext::global, false, false, [dock](Trigger) { dock->setVisible(dock->isHidden()); }});
     }
     void report_metrics(const QString& text) {
-        statusBar()->showMessage(text);
+        if (QDateTime::currentMSecsSinceEpoch() >= statusBar()->property("dynamo.noticeUntil").toLongLong())
+            statusBar()->showMessage(text);
         if (metrics_ && metrics_->isVisible()) refresh_diagnostic_metrics();
     }
     void refresh_diagnostic_metrics() {
@@ -2382,6 +2414,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
     const bool failure_smoke = arguments.contains(QStringLiteral("--gpu-failure-smoke"));
     foundation::apply_editor_style(app);
     MenuActivationGuard menu_activation(app);
+    DecimalPointInput decimal_point(app);
 
     foundation::Engine engine([](foundation::LogRecord record) {
         qInfo().noquote() << "event=" << QString::fromUtf8(record.event) << QString::fromUtf8(record.message);

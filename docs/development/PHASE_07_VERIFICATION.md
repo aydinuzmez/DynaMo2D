@@ -2606,6 +2606,27 @@ The final local Release candidate based on `516b682` passed 19/19 focused tests.
 
 Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph. The UI reviewer distinguished the flag and playhead at frame 24 and confirmed softer buttons and visible playback groups. The UX reviewer confirmed Graph focus, the Translate Y key at frame 24, value 9, Bézier and the object count. After an initial automation input error, the UX reviewer confirmed Tab from Interpolation to First time and Shift+Tab back to Interpolation, with a visible focus outline. The complete path including Frame and Value was verified by the native Qt test. VoiceOver speech and Windows were not tested.
 
+## Animation panel
+
+[Issue #315](https://github.com/aydinuzmez/DynaMo2D/issues/315) tracks DYN-P07-AC05-S05 (PRO-003, PRO-011). Testing / PARTIAL on a local macOS ARM64 Release candidate based on `479ab2d`. The Command API, project format and action ids are unchanged.
+
+An agent in an animator role first used the previous panel to make a short clip, without reading source or tests. Its report led to the defect fixes and to three interaction changes that the owner approved on 2026-12-22. A second agent then tried to break the new panel in a running editor and reported nine defects. All nine are fixed.
+
+| Acceptance | Evidence |
+| --- | --- |
+| Existing timeline, graph, keyboard and rendering tests pass | On the final candidate 68 of 68 native and 135 of 135 background tests passed. Four timeline tests passed with ASan and UBSan. An earlier full native run passed 66 of 68: `editor.preferences` failed without a message and `editor.gpu-mesh-smoke` timed out while a website build ran on the same Mac. Both passed three of three when repeated alone, and `editor.preferences` passed 20 more times. The cause is unconfirmed. The checks for the old toolbar groups and for double-click deletion were replaced with checks for the new layout and approved behavior. Reference images at 480, 850, 1200 and 1600 px were regenerated and reviewed at 480 px. |
+| Former toolbar controls stay reachable | `editor.gpu-timeline-layout-smoke` finds 24 commands in Options. Command search and shortcuts keep their action ids. |
+| Fits at 1080 x 640 | Inspected in a running editor. The layout test also checks that no footer control is clipped at 480 px. |
+| One undo step per edit | The header check covers length, frame rate, summary and group drags, copies, paste and New Animation with exact Undo. |
+
+The header check also covers frame snapping with Shift and the option off, pausing and edits during playback, collapsed groups, filtered channels, hand tremor on a click, toggles, double-click settings in the Shift and Offset modes, both decimal marks, refused input, Escape, clip switching and paste from the channel list. Loop fields inside Options, Escape in Length and the partial loop bar were confirmed in a running editor.
+
+Defects found by the breaker and fixed: All Keys skipped collapsed groups and split a pose, Return in a loop field toggled Repeat, refused input showed no message, playback stopped by an edit or a tab change left the playhead between frames, a one pixel movement retimed a pose, Escape did not cancel a header field, double-click did nothing in the timing modes, the key settings dialog refused a decimal comma, and New Animation ignored a selected external character.
+
+First failures on record: the layout check stopped because Undo keeps the advanced key identity counter, so the new check now runs last. The scroll range check in `editor.gpu-animation-smoke` needs a second layout pass with the new panel. Both were test order issues.
+
+Open: the key readout and Graph show rotation in radians while the Inspector shows degrees. New Bezier handles start on the straight line. A viewport click can pick another rig that overlaps the animated character. The slim bar for setup tabs is not implemented. Float and dock, audio, event and Graph editing in the new layout were not inspected by hand. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+
 ## Properties sections
 
 [Issue #314](https://github.com/aydinuzmez/DynaMo2D/issues/314) tracks DYN-P07-AC05-S04. In Progress / PARTIAL on a local macOS ARM64 Release candidate based on `352b0eb`. The Slot, Bone, Constraint, Image, Skin, slot attachment, warp, FFD point, deformer order and linked character types are implemented. They replace 25 of the 29 property dialogs: `rig.slot_configure`, `rig.slot_attachment`, `rig.bone_length`, `rig.constraint_configure`, `rig.attachment_configure`, `rig.image_sequence`, `mesh.attachment_uv`, `rig.skin_configure`, `rig.hitbox_configure`, `rig.hitbox_bounds`, `rig.clipping_configure`, `rig.path_configure`, `rig.point_coordinates`, `mesh.create_warp`, `mesh.warp_targets`, `mesh.create_warp_point`, `mesh.edit_stack`, `mesh.bind_stack_strength`, `character.skin`, `character.artwork`, `character.mesh_attachment`, `character.length`, `character.translation`, `character.reset_override` and `mesh.edit_character_weights`.

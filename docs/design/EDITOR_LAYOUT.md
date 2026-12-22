@@ -3,8 +3,8 @@
 Status: owner-approved target design (2026-12-22). Slices 1 (menus) and 2 (viewport tools) are implemented
 locally with partial macOS verification under issues [#312](https://github.com/aydinuzmez/DynaMo2D/issues/312) and
 [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313). Slice 3 (Properties) is in progress under
-[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot, Bone, Constraint, Image, Skin, slot attachments, characters and most deformer settings are implemented and 4 of 29 dialogs remain. Slice 4 is
-**not implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
+[#314](https://github.com/aydinuzmez/DynaMo2D/issues/314): Slot, Bone, Constraint, Image, Skin, slot attachments, characters and most deformer settings are implemented and 4 of 29 dialogs remain. Slice 4 (Animation panel)
+is implemented locally with partial macOS verification under [#315](https://github.com/aydinuzmez/DynaMo2D/issues/315). The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
 slice below lands and passes its checks.
 
@@ -156,11 +156,25 @@ the viewport and never covers the artwork.
 
 ## Animation panel
 
-- Playback, frame, clip, frame rate, Auto Key and key buttons sit above the channel list on the left. The
-  ruler, event row and keys sit on the right.
-- The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier between keys.
+- The header row starts at the left with Auto Key, Key, clip, New, frame, length and frame rate. Playback sits
+  above the channel list. The ruler, event row and keys sit on the right.
+- The **All Keys** row carries the channel filter and Expand All beside its label.
+- The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier between keys. It also holds zoom,
+  the time scroll bar and Options.
 - **Options** holds Repeat, Speed, Loop range, Snap to frames, Lock channel selection, Move later keys too,
-  Sync with graph, selected-key operations, Duration, Crossfade and Audio.
+  Sync with graph, selected-key operations, Duration, Crossfade and Audio. A footer button names active modes
+  that would otherwise stay hidden in the menu.
+- Repeat stays beside the playback buttons as well, because its state affects every playback.
+- **Not in slice 4:** the slim bar for setup tabs.
+
+### Owner decisions for slice 4
+
+Approved on 2026-12-22 after a first-use test by an animator role. These change earlier timeline behavior.
+
+1. **Playhead.** Clicking or scrubbing the ruler and pausing playback land on whole frames. Hold Shift or turn off
+   Snap to Frames for exact positions.
+2. **Summary diamonds.** The diamonds in the All Keys row and in group rows select and move every key behind them.
+3. **Double-click.** Double-clicking a key opens its settings. Delete and the menu remove keys.
 
 ## Agent panel
 

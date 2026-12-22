@@ -37,6 +37,7 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] bool is_animating() const noexcept;
     [[nodiscard]] bool exercise();
     [[nodiscard]] bool exercise_timeline_layout();
+    [[nodiscard]] bool exercise_timeline_header();
     [[nodiscard]] bool exercise_audio();
     [[nodiscard]] bool exercise_ghosting();
     [[nodiscard]] bool exercise_bone_transfer();

@@ -261,6 +261,10 @@ Identify the selected channel in the key dialog and describe normalized Bézier 
 
 Keep Interpolation reachable between Value and the first enabled handle in both directions. Identify the viewport selection count as objects.
 
+## Animation panel (#315)
+
+Clicking or scrubbing the ruler and pausing land on whole frames while Snap to Frames is on. Shift keeps the exact position. Clicking a key goes to its exact time. A summary or group diamond selects its keys. Shift adds, the primary modifier toggles, and both together drag a copy. Double-click opens key settings on release, so a drag that starts with the second press still moves the key. Pasted keys become the selection. Return in a header field moves focus to the timeline, and the channel list shares the Dopesheet key commands. Rejected header values restore the current value and explain why in the status bar. New Animation uses the selection's rig, then the open clip's rig, then the only rig in the project.
+
 ## In-window project menu (#311)
 
 Keep project commands accessible from the logo in both modes. Preserve shortcut profiles, command identity, mode restrictions, checked states, recent projects, recovery, dirty document prompts and native application services. Open by pointer, Enter, Space or Down. Use native menu navigation and nested Escape dismissal. Restore trigger focus on keyboard cancellation. When DynaMo loses application activation, dismiss the entire popup menu chain without invoking a command or reclaiming focus from the new foreground application. Keep commands reachable when quick buttons collapse. Dismiss About with Escape or the native close button. Quit and Command+Q follow normal document close confirmation. Preserve Windows Alt and F10 access, text input and platform window controls.

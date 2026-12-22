@@ -240,7 +240,11 @@ Keep the existing docks. Put selection guidance below the Tools context, size pr
 
 ## Single animation layout (#311)
 
-Use the top Graph and Dopesheet tabs with the channel tree, transport, time controls and separate Animations dock. Remove the secondary layout and its selector. Keep frame rate editing in the panel menu. Ignore legacy layout preferences.
+Use the Graph and Dopesheet tabs with the channel tree, transport, time controls and separate Animations dock. Remove the secondary layout and its selector. Ignore legacy layout preferences.
+
+## Animation panel (#315)
+
+One header row holds Auto Key, Key, the clip picker, New, Frame, Length and FPS. One footer row holds the view tabs, Stepped, Linear and Bezier, zoom, time scroll and Options. Buttons in both rows share one quiet fill with hover, checked and focus states. Text labels stay beside interpolation icons until the footer is narrower than 660 px. In a narrow header, Length and FPS move to the overflow menu first, then the clip controls. The ruler shows a partial loop range as a bar along its top edge. Selected summary and group diamonds use the selected key color.
 
 ## Timeline review (#311)
 

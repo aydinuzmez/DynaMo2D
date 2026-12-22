@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Rebuilt the Animation panel. The header now switches clips, creates them and edits length and frame rate. The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier. Options collects the remaining playback, timing, key, clip, audio and view commands. The playhead lands on whole frames unless Shift is held or Snap to Frames is off. Summary and group diamonds select and move their keys. Double-clicking a key opens its settings and no longer deletes it. Pasted keys stay selected.
+
+- Fixed New Animation doing nothing while a clip or character was selected. Fixed number dialogs turning a typed 1.5 into 15 on systems that use a decimal comma.
+
 - Linked character settings are now edited directly in the Inspector: skin, images with their offsets, meshes, bone lengths and positions, and weights. Lists show only what the character changes from its rig, and removing an entry returns to the rig. Edit Character Weights opens the Weights tab instead of a separate window. For an external character, the Inspector offers to show it first.
 
 - Fixed panels landing on the wrong side of existing panels when dropped on a window or viewport edge. They now dock where the preview shows, and neighboring panels keep their arrangement.

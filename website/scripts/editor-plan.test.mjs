@@ -14,7 +14,7 @@ test('plan steps take their state and link from the snapshot', () => {
 
 test('every tracked plan step exists in the committed snapshot', async () => {
   const snapshot = JSON.parse(await readFile(new URL('../public/data/roadmap.json', import.meta.url), 'utf8'));
-  assert.equal(editorPlan(snapshot.items).filter(step => step.issue).length, 3);
+  assert.equal(editorPlan(snapshot.items).filter(step => step.issue).length, 4);
 });
 
 test('the replaced window count matches the layout document', async () => {
