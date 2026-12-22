@@ -56,6 +56,8 @@ ENTRY_POINTS = (
      r"void\s+setup_files\s*\([^)]*\)\s*\{", "register"),
     ("editor/application/main.cpp", "register_display_settings", "Settings",
      r"void\s+register_display_settings\s*\((?:.|\n)*?\)\s*\{", "register"),
+    ("editor/application/main.cpp", "register_editor_preferences", "Settings",
+     r"void\s+register_editor_preferences\s*\((?:.|\n)*?\)\s*\{", "register"),
     ("editor/application/shortcut_settings.cpp", "register_shortcut_settings", "Settings",
      r"QMenu&\s+register_shortcut_settings\s*\((?:.|\n)*?\)\s*\{", "register"),
     ("editor/application/workspaces.cpp", "Workspaces", "Workspace",
@@ -982,12 +984,54 @@ def view_loop_actions() -> list[Registration]:
     return found
 
 
+def application_actions() -> list[Registration]:
+    """Window-level actions registered directly in `run_editor`."""
+    source = "editor/application/main.cpp"
+    text = read(source)
+    masked = mask(text)
+    found = []
+    for match in re.finditer(r'\bactions\.add\(\{"(editor\.[a-z0-9_]+)"\s*,\s*"([^"]+)"', text):
+        call = masked[match.start():balanced(masked, masked.find("(", match.start())) + 1]
+        mode, availability = predicates(call)
+        found.append(Registration(match.group(1), match.group(2), "Application", source,
+                                  line_at(text, match.start()), "registry.add", mode, availability))
+    return found
+
+
+def tree_actions() -> list[Registration]:
+    """Hierarchy navigation registered by `register_tree_navigation`; available with tree focus."""
+    source = "editor/application/rig_controls.hpp"
+    text = read(source)
+    masked = mask(text)
+    span = entry_body(masked, r"void\s+register_tree_navigation\s*\(\)\s*\{")
+    if span is None:
+        raise InventoryError(f"register_tree_navigation not found in {source}")
+    body = text[span[0]:span[1]]
+
+    def row(suffix: str, label: str, offset: int) -> Registration:
+        return Registration("editor.tree." + suffix, label, "Hierarchy", source,
+                            line_at(text, span[0] + offset), "helper add_action", None, True)
+
+    found = [row(m.group(1), m.group(2), m.start())
+             for m in re.finditer(r'add_action\("([a-z0-9_]+)"\s*,\s*"([^"]+)"', body)]
+    loop = re.search(r"std::array ids\{([^}]*)\};\s*constexpr std::array names\{([^}]*)\};", body)
+    if loop is None:
+        raise InventoryError(f"Tree relation actions not found in {source}")
+    for suffix, label in zip(re.findall(r'"([^"]+)"', loop.group(1)), re.findall(r'"([^"]+)"', loop.group(2)),
+                             strict=True):
+        found.append(row(suffix, label, loop.start()))
+        found.append(row(suffix + "_bone", label + " Bone", loop.start()))
+    return found
+
+
 def registrations() -> list[Registration]:
     """Every scanned registration, validated against menu targets and known ids."""
     ids = known_ids()
     found: list[Registration] = []
     found.extend(loop_actions())
     found.extend(view_loop_actions())
+    found.extend(application_actions())
+    found.extend(tree_actions())
     recorded_dynamic.clear()
     for source, name, home, pattern, _kind in ENTRY_POINTS:
         masked = mask(read(source))

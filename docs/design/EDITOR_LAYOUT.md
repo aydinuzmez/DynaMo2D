@@ -1,7 +1,8 @@
 # Editor layout and command placement
 
-Status: owner-approved target design (2026-12-22). **Not implemented.** The current editor is described
-by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
+Status: owner-approved target design (2026-12-22). Slice 1 (menus) is implemented locally and awaits native
+verification under [issue #312](https://github.com/aydinuzmez/DynaMo2D/issues/312). Slices 2 to 4 are **not
+implemented**. The current editor is described by [the visual system](EDITOR_VISUAL_SYSTEM.md), [the UX model](EDITOR_UX.md) and
 [the UI inventory](UI_INVENTORY.md). Those documents stay authoritative for shipped behavior until each
 slice below lands and passes its checks.
 
@@ -10,7 +11,7 @@ rules and the project format stay as they are. DynaMo uses its own icons, colors
 
 ## Problems addressed
 
-- 109 of the 304 inventoried actions open a dialog, including 29 that only edit properties of the selected object.
+- 109 of the 304 actions mapped at design time open a dialog, including 29 that only edit properties of the selected object.
 - Mesh, weight and deformation tools are registered in the View menu, and some FFD commands appear in both
   View and Mesh.
 - Preview, apply and cancel are separate commands for weight cleanup, weight copy, weight projection and
@@ -58,7 +59,8 @@ Animation panel shrinks to a slim bar that offers a switch to Animate.
 From left to right: logo menu, Save, Undo, Redo, document name with unsaved marker, workspace tabs, Export,
 Panels, command search. New, Open and Save As move from the quick buttons into the logo menu.
 
-The logo menu groups commands under Project, Import, Export, Automation and Settings.
+The logo menu groups commands under Project, Import, Export, Automation and Settings. Until slices 2 to 4 land,
+**More Commands** holds Edit & Tools, Rig, Mesh and Animation, and Workspace stays in the logo menu.
 
 ### Workspace tabs
 
@@ -103,8 +105,9 @@ The interface reads the feature set from code. Panels do not keep separate hand-
 | Properties fields | The property table in `inspector_properties.hpp` |
 | Key buttons and Animation rows | `AnimationChannel` of the property |
 
-`Action` has no home or unavailable-reason field today, so slice 1 adds both. Tests must fail when a new action,
-object type, constraint kind or animation channel has no home. Some fields, including IK softness, stretch and
+`editor/input/command_catalog.cpp` stores one home per action id and supplies the unavailable reason. The UI
+inventory test fails when a registered action has no home. Later slices add the same check for each
+object type, constraint kind or animation channel. Some fields, including IK softness, stretch and
 compress, and clipping and path settings, are not in the property table yet and are added in slice 3.
 
 ## Hierarchy
@@ -161,7 +164,11 @@ through the Command API. This depends on Phase 09 and is outside the slices belo
 
 ## Command search
 
-Search lists every available action with its home and active shortcut. Unavailable actions explain why.
+Search lists actions with their current location and active shortcut. Unavailable actions stay in the list and
+explain why. Held keys, and commands that need keyboard focus in the tree, Dopesheet or Graph, are left out
+because the search dialog takes that focus. They remain in the shortcut settings.
+
+Open it from the project bar or the logo menu. `editor.command_search` has no default binding yet.
 
 ## Open decisions
 
@@ -192,22 +199,25 @@ Slice 1 reuses registered actions and carries the least risk. Slice 3 is the lar
 ## Evidence and limits
 
 The layout was tried in an interactive mockup at 1440 × 900 and 1080 × 640. The mockup shows placement and does
-not run editor code. No Qt implementation, native Windows, screen reader or performance evidence exists for
-this design.
+not run editor code. Slice 1 has windowless tests and offscreen renders only. Native macOS and
+Windows, screen reader and performance evidence does not exist for this design.
 
 ## Command map
 
-Generated from the 304 actions in `ui-inventory.json`. A source check found four registered actions missing from
-that inventory. The counts above exclude them.
+Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 28 more registered
+actions that the inventory had missed: the four window-level actions below and 24 hierarchy navigation actions
+(`editor.tree.*`, Shortcut only). It also added `editor.command_search`. The inventory now lists 333. The counts
+in this document exclude those 29.
 
 | Action | Home |
 |---|---|
 | `settings.editor` | Project menu, Settings |
+| `editor.command_search` | Project menu and project bar |
 | `editor.main_menu` | Shortcut only (opens the logo menu) |
 | `editor.about` | macOS application menu, and the logo menu on other platforms |
 | `editor.quit` | macOS application menu, and the logo menu on other platforms |
 
-`editor.about` and `editor.quit` are registered on macOS only today. Correct the inventory tool in slice 1.
+`editor.about` and `editor.quit` are registered on macOS only today.
 
 ### Top bar (8)
 

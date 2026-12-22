@@ -6,6 +6,7 @@
 #include "inspector_properties.hpp"
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
+#include "hierarchy_menus.hpp"
 #include "tree_key_state.hpp"
 #include <QColorDialog>
 #include <QStackedWidget>
@@ -31,7 +32,9 @@
 #include <QTemporaryDir>
 #include <QWindow>
 #include <ranges>
+#include <type_traits>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QScrollArea>
 #include <QToolButton>
 #include <QSlider>
@@ -87,7 +90,24 @@ class RigControls {
         search_->setPlaceholderText("Search hierarchy");
         search_->setAccessibleName("Search hierarchy");
         search_->setObjectName("dynamo.hierarchy.search");
-        layout->addWidget(search_);
+        auto* add_button = new QToolButton(panel);
+        add_button->setObjectName("dynamo.hierarchy.add");
+        add_button->setText("+ Add");
+        add_button->setAccessibleName("Add to the project");
+        add_button->setToolTip("Add bones, artwork, constraints, characters or motion");
+        add_button->setFocusPolicy(Qt::StrongFocus);
+        add_button->setProperty("dynamo.menuTrigger", true);
+        add_button->setPopupMode(QToolButton::InstantPopup);
+        auto* add_menu = new QMenu(add_button);
+        add_menu->setObjectName("dynamo.hierarchy.add-menu");
+        add_menu->setAccessibleName("Add");
+        add_button->setMenu(add_menu);
+        QObject::connect(add_menu, &QMenu::aboutToShow, &connection_context_,
+                         [this, add_menu] { ui::populate_add_menu(*add_menu, actions_); });
+        auto* search_row = new QHBoxLayout;
+        search_row->addWidget(search_, 1);
+        search_row->addWidget(add_button);
+        layout->addLayout(search_row);
         kind_filter_ = new QComboBox(panel);
         kind_filter_->setAccessibleName("Hierarchy object type");
         kind_filter_->addItems({"All types", "Object", "Skeleton", "Bone", "Slot", "Region", "Skin",
@@ -483,10 +503,9 @@ class RigControls {
                 if (!item) return;
                 if (!item->isSelected()) tree_->setCurrentItem(item);
                 else tree_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
-                QMenu context(tree_);
-                populate_hierarchy_menu(context);
-                context.exec(tree_->viewport()->mapToGlobal(point));
+                open_hierarchy_menu(tree_->viewport()->mapToGlobal(point));
             });
+        new ui::RowMenuButton(*tree_, [this](const QPoint& point) { open_hierarchy_menu(point); });
         const auto one_of = [this](std::initializer_list<std::size_t> kinds) {
             return [this, kinds = std::vector<std::size_t>(kinds)] {
                 const auto record = selected();
@@ -8133,14 +8152,68 @@ class RigControls {
         }
         return scopes;
     }
+    void open_hierarchy_menu(const QPoint& point) {
+        QMenu context(tree_);
+        populate_hierarchy_menu(context);
+        context.exec(point);
+    }
+    // Commands for one selected object. Configure commands stay here until Properties holds their fields.
+    void populate_type_menu(QMenu& context, const ObjectRecord& row) {
+        const auto add_all = [&](std::initializer_list<const char*> ids) {
+            context.addSeparator();
+            ui::add_commands(context, actions_, std::span{ids.begin(), ids.size()});
+        };
+        const auto add_submenu = [&](const char* title, std::span<const char* const> ids) {
+            auto* menu = context.addMenu(QString::fromLatin1(title));
+            menu->setToolTipsVisible(true);
+            ui::add_commands(*menu, actions_, ids);
+        };
+        const auto is = [&]<class Definition>(std::type_identity<Definition>) {
+            return std::holds_alternative<Definition>(row.rig);
+        };
+        if (is(std::type_identity<SkeletonDefinition>{})) {
+            add_all({"rig.bone_create", "rig.duplicate", "editor.new.new_skin"});
+        } else if (is(std::type_identity<BoneDefinition>{})) {
+            add_all({"rig.bone_create", "editor.new.new_slot"});
+            add_submenu("Add Constraint", ui::add_constraints);
+            add_all({"rig.reparent", "rig.bone_length", "rig.bone_compensate", "character.reset_transform",
+                     "animation.copy_bone_pose"});
+        } else if (is(std::type_identity<SlotDefinition>{})) {
+            add_submenu("Add Attachment", std::span{ui::add_artwork}.subspan(1, 6));
+            add_all({"rig.slot_attachment", "rig.slot_configure", "rig.draw_order", "rig.animate_order_top",
+                     "rig.animate_order_bottom"});
+        } else if (is(std::type_identity<RegionDefinition>{})) {
+            add_all({"rig.attachment_configure", "rig.image_sequence", "mesh.from_region"});
+        } else if (is(std::type_identity<MeshAttachmentDefinition>{})) {
+            add_all({"rig.attachment_configure", "rig.image_sequence"});
+        } else if (is(std::type_identity<ConstraintDefinition>{})) {
+            add_all({"rig.constraint_configure"});
+        } else if (is(std::type_identity<SkinDefinition>{})) {
+            add_all({"rig.skin_configure", "rig.skin_default"});
+        } else if (is(std::type_identity<PathAttachmentDefinition>{})) {
+            add_all({"rig.path_configure"});
+        } else if (is(std::type_identity<BoundingBoxAttachmentDefinition>{})) {
+            add_all({"rig.hitbox_configure", "rig.hitbox_bounds"});
+        } else if (is(std::type_identity<ClippingAttachmentDefinition>{})) {
+            add_all({"rig.clipping_configure"});
+        } else if (is(std::type_identity<PointAttachmentDefinition>{})) {
+            add_all({"rig.point_coordinates"});
+        } else if (is(std::type_identity<ReferenceImageDefinition>{})) {
+            add_all({"rig.reference_visibility"});
+        } else if (is(std::type_identity<WarpDefinition>{})) {
+            add_all({"mesh.edit_warp_lattice", "mesh.inspect_warp_lattice", "mesh.warp_targets"});
+        } else if (is(std::type_identity<ControlDefinition>{})) {
+            add_all({"rig.edit_control", "rig.reset_control", "rig.animate_control"});
+        } else if (const auto* link = std::get_if<CharacterDefinition>(&row.rig); link && !link->external) {
+            add_all({"character.preview", "character.skin", "character.artwork", "character.mesh_attachment",
+                     "character.length", "character.translation", "character.reset_override",
+                     "character.make_unique"});
+        }
+    }
     void populate_hierarchy_menu(QMenu& context) {
         for (const auto& scope : rig_edit_scopes(viewport_.selected_objects())) context.addSection(scope);
-        const auto add_action = [&](const char* id) {
-            const auto found = actions_.actions().find(QString::fromLatin1(id));
-            if (found == actions_.actions().end()) return;
-            auto* item_action = context.addAction(found->second.label);
-            actions_.bind(*item_action, found->first);
-        };
+        context.setToolTipsVisible(true);
+        const auto add_action = [&](const char* id) { ui::add_commands(context, actions_, std::array{id}); };
         for (const auto* id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"})
             add_action(id);
         const auto row = selected();
@@ -8159,9 +8232,10 @@ class RigControls {
             context.addSeparator();
             for (const auto* id : {"character.refresh", "character.preview_external_animation",
                                    "character.skin", "character.artwork", "character.length",
-                                   "character.translation", "character.reset_override"})
+                                   "character.translation", "character.reset_override", "character.make_unique"})
                 add_action(id);
         }
+        if (viewport_.selected_objects().size() == 1 && row) populate_type_menu(context, *row);
     }
     template<class Definition> bool has_rig_type() const {
         const auto& project = viewport_.document();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import re
 import unittest
 from pathlib import Path
 
@@ -95,6 +96,27 @@ class SurfaceInventoryTests(unittest.TestCase):
         for action in actions:
             self.assertEqual(action["menu_entry"],
                              action["ui_owner"] not in {"tools-panel", "viewport-panel"}, action["id"])
+
+    def test_every_action_has_one_home(self):
+        catalog = designer.read("editor/input/command_catalog.cpp")
+        homes = re.findall(r'\{"([a-z0-9_.]+)", CommandHome::([a-z_]+)\}', catalog)
+        placed = [action_id for action_id, _ in homes]
+        self.assertEqual(len(placed), len(set(placed)), "an action has two homes")
+        prefixes = tuple(re.findall(r'"([a-z.]+\.)"', catalog[catalog.index("Numbered selection groups"):]
+                                    .split("return CommandHome::shortcut", 1)[0]))
+        self.assertIn("editor.tree.", prefixes)
+        ids = {a["id"] for a in designer.inventory_snapshot()["actions"]}
+        self.assertEqual(sorted(i for i in ids - set(placed) if not i.startswith(prefixes)), [],
+                         "registered actions without a home")
+        self.assertEqual(sorted(set(placed) - ids), [], "homes for actions that no longer exist")
+
+    def test_window_and_tree_actions_are_listed(self):
+        by_id = {a["id"]: a for a in designer.inventory_snapshot()["actions"]}
+        self.assertEqual(by_id["settings.editor"]["home"], "Settings")
+        for action_id in ("editor.about", "editor.quit", "editor.main_menu", "editor.command_search"):
+            self.assertEqual(by_id[action_id]["home"], "Application")
+        for action_id in ("editor.tree.search_next", "editor.tree.parent", "editor.tree.next_sibling_bone"):
+            self.assertEqual(by_id[action_id]["home"], "Hierarchy")
 
     def test_every_toolbar_action_has_a_row(self):
         snapshot = designer.inventory_snapshot()

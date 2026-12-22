@@ -2606,6 +2606,17 @@ The final local Release candidate based on `516b682` passed 19/19 focused tests.
 
 Both specialists inspected the running Beacon / Idle clip in Dopesheet and Graph. The UI reviewer distinguished the flag and playhead at frame 24 and confirmed softer buttons and visible playback groups. The UX reviewer confirmed Graph focus, the Translate Y key at frame 24, value 9, Bézier and the object count. After an initial automation input error, the UX reviewer confirmed Tab from Interpolation to First time and Shift+Tab back to Interpolation, with a visible focus outline. The complete path including Frame and Value was verified by the native Qt test. VoiceOver speech and Windows were not tested.
 
+## Task menus and command search
+
+[Issue #312](https://github.com/aydinuzmez/DynaMo2D/issues/312) tracks DYN-P07-AC05-S02. Testing / PARTIAL on a local macOS ARM64 Release candidate based on `7632e07`.
+
+- Background preset: 134 of 134 tests passed, including the new `editor.command-catalog` test for homes, unavailable reasons, filtering and ranking.
+- UI inventory suite: 16 of 16 passed. It fails when a registered action has no home or the catalog names an action that no longer exists. The corrected inventory lists 333 actions.
+- `editor.input` passed once. It carries the native label.
+- Offscreen Qt 6.10.2 renders of the project bar, logo menu, Add menu, command search and item button were inspected with inventory labels and stub menus. In that harness, Down and Return selected the second result, and Return on an unavailable command left the dialog open. This does not cover the integrated editor.
+
+Not run: the native workspace, rig and smoke tests, which include updated project bar checks. Integrated focus restoration, the item menu for each object type, physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+
 ## In-window project menu
 
 [Issue #311](https://github.com/aydinuzmez/DynaMo2D/issues/311) tracks DYN-P07-AC05-S01, AC09 and AC36 (PRO-011 and PRO-003). Testing / PARTIAL on a local candidate based on `9974d87`. The macOS ARM64 Release build uses Metal and has Python disabled.

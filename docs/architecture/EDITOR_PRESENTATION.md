@@ -6,6 +6,8 @@ The Qt main window owns a central native viewport and independently dockable hie
 
 The main window owns a fixed project toolbar outside the dock layout. The logo popup reuses registered actions from the original menu groups. At startup the editor compares command identities before removing those groups from the platform menu. A mismatch retains the original menus. The macOS application menu merges About and Quit through Qt roles. The AppKit adapter hides other application commands. Quit uses normal main window closing and About reads the same build version as the logo button. The bar reads document and history state without editing the document.
 
+`editor/input/command_catalog.cpp` maps each action id to its approved home and the surface that holds it today. Command search, the Add menu and the hierarchy item menu read labels, availability and shortcuts from the ActionRegistry and ShortcutManager and dispatch by id. A source test compares the catalog with the registered actions.
+
 ## Workspaces
 
 Workspace presets expose Rigging, Animation, Mesh Editing, Weight Painting, Deformation and Rig Controls. They arrange the same editor panels. The Workspace menu switches presets, saves the current layout under a custom name, reopens and renames custom layouts, restores defaults, and temporarily hides docks for viewport focus. Saving with a new name duplicates the current layout. The active workspace and each edited layout are stored per user. The Rig Controls layout opens its native control selection dock beside the Inspector. The dock shares object IDs with the main hierarchy.

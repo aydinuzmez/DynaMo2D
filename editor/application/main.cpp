@@ -27,6 +27,8 @@
 #endif
 #include "menu_organizer.hpp"
 #include "project_bar.hpp"
+#include "command_search.hpp"
+#include "../input/command_catalog.hpp"
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QFile>
@@ -3093,6 +3095,15 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         actions.add({"editor.quit", "Quit DynaMo", "Menu", {}, InputContext::global, false, false,
                      [&window](Trigger) { window.close(); }});
 #endif
+        actions.add({"editor.command_search", "Search Commands…", "Menu", {}, InputContext::global, false, false,
+            [&window, &actions, &shortcuts](Trigger) {
+                foundation::ui::CommandSearch search(window, actions, *shortcuts);
+                if (search.exec() != QDialog::Accepted) return;
+                // The command may open its own dialog or depend on the focus restored after closing.
+                QTimer::singleShot(0, &window, [&actions, id = search.command()] {
+                    static_cast<void>(actions.invoke(id));
+                });
+            }});
         actions.add({"editor.main_menu", "DynaMo Main Menu", "Menu", {}, InputContext::global,
             false, false, [&window](Trigger) { if (window.project_bar) window.project_bar->open_menu(); },
             [&window] { return window.project_bar && window.project_bar->isVisible(); }});

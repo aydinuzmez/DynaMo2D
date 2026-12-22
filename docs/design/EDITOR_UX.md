@@ -145,6 +145,21 @@ Limits and unverified areas:
 - The logo menu shows active profile hints for direct project commands. The input router handles the bindings. Nested menus retain their existing labels.
 - The icon set remains a UI design follow-up; panel buttons are text-only by design.
 
+## Command search, Add and item menus (#312)
+
+- **Search Commands** opens from the project bar or logo menu. Type to filter by label or location. Up, Down,
+  Page Up and Page Down move through results while the text field keeps focus. Return runs the selected
+  command after the dialog closes. Escape closes it without running anything.
+- Unavailable results stay selectable, are dimmed and state the reason, such as `Select a slot`. Return does
+  nothing on them.
+- **+ Add** in the hierarchy lists create commands under Bones, Artwork, Constraints, Character and Motion.
+  Disabled entries explain the requirement in a tooltip.
+- The item menu opens with right click, the context menu key or the button on the current row. It adds the
+  commands for one selected object's type. Existing entries and their order are unchanged.
+- `editor.command_search` has no default shortcut. It can be assigned in Shortcut Settings.
+
+Physical input, focus restoration in a live window, screen readers and Windows are NOT VERIFIED.
+
 ## Implementation map
 
 - `editor/input/input.hpp` / `input.cpp`: `ShortcutManager::binding_text` for active-profile hint

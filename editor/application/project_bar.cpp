@@ -7,6 +7,7 @@
 #include <QDeadlineTimer>
 #include <QDialog>
 #include <QVBoxLayout>
+#include "../input/command_catalog.hpp"
 #include "../input/input.hpp"
 #include <foundation/core.hpp>
 #include <algorithm>
@@ -124,6 +125,7 @@ class ProjectRow final : public QWidget {
     QSize minimumSizeHint() const override { return {68, 28}; }
 
     QWidget* quickStrip{};
+    QWidget* sideStrip{};
     QWidget* divider{};
 
     void arrange(bool open) {
@@ -138,7 +140,9 @@ class ProjectRow final : public QWidget {
         logo->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         quickStrip->setVisible(showQuick && !open);
         logo->setFixedWidth(showQuick && !open ? buttonWidth : boundary);
-        logo->menu()->setFixedWidth(boundary);
+        // The popup meets the divider and grows only when a command needs more room.
+        logo->menu()->setMinimumWidth(boundary);
+        if (sideStrip) sideStrip->setVisible(width() >= boundary + sideStrip->sizeHint().width() + 160);
     }
 
   protected:
@@ -235,7 +239,7 @@ void show_about(QMainWindow& window) {
 }
 
 ProjectBar::ProjectBar(QMainWindow& window, const input::ShortcutManager& shortcuts, input::ActionRegistry& actions)
-    : QToolBar("Project", &window) {
+    : QToolBar("Project", &window), actions_(actions) {
     setObjectName("dynamo.project-bar");
     setAccessibleName("Project controls");
     setAllowedAreas(Qt::TopToolBarArea);
@@ -307,9 +311,12 @@ ProjectBar::ProjectBar(QMainWindow& window, const input::ShortcutManager& shortc
     }
     menu->addSeparator();
     auto* view = window.findChild<QMenu*>("dynamo.view-menu");
-    menu->addMenu(view);
-    for (const auto* key : {"dynamo.rig-menu", "dynamo.animation-menu", "dynamo.mesh-menu"})
-        menu->addMenu(window.findChild<QMenu*>(key));
+    // These groups stay together until the viewport tools, Properties and Animation slices give them panels.
+    auto* more = menu->addMenu("More Commands");
+    more->setObjectName("dynamo.main-menu.more");
+    more->addMenu(view);
+    for (const auto* key : {"dynamo.rig-menu", "dynamo.mesh-menu", "dynamo.animation-menu"})
+        more->addMenu(window.findChild<QMenu*>(key));
     menu->addSeparator();
     auto* panels = menu->addMenu("Panels");
     panels->setObjectName("dynamo.main-menu.panels");
@@ -325,6 +332,11 @@ ProjectBar::ProjectBar(QMainWindow& window, const input::ShortcutManager& shortc
     collect_commands(*menu, mapped);
     const bool complete = !original.isEmpty() && original == mapped;
     if (!complete) qWarning() << "Project menu coverage mismatch" << original.size() << mapped.size();
+    if (actions.actions().contains("editor.command_search")) {
+        auto* search = new QAction("Search Commands…", menu);
+        actions.bind(*search, "editor.command_search");
+        menu->insertAction(more->menuAction(), search);
+    }
     setProperty("commandParity", complete);
     setProperty("commandCount", original.size());
     if (complete) {
@@ -356,7 +368,7 @@ ProjectBar::ProjectBar(QMainWindow& window, const input::ShortcutManager& shortc
     quickLayout->setSpacing(2);
     quickLayout->setSizeConstraint(QLayout::SetFixedSize);
     layout->addWidget(row->quickStrip);
-    for (const auto* key : {"project.new", "project.open", "project.save", "project.save_as", "history.undo", "history.redo"}) {
+    for (const auto* key : {"project.save", "history.undo", "history.redo"}) {
         const auto id = QString::fromLatin1(key);
         auto* action = find_menu_action(id.startsWith("project.") ? *files : *view, id);
         if (!action) continue;
@@ -397,6 +409,42 @@ ProjectBar::ProjectBar(QMainWindow& window, const input::ShortcutManager& shortc
     layout->addSpacing(2);
     layout->addWidget(modified_);
     layout->addStretch(1);
+
+    row->sideStrip = new QWidget(row);
+    row->sideStrip->setObjectName("dynamo.project-bar.side");
+    auto* side = new QHBoxLayout(row->sideStrip);
+    side->setContentsMargins(8, 0, 0, 0);
+    side->setSpacing(4);
+    side->setSizeConstraint(QLayout::SetFixedSize);
+    const auto side_button = [&](const char* name, const char* text, const char* description, QMenu* popup) {
+        auto* button = new QToolButton(row->sideStrip);
+        button->setObjectName(QString::fromLatin1(name));
+        button->setText(QString::fromLatin1(text));
+        button->setAccessibleName(QString::fromLatin1(description));
+        button->setToolTip(QString::fromLatin1(description));
+        button->setFixedHeight(28);
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->setProperty("dynamo.menuTrigger", true);
+        if (popup) {
+            button->setPopupMode(QToolButton::InstantPopup);
+            button->setMenu(popup);
+            button->setStyleSheet("padding-right: 14px;");
+        }
+        button->setMinimumWidth(button->fontMetrics().horizontalAdvance(button->text()) + (popup ? 34 : 18));
+        side->addWidget(button);
+        return button;
+    };
+    if (auto* exports = window.findChild<QMenu*>("dynamo.file-menu.export"))
+        side_button("dynamo.project-bar.export", "Export", "Export and preview", exports);
+    side_button("dynamo.project-bar.panels", "Panels", "Show or hide panels", panels);
+    if (actions.actions().contains("editor.command_search")) {
+        search_ = side_button("dynamo.project-bar.search", "Search", "Search Commands", nullptr);
+        search_->setProperty("commandId", "editor.command_search");
+        connect(search_, &QToolButton::clicked, this,
+                [&actions] { static_cast<void>(actions.invoke("editor.command_search")); });
+        sync_hints(shortcuts);
+    }
+    layout->addWidget(row->sideStrip);
 }
 
 bool ProjectBar::exercise() {
@@ -438,17 +486,26 @@ bool ProjectBar::exercise() {
           !modified_->isHidden() && name_->toolTip() == filename && name_->text().contains(QChar(0x2026));
     row->resize(original);
     sync_document(path, dirty, undo, redo);
+    for (const auto& [id, action] : actions_.actions()) {
+        if (input::command_home(id)) continue;
+        qWarning().noquote() << "Command has no home:" << id;
+        ok = false;
+    }
+    for (const auto* name : {"dynamo.project-bar.export", "dynamo.project-bar.panels"}) {
+        const auto* button = row->sideStrip->findChild<QToolButton*>(name);
+        ok &= button && button->menu() && !button->menu()->isEmpty();
+    }
     auto* menu = logo_->menu();
     const auto& buttons = row->quick;
-    if (buttons.size() != 6) return false;
+    if (buttons.size() != 3) return false;
     for (auto* button : buttons) {
         const auto id = button->property("commandId").toString();
         auto* action = find_menu_action(*menu, id);
         if (!action || button->icon().isNull() || button->accessibleName().isEmpty() ||
             !button->toolTip().startsWith(button->accessibleName())) return false;
     }
-    ok &= buttons.first()->property("commandId").toString() == "project.new" &&
-          buttons.at(3)->property("commandId").toString() == "project.save_as";
+    ok &= buttons.first()->property("commandId").toString() == "project.save" && search_ &&
+          find_menu_action(*menu, "editor.command_search") && find_menu_action(*menu, "project.save_as");
     const auto all_hidden = [&buttons, row](bool hidden) {
         return std::all_of(buttons.begin(), buttons.end(), [hidden, row](const auto* button) {
             return button->isVisibleTo(row) != hidden;
@@ -476,10 +533,10 @@ bool ProjectBar::exercise() {
         ok &= row->divider->x() == dividerX && name_->geometry() == nameRect &&
               (modified_->isHidden() || modified_->x() == markerX) &&
               logo_->x() + logo_->width() == dividerX && nameRect.x() > dividerX &&
-              menu->mapToGlobal(QPoint(menu->width(), 0)).x() == row->divider->mapToGlobal(QPoint()).x();
+              menu->mapToGlobal(QPoint(menu->width(), 0)).x() >= row->divider->mapToGlobal(QPoint()).x();
         ok &= menu->isVisible() && menu->activeAction() == find_menu_action(*menu, "project.new") &&
               menu->actions().first() == menu->activeAction() && all_hidden(true) &&
-              !logo_->accessibleDescription().isEmpty() && logo_->width() == menu->width();
+              !logo_->accessibleDescription().isEmpty() && logo_->width() <= menu->width();
         QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(menu, &escape);
         row->layout()->activate();

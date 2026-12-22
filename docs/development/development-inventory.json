@@ -2963,6 +2963,20 @@
                   "feature_priority": "Should Have",
                   "release": "v1.0",
                   "release_blocker": "No"
+                },
+                {
+                  "id": "DYN-P07-AC05-S02",
+                  "title": "Place editor commands in task menus and add command search",
+                  "workflow": "Testing",
+                  "verification": "PARTIAL",
+                  "evidence": [
+                    "docs/development/PHASE_07_VERIFICATION.md#task-menus-and-command-search"
+                  ],
+                  "acceptance_evidence": "The macOS ARM64 Release background preset passed 134 tests and the UI inventory suite passed 16, including one home per registered action. Offscreen renders were inspected. Native editor tests and Windows remain unverified.",
+                  "scope": "Core",
+                  "feature_priority": "Should Have",
+                  "release": "v1.0",
+                  "release_blocker": "No"
                 }
               ],
               "verification_scope": "Scope stated in evidence. Windows verification is separate.",

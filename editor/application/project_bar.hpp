@@ -33,6 +33,8 @@ class ProjectBar final : public QToolBar {
     QLabel* modified_{};
     QToolButton* undo_{};
     QToolButton* redo_{};
+    QToolButton* search_{};
+    const input::ActionRegistry& actions_;
 };
 
 } // namespace foundation::ui

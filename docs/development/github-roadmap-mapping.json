@@ -3613,6 +3613,26 @@
       },
       "parent": "DYN-P07-AC05"
     },
+    "DYN-P07-AC05-S02": {
+      "number": 312,
+      "node_id": "I_kwDOWQOmB88AAAABrJwmUg",
+      "html_url": "https://github.com/aydinuzmez/DynaMo2D/issues/312",
+      "state": "OPEN",
+      "project_item_id": "PVTI_lAHOAYIPfc4BvjmIzhT83oA",
+      "fields": {
+        "Title": "Place editor commands in task menus and add command search",
+        "Status": "Testing",
+        "Phase": "07",
+        "Category": "Editor UI/UX",
+        "Priority": "High",
+        "Verification": "PARTIAL",
+        "Scope": "Core",
+        "Feature Priority": "Should Have",
+        "Target Release": "v1.0",
+        "Release Blocker": "No"
+      },
+      "parent": "DYN-P07-AC05"
+    },
     "DYN-P07-AC06": {
       "number": 185,
       "node_id": "I_kwDOWQOmB88AAAABnvSy7w",
