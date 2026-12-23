@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Undo keeps up to 1000 steps and 256 MiB, up from 100 steps and 64 MiB.
 - **Slot Draw Order** lists the front slot at the top. The up arrow moves a slot forward, like **Draw Order Up**.
 - A slot with one image takes one row in the hierarchy. Its arrow or a click on the image on the character shows the image row. **Expand all** leaves these slots closed.
 - Bone names cover less of the character. A name takes the corner of its joint that covers the fewest bones, prefers the outer side of the rig, and keeps its place during playback while that place stays clear.

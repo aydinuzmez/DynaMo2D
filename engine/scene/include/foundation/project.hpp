@@ -590,9 +590,11 @@ struct EditReceipt {
     std::vector<AssetId> created_assets;
 };
 
+/// The oldest edits are forgotten when either limit is passed. One key edit keeps its whole clip twice, so large clips
+/// reach the byte limit first.
 struct HistoryLimits {
-    std::size_t entries = 100;
-    std::size_t estimated_bytes = 64 * 1024 * 1024;
+    std::size_t entries = 1000;
+    std::size_t estimated_bytes = 256 * 1024 * 1024;
 };
 
 struct HistoryUsage {

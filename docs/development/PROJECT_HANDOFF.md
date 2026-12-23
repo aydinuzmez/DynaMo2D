@@ -87,6 +87,8 @@ Local and not pushed: a slot that holds one image takes one row in the hierarchy
 
 Local and not pushed: Slot Draw Order lists the front slot at the top and has no row numbers. Stored orders, commands and shortcuts are unchanged. Background passed 175 of 175 on macOS ARM64 Release. The list checks in `exercise_inspector` and `exercise_attachment_authoring` passed without a window. The second one stops later without a window, where it adds images, and stops at the same place without this change. NOT VERIFIED: a native window test on this change, and Windows.
 
+Local and not pushed: the undo history keeps 1000 steps and 256 MiB by default, up from 100 steps and 64 MiB. The owner approved both numbers. [Undo and redo](../architecture/UNDO_REDO.md) has the measured step sizes. The first background run failed one of 176 tests, because `HistoryPositionKeepsCountingWhenTheHistoryIsFull` relied on the old default. It now sets its own limit of 100. NOT VERIFIED: a native window test on this change, and Windows.
+
 ### Test routine
 
 The owner approved the test routine in [AGENTS.md](../../AGENTS.md#local-test-execution) on 2026-12-22. The weekly checks last ran on 2026-12-22 on local changes based on `bf61766`, on macOS ARM64:

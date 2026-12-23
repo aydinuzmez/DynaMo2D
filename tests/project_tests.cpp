@@ -139,6 +139,22 @@ TEST(Project, AssetValidationAndHistoryBudget) {
     EXPECT_TRUE(project.validate());
 }
 
+TEST(Project, DefaultHistoryKeepsAThousandEditsAndForgetsTheOldest) {
+    Project project;
+    const auto object = add(project, "Start");
+    for (int edit = 1; edit <= 1005; ++edit)
+        ASSERT_TRUE(project.execute(RenameObject{object, "Name " + std::to_string(edit)}));
+    EXPECT_EQ(project.history_usage().undo_entries, 1000U);
+    EXPECT_EQ(project.history_usage().position, 1006U);
+    EXPECT_LE(project.history_usage().estimated_bytes, HistoryLimits{}.estimated_bytes);
+    for (int step = 0; step < 1000; ++step) ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.object(object)->name, "Name 5");
+    EXPECT_EQ(project.undo().error().code, ProjectErrorCode::no_history);
+    for (int step = 0; step < 1000; ++step) ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.object(object)->name, "Name 1005");
+    EXPECT_TRUE(project.validate());
+}
+
 TEST(Project, BoundaryWeldRollsBackWithLaterFailureAndBranchesAtFreshTopology) {
     Project project;
     const MeshVertexId a{2, 1}, b{2, 2}, c{2, 3}, d{2, 4}, e{2, 5}, f{2, 6};
@@ -203,11 +219,11 @@ TEST(Project, NamesNewBonesAfterTheirPlace) {
 }
 
 TEST(Project, HistoryPositionKeepsCountingWhenTheHistoryIsFull) {
-    Project project;
+    Project project({100, HistoryLimits{}.estimated_bytes});
     const auto object = project.execute(CreateObject{"Object"}).value().created_objects.front();
     for (int i = 0; i < 150; ++i) ASSERT_TRUE(project.execute(RenameObject{object, "Name " + std::to_string(i)}));
     const auto full = project.history_usage();
-    EXPECT_LT(full.undo_entries, 151U);
+    EXPECT_EQ(full.undo_entries, 100U);
     EXPECT_EQ(full.position, 151U);
     ASSERT_TRUE(project.undo());
     EXPECT_EQ(project.history_usage().position, 150U);

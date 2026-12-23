@@ -179,6 +179,38 @@ void ProjectDecode(benchmark::State& state) {
 }
 #endif
 
+/// Memory that one key edit keeps in the history, by the number of keys in the clip.
+void ProjectHistoryKeyEdit(benchmark::State& state) {
+    Project project;
+    const auto rig = required(project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}})).created_objects.front();
+    AnimationDefinition clip{.rig = rig, .duration = 48000 * 60};
+    ObjectId target;
+    for (std::size_t left = size(state); left > 0; left -= std::min<std::size_t>(left, 60)) {
+        target = required(project.execute(CreateObject{"Bone", rig, {}, {}, BoneDefinition{}})).created_objects.front();
+        AnimationTrack track{target, AnimationChannel::rotation, {}};
+        for (std::size_t key = 0; key < std::min<std::size_t>(left, 60); ++key)
+            track.keys.push_back({++clip.last_identity, static_cast<AnimationTick>(key * 4000), 0.0});
+        clip.tracks.push_back(std::move(track));
+    }
+    const auto key = clip.last_identity;
+    const auto time = clip.tracks.back().keys.back().time;
+    const auto id = required(project.execute(CreateObject{"Clip", {}, {}, {}, std::move(clip)})).created_objects.front();
+    double value = 0;
+    const auto edit = [&] {
+        value += 0.5;
+        return EditAnimationKeys{id, {{target, AnimationChannel::rotation, key, AnimationKey{key, time, value}}}};
+    };
+    const auto before = project.history_usage().estimated_bytes;
+    required(project.execute(edit()));
+    const auto step = project.history_usage().estimated_bytes - before;
+    for (auto iteration : state) {
+        static_cast<void>(iteration);
+        benchmark::DoNotOptimize(required(project.execute(edit())).revision);
+    }
+    state.counters["step_B"] = static_cast<double>(step);
+    state.counters["steps_kept"] = static_cast<double>(project.history_usage().undo_entries);
+}
+
 void sizes(benchmark::Benchmark* benchmark) {
     for (const auto count : {100, 1000, 10000, 100000}) benchmark->Arg(count);
 }
@@ -191,6 +223,7 @@ BENCHMARK(ProjectIncrementalTransform)->Apply(sizes);
 BENCHMARK(ProjectEdit)->Apply(sizes);
 BENCHMARK(ProjectTransaction)->Apply(sizes);
 BENCHMARK(ProjectUndoRedo)->Apply(sizes);
+BENCHMARK(ProjectHistoryKeyEdit)->Arg(360)->Arg(2400)->Arg(21600)->Iterations(1100)->Unit(benchmark::kMillisecond);
 #ifdef FOUNDATION_FORMAT_BENCHMARKS
 BENCHMARK(ProjectEncode)->Apply(sizes);
 BENCHMARK(ProjectDecode)->Apply(sizes);
