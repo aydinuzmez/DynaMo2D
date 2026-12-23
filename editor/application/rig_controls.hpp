@@ -1318,6 +1318,26 @@ class RigControls {
             project.object(ax) != ax_edited || !placement(bx, 31) ||
             !actions_.invoke("history.redo") || project.object(bx) != bx_edited ||
             project.object(ax) != ax_edited || !placement(bx, 22)) return fail(__LINE__);
+        // Rigs that lie on top of each other: the selected rig wins in Setup and the clip's rig in Animate.
+        if (!edit_x(a, 40) || !edit_x(b, 40) || !edit_x(ax, 0) || !edit_x(bx, 0)) return fail(__LINE__);
+        const Vector2 shared{60, 0};
+        for (const auto bone : {ax, bx, ax}) {
+            viewport_.select_object(bone);
+            if (viewport_.exercise_pick(shared) != bone) return fail(__LINE__);
+        }
+        AnimationDefinition clip{b, animation_ticks_per_second, 24};
+        clip.tracks.push_back({bx, AnimationChannel::translation_x, {{1, 0, 0.0}}});
+        const auto authored = project.execute(CreateObject{"Second clip", {}, {}, {}, std::move(clip)});
+        if (!authored) return fail(__LINE__);
+        const auto compiled = compile_animation(project, authored->created_objects.front());
+        if (!compiled) return fail(__LINE__);
+        viewport_.prepare_authoring_frame();
+        viewport_.animate_clip(*compiled, 0);
+        viewport_.select_object(ax);
+        if (viewport_.exercise_pick(shared) != bx) return fail(__LINE__);
+        viewport_.animate_clip(nullptr, 0);
+        if (viewport_.exercise_pick(shared) != ax) return fail(__LINE__);
+        qInfo("Overlapping rigs verified selection by the selected rig and by the current clip");
         qInfo("Native multiple skeletons, independent origins and hierarchy edits verified");
         return true;
     }

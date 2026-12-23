@@ -233,6 +233,13 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_group_drag(char tool = 'g', const std::function<void()>& interrupt = {});
     [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {}, bool replace_document = false);
     [[nodiscard]] bool exercise_bone_names();
+    /// The bone, or otherwise the image, that a click at this world position selects.
+    [[nodiscard]] ObjectId exercise_pick(Vector2 world) {
+        scene_.prepare();
+        if (const auto bone = pick_bone(world)) return bone;
+        const auto* item = scene_.pick_attachment(world);
+        return item ? item->id : ObjectId{};
+    }
     [[nodiscard]] bool exercise_input(QWidget& host);
     [[nodiscard]] bool exercise_attachment_outlines();
     /// Test one presented animation frame against its evaluated attachment geometry.
@@ -616,6 +623,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_bone_hover();
     /// The bone that a click would pick, or no object while a tool or gesture owns the pointer.
     [[nodiscard]] ObjectId hovered_bone() const;
+    [[nodiscard]] ObjectId pick_bone(Vector2 world) const;
     bool bone_names_ = false, show_bones_ = true;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };
     std::vector<BoneLabelHit> bone_label_hits_;

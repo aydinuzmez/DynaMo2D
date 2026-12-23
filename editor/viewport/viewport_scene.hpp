@@ -145,7 +145,13 @@ class ViewportScene {
     [[nodiscard]] ProjectResult<MeshStageResult> inspect_viewport_stage(
         ObjectId attachment, std::uint64_t operation, std::optional<DeformerKind> implicit_kind) const;
     [[nodiscard]] std::uint64_t pose_generation() const noexcept { return pose_generation_; }
-    [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance) const;
+    /// Skeleton that owns a bone, constraint or attachment, or an empty ID.
+    [[nodiscard]] ObjectId rig_of(ObjectId id) const;
+    /// Nearest bone within `tolerance`. While a clip is shown its rig comes first. Otherwise `preferred` wins
+    /// between bones that are about equally close, for example on rigs that lie on top of each other.
+    [[nodiscard]] ObjectId pick_bone(Vector2 position, double tolerance, ObjectId preferred = {}) const;
+    /// Topmost image at `position`. The rig of the shown clip, or `preferred`, comes before other rigs.
+    [[nodiscard]] const render::Item* pick_attachment(Vector2 position, ObjectId preferred = {}) const;
     [[nodiscard]] ObjectId pick_target(Vector2 position, double tolerance) const;
     void begin_target(ObjectId id);
     [[nodiscard]] bool dragging_target() const noexcept { return target_drag_.has_value(); }

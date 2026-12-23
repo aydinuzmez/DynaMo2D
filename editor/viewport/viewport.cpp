@@ -236,7 +236,10 @@ ObjectId Viewport::hovered_bone() const {
         return {};
     const auto world = camera_.world(*outline_pointer_);
     if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom)) return {};
-    return scene_.pick_bone(world, 8 / camera_.zoom);
+    return pick_bone(world);
+}
+ObjectId Viewport::pick_bone(Vector2 world) const {
+    return scene_.pick_bone(world, 8 / camera_.zoom, selected_.empty() ? ObjectId{} : scene_.rig_of(selected_.front()));
 }
 
 void Viewport::draw_bones(double unit) {
@@ -1344,7 +1347,7 @@ bool Viewport::exercise_bone_hover() {
         // Only the bone that a click would pick is named, and hiding bones ends the highlight.
         // Linked characters can overlap exactly, so either of two equal bones may win.
         const auto hovered = hovered_bone();
-        ok = hovered && hovered == scene_.pick_bone(camera_.world(*outline_pointer_), 8 / camera_.zoom) && plain > 0 &&
+        ok = hovered && hovered == pick_bone(camera_.world(*outline_pointer_)) && plain > 0 &&
             bone_label_hits_.size() == 1 && bone_label_hits_.front().bone == hovered;
         show_bones_ = false;
         ok = ok && !hovered_bone();
@@ -2602,9 +2605,9 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         pressed_target_ = scene_.pick_target(world, 11 / camera_.zoom);
     if (pressed_target_)
         return;
-    pressed_object_ = scene_.pick_bone(world, 8 / camera_.zoom);
+    pressed_object_ = pick_bone(world);
     if (!pressed_object_)
-        pressed_object_ = render::pick(scene_.items, world);
+        if (const auto* item = scene_.pick_attachment(world)) pressed_object_ = item->id;
     if (!selected_.empty() && !command_drag_ && mode_ != 'n') {
         const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
         if (selected != scene_.items.end() &&
@@ -2620,9 +2623,9 @@ const render::Item* Viewport::hovered_attachment() const {
         return {};
     const auto world = camera_.world(*outline_pointer_);
     if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom) ||
-        scene_.pick_bone(world, 8 / camera_.zoom))
+        pick_bone(world))
         return {};
-    return render::pick_item(scene_.items, world);
+    return scene_.pick_attachment(world);
 }
 
 void Viewport::draw_attachment_outlines(double unit) {

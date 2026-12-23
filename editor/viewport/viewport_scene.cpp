@@ -1215,20 +1215,46 @@ std::vector<ObjectRecord> ViewportScene::preview_rig_records(ObjectId character)
     }
     return result;
 }
-ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance) const {
+ObjectId ViewportScene::rig_of(ObjectId id) const {
+    if (const auto owner = owners_.find(id); owner != owners_.end()) return owner->second;
+    auto record = project_->object(id);
+    while (record && !std::holds_alternative<SkeletonDefinition>(record->rig))
+        record = record->parent ? project_->object(record->parent) : std::nullopt;
+    return record ? record->id : ObjectId{};
+}
+ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance, ObjectId preferred) const {
     ObjectId selected{};
+    bool animated = false;
+    // Bones of the preferred rig win when both are about equally close.
+    const auto slack = tolerance / 4;
+    auto best = tolerance;
     for (const auto& bone : bones) {
         const auto direction = bone.tip - bone.origin, p = position - bone.origin;
         const auto square = direction.x * direction.x + direction.y * direction.y;
         const auto t =
             square > 0 ? std::clamp((direction.x * p.x + direction.y * p.y) / square, 0.0, 1.0) : 0.0;
         const auto delta = p - direction * t;
-        if (const auto distance = std::hypot(delta.x, delta.y); distance < tolerance) {
-            selected = bone.id;
-            tolerance = distance;
-        }
+        auto distance = std::hypot(delta.x, delta.y);
+        if (distance >= tolerance) continue;
+        if (preferred && rig_of(bone.id) == preferred) distance -= slack;
+        // The active clip can only animate its own rig, so that rig comes first.
+        if (animated && !bone.in_active_clip) continue;
+        const bool first = animation_ && bone.in_active_clip && !animated;
+        if (!first && distance >= best) continue;
+        animated |= first;
+        selected = bone.id;
+        best = distance;
     }
     return selected;
+}
+const render::Item* ViewportScene::pick_attachment(Vector2 position, ObjectId preferred) const {
+    const auto* top = render::pick_item(items, position);
+    const auto rig = animation_ ? animation_->clip().rig : preferred;
+    if (!rig) return top;
+    for (const auto* item = top; item;
+         item = render::pick_item(std::span(items).first(static_cast<std::size_t>(item - items.data())), position))
+        if (rig_of(item->id) == rig) return item;
+    return top;
 }
 ObjectId ViewportScene::pick_target(Vector2 position, double tolerance) const {
     if (animation_ || (character_ && !pose_mode_))

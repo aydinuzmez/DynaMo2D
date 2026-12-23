@@ -2098,7 +2098,10 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
     const auto world = camera_.world(screen);
     if (!mesh_item()) {
         if (mesh_tool_ == MeshTool::warp) return false;
-        mesh_attachment_ = render::pick(scene_.items, world);
+        // Painting starts on the rig of the paint bone when rigs overlap.
+        const auto* hit = scene_.pick_attachment(
+            world, mesh_tool_ == MeshTool::weights && paint_bone_ ? scene_.rig_of(paint_bone_) : ObjectId{});
+        mesh_attachment_ = hit ? hit->id : ObjectId{};
         mesh_selection_.clear();
     }
     const auto* item = mesh_item();

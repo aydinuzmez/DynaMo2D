@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Where rigs lie on top of each other, a click in Animate now selects the rig of the current clip. In Rig it stays on the selected rig, and weight painting stays on the rig of the chosen bone.
 - Weights can now play the clip while you paint. Play, Pause and Stop sit in the slim Animation bar. The setup does not change and no key is written; Stop or another tab ends the preview.
 - The hierarchy has colored type icons and folders for constraints, controls, skins, meshes and animations. An eye in each row shows or hides that object in Setup. New buttons expand or collapse the whole tree. Folders exist only in the panel and are not saved in the project.
 - Move, Rotate, Scale and Shear have larger, distinct handles that light up under the pointer. IK targets are easier to see and the grid is quieter.
