@@ -1,6 +1,8 @@
 #pragma once
 
-#include "renderer/gpu_scene.hpp"
+#include "renderer/image.hpp"
+
+#include <span>
 
 namespace foundation::render {
 

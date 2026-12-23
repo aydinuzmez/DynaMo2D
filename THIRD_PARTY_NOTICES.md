@@ -14,7 +14,7 @@ This inventory records third-party components used by the current development bu
 | MD4C | 0.5.2 | MIT. Resolved by Qt Base. |
 | PCRE2 | 10.47 | BSD-3-Clause, with component-specific notices. Resolved by Qt Base. |
 | libb2 | 0.98.1 | Installed vcpkg notice uses CC0 1.0. Preserve its notice and verify release-specific packaging. |
-| libpng | 1.6.55 | libpng-2.0. Used for editor image and capture support. |
+| libpng | 1.6.55 | libpng-2.0. Used for editor image and capture support and for pictures of the MCP server. |
 | zlib | 1.3.1 | Zlib. Resolved by the desktop graph. |
 | EGL Registry and OpenGL Registry | 2025-05-27 and 2026-01-26 | Registry/header obligations are file-specific. The EGL port declares Apache-2.0. Preserve Khronos notices in shipped headers. |
 | OpenGL port | 2022-12-04 | vcpkg system OpenGL integration. OS frameworks are platform-provided. |

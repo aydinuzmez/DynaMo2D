@@ -1,10 +1,13 @@
 """Animate a small rig through the MCP host, as a connected agent does."""
+import base64
 import json
 import math
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 
 class Session:
@@ -40,9 +43,58 @@ class Session:
         assert not result["isError"], result
         return json.loads(result["content"][0]["text"])
 
+    def view(self, **arguments):
+        """The picture as rows of RGBA pixels, and what it shows."""
+        result = self.request("tools/call", {"name": "view_frames", "arguments": arguments})
+        assert not result["isError"], result
+        image, text = result["content"]
+        assert image["type"] == "image" and image["mimeType"] == "image/png"
+        return pixels(base64.b64decode(image["data"], validate=True)), json.loads(text["text"])
+
     def refused(self, tool, reason, **arguments):
         result = self.request("tools/call", {"name": tool, "arguments": arguments})
         assert result["isError"] and reason in result["content"][0]["text"], result
+
+
+def picture(width, height, color):
+    """A PNG file in one color."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = (b"\0" + bytes(color) * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def pixels(png):
+    """Rows of a PNG with eight bits per channel."""
+    at, data = 8, b""
+    while at < len(png):
+        size, kind = struct.unpack(">I4s", png[at:at + 8])
+        if kind == b"IHDR":
+            width, height, depth, color = struct.unpack(">IIBB", png[at + 8:at + 18])
+        if kind == b"IDAT":
+            data += png[at + 8:at + 8 + size]
+        at += size + 12
+    assert depth == 8 and color in (2, 6)
+    step = 4 if color == 6 else 3
+    data, last, rows = zlib.decompress(data), bytes(width * step), []
+    for y in range(height):
+        start = y * (width * step + 1)
+        method, row = data[start], bytearray(data[start + 1:start + 1 + width * step])
+        for x in range(len(row)):
+            a, b, c = row[x - step] if x >= step else 0, last[x], last[x - step] if x >= step else 0
+            nearest = min((abs(b - c), 0, a), (abs(a - c), 1, b), (abs(a + b - 2 * c), 2, c))[2]
+            row[x] = (row[x] + (0, a, b, (a + b) // 2, nearest)[method]) % 256
+        rows.append([tuple(row[x:x + 3]) for x in range(0, len(row), step)])
+        last = row
+    return rows
+
+
+def painted(rows, color):
+    """Left, top, right and bottom of a color."""
+    found = [(x, y) for y, row in enumerate(rows) for x, pixel in enumerate(row) if pixel == color]
+    return min(x for x, _ in found), min(y for _, y in found), max(x for x, _ in found), max(y for _, y in found)
 
 
 def near(left, right):
@@ -66,6 +118,7 @@ def analysis(rig, clip, **changes):
 def warp_run(executable, folder):
     """A plain image learns to bend. It lies along an upright bone, so its own axes differ from the screen."""
     project = folder / "warp.dynamo"
+    red = (255, 0, 0)
     created = json.loads(subprocess.check_output([executable, "new", project]))
 
     def create(name, rig, parent=None, transform=(1, 0, 0, 1, 0, 0)):
@@ -91,6 +144,21 @@ def warp_run(executable, folder):
                 {"name": "Lean", "points": [{"at": "top left", "x": 8}, {"at": "top", "x": 8}, {"at": "top right", "x": 8}]}]
 
     with Session(executable, project, "--allow-apply") as agent:
+        # An image without its file still shows where it is.
+        assert agent.view(rig=hero)[1]["missing_images"] == ["body.png"]
+        (folder / "body.png").write_bytes(picture(8, 8, (*red, 255)))
+        setup, shows = agent.view(rig=hero)
+        assert shows["shows"] == "setup" and "missing_images" not in shows
+        left, top, right, bottom = painted(setup, red)
+        assert abs((bottom - top) / (right - left) - 100 / 60) < 0.03, (left, top, right, bottom)
+        agent.refused("view_frames", "Without a clip", rig=hero, frames=[0])
+        agent.refused("view_frames", "Name a rig", rig=hero, plan=1)
+        agent.refused("view_frames", "rig does not exist", rig=body)
+        agent.refused("view_frames", "Focus on", rig=hero, focus=[hero])
+        agent.refused("view_frames", "a character", rig=hero, character=hero)
+        close, _ = agent.view(rig=hero, focus=[spine], bones=True)
+        assert painted(close, red) and close != setup
+
         agent.refused("preview_warp", "Analyze a clip", image=body, controls=controls)
         agent.call("read_rig", rig=hero)
         agent.call("submit_analysis", **analysis(hero, "Breathe"))
@@ -124,6 +192,15 @@ def warp_run(executable, folder):
             assert [rest[edge] for edge in ("left", "right", "bottom", "top")] == [-30, 30, 0, 100]
             assert up["top"] > 104 and near(up["bottom"], 0) and near(up["left"], -30) and near(up["right"], 30)
             assert side["right"] > 33 and near(side["top"], 100) and near(side["bottom"], 0)
+        # The plan is visible before Apply. Both cells share a camera, so the taller body starts higher.
+        frames, shows = agent.view(plan=plan["plan"], frames=[0, 12])
+        assert shows["columns"] == 2 and shows["frames"] == [0, 12]
+        middle = shows["width"] // 2
+        (_, top, _, bottom), (_, up_top, _, up_bottom) = (
+            painted([row[cell] for row in frames], red) for cell in (slice(None, middle), slice(middle, None)))
+        assert up_top < top - 5 and abs(up_bottom - bottom) <= 1
+        agent.refused("view_frames", "1 to 12 frames", plan=plan["plan"], frames=[])
+        agent.refused("view_frames", "The clip ends", plan=plan["plan"], frames=[25])
         assert project.read_bytes() == untouched
         agent.call("apply_plan", plan=plan["plan"])
         agent.refused("preview_animation", "not the current one", new_clip=clip, setup_plan=warp["plan"])

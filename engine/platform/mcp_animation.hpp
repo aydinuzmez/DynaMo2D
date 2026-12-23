@@ -14,7 +14,9 @@ using Json = nlohmann::json;
 /// A request that an agent can correct. The text names the problem.
 struct Refusal { std::string text; };
 
-/// Bones, slots, images, constraints and controls of a rig with the channels that can be keyed, and its clips. An empty
+/// Position of a frame in a clip. Throws a Refusal outside of the clip.
+[[nodiscard]] AnimationTick tick_of(const AnimationDefinition& clip, double frame);
+/// Bones, slots, images, constraints and controls of a rig with the channels that can be keyed, its clips and its characters. An empty
 /// `rig` stands for the only rig of the project.
 [[nodiscard]] Json describe_rig(const Project& project, ObjectId rig);
 /// Length, frame rate, loop and every key of a clip by frame. Angles are in degrees.

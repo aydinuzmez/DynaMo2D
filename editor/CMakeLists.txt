@@ -1,10 +1,9 @@
 find_package(Qt6 6.10 CONFIG REQUIRED COMPONENTS Widgets)
 find_package(Dawn CONFIG REQUIRED)
-find_package(PNG REQUIRED)
 
-add_library(foundation_renderer STATIC ../engine/renderer/scene_renderer.cpp ../engine/renderer/gpu_scene.cpp ../engine/renderer/gpu_deformation.cpp ../engine/renderer/png.cpp ../engine/renderer/atlas.cpp)
+add_library(foundation_renderer STATIC ../engine/renderer/scene_renderer.cpp ../engine/renderer/gpu_scene.cpp ../engine/renderer/gpu_deformation.cpp ../engine/renderer/atlas.cpp)
 target_include_directories(foundation_renderer PUBLIC ../engine)
-target_link_libraries(foundation_renderer PUBLIC dawn::webgpu_dawn foundation_render_scene PRIVATE PNG::PNG)
+target_link_libraries(foundation_renderer PUBLIC dawn::webgpu_dawn foundation_render_scene foundation_png)
 foundation_target(foundation_renderer)
 
 qt6_add_executable(foundation_editor WIN32 MACOSX_BUNDLE application/main.cpp application/project_bar.cpp application/command_search.cpp application/animation_panel.cpp application/mesh_editor.cpp application/workspaces.cpp application/tool_strip.cpp application/animation_bar.cpp application/weight_fix_bar.cpp application/image_trace_bar.cpp application/uv_panel.cpp application/pick_bar.cpp application/transform_values.cpp application/hierarchy_icons.cpp application/property_rows.cpp application/ordered_list.cpp application/character_sections.cpp application/key_section.cpp application/event_section.cpp application/property_picker.cpp application/settings_bar.cpp application/inline_prompt.cpp application/point_editor.cpp application/response_editor.cpp application/editor_style.cpp application/shortcut_settings.cpp input/input.cpp input/command_catalog.cpp viewport/viewport.cpp viewport/viewport_deformation.cpp viewport/viewport_scene.cpp)

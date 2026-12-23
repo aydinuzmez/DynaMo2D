@@ -57,6 +57,7 @@
     "- Run: shorter cycle, often 16 frames. Add a pose in which no foot touches the ground, lean forward and bend the arms.",
     "",
     "## Check",
+    "- Look at the frames 0, 3, 6 up to 21 with `view_frames`, then close at the feet.",
     "- Read the poses of the feet, knees and hips on the frames 0, 3, 6 up to 24 with the plan number.",
     "- Frame 24 equals frame 0 on every channel, and the loop has no pause.",
     "- The standing leg is almost straight at the passing pose. If it is bent, raise the hips or lower the foot target.",

@@ -93,7 +93,7 @@ done
 | FOUNDATION_BENCHMARKS | Builds the Google Benchmark harness |
 | FOUNDATION_SANITIZERS | Adds ASan and UBSan under a supported GNU-style compiler |
 | FOUNDATION_PYTHON | Resolves CPython development files and pybind11 for later binding work |
-| FOUNDATION_MCP | Records intent to enable the future MCP integration |
+| FOUNDATION_MCP | Adds the MCP server to the headless host. Uses libpng for pictures |
 | FOUNDATION_PROFILING | Resolves Tracy for future instrumentation |
 
 ## Phase 02 headless editing

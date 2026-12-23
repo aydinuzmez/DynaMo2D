@@ -1,16 +1,11 @@
 #pragma once
 #include "renderer/gpu_deformation.hpp"
+#include "renderer/image.hpp"
 #include <map>
 #include <webgpu/webgpu_cpp.h>
 
 namespace foundation::render {
 
-/// Immutable decoded, straight-alpha sRGB bytes in top-to-bottom RGBA order.
-struct Image {
-    std::uint32_t width, height;
-    std::vector<std::uint8_t> rgba;
-};
-using Images = std::map<TextureKey, std::shared_ptr<const Image>>;
 
 struct FrameStats {
     std::uint64_t frames = 0;

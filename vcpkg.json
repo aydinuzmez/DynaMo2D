@@ -14,6 +14,7 @@
         {"name": "dawn", "default-features": false, "features": ["d3d12"], "platform": "windows"}
       ]
     },
+    "mcp": {"description": "Pictures for connected agents", "dependencies": ["libpng"]},
     "benchmarks": {"description": "Google Benchmark harness", "dependencies": ["benchmark"]},
     "python": {"description": "Dependencies for future scripting", "dependencies": ["python3", "pybind11"]},
     "profiling": {"description": "Tracy package for future instrumentation", "dependencies": ["tracy"]}

@@ -1,5 +1,6 @@
 #include "renderer/attachment_outline.hpp"
 #include "renderer/scene.hpp"
+#include "renderer/software.hpp"
 #include <gtest/gtest.h>
 #include <algorithm>
 
@@ -139,6 +140,65 @@ TEST(AttachmentOutline, CoverageFringesDoNotAlterPainterPicking) {
     const std::array items{Item{{1,1},{},&mesh}, Item{{1,2},{},&mesh}};
     EXPECT_EQ(pick(items, {0,0}), items.back().id);
     EXPECT_EQ(pick_item(items, {0,0}), &items.back());
+}
+/// Red, green and blue of one pixel.
+std::array<int, 3> pixel(const Image& image, std::size_t x, std::size_t y) {
+    const auto at = (y * image.width + x) * 4;
+    return {image.rgba[at], image.rgba[at + 1], image.rgba[at + 2]};
+}
+TEST(SoftwareDrawing, PlacesImagesUprightAndBlendsSharedEdgesOnce) {
+    const Camera camera{{}, {40, 40}, 1};
+    const Color black{0, 0, 0, 1};
+    const auto image = std::make_shared<Image>(Image{2, 2, {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255}});
+    const auto square = quad(20, 20);
+    Item item{{1, 1}, {}, &square, 5};
+    item.filter = Filter::nearest;
+    const auto drawn = draw_software(std::array{item}, {{5, image}}, camera, black);
+    ASSERT_EQ(drawn.width, 40u);
+    ASSERT_EQ(drawn.rgba.size(), 40u * 40u * 4u);
+    EXPECT_EQ(pixel(drawn, 12, 12), (std::array{255, 0, 0}));
+    EXPECT_EQ(pixel(drawn, 28, 12), (std::array{0, 255, 0}));
+    EXPECT_EQ(pixel(drawn, 12, 28), (std::array{0, 0, 255}));
+    EXPECT_EQ(pixel(drawn, 28, 28), (std::array{255, 255, 255}));
+    EXPECT_EQ(pixel(drawn, 5, 20), (std::array{0, 0, 0}));
+
+    // A translucent quad has one color everywhere, also on the diagonal and when it is turned.
+    Item plain{{1, 2}, {{0.8, 0.6, -0.6, 0.8}, {}}, &square};
+    plain.tint = {1, 1, 1, 0.5f};
+    const auto even = draw_software(std::array{plain}, {}, camera, black);
+    const auto expected = pixel(even, 20, 20);
+    EXPECT_EQ(expected, (std::array{188, 188, 188}));
+    for (std::size_t y = 14; y < 26; ++y)
+        for (std::size_t x = 14; x < 26; ++x) EXPECT_EQ(pixel(even, x, y), expected) << x << ' ' << y;
+}
+TEST(SoftwareDrawing, UsesTintsBlendModesAndMasks) {
+    const Camera camera{{}, {40, 40}, 1};
+    const auto square = quad(20, 20);
+    const auto dark = std::make_shared<Image>(Image{1, 1, {0, 0, 0, 255}});
+    Item item{{1, 1}, {}, &square, 5};
+    item.secondary_tint = {0, 1, 0};
+    EXPECT_EQ(pixel(draw_software(std::array{item}, {{5, dark}}, camera, white), 20, 20), (std::array{0, 255, 0}));
+
+    Item multiply{{1, 2}, {}, &square};
+    multiply.tint = {1, 0, 0, 1};
+    multiply.blend = Blend::multiply;
+    EXPECT_EQ(pixel(draw_software(std::array{multiply}, {}, camera, {0, 1, 0, 1}), 20, 20), (std::array{0, 0, 0}));
+    multiply.blend = Blend::additive;
+    EXPECT_EQ(pixel(draw_software(std::array{multiply}, {}, camera, {0, 1, 0, 1}), 20, 20), (std::array{255, 255, 0}));
+
+    ClipMask mask{{1, 3}, quad(10, 10), false};
+    Item masked{{1, 4}, {}, &square};
+    masked.clip = &mask;
+    const Color black{0, 0, 0, 1};
+    auto drawn = draw_software(std::array{masked}, {}, camera, black);
+    EXPECT_EQ(pixel(drawn, 20, 20), (std::array{255, 255, 255}));
+    EXPECT_EQ(pixel(drawn, 12, 12), (std::array{0, 0, 0}));
+    mask.inverse = true;
+    drawn = draw_software(std::array{masked}, {}, camera, black);
+    EXPECT_EQ(pixel(drawn, 20, 20), (std::array{0, 0, 0}));
+    EXPECT_EQ(pixel(drawn, 12, 12), (std::array{255, 255, 255}));
+
+    EXPECT_TRUE(draw_software(std::array{item}, {}, {{}, {0, 40}, 1}, black).rgba.empty());
 }
 } // namespace
 } // namespace foundation::render

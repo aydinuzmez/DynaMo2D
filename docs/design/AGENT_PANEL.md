@@ -12,7 +12,7 @@ The animator says what should change, sees the result on the character, and deci
 - The Python console already prepares commands, shows them as text and applies them as one Undo step against the reviewed revision.
 - The Command API validates groups of edits, checks the expected revision and undoes a group as one step.
 - An agent has to submit an analysis of a clip before the host accepts keys for it.
-- Three skill drafts exist in `mcp/skills`. The agent can carry them out as key proposals, but cannot see rendered frames.
+- Three skill drafts exist in `mcp/skills`. The agent can carry them out as key proposals and look at the frames of a proposal before they show it.
 
 The panel needs a wider set of tools and a connection to the open project. It does not need a second way to edit.
 

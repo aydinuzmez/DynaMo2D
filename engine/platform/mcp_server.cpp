@@ -1,6 +1,6 @@
 #include "foundation/project_format.hpp"
 #include "../scene/project_json.hpp"
-#include "mcp_animation.hpp"
+#include "mcp_view.hpp"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -26,6 +26,19 @@ constexpr std::array<std::string_view, 8> views{"side", "front", "back", "three_
 constexpr std::array<std::string_view, 3> view_bases{"animator", "images", "guess"};
 
 void send(const Json& response) { std::cout << response.dump() << '\n' << std::flush; }
+
+std::string base64(std::span<const std::uint8_t> bytes) {
+    static constexpr std::string_view signs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string text;
+    text.reserve((bytes.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const auto byte = [&](std::size_t at) { return at < bytes.size() ? std::uint32_t{bytes[at]} : 0U; };
+        const auto group = byte(i) << 16 | byte(i + 1) << 8 | byte(i + 2);
+        for (std::size_t sign = 0; sign < 4; ++sign)
+            text += i + sign > bytes.size() ? '=' : signs[group >> (18 - 6 * sign) & 63U];
+    }
+    return text;
+}
 
 struct Skill {
     std::string name, version, prompt, script;
@@ -117,6 +130,22 @@ public:
     static ObjectId identity(const Json& args, const char* name) {
         const auto value = args.value(name, Json{});
         return value.is_string() ? parse_object_id(value.get<std::string>()) : ObjectId{};
+    }
+
+    /// The picture comes first, then what it shows.
+    Json view_frames(const Json& args) const {
+        const bool setup = args.contains("rig");
+        if (setup && (args.contains("clip") || args.contains("plan"))) throw mcp::Refusal{"Name a rig for its setup, or a clip or plan."};
+        const auto rig = identity(args, "rig");
+        if (setup) {
+            const auto record = project_->object(rig);
+            if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig)) throw mcp::Refusal{"The rig does not exist."};
+        }
+        const auto view = mcp::view_frames(viewed(args), file_, rig, setup ? ObjectId{} : viewed_clip(args), args);
+        auto result = content(view.report.dump());
+        result.at("content").insert(result.at("content").begin(),
+            Json{{"type", "image"}, {"data", base64(view.png)}, {"mimeType", "image/png"}});
+        return result;
     }
 
     Json read_poses(const Json& args) const {
@@ -380,6 +409,15 @@ public:
                  {"questions", list_of_text}},
                 Json::array({"rig", "clip", "action", "view", "view_basis", "character", "style", "rig_findings", "missing",
                              "deformation", "plan"})));
+            tools.push_back(tool("view_frames",
+                "See up to 12 frames of a clip or of the current plan as one picture, side by side with the same camera and their "
+                "frame numbers. With only a rig you see its setup. Lines mark the zero of X and Y",
+                {{"clip", text}, {"plan", {{"type", "integer"}}}, {"rig", text},
+                 {"frames", {{"type", "array"}, {"maxItems", 12}, {"items", {{"type", "number"}}}}},
+                 {"character", point("A character from read_rig, to see its look. Without one you see the default look")},
+                 {"focus", {{"type", "array"}, {"items", text}, {"description", "Bones and images to come close to, such as a foot or a joint"}}},
+                 {"bones", {{"type", "boolean"}, {"description", "Draw the bones over the images"}}}},
+                Json::array()));
             const auto move = object({{"at", choice({"top left", "top", "top right", "left", "middle", "right", "bottom left", "bottom", "bottom right"})},
                 {"x", {{"type", "number"}}}, {"y", {{"type", "number"}}}}, Json::array({"at"}));
             tools.push_back(tool("preview_warp",
@@ -422,7 +460,7 @@ public:
             const auto args = params.value("arguments", Json::object());
             if (!args.is_object()) { error(-32602, "Expected tool arguments"); return; }
             if (name == "inspect_project" && args.empty()) result = content(snapshot());
-            else if (name == "read_rig" || name == "read_clip" || name == "read_poses" || name == "submit_analysis" || name == "preview_warp" ||
+            else if (name == "read_rig" || name == "read_clip" || name == "read_poses" || name == "view_frames" || name == "submit_analysis" || name == "preview_warp" ||
                      name == "preview_animation") {
                 const auto known = [&](std::initializer_list<std::string_view> names) {
                     for (const auto& [field, value] : args.items())
@@ -447,13 +485,16 @@ public:
                     } else if (name == "read_poses") {
                         known({"clip", "frames", "parts", "plan"});
                         answer = read_poses(args);
+                    } else if (name == "view_frames") {
+                        known({"clip", "plan", "rig", "frames", "character", "focus", "bones"});
+                        result = view_frames(args);
                     } else if (name == "preview_warp") {
                         answer = preview_warp(args);
                     } else {
                         known({"clip", "new_clip", "steps", "join_loop", "setup_plan"});
                         answer = preview_animation(args);
                     }
-                    result = content(answer.dump());
+                    if (result.empty()) result = content(answer.dump());
                 } catch (const mcp::Refusal& refusal) {
                     result = content(refusal.text, true);
                 }

@@ -46,6 +46,7 @@ double rounded(double value) {
 double frame_of(const AnimationDefinition& clip, AnimationTick tick) {
     return rounded(static_cast<double>(tick) * clip.frames_per_second / static_cast<double>(animation_ticks_per_second));
 }
+} // namespace
 AnimationTick tick_of(const AnimationDefinition& clip, double frame) {
     if (!std::isfinite(frame) || frame < 0 || frame > 1e6) throw Refusal{"A frame is out of range."};
     const auto tick = static_cast<AnimationTick>(
@@ -54,7 +55,7 @@ AnimationTick tick_of(const AnimationDefinition& clip, double frame) {
         throw Refusal{"The clip ends on frame " + std::to_string(static_cast<long long>(frame_of(clip, clip.duration))) + "."};
     return tick;
 }
-
+namespace {
 const Json& member(const Json& object, const char* name) {
     if (!object.is_object() || !object.contains(name)) throw Refusal{std::string("Missing \"") + name + "\"."};
     return object.at(name);
@@ -144,7 +145,7 @@ Json describe_rig(const Project& project, ObjectId rig) {
     }
     const auto root = project.object(rig);
     if (!root || !std::holds_alternative<SkeletonDefinition>(root->rig)) throw Refusal{"The rig does not exist."};
-    auto parts = Json::array(), clips = Json::array();
+    auto parts = Json::array(), clips = Json::array(), characters = Json::array();
     std::size_t points = 0;
     for (const auto id : project.traversal()) {
         const auto record = project.object(id);
@@ -154,6 +155,9 @@ Json describe_rig(const Project& project, ObjectId rig) {
                              {"fps", clip->frames_per_second}});
             continue;
         }
+        if (const auto* character = std::get_if<CharacterDefinition>(&record->rig);
+            character && !character->external && character->skeleton == rig)
+            characters.push_back({{"id", id_string(id)}, {"name", record->name}});
         if (id == rig || !within(project, id, rig)) continue;
         if (std::holds_alternative<FfdVertexDefinition>(record->rig)) {
             ++points;
@@ -207,6 +211,7 @@ Json describe_rig(const Project& project, ObjectId rig) {
                 {"units", "Positions have X right and Y up. Angles are in degrees, counterclockwise. Bone keys are relative to the setup. move_x goes "
                           "in the move_x_direction of the bone, 0 is right and 90 is up, and move_y goes 90 degrees further. IK target "
                           "positions are absolute"}};
+    if (!characters.empty()) result["characters"] = std::move(characters);
     if (points) result["deform_points"] = points;
     return result;
 }
