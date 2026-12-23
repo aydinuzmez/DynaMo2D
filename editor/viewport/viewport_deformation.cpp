@@ -1582,6 +1582,18 @@ std::vector<MeshVertexId> Viewport::selected_weight_vertices(const WeightTarget&
     return selected;
 }
 
+std::vector<std::pair<ObjectId, QString>> Viewport::weight_meshes() const {
+    std::vector<std::pair<ObjectId, QString>> meshes;
+    for (const auto& item : scene_.items) {
+        if (!item.visible || !item.mesh || std::ranges::contains(meshes, item.id, &std::pair<ObjectId, QString>::first))
+            continue;
+        const auto target = weight_target(item.id);
+        const auto record = target && !target->geometry.bones.empty() ? weight_source_record(item.id) : std::nullopt;
+        if (record) meshes.emplace_back(item.id, QString::fromStdString(record->name));
+    }
+    return meshes;
+}
+
 std::vector<MeshVertexId> Viewport::weight_fix_vertices() const {
     const auto target = weight_target();
     return target ? selected_weight_vertices(*target) : std::vector<MeshVertexId>{};
@@ -11557,6 +11569,20 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
     if (!input_actions_->invoke("mesh.clean_weights") || !fix->isVisible() || !input_actions_->invoke("animation.mode") ||
         !settled([&] { return !fix->isVisible(); }) || weight_cleanup_ready() ||
         !input_actions_->invoke("animation.mode")) return fail(__LINE__);
+    // Without a selected mesh the bar asks for one instead of refusing.
+    auto* fix_mesh = fix->findChild<QComboBox*>("dynamo.weight-fix.mesh");
+    select_object({});
+    scene_.prepare();
+    if (!fix_mesh || weight_tool_active() || !input_actions_->available("mesh.clean_weights") ||
+        !input_actions_->invoke("mesh.clean_weights") || !fix->isVisible() || !fix_mesh->isVisible() ||
+        fix_threshold->isVisible() || fix_apply->isEnabled() || !fix_message->text().contains("Choose")) return fail(__LINE__);
+    const auto wanted = fix_mesh->findData(QString::fromStdString(id_string(attachment_id)));
+    if (wanted < 0) return fail(__LINE__);
+    fix_mesh->setCurrentIndex(wanted);
+    Q_EMIT fix_mesh->activated(wanted);
+    if (!settled([&] { return weight_cleanup_ready(); }) || !weight_tool_active() || fix_mesh->isVisible() ||
+        !fix_threshold->isVisible() || selected_object() != attachment_id) return fail(__LINE__);
+    fix_cancel->click();
     fix_threshold->setValue(1);
     fix_limit->setValue(0);
     qInfo("Weight cleanup bar previewed the whole mesh, followed the selection and applied one undo step");

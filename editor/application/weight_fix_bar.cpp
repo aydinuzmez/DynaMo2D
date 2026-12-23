@@ -32,7 +32,8 @@ QString explain(const QString& problem) {
 }
 } // namespace
 
-WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport) : QWidget(parent), viewport_(viewport) {
+WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport, std::function<bool()> start_tool)
+    : QWidget(parent), viewport_(viewport), start_tool_(std::move(start_tool)) {
     setObjectName("dynamo.weight-fix");
     setAttribute(Qt::WA_StyledBackground);
     setStyleSheet("#dynamo\\.weight-fix { background: #1c2027; border-top: 1px solid #343d49; }");
@@ -62,6 +63,12 @@ WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport) : QWidget(parent
         row->layout()->addWidget(text);
         row->layout()->addWidget(field);
     };
+    choose_ = page();
+    mesh_ = new QComboBox(choose_);
+    mesh_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    mesh_->setMinimumContentsLength(18);
+    mesh_->setPlaceholderText(QStringLiteral("Choose an image"));
+    add(choose_, QStringLiteral("Image"), mesh_, "dynamo.weight-fix.mesh");
     clean_ = page();
     threshold_ = new QDoubleSpinBox(clean_);
     threshold_->setRange(0, 50);
@@ -103,6 +110,11 @@ WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport) : QWidget(parent
     connect(threshold_, &QDoubleSpinBox::valueChanged, this, [this] { preview(); });
     connect(limit_, &QSpinBox::valueChanged, this, [this] { preview(); });
     connect(source_, &QComboBox::currentIndexChanged, this, [this] { preview(); });
+    connect(mesh_, &QComboBox::activated, this, [this](int index) {
+        if (index < 0 || static_cast<std::size_t>(index) >= meshes_.size()) return;
+        viewport_.select_object(meshes_[static_cast<std::size_t>(index)].first);
+        if (start_tool_()) begin();
+    });
     connect(apply_, &QPushButton::clicked, this, [this] { apply(); });
     connect(cancel_, &QPushButton::clicked, this, [this] { cancel(); });
     timer_ = new QTimer(this);
@@ -111,15 +123,45 @@ WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport) : QWidget(parent
 }
 
 void WeightFixBar::open(Fix fix) {
-    if (!viewport_.weight_tool_active()) return;
     fix_ = fix;
     title_->setText(fix == Fix::clean ? QStringLiteral("Clean up weights") : QStringLiteral("Copy weights"));
     setAccessibleName(title_->text());
-    clean_->setVisible(fix == Fix::clean);
-    copy_->setVisible(fix == Fix::copy);
+    if (!viewport_.weight_tool_active() && !start_tool_()) return ask_for_mesh();
+    begin();
+}
+
+void WeightFixBar::show_page(QWidget* page) {
+    for (auto* other : {choose_, clean_, copy_}) other->setVisible(other == page);
     show();
+}
+
+void WeightFixBar::say(const QString& text) {
+    message_->setText(text);
+    message_->setAccessibleName(text);
+    message_->setToolTip({});
+}
+
+void WeightFixBar::ask_for_mesh() {
+    waiting_ = true;
+    previewed_ = false;
+    apply_->setEnabled(false);
+    meshes_ = viewport_.weight_meshes();
+    mesh_->clear();
+    for (const auto& [id, name] : meshes_) mesh_->addItem(name, QString::fromStdString(id_string(id)));
+    mesh_->setCurrentIndex(-1);
+    mesh_->setEnabled(!meshes_.empty());
+    show_page(choose_);
+    say(meshes_.empty() ? QStringLiteral("No visible image has a mesh with bones. Create one in Mesh first.")
+                        : QStringLiteral("Choose the image to fix here, or select its mesh in the hierarchy."));
+    timer_->start();
+    if (!meshes_.empty()) mesh_->setFocus(Qt::OtherFocusReason);
+}
+
+void WeightFixBar::begin() {
+    waiting_ = false;
+    show_page(fix_ == Fix::clean ? clean_ : copy_);
     // The viewport drops previews when it loses the focus, so move the focus first.
-    auto* first = fix == Fix::clean ? static_cast<QWidget*>(threshold_) : source_;
+    auto* first = fix_ == Fix::clean ? static_cast<QWidget*>(threshold_) : source_;
     first->setFocus(Qt::OtherFocusReason);
     timer_->start();
     preview();
@@ -128,6 +170,7 @@ void WeightFixBar::open(Fix fix) {
 void WeightFixBar::cancel() {
     if (isHidden()) return;
     timer_->stop();
+    waiting_ = false;
     previewed_ = false;
     viewport_.cancel_weight_cleanup();
     viewport_.cancel_weight_copy();
@@ -149,6 +192,10 @@ bool WeightFixBar::ready() const {
 
 void WeightFixBar::sync() {
     if (isHidden()) return;
+    if (waiting_) {
+        if (viewport_.weight_tool_active() || (viewport_.selected_object() && start_tool_())) begin();
+        return;
+    }
     if (!viewport_.weight_tool_active()) return cancel();
     // A stroke shows its own preview. Its result changes the project, which starts a new one here.
     if (viewport_.painting_weights()) return;
@@ -219,9 +266,7 @@ void WeightFixBar::apply() {
     if (!problem.isEmpty()) {
         previewed_ = false;
         apply_->setEnabled(false);
-        message_->setText(explain(problem));
-        message_->setAccessibleName(message_->text());
-        message_->setToolTip({});
+        say(explain(problem));
         return;
     }
     cancel();

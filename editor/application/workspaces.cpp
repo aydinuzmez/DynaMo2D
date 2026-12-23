@@ -1,6 +1,7 @@
 #include <QScopeGuard>
 #include "workspaces.hpp"
 #include "animation_bar.hpp"
+#include "weight_fix_bar.hpp"
 #ifdef Q_OS_MACOS
 #include "dock_reopen_macos.hpp"
 #endif
@@ -599,6 +600,8 @@ void Workspaces::update_animation_bar() {
 
 void Workspaces::update_tools() {
     update_animation_bar();
+    if (tab_ != input::EditorTab::weights)
+        if (auto* fix = dynamic_cast<WeightFixBar*>(window_.findChild<QWidget*>("dynamo.weight-fix"))) fix->cancel();
     strip_->show_tab(tab_);
     update_tool_guidance();
     if (tab_changed_) tab_changed_(tab_);

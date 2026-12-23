@@ -354,6 +354,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString apply_weight_copy();
     [[nodiscard]] bool weight_copy_ready() const;
     void cancel_weight_copy();
+    /// Visible meshes that the Weights tool can edit, with their names.
+    [[nodiscard]] std::vector<std::pair<ObjectId, QString>> weight_meshes() const;
     /// The mesh attachment of the Weights tool.
     [[nodiscard]] ObjectId weight_attachment() const { return mesh_attachment_; }
     /// Selected vertices of the current topology. Empty means that a weight fix covers the whole mesh.

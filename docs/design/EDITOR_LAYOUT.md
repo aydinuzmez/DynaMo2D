@@ -168,6 +168,7 @@ the viewport and never covers the artwork.
 - **Fix weights** offers Clean up and Copy from image. Each opens a bar between the viewport and the tools. The mesh
   shows the result while the settings change. Apply writes one undo step. Cancel, Escape or leaving the tool drops
   the preview. The fix covers the selected points, or the whole mesh when none is selected.
+  Both commands stay available in Setup. Without a selected mesh the bar lists the visible ones and starts when one is chosen.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
   show and edit the same local values as the Inspector. ≠ marks objects with different values. In Animate the key

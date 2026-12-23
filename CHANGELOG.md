@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Animate now gives the viewport more room in small windows. The Animation panel opens lower and can be made smaller. Saved layouts keep their sizes until you choose Restore Default Layout.
-- Fix weights now has two short flows, Clean up and Copy from image. The mesh shows the result while you change the settings, Apply writes it as one undo step and Escape drops it. Without selected points the whole mesh is fixed. Copying by point ID and welding stay in the Weights panel.
+- Fix weights now has two short flows, Clean up and Copy from image. The mesh shows the result while you change the settings, Apply writes it as one undo step and Escape drops it. Without selected points the whole mesh is fixed, and without a selected mesh it asks for one. Copying by point ID and welding stay in the Weights panel.
 - Undo in Animate now takes back unkeyed pose changes one at a time before it reaches the setup, and Redo returns them. Moving to another frame still drops an unkeyed pose.
 - Bone names no longer take clicks from handles, constraint targets and bones below them. A name still selects its bone where only artwork or empty space lies below it.
 - A weight brush or mesh point tool now ends when you open a tab that does not offer it.

@@ -370,8 +370,8 @@ Total: **353** registered actions across **10** menus or groups.
 | `mesh.apply_weight_projection` | Apply Weight Projection | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1772` | menu |
 | `mesh.bind_stack_strength` | Animate Stage Strength | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1301` | menu |
 | `mesh.cancel_boundary_weld` | Cancel Boundary Weld | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1905` | menu |
-| `mesh.clean_weights` | Clean Up Weights… | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2053` | viewport-tools |
-| `mesh.copy_weights` | Copy Weights from Image… | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2055` | viewport-tools |
+| `mesh.clean_weights` | Clean Up Weights… | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2051` | viewport-tools |
+| `mesh.copy_weights` | Copy Weights from Image… | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2053` | viewport-tools |
 | `mesh.create_drive` | Add Driven Parameter… | existing | yes |  | Deformation and Controls | Setup |  | `editor/application/mesh_editor.cpp:1304` | dialog |
 | `mesh.create_rig_control` | Add Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1364` | dialog |
 | `mesh.create_warp` | Add Warp | existing | yes |  | Warp | Setup |  | `editor/application/mesh_editor.cpp:1259` | menu |
@@ -590,17 +590,17 @@ Total: **353** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:126` | menu |
-| `workspace.deformation` | Deformation Tools | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:132` | menu |
-| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no |  |  |  |  | `editor/application/workspaces.cpp:183` | view-button |
-| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:126` | menu |
-| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:135` | dialog |
-| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:157` | dialog |
-| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:182` | menu |
-| `workspace.rig_controls` | Rig Controls Panel | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:133` | menu |
-| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:126` | menu |
-| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:152` | dialog |
-| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:126` | menu |
+| `workspace.animation` | Animation | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:127` | menu |
+| `workspace.deformation` | Deformation Tools | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:133` | menu |
+| `workspace.maximize_viewport` | Toggle Viewport Focus | existing | no |  |  |  |  | `editor/application/workspaces.cpp:184` | view-button |
+| `workspace.mesh_editing` | Mesh Editing | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:127` | menu |
+| `workspace.open_custom` | Open Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:136` | dialog |
+| `workspace.rename_custom` | Rename Custom Workspace… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:158` | dialog |
+| `workspace.reset` | Restore Default Layout | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:183` | menu |
+| `workspace.rig_controls` | Rig Controls Panel | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:134` | menu |
+| `workspace.rigging` | Rigging | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:127` | menu |
+| `workspace.save_as` | Save Workspace As… | existing | yes |  | Custom |  |  | `editor/application/workspaces.cpp:153` | dialog |
+| `workspace.weight_painting` | Weight Painting | existing | yes |  | Presets |  |  | `editor/application/workspaces.cpp:127` | menu |
 
 ## Dynamic action groups
 

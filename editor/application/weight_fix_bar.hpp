@@ -4,6 +4,7 @@
 
 #include <QWidget>
 #include <cstdint>
+#include <functional>
 #include <tuple>
 #include <vector>
 
@@ -24,8 +25,9 @@ class WeightFixBar final : public QWidget {
   public:
     enum class Fix { clean, copy };
 
-    WeightFixBar(QWidget* parent, Viewport& viewport);
-    /// Shows the settings of a fix and previews it. The Weights tool must be active.
+    /// start_tool activates the Weights tool for the selected mesh and reports whether it is active.
+    WeightFixBar(QWidget* parent, Viewport& viewport, std::function<bool()> start_tool);
+    /// Shows the settings of a fix and previews it. Asks for a mesh first when none is selected.
     void open(Fix fix);
     /// Drops the preview and hides the bar.
     void cancel();
@@ -39,17 +41,25 @@ class WeightFixBar final : public QWidget {
     void apply();
     [[nodiscard]] bool ready() const;
     void fill_sources();
+    void begin();
+    void ask_for_mesh();
+    void show_page(QWidget* page);
+    void say(const QString& text);
 
     using Context = std::tuple<std::uint64_t, Revision, ObjectId, ObjectId, std::vector<MeshVertexId>,
                                std::vector<ObjectId>>;
     [[nodiscard]] Context context() const;
 
     Viewport& viewport_;
+    std::function<bool()> start_tool_;
+    bool waiting_{};
+    std::vector<std::pair<ObjectId, QString>> meshes_;
     Fix fix_ = Fix::clean;
     Context context_;
     bool previewed_{};
     QLabel* title_{};
-    QWidget *clean_{}, *copy_{};
+    QWidget *choose_{}, *clean_{}, *copy_{};
+    QComboBox* mesh_{};
     QDoubleSpinBox* threshold_{};
     QSpinBox* limit_{};
     QComboBox* source_{};

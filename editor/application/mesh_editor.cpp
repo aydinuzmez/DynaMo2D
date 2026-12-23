@@ -2040,20 +2040,18 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
             return viewport.weight_tool_active() || registry.available("tool.weights");
         }, input::EditorMode::setup});
     // The window places the bar between the viewport and its tools.
-    auto* fix_bar = new WeightFixBar(&window, viewport);
-    const auto open_fix = [&viewport, &registry, weights_dock, fix_bar](WeightFixBar::Fix fix) {
-        if (!viewport.weight_tool_active() && !registry.invoke("tool.weights")) return;
+    auto* fix_bar = new WeightFixBar(&window, viewport, [&viewport, &registry] {
+        return registry.available("tool.weights") && registry.invoke("tool.weights") && viewport.weight_tool_active();
+    });
+    const auto open_fix = [weights_dock, fix_bar](WeightFixBar::Fix fix) {
         // The panel previews the same weights, so only one of them stays open.
         weights_dock->hide();
         fix_bar->open(fix);
     };
-    const auto can_fix = [&viewport, &registry] {
-        return viewport.weight_tool_active() || registry.available("tool.weights");
-    };
     registry.add({"mesh.clean_weights", "Clean Up Weights…", "Mesh", {}, input::InputContext::global, false, false,
-        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::clean); }, can_fix, input::EditorMode::setup});
+        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::clean); }, {}, input::EditorMode::setup});
     registry.add({"mesh.copy_weights", "Copy Weights from Image…", "Mesh", {}, input::InputContext::global, false, false,
-        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::copy); }, can_fix, input::EditorMode::setup});
+        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::copy); }, {}, input::EditorMode::setup});
     QObject::connect(weights_dock, &QDockWidget::visibilityChanged, fix_bar, [fix_bar](bool shown) {
         if (shown) fix_bar->cancel();
     });
