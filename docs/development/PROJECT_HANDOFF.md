@@ -95,7 +95,9 @@ Native macOS ARM64 Release on `b994405` passed 70 of 70 on the first attempt, wi
 
 Foundation run 51426863708 on `6d59b1b` failed on 2026-12-23. The headless job passed. The editor job built Dawn and Qt from source for 77 minutes and then stopped on a compile error: `mcp_server.cpp` compared a JSON value with a string view, which is ambiguous for MSVC. The fix is local and not verified on Windows. The last Windows editor pass is `4a84ce5`.
 
-Local on 2026-12-23 and not pushed: undo step names, the Hierarchy panel title, one rotation key instead of three when a bone turns under a turned parent, and the calm hierarchy ([layout](../design/EDITOR_LAYOUT.md#hierarchy)). Background passed 180 of 180 and the windowless editor checks passed except three that also fail there without these changes. A native run is outstanding.
+Local on 2026-12-23 and not pushed: undo step names, the Hierarchy panel title, one rotation key instead of three when a bone turns under a turned parent, and the calm hierarchy ([layout](../design/EDITOR_LAYOUT.md#hierarchy)). Background passed 180 of 180 and the windowless editor checks passed except three that also fail there without these changes. Native macOS ARM64 Release on `380601a`, authorized by the owner, passed 70 of 70 on the first attempt with no input during the run.
+
+Foundation now keeps the built dependencies of a failed or cancelled run under a key of its own, so the next run does not build Dawn and Qt again. NOT VERIFIED until a hosted run uses it. The first run after this push still builds them and can reach the 90 minute limit. The owner approved the push of `d5175b9` and later commits after the native run passed.
 
 Local and not pushed, made after that native run: the left panel is titled Hierarchy, by owner request, and Undo and Redo name what a step changed. Background passed 179 of 179 on macOS ARM64 Release. A temporary probe without a window showed the new names on both buttons after a real edit. The new button check in `ProjectBar::exercise` did not run, because the function needs the native macOS menu before it. NOT VERIFIED: a native window test on these two changes, and Windows.
 
