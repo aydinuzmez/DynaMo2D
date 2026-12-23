@@ -5878,19 +5878,21 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.clip_picker->setModel(s.clips->model());
     s.clip_picker->setFixedWidth(TimelineLayout::clip_picker_width);
     connect(s.clip_picker, &QComboBox::activated, s.clips, &QComboBox::setCurrentIndex);
+    // MSVC cannot deduce a list of pairs that stands inside the lambda.
+    static constexpr std::pair<const char*, const char*> clip_commands[] = {
+        {"animation.create", "New Animation"}, {"animation.rename_clip", "Rename Animation…"},
+        {"animation.duplicate_clip", "Duplicate Animation"}, {"animation.delete_clip", "Delete Animation"}};
     for (auto* picker : {s.clips, s.clip_picker}) {
         picker->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(picker, &QWidget::customContextMenuRequested, this, [&registry, picker](const QPoint& point) {
             auto* choices = new QMenu(picker);
             choices->setAttribute(Qt::WA_DeleteOnClose);
-            for (const auto& [name, label] : {std::pair{"animation.create", "New Animation"},
-                                              std::pair{"animation.rename_clip", "Rename Animation…"},
-                                              std::pair{"animation.duplicate_clip", "Duplicate Animation"},
-                                              std::pair{"animation.delete_clip", "Delete Animation"}}) {
-                auto* choice = choices->addAction(label);
-                choice->setEnabled(registry.available(name));
+            for (const auto& command : clip_commands) {
+                const QString id = command.first;
+                auto* choice = choices->addAction(QString::fromUtf8(command.second));
+                choice->setEnabled(registry.available(id));
                 QObject::connect(choice, &QAction::triggered, picker,
-                                 [&registry, id = QString(name)] { static_cast<void>(registry.invoke(id)); });
+                                 [&registry, id] { static_cast<void>(registry.invoke(id)); });
             }
             choices->popup(picker->mapToGlobal(point));
         });

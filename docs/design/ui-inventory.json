@@ -4948,7 +4948,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/animation_panel.cpp:6157",
+   "source": "editor/application/animation_panel.cpp:6159",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4980,7 +4980,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/animation_panel.cpp:6170",
+   "source": "editor/application/animation_panel.cpp:6172",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
