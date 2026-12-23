@@ -2935,6 +2935,8 @@ A second review read the code of these commits without opening the editor and fo
 
 On `8d0979b` the background preset passed 153 of 153 in Release and with ASan/UBSan, without memory errors. The first run of the extended export test failed because its loose image had no file. Its data was corrected. The native preset has not run.
 
+A third reading found seven defects in these fixes, and `c9cd709` to `b36f8a8` correct them. The slot list kept earlier slots selected and moved them along. With a full history of 100 edits, Undo returned to an old pose before it took back the last edit. A key on another frame lost a dropped pose. An export could replace the file of another rig with the same name. The remaining three concern Undo in Setup, the clip that opens after a deletion, and a refused clip command. `Project.HistoryPositionKeepsCountingWhenTheHistoryIsFull` and `editor.runtime-export` cover the history and the export. The other checks are written into window tests and have NOT RUN. The reading also found a mistake in the written draw order check, which was corrected. On `b36f8a8` the background preset passed 154 of 154 in Release and with ASan/UBSan, without memory errors.
+
 ## In-window project menu
 
 [Issue #311](https://github.com/aydinuzmez/DynaMo2D/issues/311) tracks DYN-P07-AC05-S01, AC09 and AC36 (PRO-011 and PRO-003). Testing / PARTIAL on a local candidate based on `9974d87`. The macOS ARM64 Release build uses Metal and has Python disabled.
