@@ -8689,6 +8689,11 @@ class RigControls {
     }
 
     /// Receives the context from the same selection and clip refresh that updates the Inspector.
+    /// Reports after each change whether the project has no objects.
+    void on_empty_project(std::function<void(bool)> callback) {
+        empty_changed_ = std::move(callback);
+        if (empty_changed_) empty_changed_(items_.empty());
+    }
     void on_authoring_context(std::function<void(const QString&)> callback) {
         authoring_context_changed_ = std::move(callback);
         publish_authoring_context(animating_(), viewport_.authoring_pose(),
@@ -8924,6 +8929,7 @@ class RigControls {
             shape_problem_->hide();
         }
         if (refresh_layout) {
+            if (empty_changed_) empty_changed_(items_.empty());
             publish_authoring_context(animate, posed, clip);
             auto scopes = QStringList{};
             if (!animate) {
@@ -14611,6 +14617,7 @@ class RigControls {
     std::uint64_t tree_session_{};
     Revision revision_ = 0;
     std::map<ObjectId, QTreeWidgetItem*> items_;
+    std::function<void(bool)> empty_changed_;
     QPointer<RowName> row_name_;
     ObjectId named_row_;
     std::map<RowKey, QTreeWidgetItem*> folders_;

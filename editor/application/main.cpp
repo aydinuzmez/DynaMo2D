@@ -1566,6 +1566,14 @@ class EditorWindow final : public QMainWindow {
             return actions.invoke("project.welcome") && checked;
         };
         const auto initial = viewport->project_session();
+        // An empty project shows the first steps, and the first object replaces them.
+        const auto first_steps = [&](bool shown) {
+            const auto* bar = findChild<QWidget*>("dynamo.start");
+            for (int i = 0; bar && i < 100 && bar->isHidden() == shown; ++i)
+                QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 10);
+            return bar && bar->isHidden() != shown;
+        };
+        if (!first_steps(true)) return fail("first steps");
         if (!choose("project.welcome.sample", {}) || viewport->project_session() == initial ||
             !viewport->project_path().isEmpty() || !viewport->project_dirty()) return fail("sample launch");
         auto& project = viewport->document();
@@ -1574,6 +1582,7 @@ class EditorWindow final : public QMainWindow {
             project.object(ids[1])->parent != ids[0] || project.object(ids[2])->parent != ids[1] ||
             std::get<BoneDefinition>(project.object(ids[2])->rig).length != 36 ||
             project.history_usage().undo_entries != 1) return fail("sample records");
+        if (!first_steps(false)) return fail("first steps after the sample");
         QTemporaryDir directory;
         if (!directory.isValid()) return fail("scratch");
         const auto path = directory.filePath("Two Bones.dynamo");
@@ -3295,6 +3304,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             });
         rig_controls->on_transform_state([transform_values](const foundation::TransformState& state) {
             for (auto* values : transform_values) values->show_state(state);
+        });
+        rig_controls->on_empty_project([&workspaces](bool empty) {
+            if (workspaces) workspaces->set_empty_project(empty);
         });
         rig_controls->on_authoring_context([&workspaces](const QString& context) {
             workspaces->set_authoring_context(context);

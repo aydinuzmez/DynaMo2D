@@ -47,6 +47,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QLabel>
+#include <QPushButton>
 #include <QVariantMap>
 #include <memory>
 #include <algorithm>
@@ -253,12 +254,39 @@ void Workspaces::set_main_window_minimized(bool minimized) {
     }
 }
 
+void Workspaces::set_empty_project(bool empty) {
+    if (start_bar_ && start_bar_->isHidden() == empty) start_bar_->setVisible(empty);
+}
+
 void Workspaces::build_tools(input::ActionRegistry& actions) {
     auto* center = window_.centralWidget();
     strip_ = new ToolStrip(center, actions);
     if (center && center->layout()) {
         for (const auto* bar : {"dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix"})
             if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) center->layout()->addWidget(widget);
+        start_bar_ = new QWidget(center);
+        start_bar_->setObjectName("dynamo.start");
+        start_bar_->setAccessibleName(QStringLiteral("First steps"));
+        start_bar_->setAttribute(Qt::WA_StyledBackground);
+        start_bar_->setStyleSheet("#dynamo\\.start { background: #1c2027; border-top: 1px solid #343d49; }");
+        auto* steps = new QHBoxLayout(start_bar_);
+        steps->setContentsMargins(10, 6, 10, 6);
+        steps->setSpacing(8);
+        auto* hint = new QLabel(QStringLiteral("Drop the PNG files of your character into the viewport to start"), start_bar_);
+        hint->setWordWrap(true);
+        steps->addWidget(hint, 1);
+        for (const auto& [id, label] : {std::pair{"project.psd_import", "Import PSD"}, std::pair{"rig.create", "New Skeleton"},
+                                        std::pair{"project.open", "Open Project"}, std::pair{"project.welcome", "Recent and Sample"}}) {
+            auto* button = new QPushButton(QString::fromLatin1(label), start_bar_);
+            button->setObjectName(QStringLiteral("dynamo.start.") + QString::fromLatin1(id));
+            button->setAutoDefault(false);
+            QObject::connect(button, &QPushButton::clicked, start_bar_, [&actions, action = QString::fromLatin1(id)] {
+                static_cast<void>(actions.invoke(action));
+            });
+            steps->addWidget(button);
+        }
+        start_bar_->hide();
+        center->layout()->addWidget(start_bar_);
         center->layout()->addWidget(strip_);
         auto* row = center->findChild<QHBoxLayout*>("dynamo.viewport.row");
         if (auto* uv = window_.findChild<QWidget*>("dynamo.uv"); uv && row) row->addWidget(uv, 1);

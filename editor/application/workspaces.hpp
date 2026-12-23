@@ -45,6 +45,8 @@ class Workspaces {
     void reset();
     void maximize_viewport();
     void switch_mode(bool animate);
+    /// Shows or hides the first steps for a project without objects.
+    void set_empty_project(bool empty);
     /// Updates the read-only authoring context in the status bar.
     void set_authoring_context(const QString& context);
     void set_main_window_minimized(bool minimized);
@@ -102,6 +104,7 @@ class Workspaces {
     std::array<QDockWidget*, 4> docks_;
     ToolStrip* strip_{};
     AnimationBar* animation_bar_{};
+    QWidget* start_bar_{};
     QMap<QString, QByteArray> layouts_;
     QMap<QString, int> custom_tabs_;
     QString active_;
