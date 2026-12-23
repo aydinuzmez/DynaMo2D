@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Paint stays available in Weights while a bone is selected, such as in Test pose. The selected bone becomes the bone to paint.
 - Create bone works in a project without a skeleton. The first drag creates the skeleton and its bone in one step.
 - Graph fits its value axis to the visible curves, including Bézier overshoot. Before, it always kept -1 to 1 in view.
 - A plain click on one of several selected keys leaves only that key selected. A drag still moves them all.

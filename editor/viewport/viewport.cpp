@@ -2603,6 +2603,7 @@ void Viewport::change_selection(std::vector<ObjectId> selection, bool record_his
     if (stack_selection_ && std::ranges::find(selection, stack_selection_->mesh) == selection.end())
         stack_selection_.reset();
     selected_ = std::move(selection);
+    follow_weight_selection();
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
     if (record_history) {

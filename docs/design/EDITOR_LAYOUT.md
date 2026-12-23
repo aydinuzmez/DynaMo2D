@@ -159,6 +159,8 @@ the viewport and never covers the artwork.
 
 - **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
   "Test pose, setup unchanged" while it is active.
+  In Weights a selected bone keeps the mesh that was painted or selected last, and becomes the bone to paint when
+  the mesh uses it.
 - **Don't move** (`tool.keep_children`) is a switch. While it is on, direct child bones, their descendants and the
   images of the edited bone stay in place. It applies to the viewport tools and the number fields. A weighted mesh
   still follows its bones. `rig.bone_compensate` keeps the dialog for exact offsets in the bone's menu.

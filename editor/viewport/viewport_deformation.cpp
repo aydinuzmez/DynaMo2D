@@ -123,6 +123,22 @@ const render::Item* Viewport::mesh_tool_target(MeshTool tool) const {
         } while (owner && std::holds_alternative<WarpDefinition>(owner->rig));
         if (!owner || !std::holds_alternative<MeshDefinition>(owner->rig)) return nullptr;
     }
+    if (tool == MeshTool::weights && std::holds_alternative<BoneDefinition>(owner->rig)) {
+        // Posing a bone to check its weights keeps the painted mesh. Otherwise the front mesh of the bone is used.
+        if (tab_ != input::EditorTab::weights) return nullptr;
+        const render::Item* front = nullptr;
+        for (const auto& item : scene_.items) {
+            if (!item.visible || !item.mesh) continue;
+            const auto attachment = source_record(item.id);
+            const auto* binding = attachment ? std::get_if<MeshAttachmentDefinition>(&attachment->rig) : nullptr;
+            const auto mesh = binding ? source_record(binding->mesh) : std::nullopt;
+            const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+            if (!geometry || std::ranges::find(geometry->bones, selected, &MeshBindBone::id) == geometry->bones.end()) continue;
+            if (item.id == weight_attachment_) return &item;
+            front = &item;
+        }
+        return front;
+    }
     const auto found = std::ranges::find_if(scene_.items, [&](const render::Item& item) {
         if (!item.visible || !item.mesh) return false;
         if (std::holds_alternative<MeshAttachmentDefinition>(owner->rig) && item.id != selected)
@@ -144,6 +160,7 @@ void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId w
     mesh_selection_.clear();
     warp_selection_.clear();
     mesh_attachment_ = attachment;
+    if (tool == MeshTool::weights) weight_attachment_ = attachment;
     mesh_warp_ = warp;
     // Every visit to the tool starts with plain movement.
     ffd_setup_ = false;
@@ -1302,6 +1319,21 @@ bool Viewport::weight_tool_active() const {
     return mesh_tool_ == MeshTool::weights && mesh_item();
 }
 
+void Viewport::follow_weight_selection() {
+    if (tab_ != input::EditorTab::weights || selected_.size() != 1) return;
+    const auto id = selected_.front();
+    const auto record = weight_source_record(id);
+    if (!record) return;
+    if (!std::holds_alternative<BoneDefinition>(record->rig)) {
+        if (const auto* item = mesh_tool_target(MeshTool::weights)) weight_attachment_ = item->id;
+        return;
+    }
+    const auto target = weight_target();
+    if (target && id != paint_bone_ &&
+        std::ranges::find(target->geometry.bones, id, &MeshBindBone::id) != target->geometry.bones.end())
+        configure_weight_brush(weight_brush_, id);
+}
+
 std::optional<Viewport::WeightTarget> Viewport::weight_target() const {
     const auto* item = mesh_tool_ == MeshTool::weights ? mesh_item() : mesh_tool_target(MeshTool::weights);
     return item ? weight_target(item->id) : std::nullopt;
@@ -2192,6 +2224,7 @@ bool Viewport::begin_mesh_gesture(Vector2 screen, bool additive, bool subtractiv
         const auto* hit = scene_.pick_attachment(
             world, mesh_tool_ == MeshTool::weights && paint_bone_ ? scene_.rig_of(paint_bone_) : ObjectId{});
         mesh_attachment_ = hit ? hit->id : ObjectId{};
+        if (hit && mesh_tool_ == MeshTool::weights) weight_attachment_ = hit->id;
         mesh_selection_.clear();
     }
     const auto* item = mesh_item();

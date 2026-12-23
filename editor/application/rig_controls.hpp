@@ -4827,6 +4827,22 @@ class RigControls {
             viewport_.weight_tool_active() || !moves(false)) return fail(__LINE__);
         viewport_.set_pose_mode(true);
         if (!moves(true)) return fail(__LINE__);
+        // A bone that is posed to check its weights keeps the mesh, and becomes the bone to paint.
+        select(first[6]);
+        select(first[2]);
+        if (!actions_.available("tool.weights") || viewport_.weight_bone() != first[2] ||
+            !settle([&] { return bones->isEnabled() && bones->currentText() == "Lower"; })) return fail(__LINE__);
+        if (!actions_.invoke("tool.weights") || !viewport_.weight_tool_active() || !viewport_.weight_target() ||
+            viewport_.weight_target()->attachment != first[6]) return fail(__LINE__);
+        select(first[1]);
+        if (!viewport_.weight_tool_active() || viewport_.weight_bone() != first[1] || !actions_.available("tool.weights"))
+            return fail(__LINE__);
+        // A bone that no mesh uses leaves the painted bone alone.
+        select(first[3]);
+        if (viewport_.weight_bone() != first[1] || !actions_.invoke("tool.rotate")) return fail(__LINE__);
+        select(second[2]);
+        if (!viewport_.weight_target() || viewport_.weight_target()->attachment != second[6]) return fail(__LINE__);
+        if (!moves(true)) return fail(__LINE__);
         viewport_.set_pose_mode(false);
         if (!moves(false) || project.revision() != revision) return fail(__LINE__);
         if (!actions_.invoke("workspace.rigging") || !moves(true) || !actions_.actions().at("tool.rotate").checked())

@@ -669,6 +669,8 @@ class Viewport final : public QWindow {
     std::optional<BoundaryWeldPreview> boundary_weld_;
     [[nodiscard]] BoundaryWeldScope boundary_weld_scope(const WeldMeshBoundary& command) const;
     ObjectId paint_bone_;
+    /// The mesh attachment that was painted or selected last in Weights. A selected bone keeps acting on it.
+    ObjectId weight_attachment_;
     WeightBrush weight_brush_;
     bool weight_vertex_selection_ = false;
     [[nodiscard]] bool weight_stroke_current(const PaintGesture& stroke) const;
@@ -742,6 +744,8 @@ class Viewport final : public QWindow {
     void selection_history(bool next);
     void select_tool(char tool);
     [[nodiscard]] bool can_create_bone() const;
+    /// Weights remembers the selected mesh, and a selected bone of that mesh becomes the bone to paint.
+    void follow_weight_selection();
     /// In a project without a skeleton the first bone drag creates the skeleton too.
     [[nodiscard]] bool creates_first_skeleton() const;
     const input::ActionRegistry* input_actions_ = nullptr;
