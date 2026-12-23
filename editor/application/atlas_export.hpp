@@ -84,7 +84,14 @@ inline QString write_atlas(Viewport& viewport, const std::set<AssetId>& assets, 
         input.push_back({id, std::move(image)});
     }
     const auto packed = render::pack_atlas(input, options);
-    if (!packed) return QString::fromStdString(packed.error());
+    if (!packed) {
+        for (const auto& one : input)
+            if (!render::pack_atlas({&one, 1}, options))
+                return QStringLiteral("%1 is too large. On an atlas page of %2 pixels an image can have up to %3 on a side.")
+                    .arg(QString::fromStdString(project.asset(one.asset)->path)).arg(options.page_width)
+                    .arg(options.page_width - 2 * options.padding);
+        return QString::fromStdString(packed.error());
+    }
     const QFileInfo target(destination);
     auto directory = target.absoluteDir();
     if (target.fileName().isEmpty() || target.exists()) return "Choose a new atlas directory.";

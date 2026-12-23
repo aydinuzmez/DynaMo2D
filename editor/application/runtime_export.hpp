@@ -2,7 +2,9 @@
 
 #include "atlas_export.hpp"
 #include <foundation/runtime_package.hpp>
+#include <QCryptographicHash>
 #include <QRegularExpression>
+#include <QSettings>
 
 namespace foundation::editor {
 
@@ -22,25 +24,62 @@ inline QString runtime_file_name(const QString& rig) {
     return name.isEmpty() ? QStringLiteral("Rig") : name;
 }
 
+/// The file of an earlier export of this rig in a folder, also when the rig had another name then.
+inline QString exported_file(const QDir& folder, ObjectId rig, const QString& name) {
+    for (const auto& file : folder.entryList({"*.dynrt"}, QDir::Files, QDir::Name)) {
+        QFile input(folder.filePath(file));
+        if (!input.open(QIODevice::ReadOnly)) continue;
+        const auto bytes = input.readAll();
+        const auto package = RuntimePackage::decode({bytes.constData(), static_cast<std::size_t>(bytes.size())},
+                                                    RuntimeEncoding::binary);
+        if (package && package->rig == rig) return file;
+    }
+    return folder.exists(name) ? name : QString{};
+}
+
+/// What an export of this rig leaves out, as sentences for the user. Empty when it holds everything.
+inline QString runtime_omissions(const Project& project, ObjectId rig) {
+    QStringList sound;
+    int loose = 0;
+    for (const auto id : project.children()) {
+        const auto record = project.object(id);
+        if (!record) continue;
+        if (const auto* clip = std::get_if<AnimationDefinition>(&record->rig); clip && clip->rig == rig && record->asset)
+            sound.append(QString::fromStdString(record->name));
+        if (const auto* image = std::get_if<ReferenceImageDefinition>(&record->rig)) loose += image->loose;
+    }
+    QString text;
+    if (!sound.isEmpty()) text += QStringLiteral(" Without the sound of %1.").arg(sound.join(", "));
+    if (loose) text += (loose == 1 ? QStringLiteral(" Without %1 image that is not attached to a bone.")
+                                   : QStringLiteral(" Without %1 images that are not attached to a bone.")).arg(loose);
+    return text;
+}
+
 /// Writes one rig with its clips and textures for a game engine: NAME.dynrt, atlas.json and the atlas pages. The folder
-/// is new, or holds an earlier export of the same name, which is updated. Returns the problem, or an empty text.
+/// is new, or holds an earlier export of the rig, which is updated under its file name. Sound is left out. Returns the problem, or an empty text.
 inline QString export_runtime(Viewport& viewport, ObjectId rig, const QString& destination) {
     if (viewport.project_path().isEmpty()) return "Save the project before you export it.";
     const auto& project = viewport.document();
     const auto record = project.object(rig);
     if (!record || !std::holds_alternative<SkeletonDefinition>(record->rig)) return "Choose the rig to export.";
-    const auto payload = runtime_file_name(QString::fromStdString(record->name)) + ".dynrt";
+    auto payload = runtime_file_name(QString::fromStdString(record->name)) + ".dynrt";
     const QFileInfo target(destination);
     auto parent = target.absoluteDir();
     if (destination.trimmed().isEmpty() || target.fileName().isEmpty()) return "Choose a folder for the export.";
     if (!parent.exists()) return "The folder that should hold the export does not exist.";
     const QDir existing(target.absoluteFilePath());
     if (target.isSymLink() || (target.exists() && !target.isDir())) return "Choose a folder, not a file or a link.";
-    const bool update = target.exists() && !existing.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
-    if (update && !(existing.exists(payload)))
-        return "This folder holds other files. Choose a new folder, or the folder of an earlier export of this rig.";
+    auto present = existing.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    // Files that a file manager adds by itself do not make a folder count as used.
+    const bool update = target.exists() && !present.isEmpty();
+    for (const auto* own : {".DS_Store", "Thumbs.db", "desktop.ini"}) present.removeAll(QString::fromLatin1(own));
+    if (target.exists() && !present.isEmpty()) {
+        payload = exported_file(existing, rig, payload);
+        if (payload.isEmpty())
+            return "This folder holds other files. Choose a new folder, or the folder of an earlier export of this rig.";
+    }
 
-    const auto bytes = RuntimePackage::encode(project, rig, "atlas.json", RuntimeEncoding::binary);
+    const auto bytes = RuntimePackage::encode(project, rig, "atlas.json", RuntimeEncoding::binary, RuntimeAudio::leave_out);
     if (!bytes) return QString::fromStdString(bytes.error().detail);
     const auto package = RuntimePackage::decode(*bytes, RuntimeEncoding::binary);
     if (!package) return QString::fromStdString(package.error().detail);
@@ -59,9 +98,10 @@ inline QString export_runtime(Viewport& viewport, ObjectId rig, const QString& d
         const QByteArray empty(R"({"version":1,"pages":[],"regions":[]})");
         if (!QDir(staging.path()).mkdir("export") || !write(staged.filePath("atlas.json"), empty.constData(), empty.size()))
             return "Cannot prepare the export.";
-    } else if (const auto problem = write_atlas(viewport, assets, staged.path(), {2048, 2048, 2, 8, true, false});
-               !problem.isEmpty()) {
-        return problem;
+    } else if (!write_atlas(viewport, assets, staged.path(), {2048, 2048, 2, 8, true, false}).isEmpty()) {
+        // Large artwork needs larger pages.
+        if (const auto problem = write_atlas(viewport, assets, staged.path(), {4096, 4096, 2, 8, true, false}); !problem.isEmpty())
+            return problem;
     }
     QFile manifest(staged.filePath("atlas.json"));
     if (!manifest.open(QIODevice::ReadOnly)) return "Cannot read the export back.";
@@ -86,6 +126,12 @@ inline QString export_runtime(Viewport& viewport, ObjectId rig, const QString& d
             return QStringLiteral("Cannot replace %1. Export again after you close other programs that use it.").arg(name);
     }
     return {};
+}
+
+/// The setting that keeps the export folder of one rig of one project.
+inline QString runtime_folder_setting(const QString& project, ObjectId rig) {
+    const auto file = QCryptographicHash::hash(QFileInfo(project).absoluteFilePath().toUtf8(), QCryptographicHash::Sha1).toHex();
+    return QStringLiteral("runtimeExport/%1/%2-%3").arg(QString::fromLatin1(file)).arg(rig.scope, 0, 16).arg(rig.sequence, 0, 16);
 }
 
 inline void choose_runtime_export(QMainWindow& owner, Viewport& viewport) {
@@ -113,7 +159,11 @@ inline void choose_runtime_export(QMainWindow& owner, Viewport& viewport) {
     }
     form.addRow("Rig", &rig);
     const auto folder_of = [&](int index) {
-        const auto name = runtime_file_name(rigs.at(static_cast<std::size_t>(std::max(index, 0))).second);
+        const auto& [id, rig_name] = rigs.at(static_cast<std::size_t>(std::max(index, 0)));
+        // The last folder of this rig comes back while the folder around it exists.
+        const auto last = QSettings("DynaMo", "DynaMo").value(runtime_folder_setting(viewport.project_path(), id)).toString();
+        if (!last.isEmpty() && QFileInfo(last).absoluteDir().exists()) return last;
+        const auto name = runtime_file_name(rig_name);
         return QFileInfo(viewport.project_path()).absoluteDir().filePath(name + " Export");
     };
     QWidget place(&dialog);
@@ -151,8 +201,13 @@ inline void choose_runtime_export(QMainWindow& owner, Viewport& viewport) {
         if (problem.isEmpty()) dialog.accept();
         else feedback.setText(problem);
     });
-    if (dialog.exec() == QDialog::Accepted)
-        owner.statusBar()->showMessage("Exported to " + QDir::toNativeSeparators(destination.text()), 8000);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const auto exported = rigs.at(static_cast<std::size_t>(rig.currentIndex())).first;
+    const auto folder = QFileInfo(destination.text()).absoluteFilePath();
+    QSettings("DynaMo", "DynaMo").setValue(runtime_folder_setting(viewport.project_path(), exported), folder);
+    const auto omitted = runtime_omissions(viewport.document(), exported);
+    owner.statusBar()->showMessage(QStringLiteral("Exported to %1.").arg(QDir::toNativeSeparators(folder)) + omitted,
+                                   omitted.isEmpty() ? 8000 : 20000);
 }
 
 /// Exports a rig twice without a window and reads the files back.
@@ -215,8 +270,32 @@ inline int run_runtime_export_smoke() {
     const auto bare = files.filePath("Second Export");
     if (const auto problem = export_runtime(viewport, rigs[1].first, bare); !problem.isEmpty()) return fail(__LINE__, problem);
     if (!QFileInfo::exists(bare + "/Second.dynrt") || !read(bare + "/atlas.json").contains("regions")) return fail(__LINE__);
+    // Sound, a new rig name and large artwork do not stop an export. The first file name stays, so the engine finds it.
+    auto& edited = viewport.document();
+    const auto walk = made->created_objects[5];
+    const auto large = render::encode_png(render::Image{3000, 2, std::vector<std::uint8_t>(3000 * 2 * 4, 255)});
+    QSaveFile art(files.filePath("Large.png"));
+    if (!art.open(QIODevice::WriteOnly) || art.write(reinterpret_cast<const char*>(large.data()),
+            static_cast<qint64>(large.size())) != static_cast<qint64>(large.size()) || !art.commit()) return fail(__LINE__);
+    const auto sound = edited.execute(std::vector<ProjectCommand>{RegisterAsset{"step.wav", {}}, RegisterAsset{"Large.png", {}}});
+    if (!sound || !edited.execute(std::vector<ProjectCommand>{AssignAsset{walk, sound->created_assets[0]},
+            AssignAsset{made->created_objects[3], sound->created_assets[1]}, RenameObject{rigs[0].first, "Renamed"},
+            CreateObject{"Loose", {}, {}, sound->created_assets[1], ReferenceImageDefinition{true, true}}})) return fail(__LINE__);
+    if (const auto problem = export_runtime(viewport, rigs[0].first, folder); !problem.isEmpty()) return fail(__LINE__, problem);
+    const auto kept = read(name);
+    const auto silent = RuntimePackage::decode({kept.constData(), static_cast<std::size_t>(kept.size())}, RuntimeEncoding::binary);
+    if (!silent || silent->clips.size() != 2 || silent->project->asset_ids().size() != 1 ||
+        silent->project->object(rigs[0].first)->name != "Renamed" || QFileInfo::exists(folder + "/Renamed.dynrt") ||
+        runtime_omissions(edited, rigs[0].first) != " Without the sound of Walk. Without 1 image that is not attached to a bone." ||
+        !runtime_omissions(edited, rigs[1].first).startsWith(" Without 1 image")) return fail(__LINE__);
+    const auto used = files.filePath("Opened");
+    QFile finder(used + "/.DS_Store");
+    if (!QDir(files.path()).mkdir("Opened") || !finder.open(QIODevice::WriteOnly)) return fail(__LINE__);
+    finder.close();
+    if (const auto problem = export_runtime(viewport, rigs[1].first, used); !problem.isEmpty()) return fail(__LINE__, problem);
+    if (!edited.undo() || !edited.undo()) return fail(__LINE__);
     if (!QFile::remove(files.filePath("Arm.png")) || export_runtime(viewport, rigs[0].first, folder).isEmpty() ||
-        read(name) != updated || !QDir(files.path()).entryList({".dynamo-*"}, QDir::AllEntries | QDir::Hidden).isEmpty())
+        read(name) != kept || !QDir(files.path()).entryList({".dynamo-*"}, QDir::AllEntries | QDir::Hidden).isEmpty())
         return fail(__LINE__);
     qInfo("Runtime export wrote, updated and protected its folder");
     return 0;

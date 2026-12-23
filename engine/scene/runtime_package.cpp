@@ -129,7 +129,7 @@ ProjectResult<RuntimePackage> decoded(const Json& data) {
 }
 
 ProjectResult<std::string> RuntimePackage::encode(const Project& source, ObjectId rig,
-                                                  std::string_view atlas, RuntimeEncoding encoding) {
+                                                  std::string_view atlas, RuntimeEncoding encoding, RuntimeAudio audio) {
     const auto root = source.object(rig);
     if (!root || root->parent || !std::holds_alternative<SkeletonDefinition>(root->rig))
         return invalid("Select a root skeleton");
@@ -148,12 +148,15 @@ ProjectResult<std::string> RuntimePackage::encode(const Project& source, ObjectI
     std::set<AssetId> referenced;
     Json objects = Json::array(), assets = Json::array();
     for (const auto id : selected) {
-        const auto record = source.object(id);
+        auto record = source.object(id);
         if (!record->rig.index() || std::holds_alternative<CharacterDefinition>(record->rig) ||
             std::holds_alternative<ReferenceImageDefinition>(record->rig))
             return invalid("Unsupported object in runtime skeleton: " + record->name);
-        if (const auto* clip = std::get_if<AnimationDefinition>(&record->rig); clip && (record->asset || clip->audio_offset != 0))
-            return invalid("Clip audio is outside the runtime v1 package contract");
+        if (auto* clip = std::get_if<AnimationDefinition>(&record->rig); clip && (record->asset || clip->audio_offset != 0)) {
+            if (audio == RuntimeAudio::refuse) return invalid("Clip audio is outside the runtime v1 package contract");
+            record->asset = {};
+            clip->audio_offset = 0;
+        }
         if (record->asset) referenced.insert(record->asset);
         if (const auto* sequence = image_sequence(record->rig))
             referenced.insert(sequence->frames.begin(), sequence->frames.end());

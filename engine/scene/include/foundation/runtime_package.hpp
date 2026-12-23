@@ -6,6 +6,8 @@
 namespace foundation {
 
 enum class RuntimeEncoding { json, binary };
+/// Version one has no audio. A clip with sound is refused, or written without it.
+enum class RuntimeAudio { refuse, leave_out };
 
 struct RuntimeAtlasRegion {
     std::string page;
@@ -29,7 +31,7 @@ struct RuntimePackage {
     [[nodiscard]] ProjectResult<std::map<AssetId, RuntimeAtlasRegion>> resolve_atlas(std::string_view manifest, const AtlasPageSize& page_size = {}) const;
 
     [[nodiscard]] static ProjectResult<std::string> encode(const Project& source, ObjectId rig,
-        std::string_view atlas, RuntimeEncoding encoding);
+        std::string_view atlas, RuntimeEncoding encoding, RuntimeAudio audio = RuntimeAudio::refuse);
     [[nodiscard]] static ProjectResult<RuntimePackage> decode(std::string_view bytes, RuntimeEncoding encoding);
 };
 
