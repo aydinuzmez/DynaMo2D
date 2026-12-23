@@ -10645,7 +10645,8 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
         fix_source->setCurrentIndex(fix_source->findData(id_text(from)));
         const auto fix_before = state();
         const auto fix_owner = document().object(actor);
-        if (!weight_copy_ready() || !fix_apply->isEnabled() || !fix_message->text().startsWith("1 of 1 selected points change") ||
+        if (!wait_for([&] { return weight_copy_ready(); }) || !fix_apply->isEnabled() ||
+            !fix_message->text().startsWith("1 of 1 selected points change") ||
             weight_copy_->rows != ViewportScene::BrushWeights{{t1, aligned_row}}) return fail(__LINE__);
         mesh_selection_.clear();
         if (!wait_for([&] { return !fix_apply->isEnabled(); }) || weight_copy_ready() ||
@@ -11535,10 +11536,15 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
     QCoreApplication::sendEvent(fix_threshold, &escape_down);
     if (!settled([&] { return !fix->isVisible(); }) || weight_cleanup_ready() || !weight_tool_active() ||
         selected_object() != chosen || state() != untouched ||
-        !input_actions_->invoke("mesh.clean_weights") || !weight_cleanup_ready()) return fail(__LINE__);
+        !input_actions_->invoke("mesh.clean_weights") || !settled([&] { return weight_cleanup_ready(); }))
+        return fail(__LINE__);
     fix_cancel->click();
     if (fix->isVisible() || weight_cleanup_ready() || scene_.previewed_weight_vertices() || state() != untouched ||
         !input_actions_->invoke("mesh.clean_weights")) return fail(__LINE__);
+    // A click on Apply takes the focus from the viewport first. That must not refuse the fix.
+    QFocusEvent focus_out(QEvent::FocusOut);
+    QCoreApplication::sendEvent(this, &focus_out);
+    if (weight_cleanup_ready()) return fail(__LINE__);
     fix_apply->click();
     const auto fixed = weight_target();
     if (fix->isVisible() || !fixed || document().revision() != std::get<1>(untouched) + 1 ||

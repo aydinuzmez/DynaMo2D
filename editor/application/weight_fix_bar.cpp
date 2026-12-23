@@ -118,10 +118,11 @@ void WeightFixBar::open(Fix fix) {
     clean_->setVisible(fix == Fix::clean);
     copy_->setVisible(fix == Fix::copy);
     show();
-    timer_->start();
-    preview();
+    // The viewport drops previews when it loses the focus, so move the focus first.
     auto* first = fix == Fix::clean ? static_cast<QWidget*>(threshold_) : source_;
     first->setFocus(Qt::OtherFocusReason);
+    timer_->start();
+    preview();
 }
 
 void WeightFixBar::cancel() {
@@ -210,6 +211,9 @@ void WeightFixBar::preview() {
 }
 
 void WeightFixBar::apply() {
+    // A click on Apply can take the focus from the viewport, which drops the preview. The same context and settings
+    // give the same result, so stage it again.
+    if (previewed_ && !ready() && context() == context_) preview();
     const auto changed = viewport_.weight_fix_counts().first;
     const auto problem = fix_ == Fix::clean ? viewport_.apply_weight_cleanup() : viewport_.apply_weight_copy();
     if (!problem.isEmpty()) {
