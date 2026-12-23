@@ -1393,6 +1393,22 @@ bool Viewport::exercise_bone_hover() {
     schedule_draw();
     return ok;
 }
+bool Viewport::exercise_bone_drag(ObjectId bone) {
+    scene_.prepare();
+    const auto shown = std::ranges::find(scene_.bones, bone, &ViewportScene::BoneOverlay::id);
+    if (shown == scene_.bones.end()) return false;
+    const auto at = camera_.screen((shown->origin + shown->tip) * 0.5);
+    const auto send = [&](QEvent::Type type, double dx, Qt::MouseButton button) {
+        const QPointF position(at.x + dx, at.y);
+        QMouseEvent event(type, position, position, button, Qt::LeftButton, {});
+        type == QEvent::MouseButtonPress ? mousePressEvent(&event) : mouseMoveEvent(&event);
+    };
+    send(QEvent::MouseButtonPress, 0, Qt::LeftButton);
+    send(QEvent::MouseMove, 40, Qt::NoButton);
+    const bool moves = scene_.dragging();
+    cancel_input();
+    return moves;
+}
 bool Viewport::exercise_name_clicks(Vector2 on_bone, bool with_handle) {
     const auto saved_names = std::exchange(bone_names_, true);
     const auto saved_mode = std::exchange(mode_, 'g');
@@ -2368,7 +2384,7 @@ QString Viewport::status() const {
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
     const auto selection = selected_.size() == 1 ? QStringLiteral("1 object selected")
         : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(selected_.size()));
-    if (mode_ == 'r' && mesh_tool_ == MeshTool::none && selected_.size() == 1)
+    if (mode_ == 'r' && mesh_tool_ == MeshTool::none && selected_.size() == 1 && transforms_enabled())
         if (const auto driver = scene_.rotation_driver(selected_.front()))
             return editor_mode + scope + name + QStringLiteral("Rotation is set by %1. Move its target to pose this bone.")
                 .arg(QString::fromStdString(scene_.document()->object(driver)->name));
@@ -2489,12 +2505,20 @@ void Viewport::select_tool(char tool) {
         availability_dirty_ = true;
     }
     mode_ = tool;
+    transform_chosen_ = true;
     // Re-selecting the same transform also restores its checked Qt action.
     if (input_actions_) input_actions_->refresh_availability();
     schedule_draw();
 }
+bool Viewport::transforms_enabled() const {
+    if (tab_ != input::EditorTab::mesh && tab_ != input::EditorTab::weights) return true;
+    if (input_actions_ && input_actions_->mode() == input::EditorMode::animate) return true;
+    return scene_.posed() || (transform_chosen_ && mesh_tool_ == MeshTool::none);
+}
 void Viewport::leave_tools_for(input::EditorTab tab) {
     using input::EditorTab;
+    if (scene_.dragging() || scene_.dragging_target()) cancel_input();
+    tab_ = tab;
     const bool offered = [&] {
         switch (mesh_tool_) {
         case MeshTool::none: return mode_ != 'n' || tab == EditorTab::rig;
@@ -2507,6 +2531,9 @@ void Viewport::leave_tools_for(input::EditorTab tab) {
         return true;
     }();
     if (!offered) select_tool(mode_ == 'n' ? 'g' : mode_);
+    transform_chosen_ = false;
+    if (input_actions_) input_actions_->refresh_availability();
+    schedule_draw();
 }
 void Viewport::enter_animate_mode() {
     ++mesh_edit_context_epoch_;
@@ -2549,7 +2576,7 @@ void Viewport::cancel_input() {
     schedule_draw();
 }
 std::optional<Viewport::TransformGizmo> Viewport::transform_gizmo() const {
-    if (!selected_object() || mesh_tool_ != MeshTool::none) return std::nullopt;
+    if (!selected_object() || mesh_tool_ != MeshTool::none || !transforms_enabled()) return std::nullopt;
     const auto frame = scene_.transform_gizmo(selected_object());
     if (!frame) return std::nullopt;
     auto pivot = scene_.active_transform_pivot();
@@ -2697,7 +2724,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             }
     if (!pressed_object_)
         if (const auto* item = scene_.pick_attachment(world, picked_rig())) pressed_object_ = item->id;
-    if (!selected_.empty() && !command_drag_ && mode_ != 'n') {
+    if (!selected_.empty() && !command_drag_ && mode_ != 'n' && transforms_enabled()) {
         const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
         if (selected != scene_.items.end() &&
             std::hypot(world.x - selected->transform.translation.x,
@@ -2864,7 +2891,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
         if (pointer_mode_ == input::GestureBinding::box) {
             box_ = true;
             box_start_ = press_at_;
-        } else if (pointer_mode_ == input::GestureBinding::select) {
+        } else if (pointer_mode_ == input::GestureBinding::select && transforms_enabled()) {
             if (pressed_target_) {
                 change_selection({pressed_target_});
                 scene_.begin_target(pressed_target_);
@@ -3353,7 +3380,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             [this, mode] { return weight_brush_.mode == mode; });
     }
     const auto transform_active = [this](char tool) {
-        return [this, tool] { return mesh_tool_ == MeshTool::none && mode_ == tool; };
+        return [this, tool] { return mesh_tool_ == MeshTool::none && mode_ == tool && transforms_enabled(); };
     };
     add("tool.rotate", "Rotate", "Tools", "Rotate Tool", [this] { select_tool('r'); },
         InputContext::viewport, {}, {}, transform_active('r'));
@@ -3375,7 +3402,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             const auto action_label = QString::fromLatin1(label) + suffix;
             registry.menu(view_menu, {action_id, action_label, "Tools", action_label, InputContext::viewport,
                                       true, false, [this, offset, distance](Trigger) {
-                                          if (pressed_button_ != Qt::NoButton || mesh_tool_ != MeshTool::none) return;
+                                          if (pressed_button_ != Qt::NoButton || mesh_tool_ != MeshTool::none || !transforms_enabled()) return;
                                           scene_.nudge(selected_, offset * distance);
                                           schedule_draw();
                                       }});
@@ -3384,7 +3411,14 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     add("tool.create", "Create Tool", "Tools", "Create Tool", [this] {
         select_tool('n');
     }, InputContext::viewport, EditorMode::setup, [this] { return can_create_bone(); }, transform_active('n'));
-    add("tool.last", "Last Tool", "Tools", "Last Tool", [this] { select_tool(last_tool_); },
+    add("tool.last", "Last Tool", "Tools", "Last Tool", [this] {
+        // A right click runs this command. In Mesh and Weights it ends the mesh tool and leaves the bones alone.
+        const bool enabled = transforms_enabled();
+        if (!enabled && mesh_tool_ == MeshTool::none) return;
+        select_tool(enabled ? last_tool_ : mode_);
+        transform_chosen_ = enabled;
+        input_actions_->refresh_availability();
+    },
         InputContext::viewport, {}, [this] {
             return last_tool_ != 'n' || (input_actions_->mode() == EditorMode::setup && can_create_bone());
         });

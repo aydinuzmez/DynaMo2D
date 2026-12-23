@@ -2808,7 +2808,7 @@ An animator role used the running editor and reported twelve findings. Nine are 
 
 - Undo and Redo step through unkeyed pose changes in order with project edits. `editor.workspaces` checks two pose changes around a later project edit, and `editor.gpu-ffd-stage-one-smoke` checks FFD offsets above an Auto Key edit. That test expected the former order and failed first, so its expectation was changed.
 - A click picks a handle, target or bone before a name. `editor.workspaces` and `editor.gpu-shared-rig-smoke` press each of them through a name.
-- Weight, mesh point and bone creation tools end in a tab that does not offer them. `editor.workspaces` checks Weights, Mesh and back. Transform tools stay active in Mesh and Weights, although their strips do not show them.
+- Weight, mesh point and bone creation tools end in a tab that does not offer them. `editor.workspaces` checks Weights, Mesh and back. Mesh and Weights select bones without moving them unless Test pose is on or a transform tool is chosen there. `editor.workspaces` drags a bone and uses the arrow keys and Last Tool in both tabs, in Test pose and back in Rig. The handles were viewed in Rig, Weights, Test pose and Mesh on macOS. The full native preset has not run on this change.
 
 On `9344f53` the Release presets passed: background 139 of 139 and native, run serially, 68 of 68. With ASan and UBSan the background preset passed 139 of 139, and the three named native tests passed.
 

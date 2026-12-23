@@ -162,7 +162,10 @@ the viewport and never covers the artwork.
   images of the edited bone stay in place. It applies to the viewport tools and the number fields. A weighted mesh
   still follows its bones. `rig.bone_compensate` keeps the dialog for exact offsets in the bone's menu.
 - A mesh, weight or bone creation tool ends when a tab without it opens. Mesh points and Warp grid stay active between
-  Mesh and Animate. Transform tools stay active in every tab.
+  Mesh and Animate.
+- Mesh and Weights select objects but do not move them. Handles are hidden, and drags and arrow keys leave objects in
+  place. Test pose turns moving on. So does a transform shortcut, until a mesh tool or another tab is chosen. Last Tool
+  and a right click only end the mesh tool there. Rig and Animate return to the last transform tool.
 - **Bone** names the bone being painted and lists the bones of the mesh. Selecting an unbound bone keeps the current
   one and shows a message.
 - **Fix weights** offers Clean up and Copy from image. Each opens a bar between the viewport and the tools. The mesh

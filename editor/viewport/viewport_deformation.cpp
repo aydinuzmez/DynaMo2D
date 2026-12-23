@@ -149,6 +149,7 @@ void Viewport::activate_mesh_tool(MeshTool tool, ObjectId attachment, ObjectId w
     ffd_setup_ = false;
     if (tool != MeshTool::warp || mesh_tool_ != MeshTool::warp) warp_transform_ = FfdTransform::translate;
     mesh_tool_ = tool;
+    transform_chosen_ = false;
     availability_dirty_ = true;
     if (input_actions_) input_actions_->refresh_availability();
 }

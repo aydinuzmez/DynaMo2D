@@ -4701,7 +4701,30 @@ class RigControls {
             !actions_.invoke("workspace.weight_painting") || viewport_.vertex_tool_active()) return fail(__LINE__);
         if (!actions_.invoke("tool.weights") || !actions_.invoke("workspace.weight_painting") ||
             !viewport_.weight_tool_active()) return fail(__LINE__);
-        if (!actions_.invoke("workspace.rigging")) return fail(__LINE__);
+        // Mesh and Weights select bones without moving them. Test pose and a chosen transform tool still move them.
+        const auto revision = project.revision();
+        const auto moves = [&](bool expected) {
+            select(first[1]);
+            if (viewport_.transforms_enabled() != expected || viewport_.exercise_bone_drag(first[1]) != expected) return false;
+            if (expected) return true;
+            return actions_.invoke("editor.tools.nudge_right") && project.revision() == revision;
+        };
+        if (!actions_.invoke("workspace.rigging") || !actions_.invoke("tool.rotate") || !moves(true)) return fail(__LINE__);
+        for (const auto* tab : {"workspace.mesh_editing", "workspace.weight_painting"}) {
+            if (!actions_.invoke(tab) || !moves(false) || actions_.actions().at("tool.rotate").checked()) return fail(__LINE__);
+            // A right click runs Last Tool.
+            static_cast<void>(actions_.invoke("tool.last"));
+            if (!moves(false) || !actions_.invoke("tool.scale") || !moves(true) || !actions_.invoke("tool.rotate")) return fail(__LINE__);
+        }
+        select(first[6]);
+        if (!actions_.invoke("tool.weights") || !viewport_.weight_tool_active() || !actions_.invoke("tool.last") ||
+            viewport_.weight_tool_active() || !moves(false)) return fail(__LINE__);
+        viewport_.set_pose_mode(true);
+        if (!moves(true)) return fail(__LINE__);
+        viewport_.set_pose_mode(false);
+        if (!moves(false) || project.revision() != revision) return fail(__LINE__);
+        if (!actions_.invoke("workspace.rigging") || !moves(true) || !actions_.actions().at("tool.rotate").checked())
+            return fail(__LINE__);
         qInfo("Rig feedback verified overlapping images, driven bones, the bone to paint and tools that end with their tab");
         return true;
     }

@@ -179,7 +179,10 @@ class Viewport final : public QWindow {
     }
     /// True when Undo or Redo changes the unkeyed pose instead of the project.
     [[nodiscard]] bool can_step_pose(bool redo) const;
-    /// Ends a mesh, weight or bone creation tool that `tab` does not offer. Transform tools stay.
+    /// Whether the pointer and the arrow keys can move objects. Mesh and Weights only select them, except in
+    /// Test pose or after a transform tool is chosen there.
+    [[nodiscard]] bool transforms_enabled() const;
+    /// Ends a tool that `tab` does not offer. Rig and Animate return to the last transform tool.
     void leave_tools_for(input::EditorTab tab);
     void clear_animation_edits() {
         scene_.clear_animation_edits();
@@ -263,6 +266,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {}, bool replace_document = false);
     [[nodiscard]] bool exercise_bone_names();
     /// Clicks through the name of another bone at a bone, at an empty place and, on request, at a handle.
+    /// Presses on the middle of a selected bone and drags. Returns whether the bone starts to move.
+    [[nodiscard]] bool exercise_bone_drag(ObjectId bone);
     [[nodiscard]] bool exercise_name_clicks(Vector2 on_bone, bool with_handle);
     /// The bone, or otherwise the image, that a click at this world position selects.
     [[nodiscard]] ObjectId exercise_pick(Vector2 world) {
@@ -710,6 +715,9 @@ class Viewport final : public QWindow {
     double rig_update_ms_ = 0;
     bool recovered_ = false;
     char mode_ = 'g', last_tool_ = 'r';
+    input::EditorTab tab_ = input::EditorTab::rig;
+    /// A transform tool was chosen in a tab that does not offer it.
+    bool transform_chosen_ = false;
 };
 
 } // namespace foundation
