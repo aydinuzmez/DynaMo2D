@@ -112,8 +112,8 @@ def run():
             agent.refused("submit_analysis", "is a guess", **analysis(hero, "Walk", view_basis="guess"))
             agent.refused("preview_animation", "Analyze this clip first", new_clip=walk, steps=steps)
             asked = agent.call("submit_analysis", **analysis(hero, "Walk", view_basis="guess", questions=["Seen from the front?"]))
-            assert "Wait" in asked["next"]
-            assert "Wait" not in agent.call("submit_analysis", **analysis(hero, "Walk"))["next"]
+            assert "wait" in asked["next"]
+            assert "wait" not in agent.call("submit_analysis", **analysis(hero, "Walk"))["next"]
             agent.refused("preview_animation", "Analyze this clip first", new_clip=walk | {"name": "Run"}, steps=steps)
             plan = agent.call("preview_animation", new_clip=walk, steps=steps, join_loop=True)
             assert plan["new"] and not plan["applied"] and plan["keys"]["changed"] == plan["keys"]["removed"] == 0
@@ -132,7 +132,11 @@ def run():
             assert near(ends[1][1], -50 * math.sin(math.radians(20))) and ends[0] == ends[2]
             # A bone moves along its parent, here upwards.
             plan = agent.call("preview_animation", new_clip=walk, steps=[{"keys": [key(arm, "move_x", 0, 5)]}])
-            [pose] = agent.call("read_poses", clip=plan["clip"], plan=plan["plan"], frames=[0], parts=[arm])["poses"]
+            [pose] = agent.call("read_poses", plan=plan["plan"], frames=[0], parts=[arm])["poses"]
+            assert agent.call("read_clip", plan=plan["plan"]) == agent.call("read_clip", clip=plan["clip"], plan=plan["plan"])
+            agent.refused("read_clip", "Give the identity of a clip", clip="Walk", plan=plan["plan"])
+            agent.refused("read_poses", "does not exist", frames=[0])
+            assert agent.call("submit_analysis", **analysis(hero, "Up"))["accepted"]
             assert near(pose["bones"][0]["start"][0], 0) and near(pose["bones"][0]["start"][1], 5)
             agent.refused("apply_plan", "permission", plan=plan["plan"])
         assert project.read_bytes() == untouched

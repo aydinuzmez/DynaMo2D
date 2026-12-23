@@ -66,6 +66,7 @@ public:
     void drop_plan() {
         pending_.clear();
         created_.clear();
+        plan_clip_ = {};
         preview_.reset();
     }
 
@@ -74,6 +75,14 @@ public:
         if (!args.contains("plan")) return *project_;
         if (!preview_ || args.at("plan") != plan_id_) throw mcp::Refusal{"This plan is not the current one."};
         return *preview_;
+    }
+
+    /// The named clip, or the clip of the plan when only the plan is named.
+    ObjectId viewed_clip(const Json& args) const {
+        const auto& project = viewed(args);
+        const auto clip = args.contains("clip") || !args.contains("plan") ? identity(args, "clip") : plan_clip_;
+        static_cast<void>(mcp::find_clip(project, clip));
+        return clip;
     }
 
     static std::set<ObjectId> part_set(const Json& args) {
@@ -100,22 +109,22 @@ public:
             if (!frame.is_number()) throw mcp::Refusal{"Expected frame numbers."};
             frames.push_back(frame.get<double>());
         }
-        return mcp::describe_poses(viewed(args), identity(args, "clip"), frames, part_set(args));
+        return mcp::describe_poses(viewed(args), viewed_clip(args), frames, part_set(args));
     }
 
     /// Records what an agent found out before it animates a clip. A proposal needs it. The host checks that every point is
     /// answered and that the rig was read. It cannot judge the answers, so it returns them for the animator to read.
     Json submit_analysis(const Json& args) {
-        const auto text = [&](const char* name) {
+        const auto text = [&](const char* name, int least = 3) {
             const auto value = args.value(name, Json{});
             const auto answer = value.is_string() ? value.get<std::string>() : std::string{};
-            if (std::ranges::count_if(answer, [](unsigned char c) { return c > ' '; }) < 3)
+            if (std::ranges::count_if(answer, [](unsigned char c) { return c > ' '; }) < least)
                 throw mcp::Refusal{std::string("The analysis has no answer for \"") + name + "\"."};
             return answer;
         };
         const auto rig = identity(args, "rig");
         if (!studied_.contains(rig)) throw mcp::Refusal{"Read this rig with read_rig first."};
-        auto clip = text("clip");
+        auto clip = text("clip", 1);
         if (const auto id = parse_object_id(clip); id && project_->object(id)) {
             if (mcp::find_clip(*project_, id).rig != rig) throw mcp::Refusal{"The clip belongs to another rig."};
             clip = id_string(id);
@@ -133,7 +142,7 @@ public:
         analyzed_.insert({rig, clip});
         return {{"accepted", true}, {"clip", clip}, {"analysis", args},
                 {"next", questions.empty() ? "Show the animator a short report, then propose."
-                                           : "Show the animator a short report and the questions. Wait for the answers about the action and the view."
+                                           : "Show the animator a short report and the questions. If they concern the action or the view, wait for the answers."
                                              " For the others, say what you assume."}};
     }
 
@@ -175,6 +184,7 @@ public:
         }
         if (const auto refused = prepare(std::move(commands))) throw mcp::Refusal{*refused};
         if (create) clip = created_.front();
+        plan_clip_ = clip;
         Json result{{"plan", plan_id_}, {"document", id_string(project_->id())}, {"revision", project_->revision()},
                     {"clip", id_string(clip)}, {"new", create}, {"keys", std::move(summary)}, {"applied", false}};
         if (!notes.empty()) result["notes"] = std::move(notes);
@@ -292,13 +302,13 @@ public:
             };
             tools.push_back(tool("read_rig",
                 "Read the bones, slots, images, constraints and controls of a rig with the channels that can be keyed, and its clips",
-                {{"rig", text}}, Json::array()));
-            tools.push_back(tool("read_clip", "Read length, loop and keys of a clip by frame. Name a plan to read its result",
-                {{"clip", text}, {"parts", list_of_text}, {"plan", whole}}, Json::array({"clip"})));
+                {{"rig", {{"type", "string"}, {"description", "Identity of the rig. Leave it out to list the rigs"}}}}, Json::array()));
+            tools.push_back(tool("read_clip", "Read length, loop and keys of a clip by frame. Name a plan instead of a clip to read its result",
+                {{"clip", text}, {"parts", list_of_text}, {"plan", whole}}, Json::array()));
             tools.push_back(tool("read_poses",
-                "Read where bones start and end on 1 to 120 frames, after constraints. Name a plan to check its result",
+                "Read where bones start and end on 1 to 120 frames, after constraints. Name a plan instead of a clip to check its result",
                 {{"clip", text}, {"frames", {{"type", "array"}, {"items", {{"type", "number"}}}}}, {"parts", list_of_text}, {"plan", whole}},
-                Json::array({"clip", "frames"})));
+                Json::array({"frames"})));
             const auto point = [](const char* description) { return Json{{"type", "string"}, {"description", description}}; };
             tools.push_back(tool("submit_analysis",
                 "Record the analysis of a clip before the first proposal for it. Study the rig, the images and the existing clips, and "
@@ -365,7 +375,7 @@ public:
                         answer = submit_analysis(args);
                     } else if (name == "read_clip") {
                         known({"clip", "parts", "plan"});
-                        answer = mcp::describe_clip(viewed(args), identity(args, "clip"), part_set(args));
+                        answer = mcp::describe_clip(viewed(args), viewed_clip(args), part_set(args));
                     } else if (name == "read_poses") {
                         known({"clip", "frames", "parts", "plan"});
                         answer = read_poses(args);
@@ -410,6 +420,8 @@ private:
     std::set<std::pair<ObjectId, std::string>> analyzed_;
     /// Objects that the current plan creates.
     std::vector<ObjectId> created_;
+    /// The clip that the current plan changes, as named in the preview.
+    ObjectId plan_clip_;
     /// The project with the current plan carried out.
     std::unique_ptr<Project> preview_;
     bool initialized_{};

@@ -115,7 +115,7 @@ const char* kind_of(const RigDefinition& rig) {
 AnimationDefinition find_clip(const Project& project, ObjectId clip) {
     const auto record = project.object(clip);
     const auto* found = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
-    if (!found) throw Refusal{"The clip does not exist."};
+    if (!found) throw Refusal{"The clip does not exist. Give the identity of a clip, or only the plan to see its result."};
     return *found;
 }
 
