@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Rows in the Animation panel now show their value at the playhead and a key button. Click a value to type a new one. X and Y share a group in the Dopesheet, and every second row has a lighter background.
+- Rows in the Animation panel now show their value at the playhead and a key button. Click a value to type a new one, or drag the row right to raise it and left to lower it. X and Y share a group in the Dopesheet, and every second row has a lighter background.
 - Animate now gives the viewport more room in small windows. The Animation panel opens lower and can be made smaller. Saved layouts keep their sizes until you choose Restore Default Layout.
 - Fix weights now has two short flows, Clean up and Copy from image. The mesh shows the result while you change the settings, Apply writes it as one undo step and Escape drops it. Without selected points the whole mesh is fixed, and without a selected mesh it asks for one. Copying by point ID and welding stay in the Weights panel.
 - Undo in Animate now takes back unkeyed pose changes one at a time before it reaches the setup, and Redo returns them. Moving to another frame still drops an unkeyed pose.

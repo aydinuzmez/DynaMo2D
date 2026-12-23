@@ -527,6 +527,10 @@ struct DopesheetChannels final : QTreeWidget {
     bool shared_scroll = true;
     std::function<ChannelRowState(const QTreeWidgetItem&)> row_state;
     std::function<void(QTreeWidgetItem&, Part)> activated;
+    /// Dragging a numeric row left or right. A start or move that returns false ends the drag.
+    std::function<bool(QTreeWidgetItem&)> drag_start;
+    std::function<bool(double)> drag_move;
+    std::function<void(bool)> drag_finish;
 
     QRect key_rect(const QRect& row) const {
         return {viewport()->width() - TimelineLayout::row_key_width, row.top(), TimelineLayout::row_key_width, row.height()};
@@ -551,6 +555,11 @@ struct DopesheetChannels final : QTreeWidget {
     }
     void mousePressEvent(QMouseEvent* event) override {
         pressed_.reset();
+        end_drag(false);
+        drag_row_.reset();
+        if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier)
+            if (auto* item = draggable_at(event->position().toPoint()))
+                drag_row_ = {QPersistentModelIndex(indexFromItem(item)), event->globalPosition().x()};
         if (event->button() == Qt::LeftButton)
             if (const auto control = control_at(event->position().toPoint())) {
                 pressed_ = {QPersistentModelIndex(indexFromItem(control->first)), control->second};
@@ -563,17 +572,44 @@ struct DopesheetChannels final : QTreeWidget {
         else QTreeWidget::mouseDoubleClickEvent(event);
     }
     void mouseMoveEvent(QMouseEvent* event) override {
-        if (!pressed_) QTreeWidget::mouseMoveEvent(event);
+        if (event->buttons() == Qt::NoButton) {
+            const auto at = event->position().toPoint();
+            const auto control = control_at(at);
+            if (control && control->second == Part::value) viewport()->setCursor(Qt::IBeamCursor);
+            else if (!control && draggable_at(at)) viewport()->setCursor(Qt::SizeHorCursor);
+            else viewport()->unsetCursor();
+        }
+        if (drag_row_ && event->buttons().testFlag(Qt::LeftButton)) return drag(event->globalPosition().x());
+        if (!pressed_ && !dragged_) QTreeWidget::mouseMoveEvent(event);
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
         const auto pressed = std::exchange(pressed_, {});
+        end_drag(true);
+        drag_row_.reset();
+        if (std::exchange(dragged_, false)) {
+            // The row was selected by the press. A drag is not a click on the value.
+            if (!pressed) QTreeWidget::mouseReleaseEvent(event);
+            return;
+        }
         if (!pressed) return QTreeWidget::mouseReleaseEvent(event);
         const auto control = control_at(event->position().toPoint());
         if (control && activated && control->second == pressed->second &&
             QPersistentModelIndex(indexFromItem(control->first)) == pressed->first)
             activated(*control->first, control->second);
     }
+    void focusOutEvent(QFocusEvent* event) override {
+        end_drag(false);
+        QTreeWidget::focusOutEvent(event);
+    }
+    bool event(QEvent* event) override {
+        if (dragging_ && event->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+            event->accept();
+            return true;
+        }
+        return QTreeWidget::event(event);
+    }
     void keyPressEvent(QKeyEvent* event) override {
+        if (dragging_ && event->key() == Qt::Key_Escape) return end_drag(false);
         if (event->key() == Qt::Key_F2 && currentItem() && row_state && activated) {
             const auto state = row_state(*currentItem());
             if (state.controls && !state.value.isEmpty()) return activated(*currentItem(), Part::value);
@@ -581,6 +617,7 @@ struct DopesheetChannels final : QTreeWidget {
         QTreeWidget::keyPressEvent(event);
     }
     bool viewportEvent(QEvent* event) override {
+        if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide) end_drag(false);
         if (event->type() == QEvent::ToolTip) {
             const auto* help = static_cast<QHelpEvent*>(event);
             if (const auto control = control_at(help->pos())) {
@@ -598,7 +635,7 @@ struct DopesheetChannels final : QTreeWidget {
     }
     static QString tip(const ChannelRowState& state, Part part) {
         if (!state.enabled) return QStringLiteral("Open Animate and finish the transition to edit this channel.");
-        if (part == Part::value) return QStringLiteral("Value at the playhead. Click to edit.");
+        if (part == Part::value) return QStringLiteral("Value at the playhead. Click to type, or drag the row left or right.");
         switch (state.key) {
         case ChannelRowState::Key::all: return QStringLiteral("Remove the key at the playhead");
         case ChannelRowState::Key::some: return QStringLiteral("Add the missing key at the playhead");
@@ -609,7 +646,36 @@ struct DopesheetChannels final : QTreeWidget {
     }
 
 private:
+    QTreeWidgetItem* draggable_at(QPoint point) const {
+        auto* item = itemAt(point);
+        const auto state = item && row_state ? row_state(*item) : ChannelRowState{};
+        return state.controls && state.enabled && !state.value.isEmpty() && !key_rect(visualItemRect(item)).contains(point)
+            ? item : nullptr;
+    }
+    void drag(double position) {
+        if (!dragged_) {
+            const auto distance = position - drag_row_->second;
+            const auto reach = QApplication::startDragDistance();
+            if (std::abs(distance) < reach) return;
+            // The value starts to move from here, so it does not jump.
+            drag_row_->second += std::copysign(reach, distance);
+            dragged_ = true;
+            auto* item = drag_row_->first.isValid() ? itemFromIndex(drag_row_->first) : nullptr;
+            dragging_ = item && drag_start && drag_start(*item);
+            setProperty("dynamo.localInput", dragging_);
+        }
+        if (dragging_ && !drag_move(position - drag_row_->second)) end_drag(false);
+    }
+    void end_drag(bool commit) {
+        if (!std::exchange(dragging_, false)) return;
+        setProperty("dynamo.localInput", false);
+        drag_finish(commit);
+    }
+
     std::optional<std::pair<QPersistentModelIndex, Part>> pressed_;
+    /// The pressed row and the pointer position where its value has not changed.
+    std::optional<std::pair<QPersistentModelIndex, double>> drag_row_;
+    bool dragged_{}, dragging_{};
 };
 
 /// Reports the value and key of its row to accessibility clients when they ask for it.
@@ -1770,6 +1836,16 @@ struct AnimationPanel::State {
         std::vector<ViewportScene::PosedBone> bones;
         std::size_t project_edits{};
     };
+    /// A row value that follows the pointer. It becomes one change when the button is released.
+    struct ValueDrag {
+        ObjectId clip;
+        std::pair<ObjectId, AnimationChannel> track;
+        AnimationTick time;
+        double start;
+        bool changed{};
+        std::vector<PoseStep> redo{};
+    };
+    std::optional<ValueDrag> value_drag;
     static constexpr std::size_t pose_step_limit = 256;
     std::vector<PoseStep> pose_undo, pose_redo;
     std::vector<ViewportScene::PosedBone> posed_bones;
@@ -2673,6 +2749,11 @@ struct AnimationPanel::State {
         const auto* number = std::get_if<double>(&key.value);
         return number ? std::optional(*number) : std::nullopt;
     }
+    static bool whole_numbers(AnimationChannel channel) {
+        using enum AnimationChannel;
+        return channel == draw_order || channel == ik_bend || channel == sequence_index || channel == sequence_mode ||
+            channel == physics_reset;
+    }
     static QString channel_text(AnimationChannel channel, double number, bool exact = false) {
         auto locale = QLocale();
         locale.setNumberOptions(QLocale::OmitGroupSeparator);
@@ -2681,10 +2762,7 @@ struct AnimationPanel::State {
             const auto rounded = std::round(shown * 1e6) / 1e6;
             return locale.toString(rounded == 0 ? 0.0 : rounded, 'f', QLocale::FloatingPointShortest);
         }
-        using enum AnimationChannel;
-        const bool whole = channel == draw_order || channel == ik_bend || channel == sequence_index ||
-            channel == sequence_mode || channel == physics_reset;
-        const int decimals = whole ? 0 : channel <= rotation ? 1 : 2;
+        const int decimals = whole_numbers(channel) ? 0 : channel <= AnimationChannel::rotation ? 1 : 2;
         const auto step = std::pow(10.0, decimals);
         const auto rounded = std::round(shown * step) / step;
         return locale.toString(rounded == 0 ? 0.0 : rounded, 'f', decimals) +
@@ -2725,12 +2803,89 @@ struct AnimationPanel::State {
         if (remove) edit(std::move(edits));
         else static_cast<void>(panel.key_channels(targets));
     }
+    /// Checks the range of a channel value.
+    [[nodiscard]] ProjectResult<void> check_number(const TrackId& channel, double number) const {
+        AnimationDefinition probe{data->rig, data->duration, data->frames_per_second};
+        probe.tracks.push_back({channel.first, channel.second, {{1, 0, number, Interpolation::stepped}}});
+        return validate_animation(probe);
+    }
+    /// Shows the bone with the channel values at the playhead, including unkeyed ones.
+    bool pose_channels(ObjectId bone) {
+        ViewportScene::BoneChannels values{};
+        for (std::size_t i = 0; i < values.size(); ++i)
+            values[i] = channel_number({bone, static_cast<AnimationChannel>(i)}).value_or(0);
+        if (!viewport.pose_clip_bone(bone, values)) return false;
+        posed_bones = viewport.animation_pose();
+        return true;
+    }
+    /// Shown change of the value for one pixel. Transform and position rows match the Inspector labels.
+    static double drag_rate(AnimationChannel channel) {
+        using enum AnimationChannel;
+        if (whole_numbers(channel)) return 0.1;
+        switch (channel) {
+        case translation_x: case translation_y: case rotation: case constraint_x: case constraint_y: case ffd_x: case ffd_y:
+        case warp_point_x: case warp_point_y: case physics_force_x: case physics_force_y: return 1;
+        case sequence_rate: return 0.1;
+        default: return 0.01;
+        }
+    }
+    bool begin_value_drag(const TrackId& channel) {
+        finish_value_edit(true);
+        if (!rows_editable()) return false;
+        if (timer.isActive()) pause_playback();
+        const auto number = channel_number(channel);
+        if (!number) return false;
+        value_drag = ValueDrag{id, channel, playback.time(), *number};
+        return true;
+    }
+    bool move_value_drag(double distance) {
+        if (!value_drag || !rows_editable() || id != value_drag->clip || playback.time() != value_drag->time) return false;
+        const auto& channel = value_drag->track;
+        auto shown = distance * drag_rate(channel.second);
+        if (whole_numbers(channel.second)) shown = std::trunc(shown);
+        auto number = value_drag->start + shown / display_factor(channel.second);
+        // Outside the range the value stays at the limit it passed.
+        if (!check_number(channel, number)) {
+            if (!check_number(channel, value_drag->start) || whole_numbers(channel.second)) return true;
+            double inside = value_drag->start, outside = number;
+            for (int step = 0; step < 60; ++step) {
+                const auto middle = std::midpoint(inside, outside);
+                (check_number(channel, middle) ? inside : outside) = middle;
+            }
+            number = inside;
+        }
+        if (channel_number(channel) == number) return true;
+        if (!value_drag->changed) {
+            value_drag->redo = pose_redo;
+            begin_pose_step();
+            value_drag->changed = true;
+        }
+        const auto before = pending;
+        pending.insert_or_assign(channel, number);
+        if (channel.second <= AnimationChannel::shear_y && !pose_channels(channel.first)) pending = before;
+        draw();
+        return true;
+    }
+    void finish_value_drag(bool commit, bool redraw = true) {
+        const auto drag = std::exchange(value_drag, {});
+        if (!drag || !drag->changed || pose_undo.empty() || pending_time != drag->time || id != drag->clip) return;
+        const auto number = channel_number(drag->track);
+        if (commit && number && *number != drag->start) {
+            const std::array only{AnimationPreviewValue{drag->track.first, drag->track.second, *number}};
+            const bool bone = drag->track.second <= AnimationChannel::shear_y;
+            if (!auto_key || key_pending(bone ? std::span<const AnimationPreviewValue>{} : only)) return draw();
+        }
+        pending = std::move(pose_undo.back().values);
+        posed_bones = std::move(pose_undo.back().bones);
+        pose_undo.pop_back();
+        pose_redo = drag->redo;
+        viewport.restore_animation_pose(posed_bones);
+        if (redraw) draw();
+    }
     /// Changes one channel at the playhead. Auto Key keys it, otherwise it stays an unkeyed change.
     void set_channel_number(const TrackId& channel, double number) {
         if (!rows_editable() || channel_number(channel) == number) return;
-        AnimationDefinition probe{data->rig, data->duration, data->frames_per_second};
-        probe.tracks.push_back({channel.first, channel.second, {{1, 0, number, Interpolation::stepped}}});
-        if (const auto valid = validate_animation(probe); !valid)
+        if (const auto valid = check_number(channel, number); !valid)
             return reject_timing(QString::fromStdString(valid.error().detail));
         if (channel.second > AnimationChannel::shear_y) {
             const std::array values{AnimationPreviewValue{channel.first, channel.second, number}};
@@ -2738,16 +2893,12 @@ struct AnimationPanel::State {
         }
         begin_pose_step();
         pending.insert_or_assign(channel, number);
-        ViewportScene::BoneChannels values{};
-        for (std::size_t i = 0; i < values.size(); ++i)
-            values[i] = channel_number({channel.first, static_cast<AnimationChannel>(i)}).value_or(0);
-        if (!viewport.pose_clip_bone(channel.first, values)) {
+        if (!pose_channels(channel.first)) {
             pending = std::move(pose_undo.back().values);
             pose_undo.pop_back();
             draw();
             return reject_timing(QStringLiteral("This bone cannot be posed in the open clip."));
         }
-        posed_bones = viewport.animation_pose();
         if (auto_key) key_pending();
         else draw();
     }
@@ -2798,6 +2949,7 @@ struct AnimationPanel::State {
     }
     void refresh_channels() {
         finish_value_edit(false);
+        finish_value_drag(false, false);
         const auto selected = channel_index();
         const QSignalBlocker blocker(channels);
         const QSignalBlocker block_tree(hierarchy);
@@ -4660,6 +4812,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         if (part == DopesheetChannels::Part::key) s.toggle_row_key(item);
         else s.begin_value_edit(State::track_id(*s.row_tracks(item).front()));
     };
+    channel_tree->drag_start = [&s](QTreeWidgetItem& item) {
+        return s.begin_value_drag(State::track_id(*s.row_tracks(item).front()));
+    };
+    channel_tree->drag_move = [&s](double distance) { return s.move_value_drag(distance); };
+    channel_tree->drag_finish = [&s](bool commit) { s.finish_value_drag(commit); };
+    channel_tree->viewport()->setMouseTracking(true);
     s.value_field = new ChannelValueField(s.hierarchy->viewport());
     s.value_field->setObjectName("dynamo.timeline.row_value");
     s.value_field->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -5309,7 +5467,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                                      canvas.group_drag ||
                                      canvas.scale_left.has_value();
                           };
-                          const bool active = interacting(*s.timeline) || interacting(*s.curve);
+                          const bool active = interacting(*s.timeline) || interacting(*s.curve) || s.value_drag;
+                          s.finish_value_drag(false);
                           s.timeline->cancel_gesture();
                           s.curve->cancel_gesture();
                           if (!active) {
@@ -6325,6 +6484,57 @@ bool AnimationPanel::exercise_row_controls() {
         !near(local().translation.x, 52) || !s.actions.invoke("history.undo") || !type(alpha, "0.5") ||
         state(alpha).key != Key::all || !near(s.channel_number(alpha).value_or(0), 0.5) || !s.actions.invoke("history.undo"))
         return fail(__LINE__);
+    s.auto_key = false;
+
+    // Dragging a row right raises its value and dragging left lowers it. The whole drag is one change.
+    const auto reach = QApplication::startDragDistance();
+    const auto pointer = [&](const State::TrackId& channel, QEvent::Type type, double dx, bool on_value = false) {
+        const auto row = tree.visualItemRect(s.track_row(channel));
+        const QPointF at(on_value ? tree.value_rect(row).center().x() + dx : tree.value_rect(row).left() - 12 + dx, row.center().y());
+        QMouseEvent event(type, at, tree.viewport()->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+        QCoreApplication::sendEvent(tree.viewport(), &event);
+    };
+    const auto drag = [&](const State::TrackId& channel, double dx, bool on_value = false) {
+        pointer(channel, QEvent::MouseButtonPress, 0, on_value);
+        pointer(channel, QEvent::MouseMove, dx / 2, on_value);
+        pointer(channel, QEvent::MouseMove, dx, on_value);
+    };
+    const auto before_drag = project.revision();
+    drag(x, reach + 20);
+    if (!s.value_drag || !near(local().translation.x, 65) || project.revision() != before_drag) return fail(__LINE__);
+    pointer(x, QEvent::MouseMove, -reach);
+    if (!near(local().translation.x, 45 - 2 * reach)) return fail(__LINE__);
+    pointer(x, QEvent::MouseMove, reach - 30);
+    pointer(x, QEvent::MouseButtonRelease, reach - 30);
+    if (s.value_drag || !near(local().translation.x, 15) || state(x).key != Key::changed || s.pending.size() != 1 ||
+        s.pose_undo.size() != 1 || project.revision() != before_drag || !s.track_row(x)->isSelected() ||
+        !s.actions.invoke("history.undo") || !near(local().translation.x, 45) || !s.pending.empty()) return fail(__LINE__);
+    // A click with a small movement changes nothing, Escape returns the value and a drag on the value does not open it.
+    drag(x, reach - 1);
+    pointer(x, QEvent::MouseButtonRelease, reach - 1);
+    if (!near(local().translation.x, 45) || !s.pending.empty()) return fail(__LINE__);
+    drag(turn, reach + 15);
+    QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
+    if (!near(s.channel_number(turn).value_or(0), std::numbers::pi / 3)) return fail(__LINE__);
+    QCoreApplication::sendEvent(&tree, &cancel);
+    pointer(turn, QEvent::MouseMove, reach + 40);
+    pointer(turn, QEvent::MouseButtonRelease, reach + 40);
+    if (s.value_drag || !s.pending.empty() || !near(s.channel_number(turn).value_or(0), std::numbers::pi / 4)) return fail(__LINE__);
+    drag(alpha, -reach - 40, true);
+    pointer(alpha, QEvent::MouseButtonRelease, -reach - 40, true);
+    if (s.value_edit || !near(s.channel_number(alpha).value_or(0), 0.6) || !s.actions.invoke("history.undo") ||
+        !near(s.channel_number(alpha).value_or(0), 1)) return fail(__LINE__);
+    drag(order, reach + 25);
+    pointer(order, QEvent::MouseButtonRelease, reach + 25);
+    if (state(order).value != "2" || !s.actions.invoke("history.undo") || !s.pending.empty()) return fail(__LINE__);
+    // With Auto Key the release writes one key.
+    s.auto_key = true;
+    drag(x, reach + 20);
+    if (project.revision() != before_drag) return fail(__LINE__);
+    pointer(x, QEvent::MouseButtonRelease, reach + 20);
+    if (project.revision() != before_drag + 1 || state(x).key != Key::all || !near(local().translation.x, 65) ||
+        !s.actions.invoke("history.undo") || state(x).key != Key::none || !near(local().translation.x, 45)) return fail(__LINE__);
     s.auto_key = false;
 
     // A closed pair hides its rows and keeps their keys on its own row.

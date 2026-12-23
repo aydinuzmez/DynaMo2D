@@ -184,6 +184,7 @@ the viewport and never covers the artwork.
   the setup pose for bones. Click it to type. Enter, Tab or leaving the field accepts, Escape drops the text. The result
   is an unkeyed change, or a key with Auto Key. The button is filled when the row has a key at the playhead and
   amber for an unkeyed change. It adds, updates or removes that key. Image rows have the button only.
+- Dragging a numeric row right raises its value and dragging left lowers it. The pointer shows this over the row.
 - X and Y of one property share a group row in the Dopesheet when both have a track. Its button covers both. Graph
   keeps one row per curve with the same controls. A narrow channel list hides the values first.
 - Every second row has a slightly lighter background that runs from the channel list through the keys. The active
