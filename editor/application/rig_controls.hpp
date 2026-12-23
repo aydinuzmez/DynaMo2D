@@ -4661,6 +4661,8 @@ class RigControls {
             select((*ids)[3]);
             if (viewport_.exercise_pick(image) != (*ids)[6]) return fail(__LINE__);
         }
+        // A name never takes the click of a handle or bone below it.
+        if (!viewport_.exercise_name_clicks({16, 0}, true)) return fail(__LINE__);
         // Rotate explains why a bone that a constraint turns does not follow the pointer.
         if (!actions_.invoke("tool.rotate")) return fail(__LINE__);
         const auto driven = QStringLiteral("Rotation is set by Turn");

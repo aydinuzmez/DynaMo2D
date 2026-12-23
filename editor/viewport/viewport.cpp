@@ -234,11 +234,11 @@ ObjectId Viewport::hovered_bone() const {
     if (!overlays_ || !show_bones_ || !outline_pointer_ || pressed_button_ != Qt::NoButton ||
         mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
-    // The highlight follows the order of a click: name, handle, target, bone.
-    if (hovered_label_) return hovered_label_;
+    // The highlight follows the order of a click: handle, target, bone, name.
     const auto world = camera_.world(*outline_pointer_);
     if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom)) return {};
-    return pick_bone(world);
+    if (const auto bone = pick_bone(world)) return bone;
+    return hovered_label_;
 }
 bool Viewport::can_step_pose(bool redo) const {
     return deformation_animation_ && deformation_animation_->can_step_pose(redo);
@@ -1383,6 +1383,7 @@ bool Viewport::exercise_bone_hover() {
         show_bones_ = false;
         ok = ok && !hovered_bone();
         show_bones_ = true;
+        ok = ok && exercise_name_clicks(middle, false);
         break;
     }
     outline_pointer_ = saved_pointer;
@@ -1391,6 +1392,45 @@ bool Viewport::exercise_bone_hover() {
     bone_label_hits_.clear();
     schedule_draw();
     return ok;
+}
+bool Viewport::exercise_name_clicks(Vector2 on_bone, bool with_handle) {
+    const auto saved_names = std::exchange(bone_names_, true);
+    const auto saved_mode = std::exchange(mode_, 'g');
+    const auto saved_selection = std::exchange(selected_, {});
+    const auto restore = qScopeGuard([&] {
+        bone_names_ = saved_names;
+        mode_ = saved_mode;
+        selected_ = saved_selection;
+        bone_label_hits_.clear();
+    });
+    // Equal bones of linked characters can tie, so both picks use the same rounded point.
+    const auto bone = pick_bone(camera_.world(point(QPointF(camera_.screen(on_bone).x, camera_.screen(on_bone).y))));
+    if (!bone) return false;
+    const ObjectId named{bone.scope, bone.sequence + 1};
+    const auto press = [&](Vector2 at) {
+        // The name of another bone covers this point.
+        bone_label_hits_ = {{QRectF(at.x - 20, at.y - 6, 40, 12), named}};
+        QMouseEvent event(QEvent::MouseButtonPress, QPointF(at.x, at.y), QPointF(at.x, at.y), Qt::LeftButton,
+                          Qt::LeftButton, {});
+        mousePressEvent(&event);
+        const auto picked = pressed_object_;
+        const auto axis = pressed_axis_;
+        cancel_input();
+        return std::pair{picked, axis};
+    };
+    if (press(camera_.screen(on_bone)).first != bone) return false;
+    // A name keeps its click where only artwork or empty space lies below it.
+    std::optional<Vector2> empty;
+    for (double y = 12; y < height() && !empty; y += 24)
+        for (double x = 24; x < width() && !empty; x += 24)
+            if (const auto world = camera_.world({x, y}); !pick_bone(world) && !scene_.pick_target(world, 11 / camera_.zoom))
+                empty = Vector2{x, y};
+    if (!empty || press(*empty).first != named) return false;
+    // The handle of the selected bone also comes before a name.
+    if (!with_handle) return true;
+    selected_ = {bone};
+    const auto gizmo = transform_gizmo();
+    return gizmo && press(camera_.screen(gizmo->x)).second == ViewportScene::TransformAxis::x;
 }
 bool Viewport::exercise_document_replacement(Vector2 release) {
     const auto session = project_session();
@@ -2526,7 +2566,7 @@ Viewport::GizmoPart Viewport::gizmo_part(Vector2 at) const {
 
 void Viewport::draw_gizmo(const TransformGizmo& gizmo, double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
-    const auto hovered = outline_pointer_ && pressed_button_ == Qt::NoButton && !hovered_label_ ? gizmo_part(*outline_pointer_)
+    const auto hovered = outline_pointer_ && pressed_button_ == Qt::NoButton ? gizmo_part(*outline_pointer_)
                                                                             : GizmoPart::none;
     constexpr render::Color red{0.92f, 0.07f, 0.07f, 1}, green{0.09f, 0.62f, 0.16f, 1}, orange{1, 0.36f, 0.04f, 1};
     constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.9f};
@@ -2619,15 +2659,6 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         return;
     }
     const auto world = camera_.world(press_at_);
-    if (overlays_ && bone_names_) {
-        for (const auto& label : std::views::reverse(bone_label_hits_)) {
-            if (label.bounds.contains(event->position())) {
-                pressed_object_ = label.bone;
-                capture_transform_scope(pressed_object_);
-                return;
-            }
-        }
-    }
     if (!command_drag_)
         if (const auto part = gizmo_part(press_at_); part != GizmoPart::none) {
             pressed_object_ = selected_object();
@@ -2641,6 +2672,14 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     if (pressed_target_)
         return;
     pressed_object_ = pick_bone(world);
+    // Names lie over the artwork, but never cover a handle, target or bone.
+    if (!pressed_object_ && overlays_ && bone_names_)
+        for (const auto& label : std::views::reverse(bone_label_hits_))
+            if (label.bounds.contains(event->position())) {
+                pressed_object_ = label.bone;
+                capture_transform_scope(pressed_object_);
+                return;
+            }
     if (!pressed_object_)
         if (const auto* item = scene_.pick_attachment(world, picked_rig())) pressed_object_ = item->id;
     if (!selected_.empty() && !command_drag_ && mode_ != 'n') {

@@ -253,6 +253,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_group_drag(char tool = 'g', const std::function<void()>& interrupt = {});
     [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {}, bool replace_document = false);
     [[nodiscard]] bool exercise_bone_names();
+    /// Clicks through the name of another bone at a bone, at an empty place and, on request, at a handle.
+    [[nodiscard]] bool exercise_name_clicks(Vector2 on_bone, bool with_handle);
     /// The bone, or otherwise the image, that a click at this world position selects.
     [[nodiscard]] ObjectId exercise_pick(Vector2 world) {
         scene_.prepare();
