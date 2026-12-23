@@ -607,6 +607,25 @@ void ViewportScene::restore_animation_pose(std::span<const PosedBone> posed) {
     if (!dirty_)
         evaluate_rigs();
 }
+bool ViewportScene::pose_clip_bone(ObjectId bone, const BoneChannels& values) {
+    if (!animation_ || clip_preview_ || !drags_.empty()) return false;
+    prepare();
+    const auto owner = owners_.find(bone);
+    if (owner == owners_.end()) return false;
+    const auto& rig = rigs_.at(owner->second);
+    const auto compiled_bones = rig.definition->bones();
+    const auto found = std::ranges::find(compiled_bones, bone, &CompiledRig::Bone::id);
+    if (found == compiled_bones.end() || rig.definition->skeleton() != animation_->clip().rig) return false;
+    // The clip evaluates its channels the same way.
+    const auto& [x, y, rotation, scale_x, scale_y, shear_x, shear_y] = values;
+    auto local = found->setup;
+    local.translation = local.translation + Vector2{x, y};
+    local.linear = local.linear * Transform2D::from_components({}, rotation, {scale_x, scale_y}, {shear_x, shear_y}).linear;
+    if (!rig.pose->override_bone(bone, local)) return false;
+    animation_edits_.insert_or_assign(bone, owner->second);
+    evaluate_rigs();
+    return true;
+}
 void ViewportScene::animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                                  std::span<const AnimationPreviewValue> preview) {
     if ((animation_ != clip || animation_time_ != time) && !animation_edits_.empty())

@@ -171,6 +171,12 @@ class Viewport final : public QWindow {
         scene_.restore_animation_pose(bones);
         schedule_draw();
     }
+    /// See ViewportScene::pose_clip_bone.
+    bool pose_clip_bone(ObjectId bone, const ViewportScene::BoneChannels& values) {
+        const auto posed = scene_.pose_clip_bone(bone, values);
+        schedule_draw();
+        return posed;
+    }
     /// True when Undo or Redo changes the unkeyed pose instead of the project.
     [[nodiscard]] bool can_step_pose(bool redo) const;
     /// Ends a mesh, weight or bone creation tool that `tab` does not offer. Transform tools stay.

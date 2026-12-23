@@ -28,6 +28,10 @@ class ViewportScene {
     /// The unkeyed bone pose that is drawn over the clip.
     [[nodiscard]] std::vector<PosedBone> animation_pose() const;
     void restore_animation_pose(std::span<const PosedBone> posed);
+    /// Clip values of one bone in AnimationChannel order: translation, rotation, scale and shear on top of the setup.
+    using BoneChannels = std::array<double, 7>;
+    /// Draws the bone with these values over the clip, as an unkeyed pose. Returns false outside an editable clip.
+    bool pose_clip_bone(ObjectId bone, const BoneChannels& values);
     void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                       std::span<const AnimationPreviewValue> preview = {});
     void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);

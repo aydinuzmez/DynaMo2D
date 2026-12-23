@@ -3449,7 +3449,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             const bool ok = fresh && window.project_bar && window.project_bar->exercise() &&
                 workspaces && workspaces->exercise() && rig_controls->exercise_hierarchy_folders() &&
-                (!animation_panel || animation_panel->exercise_setup_preview()) &&
+                (!animation_panel || (animation_panel->exercise_setup_preview() && animation_panel->exercise_row_controls())) &&
                 rig_controls->exercise_inspector() &&
                 rig_controls->exercise_bone_creation() && rig_controls->exercise_property_editors() &&
                 foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&

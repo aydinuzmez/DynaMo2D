@@ -62,6 +62,7 @@
 #include <QTemporaryDir>
 #include <QDateTime>
 #include <QTimer>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -77,12 +78,16 @@ namespace {
 
 struct TimelineLayout {
     static constexpr auto exclusive_timing_setting = "timeline/exclusiveTimingModes";
-    static constexpr int channel_default_width = 222;
+    static constexpr int channel_default_width = 262;
     static constexpr int channel_min_width = 120;
     static constexpr int timeline_min_width = 180;
     static constexpr auto channel_width_setting = "timeline/channelWidth";
     static constexpr int divider_width = 4;
     static constexpr int tree_indentation = 9;
+    static constexpr int row_key_width = 22;
+    static constexpr int row_value_width = 58;
+    /// A narrower channel list keeps the names and key buttons and drops the values.
+    static constexpr int row_value_min_list = 180;
     static constexpr int zoom_control_width = 24;
     static constexpr int zoom_slider_width = 84;
     static constexpr int zoom_steps = 200;
@@ -481,6 +486,177 @@ QString graph_path_label(const QString& path, const QFontMetrics& metrics, int a
     return prefix + path.mid(start + separator.size());
 }
 
+/// Data roles of the channel rows. The first two hold the object of a group row.
+struct ChannelRole {
+    static constexpr int track = Qt::UserRole + 2;
+    static constexpr int pair_x = Qt::UserRole + 3;
+    static constexpr int pair_y = Qt::UserRole + 4;
+};
+
+/// The Y channel that shares a Dopesheet group with this X channel.
+std::optional<AnimationChannel> paired_channel(AnimationChannel channel) {
+    using enum AnimationChannel;
+    switch (channel) {
+    case translation_x: return translation_y;
+    case scale_x: return scale_y;
+    case shear_x: return shear_y;
+    case constraint_x: return constraint_y;
+    case ffd_x: return ffd_y;
+    case warp_point_x: return warp_point_y;
+    case physics_force_x: return physics_force_y;
+    default: return {};
+    }
+}
+
+/// Every second row is lighter. The channel list and the keys use the same rows and color.
+bool striped_row(int row) { return row % 2 == 1; }
+QColor stripe_color() { return QColor(36, 43, 53); }
+
+/// Value and key button of one channel row at the playhead.
+struct ChannelRowState {
+    enum class Key { none, some, all, changed };
+    QString value;
+    Key key = Key::none;
+    bool controls{}, enabled{};
+};
+
+struct DopesheetChannels final : QTreeWidget {
+    using QTreeWidget::QTreeWidget;
+    enum class Part { value, key };
+
+    bool shared_scroll = true;
+    std::function<ChannelRowState(const QTreeWidgetItem&)> row_state;
+    std::function<void(QTreeWidgetItem&, Part)> activated;
+
+    QRect key_rect(const QRect& row) const {
+        return {viewport()->width() - TimelineLayout::row_key_width, row.top(), TimelineLayout::row_key_width, row.height()};
+    }
+    QRect value_rect(const QRect& row) const {
+        if (viewport()->width() < TimelineLayout::row_value_min_list) return {};
+        return {key_rect(row).left() - TimelineLayout::row_value_width, row.top() + 2,
+                TimelineLayout::row_value_width, row.height() - 4};
+    }
+    std::optional<std::pair<QTreeWidgetItem*, Part>> control_at(QPoint point) const {
+        auto* item = itemAt(point);
+        const auto state = item && row_state ? row_state(*item) : ChannelRowState{};
+        if (!state.controls) return {};
+        const auto row = visualItemRect(item);
+        if (key_rect(row).contains(point)) return std::pair{item, Part::key};
+        if (!state.value.isEmpty() && value_rect(row).contains(point)) return std::pair{item, Part::value};
+        return {};
+    }
+    void wheelEvent(QWheelEvent* event) override {
+        if (shared_scroll) event->ignore();
+        else QTreeWidget::wheelEvent(event);
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        pressed_.reset();
+        if (event->button() == Qt::LeftButton)
+            if (const auto control = control_at(event->position().toPoint())) {
+                pressed_ = {QPersistentModelIndex(indexFromItem(control->first)), control->second};
+                return;
+            }
+        QTreeWidget::mousePressEvent(event);
+    }
+    void mouseDoubleClickEvent(QMouseEvent* event) override {
+        if (control_at(event->position().toPoint())) mousePressEvent(event);
+        else QTreeWidget::mouseDoubleClickEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (!pressed_) QTreeWidget::mouseMoveEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        const auto pressed = std::exchange(pressed_, {});
+        if (!pressed) return QTreeWidget::mouseReleaseEvent(event);
+        const auto control = control_at(event->position().toPoint());
+        if (control && activated && control->second == pressed->second &&
+            QPersistentModelIndex(indexFromItem(control->first)) == pressed->first)
+            activated(*control->first, control->second);
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_F2 && currentItem() && row_state && activated) {
+            const auto state = row_state(*currentItem());
+            if (state.controls && !state.value.isEmpty()) return activated(*currentItem(), Part::value);
+        }
+        QTreeWidget::keyPressEvent(event);
+    }
+    bool viewportEvent(QEvent* event) override {
+        if (event->type() == QEvent::ToolTip) {
+            const auto* help = static_cast<QHelpEvent*>(event);
+            if (const auto control = control_at(help->pos())) {
+                const auto state = row_state(*control->first);
+                QToolTip::showText(help->globalPos(), tip(state, control->second), viewport());
+                return true;
+            }
+        }
+        return QTreeWidget::viewportEvent(event);
+    }
+    void drawRow(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        if (striped_row((option.rect.top() + verticalOffset()) / TimelineLayout::row_height))
+            painter->fillRect(QRect(0, option.rect.top(), viewport()->width(), option.rect.height()), stripe_color());
+        QTreeWidget::drawRow(painter, option, index);
+    }
+    static QString tip(const ChannelRowState& state, Part part) {
+        if (!state.enabled) return QStringLiteral("Open Animate and finish the transition to edit this channel.");
+        if (part == Part::value) return QStringLiteral("Value at the playhead. Click to edit.");
+        switch (state.key) {
+        case ChannelRowState::Key::all: return QStringLiteral("Remove the key at the playhead");
+        case ChannelRowState::Key::some: return QStringLiteral("Add the missing key at the playhead");
+        case ChannelRowState::Key::changed: return QStringLiteral("Key the changed value at the playhead");
+        case ChannelRowState::Key::none: break;
+        }
+        return QStringLiteral("Add a key at the playhead");
+    }
+
+private:
+    std::optional<std::pair<QPersistentModelIndex, Part>> pressed_;
+};
+
+/// Reports the value and key of its row to accessibility clients when they ask for it.
+struct ChannelRow final : QTreeWidgetItem {
+    using QTreeWidgetItem::QTreeWidgetItem;
+    QVariant data(int column, int role) const override {
+        const auto stored = QTreeWidgetItem::data(column, role);
+        if (role != Qt::AccessibleDescriptionRole || column != 0) return stored;
+        const auto* tree = dynamic_cast<const DopesheetChannels*>(treeWidget());
+        const auto state = tree && tree->row_state ? tree->row_state(*this) : ChannelRowState{};
+        if (!state.controls) return stored;
+        QStringList parts;
+        if (!stored.toString().isEmpty()) parts << stored.toString();
+        if (!state.value.isEmpty()) parts << QStringLiteral("Value %1").arg(state.value);
+        parts << (state.key == ChannelRowState::Key::all ? QStringLiteral("Key at the playhead")
+                  : state.key == ChannelRowState::Key::changed ? QStringLiteral("Unkeyed change") : QStringLiteral("No key at the playhead"));
+        return parts.join(QStringLiteral(". "));
+    }
+};
+
+/// Edits one row value in place. Leaving the field accepts the value and Escape drops it.
+struct ChannelValueField final : QLineEdit {
+    using QLineEdit::QLineEdit;
+    /// The step is 1 for Tab, -1 for Shift+Tab and 0 otherwise.
+    std::function<void(bool accept, int step)> finished;
+    bool event(QEvent* event) override {
+        if (event->type() == QEvent::KeyPress) {
+            const auto key = static_cast<QKeyEvent*>(event)->key();
+            if (key == Qt::Key_Tab || key == Qt::Key_Backtab) {
+                finished(true, key == Qt::Key_Tab ? 1 : -1);
+                return true;
+            }
+        }
+        return QLineEdit::event(event);
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape) finished(false, 0);
+        else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) finished(true, 0);
+        else QLineEdit::keyPressEvent(event);
+    }
+    void focusOutEvent(QFocusEvent* event) override {
+        QLineEdit::focusOutEvent(event);
+        // A menu or another application does not end typing.
+        if (event->reason() != Qt::PopupFocusReason && event->reason() != Qt::ActiveWindowFocusReason) finished(true, 0);
+    }
+};
+
 struct ChannelPathDelegate final : QStyledItemDelegate {
     using QStyledItemDelegate::QStyledItemDelegate;
     void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
@@ -491,15 +667,42 @@ struct ChannelPathDelegate final : QStyledItemDelegate {
         option->text = graph_path_label(option->text, option->fontMetrics, option->rect.width() - 2 * margin);
         option->textElideMode = Qt::ElideNone;
     }
-};
-
-struct DopesheetChannels final : QTreeWidget {
-    using QTreeWidget::QTreeWidget;
-
-    bool shared_scroll = true;
-    void wheelEvent(QWheelEvent* event) override {
-        if (shared_scroll) event->ignore();
-        else QTreeWidget::wheelEvent(event);
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        const auto* tree = static_cast<const DopesheetChannels*>(option.widget);
+        const auto* item = tree ? tree->itemFromIndex(index) : nullptr;
+        const auto state = item && tree->row_state ? tree->row_state(*item) : ChannelRowState{};
+        if (!state.controls) return QStyledItemDelegate::paint(painter, option, index);
+        // The background covers the whole row and the name ends before the controls.
+        auto row = option;
+        initStyleOption(&row, index);
+        row.text.clear();
+        tree->style()->drawControl(QStyle::CE_ItemViewItem, &row, painter, tree);
+        const auto key = tree->key_rect(option.rect);
+        const auto value = state.value.isEmpty() ? QRect{} : tree->value_rect(option.rect);
+        auto name = option;
+        name.rect.setRight((value.isEmpty() ? key.left() : value.left()) - 3);
+        name.state &= ~QStyle::State_HasFocus;
+        if (name.rect.width() > 0) QStyledItemDelegate::paint(painter, name, index);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        if (!value.isEmpty()) {
+            painter->setPen(QColor(52, 62, 76));
+            painter->setBrush(QColor(17, 21, 28));
+            painter->drawRoundedRect(QRectF(value).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+            painter->setPen(state.enabled ? QColor(225, 231, 238) : QColor(125, 137, 152));
+            painter->drawText(value.adjusted(4, 0, -5, 0), Qt::AlignRight | Qt::AlignVCenter,
+                              option.fontMetrics.elidedText(state.value, Qt::ElideRight, value.width() - 9));
+        }
+        using Key = ChannelRowState::Key;
+        const QColor accent(122, 232, 196), quiet(147, 162, 180), dim(84, 96, 112), changed(255, 206, 121);
+        const auto line = !state.enabled ? dim : state.key == Key::changed ? changed : state.key == Key::none ? quiet : accent;
+        painter->setPen(QPen(line, 1.3));
+        painter->setBrush(state.key == Key::all ? QBrush(line) : QBrush(Qt::NoBrush));
+        const auto center = QRectF(key).center();
+        constexpr double radius = 4.5;
+        painter->drawPolygon(QPolygonF{center + QPointF(-radius, 0), center + QPointF(0, -radius),
+                                       center + QPointF(radius, 0), center + QPointF(0, radius)});
+        painter->restore();
     }
 };
 
@@ -819,6 +1022,11 @@ struct AnimationCanvas final : QWidget {
             painter.drawText(rect().adjusted(gutter() + 12, header_height(), -12, -8),
                              Qt::AlignCenter | Qt::TextWordWrap, accessibleDescription());
         }
+        if (!graph)
+            for (int row = 0; row < hierarchy_rows; ++row)
+                if (striped_row(row))
+                    painter.fillRect(0, header_height() + row * TimelineLayout::row_height,
+                                     width(), TimelineLayout::row_height, stripe_color());
         if (!graph && track) {
             const auto lane = std::ranges::find(lanes, track, &Lane::track);
             if (lane != lanes.end() && lane->row >= 0)
@@ -1466,10 +1674,21 @@ struct AnimationPanel::State {
     QTreeWidget* hierarchy{};
     QCheckBox *selected_only{}, *animated_only{};
     std::set<ObjectId> collapsed;
+    ChannelValueField* value_field{};
+    /// The row value that is being typed, with the frame it belongs to.
+    struct ValueEdit {
+        ObjectId clip;
+        std::pair<ObjectId, AnimationChannel> track;
+        AnimationTick time;
+        QString text;
+    };
+    std::optional<ValueEdit> value_edit;
     // Both canvases reference this clip-scoped selection, independent of object selection.
     std::set<std::uint64_t> selected_keys;
     using TrackId = std::pair<ObjectId, AnimationChannel>;
     std::set<TrackId> selected_tracks;
+    /// X and Y groups that hide their rows, named by the X channel.
+    std::set<TrackId> collapsed_pairs;
     std::set<TrackId> revealed_properties;
     std::set<TrackId> hidden_tracks;
     std::set<TrackId> visible_curves;
@@ -2394,6 +2613,7 @@ struct AnimationPanel::State {
             canvas->update();
         }
         refresh_key_details();
+        hierarchy->viewport()->update();
         auto_key_button->setEnabled(animating());
         key_button->setEnabled(animating() && data.has_value());
         auto_key_button->setChecked(auto_key);
@@ -2426,7 +2646,158 @@ struct AnimationPanel::State {
     [[nodiscard]] int channel_index() const {
         return channels->currentIndex() < 0 ? -1 : channels->currentData().toInt();
     }
+    [[nodiscard]] bool rows_editable() const { return animating() && data && compiled && !incoming; }
+    [[nodiscard]] std::vector<const AnimationTrack*> row_tracks(const QTreeWidgetItem& item) const {
+        std::vector<const AnimationTrack*> tracks;
+        if (!data) return tracks;
+        for (const int role : {ChannelRole::track, ChannelRole::pair_x, ChannelRole::pair_y})
+            if (const auto index = item.data(0, role); index.isValid() && index.toUInt() < data->tracks.size())
+                tracks.push_back(&data->tracks[index.toUInt()]);
+        return tracks;
+    }
+    [[nodiscard]] bool unkeyed_here(const TrackId& channel) const {
+        return pending_time == playback.time() && pending.contains(channel);
+    }
+    /// The stored number of a channel at the playhead, including an unkeyed change. Empty for image changes.
+    [[nodiscard]] std::optional<double> channel_number(const TrackId& channel) const {
+        if (!data || channel.second == AnimationChannel::attachment) return {};
+        if (unkeyed_here(channel))
+            if (const auto* number = std::get_if<double>(&pending.at(channel))) return *number;
+        const auto track = std::ranges::find_if(data->tracks, [&](const auto& row) { return track_id(row) == channel; });
+        if (track != data->tracks.end())
+            if (const auto number = sample_animation_number(*track, playback.time())) return number;
+        // Before the first key the clip shows the setup.
+        const auto record = viewport.document().object(channel.first);
+        if (!record || !animation_target_matches(channel.second, record->rig)) return {};
+        const auto key = sample_key({channel.first, channel.second, {}}, *record, 1);
+        const auto* number = std::get_if<double>(&key.value);
+        return number ? std::optional(*number) : std::nullopt;
+    }
+    static QString channel_text(AnimationChannel channel, double number, bool exact = false) {
+        auto locale = QLocale();
+        locale.setNumberOptions(QLocale::OmitGroupSeparator);
+        const auto shown = number * display_factor(channel);
+        if (exact) {
+            const auto rounded = std::round(shown * 1e6) / 1e6;
+            return locale.toString(rounded == 0 ? 0.0 : rounded, 'f', QLocale::FloatingPointShortest);
+        }
+        using enum AnimationChannel;
+        const bool whole = channel == draw_order || channel == ik_bend || channel == sequence_index ||
+            channel == sequence_mode || channel == physics_reset;
+        const int decimals = whole ? 0 : channel <= rotation ? 1 : 2;
+        const auto step = std::pow(10.0, decimals);
+        const auto rounded = std::round(shown * step) / step;
+        return locale.toString(rounded == 0 ? 0.0 : rounded, 'f', decimals) +
+            (shows_degrees(channel) ? QStringLiteral("°") : QString{});
+    }
+    [[nodiscard]] ChannelRowState row_state(const QTreeWidgetItem& item) const {
+        const auto tracks = row_tracks(item);
+        ChannelRowState state;
+        if (tracks.empty()) return state;
+        state.controls = true;
+        state.enabled = rows_editable();
+        if (tracks.size() == 1)
+            if (const auto number = channel_number(track_id(*tracks.front())))
+                state.value = channel_text(tracks.front()->channel, *number);
+        using Key = ChannelRowState::Key;
+        const auto keyed = std::ranges::count_if(tracks, [&](const auto* track) {
+            return std::ranges::binary_search(track->keys, playback.time(), {}, &AnimationKey::time);
+        });
+        if (std::ranges::any_of(tracks, [&](const auto* track) { return unkeyed_here(track_id(*track)); }))
+            state.key = Key::changed;
+        else if (keyed != 0) state.key = static_cast<std::size_t>(keyed) == tracks.size() ? Key::all : Key::some;
+        return state;
+    }
+    /// Adds the missing keys of a row at the playhead, or removes them when every channel has one.
+    void toggle_row_key(const QTreeWidgetItem& item) {
+        if (!rows_editable()) return;
+        if (timer.isActive()) pause_playback();
+        const bool remove = row_state(item).key == ChannelRowState::Key::all;
+        std::vector<TrackId> targets;
+        EditAnimationKeys edits{id, {}};
+        for (const auto* track : row_tracks(item)) {
+            targets.push_back(track_id(*track));
+            if (!remove) continue;
+            const auto key = std::ranges::find(track->keys, playback.time(), &AnimationKey::time);
+            edits.edits.push_back({track->target, track->channel, key->id, {}});
+        }
+        if (targets.empty()) return;
+        if (remove) edit(std::move(edits));
+        else static_cast<void>(panel.key_channels(targets));
+    }
+    /// Changes one channel at the playhead. Auto Key keys it, otherwise it stays an unkeyed change.
+    void set_channel_number(const TrackId& channel, double number) {
+        if (!rows_editable() || channel_number(channel) == number) return;
+        AnimationDefinition probe{data->rig, data->duration, data->frames_per_second};
+        probe.tracks.push_back({channel.first, channel.second, {{1, 0, number, Interpolation::stepped}}});
+        if (const auto valid = validate_animation(probe); !valid)
+            return reject_timing(QString::fromStdString(valid.error().detail));
+        if (channel.second > AnimationChannel::shear_y) {
+            const std::array values{AnimationPreviewValue{channel.first, channel.second, number}};
+            return panel.stage_inspector_values(values, true);
+        }
+        begin_pose_step();
+        pending.insert_or_assign(channel, number);
+        ViewportScene::BoneChannels values{};
+        for (std::size_t i = 0; i < values.size(); ++i)
+            values[i] = channel_number({channel.first, static_cast<AnimationChannel>(i)}).value_or(0);
+        if (!viewport.pose_clip_bone(channel.first, values)) {
+            pending = std::move(pose_undo.back().values);
+            pose_undo.pop_back();
+            draw();
+            return reject_timing(QStringLiteral("This bone cannot be posed in the open clip."));
+        }
+        posed_bones = viewport.animation_pose();
+        if (auto_key) key_pending();
+        else draw();
+    }
+    [[nodiscard]] QTreeWidgetItem* track_row(const TrackId& channel) const {
+        for (auto* item = hierarchy->topLevelItem(0); item; item = hierarchy->itemBelow(item))
+            if (item->data(0, ChannelRole::track).isValid() && track_id(*row_tracks(*item).front()) == channel) return item;
+        return nullptr;
+    }
+    void begin_value_edit(const TrackId& channel) {
+        if (!rows_editable()) return;
+        if (timer.isActive()) pause_playback();
+        const auto number = channel_number(channel);
+        auto* item = track_row(channel);
+        if (!number || !item) return;
+        hierarchy->scrollToItem(item);
+        const auto rect = static_cast<const DopesheetChannels*>(hierarchy)->value_rect(hierarchy->visualItemRect(item));
+        if (rect.isEmpty()) return;
+        value_edit = ValueEdit{id, channel, playback.time(), channel_text(channel.second, *number, true)};
+        value_field->setText(value_edit->text);
+        value_field->setAccessibleName(item->toolTip(0));
+        value_field->setGeometry(rect);
+        value_field->show();
+        value_field->selectAll();
+        value_field->setFocus(Qt::OtherFocusReason);
+    }
+    void finish_value_edit(bool accept, int step = 0) {
+        if (!value_edit) return;
+        const auto edited = *std::exchange(value_edit, {});
+        const auto text = value_field->text();
+        const bool focused = value_field->hasFocus();
+        value_field->hide();
+        if (focused) hierarchy->setFocus(Qt::OtherFocusReason);
+        if (accept && text != edited.text) {
+            const auto number = parse_number(QString(text).remove(QChar(0xb0)));
+            if (id != edited.clip || playback.time() != edited.time)
+                reject_timing(QStringLiteral("The frame changed before the value was entered."));
+            else if (!number) reject_timing(QStringLiteral("Enter a number."));
+            else set_channel_number(edited.track, *number / display_factor(edited.track.second));
+        }
+        if (step == 0) return;
+        std::vector<TrackId> rows;
+        for (const auto& lane : timeline->lanes)
+            if (channel_number(track_id(*lane.track))) rows.push_back(track_id(*lane.track));
+        const auto current = std::ranges::find(rows, edited.track);
+        if (current == rows.end()) return;
+        const auto next = current - rows.begin() + step;
+        if (next >= 0 && next < std::ssize(rows)) begin_value_edit(rows[static_cast<std::size_t>(next)]);
+    }
     void refresh_channels() {
+        finish_value_edit(false);
         const auto selected = channel_index();
         const QSignalBlocker blocker(channels);
         const QSignalBlocker block_tree(hierarchy);
@@ -2504,20 +2875,33 @@ struct AnimationPanel::State {
                     }
                 }
             }
-            auto* item = new QTreeWidgetItem;
+            auto* item = new ChannelRow;
             if (parent) parent->insertChild(direct_tracks[parent]++, item);
             else hierarchy->addTopLevelItem(item);
             item->setText(0, graph_channels ? label : channel);
             if (graph_channels) item->setData(0, Qt::AccessibleTextRole, label);
             item->setSizeHint(0, QSize(0, TimelineLayout::row_height));
             item->setData(0, Qt::UserRole + 2, static_cast<int>(i));
-            item->setSelected(selected_tracks.contains(track_id(track)));
             item->setToolTip(0, label);
             track_rows.emplace(item, static_cast<int>(i));
         }
+        std::map<QTreeWidgetItem*, TrackId> pairs;
+        if (!graph_channels)
+            for (const auto& [group, count] : direct_tracks) pair_rows(*group, count, pairs, [&](auto* pair, const auto& track) {
+                auto& counts = bone_counts[pair];
+                const bool hidden = hidden_tracks.contains(track_id(track));
+                for (const auto& key : track.keys) {
+                    auto& entry = counts[key.time];
+                    ++entry.count;
+                    if (!hidden) entry.visible.push_back(key.id);
+                }
+            });
+        for (const auto& [item, index] : track_rows)
+            item->setSelected(selected_tracks.contains(track_id(data->tracks[static_cast<std::size_t>(index)])));
         if (overview) overview->setText(timeline->summary_tracks.size() < data->tracks.size() ? "Filtered Keys" : "All Keys");
         for (const auto& [group_id, item] : groups)
             item->setExpanded(!collapsed.contains(group_id));
+        for (const auto& [item, pair] : pairs) item->setExpanded(!collapsed_pairs.contains(pair));
         QTreeWidgetItem* events = nullptr;
         if (!graph_channels) {
             events = new QTreeWidgetItem(hierarchy, {"Events"});
@@ -2571,6 +2955,42 @@ struct AnimationPanel::State {
             channels->setCurrentIndex(index);
         highlight_channel();
     }
+    /// Puts X and Y rows of one property below a shared row when both are listed.
+    void pair_rows(QTreeWidgetItem& group, int count, std::map<QTreeWidgetItem*, TrackId>& pairs, const auto& include) {
+        const auto track = [&](int row) -> const AnimationTrack* {
+            const auto index = group.child(row)->data(0, ChannelRole::track);
+            return index.isValid() ? &data->tracks[index.toUInt()] : nullptr;
+        };
+        for (int row = 0; row < count; ++row) {
+            const auto* first = track(row);
+            const auto partner = first ? paired_channel(first->channel) : std::nullopt;
+            if (!partner) continue;
+            int other = 0;
+            while (other < count && !(track(other) && track(other)->channel == *partner)) ++other;
+            if (other == count) continue;
+            const auto* second = track(other);
+            auto* pair = new ChannelRow;
+            pair->setText(0, group.child(row)->text(0).chopped(2));
+            pair->setToolTip(0, group.child(row)->toolTip(0).chopped(2));
+            pair->setSizeHint(0, QSize(0, TimelineLayout::row_height));
+            pair->setData(0, ChannelRole::pair_x, group.child(row)->data(0, ChannelRole::track));
+            pair->setData(0, ChannelRole::pair_y, group.child(other)->data(0, ChannelRole::track));
+            auto* x = group.child(row);
+            auto* y = group.child(other);
+            const auto place = std::min(row, other);
+            group.removeChild(x);
+            group.removeChild(y);
+            x->setText(0, QStringLiteral("X"));
+            y->setText(0, QStringLiteral("Y"));
+            group.insertChild(place, pair);
+            pair->addChildren({x, y});
+            pairs.emplace(pair, track_id(*first));
+            include(pair, *first);
+            include(pair, *second);
+            --count;
+            row = place;
+        }
+    }
     void highlight_channel() {
         const int active = channel_index();
         for (QTreeWidgetItemIterator it(hierarchy); *it; ++it) {
@@ -2615,6 +3035,7 @@ struct AnimationPanel::State {
             timeline->selected_event.reset();
             viewport.cancel_animated_mesh_gesture();
             collapsed.clear();
+            collapsed_pairs.clear();
             discard_pending();
             selected_keys.clear();
             selected_tracks.clear();
@@ -4234,6 +4655,17 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.hierarchy->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     s.hierarchy->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     s.hierarchy->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    channel_tree->row_state = [&s](const QTreeWidgetItem& item) { return s.row_state(item); };
+    channel_tree->activated = [&s](QTreeWidgetItem& item, DopesheetChannels::Part part) {
+        if (part == DopesheetChannels::Part::key) s.toggle_row_key(item);
+        else s.begin_value_edit(State::track_id(*s.row_tracks(item).front()));
+    };
+    s.value_field = new ChannelValueField(s.hierarchy->viewport());
+    s.value_field->setObjectName("dynamo.timeline.row_value");
+    s.value_field->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    s.value_field->setStyleSheet("QLineEdit { background: #11151c; border: 1px solid #4f8fc9; border-radius: 3px; padding: 0px 3px; }");
+    s.value_field->finished = [&s](bool accept, int step) { s.finish_value_edit(accept, step); };
+    s.value_field->hide();
     s.status = new QLabel(panel);
     s.status->hide();
     s.status->setTextFormat(Qt::PlainText);
@@ -4906,6 +5338,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.curve->setObjectName("dynamo.graph");
     add("animation.expand_all", "Expand All Tracks", {}, {}, [&s] {
         s.collapsed.clear();
+        s.collapsed_pairs.clear();
         s.refresh_channels();
         s.draw();
     });
@@ -4918,11 +5351,14 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     const auto expansion = [&s](QTreeWidgetItem* item, bool expanded) {
         const ObjectId group{item->data(0, Qt::UserRole).toULongLong(),
                              item->data(0, Qt::UserRole + 1).toULongLong()};
-        if (!group) return;
-        if (expanded)
-            s.collapsed.erase(group);
-        else
-            s.collapsed.insert(group);
+        if (group) {
+            if (expanded) s.collapsed.erase(group);
+            else s.collapsed.insert(group);
+        } else if (item->data(0, ChannelRole::pair_x).isValid()) {
+            const auto pair = State::track_id(*s.row_tracks(*item).front());
+            if (expanded) s.collapsed_pairs.erase(pair);
+            else s.collapsed_pairs.insert(pair);
+        } else return;
         QTimer::singleShot(0, &s.panel, [&s] {
             s.refresh_channels();
             s.draw();
@@ -4939,12 +5375,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.timeline->selection_changed();
         }
         s.selected_tracks.clear();
-        for (const auto* item : s.hierarchy->selectedItems()) {
-            const auto index = item->data(0, Qt::UserRole + 2);
-            if (index.isValid()) s.selected_tracks.insert(State::track_id(s.data->tracks[static_cast<std::size_t>(index.toInt())]));
-        }
+        for (const auto* item : s.hierarchy->selectedItems())
+            for (const auto* track : s.row_tracks(*item)) s.selected_tracks.insert(State::track_id(*track));
         if (const auto* primary = s.hierarchy->currentItem()) {
-            const auto index = primary->data(0, Qt::UserRole + 2);
+            auto index = primary->data(0, ChannelRole::track);
+            if (!index.isValid()) index = primary->data(0, ChannelRole::pair_x);
             if (index.isValid() && s.channels->findData(index) >= 0)
                 s.channels->setCurrentIndex(s.channels->findData(index));
         }
@@ -5735,6 +6170,189 @@ bool AnimationPanel::exercise_setup_preview() {
     if (!project.execute(DeleteObject{created->created_objects.front()})) return fail(__LINE__);
     refresh();
     qInfo("Clip preview verified play, pause, stop, tab changes and an unchanged setup");
+    return true;
+}
+
+bool AnimationPanel::exercise_row_controls() {
+    const auto fail = [](int line) { qWarning() << "Channel row controls failed" << line; return false; };
+    auto& s = *state_;
+    using Key = ChannelRowState::Key;
+    s.viewport.new_project();
+    auto& project = s.viewport.document();
+    const auto setup = Transform2D::from_components({40, 20}, std::numbers::pi / 2, {1, 1});
+    const auto rig = project.execute(std::array<ProjectCommand, 3>{
+        CreateObject{"Row rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Row bone", rig_transaction_ref(0), setup, {}, BoneDefinition{}},
+        CreateObject{"Row slot", rig_transaction_ref(1), {}, {}, SlotDefinition{}}});
+    if (!rig) return fail(__LINE__);
+    const auto bone = rig->created_objects[1], slot = rig->created_objects[2];
+    constexpr auto end = animation_ticks_per_second;
+    AnimationDefinition clip{rig->created_objects[0], end, 24};
+    clip.tracks.push_back({bone, AnimationChannel::translation_x, {{1, 0, 0.0}, {2, end, 10.0}}});
+    clip.tracks.push_back({bone, AnimationChannel::rotation, {{3, 0, 0.0}, {4, end, std::numbers::pi / 2}}});
+    clip.tracks.push_back({bone, AnimationChannel::translation_y, {{5, 0, 0.0}}});
+    clip.tracks.push_back({slot, AnimationChannel::tint_a, {{6, 0, 1.0}}});
+    clip.tracks.push_back({slot, AnimationChannel::attachment, {{7, 0, std::string{}, Interpolation::stepped}}});
+    clip.tracks.push_back({slot, AnimationChannel::draw_order, {{8, 0, 0.0, Interpolation::stepped}}});
+    if (!project.execute(CreateObject{"Row clip", {}, {}, {}, std::move(clip)})) return fail(__LINE__);
+    refresh();
+    if (!s.actions.invoke("workspace.animation") || !s.animating() || !s.data) return fail(__LINE__);
+    s.auto_key = false;
+    auto* tabs = findChild<QTabWidget*>();
+    tabs->setCurrentWidget(s.dope_scroll);
+    if (!s.actions.invoke("animation.expand_all")) return fail(__LINE__);
+    s.seek(end / 2);
+    s.draw();
+    QCoreApplication::processEvents();
+    auto& tree = static_cast<DopesheetChannels&>(*s.hierarchy);
+    using Part = DopesheetChannels::Part;
+    const auto pair_row = [&]() -> QTreeWidgetItem* {
+        for (auto* item = tree.topLevelItem(0); item; item = tree.itemBelow(item))
+            if (item->data(0, ChannelRole::pair_x).isValid()) return item;
+        return nullptr;
+    };
+    const auto click = [&](QTreeWidgetItem* item, Part part) {
+        if (!item) return false;
+        const auto row = tree.visualItemRect(item);
+        const QPointF at((part == Part::key ? tree.key_rect(row) : tree.value_rect(row)).center());
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, at, tree.viewport()->mapToGlobal(at), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, {});
+            QCoreApplication::sendEvent(tree.viewport(), &event);
+        }
+        return true;
+    };
+    const auto state = [&](const State::TrackId& channel) {
+        const auto* item = s.track_row(channel);
+        return item ? s.row_state(*item) : ChannelRowState{};
+    };
+    const auto type = [&](const State::TrackId& channel, const QString& text, int key = Qt::Key_Return) {
+        if (!click(s.track_row(channel), Part::value) || !s.value_edit || s.value_field->isHidden()) return false;
+        s.value_field->setText(text);
+        QKeyEvent press(QEvent::KeyPress, key, {});
+        QCoreApplication::sendEvent(s.value_field, &press);
+        return true;
+    };
+    const auto local = [&] { return s.viewport.authoring_transform(bone).value_or(Transform2D{}); };
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    const State::TrackId x{bone, AnimationChannel::translation_x}, y{bone, AnimationChannel::translation_y},
+        turn{bone, AnimationChannel::rotation}, alpha{slot, AnimationChannel::tint_a}, image{slot, AnimationChannel::attachment},
+        order{slot, AnimationChannel::draw_order};
+
+    // X and Y share one row, the rows stay level with their keys and each shows its value at the playhead.
+    auto* pair = pair_row();
+    if (!pair || pair->text(0) != "Translate" || pair->childCount() != 2 || pair->child(0)->text(0) != "X" ||
+        pair->child(1)->text(0) != "Y" || pair->child(1)->toolTip(0) != "Row rig / Row bone / Translate Y") return fail(__LINE__);
+    const auto text = [&](AnimationChannel channel, double value) { return State::channel_text(channel, value); };
+    if (state(x).value != text(x.second, 5) || state(turn).value != text(turn.second, std::numbers::pi / 4) ||
+        !state(turn).value.endsWith(QChar(0xb0)) || state(x).key != Key::none || !state(image).value.isEmpty() ||
+        !state(image).controls || !s.row_state(*pair).value.isEmpty() ||
+        !pair->child(0)->data(0, Qt::AccessibleDescriptionRole).toString().contains("Value " + state(x).value)) return fail(__LINE__);
+    for (std::size_t i = 0; i < s.timeline->lanes.size(); ++i) {
+        const auto* item = s.track_row(State::track_id(*s.timeline->lanes[i].track));
+        if (!item || tree.viewport()->mapToGlobal(tree.visualItemRect(item).center()).y() !=
+                s.timeline->mapToGlobal(QPoint(0, s.timeline->lane_center(i))).y()) return fail(__LINE__);
+    }
+    // Every second row has the lighter background, in the list and beside its keys.
+    QImage list(tree.viewport()->size(), QImage::Format_RGB32), keys(s.timeline->size(), QImage::Format_RGB32);
+    tree.viewport()->render(&list);
+    s.timeline->render(&keys);
+    for (int row = 0; row < s.timeline->hierarchy_rows; ++row) {
+        const auto* lane = s.track_row(State::track_id(*s.active_track()));
+        const auto top = row * TimelineLayout::row_height;
+        if (lane && tree.visualItemRect(lane).top() == top) continue;
+        const auto beside = keys.pixelColor(1, s.timeline->header_height() + top + 2);
+        if ((beside == stripe_color()) != striped_row(row) ||
+            (list.pixelColor(1, top + 2) == stripe_color()) != striped_row(row)) return fail(__LINE__);
+    }
+
+    // Without Auto Key a typed value is an unkeyed pose of that channel only, in the clip's own units.
+    const auto revision = project.revision();
+    if (!type(turn, "400") || project.revision() != revision || s.pending.size() != 1 || state(turn).key != Key::changed ||
+        state(turn).value != text(turn.second, 400 * std::numbers::pi / 180) ||
+        !near(local().linear.m00, setup.linear.m00 * std::cos(400 * std::numbers::pi / 180) +
+                                  setup.linear.m01 * std::sin(400 * std::numbers::pi / 180))) return fail(__LINE__);
+    if (!type(x, "7,5") || s.pending.size() != 2 || !near(local().translation.x, 47.5) || state(y).key != Key::none)
+        return fail(__LINE__);
+    if (!s.actions.invoke("history.undo") || !near(local().translation.x, 45) || s.pending.size() != 1) return fail(__LINE__);
+    if (!s.actions.invoke("history.redo") || !near(local().translation.x, 47.5)) return fail(__LINE__);
+    // Text that is no number, a value outside its range, Escape and an unchanged field all keep the value.
+    if (!type(x, "abc") || !near(local().translation.x, 47.5) || !type(order, "1.5") || s.pending.contains(order) || state(order).value != "0" ||
+        !type(x, "99", Qt::Key_Escape) || !near(local().translation.x, 47.5) || s.value_edit || !s.value_field->isHidden() ||
+        !type(alpha, "1") || s.pending.contains(alpha)) return fail(__LINE__);
+    // Another application leaves the open field alone. Leaving it for another control accepts the value.
+    if (!click(s.track_row(x), Part::value)) return fail(__LINE__);
+    s.value_field->setText("6");
+    QFocusEvent away(QEvent::FocusOut, Qt::ActiveWindowFocusReason), left(QEvent::FocusOut, Qt::MouseFocusReason);
+    QCoreApplication::sendEvent(s.value_field, &away);
+    if (!s.value_edit || !near(local().translation.x, 47.5)) return fail(__LINE__);
+    QCoreApplication::sendEvent(s.value_field, &left);
+    if (s.value_edit || !near(local().translation.x, 46)) return fail(__LINE__);
+    // Tab accepts the value and opens the next row.
+    if (!type(x, "8", Qt::Key_Tab) || !near(local().translation.x, 48) || !s.value_edit || s.value_edit->track != y)
+        return fail(__LINE__);
+    s.finish_value_edit(false);
+    // A frame change drops the unkeyed values as before.
+    s.seek(0);
+    s.draw();
+    if (!s.pending.empty() || state(x).key != Key::all || s.row_state(*pair_row()).key != Key::all) return fail(__LINE__);
+    s.seek(end / 2);
+    s.draw();
+
+    // The key button adds one key, removes it again, and each step is one Undo.
+    const auto original = project.object(s.id);
+    if (!click(s.track_row(x), Part::key) || state(x).key != Key::all || state(y).key != Key::none ||
+        s.row_state(*pair_row()).key != Key::some || project.revision() != revision + 1) return fail(__LINE__);
+    if (!click(pair_row(), Part::key) || s.row_state(*pair_row()).key != Key::all || state(y).key != Key::all) return fail(__LINE__);
+    if (!click(pair_row(), Part::key) || state(x).key != Key::none || state(y).key != Key::none ||
+        project.object(s.id) != original) {
+        // Key identities advance, so only the keys have to match.
+        const auto current = project.object(s.id);
+        if (std::get<AnimationDefinition>(current->rig).tracks != std::get<AnimationDefinition>(original->rig).tracks)
+            return fail(__LINE__);
+    }
+    if (!s.actions.invoke("history.undo") || state(x).key != Key::all || state(y).key != Key::all ||
+        !s.actions.invoke("history.undo") || state(y).key != Key::none || !s.actions.invoke("history.undo") ||
+        state(x).key != Key::none || project.object(s.id) != original) return fail(__LINE__);
+    if (!click(s.track_row(image), Part::key) || state(image).key != Key::all || !s.actions.invoke("history.undo"))
+        return fail(__LINE__);
+    // The button keys an unkeyed value. With Auto Key typing writes the key itself, for that channel only.
+    if (!type(x, "-3") || state(x).key != Key::changed || !click(s.track_row(x), Part::key) || state(x).key != Key::all ||
+        state(x).value != text(x.second, -3) || !s.pending.empty() || !s.actions.invoke("history.undo")) return fail(__LINE__);
+    s.auto_key = true;
+    const auto before_auto = project.revision();
+    if (!type(x, "12") || project.revision() != before_auto + 1 || state(x).key != Key::all || state(y).key != Key::none ||
+        !near(local().translation.x, 52) || !s.actions.invoke("history.undo") || !type(alpha, "0.5") ||
+        state(alpha).key != Key::all || !near(s.channel_number(alpha).value_or(0), 0.5) || !s.actions.invoke("history.undo"))
+        return fail(__LINE__);
+    s.auto_key = false;
+
+    // A closed pair hides its rows and keeps their keys on its own row.
+    pair_row()->setExpanded(false);
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    if (s.track_row(x) || pair_row()->isExpanded() || s.collapsed_pairs.size() != 1 ||
+        std::ranges::none_of(s.timeline->bone_keys, [&](const auto& row) {
+            return !row.bone && row.times == std::vector<AnimationTick>{0, end};
+        })) return fail(__LINE__);
+    if (!s.actions.invoke("animation.expand_all")) return fail(__LINE__);
+    if (!s.track_row(x)) return fail(__LINE__);
+    // Graph lists every numeric channel with the same controls.
+    tabs->setCurrentWidget(s.graph_page);
+    QCoreApplication::processEvents();
+    if (pair_row() || !s.track_row(x) || state(x).value != text(x.second, 5) ||
+        !click(s.track_row(x), Part::key) || state(x).key != Key::all || !s.actions.invoke("history.undo")) return fail(__LINE__);
+    tabs->setCurrentWidget(s.dope_scroll);
+    // Setup shows the rows without editing them.
+    const auto last = project.revision();
+    if (!s.actions.invoke("workspace.rigging") || state(x).enabled) return fail(__LINE__);
+    s.begin_value_edit(x);
+    s.toggle_row_key(*s.track_row(x));
+    if (s.value_edit || project.revision() != last) return fail(__LINE__);
+    // The next checks share this project and expect their own clip to become current.
+    if (!project.execute(DeleteObject{s.id})) return fail(__LINE__);
+    refresh();
+    qInfo("Channel row values, key buttons and X and Y groups verified");
     return true;
 }
 

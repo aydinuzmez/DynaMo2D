@@ -180,6 +180,14 @@ the viewport and never covers the artwork.
 - The header row starts at the left with Auto Key, Key, clip, New, frame, length and frame rate. Playback sits
   above the channel list. The ruler, event row and keys sit on the right.
 - The **All Keys** row carries the channel filter and Expand All beside its label.
+- Each channel row shows its value at the playhead and a key button. The value is the one the keys store, relative to
+  the setup pose for bones. Click it to type. Enter, Tab or leaving the field accepts, Escape drops the text. The result
+  is an unkeyed change, or a key with Auto Key. The button is filled when the row has a key at the playhead and
+  amber for an unkeyed change. It adds, updates or removes that key. Image rows have the button only.
+- X and Y of one property share a group row in the Dopesheet when both have a track. Its button covers both. Graph
+  keeps one row per curve with the same controls. A narrow channel list hides the values first.
+- Every second row has a slightly lighter background that runs from the channel list through the keys. The active
+  channel keeps its own color.
 - The footer switches Dopesheet and Graph and sets Stepped, Linear or Bezier between keys. It also holds zoom,
   the time scroll bar and Options.
 - **Options** holds Repeat, Speed, Loop range, Snap to frames, Lock channel selection, Move later keys too,
