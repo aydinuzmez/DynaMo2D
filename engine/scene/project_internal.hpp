@@ -39,7 +39,8 @@ struct Project::State {
     DocumentId document;
     std::uint64_t identity_scope;
     std::uint64_t next_id = 1;
-    std::set<std::uint64_t> issued_scopes;
+    /// Allocation scopes with the position in which they were issued. A larger position is newer.
+    std::map<std::uint64_t, std::size_t> issued_scopes;
     Revision revision = 0;
     Revision token = 0;
     Revision saved_token = 0;

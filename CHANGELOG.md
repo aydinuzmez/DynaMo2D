@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Objects added after a project is reopened now go last among their siblings in the hierarchy. Before, they could appear at a random place in the list.
 - Mesh and Weights now select bones without moving them. Test pose, or a transform tool you choose there, still moves them. A right click in these tabs ends the brush or mesh tool and no longer turns on Rotate.
 - Rows in the Animation panel now show their value at the playhead and a key button. Click a value to type a new one, or drag the row right to raise it and left to lower it. X and Y share a group in the Dopesheet, and every second row has a lighter background.
 - Animate now gives the viewport more room in small windows. The Animation panel opens lower and can be made smaller. Saved layouts keep their sizes until you choose Restore Default Layout.

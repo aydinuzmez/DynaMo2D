@@ -1,6 +1,7 @@
 #include "foundation/project_format.hpp"
 #include "foundation/skeleton.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <random>
@@ -207,6 +208,75 @@ TEST_F(ProjectFile, SiblingOrderingRoundTripsWithoutChangingRigEvaluationOrder) 
     EXPECT_EQ((*reopened)->ordered_children(right), (std::vector{third, second, anchor}));
     EXPECT_EQ((*reopened)->traversal(), project.traversal());
     EXPECT_EQ(ProjectFormat::encode(**reopened).value(), ProjectFormat::encode(project).value());
+}
+
+TEST(ProjectFormat, NewSiblingsStayLastAfterReopening) {
+    Project original;
+    const auto rig = original.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}})->created_objects.front();
+    std::vector<ObjectId> bones;
+    for (const auto* name : {"One", "Two", "Three"})
+        bones.push_back(original.execute(CreateObject{name, rig, {}, {}, BoneDefinition{}})->created_objects.front());
+    const auto text = ProjectFormat::encode(original).value();
+    bool before = false, after = false;
+    // Each load takes a random scope, so the new identity sorts on either side of the old ones.
+    for (int round = 0; round < 64 && !(before && after); ++round) {
+        const auto loaded = ProjectFormat::decode(text);
+        ASSERT_TRUE(loaded);
+        auto& project = **loaded;
+        const auto older = project.object(bones.front());
+        auto expected = bones;
+        for (const auto* name : {"Four", "Five"}) {
+            expected.push_back(project.execute(CreateObject{name, rig, {}, {}, BoneDefinition{}})->created_objects.front());
+            EXPECT_EQ(project.ordered_children(rig), expected);
+        }
+        (expected.back() < bones.front() ? before : after) = true;
+        // The older siblings keep their records.
+        EXPECT_EQ(project.object(bones.front()), older);
+        const auto saved = ProjectFormat::encode(project).value();
+        const auto reopened = ProjectFormat::decode(saved).value();
+        EXPECT_EQ(reopened->ordered_children(rig), expected);
+        EXPECT_EQ(ProjectFormat::encode(*reopened).value(), saved);
+        ASSERT_TRUE(project.undo() && project.undo());
+        EXPECT_EQ(project.ordered_children(rig), bones);
+        ASSERT_TRUE(project.redo() && project.redo());
+        EXPECT_EQ(project.ordered_children(rig), expected);
+    }
+    EXPECT_TRUE(before && after);
+    // Every later session appends to the order that the earlier ones left.
+    auto project = ProjectFormat::decode(text).value();
+    auto expected = bones;
+    for (int session = 0; session < 12; ++session) {
+        expected.push_back(project->execute(CreateObject{"Next", rig, {}, {}, BoneDefinition{}})->created_objects.front());
+        EXPECT_EQ(project->ordered_children(rig), expected);
+        project = ProjectFormat::decode(ProjectFormat::encode(*project).value()).value();
+    }
+    EXPECT_EQ(project->ordered_children(rig), expected);
+}
+
+TEST(ProjectFormat, CopiesFollowTheirSourceAfterReopening) {
+    Project original;
+    const auto rig = original.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}})->created_objects.front();
+    std::vector<ObjectId> bones;
+    for (const auto* name : {"One", "Two", "Three"})
+        bones.push_back(original.execute(CreateObject{name, rig, {}, {}, BoneDefinition{}})->created_objects.front());
+    const auto plain = ProjectFormat::encode(original).value();
+    ASSERT_TRUE(original.execute(OrderObjects{{bones[2]}, rig, bones[0]}));
+    const auto ranked = ProjectFormat::encode(original).value();
+    for (int round = 0; round < 16; ++round) {
+        // A copy of an unranked bone goes last. A copy of a ranked bone comes right after its source.
+        for (const bool order : {false, true}) {
+            const auto project = ProjectFormat::decode(order ? ranked : plain).value();
+            const auto before = project->ordered_children(rig);
+            const auto made = project->execute(DuplicateHierarchy{{bones[0]}});
+            ASSERT_TRUE(made);
+            const auto now = project->ordered_children(rig);
+            ASSERT_EQ(now.size(), 4U);
+            const auto copy = std::ranges::find_if(now, [&](ObjectId id) { return !std::ranges::contains(bones, id); });
+            EXPECT_EQ(copy - now.begin(), order ? 2 : 3);
+            ASSERT_TRUE(project->undo());
+            EXPECT_EQ(project->ordered_children(rig), before);
+        }
+    }
 }
 
 TEST(ProjectFormat, AllocationAfterLoadingKeepsExistingIdentity) {

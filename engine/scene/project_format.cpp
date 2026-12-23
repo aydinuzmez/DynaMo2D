@@ -228,7 +228,9 @@ ProjectResult<std::string> ProjectFormat::encode(const Project& project) {
         }
     }
     Json scopes = Json::array();
-    for (const auto scope : source.issued_scopes) {
+    std::vector<std::uint64_t> issued(source.issued_scopes.size());
+    for (const auto& [scope, position] : source.issued_scopes) issued[position] = scope;
+    for (const auto scope : issued) {
         scopes.push_back(hex_id(ObjectId{scope, 1}).substr(0, 16));
     }
     const Json encoded{
@@ -277,7 +279,7 @@ ProjectResult<std::unique_ptr<Project>> ProjectFormat::decode(std::string_view t
             if (std::from_chars(begin, begin + 16, scope, 16).ec != std::errc{} || !scope) {
                 return fail(invalid_id, "Invalid allocation scope");
             }
-            if (!target.issued_scopes.insert(scope).second) return fail(duplicate, "Duplicate allocation scope");
+            if (!target.issued_scopes.emplace(scope, target.issued_scopes.size()).second) return fail(duplicate, "Duplicate allocation scope");
         }
         for (const auto& item : assets) {
             fields(item, {"id", "path", "metadata"}, {"linked"});

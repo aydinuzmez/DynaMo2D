@@ -284,10 +284,13 @@ ProjectResult<Transform2D> world_for(ObjectId id, Read read, std::map<ObjectId, 
 } // namespace
 
 namespace {
-void sort_sibling_order(std::vector<ObjectId>& ids, const auto& read) {
+/// Ranked siblings come first. Others, and equal ranks, follow the order of creation: random allocation scopes
+/// do not sort by age, so their issue position decides. A scope without a position belongs to this session.
+void sort_sibling_order(std::vector<ObjectId>& ids, const std::map<std::uint64_t, std::size_t>& scopes, const auto& read) {
     const auto rank = [&](ObjectId id) {
         const auto& order = read(id)->sibling_order;
-        return std::tuple{!order.has_value(), order.value_or(0), id};
+        const auto* age = lookup(scopes, id.scope);
+        return std::tuple{!order.has_value(), order.value_or(0), age ? *age : scopes.size(), id};
     };
     std::ranges::sort(ids, {}, rank);
 }
@@ -623,7 +626,7 @@ struct Project::State::Draft {
                 return moved;
         }
         auto prior = children(command.parent);
-        sort_sibling_order(prior, [this](ObjectId id) { return object(id); });
+        sort_sibling_order(prior, base.issued_scopes, [this](ObjectId id) { return object(id); });
         auto order = prior;
         std::erase_if(order, [&](ObjectId id) { return moving.contains(id); });
         const auto position = command.before ? std::ranges::find(order, command.before) : order.end();
@@ -1676,7 +1679,7 @@ std::vector<ObjectId> Project::children(ObjectId parent) const {
 
 std::vector<ObjectId> Project::ordered_children(ObjectId parent) const {
     auto result = children(parent);
-    sort_sibling_order(result, [&](ObjectId id) { return lookup(state_->objects, id); });
+    sort_sibling_order(result, state_->issued_scopes, [&](ObjectId id) { return lookup(state_->objects, id); });
     return result;
 }
 
@@ -1823,9 +1826,9 @@ ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> comm
     journal.bytes = journal_bytes(journal);
     std::list<Journal> prepared;
     prepared.push_back(std::move(journal));
-    std::set<std::uint64_t> scopes;
+    std::map<std::uint64_t, std::size_t> scopes;
     if (draft.next != state.next_id && !state.issued_scopes.contains(state.identity_scope)) {
-        scopes.insert(state.identity_scope);
+        scopes.emplace(state.identity_scope, state.issued_scopes.size());
     }
     const auto event = state.publish(prepared.back(), EditKind::transaction);
     state.issued_scopes.merge(scopes);

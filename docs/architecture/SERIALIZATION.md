@@ -1,6 +1,6 @@
 # Serialization
 
-Version 1 is human-readable UTF-8 JSON. The root carries `format: "foundation-project"`, integer version and revision, document ID, metadata, settings, objects, assets and the historical allocation scopes. Objects and assets are sorted by persistent ID. Keys have stable lexical ordering. References use hexadecimal IDs or JSON null. Affine arrays retain the full 2 × 2 linear part and translation.
+Version 1 is human-readable UTF-8 JSON. The root carries `format: "foundation-project"`, integer version and revision, document ID, metadata, settings, objects, assets and the historical allocation scopes. Objects and assets are sorted by persistent ID. Allocation scopes are written in the order in which they were issued. Files from earlier versions list them in numeric order, which readers accept as the issue order. Keys have stable lexical ordering. References use hexadecimal IDs or JSON null. Affine arrays retain the full 2 × 2 linear part and translation.
 
 The format adapter uses the pinned MIT-licensed nlohmann JSON port. It rejects malformed or duplicate members, unsupported versions, invalid IDs, bad references, disallowed paths and hierarchy cycles. Reads and writes are limited to 256 MiB and input nesting to depth 64. Load builds a new document and validates before publishing it to the caller. A valid file starts with empty history and a clean checkpoint.
 
@@ -32,7 +32,7 @@ A sparse FFD record binds its object ID to a vertex of its parent mesh. Warp-poi
 
 ## Version 6 presentation order
 
-An explicitly ordered sibling may have an unsigned `sibling_order` rank in its object record. Objects in the file remain sorted by persistent ID. Within a parent, ranked siblings precede unranked siblings. Equal ranks break ties by ID. Documents from versions 1–5 load with all siblings initially unranked and retain their ID-based order. The writer emits version 6 when a record has an explicit rank.
+An explicitly ordered sibling may have an unsigned `sibling_order` rank in its object record. Objects in the file remain sorted by persistent ID. Within a parent, ranked siblings precede unranked siblings. Equal ranks and unranked siblings follow the issue order of their allocation scopes, then the sequence in their IDs, so objects from later sessions come later. Documents from versions 1–5 load with all siblings initially unranked and retain their order. The writer emits version 6 when a record has an explicit rank.
 
 ### Attachment UV transforms
 
