@@ -11,7 +11,8 @@ The animator says what should change, sees the result on the character, and deci
 - The headless MCP host reads rigs, clips and evaluated poses. It stages renames and animation keys. It opens a project file, not the project in the running editor.
 - The Python console already prepares commands, shows them as text and applies them as one Undo step against the reviewed revision.
 - The Command API validates groups of edits, checks the expected revision and undoes a group as one step.
-- Two skill drafts exist in `mcp/skills`. The agent can carry them out as key proposals, but cannot see rendered frames.
+- An agent has to submit an analysis of a clip before the host accepts keys for it.
+- Three skill drafts exist in `mcp/skills`. The agent can carry them out as key proposals, but cannot see rendered frames.
 
 The panel needs a wider set of tools and a connection to the open project. It does not need a second way to edit.
 
@@ -24,6 +25,7 @@ A tab beside Properties and Controls, closed by default.
 | Header | Connected program, and a menu to connect and disconnect |
 | Context line | What the agent can see: the selected objects, the clip and the frame. Each item can be removed |
 | Skills | The skills that a connected agent can read, with name, description, version and source |
+| Analysis | What the agent found out about the clip before its first proposal: action, view, character, missing parts and questions |
 | Proposals | One card for each suggested change |
 
 The conversation is not in DynaMo. It stays in the program that the animator already uses, such as Claude or Codex.
@@ -40,7 +42,7 @@ A skill is written guidance, such as the animation principles or a walk cycle. T
 - A project skill is new text from someone else when a project comes from outside. It stays off until the animator turns it on. A skill with a script is marked and never runs from this panel.
 - The list shows what the agent can read. DynaMo cannot promise that the agent follows it.
 
-The first skills are `animation-principles` and `walk-cycle`. Faces and emotions, rig setup and a review skill follow later.
+The first skills are `animation-analysis`, `animation-principles` and `walk-cycle`. Faces and emotions, rig setup and a review skill follow later.
 
 ## Flow
 

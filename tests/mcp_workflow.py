@@ -60,7 +60,7 @@ def run():
         # The shipped skills load together, describe themselves and arrive as text with lines.
         shipped = Path(__file__).resolve().parent.parent / "mcp" / "skills"
         names = sorted(path.stem for path in shipped.glob("*.json"))
-        assert names == ["animation-principles", "walk-cycle"]
+        assert names == ["animation-analysis", "animation-principles", "walk-cycle"]
         flags = [flag for name in names for flag in ("--skill", shipped / f"{name}.json")]
         result = session(flags, [request(1, "prompts/list"),
                                  *(request(2 + i, "prompts/get", {"name": name}) for i, name in enumerate(names))])

@@ -22,7 +22,7 @@ The [project edit schema](../api/schemas/project-edit.schema.json) describes typ
 
 Build with `FOUNDATION_MCP=ON` and run `foundation_headless mcp PROJECT`. Use `--skill MANIFEST` for an explicitly selected JSON skill or `--project-skills` to discover manifests under the project's `.dynamo-skills` directory. Manifests declare a unique `name`, a `version`, a `prompt` as one text or a list of lines, an optional `description` for lists, optional exact-version `dependencies` and an optional trusted Python `script`. Discovery exposes prompts without executing scripts.
 
-DynaMo ships two skill drafts in `mcp/skills`: `animation-principles` and `walk-cycle`, which depends on the first. Load each with `--skill`. They contain guidance only and no script. Their effect on the quality of an animation has not been measured.
+DynaMo ships three skill drafts in `mcp/skills`: `animation-analysis`, `animation-principles`, which depends on it, and `walk-cycle`, which depends on both. Load each with `--skill`. They contain guidance only and no script. Their effect on the quality of an animation has not been measured.
 
 ### Animation tools
 
@@ -31,10 +31,13 @@ DynaMo ships two skill drafts in `mcp/skills`: `animation-principles` and `walk-
 | `read_rig` | Bones, slots, images, constraints and controls of a rig, the channels that can be keyed, and its clips. Without an argument it returns the only rig or a list of rigs |
 | `read_clip` | Length, frame rate, loop, events and keys by frame |
 | `read_poses` | Start, end and heading of bones on up to 120 frames, evaluated with constraints on the master rig with its setup skin |
+| `submit_analysis` | Records the action, view, character, style, rig findings, missing parts, deformation and plan of a clip |
 | `preview_animation` | Stages keys for a clip, or a new clip with keys, on a private copy |
 | `apply_plan` | Applies the current plan. Available with `--allow-apply` only |
 
-The tools use whole frames, degrees for rotation and shear, and channel names such as `move_x`, `rotation`, `image` and `target_x`. `preview_animation` takes `clip` or `new_clip`, up to 256 ordered `steps` and `join_loop`. A step has `keys` with `part`, `channel`, `frame`, `value` and an optional `curve` (`smooth`, `linear` or `stepped`), or `remove`, or `copy` with `from`, `until`, `to`, `sides` (`same`, `opposite` or `mirrored`) and `parts`. A step writes or copies up to 2000 keys and a message has up to 1 MiB. Smooth curves come from the same calculation as in the editor.
+The tools use whole frames, degrees for rotation and shear, and channel names such as `move_x`, `rotation`, `image` and `target_x`. `preview_animation` takes `clip` or `new_clip`, up to 256 ordered `steps` and `join_loop`. A step has `keys` with `part`, `channel`, `frame`, `value` and an optional `curve` (`smooth`, `linear` or `stepped`), or `remove`, or `copy` with `from`, `until`, `to`, `sides` (`same`, `opposite` or `mirrored`) and `parts`. A step writes or copies up to 2000 keys and a message has up to 1 MiB. Bone translation follows the axes of the parent, and `read_rig` gives their direction as `move_x_direction`. Smooth curves come from the same calculation as in the editor.
+
+An agent has to analyze a clip before it proposes keys for it. In each session it reads the rig with `read_rig` and answers every point of `submit_analysis` for that clip, or `preview_animation` is refused. A guessed view needs a question to the animator. The host returns the answers so that they can be shown. It cannot check that they are true or that the animator was asked.
 
 Pass the returned `plan` number to `read_clip` and `read_poses` to inspect the result before Apply. One plan is open at a time, and a refused proposal also withdraws the plan before it. Apply commits one `EditAnimationKeys` or `CreateObject` command, and a new clip gets its lasting identity then, in `created`.
 

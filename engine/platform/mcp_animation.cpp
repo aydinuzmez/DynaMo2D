@@ -168,6 +168,9 @@ Json describe_rig(const Project& project, ObjectId rig) {
                 part["end"] = {rounded(tip.x), rounded(tip.y)};
                 part["world_rotation"] = rounded(heading(*world));
             }
+            // Bones move along the axes of their parent, which often lies along a limb.
+            const auto parent = project.world_transform(record->parent);
+            part["move_x_direction"] = parent ? rounded(heading(*parent)) : 0.0;
             parts.push_back(std::move(part));
             continue;
         }
@@ -199,7 +202,9 @@ Json describe_rig(const Project& project, ObjectId rig) {
     }
     Json result{{"rig", id_string(rig)}, {"name", root->name}, {"parts", std::move(parts)}, {"clips", std::move(clips)},
                 {"bone_channels", Json(std::vector<std::string>(channel_names.begin(), channel_names.begin() + 7))},
-                {"units", "X right, Y up, angles in degrees and counterclockwise. Bone keys are relative to the setup."}};
+                {"units", "Positions have X right and Y up. Angles are in degrees, counterclockwise. Bone keys are relative to the setup. move_x goes "
+                          "in the move_x_direction of the bone, 0 is right and 90 is up, and move_y goes 90 degrees further. IK target "
+                          "positions are absolute"}};
     if (points) result["deform_points"] = points;
     return result;
 }

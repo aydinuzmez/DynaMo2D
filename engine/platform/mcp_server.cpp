@@ -2,6 +2,7 @@
 #include "../scene/project_json.hpp"
 #include "mcp_animation.hpp"
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <fstream>
 #include <initializer_list>
@@ -19,6 +20,10 @@ constexpr std::string_view uri = "dynamo://project/snapshot";
 constexpr std::size_t max_manifest = 64 * 1024;
 /// Room for the keys of a whole clip.
 constexpr std::size_t max_message = 1024 * 1024;
+
+/// Where a character is seen from, and how the agent knows it.
+constexpr std::array<std::string_view, 8> views{"side", "front", "back", "three_quarter", "isometric", "above", "mixed", "other"};
+constexpr std::array<std::string_view, 3> view_bases{"animator", "images", "guess"};
 
 void send(const Json& response) { std::cout << response.dump() << '\n' << std::flush; }
 
@@ -98,6 +103,40 @@ public:
         return mcp::describe_poses(viewed(args), identity(args, "clip"), frames, part_set(args));
     }
 
+    /// Records what an agent found out before it animates a clip. A proposal needs it. The host checks that every point is
+    /// answered and that the rig was read. It cannot judge the answers, so it returns them for the animator to read.
+    Json submit_analysis(const Json& args) {
+        const auto text = [&](const char* name) {
+            const auto value = args.value(name, Json{});
+            const auto answer = value.is_string() ? value.get<std::string>() : std::string{};
+            if (std::ranges::count_if(answer, [](unsigned char c) { return c > ' '; }) < 3)
+                throw mcp::Refusal{std::string("The analysis has no answer for \"") + name + "\"."};
+            return answer;
+        };
+        const auto rig = identity(args, "rig");
+        if (!studied_.contains(rig)) throw mcp::Refusal{"Read this rig with read_rig first."};
+        auto clip = text("clip");
+        if (const auto id = parse_object_id(clip); id && project_->object(id)) {
+            if (mcp::find_clip(*project_, id).rig != rig) throw mcp::Refusal{"The clip belongs to another rig."};
+            clip = id_string(id);
+        }
+        for (const auto* point : {"action", "character", "style", "rig_findings", "missing", "deformation", "plan"})
+            static_cast<void>(text(point));
+        const auto view = text("view"), basis = text("view_basis");
+        if (!std::ranges::contains(views, view)) throw mcp::Refusal{"Unknown view."};
+        if (!std::ranges::contains(view_bases, basis)) throw mcp::Refusal{"\"view_basis\" is animator, images or guess."};
+        const auto questions = args.value("questions", Json::array());
+        if (!questions.is_array() || std::ranges::any_of(questions, [](const Json& item) { return !item.is_string(); }))
+            throw mcp::Refusal{"Expected a list of texts for \"questions\"."};
+        if (basis == "guess" && questions.empty())
+            throw mcp::Refusal{"The view is a guess. Look at the images or ask the animator about it."};
+        analyzed_.insert({rig, clip});
+        return {{"accepted", true}, {"clip", clip}, {"analysis", args},
+                {"next", questions.empty() ? "Show the animator a short report, then propose."
+                                           : "Show the animator a short report and the questions. Wait for the answers about the action and the view."
+                                             " For the others, say what you assume."}};
+    }
+
     Json preview_animation(const Json& args) {
         drop_plan();
         if (args.contains("clip") == args.contains("new_clip")) throw mcp::Refusal{"Name a clip or describe a new one."};
@@ -108,6 +147,10 @@ public:
         if (!create && steps.empty() && !join.get<bool>()) throw mcp::Refusal{"The proposal has no steps."};
         auto clip = identity(args, "clip");
         const auto before = create ? mcp::new_clip(*project_, args.at("new_clip")) : mcp::find_clip(*project_, clip);
+        const auto name = create ? args.at("new_clip").value("name", Json{}) : Json(id_string(clip));
+        if (!name.is_string()) throw mcp::Refusal{"The new clip needs a name."};
+        if (!analyzed_.contains({before.rig, name.get<std::string>()}))
+            throw mcp::Refusal{"Analyze this clip first. Read the rig and call submit_analysis."};
         mcp::ClipDraft draft{before, create ? 0 : project_->animation_key_watermark(clip)};
         auto notes = Json::array();
         for (std::size_t i = 0; i < steps.size(); ++i) {
@@ -125,8 +168,6 @@ public:
         auto summary = mcp::summarize(*project_, before, edits);
         std::vector<ProjectCommand> commands;
         if (create) {
-            const auto name = args.at("new_clip").value("name", Json{});
-            if (!name.is_string()) throw mcp::Refusal{"The new clip needs a name."};
             commands.emplace_back(CreateObject{name.get<std::string>(), {}, {}, {}, std::move(draft.clip)});
         } else {
             if (edits.empty()) throw mcp::Refusal{"The proposal changes nothing."};
@@ -175,7 +216,13 @@ public:
         project_ = std::move(*current);
         Json answer{{"revision", project_->revision()}, {"applied", true}};
         // A new clip gets its lasting identity here. The one in the plan belongs to the private copy.
-        for (const auto id : result->created_objects) answer["created"].push_back(id_string(id));
+        for (const auto id : result->created_objects) {
+            answer["created"].push_back(id_string(id));
+            // The analysis of a new clip stays valid for its first corrections.
+            const auto record = project_->object(id);
+            const auto* clip = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+            if (clip && analyzed_.contains({clip->rig, record->name})) analyzed_.insert({clip->rig, id_string(id)});
+        }
         return content(answer.dump());
     }
 
@@ -252,15 +299,34 @@ public:
                 "Read where bones start and end on 1 to 120 frames, after constraints. Name a plan to check its result",
                 {{"clip", text}, {"frames", {{"type", "array"}, {"items", {{"type", "number"}}}}}, {"parts", list_of_text}, {"plan", whole}},
                 Json::array({"clip", "frames"})));
+            const auto point = [](const char* description) { return Json{{"type", "string"}, {"description", description}}; };
+            tools.push_back(tool("submit_analysis",
+                "Record the analysis of a clip before the first proposal for it. Study the rig, the images and the existing clips, and "
+                "ask the animator what you cannot find out. Every point needs an answer about this character, also when it is \"none\"",
+                {{"rig", text}, {"clip", point("Identity of the clip, or the name of the new one")},
+                 {"action", point("What happens, why, where it is used, and what must be read")},
+                 {"view", choice(Json(std::vector<std::string>(views.begin(), views.end())))},
+                 {"view_basis", choice(Json(std::vector<std::string>(view_bases.begin(), view_bases.end())))},
+                 {"character", point("Body, weight, mood, stiff and soft parts")},
+                 {"style", point("What the existing clips or the animator show about the style")},
+                 {"rig_findings", point("Which parts lead, IK and its reach, meshes, warps, controls, switchable images")},
+                 {"missing", point("Bones, images or information that the action needs and the rig lacks")},
+                 {"deformation", point("Which parts bend or squash, which stay stiff, and why")},
+                 {"plan", point("Key poses with frames, contacts, timing and loop")},
+                 {"questions", list_of_text}},
+                Json::array({"rig", "clip", "action", "view", "view_basis", "character", "style", "rig_findings", "missing",
+                             "deformation", "plan"})));
             const auto key = object({{"part", text}, {"channel", text}, {"frame", whole},
                 {"value", {{"description", "Degrees for rotation and shear. Text for the image channel"}}},
-                {"curve", choice({"smooth", "linear", "stepped"})}}, Json::array({"part", "channel", "frame", "value"}));
+                {"curve", {{"type", "string"}, {"enum", {"smooth", "linear", "stepped"}},
+                    {"description", "Smooth passes through a key without a stop when the value goes on in the same direction, and is level where "
+                                    "it turns. Linear keeps one speed. Stepped holds the value"}}}}, Json::array({"part", "channel", "frame", "value"}));
             const auto removal = object({{"part", text}, {"channel", text}, {"frame", {{"type", "number"}}}},
                                         Json::array({"part", "channel", "frame"}));
             const auto copy = object({{"from", whole}, {"until", whole}, {"to", whole},
                 {"sides", choice({"same", "opposite", "mirrored"})}, {"parts", list_of_text}}, Json::array({"from", "to"}));
             tools.push_back(tool("preview_animation",
-                "Stage key changes for a clip, or a new clip with keys, without changing the project. Steps run in order. A step "
+                "Stage key changes for a clip, or a new clip with keys, without changing the project. Needs submit_analysis for that clip. Steps run in order. A step "
                 "writes keys, removes keys, or copies a frame range, for the opposite side in a side view or mirrored in a front view. "
                 "A new clip has another identity after Apply, which apply_plan returns",
                 {{"clip", text},
@@ -279,7 +345,7 @@ public:
             const auto args = params.value("arguments", Json::object());
             if (!args.is_object()) { error(-32602, "Expected tool arguments"); return; }
             if (name == "inspect_project" && args.empty()) result = content(snapshot());
-            else if (name == "read_rig" || name == "read_clip" || name == "read_poses" || name == "preview_animation") {
+            else if (name == "read_rig" || name == "read_clip" || name == "read_poses" || name == "submit_analysis" || name == "preview_animation") {
                 const auto known = [&](std::initializer_list<std::string_view> names) {
                     for (const auto& [field, value] : args.items())
                         if (!std::ranges::contains(names, field)) throw mcp::Refusal{"Unknown field \"" + field + "\"."};
@@ -289,8 +355,14 @@ public:
                     if (name == "read_rig") {
                         known({"rig"});
                         const auto rig = identity(args, "rig");
-                        if (args.contains("rig") && !rig) throw mcp::Refusal{"The rig does not exist."};
+                        if (args.contains("rig") && !rig)
+                            throw mcp::Refusal{"Give the identity of the rig. Call read_rig without arguments to list the rigs."};
                         answer = mcp::describe_rig(*project_, rig);
+                        if (answer.contains("rig")) studied_.insert(parse_object_id(answer.at("rig").get<std::string>()));
+                    } else if (name == "submit_analysis") {
+                        known({"rig", "clip", "action", "view", "view_basis", "character", "style", "rig_findings", "missing",
+                               "deformation", "plan", "questions"});
+                        answer = submit_analysis(args);
                     } else if (name == "read_clip") {
                         known({"clip", "parts", "plan"});
                         answer = mcp::describe_clip(viewed(args), identity(args, "clip"), part_set(args));
@@ -333,6 +405,9 @@ private:
     std::map<std::string, Skill> skills_;
     std::uint64_t plan_id_{};
     std::vector<ProjectCommand> pending_;
+    /// Rigs that were read, and the clips that were analyzed by identity or by the name of a new clip.
+    std::set<ObjectId> studied_;
+    std::set<std::pair<ObjectId, std::string>> analyzed_;
     /// Objects that the current plan creates.
     std::vector<ObjectId> created_;
     /// The project with the current plan carried out.

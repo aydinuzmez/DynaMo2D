@@ -3,15 +3,16 @@
   "version": "1",
   "description": "A looping walk with contact, down, passing and up poses",
   "dependencies": {
+    "animation-analysis": "1",
     "animation-principles": "1"
   },
   "prompt": [
     "# Walk cycle in DynaMo",
     "",
-    "Read the animation-principles skill first. This describes a walk in place that loops.",
+    "Read the skills animation-analysis and animation-principles first. This describes a walk in place that loops. The poses and frames are a starting point. The analysis of this character decides.",
     "",
     "## Ask or decide",
-    "- Seen from the side or from the front? From the side, the second half repeats the values on the other legs and arms. From the front, it repeats them mirrored.",
+    "- Seen from the side or from the front? From the side, the second half repeats the values on the other legs and arms. From the front, it repeats them mirrored. In any other view the far side needs its own values, and the feet follow the direction of the ground.",
     "- Speed and mood. Without an answer use a relaxed walk of 24 frames at 24 fps, two steps.",
     "- Which way does the character face? Forward is that direction. Take the sign of every rotation from the rig, not from a table.",
     "- Do the legs use IK? Then key the foot targets and leave the thigh and shin to IK.",

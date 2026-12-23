@@ -22,7 +22,8 @@
 - Drag Vertex UV and Drag Attachment UV open the texture beside the character instead of in a window, with its proportions kept.
 - An empty project shows its first steps below the viewport.
 - Connected AI agents can read rigs, clips and poses, and propose keys and new clips through MCP. The project changes only when a proposal is applied, which needs permission at startup.
-- Two skill drafts for these agents cover the animation principles and a walk cycle.
+- An agent has to analyze the action, view, character and rig of a clip before it can propose keys for it.
+- Three skill drafts for these agents cover this analysis, the animation principles and a walk cycle.
 - Fixed a crash on macOS that could occur while the first frame was drawn.
 - Paste Keys Mirrored gives a pose to the other side of the rig and reflects it left to right, for characters seen from the front.
 - Paste Keys to Opposite Side swaps a copied pose between the left and right, or front and rear, parts of a rig. Copy the first contact pose of a walk cycle and paste it halfway to get the second one.
