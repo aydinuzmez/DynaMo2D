@@ -585,7 +585,7 @@ void Workspaces::sync_paint_bone() {
         if (previous && project.object(previous)) {
             // Frame statistics leave the notice in place until this time.
             window_.statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 6000);
-            window_.statusBar()->showMessage(QStringLiteral("%1 is not bound to this mesh. Painting %2.")
+            window_.statusBar()->showMessage(QStringLiteral("%1 is not bound to this mesh. Painting %2. Bind bones adds more.")
                 .arg(viewport_.weight_influence_name(previous), paint_bone_names_.front()), 6000);
         }
     }

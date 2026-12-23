@@ -366,6 +366,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString assign_viewport_weights(WeightAssignment operation, double value = 0);
     /// Stages one cleanup preview. all_when_empty fixes the whole mesh when no vertex is selected.
     [[nodiscard]] QString stage_weight_cleanup(WeightCleanupOptions options, bool all_when_empty = false);
+    /// Stages weights that follow the nearest bone line. It applies and cancels like a cleanup.
+    [[nodiscard]] QString stage_smooth_weights(double blend, bool all_when_empty = false);
     [[nodiscard]] QString apply_weight_cleanup();
     [[nodiscard]] bool weight_cleanup_ready() const;
     void cancel_weight_cleanup();
@@ -378,8 +380,22 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString apply_weight_copy();
     [[nodiscard]] bool weight_copy_ready() const;
     void cancel_weight_copy();
-    /// Visible meshes that the Weights tool can edit, with their names.
-    [[nodiscard]] std::vector<std::pair<ObjectId, QString>> weight_meshes() const;
+    /// Visible meshes that the Weights tool can edit, with their names. Meshes without bones are optional.
+    [[nodiscard]] std::vector<std::pair<ObjectId, QString>> weight_meshes(bool without_bones = false) const;
+    /// The bones of the mesh of the Weights tool in its rig.
+    struct MeshBinding {
+        QString problem, scope;
+        std::vector<ObjectId> bound;
+        std::vector<std::pair<ObjectId, QString>> rig;
+        /// No vertex blends two bones, so automatic weights replace nothing that was painted.
+        bool unpainted = true;
+    };
+    [[nodiscard]] MeshBinding mesh_binding() const;
+    /// Binds exactly these bones as one edit and sets automatic weights when a blend is given. Returns the problem.
+    [[nodiscard]] QString bind_mesh(std::span<const ObjectId> bones, std::optional<double> blend);
+    /// While a function is set, a click in the viewport picks a bone for it and these bones are highlighted.
+    void pick_bones(std::function<void(ObjectId)> picked, std::vector<ObjectId> highlighted = {});
+    [[nodiscard]] bool picking_bones() const { return bool(bone_picked_); }
     /// The mesh attachment of the Weights tool.
     [[nodiscard]] ObjectId weight_attachment() const { return mesh_attachment_; }
     /// Selected vertices of the current topology. Empty means that a weight fix covers the whole mesh.
@@ -593,6 +609,8 @@ class Viewport final : public QWindow {
         ViewportScene::BrushWeights rows;
     };
     std::optional<WeightCleanupPreview> weight_cleanup_;
+    using WeightPlan = std::function<ProjectResult<EditMeshVertices>(const WeightTarget&, std::span<const MeshVertexId>)>;
+    [[nodiscard]] QString stage_weight_plan(const WeightPlan& plan, bool all_when_empty, const QString& unchanged);
     struct WeightCopyScope {
         QStringList siblings, dependents;
         bool operator==(const WeightCopyScope&) const = default;
@@ -722,6 +740,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] ObjectId pick_bone(Vector2 world) const;
     [[nodiscard]] bool drag_images(QEvent& event);
     bool bone_names_ = false, show_bones_ = true;
+    std::function<void(ObjectId)> bone_picked_;
+    std::vector<ObjectId> highlighted_bones_;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };
     std::vector<BoneLabelHit> bone_label_hits_;
     /// The name under the pointer in the previous frame. A click selects its bone.

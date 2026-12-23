@@ -3,12 +3,15 @@
 #include "../viewport/viewport.hpp"
 
 #include <foundation/project_format.hpp>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -16,6 +19,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <array>
+#include <utility>
 
 namespace foundation {
 namespace {
@@ -28,7 +33,29 @@ QString explain(const QString& problem) {
         return QStringLiteral("This would leave a point without a bone. Use a lower percentage or unlock a bone.");
     if (problem.contains("Locked influences exceed"))
         return QStringLiteral("More bones are locked than this limit allows.");
+    if (problem.contains("unlocked bind bone")) return QStringLiteral("Every bone is locked. Unlock one first.");
     return problem;
+}
+
+const char* title(WeightFixBar::Fix fix) {
+    switch (fix) {
+    case WeightFixBar::Fix::clean: return "Clean up weights";
+    case WeightFixBar::Fix::copy: return "Copy weights";
+    case WeightFixBar::Fix::automatic: return "Automatic weights";
+    case WeightFixBar::Fix::bind: return "Bind bones";
+    }
+    return "";
+}
+
+QIcon bound_icon(bool bound) {
+    QPixmap image(24, 24);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(QColor(bound ? "#ff9d3a" : "#8b96a5"), 2));
+    if (bound) painter.setBrush(QColor("#ff9d3a"));
+    painter.drawEllipse(QRectF(6, 6, 12, 12));
+    return QIcon(image);
 }
 } // namespace
 
@@ -89,6 +116,25 @@ WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport, std::function<bo
     source_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     source_->setMinimumContentsLength(18);
     add(copy_, QStringLiteral("From image"), source_, "dynamo.weight-fix.source");
+    bind_ = page();
+    bones_ = new QComboBox(bind_);
+    bones_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    bones_->setMinimumContentsLength(16);
+    bones_->setToolTip(QStringLiteral("Choose a bone to bind it, or to remove it when it is bound"));
+    add(bind_, QStringLiteral("Bones"), bones_, "dynamo.weight-fix.bones");
+    automatic_ = new QCheckBox(QStringLiteral("Set automatic weights"), bind_);
+    automatic_->setObjectName("dynamo.weight-fix.automatic");
+    automatic_->setToolTip(QStringLiteral("Replace the weights of the mesh. When off, new bones start without weights"));
+    bind_->layout()->addWidget(automatic_);
+    blend_row_ = page();
+    blend_ = new QDoubleSpinBox(blend_row_);
+    blend_->setRange(0, 100);
+    blend_->setDecimals(0);
+    blend_->setSingleStep(5);
+    blend_->setSuffix(QStringLiteral(" %"));
+    blend_->setValue(50);
+    blend_->setToolTip(QStringLiteral("Width of the transition between two bones, relative to their length"));
+    add(blend_row_, QStringLiteral("Blend"), blend_, "dynamo.weight-fix.blend");
     settings->addStretch(1);
 
     auto* result = new QHBoxLayout;
@@ -110,6 +156,15 @@ WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport, std::function<bo
     connect(threshold_, &QDoubleSpinBox::valueChanged, this, [this] { preview(); });
     connect(limit_, &QSpinBox::valueChanged, this, [this] { preview(); });
     connect(source_, &QComboBox::currentIndexChanged, this, [this] { preview(); });
+    connect(blend_, &QDoubleSpinBox::valueChanged, this, [this] { preview(); });
+    connect(automatic_, &QCheckBox::toggled, this, [this](bool on) {
+        if (fix_ != Fix::bind) return;
+        blend_row_->setVisible(on);
+        preview();
+    });
+    connect(bones_, &QComboBox::activated, this, [this](int index) {
+        if (index >= 0 && static_cast<std::size_t>(index) < rig_.size()) toggle_bone(rig_[static_cast<std::size_t>(index)].first);
+    });
     connect(mesh_, &QComboBox::activated, this, [this](int index) {
         if (index < 0 || static_cast<std::size_t>(index) >= meshes_.size()) return;
         viewport_.select_object(meshes_[static_cast<std::size_t>(index)].first);
@@ -124,14 +179,17 @@ WeightFixBar::WeightFixBar(QWidget* parent, Viewport& viewport, std::function<bo
 
 void WeightFixBar::open(Fix fix) {
     fix_ = fix;
-    title_->setText(fix == Fix::clean ? QStringLiteral("Clean up weights") : QStringLiteral("Copy weights"));
+    viewport_.pick_bones({});
+    viewport_.cancel_weight_cleanup();
+    viewport_.cancel_weight_copy();
+    title_->setText(QString::fromLatin1(title(fix)));
     setAccessibleName(title_->text());
     if (!viewport_.weight_tool_active() && !start_tool_()) return ask_for_mesh();
     begin();
 }
 
 void WeightFixBar::show_page(QWidget* page) {
-    for (auto* other : {choose_, clean_, copy_}) other->setVisible(other == page);
+    for (auto* other : {choose_, clean_, copy_, bind_, blend_row_}) other->setVisible(other == page);
     show();
 }
 
@@ -145,25 +203,26 @@ void WeightFixBar::ask_for_mesh() {
     waiting_ = true;
     previewed_ = false;
     apply_->setEnabled(false);
-    meshes_ = viewport_.weight_meshes();
+    meshes_ = viewport_.weight_meshes(fix_ == Fix::bind);
     mesh_->clear();
     for (const auto& [id, name] : meshes_) mesh_->addItem(name, QString::fromStdString(id_string(id)));
     mesh_->setCurrentIndex(-1);
     mesh_->setEnabled(!meshes_.empty());
     show_page(choose_);
     say(meshes_.empty() ? QStringLiteral("No visible image has a mesh with bones. Create one in Mesh first.")
-                        : QStringLiteral("Choose the image to fix here, or select its mesh in the hierarchy."));
+                        : QStringLiteral("Choose the image here, or select its mesh in the hierarchy."));
     timer_->start();
     if (!meshes_.empty()) mesh_->setFocus(Qt::OtherFocusReason);
 }
 
 void WeightFixBar::begin() {
     waiting_ = false;
-    show_page(fix_ == Fix::clean ? clean_ : copy_);
+    show_page(fix_ == Fix::clean ? clean_ : fix_ == Fix::copy ? copy_ : fix_ == Fix::bind ? bind_ : blend_row_);
     // The viewport drops previews when it loses the focus, so move the focus first.
-    auto* first = fix_ == Fix::clean ? static_cast<QWidget*>(threshold_) : source_;
-    first->setFocus(Qt::OtherFocusReason);
+    const std::array<QWidget*, 4> first{threshold_, source_, blend_, bones_};
+    first[static_cast<std::size_t>(fix_)]->setFocus(Qt::OtherFocusReason);
     timer_->start();
+    if (fix_ == Fix::bind) return load_binding();
     preview();
 }
 
@@ -172,6 +231,7 @@ void WeightFixBar::cancel() {
     timer_->stop();
     waiting_ = false;
     previewed_ = false;
+    viewport_.pick_bones({});
     viewport_.cancel_weight_cleanup();
     viewport_.cancel_weight_copy();
     const bool focused = isAncestorOf(window()->focusWidget());
@@ -187,7 +247,58 @@ WeightFixBar::Context WeightFixBar::context() const {
 }
 
 bool WeightFixBar::ready() const {
-    return fix_ == Fix::clean ? viewport_.weight_cleanup_ready() : viewport_.weight_copy_ready();
+    if (fix_ == Fix::bind) return viewport_.picking_bones();
+    return fix_ == Fix::copy ? viewport_.weight_copy_ready() : viewport_.weight_cleanup_ready();
+}
+
+void WeightFixBar::load_binding() {
+    context_ = context();
+    const auto binding = viewport_.mesh_binding();
+    bound_ = chosen_ = binding.bound;
+    rig_ = binding.rig;
+    scope_ = binding.scope;
+    const QSignalBlocker blocked(automatic_);
+    automatic_->setChecked(binding.unpainted);
+    blend_row_->setVisible(binding.unpainted);
+    for (auto* field : {static_cast<QWidget*>(bones_), static_cast<QWidget*>(automatic_)})
+        field->setEnabled(binding.problem.isEmpty());
+    if (binding.problem.isEmpty()) return show_binding();
+    viewport_.pick_bones({});
+    bones_->clear();
+    blend_row_->hide();
+    previewed_ = false;
+    apply_->setEnabled(false);
+    say(binding.problem);
+}
+
+void WeightFixBar::toggle_bone(ObjectId bone) {
+    if (!std::ranges::contains(rig_, bone, &std::pair<ObjectId, QString>::first)) {
+        say(QStringLiteral("That bone belongs to another rig."));
+        return;
+    }
+    if (!std::erase(chosen_, bone)) chosen_.push_back(bone);
+    show_binding();
+}
+
+void WeightFixBar::show_binding() {
+    const QSignalBlocker blocked(bones_);
+    const auto current = std::max(0, bones_->currentIndex());
+    bones_->clear();
+    QStringList names;
+    for (const auto& [id, name] : rig_) {
+        const bool bound = std::ranges::contains(chosen_, id);
+        bones_->addItem(bound_icon(bound), name, QString::fromStdString(id_string(id)));
+        bones_->setItemData(bones_->count() - 1, name + (bound ? QStringLiteral(", bound") : QStringLiteral(", not bound")),
+                            Qt::AccessibleTextRole);
+        if (bound) names.append(name);
+    }
+    bones_->setCurrentIndex(std::min(current, bones_->count() - 1));
+    viewport_.pick_bones([this](ObjectId bone) { toggle_bone(bone); }, chosen_);
+    previewed_ = true;
+    apply_->setEnabled(!chosen_.empty() && (chosen_ != bound_ || (automatic_->isChecked() && chosen_.size() > 1)));
+    say(names.empty() ? QStringLiteral("Click the bones on the character that move this mesh.")
+                      : QStringLiteral("Click a bone on the character to add or remove it. Bound: %1 · %2")
+                            .arg(names.join(QStringLiteral(", ")), scope_));
 }
 
 void WeightFixBar::sync() {
@@ -199,6 +310,15 @@ void WeightFixBar::sync() {
     if (!viewport_.weight_tool_active()) return cancel();
     // A stroke shows its own preview. Its result changes the project, which starts a new one here.
     if (viewport_.painting_weights()) return;
+    if (fix_ == Fix::bind) {
+        const auto now = context();
+        const auto same = [&]<std::size_t... I>(std::index_sequence<I...>) {
+            return ((std::get<I>(now) == std::get<I>(context_)) && ...);
+        };
+        // The selected points and the locks do not matter here, so they keep the chosen bones.
+        if (!same(std::make_index_sequence<4>{})) load_binding();
+        return;
+    }
     if (context() != context_ || (previewed_ && !ready())) preview();
 }
 
@@ -217,6 +337,7 @@ void WeightFixBar::fill_sources() {
 
 void WeightFixBar::preview() {
     if (isHidden() || !viewport_.weight_tool_active() || viewport_.painting_weights()) return;
+    if (fix_ == Fix::bind) return show_binding();
     context_ = context();
     QString text;
     if (fix_ == Fix::clean) {
@@ -228,6 +349,8 @@ void WeightFixBar::preview() {
         if (threshold_->value() > 0) options.threshold = threshold_->value() / 100;
         options.maximum_influences = static_cast<std::size_t>(limit_->value());
         text = viewport_.stage_weight_cleanup(options, true);
+    } else if (fix_ == Fix::automatic) {
+        text = viewport_.stage_smooth_weights(blend_->value() / 100, true);
     } else {
         fill_sources();
         if (source_->count() == 0) {
@@ -262,7 +385,9 @@ void WeightFixBar::apply() {
     // give the same result, so stage it again.
     if (previewed_ && !ready() && context() == context_) preview();
     const auto changed = viewport_.weight_fix_counts().first;
-    const auto problem = fix_ == Fix::clean ? viewport_.apply_weight_cleanup() : viewport_.apply_weight_copy();
+    const auto problem = fix_ == Fix::copy ? viewport_.apply_weight_copy()
+        : fix_ != Fix::bind ? viewport_.apply_weight_cleanup()
+        : viewport_.bind_mesh(chosen_, automatic_->isChecked() ? std::optional{blend_->value() / 100} : std::nullopt);
     if (!problem.isEmpty()) {
         previewed_ = false;
         apply_->setEnabled(false);
@@ -273,8 +398,12 @@ void WeightFixBar::apply() {
     if (auto* window = qobject_cast<QMainWindow*>(this->window())) {
         // Frame statistics leave the notice in place until this time.
         window->statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 5000);
-        window->statusBar()->showMessage((fix_ == Fix::clean ? QStringLiteral("Weights cleaned on %1 points")
-                                                             : QStringLiteral("Weights copied to %1 points")).arg(changed), 5000);
+        window->statusBar()->showMessage(
+            fix_ == Fix::bind ? (chosen_.size() == 1 ? QStringLiteral("Mesh bound to %1 bone")
+                                                     : QStringLiteral("Mesh bound to %1 bones")).arg(chosen_.size())
+            : (fix_ == Fix::clean ? QStringLiteral("Weights cleaned on %1 points")
+               : fix_ == Fix::copy ? QStringLiteral("Weights copied to %1 points")
+                                   : QStringLiteral("Automatic weights set on %1 points")).arg(changed), 5000);
     }
 }
 

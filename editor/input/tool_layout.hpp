@@ -61,6 +61,7 @@ inline constexpr ToolItem mesh_more[] = {
     {"ffd.clear_offsets"}};
 inline constexpr ToolItem mesh_create[] = {
     {"mesh.trace_image", "Trace image"}, {"mesh.generate_hull", "Simple hull"}, {"mesh.from_region", "From image…"}};
+inline constexpr ToolItem bind[] = {{"mesh.bind_bones", "Bind bones"}, {"mesh.auto_weights", "Auto weights"}};
 inline constexpr ToolItem brush[] = {
     {"tool.weights", "Paint"}, {"mesh.viewport_weight_add", "Add"}, {"mesh.viewport_weight_subtract", "Subtract"},
     {"mesh.viewport_weight_replace", "Replace"}, {"mesh.viewport_weight_smooth", "Smooth"},
@@ -86,7 +87,7 @@ inline constexpr ToolItem warp_shape[] = {
 inline constexpr ToolItem warp_more[] = {{"warp.soft.radius"}, {"warp.soft.exponent"}};
 } // namespace tool_items
 
-inline constexpr std::array<ToolGroup, 14> tool_groups{{
+inline constexpr std::array<ToolGroup, 15> tool_groups{{
     {EditorTab::rig, "Tools", ToolContext::always, tool_items::rig_tools},
     {EditorTab::rig, "Axes", ToolContext::always, tool_items::axes},
     {EditorTab::rig, "Pose", ToolContext::always, tool_items::test_pose, "Pose", tool_items::pose_more},
@@ -94,6 +95,7 @@ inline constexpr std::array<ToolGroup, 14> tool_groups{{
     {EditorTab::mesh, "Change", ToolContext::always, tool_items::mesh_change, "More", tool_items::mesh_more},
     {EditorTab::mesh, "Create mesh", ToolContext::always, tool_items::mesh_create},
     {EditorTab::mesh, "Warp grid", ToolContext::warp, tool_items::warp_setup, "More", tool_items::warp_setup_more},
+    {EditorTab::weights, "Bones", ToolContext::always, tool_items::bind},
     {EditorTab::weights, "Brush", ToolContext::always, tool_items::brush},
     {EditorTab::weights, "Check", ToolContext::always, tool_items::test_pose, "Fix weights", tool_items::weight_fixes},
     {EditorTab::animate, "Bones", ToolContext::always, tool_items::animate_bones},

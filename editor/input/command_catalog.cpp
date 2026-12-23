@@ -154,6 +154,8 @@ constexpr Row homes[] = {
     {"mesh.apply_weight_cleanup", CommandHome::panels},
     {"mesh.apply_weight_copy", CommandHome::panels},
     {"mesh.apply_weight_projection", CommandHome::panels},
+    {"mesh.auto_weights", CommandHome::viewport_tools},
+    {"mesh.bind_bones", CommandHome::viewport_tools},
     {"mesh.cancel_boundary_weld", CommandHome::panels},
     {"mesh.clean_weights", CommandHome::viewport_tools},
     {"mesh.copy_weights", CommandHome::viewport_tools},

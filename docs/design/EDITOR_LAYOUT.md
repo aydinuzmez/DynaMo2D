@@ -154,7 +154,7 @@ the viewport and never covers the artwork.
 |---|---|
 | Rig | Tools (Create bone, Test pose), Transform values, Axes, Don't move |
 | Mesh | Edit (Vertices, Edges, Faces, UV, Warp grid), Change (Add point, Split edge, Delete, More), Create mesh (Trace image, Simple hull) |
-| Weights | Brush (Add, Subtract, Replace, Smooth), Bone, Size and Strength, Check (Test pose, Fix weights) |
+| Weights | Bones (Bind bones, Auto weights), Brush (Add, Subtract, Replace, Smooth), Bone, Size and Strength, Check (Test pose, Fix weights) |
 | Animate | Edit (Bones, Mesh points, Warp grid), Transform values with key buttons, Axes for bones or Shape (Soft select, Reset, More) for points |
 
 - **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
@@ -169,6 +169,12 @@ the viewport and never covers the artwork.
   and a right click only end the mesh tool there. Rig and Animate return to the last transform tool.
 - **Bone** names the bone being painted and lists the bones of the mesh. Selecting an unbound bone keeps the current
   one and shows a message.
+- **Bind bones** opens a bar in the same place. A click on a bone of the character binds it to the mesh, and a second
+  click removes it. The bound bones are highlighted, and a list in the bar does the same from the keyboard. Apply writes
+  one undo step. A mesh that followed one bone gets automatic weights at once. A painted mesh keeps its weights, unless
+  **Set automatic weights** is on. A linked character shares the bones of its rig, so bones are bound in the rig.
+- **Auto weights** gives each point to its nearest bone and blends into the neighbors around a joint. **Blend** sets the
+  width, and the mesh shows the result while it changes. It covers the selected points, or the whole mesh.
 - **Fix weights** offers Clean up and Copy from image. Each opens a bar between the viewport and the tools. The mesh
   shows the result while the settings change. Apply writes one undo step. Cancel, Escape or leaving the tool drops
   the preview. The fix covers the selected points, or the whole mesh when none is selected.
@@ -290,9 +296,9 @@ performance evidence does not exist for this design.
 Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
 actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
 (`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
-and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 353, including the later `warp.translate`,
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 356, including the later `warp.translate`,
 `warp.rotate`, `warp.scale`, `ffd.edit_offsets`, `mesh.drag_vertex_uv`,
-`animation.key_transform`, `tool.keep_children`, `mesh.clean_weights` and `mesh.copy_weights`. The counts in this document exclude those 49.
+`animation.key_transform`, `tool.keep_children`, `mesh.clean_weights`, `mesh.copy_weights`, `rig.attach_image`, `mesh.bind_bones` and `mesh.auto_weights`. The counts in this document exclude those 52.
 
 | Action | Home |
 |---|---|

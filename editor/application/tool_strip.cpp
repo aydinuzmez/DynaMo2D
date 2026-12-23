@@ -152,6 +152,15 @@ QIcon tool_icon(const QString& id, qreal scale) {
         QPainterPath path(QPointF(1.5, 10));
         path.cubicTo(5, 1, 9, 16, 14.5, 6);
         painter.drawPath(path);
+    } else if (id == "mesh.bind_bones") {
+        painter.drawPolygon(QPolygonF{{1.5, 13}, {3, 8.5}, {10.5, 3}, {6, 11}});
+        painter.drawLine(QPointF(12, 9.5), QPointF(12, 14.5));
+        painter.drawLine(QPointF(9.5, 12), QPointF(14.5, 12));
+    } else if (id == "mesh.auto_weights") {
+        painter.drawLine(QPointF(1.5, 13.5), QPointF(14.5, 13.5));
+        QPainterPath falloff(QPointF(1.5, 3));
+        falloff.cubicTo(8, 3, 8, 11, 14.5, 11);
+        painter.drawPath(falloff);
     } else if (id == "mesh.viewport_weight_bone") {
         painter.drawPolygon(QPolygonF{{2, 13}, {4, 7}, {14, 2}, {8, 11}});
     } else if (id == "Fix weights") {
@@ -293,7 +302,7 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
             button->setAccessibleDescription(found->second.label);
             add_cell(button);
         }
-        if (group.tab == input::EditorTab::weights && !brush_size_) {
+        if (group.buttons.data() == input::tool_items::brush) {
             const auto field = [&](const char* title, const char* name, double minimum, double maximum, double step,
                                    int decimals) {
                 auto* holder = new QWidget(this);

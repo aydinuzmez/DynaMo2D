@@ -2886,6 +2886,21 @@ Early `editor.workspaces` repeats also failed three times at different steps, in
 
 The item menu for each object type, command search inside the running editor, physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
+## Bone binding and automatic weights
+
+PRO-041, Testing / PARTIAL on a local candidate based on `ef479b6`. A mesh made from an image was bound to the bone of its slot, and no editor command could bind another one. The earlier acceptance of weight binding used fixtures that were bound already. **Bind bones** and **Auto weights** in the Weights tools close that gap.
+
+| Check | Result |
+|---|---|
+| `Deformation.BindingABoneKeepsTheMeshInPlaceAfterTheSetupPoseMoved` | PASS. New bones and new weights leave every point in place within 1e-9, also after the setup pose changed since the first bind. One undo restores the mesh. |
+| `Deformation.SmoothWeightsFollowTheNearestBoneLineAndBlendAtTheJoint` | PASS. Covers the blend at a joint, no blend, locked bones, unchanged weights and invalid input. |
+| `Deformation.RemovingABoneGivesItsWeightsToTheOthers` | PASS. Covers points that lose every bone, repeated bones and a bone of another rig. |
+| Background preset, macOS ARM64 Release | 145 of 145 |
+| Background preset, macOS ARM64 ASan/UBSan | 145 of 145, no memory errors |
+| Clicks on bones, the bar, the weight preview and one undo step (`editor.gpu-weight-cleanup-smoke`) | Written, NOT RUN. It needs a window, and native tests wait for an idle Mac. |
+
+The first background run passed 144 of 145. `tools.ui_inventory` expected two fewer commands without a menu entry, and the count was updated. The rigid Auto Weights command of the Weights panel keeps its behavior and is labeled Assign to Nearest Bone Start. A linked character that uses a rig from another file cannot bind bones. A character with its own weights keeps them. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+
 ## In-window project menu
 
 [Issue #311](https://github.com/aydinuzmez/DynaMo2D/issues/311) tracks DYN-P07-AC05-S01, AC09 and AC36 (PRO-011 and PRO-003). Testing / PARTIAL on a local candidate based on `9974d87`. The macOS ARM64 Release build uses Metal and has Python disabled.

@@ -8,6 +8,7 @@
 #include <tuple>
 #include <vector>
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -19,11 +20,12 @@ namespace foundation {
 
 class Viewport;
 
-/// One weight fix at a time, between the viewport and its tools. The mesh shows the result of the current settings
-/// until Apply writes it as one undo step or Cancel drops it. Without selected points the whole mesh is fixed.
+/// One weight operation at a time, between the viewport and its tools. The mesh shows the result of the current settings
+/// until Apply writes it as one undo step or Cancel drops it. Bones to bind are clicked on the character.
+/// Without selected points the whole mesh is fixed.
 class WeightFixBar final : public QWidget {
   public:
-    enum class Fix { clean, copy };
+    enum class Fix { clean, copy, automatic, bind };
 
     /// start_tool activates the Weights tool for the selected mesh and reports whether it is active.
     WeightFixBar(QWidget* parent, Viewport& viewport, std::function<bool()> start_tool);
@@ -41,6 +43,9 @@ class WeightFixBar final : public QWidget {
     void apply();
     [[nodiscard]] bool ready() const;
     void fill_sources();
+    void load_binding();
+    void toggle_bone(ObjectId bone);
+    void show_binding();
     void begin();
     void ask_for_mesh();
     void show_page(QWidget* page);
@@ -58,11 +63,17 @@ class WeightFixBar final : public QWidget {
     Context context_;
     bool previewed_{};
     QLabel* title_{};
-    QWidget *choose_{}, *clean_{}, *copy_{};
+    QWidget *choose_{}, *clean_{}, *copy_{}, *bind_{}, *blend_row_{};
     QComboBox* mesh_{};
     QDoubleSpinBox* threshold_{};
     QSpinBox* limit_{};
     QComboBox* source_{};
+    QComboBox* bones_{};
+    QCheckBox* automatic_{};
+    QDoubleSpinBox* blend_{};
+    std::vector<ObjectId> bound_, chosen_;
+    std::vector<std::pair<ObjectId, QString>> rig_;
+    QString scope_;
     QLabel* message_{};
     QPushButton *apply_{}, *cancel_{};
     QTimer* timer_{};

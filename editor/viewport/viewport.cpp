@@ -233,6 +233,9 @@ void append_bone_shape(render::Geometry& geometry, Vector2 origin, Vector2 tip, 
 }
 
 ObjectId Viewport::hovered_bone() const {
+    if (bone_picked_)
+        return outline_pointer_ && pressed_button_ == Qt::NoButton && !pan_key_ && !zoom_key_
+            ? pick_bone(camera_.world(*outline_pointer_)) : ObjectId{};
     if (!overlays_ || !show_bones_ || !outline_pointer_ || pressed_button_ != Qt::NoButton ||
         mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
@@ -246,20 +249,27 @@ bool Viewport::can_step_pose(bool redo) const {
     return deformation_animation_ && deformation_animation_->can_step_pose(redo);
 }
 ObjectId Viewport::pick_bone(Vector2 world) const {
-    return scene_.pick_bone(world, 8 / camera_.zoom, picked_rig());
+    return scene_.pick_bone(world, 8 / camera_.zoom, bone_picked_ ? scene_.rig_of(mesh_attachment_) : picked_rig());
+}
+
+void Viewport::pick_bones(std::function<void(ObjectId)> picked, std::vector<ObjectId> highlighted) {
+    bone_picked_ = std::move(picked);
+    highlighted_bones_ = std::move(highlighted);
+    schedule_draw();
 }
 
 void Viewport::draw_bones(double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
     const auto hovered = hovered_bone();
     // Point and weight tools need a clear view of the artwork.
-    const float tool_strength = mesh_tool_ == MeshTool::none ? 1.0f : 0.4f;
+    const float tool_strength = mesh_tool_ == MeshTool::none || bone_picked_ ? 1.0f : 0.4f;
     // The clip moves one rig. The others stay visible in the background.
     const bool has_clip = std::ranges::any_of(scene_.bones, [](const auto& bone) { return bone.in_active_clip; });
     const auto strength_of = [&](const auto& bone) {
         return tool_strength * (has_clip && !bone.in_active_clip ? 0.22f : 1.0f);
     };
-    const auto is_selected = [&](ObjectId id) { return std::ranges::find(selected_, id) != selected_.end(); };
+    const auto& marked = bone_picked_ ? highlighted_bones_ : selected_;
+    const auto is_selected = [&](ObjectId id) { return std::ranges::find(marked, id) != marked.end(); };
     for (const auto& bone : scene_.bones) {
         if (!bone.parent || !bone.parent_tip) continue;
         const auto apart = [&](Vector2 joint) {
@@ -797,7 +807,7 @@ void Viewport::draw() {
                     hovered_label_ = label.bone;
                     break;
                 }
-        if (show_bones_) draw_bones(unit);
+        if (show_bones_ || bone_picked_) draw_bones(unit);
         for (const auto id : selected_) {
             const auto point = evaluated_point(id);
             if (!point) continue;
@@ -867,7 +877,7 @@ void Viewport::draw() {
                           {1, 1, 1, 0.9f});
     }
     bone_label_hits_.clear();
-    if (overlays_ && (bone_names_ || (show_bones_ && hovered_bone()))) append_bone_names(unit);
+    if (overlays_ && (bone_names_ || ((show_bones_ || bone_picked_) && hovered_bone()))) append_bone_names(unit);
     const auto background =
         alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {
@@ -2737,6 +2747,16 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     pressed_axis_ = ViewportScene::TransformAxis::free;
     if (pressed_button_ != Qt::LeftButton || pan_key_ || zoom_key_)
         return;
+    if (bone_picked_) {
+        mesh_pointer_ = true;
+        scene_.prepare();
+        if (const auto bone = pick_bone(camera_.world(press_at_))) {
+            // The function can replace or end the pick, so call a copy.
+            const auto picked = bone_picked_;
+            picked(bone);
+        }
+        return;
+    }
     if (mode_ == 'n' && mesh_tool_ == MeshTool::none && !command_drag_ &&
         (!deformation_animation_ || !deformation_animation_->is_animating())) {
         scene_.prepare();

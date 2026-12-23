@@ -184,6 +184,8 @@ or the centralized `InputRouter` input model.
   **Select FFD point** when the vertex already has one.
 - **After each stage** lists where every deformation stage leaves the vertex in the current pose, also while animating.
 - **Mesh Tools** (`Option + E`) opens this section in Setup and the viewport FFD tool in Animate.
+- A new mesh follows one bone. **Bind bones** in Weights adds more: click them on the character, then press **Apply**.
+  **Auto weights** spreads the weights over the bound bones, with **Blend** for the width of the bend.
 - Faces, edges and outlines are edited with the Mesh tools, and weights with the brush, Fix weights or the Weights panel.
 
 ### Create a mesh from an image

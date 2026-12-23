@@ -1451,6 +1451,27 @@ bool Viewport::weight_cleanup_ready() const {
 }
 
 QString Viewport::stage_weight_cleanup(WeightCleanupOptions options, bool all_when_empty) {
+    return stage_weight_plan([&](const WeightTarget& target, std::span<const MeshVertexId> vertices) {
+        return clean_mesh_weights(target.mesh, target.geometry, vertices, options, weight_brush_.locked);
+    }, all_when_empty, QStringLiteral("Selected weights are already clean."));
+}
+
+QString Viewport::stage_smooth_weights(double blend, bool all_when_empty) {
+    return stage_weight_plan([&](const WeightTarget& target, std::span<const MeshVertexId> vertices)
+                                 -> ProjectResult<EditMeshVertices> {
+        if (target.geometry.bones.size() < 2)
+            return std::unexpected(ProjectError{ProjectErrorCode::invalid_reference,
+                "This mesh follows one bone. Use Bind bones to add more."});
+        const auto mesh = weight_source_record(target.mesh);
+        const auto attachment = weight_source_record(target.attachment);
+        const auto rig = compile_rig(*weight_copy_project(), mesh->parent);
+        if (!rig) return std::unexpected(rig.error());
+        return plan_smooth_weights(target.mesh, target.geometry, **rig, attachment->local, vertices, blend,
+                                   weight_brush_.locked);
+    }, all_when_empty, QStringLiteral("These points already have automatic weights."));
+}
+
+QString Viewport::stage_weight_plan(const WeightPlan& plan, bool all_when_empty, const QString& unchanged) {
     cancel_boundary_weld();
     cancel_weight_cleanup();
     cancel_weight_copy();
@@ -1469,9 +1490,9 @@ QString Viewport::stage_weight_cleanup(WeightCleanupOptions options, bool all_wh
             return QStringLiteral("Weight cleanup requires a current vertex selection.");
         selected.push_back(target->geometry.vertices[element[0]].id);
     }
-    auto edits = clean_mesh_weights(target->mesh, target->geometry, selected, options, weight_brush_.locked);
+    auto edits = plan(*target, selected);
     if (!edits) return QString::fromStdString(edits.error().detail);
-    if (edits->edits.empty()) return QStringLiteral("Selected weights are already clean.");
+    if (edits->edits.empty()) return unchanged;
     ViewportScene::BrushWeights rows;
     for (auto& edit : edits->edits) rows.emplace(edit.vertex, std::move(*edit.influences));
     weight_cleanup_ = WeightCleanupPreview{std::move(*target), {document().id(), document().revision()},
@@ -1559,16 +1580,81 @@ std::vector<MeshVertexId> Viewport::selected_weight_vertices(const WeightTarget&
     return selected;
 }
 
-std::vector<std::pair<ObjectId, QString>> Viewport::weight_meshes() const {
+std::vector<std::pair<ObjectId, QString>> Viewport::weight_meshes(bool without_bones) const {
     std::vector<std::pair<ObjectId, QString>> meshes;
     for (const auto& item : scene_.items) {
         if (!item.visible || !item.mesh || std::ranges::contains(meshes, item.id, &std::pair<ObjectId, QString>::first))
             continue;
         const auto target = weight_target(item.id);
-        const auto record = target && !target->geometry.bones.empty() ? weight_source_record(item.id) : std::nullopt;
+        const auto record = target && (without_bones || !target->geometry.bones.empty())
+            ? weight_source_record(item.id) : std::nullopt;
         if (record) meshes.emplace_back(item.id, QString::fromStdString(record->name));
     }
     return meshes;
+}
+
+Viewport::MeshBinding Viewport::mesh_binding() const {
+    const auto& project = *scene_.document();
+    MeshBinding binding;
+    const auto target = weight_target();
+    const auto mesh = target ? project.object(target->mesh) : std::nullopt;
+    const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+    if (!geometry) {
+        binding.problem = target
+            ? QStringLiteral("This character uses a rig from another file. Bind the bones in that file.")
+            : QStringLiteral("Select a mesh to bind its bones.");
+        return binding;
+    }
+    binding.scope = write_scope(mesh->id);
+    for (const auto& bone : geometry->bones) binding.bound.push_back(bone.id);
+    for (const auto id : project.traversal()) {
+        const auto record = project.object(id);
+        if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
+        auto root = record;
+        while (root && root->parent && root->id != mesh->parent) root = project.object(root->parent);
+        if (root && root->id == mesh->parent) binding.rig.emplace_back(id, QString::fromStdString(record->name));
+    }
+    ObjectId only;
+    for (const auto& vertex : geometry->vertices)
+        for (const auto& influence : vertex.influences) {
+            if (influence.weight <= 0) continue;
+            if (only && only != influence.bone) binding.unpainted = false;
+            only = influence.bone;
+        }
+    return binding;
+}
+
+QString Viewport::bind_mesh(std::span<const ObjectId> bones, std::optional<double> blend) {
+    cancel_boundary_weld();
+    cancel_weight_cleanup();
+    cancel_weight_copy();
+    if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
+        return QStringLiteral("Binding bones requires an idle Setup Weights tool.");
+    const auto binding = mesh_binding();
+    if (!binding.problem.isEmpty()) return binding.problem;
+    const auto target = weight_target();
+    const EditContext context{document().id(), document().revision()};
+    const auto mesh = document().object(target->mesh);
+    const auto attachment = document().object(target->attachment);
+    const auto rig = compile_rig(document(), mesh->parent);
+    if (!rig) return QString::fromStdString(rig.error().detail);
+    auto bound = bind_mesh_bones(std::get<MeshDefinition>(mesh->rig), *rig, bones);
+    if (!bound) return QString::fromStdString(bound.error().detail);
+    if (blend) {
+        std::vector<MeshVertexId> all;
+        for (const auto& vertex : bound->vertices) all.push_back(vertex.id);
+        // A mesh without painted weights has nothing that a lock protects.
+        const auto locks = binding.unpainted ? std::vector<ObjectId>{} : weight_brush_.locked;
+        auto rows = plan_smooth_weights(mesh->id, *bound, **rig, attachment->local, all, *blend, locks);
+        if (!rows) return QString::fromStdString(rows.error().detail);
+        std::map<MeshVertexId, std::vector<MeshInfluence>> weights;
+        for (auto& row : rows->edits) weights.emplace(row.vertex, std::move(*row.influences));
+        for (auto& vertex : bound->vertices)
+            if (const auto row = weights.find(vertex.id); row != weights.end()) vertex.influences = std::move(row->second);
+    }
+    const auto result = document().execute(UpdateRig{mesh->id, std::move(*bound)}, context);
+    schedule_draw();
+    return result ? QString{} : QString::fromStdString(result.error().detail);
 }
 
 std::vector<MeshVertexId> Viewport::weight_fix_vertices() const {
@@ -3013,7 +3099,7 @@ void Viewport::draw_mesh_edit() {
                 previous = at;
             }
         }
-        if (outline_pointer_ && !weight_vertex_selection_) {
+        if (outline_pointer_ && !weight_vertex_selection_ && !bone_picked_) {
             const auto radius = paint_gesture_ ? paint_gesture_->brush.radius : weight_brush_.radius;
             geometry_.circle(camera_.world(*outline_pointer_), radius * unit, unit, {1, 0.75f, 0.25f, 1});
         }
@@ -11571,6 +11657,62 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
     fix_threshold->setValue(1);
     fix_limit->setValue(0);
     qInfo("Weight cleanup bar previewed the whole mesh, followed the selection and applied one undo step");
+
+    // Bones are bound by clicking them on the character.
+    if (!open_project(fixture) || !open_dock(owner) || !set_lock(false)) return fail(__LINE__);
+    auto* bind_bones = fix->findChild<QComboBox*>("dynamo.weight-fix.bones");
+    auto* bind_automatic = fix->findChild<QCheckBox*>("dynamo.weight-fix.automatic");
+    auto* blend = fix->findChild<QDoubleSpinBox*>("dynamo.weight-fix.blend");
+    if (!bind_bones || !bind_automatic || !blend || !input_actions_->invoke("mesh.bind_bones") || !fix->isVisible() ||
+        !picking_bones() || !bind_bones->isVisible() || !fix_message->text().contains("Click")) return fail(__LINE__);
+    const auto unbound = state();
+    const auto before_binding = mesh_binding().bound;
+    if (before_binding.size() < 2 || highlighted_bones_ != before_binding) return fail(__LINE__);
+    bind_automatic->setChecked(false);
+    if (fix_apply->isEnabled() || blend->isVisible()) return fail(__LINE__);
+    scene_.prepare();
+    ObjectId clicked;
+    for (const auto& bone : scene_.bones) {
+        const auto place = camera_.screen(bone.origin + (bone.tip - bone.origin) * 0.5);
+        const auto found = pick_bone(camera_.world(place));
+        if (!std::ranges::contains(before_binding, found) || place.x < 0 || place.y < 0 || place.x > width() ||
+            place.y > height()) continue;
+        clicked = found;
+        const QPointF at(place.x, place.y);
+        const auto click = [&] {
+            QMouseEvent press(QEvent::MouseButtonPress, at, at, Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, at, at, Qt::LeftButton, Qt::NoButton, {});
+            QCoreApplication::sendEvent(this, &press);
+            QCoreApplication::sendEvent(this, &release);
+        };
+        click();
+        if (std::ranges::contains(highlighted_bones_, clicked) || !fix_apply->isEnabled()) return fail(__LINE__);
+        click();
+        if (!std::ranges::contains(highlighted_bones_, clicked)) return fail(__LINE__);
+        break;
+    }
+    if (!clicked || state() != unbound || painting_weights()) return fail(__LINE__);
+    bind_automatic->setChecked(true);
+    if (!blend->isVisible() || !fix_apply->isEnabled()) return fail(__LINE__);
+    fix_apply->click();
+    if (fix->isVisible() || picking_bones() || document().revision() != std::get<1>(unbound) + 1 ||
+        document().history_usage().undo_entries != std::get<3>(unbound) + 1 || !document().undo()) {
+        qWarning() << fix_message->text();
+        return fail(__LINE__);
+    }
+    scene_.prepare();
+    // Automatic weights show on the mesh until Apply writes them.
+    if (!input_actions_->invoke("mesh.auto_weights") || !blend->isVisible() || picking_bones() ||
+        !weight_cleanup_ready() || !fix_message->text().contains("points change")) {
+        qWarning() << fix_message->text();
+        return fail(__LINE__);
+    }
+    fix_cancel->click();
+    if (fix->isVisible() || weight_cleanup_ready() || !input_actions_->invoke("mesh.bind_bones") || !picking_bones())
+        return fail(__LINE__);
+    fix_cancel->click();
+    if (picking_bones()) return fail(__LINE__);
+    qInfo("Clicked bones bound a mesh as one undo step and automatic weights were previewed");
     if (!open_project(files.filePath("cleanup-linked.dynamo")) || !open_dock(owner)) return fail(__LINE__);
 
     auto* mode = dock->findChild<QComboBox*>("weights.mode");

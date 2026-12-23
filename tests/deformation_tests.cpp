@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <foundation/deformation.hpp>
+#include <foundation/skeleton.hpp>
 
 #include <gtest/gtest.h>
 
@@ -888,6 +889,138 @@ TEST(Deformation, WeightCopyRejectsMissingPairedEdgeAndInvalidLateRowAtomically)
     f.target.vertices[2].influences = {{f.a, 1}};
     f.source.vertices[0].influences = {{f.b, 0.75}};
     EXPECT_FALSE(f.plan());
+}
+
+// An image over the joint of two bones that are 40 long. The upper one starts at the origin.
+struct WeightBindingFixture {
+    Project project;
+    ObjectId rig, upper, lower, slot, mesh, attachment, other_bone;
+
+    WeightBindingFixture() {
+        const auto asset = project.execute(RegisterAsset{"parts/arm.png", {}})->created_assets.front();
+        const std::vector<ProjectCommand> commands{
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Upper", rig_transaction_ref(0), {}, {}, BoneDefinition{40}},
+            CreateObject{"Lower", rig_transaction_ref(1), {{}, {40, 0}}, {}, BoneDefinition{40}},
+            CreateObject{"Slot", rig_transaction_ref(1), {}, {}, SlotDefinition{}},
+            CreateObject{"Arm", rig_transaction_ref(3), {{}, {40, 0}}, {asset}, RegionDefinition{}},
+            CreateObject{"Other", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Stray", rig_transaction_ref(5), {}, {}, BoneDefinition{40}}};
+        const auto ids = project.execute(commands).value().created_objects;
+        rig = ids[0];
+        upper = ids[1];
+        lower = ids[2];
+        slot = ids[3];
+        other_bone = ids[6];
+        const auto created = project.execute(mesh_from_region(project, ids[4]).value()).value().created_objects;
+        mesh = created.front();
+        attachment = created.back();
+    }
+    [[nodiscard]] std::shared_ptr<const CompiledRig> compiled() const { return compile_rig(project, rig).value(); }
+    [[nodiscard]] MeshDefinition geometry() const { return std::get<MeshDefinition>(project.object(mesh)->rig); }
+    [[nodiscard]] std::vector<MeshVertexId> vertices() const {
+        std::vector<MeshVertexId> ids;
+        for (const auto& vertex : geometry().vertices) ids.push_back(vertex.id);
+        return ids;
+    }
+    [[nodiscard]] std::vector<Vector2> positions() const {
+        const RigPose pose(compiled());
+        const auto all = pose.mesh_positions(attachment);
+        return {all.begin(), all.end()};
+    }
+};
+
+double weight_of(const std::vector<MeshInfluence>& row, ObjectId bone) {
+    const auto found = std::ranges::find(row, bone, &MeshInfluence::bone);
+    return found == row.end() ? 0 : found->weight;
+}
+
+TEST(Deformation, BindingABoneKeepsTheMeshInPlaceAfterTheSetupPoseMoved) {
+    WeightBindingFixture f;
+    ASSERT_EQ(f.geometry().bones.size(), 1u);
+    ASSERT_TRUE(f.project.execute(UpdateTransform{f.upper, Transform2D::from_components({10, 5}, 0.5)}));
+    const auto before = f.positions();
+    const std::array both{f.upper, f.lower};
+    auto bound = bind_mesh_bones(f.geometry(), f.compiled(), both);
+    ASSERT_TRUE(bound);
+    EXPECT_EQ(bound->bones.front(), f.geometry().bones.front());
+    // A new bone starts without weights, so the painted ones stay.
+    EXPECT_EQ(bound->vertices, f.geometry().vertices);
+    const auto rows = plan_smooth_weights(f.mesh, *bound, *f.compiled(), {}, f.vertices(), 0.5);
+    ASSERT_TRUE(rows);
+    ASSERT_EQ(rows->edits.size(), 4u);
+    for (std::size_t i = 0; i < rows->edits.size(); ++i) bound->vertices[i].influences = *rows->edits[i].influences;
+    const auto original = f.geometry();
+    ASSERT_TRUE(f.project.execute(UpdateRig{f.mesh, *bound}));
+    const auto after = f.positions();
+    ASSERT_EQ(after.size(), before.size());
+    for (std::size_t i = 0; i < after.size(); ++i) {
+        EXPECT_NEAR(after[i].x, before[i].x, 1e-9);
+        EXPECT_NEAR(after[i].y, before[i].y, 1e-9);
+    }
+    ASSERT_TRUE(f.project.undo());
+    EXPECT_EQ(f.geometry(), original);
+}
+
+TEST(Deformation, SmoothWeightsFollowTheNearestBoneLineAndBlendAtTheJoint) {
+    WeightBindingFixture f;
+    const std::array both{f.upper, f.lower};
+    auto bound = bind_mesh_bones(f.geometry(), f.compiled(), both).value();
+    const auto plan = [&](double blend, std::span<const ObjectId> locks = {}) {
+        return plan_smooth_weights(f.mesh, bound, *f.compiled(), {}, f.vertices(), blend, locks);
+    };
+    const auto smooth = plan(0.5);
+    ASSERT_TRUE(smooth);
+    ASSERT_EQ(smooth->edits.size(), 4u);
+    for (const auto& edit : smooth->edits) {
+        const auto vertex = std::ranges::find(bound.vertices, edit.vertex, &MeshVertex::id);
+        const auto nearer = vertex->position.x < 0 ? f.upper : f.lower;
+        const auto farther = nearer == f.upper ? f.lower : f.upper;
+        EXPECT_GT(weight_of(*edit.influences, nearer), 0.5);
+        EXPECT_GT(weight_of(*edit.influences, farther), 0);
+        EXPECT_NEAR(weight_of(*edit.influences, nearer) + weight_of(*edit.influences, farther), 1, 1e-12);
+    }
+    // Without a blend each point follows one bone. The left points follow the upper bone already.
+    const auto rigid = plan(0);
+    ASSERT_TRUE(rigid);
+    ASSERT_EQ(rigid->edits.size(), 2u);
+    for (const auto& edit : rigid->edits) EXPECT_EQ(*edit.influences, (std::vector<MeshInfluence>{{f.lower, 1}}));
+
+    for (std::size_t i = 0; i < smooth->edits.size(); ++i)
+        std::ranges::find(bound.vertices, smooth->edits[i].vertex, &MeshVertex::id)->influences = *smooth->edits[i].influences;
+    EXPECT_TRUE(plan(0.5)->edits.empty());
+    const std::array lock{f.lower};
+    const auto locked = plan(0, lock);
+    ASSERT_TRUE(locked);
+    for (const auto& edit : locked->edits) {
+        const auto prior = std::ranges::find(bound.vertices, edit.vertex, &MeshVertex::id);
+        EXPECT_EQ(weight_of(*edit.influences, f.lower), weight_of(prior->influences, f.lower));
+    }
+    EXPECT_FALSE(plan(0.5, both));
+    EXPECT_FALSE(plan(-0.1));
+    EXPECT_FALSE(plan(std::numeric_limits<double>::quiet_NaN()));
+    const std::array missing{MeshVertexId{9, 9}};
+    EXPECT_FALSE(plan_smooth_weights(f.mesh, bound, *f.compiled(), {}, missing, 0.5));
+}
+
+TEST(Deformation, RemovingABoneGivesItsWeightsToTheOthers) {
+    WeightBindingFixture f;
+    const std::array both{f.upper, f.lower};
+    auto bound = bind_mesh_bones(f.geometry(), f.compiled(), both).value();
+    bound.vertices[0].influences = {{f.upper, 0.25}, {f.lower, 0.75}};
+    const std::array rest{f.lower};
+    const auto removed = bind_mesh_bones(bound, f.compiled(), rest);
+    ASSERT_TRUE(removed);
+    ASSERT_EQ(removed->bones, (std::vector<MeshBindBone>{bound.bones.back()}));
+    // The other points had no weight for the remaining bone and follow it now.
+    for (const auto& vertex : removed->vertices)
+        EXPECT_EQ(vertex.influences, (std::vector<MeshInfluence>{{f.lower, 1}}));
+
+    const std::array repeated{f.upper, f.upper}, foreign{f.upper, f.other_bone};
+    EXPECT_FALSE(bind_mesh_bones(bound, f.compiled(), {}));
+    EXPECT_FALSE(bind_mesh_bones(bound, f.compiled(), repeated));
+    EXPECT_FALSE(bind_mesh_bones(bound, f.compiled(), foreign));
+    EXPECT_FALSE(bind_mesh_bones(bound, nullptr, both));
 }
 
 TEST(Deformation, WeightCleanupUsesNormalizedThresholdAndStableBoneTie) {

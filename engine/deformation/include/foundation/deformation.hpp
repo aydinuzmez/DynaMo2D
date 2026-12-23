@@ -6,6 +6,8 @@
 
 namespace foundation {
 
+class CompiledRig;
+
 class CompiledMesh {
   public:
     struct Vertex {
@@ -112,6 +114,18 @@ struct WeightCleanupOptions {
 [[nodiscard]] ProjectResult<EditMeshVertices> clean_mesh_weights(
     ObjectId mesh, const MeshDefinition& geometry, std::span<const MeshVertexId> selection,
     WeightCleanupOptions options, std::span<const ObjectId> locked = {});
+
+/// Plan weights that follow the nearest bone line and blend into its neighbors. `blend` is the width of the
+/// transition as a fraction of the average bone length, from 0 for one bone per vertex to 1. `placement` maps the
+/// attachment into the mesh. Locked influences keep their weights. Empty edits mean no change.
+[[nodiscard]] ProjectResult<EditMeshVertices> plan_smooth_weights(
+    ObjectId mesh, const MeshDefinition& geometry, const CompiledRig& rig, Transform2D placement,
+    std::span<const MeshVertexId> selection, double blend, std::span<const ObjectId> locked = {});
+
+/// Return the mesh with exactly these bind bones, in this order. Bones that stay keep their bind transform, and new
+/// ones take the setup pose. Weights of removed bones go to the remaining ones. New bones start without weights.
+[[nodiscard]] ProjectResult<MeshDefinition> bind_mesh_bones(
+    const MeshDefinition& geometry, const std::shared_ptr<const CompiledRig>& rig, std::span<const ObjectId> bones);
 
 /// Identity and effective geometry of an attachment resolved in the current edit context.
 struct WeightCopyEndpoint {

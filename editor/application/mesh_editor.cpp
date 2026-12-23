@@ -1586,7 +1586,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     };
     auto* assign = command_button(QStringLiteral("Assign Selected"), Viewport::WeightAssignment::numeric);
     assign->setObjectName(QStringLiteral("weights.assign"));
-    auto* automatic = command_button(QStringLiteral("Auto Weights"), Viewport::WeightAssignment::automatic);
+    auto* automatic = command_button(QStringLiteral("Assign to Nearest Bone Start"), Viewport::WeightAssignment::automatic);
     automatic->setObjectName(QStringLiteral("weights.automatic"));
     auto* inherit = command_button(QStringLiteral("Reset to Inherited"), Viewport::WeightAssignment::inherit);
     inherit->setObjectName(QStringLiteral("weights.inherit"));
@@ -2049,6 +2049,10 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         weights_dock->hide();
         fix_bar->open(fix);
     };
+    registry.add({"mesh.bind_bones", "Bind Bones to Mesh…", "Mesh", {}, input::InputContext::global, false, false,
+        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::bind); }, {}, input::EditorMode::setup});
+    registry.add({"mesh.auto_weights", "Automatic Weights…", "Mesh", {}, input::InputContext::global, false, false,
+        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::automatic); }, {}, input::EditorMode::setup});
     registry.add({"mesh.clean_weights", "Clean Up Weights…", "Mesh", {}, input::InputContext::global, false, false,
         [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::clean); }, {}, input::EditorMode::setup});
     registry.add({"mesh.copy_weights", "Copy Weights from Image…", "Mesh", {}, input::InputContext::global, false, false,
