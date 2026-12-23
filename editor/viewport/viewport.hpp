@@ -288,6 +288,7 @@ class Viewport final : public QWindow {
     void exercise_drag(std::span<const Vector2> path, bool release = true);
     [[nodiscard]] bool exercise_character_group_pose(const std::function<bool()>& numeric);
     [[nodiscard]] bool exercise_group_drag(char tool = 'g', const std::function<void()>& interrupt = {});
+    [[nodiscard]] bool exercise_first_bone();
     [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {}, bool replace_document = false);
     [[nodiscard]] bool exercise_bone_names();
     /// Clicks through the name of another bone at a bone, at an empty place and, on request, at a handle.
@@ -741,6 +742,8 @@ class Viewport final : public QWindow {
     void selection_history(bool next);
     void select_tool(char tool);
     [[nodiscard]] bool can_create_bone() const;
+    /// In a project without a skeleton the first bone drag creates the skeleton too.
+    [[nodiscard]] bool creates_first_skeleton() const;
     const input::ActionRegistry* input_actions_ = nullptr;
     bool availability_dirty_ = true;
     bool availability_animate_ = false;

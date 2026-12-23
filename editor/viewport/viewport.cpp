@@ -1643,6 +1643,60 @@ bool Viewport::exercise_bone_tool(ObjectId interrupt_character, bool replace_doc
     qInfo("Viewport Create Tool verified transient drag, Escape, click, Shift, atomic history and mode-switch cancellation");
     return true;
 }
+bool Viewport::exercise_first_bone() {
+    const auto failed = [](int line) { qWarning() << "First bone failed" << line; return false; };
+    new_project();
+    scene_.prepare();
+    const auto send = [this](QEvent::Type type, Vector2 world, Qt::MouseButton button, Qt::MouseButtons buttons,
+                             Qt::KeyboardModifiers mods = {}) {
+        const auto at = camera_.screen(world);
+        const QPointF pos(at.x, at.y);
+        QMouseEvent event(type, pos, pos, button, buttons, mods);
+        QCoreApplication::sendEvent(this, &event);
+    };
+    const auto drag = [&](Vector2 from, Vector2 to, Qt::KeyboardModifiers mods = {}) {
+        send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, mods);
+        send(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton, mods);
+        send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {}, mods);
+    };
+    const auto revision = document().revision();
+    if (!input_actions_ || !input_actions_->invoke("tool.create") || mode_ != 'n') return failed(__LINE__);
+    // Escape leaves the project empty.
+    send(QEvent::MouseButtonPress, {5, 5}, Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseMove, {60, 5}, Qt::NoButton, Qt::LeftButton);
+    if (!bone_creation_) return failed(__LINE__);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(this, &escape);
+    send(QEvent::MouseButtonRelease, {60, 5}, Qt::LeftButton, {});
+    if (document().revision() != revision || !document().children({}).empty()) return failed(__LINE__);
+    // One drag creates the skeleton and its bone, and one Undo removes both.
+    for (const bool keep : {false, true}) {
+        drag({10, 0}, {40, 40}, keep ? Qt::ShiftModifier : Qt::NoModifier);
+        const auto roots = document().children({});
+        if (roots.size() != 1) return failed(__LINE__);
+        const auto bones = document().children(roots.front());
+        const auto record = bones.size() == 1 ? document().object(bones.front()) : std::nullopt;
+        const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
+        if (!bone || record->name != "Root" || std::abs(bone->length - 50) > 1e-6 ||
+            std::hypot(record->local.translation.x - 10, record->local.translation.y) > 1e-6 ||
+            selected_object() != (keep ? roots.front() : record->id)) return failed(__LINE__);
+        if (!document().undo() || !document().children({}).empty()) return failed(__LINE__);
+        prune_object_selection();
+        scene_.prepare();
+        if (!can_create_bone()) return failed(__LINE__);
+    }
+    // The next drag continues from the new bone. With a skeleton in the project a parent is needed again.
+    drag({0, 0}, {50, 0});
+    const auto first = selected_object();
+    scene_.prepare();
+    drag({50, 0}, {90, 0});
+    const auto child = document().object(selected_object());
+    if (!child || child->parent != first || document().children({}).size() != 1) return failed(__LINE__);
+    select_object({});
+    if (can_create_bone() || input_actions_->invoke("tool.create")) return failed(__LINE__);
+    select_tool('g');
+    return true;
+}
 bool Viewport::exercise_attachment_hover(ObjectId id, bool reposition) {
     if (reposition) select_tool('g');
     scene_.prepare();
@@ -2599,7 +2653,17 @@ void Viewport::selection_history(bool next) {
     });
     change_selection(std::move(selection), false);
 }
+bool Viewport::creates_first_skeleton() const {
+    const auto& project = *scene_.document();
+    return mesh_tool_ == MeshTool::none && !scene_.posed() && !previewed_character() &&
+        (!deformation_animation_ || !deformation_animation_->is_animating()) &&
+        std::ranges::none_of(project.children({}), [&](ObjectId id) {
+            const auto record = project.object(id);
+            return record && std::holds_alternative<SkeletonDefinition>(record->rig);
+        });
+}
 bool Viewport::can_create_bone() const {
+    if (creates_first_skeleton()) return true;
     if (mesh_tool_ != MeshTool::none || selected_.size() != 1 || !scene_.document()->object(selected_object()))
         return false;
     const auto frame = scene_.bone_creation_parent(selected_object());
@@ -2805,6 +2869,14 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
     if (mode_ == 'n' && mesh_tool_ == MeshTool::none && !command_drag_ &&
         (!deformation_animation_ || !deformation_animation_->is_animating())) {
         scene_.prepare();
+        if (creates_first_skeleton()) {
+            const auto world = camera_.world(press_at_);
+            bone_creation_ = BoneCreation{{}, {document().id(), document().revision()}, {}, world, world,
+                                          event->modifiers().testFlag(Qt::ShiftModifier)};
+            gesture_scope_ = QStringLiteral("New skeleton");
+            schedule_draw();
+            return;
+        }
         if (selected_.size() == 1) {
             const auto frame = scene_.bone_creation_parent(selected_object());
             const auto inverse = frame ? frame->inverse() : std::nullopt;
@@ -3051,16 +3123,25 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event) {
     if (bone_creation_) {
         const auto gesture = *std::exchange(bone_creation_, std::nullopt);
         pressed_button_ = Qt::NoButton;
-        if (selected_object() == gesture.parent && scene_.bone_creation_parent(gesture.parent) &&
+        const bool ready = gesture.parent
+            ? selected_object() == gesture.parent && scene_.bone_creation_parent(gesture.parent).has_value()
+            : creates_first_skeleton();
+        if (ready &&
             (!deformation_animation_ || !deformation_animation_->is_animating())) {
             const auto start = gesture.inverse.local_to_world(gesture.start);
             const auto direction = gesture.inverse.local_to_world(gesture.end) - start;
             BoneDefinition bone;
             bone.length = std::hypot(direction.x, direction.y);
             const auto local = Transform2D::from_components(start, std::atan2(direction.y, direction.x));
-            const auto result = document().execute(
-                CreateObject{new_bone_name(document(), gesture.parent), gesture.parent, local, {}, bone}, gesture.context);
-            if (result && !gesture.keep_parent) select_object(result->created_objects.front());
+            const auto name = new_bone_name(document(), gesture.parent);
+            const auto result = gesture.parent
+                ? document().execute(CreateObject{name, gesture.parent, local, {}, bone}, gesture.context)
+                : document().execute(std::array<ProjectCommand, 2>{
+                      CreateObject{"Skeleton", {}, {}, {}, SkeletonDefinition{}},
+                      CreateObject{name, rig_transaction_ref(0), local, {}, bone}}, gesture.context);
+            // Shift keeps the parent selected, which is the new skeleton for the first bone.
+            if (result && !gesture.keep_parent) select_object(result->created_objects.back());
+            else if (result && !gesture.parent) select_object(result->created_objects.front());
             if (!result) qWarning().noquote() << QString::fromStdString(result.error().detail);
         }
         gesture_scope_.clear();
