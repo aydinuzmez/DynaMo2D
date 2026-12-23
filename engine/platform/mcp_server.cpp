@@ -19,7 +19,16 @@ void send(const Json& response) { std::cout << response.dump() << '\n' << std::f
 struct Skill {
     std::string name, version, prompt, script;
     std::map<std::string, std::string> dependencies;
+    /// One sentence for lists.
+    std::string description{};
 };
+/// A prompt is one text or a list of its lines, which keeps long skills readable.
+std::string skill_prompt(const Json& prompt) {
+    if (!prompt.is_array()) return prompt.get<std::string>();
+    std::string text;
+    for (const auto& line : prompt) text += line.get<std::string>() + '\n';
+    return text;
+}
 class Session {
 public:
     Session(std::unique_ptr<Project> project, std::filesystem::path file, bool apply, std::string script_skill, std::map<std::string, Skill> skills)
@@ -113,7 +122,8 @@ public:
         } else if (method == "prompts/list") {
             auto prompts = Json::array();
             for (const auto& [name, skill] : skills_)
-                prompts.push_back({{"name", name}, {"description", "Skill version " + skill.version}});
+                prompts.push_back({{"name", name}, {"description",
+                    skill.description.empty() ? "Skill version " + skill.version : skill.description + " (version " + skill.version + ")"}});
             result = {{"prompts", std::move(prompts)}};
         } else if (method == "prompts/get" && params.value("name", Json{}).is_string() && skills_.contains(params.at("name").get<std::string>())) {
             const auto& skill = skills_.at(params.at("name").get<std::string>());
@@ -190,8 +200,8 @@ int mcp_server(int argc, char** argv) {
         try {
             const auto entry = project_json::parse(body);
             Skill skill{entry.at("name").get<std::string>(), entry.at("version").get<std::string>(),
-                entry.at("prompt").get<std::string>(), entry.value("script", std::string{}),
-                entry.value("dependencies", std::map<std::string, std::string>{})};
+                skill_prompt(entry.at("prompt")), entry.value("script", std::string{}),
+                entry.value("dependencies", std::map<std::string, std::string>{}), entry.value("description", std::string{})};
             if (skill.name.empty() || skill.version.empty() || skills.contains(skill.name)) return false;
             const auto name = skill.name;
             skills.emplace(name, std::move(skill));

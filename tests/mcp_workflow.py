@@ -57,6 +57,21 @@ def run():
         updated = json.loads(project.read_bytes())
         assert updated["revision"] == receipt["revision"] + 1
         assert updated["objects"][0]["name"] == "From skill"
+        # The shipped skills load together, describe themselves and arrive as text with lines.
+        shipped = Path(__file__).resolve().parent.parent / "mcp" / "skills"
+        names = sorted(path.stem for path in shipped.glob("*.json"))
+        assert names == ["animation-principles", "walk-cycle"]
+        flags = [flag for name in names for flag in ("--skill", shipped / f"{name}.json")]
+        result = session(flags, [request(1, "prompts/list"),
+                                 *(request(2 + i, "prompts/get", {"name": name}) for i, name in enumerate(names))])
+        listed = {prompt["name"]: prompt["description"] for prompt in result[1]["result"]["prompts"]}
+        for i, name in enumerate(names):
+            text = result[2 + i]["result"]["messages"][0]["content"]["text"]
+            assert text.startswith("# ") and text.count("\n") > 40 and listed[name].endswith("(version 1)")
+        # A walk needs the principles.
+        alone = subprocess.run([executable, "mcp", project, "--skill", shipped / "walk-cycle.json"],
+                               input=b"", capture_output=True)
+        assert alone.returncode == 2 and b"dependency" in alone.stderr
         print("MCP discovery, skill permissions, preview and one-shot Apply verified")
 
 

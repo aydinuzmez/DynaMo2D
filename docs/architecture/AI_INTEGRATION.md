@@ -20,6 +20,8 @@ The [project edit schema](../api/schemas/project-edit.schema.json) describes typ
 
 ## Local stdio host
 
-Build with `FOUNDATION_MCP=ON` and run `foundation_headless mcp PROJECT`. Use `--skill MANIFEST` for an explicitly selected JSON skill or `--project-skills` to discover manifests under the project's `.dynamo-skills` directory. Manifests declare a unique `name`, a `version`, a `prompt`, optional exact-version `dependencies` and an optional trusted Python `script`. Discovery exposes prompts without executing scripts.
+Build with `FOUNDATION_MCP=ON` and run `foundation_headless mcp PROJECT`. Use `--skill MANIFEST` for an explicitly selected JSON skill or `--project-skills` to discover manifests under the project's `.dynamo-skills` directory. Manifests declare a unique `name`, a `version`, a `prompt` as one text or a list of lines, an optional `description` for lists, optional exact-version `dependencies` and an optional trusted Python `script`. Discovery exposes prompts without executing scripts.
+
+DynaMo ships two skill drafts in `mcp/skills`: `animation-principles` and `walk-cycle`, which depends on the first. Load each with `--skill`. They contain guidance only and no script. The host can still stage renames only, so an agent cannot carry them out yet, and their effect on the quality of an animation has not been measured.
 
 Use `--allow-apply` only when the connected client may write the selected project. Run this mode with a single project writer. The plan ID authorizes the client to apply the exact staged rename batch, subject to the stored document revision. It does not represent human approval. With Python enabled, `--allow-skill-script NAME` grants trusted code execution to the named startup-selected manifest. The script inherits host OS permissions even during preview. Transaction validation covers project commands.
