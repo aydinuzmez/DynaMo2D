@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rotation fields take angles beyond half a turn. Before, typing -205 became -20.
 - Duplicating a bone or slot keeps its images visible. The copied slots are added to the skins that show the originals.
 - A project without a file asks where to save it when you drop PNG files or import a PSD, and then adds the images. Before, the drop was refused.
 - Selected animation keys are edited in the Inspector instead of a window. The **Key** section shows the frame, value, interpolation and Bézier handles, each change is one undo step, and the character stays in view. A double click on a key goes straight to its value.

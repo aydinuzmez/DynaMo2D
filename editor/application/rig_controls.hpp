@@ -354,7 +354,7 @@ class RigControls {
             field->setDecimals(i == 4 ? 0 : 6);
             field->setKeyboardTracking(false);
             if (i == 4) field->setRange(-1000000, 1000000);
-            else if (i == 5) field->setRange(-180, 180);
+            else if (i == 5) field->setRange(-36000, 36000); // edit_number turns it into -180 to 180.
             else if (i == 6) field->setRange(0.000001, 1e6);
             else if (i >= 7) field->setRange(-1e6, 1e6);
             else field->setRange(i < 2 ? -1e12 : 0, i == 3 ? 1 : 1e12);
@@ -1224,6 +1224,14 @@ class RigControls {
         if (!tool("tool.rotate") || !y->isHidden() || strip(0)->fields().size() != 1) return fail(__LINE__);
         type(*x, "90");
         if (!near(editable_linear_transform(local(bone).linear)->rotation, std::numbers::pi / 2)) return fail(__LINE__);
+        // Angles beyond half a turn are taken whole, in both places.
+        type(*x, "-205");
+        if (!near(editable_linear_transform(local(bone).linear)->rotation, 155 * std::numbers::pi / 180) ||
+            !near(x->value(), 155) || !near(numeric_[5]->value(), 155)) return fail(__LINE__);
+        type(*numeric_[5], "450");
+        refresh();
+        if (!near(editable_linear_transform(local(bone).linear)->rotation, std::numbers::pi / 2) ||
+            !near(x->value(), 90) || !near(numeric_[5]->value(), 90)) return fail(__LINE__);
         if (!tool("tool.scale") || y->isHidden()) return fail(__LINE__);
         type(*y, "2");
         if (!near(editable_linear_transform(local(bone).linear)->scale.y, 2)) return fail(__LINE__);
@@ -12727,6 +12735,12 @@ class RigControls {
         viewport_.redraw();
     }
     void edit_number(std::size_t field, bool typed = false) {
+        // A typed -205 is the same turn as 155, which is how a pose shows it.
+        if (field == 5 && std::abs(numeric_[field]->value()) > 180) {
+            const QSignalBlocker block(numeric_[field]);
+            numeric_[field]->setValue(std::remainder(numeric_[field]->value(), 360));
+            typed = true;
+        }
         const auto value = numeric_[field]->value();
         auto& project = viewport_.document();
         const bool animate = animating_();

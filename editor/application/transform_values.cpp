@@ -22,7 +22,7 @@ struct FieldInfo {
 // The ranges match the Inspector.
 constexpr std::array<FieldInfo, transform_field_count> infos{{
     {"X", "Local X", -1e12, 1e12, 1}, {"Y", "Local Y", -1e12, 1e12, 1},
-    {"Angle", "Rotation in degrees", -180, 180, 1},
+    {"Angle", "Rotation in degrees", -36000, 36000, 1},
     {"X", "Scale X", 0.000001, 1e6, 0.1}, {"Y", "Scale Y", -1e6, 1e6, 0.1},
     {"X", "Shear X", -1e6, 1e6, 0.1}}};
 
