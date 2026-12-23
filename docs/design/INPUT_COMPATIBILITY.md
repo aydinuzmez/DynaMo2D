@@ -35,7 +35,7 @@ For current DynaMo Setup and Animate behavior, action prerequisites and native e
 | `animation.show_timeline` | Views | — | macOS | Global | 05 | Implemented but unverified | Exact reference editor interaction comparison pending | — |
 | `animation.stop` | Playback | — | macOS | Animate | 05 | Implemented but unverified | Exact reference editor interaction comparison pending | — |
 | `history.redo` | General | — | macOS | Global | 04.1 | Implemented and verified | DynaMo Metal integration | — |
-| `history.undo` | General | — | macOS | Global | 04.1 | Implemented and verified | DynaMo Metal integration | — |
+| `history.undo` | General | — | macOS | Global | 04.1 | Implemented and verified | DynaMo Metal integration | In Animate, unkeyed pose changes are undone before the project edits made ahead of them. |
 | `project.new` | Menu | — | macOS | Global | 07 | Implemented but unverified | Native DynaMo action smoke | Historical reference editor workflow comparison pending |
 | `project.open_browse` | Menu | — | macOS | Global | 04.1 | Implemented but unverified | Reference imported. Workflow check pending. | Native OS chooser. |
 | `project.open` | Menu | — | macOS | Global | 04.1 | Implemented but unverified | Reference imported. Workflow check pending. | Both Open actions use the native OS chooser. |

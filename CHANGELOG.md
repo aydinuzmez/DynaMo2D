@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Undo in Animate now takes back unkeyed pose changes one at a time before it reaches the setup, and Redo returns them. Moving to another frame still drops an unkeyed pose.
+- Bone names no longer take clicks from handles, constraint targets and bones below them. A name still selects its bone where only artwork or empty space lies below it.
+- A weight brush or mesh point tool now ends when you open a tab that does not offer it.
 - Weights now has a Bone list in the tool strip that shows and changes the bone being painted. Selecting a bone that the mesh does not use shows a message.
 - The Animation panel highlights the curve type of the selected keys and keeps the open view highlighted while the window is inactive. A change to one bone value in Animate now leaves only that value unkeyed, unless the bone has a Shear Y track.
 - The clip preview in Weights can repeat.

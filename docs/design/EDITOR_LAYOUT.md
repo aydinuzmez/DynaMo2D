@@ -161,6 +161,8 @@ the viewport and never covers the artwork.
 - **Don't move** (`tool.keep_children`) is a switch. While it is on, direct child bones, their descendants and the
   images of the edited bone stay in place. It applies to the viewport tools and the number fields. A weighted mesh
   still follows its bones. `rig.bone_compensate` keeps the dialog for exact offsets in the bone's menu.
+- A mesh, weight or bone creation tool ends when a tab without it opens. Mesh points and Warp grid stay active between
+  Mesh and Animate. Transform tools stay active in every tab.
 - **Bone** names the bone being painted and lists the bones of the mesh. Selecting an unbound bone keeps the current
   one and shows a message.
 - **Fix weights** offers cleanup, copy and projection. Each is one flow that previews, then applies or cancels.
