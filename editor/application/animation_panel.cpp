@@ -1863,17 +1863,22 @@ struct AnimationPanel::State {
     std::optional<ValueDrag> value_drag;
     static constexpr std::size_t pose_step_limit = 256;
     std::vector<PoseStep> pose_undo, pose_redo;
-    /// The unkeyed pose that a move of the playhead dropped. Undo returns to it until the project changes.
+    /// The unkeyed pose that a move of the playhead or a change of the clip dropped. Undo returns to it, after it took
+    /// back the project edits that were made since.
     struct DroppedPose {
         ObjectId clip;
         std::uint64_t session{};
-        Revision revision{};
+        std::size_t project_edits{};
         AnimationTick time{};
         decltype(pending) values;
         std::vector<ViewportScene::PosedBone> bones;
         std::vector<PoseStep> steps;
     };
     std::optional<DroppedPose> dropped_pose;
+    /// The clips that were open before, the latest last.
+    std::vector<ObjectId> visited_clips;
+    /// The open clip that left the project. It opens again when Undo or Redo brings it back.
+    ObjectId removed_clip;
     /// Normal sessions keep Auto Key for the next start.
     bool remembers_auto_key{};
     std::vector<ViewportScene::PosedBone> posed_bones;
@@ -2660,32 +2665,46 @@ struct AnimationPanel::State {
         posed_bones.clear();
         dropped_pose.reset();
     }
-    /// The playhead left the frame of the unkeyed pose. It is set aside, so that Undo can return to it.
+    /// The playhead or the clip leaves the unkeyed pose. It is set aside, so that Undo can return to it.
     void drop_pending() {
         auto kept = std::move(dropped_pose);
-        if (!pending.empty() && animating())
-            kept = DroppedPose{id, viewport.project_session(), viewport.document().revision(), pending_time, pending,
+        if (!pending.empty())
+            kept = DroppedPose{id, viewport.project_session(), viewport.document().history_usage().undo_entries, pending_time, pending,
                                posed_bones, pose_undo};
         discard_pending();
         dropped_pose = std::move(kept);
     }
     [[nodiscard]] bool can_restore_pose() const {
-        return dropped_pose && pending.empty() && pose_undo.empty() && animating() && data && dropped_pose->clip == id &&
-            dropped_pose->session == viewport.project_session() &&
-            dropped_pose->revision == viewport.document().revision();
+        return dropped_pose && pending.empty() && pose_undo.empty() && animating() && data &&
+            std::ranges::contains(ids, dropped_pose->clip) && dropped_pose->session == viewport.project_session() &&
+            viewport.document().history_usage().undo_entries <= dropped_pose->project_edits;
     }
     void restore_pose() {
         auto pose = std::move(*dropped_pose);
+        dropped_pose.reset();
         pause_playback();
+        open_clip(pose.clip);
         seek(pose.time);
         draw();
         pending = std::move(pose.values);
         posed_bones = std::move(pose.bones);
         pose_undo = std::move(pose.steps);
         pending_time = playback.time();
-        dropped_pose.reset();
         viewport.restore_animation_pose(posed_bones);
         draw();
+    }
+    /// A project edit compiles the clip anew, which clears the bones that the viewport shows over it. The pending values
+    /// stay, so they are drawn again.
+    void show_pending_bones() {
+        if (pending.empty() || !animating() || !viewport.animation_pose().empty()) return;
+        std::set<ObjectId> bones;
+        for (const auto& [channel, value] : pending)
+            if (channel.second <= AnimationChannel::shear_y) bones.insert(channel.first);
+        for (const auto bone : bones) static_cast<void>(pose_channels(bone));
+    }
+    void open_clip(ObjectId clip) {
+        if (const auto found = std::ranges::find(ids, clip); found != ids.end())
+            clips->setCurrentIndex(static_cast<int>(found - ids.begin()));
     }
     /// Keys every bone turn, the position of root bones and every channel of the clip.
     void key_whole_pose() {
@@ -2752,6 +2771,7 @@ struct AnimationPanel::State {
                 else deformation_preview.push_back({target.first, target.second, 0, std::get<std::string>(value)});
             }
         viewport.animate_clip(shows_clip() ? compiled : nullptr, playback.time(), deformation_preview);
+        show_pending_bones();
         if (setup_preview && !compiled) {
             setup_preview = false;
             viewport.preview_clip_in_setup(false);
@@ -2793,9 +2813,12 @@ struct AnimationPanel::State {
             (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
         if (can_restore_pose() && !timer.isActive())
-            status->setText(QStringLiteral("The unkeyed pose at frame %1 was dropped. Undo returns to it.   ")
+            status->setText(QStringLiteral("The unkeyed pose at frame %1%2 was dropped. Undo returns to it.   ")
                 .arg(frame_text(static_cast<double>(dropped_pose->time) * data->frames_per_second /
-                                animation_ticks_per_second)) + status->text());
+                                animation_ticks_per_second),
+                     dropped_pose->clip == id ? QString{}
+                                              : " of " + QString::fromStdString(viewport.document().object(dropped_pose->clip)->name)) +
+                status->text());
         if (animating() && !event_notice.isEmpty())
             status->setText(status->text() + QStringLiteral("   ") + event_notice);
         if (!audio_error.isEmpty()) status->setText(status->text() + "   " + audio_error);
@@ -3311,7 +3334,12 @@ struct AnimationPanel::State {
             viewport.cancel_animated_mesh_gesture();
             collapsed.clear();
             collapsed_pairs.clear();
-            discard_pending();
+            drop_pending();
+            if (id) {
+                std::erase(visited_clips, id);
+                if (visited_clips.size() == 64) visited_clips.erase(visited_clips.begin());
+                visited_clips.push_back(id);
+            }
             selected_keys.clear();
             selected_tracks.clear();
             revealed_properties.clear();
@@ -4238,11 +4266,13 @@ struct AnimationPanel::State {
         const auto rig = new_clip_rig();
         if (!rig) return reject_timing("Select a rig, then create an animation.");
         const auto name = free_clip_name("Animation");
+        // The pose belongs to the open clip. Undo removes the new clip first and then returns to the pose.
+        drop_pending();
         const auto result = viewport.document().execute(
             CreateObject{name.toStdString(), {}, {}, {}, AnimationDefinition{*rig, 48000, 24}});
         if (!result) return reject_timing(QString::fromStdString(result.error().detail));
-        id = result->created_objects.front();
         panel.refresh();
+        open_clip(result->created_objects.front());
         if (!animating())
             mode();
         // The clip is ready. The name can be typed at once, or left as it is.
@@ -4278,14 +4308,13 @@ struct AnimationPanel::State {
         const auto open = project.object(id);
         if (!open) return;
         pause_playback();
+        drop_pending();
         const auto result = project.execute(
             DuplicateAnimation{id, free_clip_name(QString::fromStdString(open->name)).toStdString()},
             {project.id(), project.revision()});
         if (!result) return reject_timing(QString::fromStdString(result.error().detail));
         panel.refresh();
-        const auto copy = std::ranges::find(ids, result->created_objects.front());
-        if (copy == ids.end()) return;
-        clips->setCurrentIndex(static_cast<int>(copy - ids.begin()));
+        open_clip(result->created_objects.front());
         rename_clip();
     }
     /// Deletes the open clip and opens the one that takes its place. Undo brings it back.
@@ -4296,6 +4325,7 @@ struct AnimationPanel::State {
         pause_playback();
         const auto place = clips->currentIndex();
         const auto name = QString::fromStdString(open->name);
+        drop_pending();
         if (const auto result = project.execute(DeleteObject{id}, {project.id(), project.revision()}); !result)
             return reject_timing(QString::fromStdString(result.error().detail));
         panel.refresh();
@@ -6433,6 +6463,8 @@ bool AnimationPanel::exercise_setup_preview() {
         return fail(__LINE__);
     if (!project.execute(RenameObject{bone, "Later edit"})) return fail(__LINE__);
     refresh();
+    // The edit compiles the clip anew, and the pose stays on the character.
+    if (!shown(rest + 9) || s.pending.empty()) return fail(__LINE__);
     const auto named = [&](const char* name) { return project.object(bone)->name == name; };
     if (!s.actions.invoke("history.undo") || !named("Painted bone") || !shown(rest + 9)) return fail(__LINE__);
     if (!s.actions.invoke("history.undo") || !shown(rest + 5) || s.pending.empty()) return fail(__LINE__);
@@ -6448,6 +6480,12 @@ bool AnimationPanel::exercise_setup_preview() {
     if (!s.pending.empty() || !s.status->text().contains("was dropped") || !can_step_pose(false) ||
         !s.actions.invoke("history.undo") || s.playback.time() != posed_at || s.pending.empty() || !shown(rest + 9) ||
         !named("Later edit")) return fail(__LINE__);
+    // A new clip leaves the pose behind. Undo removes the clip, opens the earlier one and then returns to the pose.
+    const auto posed_clip = s.id;
+    if (!s.actions.invoke("animation.duplicate_clip") || s.id == posed_clip || !s.pending.empty() ||
+        !s.actions.invoke("history.undo") || s.id != posed_clip || !s.pending.empty() ||
+        !s.actions.invoke("history.undo") || s.playback.time() != posed_at || !shown(rest + 9) || !named("Later edit"))
+        return fail(__LINE__);
     s.seek(elsewhere);
     s.draw();
     s.discard_pending();
@@ -6860,6 +6898,8 @@ void AnimationPanel::refresh() {
         s.selected_tracks.clear();
         s.selected_keys.clear();
         s.discard_pending();
+        s.visited_clips.clear();
+        s.removed_clip = {};
     }
     if (!source_changed && s.revision == project.revision()) {
         s.refresh_add_property();
@@ -6879,11 +6919,20 @@ void AnimationPanel::refresh() {
         const auto record = project.object(id);
         if (!record || !std::holds_alternative<AnimationDefinition>(record->rig))
             continue;
-        if (id == s.id)
-            selected = static_cast<int>(s.ids.size());
         s.ids.push_back(id);
         s.clips->addItem(QString::fromStdString(record->name));
     }
+    // A clip that left the project gives way to the one that was open before it. It opens again when it returns.
+    auto open = s.id;
+    if (s.removed_clip && std::ranges::contains(s.ids, s.removed_clip)) open = std::exchange(s.removed_clip, {});
+    else if (open && !std::ranges::contains(s.ids, open)) {
+        s.removed_clip = open;
+        const auto before = std::ranges::find_if(s.visited_clips.rbegin(), s.visited_clips.rend(),
+                                                 [&](ObjectId id) { return std::ranges::contains(s.ids, id); });
+        if (before != s.visited_clips.rend()) open = *before;
+    }
+    if (const auto found = std::ranges::find(s.ids, open); found != s.ids.end())
+        selected = static_cast<int>(found - s.ids.begin());
     s.clips->setCurrentIndex(s.ids.empty() ? -1 : selected);
     if (source_changed) s.end_setup_preview();
     // A weight stroke edits the project, but the preview clip keeps playing from the same time.
@@ -8687,12 +8736,11 @@ bool AnimationPanel::exercise_timeline_header() {
     type_key_field(*prompt_text, "Run");
     const auto removed = s.id;
     if (project.object(removed)->name != "Run" || !s.actions.invoke("animation.delete_clip") || project.object(removed) ||
-        s.ids.size() != count || !s.data || !s.actions.invoke("history.undo") || !project.object(removed)) return fail(__LINE__);
+        s.ids.size() != count || !s.data || !s.actions.invoke("history.undo") || !project.object(removed) || s.id != removed)
+        return fail(__LINE__);
     for (int step = 0; step < 3; ++step)
         if (!s.actions.invoke("history.undo")) return fail(__LINE__);
-    if (s.ids.size() != count || project.object(removed) || !project.object(copied)) return fail(__LINE__);
-    s.choose(copied);
-    s.clips->setCurrentIndex(static_cast<int>(std::ranges::find(s.ids, copied) - s.ids.begin()));
+    if (s.ids.size() != count || project.object(removed) || s.id != copied) return fail(__LINE__);
     // Escape drops the text, and a refused speed keeps the line open.
     const auto speed = s.playback_speed;
     if (!s.actions.invoke("animation.playback_speed") || s.prompt->isHidden()) return fail(__LINE__);

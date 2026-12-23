@@ -425,11 +425,11 @@ Click a row value to type at the playhead. Enter accepts, Tab accepts and opens 
 
 ## Unkeyed poses
 
-A move of the playhead still drops an unkeyed pose. The status line names its frame, and Undo returns to it until the project changes. **Key Whole Pose** keys the turn of every bone, the position of root bones and every channel of the clip in one undo step. Auto Key keeps its state for the next session.
+A move of the playhead or another clip drops an unkeyed pose. The status line names its frame and clip, and Undo returns to it after it took back the edits made since. Other edits leave the pose on the character. **Key Whole Pose** keys the turn of every bone, the position of root bones and every channel of the clip in one undo step. Auto Key keeps its state for the next session.
 
 ## Clip commands
 
-The open clip is renamed, duplicated and deleted from the Clip section of the Animation menu, or from the context menu of the clip list. A copy opens at once and offers its name in the panel. A deleted clip gives way to its neighbor, and Undo brings it back, so no question is asked.
+The open clip is renamed, duplicated and deleted from the Clip section of the Animation menu, or from the context menu of the clip list. A copy opens at once and offers its name in the panel. A deleted clip gives way to its neighbor, and Undo brings it back and opens it, so no question is asked. Undo of a new clip or a copy opens the clip that was open before.
 
 ## Draw order, dropped images and bone names
 
