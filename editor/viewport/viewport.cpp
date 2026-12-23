@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QLabel>
 #include <QPainter>
+#include <QPainterPath>
 #include <limits>
 #include <ranges>
 
@@ -189,19 +190,103 @@ QString Viewport::export_png_frames(const QString& destination, ObjectId clip, i
 namespace {
 constexpr auto bone_name_texture = std::numeric_limits<render::TextureKey>::max();
 constexpr int label_width = 184;
-constexpr int label_height = 22;
+constexpr int label_height = 18;
 constexpr int label_columns = 4;
 constexpr int label_limit = 256;
 }
 
+namespace {
+double coverage_fringe(double unit, double pixel_ratio) { return unit * 0.7 / pixel_ratio; }
+
+float linear_component(std::uint32_t value) {
+    const auto channel = static_cast<float>(value & 255U) / 255.0f;
+    return channel <= 0.04045f ? channel / 12.92f : std::pow((channel + 0.055f) / 1.055f, 2.4f);
+}
+
+/// A tapered bone: a joint at the origin, the widest part near it, and a point at the tip. Sizes are screen pixels.
+void append_bone_shape(render::Geometry& geometry, Vector2 origin, Vector2 tip, double unit, double fringe,
+                       render::Color fill, render::Color outline) {
+    const auto d = tip - origin;
+    const auto length = std::hypot(d.x, d.y);
+    const auto pixels = length / unit;
+    const double joint = std::clamp(pixels * 0.08, 2.5, 4.5);
+    if (pixels > 3 && std::isfinite(pixels)) {
+        const auto along = d * (1 / length);
+        const Vector2 across{-along.y, along.x};
+        const auto half = std::clamp(pixels * 0.09, 2.0, 7.0) * unit;
+        const auto shoulder = origin + along * (std::min(pixels * 0.2, 16.0) * unit);
+        const std::array points{origin, shoulder + across * half, tip, shoulder - across * half};
+        geometry.polygon(points, 1.25 * unit, fringe, outline);
+        geometry.polygon(points, 0, fringe, fill);
+    }
+    geometry.disc(origin, (joint + 1.25) * unit, fringe, outline);
+    geometry.disc(origin, joint * unit, fringe, fill);
+    auto center = outline;
+    center[3] = std::min(1.0f, outline[3] * 1.1f);
+    geometry.disc(origin, joint * 0.42 * unit, fringe, center);
+}
+}
+
+ObjectId Viewport::hovered_bone() const {
+    if (!overlays_ || !show_bones_ || !outline_pointer_ || pressed_button_ != Qt::NoButton ||
+        mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ || mode_ == 'n')
+        return {};
+    const auto world = camera_.world(*outline_pointer_);
+    if (scene_.pick_target(world, 11 / camera_.zoom)) return {};
+    return scene_.pick_bone(world, 8 / camera_.zoom);
+}
+
+void Viewport::draw_bones(double unit) {
+    const auto fringe = coverage_fringe(unit, devicePixelRatio());
+    const auto hovered = hovered_bone();
+    // Point and weight tools need a clear view of the artwork.
+    const float strength = mesh_tool_ == MeshTool::none ? 1.0f : 0.4f;
+    const auto is_selected = [&](ObjectId id) { return std::ranges::find(selected_, id) != selected_.end(); };
+    for (const auto& bone : scene_.bones) {
+        if (!bone.parent || !bone.parent_tip) continue;
+        const auto apart = [&](Vector2 joint) {
+            return std::hypot(bone.origin.x - joint.x, bone.origin.y - joint.y) > 6 * unit;
+        };
+        if (!apart(*bone.parent) || !apart(*bone.parent_tip)) continue;
+        // Dashes tell a parent link from a bone.
+        const auto link = bone.origin - *bone.parent;
+        const auto length = std::hypot(link.x, link.y);
+        const auto dashes = std::clamp(length / (9 * unit), 1.0, 80.0);
+        for (double at = 0; at < dashes; ++at)
+            geometry_.antialiased_line(*bone.parent + link * (at / dashes),
+                                       *bone.parent + link * (std::min(at + 0.5, dashes) / dashes), 1.2 * unit, fringe,
+                                       {0.35f, 0.42f, 0.55f, 0.75f * strength});
+    }
+    // Selected and hovered bones stay on top of their neighbors.
+    for (const bool emphasized : {false, true})
+        for (const auto& bone : scene_.bones) {
+            const bool selected = is_selected(bone.id), hover = bone.id == hovered;
+            if ((selected || hover) != emphasized) continue;
+            render::Color fill{linear_component(bone.rgb >> 16), linear_component(bone.rgb >> 8),
+                               linear_component(bone.rgb), 0.92f * strength};
+            render::Color outline{0.004f, 0.006f, 0.01f, 0.95f * strength};
+            if (selected) fill = {1, 0.36f, 0.04f, 1};
+            if (hover) {
+                if (!selected)
+                    for (std::size_t i = 0; i < 3; ++i) fill[i] += (1 - fill[i]) * 0.45f;
+                outline = {1, 1, 1, 1};
+            } else if (selected) {
+                outline = {0.02f, 0.008f, 0, 1};
+            }
+            append_bone_shape(geometry_, bone.origin, bone.tip, unit, fringe, fill, outline);
+        }
+}
+
 void Viewport::append_bone_names(double unit) {
+    const auto hovered = hovered_bone();
     QStringList names;
     std::vector<std::pair<ObjectId, Vector2>> origins;
     const auto collect = [&](bool selected) {
         for (const auto& bone : scene_.bones) {
             if (names.size() == label_limit) return;
             if ((std::ranges::find(selected_, bone.id) != selected_.end()) != selected) continue;
-            if (!selected && !bone.in_active_clip) continue;
+            if (!bone_names_ && bone.id != hovered) continue;
+            if (!selected && !bone.in_active_clip && bone.id != hovered) continue;
             const auto screen = camera_.screen(bone.origin);
             if (screen.x < -label_width || screen.x > width() ||
                 screen.y < -label_height || screen.y > height()) continue;
@@ -237,7 +322,7 @@ void Viewport::append_bone_names(double unit) {
         raster.fill(Qt::transparent);
         QPainter painter(&raster);
         auto font = QApplication::font();
-        font.setPixelSize(qRound(12 * dpr));
+        font.setPixelSize(qRound(11 * dpr));
         painter.setFont(font);
         const int padding = qRound(5 * dpr);
         bone_name_widths_.clear();
@@ -246,10 +331,14 @@ void Viewport::append_bone_names(double unit) {
             const auto label = painter.fontMetrics().elidedText(names[i], Qt::ElideRight, cell_width - 2 * padding);
             const int text_width = painter.fontMetrics().horizontalAdvance(label);
             bone_name_widths_.push_back((text_width + padding * 2) / dpr);
-            painter.fillRect(QRect(cell.topLeft(), QSize(text_width + padding * 2, cell.height())),
-                             QColor(18, 23, 31, 218));
-            painter.setPen(QColor(246, 238, 225));
-            painter.drawText(cell.adjusted(padding, 0, -padding, 0), Qt::AlignVCenter, label);
+            // A dark edge keeps the name readable without a box that covers the artwork.
+            QPainterPath text;
+            const auto metrics = painter.fontMetrics();
+            text.addText(cell.left() + padding, cell.top() + (cell.height() + metrics.ascent() - metrics.descent()) / 2.0,
+                         font, label);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.strokePath(text, QPen(QColor(12, 15, 20, 235), 3 * dpr, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.fillPath(text, QColor(246, 238, 225));
         }
         painter.end();
         const auto size = static_cast<std::size_t>(raster.sizeInBytes());
@@ -632,19 +721,7 @@ void Viewport::draw() {
                 geometry_.line(ghost.origin, ghost.tip, 2 * unit,
                                ghost.future ? ghost_color(ghost_settings.future_rgb)
                                             : ghost_color(ghost_settings.past_rgb));
-        if (show_bones_) for (const auto& bone : scene_.bones) {
-            const bool selected = std::ranges::find(selected_, bone.id) != selected_.end();
-            const auto rgb = bone.rgb;
-            const render::Color color = selected ? render::Color{1, 0.6f, 0.16f, 1}
-                                                 : render::Color{static_cast<float>((rgb >> 16) & 255U) / 255,
-                                                                 static_cast<float>((rgb >> 8) & 255U) / 255,
-                                                                 static_cast<float>(rgb & 255U) / 255, 0.85f};
-            if (bone.parent)
-                geometry_.line(*bone.parent, bone.origin, unit, {0.48f, 0.54f, 0.65f, 0.55f});
-            geometry_.line(bone.origin, bone.tip, (selected ? 3 : 2) * unit, color);
-            geometry_.circle(bone.origin, (selected ? 5 : 4) * unit, unit, color);
-            geometry_.circle(bone.tip, 2.5 * unit, unit, color);
-        }
+        if (show_bones_) draw_bones(unit);
         for (const auto id : selected_) {
             const auto point = evaluated_point(id);
             if (!point) continue;
@@ -719,12 +796,11 @@ void Viewport::draw() {
     if (bone_creation_) {
         const auto& shape = *bone_creation_;
         constexpr render::Color color{1, 0.63f, 0.2f, 1};
-        geometry_.line(shape.start, shape.end, 2 * unit, color);
-        geometry_.circle(shape.start, 4 * unit, unit, color);
-        geometry_.circle(shape.end, 3 * unit, unit, color);
+        append_bone_shape(geometry_, shape.start, shape.end, unit, coverage_fringe(unit, devicePixelRatio()), color,
+                          {1, 1, 1, 0.9f});
     }
     bone_label_hits_.clear();
-    if (overlays_ && bone_names_) append_bone_names(unit);
+    if (overlays_ && (bone_names_ || (show_bones_ && hovered_bone()))) append_bone_names(unit);
     const auto background =
         alternate_background_ ? wgpu::Color{0.065, 0.073, 0.09, 1} : wgpu::Color{0.014, 0.019, 0.029, 1};
     if (!capture_path_.isEmpty() && !renderer_->capture_pending()) {
@@ -1244,7 +1320,47 @@ bool Viewport::exercise_bone_names() {
             if (&label != &other && (label.bone == other.bone || label.bounds.intersects(other.bounds)))
                 return false;
     }
-    return true;
+    return exercise_bone_hover();
+}
+bool Viewport::exercise_bone_hover() {
+    const auto saved_pointer = outline_pointer_;
+    const auto saved_selection = selected_;
+    const auto saved_names = bone_names_;
+    const auto hover = [&](Vector2 world) {
+        const auto at = camera_.screen(world);
+        QMouseEvent move(QEvent::MouseMove, QPointF(at.x, at.y), QPointF(at.x, at.y), Qt::NoButton, {}, {});
+        QCoreApplication::sendEvent(this, &move);
+    };
+    bool ok = false;
+    for (const auto& bone : scene_.bones) {
+        const auto middle = bone.origin + (bone.tip - bone.origin) * 0.4;
+        if (scene_.pick_bone(middle, 8 / camera_.zoom) != bone.id || scene_.pick_target(middle, 11 / camera_.zoom)) continue;
+        const auto at = camera_.screen(middle);
+        if (at.x < 0 || at.y < 0 || at.x >= width() || at.y >= height()) continue;
+        selected_.clear();
+        bone_names_ = false;
+        hover(middle);
+        geometry_.rebuild({});
+        bone_label_hits_.clear();
+        draw_bones(1 / camera_.zoom);
+        const auto plain = geometry_.indices.size();
+        append_bone_names(1 / camera_.zoom);
+        // Only the bone that a click would pick is named, and hiding bones ends the highlight.
+        // Linked characters can overlap exactly, so either of two equal bones may win.
+        const auto hovered = hovered_bone();
+        ok = hovered && hovered == scene_.pick_bone(camera_.world(*outline_pointer_), 8 / camera_.zoom) && plain > 0 &&
+            bone_label_hits_.size() == 1 && bone_label_hits_.front().bone == hovered;
+        show_bones_ = false;
+        ok = ok && !hovered_bone();
+        show_bones_ = true;
+        break;
+    }
+    outline_pointer_ = saved_pointer;
+    selected_ = saved_selection;
+    bone_names_ = saved_names;
+    bone_label_hits_.clear();
+    schedule_draw();
+    return ok;
 }
 bool Viewport::exercise_document_replacement(Vector2 release) {
     const auto session = project_session();
@@ -2551,8 +2667,9 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     const auto now = point(event->position());
     if (pressed_button_ == Qt::NoButton) {
         const auto previous = hovered_attachment();
+        const auto previous_bone = hovered_bone();
         outline_pointer_ = now;
-        if (previous != hovered_attachment() || (mesh_tool_ != MeshTool::none && mesh_item()))
+        if (previous != hovered_attachment() || previous_bone != hovered_bone() || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
         return;
     }

@@ -116,6 +116,12 @@ struct Geometry {
     void antialiased_line(Vector2 a, Vector2 b, double width, double fringe, Color color);
     void rectangle(BoundingBox2D box, double width, Color color);
     void circle(Vector2 center, double radius, double width, Color color);
+    /// Filled convex polygon with a coverage fringe. `grow` moves every edge outward first.
+    void polygon(std::span<const Vector2> points, double grow, double fringe, Color color);
+    /// Ring with a coverage fringe on both sides.
+    void ring(Vector2 center, double radius, double width, double fringe, Color color);
+    /// Filled circle with a coverage fringe.
+    void disc(Vector2 center, double radius, double fringe, Color color);
 
   private:
     void batch(TextureKey texture, Blend blend, Filter filter, std::uint32_t count, ClipRange clip = {});

@@ -811,7 +811,9 @@ void ViewportScene::evaluate_rigs() {
                                  world[i].local_to_world({rig.pose->bone_length(i), 0}),
                                  bone.parent ? std::optional{world[*bone.parent].translation} : std::nullopt,
                                  bone.definition.display_rgb,
-                                 !animation_ || animation_->clip().rig == rig.definition->skeleton()});
+                                 !animation_ || animation_->clip().rig == rig.definition->skeleton(),
+                                 bone.parent ? std::optional{world[*bone.parent].local_to_world(
+                                                   {rig.pose->bone_length(*bone.parent), 0})} : std::nullopt});
             }
             for (const auto& point : rig.definition->point_attachments())
                 if (const auto transform = rig.pose->point_attachment_transform(point.first))

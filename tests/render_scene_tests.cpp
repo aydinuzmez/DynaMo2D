@@ -91,6 +91,42 @@ TEST(AttachmentOutline, AlphaPaddingHolesAndIslandsSurviveCropping) {
     EXPECT_TRUE(alpha_outline({}, width, height, {0,0,1,1}).empty());
 }
 
+TEST(OverlayShapes, PolygonsGrowOutwardForEitherWinding) {
+    const std::array square{Vector2{0,0}, Vector2{4,0}, Vector2{4,4}, Vector2{0,4}};
+    auto reversed = square;
+    std::ranges::reverse(reversed);
+    for (const auto& points : {square, reversed}) {
+        Geometry geometry;
+        geometry.polygon(points, 1, 0.5, white);
+        ASSERT_EQ(geometry.vertices.size(), 8U);
+        EXPECT_EQ(geometry.indices.size(), 30U);
+        float low = 9, high = -9;
+        for (std::size_t i = 0; i < geometry.vertices.size(); i += 2) {
+            EXPECT_EQ(geometry.vertices[i].color[3], 1);
+            EXPECT_EQ(geometry.vertices[i + 1].color[3], 0);
+            low = std::min(low, geometry.vertices[i].x);
+            high = std::max(high, geometry.vertices[i].x);
+        }
+        EXPECT_FLOAT_EQ(low, -1);
+        EXPECT_FLOAT_EQ(high, 5);
+    }
+}
+TEST(OverlayShapes, SharpTipsAndFlatShapesStayBounded) {
+    Geometry geometry;
+    geometry.polygon(std::array{Vector2{0,1}, Vector2{0,-1}, Vector2{1000,0}}, 1, 0, white);
+    ASSERT_EQ(geometry.vertices.size(), 6U);
+    EXPECT_LE(geometry.vertices[4].x, 1002.001f);
+    const auto count = geometry.indices.size();
+    geometry.polygon(std::array{Vector2{0,0}, Vector2{1,0}, Vector2{2,0}}, 1, 1, white);
+    geometry.polygon(std::array{Vector2{0,0}, Vector2{1,0}}, 1, 1, white);
+    geometry.ring({}, 0, 1, 1, white);
+    EXPECT_EQ(geometry.indices.size(), count);
+    geometry.ring({}, 10, 2, 0.5, white);
+    geometry.disc({}, 3, 0.5, white);
+    EXPECT_TRUE(std::ranges::all_of(geometry.indices, [&](auto index) { return index.value < geometry.vertices.size(); }));
+    EXPECT_EQ(geometry.batches.size(), 1U);
+}
+
 TEST(AttachmentOutline, CoverageFringesDoNotAlterPainterPicking) {
     Geometry geometry;
     geometry.antialiased_line({0,0}, {10,0}, 1.5, 0.5, white);

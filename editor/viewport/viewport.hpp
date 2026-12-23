@@ -605,6 +605,10 @@ class Viewport final : public QWindow {
     input::GestureBinding pointer_mode_ = input::GestureBinding::none;
     bool command_drag_ = false, subtract_drag_ = false, pan_key_ = false, zoom_key_ = false, moved_ = false;
     void append_bone_names(double unit);
+    void draw_bones(double unit);
+    [[nodiscard]] bool exercise_bone_hover();
+    /// The bone that a click would pick, or no object while a tool or gesture owns the pointer.
+    [[nodiscard]] ObjectId hovered_bone() const;
     bool bone_names_ = false, show_bones_ = true;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };
     std::vector<BoneLabelHit> bone_label_hits_;

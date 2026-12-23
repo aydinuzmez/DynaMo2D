@@ -1,5 +1,9 @@
 #include "renderer/scene.hpp"
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <utility>
 
 namespace foundation::render {
 namespace {
@@ -229,5 +233,75 @@ void Geometry::circle(Vector2 center, double radius, double width, Color color) 
         line(previous, next, width, color);
         previous = next;
     }
+}
+void Geometry::polygon(std::span<const Vector2> points, double grow, double fringe, Color color) {
+    const auto count = points.size();
+    if (count < 3 || vertices.size() > UINT32_MAX - count * 2 || indices.size() > UINT32_MAX - count * 9)
+        return;
+    double area = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto a = points[i], b = points[(i + 1) % count];
+        area += a.x * b.y - a.y * b.x;
+    }
+    if (area == 0 || !std::isfinite(area)) return;
+    const auto normal = [&](std::size_t edge) {
+        const auto d = points[(edge + 1) % count] - points[edge];
+        const auto length = std::hypot(d.x, d.y);
+        return length > 0 ? Vector2{d.y, -d.x} * ((area > 0 ? 1 : -1) / length) : Vector2{};
+    };
+    const auto first = static_cast<std::uint32_t>(vertices.size());
+    const auto corners = static_cast<std::uint32_t>(count);
+    batch(0, Blend::normal, Filter::nearest, (corners - 2) * 3 + corners * 6);
+    auto transparent = color;
+    transparent[3] = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        // Miter the corner. Sharp tips stop at twice the distance.
+        const auto sum = normal((i + count - 1) % count) + normal(i);
+        const auto square = sum.x * sum.x + sum.y * sum.y;
+        const auto direction = square > 0 ? sum * (2 / std::max(square, std::sqrt(square))) : Vector2{};
+        for (const auto& [distance, tint] : {std::pair{grow, color}, std::pair{grow + fringe, transparent}}) {
+            const auto p = points[i] + direction * distance;
+            vertices.push_back({static_cast<float>(p.x), static_cast<float>(p.y), 0, 0, tint});
+        }
+    }
+    for (std::uint32_t i = 2; i < corners; ++i)
+        for (const auto index : {0U, i - 1, i}) indices.push_back(first + index * 2);
+    for (std::uint32_t i = 0; i < corners; ++i) {
+        const auto a = first + i * 2, b = first + (i + 1) % corners * 2;
+        for (const auto index : {a, a + 1, b, b, a + 1, b + 1}) indices.push_back(index);
+    }
+}
+void Geometry::ring(Vector2 center, double radius, double width, double fringe, Color color) {
+    constexpr std::uint32_t segments = 40;
+    if (!(radius > 0) || vertices.size() > UINT32_MAX - segments * 4 || indices.size() > UINT32_MAX - segments * 18)
+        return;
+    auto transparent = color;
+    transparent[3] = 0;
+    const auto first = static_cast<std::uint32_t>(vertices.size());
+    batch(0, Blend::normal, Filter::nearest, segments * 18);
+    const auto half = width * 0.5;
+    for (std::uint32_t i = 0; i < segments; ++i) {
+        const auto angle = 2 * std::numbers::pi * i / segments;
+        const Vector2 direction{std::cos(angle), std::sin(angle)};
+        for (const auto offset : {half + fringe, half, -half, -half - fringe}) {
+            const auto p = center + direction * std::max(0.0, radius + offset);
+            vertices.push_back({static_cast<float>(p.x), static_cast<float>(p.y), 0, 0,
+                                std::abs(offset) > half ? transparent : color});
+        }
+    }
+    for (std::uint32_t i = 0; i < segments; ++i) {
+        const auto a = first + i * 4, b = first + (i + 1) % segments * 4;
+        for (std::uint32_t band = 0; band < 3; ++band)
+            for (const auto index : {a + band, a + band + 1, b + band, a + band + 1, b + band + 1, b + band})
+                indices.push_back(index);
+    }
+}
+void Geometry::disc(Vector2 center, double radius, double fringe, Color color) {
+    std::array<Vector2, 24> points;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto angle = 2 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(points.size());
+        points[i] = center + Vector2{std::cos(angle), std::sin(angle)} * radius;
+    }
+    polygon(points, 0, fringe, color);
 }
 } // namespace foundation::render
