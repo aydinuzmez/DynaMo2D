@@ -3858,6 +3858,15 @@ struct AnimationPanel::State {
         changed.tracks.erase(changed.tracks.begin() + channel_index());
         edit(UpdateRig{id, std::move(changed)});
     }
+    /// Handles for a key that becomes Bezier. They follow the neighboring keys.
+    std::array<double, 4> new_handles(const AnimationKeyEdit& entry) const {
+        for (const auto& track : data->tracks) {
+            if (track.target != entry.target || track.channel != entry.channel) continue;
+            const auto key = std::ranges::find(track.keys, entry.id, &AnimationKey::id);
+            if (key != track.keys.end()) return smooth_handles(track, static_cast<std::size_t>(key - track.keys.begin()));
+        }
+        return AnimationKey{}.handles;
+    }
     void apply_interpolation(Interpolation kind) {
         auto edits = selected_timing_edits();
         std::erase_if(edits.edits, [&](const auto& entry) { return entry.value->interpolation == kind; });
@@ -3865,7 +3874,7 @@ struct AnimationPanel::State {
         for (auto& entry : edits.edits) {
             entry.value->interpolation = kind;
             if (kind == Interpolation::bezier)
-                entry.value->handles = AnimationKey{}.handles;
+                entry.value->handles = new_handles(entry);
         }
         edit(std::move(edits));
     }
@@ -3950,6 +3959,8 @@ struct AnimationPanel::State {
         units.setMaximumWidth(420);
         form.addRow(&units);
         constexpr std::array labels{"First time", "First value", "Second time", "Second value"};
+        const auto initial_handles = initial.interpolation == Interpolation::bezier
+            ? initial.handles : new_handles(edits.edits.front());
         std::array<QDoubleSpinBox*, 4> handles{};
         for (std::size_t index = 0; index < handles.size(); ++index) {
             auto* field = new QDoubleSpinBox(&dialog);
@@ -3961,7 +3972,7 @@ struct AnimationPanel::State {
             field->setToolTip(field->accessibleDescription());
             field->setDecimals(6);
             field->setRange(index % 2 ? -16.0 : 0.0, index % 2 ? 16.0 : 1.0);
-            field->setValue(initial.handles[index]);
+            field->setValue(initial_handles[index]);
             form.addRow(QString::fromLatin1(labels[index]), field);
         }
         dialog.first_handle = handles.front();
@@ -8182,6 +8193,7 @@ bool AnimationPanel::exercise() {
         QCoreApplication::sendEvent(s.timeline, &shortcut);
         if (s.active_track()->keys.front().interpolation != mode) return failed(__LINE__);
     }
+    if (s.active_track()->keys.front().handles != smooth_handles(*s.active_track(), 0)) return failed(__LINE__);
     for (int undo = 0; undo != 3 && *s.data != before_mode; ++undo)
         if (!s.actions.invoke("history.undo")) return failed(__LINE__);
     if (*s.data != before_mode) return failed(__LINE__);

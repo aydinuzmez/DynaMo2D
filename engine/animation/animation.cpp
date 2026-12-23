@@ -230,6 +230,30 @@ std::optional<double> sample_animation_number(const AnimationTrack& track, Anima
 
 namespace foundation {
 
+std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t key) {
+    const auto& keys = track.keys;
+    // Value change per tick of the interval after a key. Zero without a numeric interval.
+    const auto secant = [&](std::size_t index) {
+        if (index + 1 >= keys.size()) return 0.0;
+        const auto* from = std::get_if<double>(&keys[index].value);
+        const auto* to = std::get_if<double>(&keys[index + 1].value);
+        const auto duration = static_cast<double>(keys[index + 1].time - keys[index].time);
+        return from && to && duration > 0 ? (*to - *from) / duration : 0.0;
+    };
+    auto handles = AnimationKey{}.handles;
+    const auto slope = secant(key);
+    if (slope == 0 || !std::isfinite(slope)) return handles;
+    // The harmonic mean keeps a monotonic run of keys monotonic.
+    const auto tangent = [&](double before, double after) {
+        return before * after > 0 ? 2 / (1 / before + 1 / after) : 0.0;
+    };
+    const auto start = key ? tangent(secant(key - 1), slope) : 0.0;
+    const auto end = tangent(slope, secant(key + 1));
+    handles[1] = start / slope / 3;
+    handles[3] = 1 - end / slope / 3;
+    return handles;
+}
+
 ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const Project& project,
                                                                           ObjectId id) {
     const auto record = project.object(id);

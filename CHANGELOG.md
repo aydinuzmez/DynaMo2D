@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keys that become Bezier now start with a smooth curve instead of a straight line. The curve eases at the ends and where motion turns, and runs through the keys between without a stop. Existing curves do not change.
 - Where rigs lie on top of each other, a click in Animate now selects the rig of the current clip. In Rig it stays on the selected rig, and weight painting stays on the rig of the chosen bone.
 - Weights can now play the clip while you paint. Play, Pause and Stop sit in the slim Animation bar. The setup does not change and no key is written; Stop or another tab ends the preview.
 - The hierarchy has colored type icons and folders for constraints, controls, skins, meshes and animations. An eye in each row shows or hides that object in Setup. New buttons expand or collapse the whole tree. Folders exist only in the panel and are not saved in the project.

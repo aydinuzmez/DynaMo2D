@@ -37,6 +37,34 @@ struct Fixture {
         right = receipt.created_objects[4];
     }
 };
+TEST(Animation, SmoothHandlesEaseEndsAndPassThroughKeys) {
+    const auto near = [](const std::array<double, 4>& actual, const std::array<double, 4>& expected) {
+        for (std::size_t i = 0; i < 4; ++i) EXPECT_NEAR(actual[i], expected[i], 1e-12) << i;
+    };
+    AnimationTrack track{{}, AnimationChannel::translation_x, {{1, 0, 0.0}, {2, 100, 10.0}}};
+    near(smooth_handles(track, 0), {1.0/3, 0, 2.0/3, 1});
+    // An even run passes through the middle key at full speed.
+    track.keys = {{1, 0, 0.0}, {2, 100, 10.0}, {3, 200, 20.0}};
+    near(smooth_handles(track, 0), {1.0/3, 0, 2.0/3, 2.0/3});
+    near(smooth_handles(track, 1), {1.0/3, 1.0/3, 2.0/3, 1});
+    // The curve is level where the direction turns, for falling values too.
+    track.keys = {{1, 0, 0.0}, {2, 100, 10.0}, {3, 200, -10.0}};
+    near(smooth_handles(track, 0), {1.0/3, 0, 2.0/3, 1});
+    near(smooth_handles(track, 1), {1.0/3, 0, 2.0/3, 1});
+    // Uneven speeds meet without overshoot.
+    track.keys = {{1, 0, 0.0}, {2, 100, 1.0}, {3, 200, 1000.0}};
+    for (std::size_t key = 0; key < 2; ++key)
+        for (const auto value : smooth_handles(track, key)) {
+            EXPECT_GE(value, 0);
+            EXPECT_LE(value, 1);
+        }
+    // Without a numeric change there is nothing to ease.
+    track.keys = {{1, 0, 5.0}, {2, 100, 5.0}};
+    EXPECT_EQ(smooth_handles(track, 0), AnimationKey{}.handles);
+    EXPECT_EQ(smooth_handles(track, 1), AnimationKey{}.handles);
+    track.keys = {{1, 0, std::string{"a"}}, {2, 100, std::string{"b"}}};
+    EXPECT_EQ(smooth_handles(track, 0), AnimationKey{}.handles);
+}
 TEST(Animation, HierarchyKeyIndexFollowsAuthoredEditsAndHistory) {
     Fixture f;
     TreeKeyState state;

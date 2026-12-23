@@ -42,6 +42,11 @@ class CompiledAnimation {
 [[nodiscard]] ProjectResult<std::shared_ptr<const CompiledAnimation>>
 compile_animation(const Project& project, ObjectId clip);
 
+/// Bezier handles that give the interval after `key` a smooth start. The curve is level at the first and last key and
+/// where the direction of change turns, passes through the other keys with an even speed on both sides, and never
+/// overshoots. Returns the straight default handles when the interval has no numeric change.
+[[nodiscard]] std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t key);
+
 enum class AnimationBlend { override_value, additive };
 struct AnimationLayer {
     const CompiledAnimation* clip{};
