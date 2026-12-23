@@ -4,6 +4,7 @@
 #include "animation_panel.hpp"
 #include "mesh_editor.hpp"
 #include "image_trace_bar.hpp"
+#include "../viewport/surface.hpp"
 #include "uv_panel.hpp"
 #include "pick_bar.hpp"
 #include "settings_bar.hpp"
@@ -3545,6 +3546,12 @@ int main(int argc, char** argv) {
         QApplication app(argc, argv);
         return foundation::editor::run_batch_pipeline(app.arguments());
     }
+#ifdef __APPLE__
+    if (argc > 1 && std::string_view(argv[1]) == "--metal-layer-smoke") {
+        QGuiApplication app(argc, argv);
+        return foundation::exercise_layer_replacement() ? 0 : 1;
+    }
+#endif
     if (argc > 1 && std::string_view(argv[1]) == "--runtime-export-smoke") {
         if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
         QApplication app(argc, argv);

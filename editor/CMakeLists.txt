@@ -42,6 +42,12 @@ if(FOUNDATION_TESTS AND TARGET foundation_format)
     set_tests_properties(editor.runtime-preview PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS "gpu;native")
     add_test(NAME editor.runtime-export COMMAND foundation_editor --runtime-export-smoke)
     set_tests_properties(editor.runtime-export PROPERTIES TIMEOUT 25 LABELS background)
+    if(APPLE)
+        # No window is shown, and the process does not become a foreground application.
+        add_test(NAME editor.metal-layer COMMAND foundation_editor --metal-layer-smoke)
+        set_tests_properties(editor.metal-layer PROPERTIES TIMEOUT 25 LABELS background
+                             ENVIRONMENT "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1")
+    endif()
     add_test(NAME editor.png-export COMMAND foundation_editor --gpu-png-export-smoke)
     set_tests_properties(editor.png-export PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE LABELS "gpu;native")
     if(TARGET foundation_python)
@@ -343,7 +349,7 @@ endif()
 
 # Editor tests require a native session unless explicitly verified and labeled background.
 get_property(editor_tests DIRECTORY PROPERTY TESTS)
-list(REMOVE_ITEM editor_tests editor.gpu-deformation)
+list(REMOVE_ITEM editor_tests editor.gpu-deformation editor.metal-layer)
 foreach(editor_test IN LISTS editor_tests)
     set_property(TEST "${editor_test}" APPEND PROPERTY LABELS native)
 endforeach()
