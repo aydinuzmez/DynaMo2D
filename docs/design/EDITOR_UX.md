@@ -190,7 +190,7 @@ or the centralized `InputRouter` input model.
 
 ### Create a mesh from an image
 
-- Select an image in Mesh and choose **Trace image** or **Simple hull**. A bar opens below the viewport, the new mesh is
+- Select an image, or the slot that shows it, in Mesh and choose **Trace image** or **Simple hull**. A bar opens below the viewport, the new mesh is
   drawn on the character above other artwork, and the pointer and camera keep working.
 - **Alpha** leaves out pixels that are more transparent. **Detail** adds points. It starts low, and the mesh covers every visible pixel at any value. The mesh changes while a slider is
   dragged. The bar shows the counts and the affected rig, or why no mesh can be made.

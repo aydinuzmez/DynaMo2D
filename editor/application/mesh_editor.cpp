@@ -1458,7 +1458,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     registry.menu(*menu, {"mesh.from_region", "Create Mesh from Region…", "Mesh", {},
         input::InputContext::global, false, false, [&window, &viewport](input::Trigger) {
             auto& project = viewport.document();
-            const auto commands = mesh_from_region(project, viewport.selected_object());
+            const auto commands = mesh_from_region(project, viewport.selected_image());
             if (!commands) {
                 QMessageBox::warning(&window, QStringLiteral("Create Mesh"), QString::fromStdString(commands.error().detail));
                 return;
@@ -1471,8 +1471,7 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
                 viewport.redraw();
             }
         }, [&viewport] {
-            const auto row = viewport.document().object(viewport.selected_object());
-            return row && std::holds_alternative<RegionDefinition>(row->rig);
+            return bool(viewport.selected_image());
         }, input::EditorMode::setup});
     const auto character_mesh = [&viewport]() -> ObjectId {
         const auto character = viewport.document().object(viewport.previewed_character());

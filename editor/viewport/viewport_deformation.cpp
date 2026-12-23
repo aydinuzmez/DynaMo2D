@@ -959,8 +959,22 @@ void Viewport::drag_attachment_uv() {
     }, [this] { refuse_uv(); });
 }
 
+ObjectId Viewport::selected_image() const {
+    const auto& project = *scene_.document();
+    const auto is_image = [](const std::optional<ObjectRecord>& record) {
+        return record && std::holds_alternative<RegionDefinition>(record->rig);
+    };
+    const auto record = project.object(selected_object());
+    if (is_image(record)) return record->id;
+    if (!record || !std::holds_alternative<SlotDefinition>(record->rig)) return {};
+    for (const auto& item : scene_.items)
+        if (const auto image = item.visible ? project.object(item.id) : std::nullopt;
+            is_image(image) && image->parent == record->id) return image->id;
+    return {};
+}
+
 bool Viewport::can_generate_alpha_mesh() const {
-    const auto record = scene_.document()->object(selected_object());
+    const auto record = scene_.document()->object(selected_image());
     const auto character = scene_.document()->object(previewed_character());
     const auto* link = character ? std::get_if<CharacterDefinition>(&character->rig) : nullptr;
     if (!record || !std::holds_alternative<RegionDefinition>(record->rig) || (link && link->external))
@@ -982,7 +996,7 @@ QString Viewport::stage_image_trace(bool hull, int alpha_threshold, int detail) 
     scene_.prepare();
     if (!editing_setup() || !can_generate_alpha_mesh())
         return QStringLiteral("Select a visible image without a mesh.");
-    const auto target = selected_object();
+    const auto target = selected_image();
     const auto item = std::ranges::find(scene_.items, target, &render::Item::id);
     const auto& image = *scene_.images.at(item->texture);
     const auto record = document().object(target);
@@ -1011,7 +1025,7 @@ bool Viewport::image_trace_ready() const {
     return image_trace_ && editing_setup() && image_trace_->session == project_session() &&
         image_trace_->context.document == scene_.document()->id() &&
         image_trace_->context.revision == scene_.document()->revision() &&
-        image_trace_->image == selected_object() && image_trace_->character == previewed_character();
+        image_trace_->image == selected_image() && image_trace_->character == previewed_character();
 }
 
 QString Viewport::apply_image_trace() {
@@ -5638,6 +5652,15 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 document().history_usage().redo_entries == usage.redo_entries;
         };
         if (!trace("mesh.trace_image", false) || !unchanged() || image_trace_ || trace_bar->isVisible()) return fail(__LINE__);
+        // A slot stands for the image that it shows.
+        if (const auto slot = document().object(region->parent); slot && std::holds_alternative<SlotDefinition>(slot->rig)) {
+            select_object(slot->id);
+            if (selected_image() != region->id || !input_actions_->available("mesh.from_region") ||
+                !trace("mesh.trace_image", false, 150, 12, [&] {
+                    if (image_trace_->image != region->id) trace_cancel->setObjectName("failed");
+                }) || trace_cancel->objectName() == "failed" || !unchanged()) return fail(__LINE__);
+            select_object(region->id);
+        }
         auto* trace_detail = trace_bar->findChild<QSpinBox*>("dynamo.image-trace.detail");
         const auto press = [&](int key) {
             QKeyEvent event(QEvent::KeyPress, key, {});

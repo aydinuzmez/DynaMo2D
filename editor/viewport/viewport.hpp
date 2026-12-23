@@ -440,6 +440,8 @@ class Viewport final : public QWindow {
     /// Previews a mesh from the pixels of the selected image on the character and describes it, or the problem.
     [[nodiscard]] QString stage_image_trace(bool hull, int alpha_threshold, int detail);
     /// True while the preview belongs to the current selection, project and character.
+    /// The selected image, or the visible image of the selected slot. Empty when neither is selected.
+    [[nodiscard]] ObjectId selected_image() const;
     [[nodiscard]] bool image_trace_ready() const;
     [[nodiscard]] std::size_t image_trace_points() const { return image_trace_ ? image_trace_->points.size() : 0; }
     /// Writes the preview as one edit and selects the new mesh. Returns the problem, or an empty text.
