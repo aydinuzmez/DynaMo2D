@@ -2874,6 +2874,14 @@ struct AnimationPanel::State {
             curve->lanes.push_back(row);
             include_range(*row.track);
         }
+    /// Objects of the selected object rows, in the order of the list.
+    [[nodiscard]] std::vector<ObjectId> selected_row_objects() const {
+        std::vector<ObjectId> objects;
+        for (auto* item = hierarchy->topLevelItem(0); item; item = hierarchy->itemBelow(item))
+            if (const ObjectId object{item->data(0, Qt::UserRole).toULongLong(), item->data(0, Qt::UserRole + 1).toULongLong()};
+                object && item->isSelected() && viewport.document().object(object))
+                objects.push_back(object);
+        return objects;
     }
     [[nodiscard]] int channel_index() const {
         return channels->currentIndex() < 0 ? -1 : channels->currentData().toInt();
@@ -5696,6 +5704,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
                 s.channels->setCurrentIndex(s.channels->findData(index));
         }
     });
+    // A click on an object row selects the object on the character. With Selected Only the list follows the
+    // character, so a click there must not remove the other rows.
+    connect(s.hierarchy, &QTreeWidget::itemClicked, this, [&s] {
+        if (!s.animating() || s.selected_only->isChecked()) return;
+        if (const auto objects = s.selected_row_objects(); !objects.empty()) s.viewport.select_objects(objects);
+    });
     for (auto* filter : {s.selected_only, s.animated_only})
         connect(filter, &QCheckBox::toggled, this, [&s] {
             s.refresh_channels();
@@ -5767,7 +5781,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         [&s] { s.toggle_timing(&State::timing_offset); }, std::nullopt, true, [&s] { return s.timing_offset; });
     add("animation.select_channel_target", "Select Channel Objects", {}, {}, [&s] {
         if (!s.animating() || !s.data) return;
-        std::vector<ObjectId> targets;
+        auto targets = s.selected_row_objects();
         for (const auto& track : s.data->tracks) {
             if (!s.selected_tracks.contains(State::track_id(track)) &&
                 std::ranges::none_of(track.keys, [&s](const auto& key) { return s.selected_keys.contains(key.id); }))
@@ -6852,6 +6866,37 @@ bool AnimationPanel::exercise_row_controls() {
     pointer(alpha, QEvent::MouseButtonRelease, -reach - 40, true);
     if (s.value_edit || !close_to(s.channel_number(alpha).value_or(0), 0.6) || !s.actions.invoke("history.undo") ||
         !close_to(s.channel_number(alpha).value_or(0), 1)) return fail(__LINE__);
+
+    // A click on an object row selects the object on the character. Selected Only leaves the selection alone.
+    const auto object_row = [&](ObjectId object) -> QTreeWidgetItem* {
+        for (auto* item = tree.topLevelItem(0); item; item = tree.itemBelow(item))
+            if (item->data(0, Qt::UserRole).toULongLong() == object.scope &&
+                item->data(0, Qt::UserRole + 1).toULongLong() == object.sequence) return item;
+        return nullptr;
+    };
+    const auto click_at = [](QWidget& target, QPointF at, Qt::KeyboardModifiers modifiers = {}) {
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, at, target.mapToGlobal(at), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, modifiers);
+            QCoreApplication::sendEvent(&target, &event);
+        }
+    };
+    const auto click_row = [&](ObjectId object, Qt::KeyboardModifiers modifiers = {}) {
+        auto* item = object_row(object);
+        if (item) click_at(*tree.viewport(), tree.visualItemRect(item).center(), modifiers);
+        return item != nullptr;
+    };
+    const auto before_rows = project.revision();
+    s.viewport.select_object({});
+    if (!click_row(bone) || s.viewport.selected_object() != bone || !click_row(slot) ||
+        s.viewport.selected_object() != slot || !click_row(bone, input::primary_modifier()) ||
+        s.viewport.selected_objects().size() != 2 || project.revision() != before_rows) return fail(__LINE__);
+    s.viewport.select_object(slot);
+    refresh();
+    s.selected_only->setChecked(true);
+    if (!click_row(bone) || s.viewport.selected_object() != slot) return fail(__LINE__);
+    s.selected_only->setChecked(false);
+
     drag(order, reach + 25);
     pointer(order, QEvent::MouseButtonRelease, reach + 25);
     if (state(order).value != "2" || !s.actions.invoke("history.undo") || !s.pending.empty()) return fail(__LINE__);
