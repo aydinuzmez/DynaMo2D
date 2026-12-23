@@ -234,7 +234,8 @@ Approved on 2026-12-22 after a first-use test by an animator role. These change 
 
 ## Agent panel
 
-The panel hosts a conversation, a proposal preview and Apply or Discard. An applied proposal is one undo step
+The panel hosts a proposal preview and Apply or Discard. The conversation stays in the connected program, such as
+Claude or Codex, by owner decision on 2026-12-23. An applied proposal is one undo step
 through the Command API. This depends on Phase 09 and is outside the slices below. A [draft design](AGENT_PANEL.md)
 awaits owner review.
 
