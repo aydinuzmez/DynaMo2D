@@ -63,6 +63,14 @@ struct LoopSmoothing {
 /// Bezier keys.
 [[nodiscard]] LoopSmoothing smooth_loop(const AnimationDefinition& clip);
 
+/// The track with fewer keys. Removes keys, the least important first, as long as the value stays within `tolerance` on
+/// every frame and between frames, and gives the remaining curves the shape and the speed of the original. The first
+/// and the last key stay, and so do keys for which `keep` holds. Keys for which `may_change` does not hold are neither
+/// removed nor reshaped. `frame` is the length of a frame in ticks.
+[[nodiscard]] AnimationTrack reduce_keys(const AnimationTrack& track, double tolerance, AnimationTick frame,
+                                         const std::function<bool(const AnimationKey&)>& may_change,
+                                         const std::function<bool(const AnimationKey&)>& keep);
+
 /// Keys to write for a paste. Keys that land on an occupied frame take over the identity of the key there.
 struct KeyPastePlan {
     std::vector<AnimationKeyEdit> edits;

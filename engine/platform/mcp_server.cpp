@@ -232,7 +232,9 @@ public:
         const auto steps = args.value("steps", Json::array()), join = args.value("join_loop", Json(false));
         if (!steps.is_array() || steps.size() > 256) throw mcp::Refusal{"Expected up to 256 steps."};
         if (!join.is_boolean()) throw mcp::Refusal{"Expected true or false for \"join_loop\"."};
-        if (!create && steps.empty() && !join.get<bool>()) throw mcp::Refusal{"The proposal has no steps."};
+        const auto simple = args.value("simplify", Json{});
+        if (!simple.is_null() && !simple.is_object()) throw mcp::Refusal{"Expected an object for \"simplify\"."};
+        if (!create && steps.empty() && !join.get<bool>() && simple.is_null()) throw mcp::Refusal{"The proposal has no steps."};
         auto clip = identity(args, "clip");
         const auto before = create ? mcp::new_clip(base, args.at("new_clip")) : mcp::find_clip(base, clip);
         const auto name = create ? args.at("new_clip").value("name", Json{}) : Json(id_string(clip));
@@ -252,6 +254,7 @@ public:
             }
         }
         mcp::finish(draft, join.get<bool>());
+        const auto simplified = simple.is_null() ? Json{} : mcp::simplify(base, before, draft, simple);
         const auto edits = mcp::key_changes(before, draft.clip);
         auto summary = mcp::summarize(base, before, edits);
         std::vector<ProjectCommand> commands;
@@ -269,6 +272,7 @@ public:
         plan_clip_ = clip;
         Json result{{"plan", plan_id_}, {"document", id_string(project_->id())}, {"revision", project_->revision()},
                     {"clip", id_string(clip)}, {"new", create}, {"keys", std::move(summary)}, {"applied", false}};
+        if (!simplified.is_null()) result["simplified"] = simplified;
         if (!notes.empty()) result["notes"] = std::move(notes);
         return result;
     }
@@ -448,6 +452,12 @@ public:
                  {"steps", {{"type", "array"}, {"maxItems", 256}, {"items", object({{"keys", {{"type", "array"}, {"items", key}}},
                      {"remove", {{"type", "array"}, {"items", removal}}}, {"copy", copy}}, Json::array())}}},
                  {"join_loop", {{"type", "boolean"}}},
+                 {"simplify", object({
+                     {"movement", {{"type", "number"}, {"description", "Largest distance that any bone end or mesh point may change on a frame. "
+                                                                       "Without it, half a percent of the size of the rig"}}},
+                     {"keep", {{"type", "array"}, {"items", {{"type", "number"}}}, {"description", "Frames of the key poses. Their keys stay"}}},
+                     {"existing", {{"type", "boolean"}, {"description", "Also thin out keys that were there before. Only when the animator asks"}}}},
+                     Json::array())},
                  {"setup_plan", {{"type", "integer"}, {"description", "Plan of preview_warp. Its controls can be keyed, and Apply does both"}}}},
                 Json::array()));
             if (apply_) tools.push_back(tool("apply_plan", "Apply a specific reviewed plan",
@@ -491,7 +501,7 @@ public:
                     } else if (name == "preview_warp") {
                         answer = preview_warp(args);
                     } else {
-                        known({"clip", "new_clip", "steps", "join_loop", "setup_plan"});
+                        known({"clip", "new_clip", "steps", "join_loop", "simplify", "setup_plan"});
                         answer = preview_animation(args);
                     }
                     if (result.empty()) result = content(answer.dump());

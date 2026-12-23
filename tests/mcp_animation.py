@@ -201,6 +201,19 @@ def warp_run(executable, folder):
         assert up_top < top - 5 and abs(up_bottom - bottom) <= 1
         agent.refused("view_frames", "1 to 12 frames", plan=plan["plan"], frames=[])
         agent.refused("view_frames", "The clip ends", plan=plan["plan"], frames=[25])
+        # A baked control comes back as a few keys. The poses that the agent names stay, and the body moves the same way.
+        baked = [{"part": stretch, "channel": "control", "frame": frame, "value": math.sin(frame / 24 * math.tau), "curve": "linear"}
+                 for frame in range(25)]
+        rough = {"new_clip": clip, "steps": [{"keys": baked}], "setup_plan": warp["plan"]}
+        thin = agent.call("preview_animation", **rough, simplify={"movement": 1, "keep": [5]})
+        simplified = thin["simplified"]
+        assert simplified["before"] == 25 and simplified["after"] <= 8 and simplified["largest_change"] <= simplified["allowed"] == 1
+        track = values(agent.call("read_clip", plan=thin["plan"]), stretch, "control")
+        assert len(track) == simplified["after"] and {0, 5, 24} <= set(track)
+        agent.refused("preview_animation", "above 0", **rough, simplify={"movement": 0})
+        agent.refused("preview_animation", "The clip ends", **rough, simplify={"keep": [30]})
+        agent.refused("preview_animation", "true or false", **rough, simplify={"existing": 1})
+        plan = agent.call("preview_animation", new_clip=clip, steps=[{"keys": keys}], setup_plan=warp["plan"])
         assert project.read_bytes() == untouched
         agent.call("apply_plan", plan=plan["plan"])
         agent.refused("preview_animation", "not the current one", new_clip=clip, setup_plan=warp["plan"])
@@ -212,6 +225,14 @@ def warp_run(executable, folder):
         [clip] = [item["id"] for item in rig["clips"]]
         poses = agent.call("read_poses", clip=clip, frames=[12], parts=[mesh])["poses"]
         assert near(poses[0]["images"][0]["top"], up["top"])
+        # Keys that were there stay as they are, unless the animator wants them thinned out.
+        [stretch] = [part["id"] for part in rig["parts"] if part["name"] == "Stretch"]
+        extra = [{"part": stretch, "channel": "control", "frame": 6, "value": 0.5, "curve": "linear"}]
+        plan = agent.call("preview_animation", clip=clip, steps=[{"keys": extra}])
+        agent.call("apply_plan", plan=plan["plan"])
+        agent.refused("preview_animation", "changes nothing", clip=clip, simplify={"movement": 50})
+        plan = agent.call("preview_animation", clip=clip, simplify={"movement": 50, "existing": True})
+        assert plan["keys"]["removed"] > 0 and plan["simplified"]["largest_change"] <= 50
         # Another control uses the points that are there, and a clip that exists can use it in the same proposal.
         more = agent.call("preview_warp", image=mesh, controls=[{"name": "Squash", "points": [{"at": "top", "y": -5}, {"at": "left", "x": -5}]}])
         assert not more["new_mesh"] and not more["new_warp"]

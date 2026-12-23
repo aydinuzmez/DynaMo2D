@@ -454,6 +454,143 @@ void finish(ClipDraft& draft, bool join_loop) {
     clip.last_identity = std::max(clip.last_identity, draft.watermark);
 }
 
+namespace {
+/// Every bone end and mesh point on every frame of a clip. The clip is added to `project`, which is a private copy.
+std::vector<std::vector<Vector2>> movement(Project& project, const AnimationDefinition& clip) {
+    const auto added = project.execute(CreateObject{"Movement", {}, {}, {}, clip}, {project.id(), project.revision()});
+    if (!added) throw Refusal{added.error().detail};
+    const auto compiled = compile_animation(project, added->created_objects.front());
+    if (!compiled) throw Refusal{compiled.error().detail};
+    const auto rig = compile_rig(project, clip.rig);
+    if (!rig) throw Refusal{rig.error().detail};
+    RigPose pose(*rig);
+    AnimationMixer mixer;
+    std::vector<std::vector<Vector2>> frames;
+    const auto step = animation_ticks_per_second / static_cast<AnimationTick>(clip.frames_per_second);
+    for (AnimationTick time = 0; time <= clip.duration; time += std::max<AnimationTick>(1, step)) {
+        const AnimationLayer layer{compiled->get(), time};
+        if (const auto sampled = mixer.sample(pose, std::span{&layer, std::size_t{1}}); !sampled) throw Refusal{sampled.error().detail};
+        auto& points = frames.emplace_back();
+        for (std::size_t i = 0; i < pose.world().size(); ++i) {
+            points.push_back(pose.world()[i].translation);
+            points.push_back(pose.world()[i].local_to_world({pose.bone_length(i), 0}));
+        }
+        for (const auto& mesh : pose.meshes()) {
+            const auto positions = pose.mesh_positions(mesh.id);
+            points.insert(points.end(), positions.begin(), positions.end());
+        }
+    }
+    return frames;
+}
+double distance(const std::vector<std::vector<Vector2>>& left, const std::vector<std::vector<Vector2>>& right) {
+    double furthest = 0;
+    for (std::size_t frame = 0; frame < left.size(); ++frame) {
+        // Another mesh on the same frame is never the same movement.
+        if (left[frame].size() != right[frame].size()) return std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < left[frame].size(); ++i)
+            furthest = std::max(furthest, std::hypot(left[frame][i].x - right[frame][i].x, left[frame][i].y - right[frame][i].y));
+    }
+    return furthest;
+}
+std::size_t count_keys(const AnimationDefinition& clip) {
+    std::size_t count = 0;
+    for (const auto& track : clip.tracks) count += track.keys.size();
+    return count;
+}
+} // namespace
+
+Json simplify(const Project& project, const AnimationDefinition& before, ClipDraft& draft, const Json& request) {
+    only(request, {"movement", "keep", "existing"});
+    const auto rig = compile_rig(project, draft.clip.rig);
+    if (!rig) throw Refusal{rig.error().detail};
+    RigPose setup(*rig);
+    const auto bones = (*rig)->bones();
+    BoundingBox2D bounds;
+    for (std::size_t i = 0; i < bones.size(); ++i) {
+        bounds.expand(setup.world()[i].translation);
+        bounds.expand(setup.world()[i].local_to_world({bones[i].definition.length, 0}));
+    }
+    const auto size = bounds.empty() ? 0.0 : std::max(bounds.maximum.x - bounds.minimum.x, bounds.maximum.y - bounds.minimum.y);
+    const auto limit = request.contains("movement") ? number(request, "movement") : size * 0.005;
+    if (!(limit > 0)) throw Refusal{"\"movement\" is the largest distance that a point may change, above 0."};
+    const auto existing = request.value("existing", Json(false)), frames = request.value("keep", Json::array());
+    if (!existing.is_boolean()) throw Refusal{"Expected true or false for \"existing\"."};
+    if (!frames.is_array()) throw Refusal{"Expected a list of frames for \"keep\"."};
+    std::set<AnimationTick> kept;
+    for (const auto& frame : frames) {
+        if (!frame.is_number()) throw Refusal{"Expected frame numbers."};
+        kept.insert(tick_of(draft.clip, frame.get<double>()));
+    }
+    if (draft.clip.loop) kept.insert({draft.clip.loop->first, draft.clip.loop->second});
+    std::map<std::uint64_t, const AnimationKey*> old;
+    for (const auto& track : before.tracks)
+        for (const auto& key : track.keys) old.emplace(key.id, &key);
+    const auto may_change = [&](const AnimationKey& key) {
+        const auto found = old.find(key.id);
+        return existing.get<bool>() || found == old.end() || *found->second != key;
+    };
+    const auto keep = [&](const AnimationKey& key) { return kept.contains(key.time); };
+
+    /// How far the value of a channel may be off so that the parts which it moves stay near the limit.
+    const auto tolerance = [&](const AnimationTrack& track) {
+        using enum AnimationChannel;
+        double reach = size;
+        if (const auto bone = std::ranges::find(bones, track.target, &CompiledRig::Bone::id); bone != bones.end()) {
+            const auto from = setup.world()[static_cast<std::size_t>(bone - bones.begin())].translation;
+            reach = bone->definition.length;
+            for (std::size_t i = 0; i < bones.size(); ++i)
+                if (bones[i].id == track.target || within(project, bones[i].id, track.target)) {
+                    const auto end = setup.world()[i].local_to_world({bones[i].definition.length, 0});
+                    reach = std::max(reach, std::hypot(end.x - from.x, end.y - from.y));
+                }
+        }
+        const auto turn = limit / std::max(reach, limit * 10);
+        switch (track.channel) {
+        case translation_x: case translation_y: case constraint_x: case constraint_y: case ffd_x: case ffd_y:
+        case warp_point_x: case warp_point_y: return limit;
+        case rotation: case shear_x: case shear_y: case scale_x: case scale_y: return turn;
+        case control_value: {
+            const auto record = project.object(track.target);
+            const auto* control = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
+            return control ? std::abs(control->maximum - control->minimum) * 0.03 : 0.01;
+        }
+        default: return 0.01;
+        }
+    };
+    const auto encoded = ProjectFormat::encode(project);
+    if (!encoded) throw Refusal{encoded.error().detail};
+    auto copy = ProjectFormat::decode(*encoded);
+    if (!copy) throw Refusal{copy.error().detail};
+    const auto original = movement(**copy, draft.clip);
+    const auto frame = std::max<AnimationTick>(1, animation_ticks_per_second / static_cast<AnimationTick>(draft.clip.frames_per_second));
+    const auto count = count_keys(draft.clip);
+    double furthest = 0;
+    // Small errors of several channels add up along a limb, so the values get less room until the movement fits.
+    auto result = draft.clip;
+    double share = 1;
+    for (int attempt = 0; attempt < 12; ++attempt, share *= 0.7) {
+        for (std::size_t i = 0; i < result.tracks.size(); ++i)
+            result.tracks[i] = reduce_keys(draft.clip.tracks[i], tolerance(draft.clip.tracks[i]) * share, frame, may_change, keep);
+        furthest = distance(original, movement(**copy, result));
+        if (furthest <= limit) break;
+        if (attempt == 11) {
+            result = draft.clip;
+            furthest = 0;
+        }
+    }
+    // One sensitive part must not cost the others their room.
+    if (share < 1)
+        for (std::size_t i = 0; i < result.tracks.size(); ++i) {
+            auto fewer = reduce_keys(draft.clip.tracks[i], tolerance(draft.clip.tracks[i]), frame, may_change, keep);
+            if (fewer.keys.size() >= result.tracks[i].keys.size()) continue;
+            std::swap(fewer, result.tracks[i]);
+            if (const auto now = distance(original, movement(**copy, result)); now <= limit) furthest = now;
+            else std::swap(fewer, result.tracks[i]);
+        }
+    draft.clip = std::move(result);
+    return {{"before", count}, {"after", count_keys(draft.clip)}, {"largest_change", rounded(furthest)}, {"allowed", rounded(limit)}};
+}
+
 std::vector<AnimationKeyEdit> key_changes(const AnimationDefinition& before, const AnimationDefinition& after) {
     std::map<std::uint64_t, const AnimationKey*> old, now;
     for (const auto& track : before.tracks)

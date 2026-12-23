@@ -22,6 +22,7 @@
 - Drag Vertex UV and Drag Attachment UV open the texture beside the character instead of in a window, with its proportions kept.
 - An empty project shows its first steps below the viewport.
 - Connected AI agents can read rigs, clips and poses, and propose keys and new clips through MCP. The project changes only when a proposal is applied, which needs permission at startup.
+- Connected AI agents can thin out the keys of a proposal, or of a clip on request. The key poses stay, and the largest change of the movement is measured.
 - Connected AI agents can look at the frames of a clip or of their own proposal, drawn without a window.
 - Connected AI agents can propose a warp for an image, with controls to animate it, together with the keys that use it.
 - An agent has to analyze the action, view, character and rig of a clip before it can propose keys for it.

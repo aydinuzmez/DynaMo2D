@@ -477,5 +477,59 @@ TEST(Animation, MirroredKeysReflectThePoseLeftToRight) {
     }
 }
 
+TEST(AnimationReduction, FindsTheKeysBehindABakedCurve) {
+    const auto always = [](const AnimationKey&) { return true; };
+    const auto never = [](const AnimationKey&) { return false; };
+    constexpr AnimationTick frame = animation_ticks_per_second / 24;
+    AnimationTrack sparse{{1, 1}, AnimationChannel::rotation, {}};
+    std::uint64_t id = 0;
+    for (const auto& [at, value] : std::vector<std::pair<int, double>>{{0, 0}, {10, 40}, {20, -10}, {30, -30}, {40, 0}})
+        sparse.keys.push_back({++id, at * frame, value, Interpolation::bezier});
+    for (std::size_t i = 0; i < sparse.keys.size(); ++i) sparse.keys[i].handles = smooth_handles(sparse, i);
+    AnimationTrack baked{sparse.target, sparse.channel, {}};
+    for (int at = 0; at <= 40; ++at)
+        baked.keys.push_back({++id, at * frame, *sample_animation_number(sparse, at * frame), Interpolation::linear});
+    const auto far = [&](const AnimationTrack& a, const AnimationTrack& b) {
+        double distance = 0;
+        for (AnimationTick time = 0; time <= 40 * frame; time += frame / 4)
+            distance = std::max(distance, std::abs(*sample_animation_number(a, time) - *sample_animation_number(b, time)));
+        return distance;
+    };
+    const auto reduced = reduce_keys(baked, 0.3, frame, always, never);
+    EXPECT_LE(reduced.keys.size(), 7u);
+    EXPECT_LE(far(reduced, baked), 0.31);
+    EXPECT_EQ(reduced.keys.front().id, baked.keys.front().id);
+    EXPECT_EQ(reduced.keys.back(), baked.keys.back());
+    // Clean curves stay as they are, and a second pass finds nothing more.
+    EXPECT_EQ(reduce_keys(sparse, 0.3, frame, always, never), sparse);
+    EXPECT_EQ(reduce_keys(reduced, 1e-9, frame, always, never), reduced);
+    // A pose that the animator holds on to stays, and so do keys of someone else.
+    const auto kept = reduce_keys(baked, 0.3, frame, always, [&](const AnimationKey& key) { return key.time == 15 * frame; });
+    EXPECT_TRUE(std::ranges::contains(kept.keys, 15 * frame, &AnimationKey::time));
+    EXPECT_EQ(reduce_keys(baked, 0.3, frame, never, never), baked);
+}
+TEST(AnimationReduction, KeepsAFallAndASwitch) {
+    const auto always = [](const AnimationKey&) { return true; };
+    const auto never = [](const AnimationKey&) { return false; };
+    constexpr AnimationTick frame = animation_ticks_per_second / 24;
+    // Rise and fall with a key on every second frame become two curves that meet level at the top.
+    AnimationTrack jump{{1, 1}, AnimationChannel::translation_y, {}};
+    for (int at = 0; at <= 16; at += 2) {
+        const auto x = (at - 8) / 8.0;
+        jump.keys.push_back({static_cast<std::uint64_t>(at + 1), at * frame, 90 * (1 - x * x), Interpolation::linear});
+    }
+    const auto keep_top = [&](const AnimationKey& key) { return key.time == 8 * frame; };
+    const auto fall = reduce_keys(jump, 1.5, frame, always, keep_top);
+    ASSERT_EQ(fall.keys.size(), 3u);
+    EXPECT_NEAR(*sample_animation_number(fall, 4 * frame), 67.5, 1.5);
+
+    AnimationTrack look{{1, 1}, AnimationChannel::attachment, {
+        {1, 0, std::string("open"), Interpolation::stepped}, {2, 5 * frame, std::string("open"), Interpolation::stepped},
+        {3, 8 * frame, std::string("shut"), Interpolation::stepped}, {4, 9 * frame, std::string("open"), Interpolation::stepped}}};
+    const auto switched = reduce_keys(look, 1e9, frame, always, never);
+    ASSERT_EQ(switched.keys.size(), 3u);
+    EXPECT_EQ(switched.keys[1].id, 3u);
+}
+
 } // namespace
 } // namespace foundation
