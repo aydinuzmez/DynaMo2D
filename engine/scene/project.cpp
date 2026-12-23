@@ -1054,6 +1054,45 @@ struct Project::State::Draft {
             return fail(invalid_reference,"Expected a bone to duplicate");
         return apply(CreateObject{command.name,record->parent,record->local,record->asset,record->rig});
     }
+    /// Gives copied bones, slots and constraints a name that no other object of the same kind has in the rig. Names of
+    /// the first `keep` records stay as they are. The records still have the identities of their sources.
+    void name_copies(std::vector<ObjectRecord>& records, std::size_t keep) const {
+        const auto named = [](const ObjectRecord& record) {
+            return std::holds_alternative<BoneDefinition>(record.rig) || std::holds_alternative<SlotDefinition>(record.rig) ||
+                   std::holds_alternative<ConstraintDefinition>(record.rig);
+        };
+        std::set<ObjectId> rigs;
+        for (const auto& record : records) {
+            auto top = record.id;
+            while (const auto parent = object(top)->parent) top = parent;
+            rigs.insert(top);
+        }
+        std::set<std::pair<std::size_t, std::string>> used;
+        std::vector<ObjectId> pending(rigs.begin(), rigs.end());
+        while (!pending.empty()) {
+            const auto id = pending.back();
+            pending.pop_back();
+            if (const auto record = object(id); named(*record)) used.emplace(record->rig.index(), record->name);
+            const auto below = children(id);
+            pending.insert(pending.end(), below.begin(), below.end());
+        }
+        for (std::size_t i = 0; i < records.size(); ++i) {
+            auto& record = records[i];
+            if (!named(record)) continue;
+            const auto kind = record.rig.index();
+            if (i < keep || used.emplace(kind, record.name).second) {
+                used.emplace(kind, record.name);
+                continue;
+            }
+            auto stem = record.name;
+            const auto digits = stem.find_last_not_of("0123456789");
+            if (digits != stem.npos && digits > 0 && digits + 1 < stem.size() && stem[digits] == ' ') stem.resize(digits);
+            int number = 2;
+            while (!used.emplace(kind, stem + ' ' + std::to_string(number)).second) ++number;
+            record.name = stem + ' ' + std::to_string(number);
+        }
+    }
+
     [[nodiscard]] ProjectResult<ObjectId> duplicate_rig(
         ObjectId source, const std::string& name, const CharacterDefinition* character,
         const ExternalRigCopy* external = nullptr, const DuplicateHierarchy* hierarchy = nullptr,
@@ -1171,6 +1210,7 @@ struct Project::State::Draft {
                 if (auto* skin = std::get_if<SkinDefinition>(&root.rig)) skin->fallback = false;
                 if (auto* constraint = std::get_if<ConstraintDefinition>(&root.rig)) constraint->enabled = false;
             }
+            name_copies(records, hierarchy->name ? hierarchy->roots.size() : 0);
         } else records.front().name = name;
         const bool preserve_selection = character && character->skin &&
             std::ranges::any_of(records, [](const auto& node) {

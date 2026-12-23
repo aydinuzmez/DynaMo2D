@@ -534,10 +534,7 @@ class RigControls {
             auto& project = viewport_.document();
             const auto roots = selection_roots(viewport_.selected_objects());
             if (roots.empty()) return;
-            std::optional<std::string> label;
-            if (roots.size() == 1)
-                if (const auto record = project.object(roots.front())) label = record->name + " Copy";
-            const auto result = project.execute(DuplicateHierarchy{roots, std::move(label)}, {project.id(), project.revision()});
+            const auto result = project.execute(DuplicateHierarchy{roots, {}}, {project.id(), project.revision()});
             if (result) {
                 auto ids = result->created_objects;
                 ids.resize(roots.size());

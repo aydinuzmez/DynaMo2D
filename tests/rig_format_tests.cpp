@@ -2035,6 +2035,34 @@ TEST(SharedRig, CopiedLimbsKeepTheirArtworkInEverySkin) {
     ASSERT_TRUE(ProjectFormat::decode(*encoded));
 }
 
+TEST(SharedRig, CopiedBonesGetTheirOwnNames) {
+    Project project;
+    const auto setup = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Arm", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Finger 2", rig_transaction_ref(1), {}, {}, BoneDefinition{}},
+        CreateObject{"Hand", rig_transaction_ref(1), {}, {}, SlotDefinition{.key = "hand"}},
+    });
+    ASSERT_TRUE(setup);
+    const auto arm = setup->created_objects[1];
+    const auto names = [&](ObjectId bone) {
+        std::vector<std::string> found{project.object(bone)->name};
+        for (const auto id : project.children(bone)) found.push_back(project.object(id)->name);
+        return found;
+    };
+    const auto copy = [&](std::optional<std::string> name) {
+        const auto result = project.execute(DuplicateHierarchy{{arm}, std::move(name)});
+        return result ? names(result->created_objects.front()) : std::vector<std::string>{};
+    };
+    EXPECT_EQ(copy({}), (std::vector<std::string>{"Arm Copy", "Finger 3", "Hand 2"}));
+    EXPECT_EQ(copy({}), (std::vector<std::string>{"Arm Copy 2", "Finger 4", "Hand 3"}));
+    // A name that the caller gives stays as it is.
+    EXPECT_EQ(copy("Arm"), (std::vector<std::string>{"Arm", "Finger 5", "Hand 4"}));
+    EXPECT_EQ(names(arm), (std::vector<std::string>{"Arm", "Finger 2", "Hand"}));
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(copy({}), (std::vector<std::string>{"Arm Copy 3", "Finger 5", "Hand 4"}));
+}
+
 TEST(SharedRig, LinksShareDefinitionsAndMakeUniqueBakesOverrides) {
     Project project;
     const std::vector<ProjectCommand> edits{
