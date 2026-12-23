@@ -165,7 +165,7 @@ MENU_GROUPS = {
         ("Import and Merge", "dynamo.file-menu.import", (
             "project.psd_import", "project.psd_reimport", "project.merge")),
         ("Export and Preview", "dynamo.file-menu.export", (
-            "project.png_export", "project.atlas", "project.runtime_preview")),
+            "project.runtime_export", "project.png_export", "project.atlas", "project.runtime_preview")),
         ("Scripting", "dynamo.file-menu.scripting", (
             "project.python_console",)),
     ),

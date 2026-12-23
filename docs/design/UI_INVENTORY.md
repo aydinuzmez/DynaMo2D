@@ -112,14 +112,14 @@ related command runs.
 
 ### File
 
-5 submenus, 12 actions in sections.
+5 submenus, 13 actions in sections.
 
 | Submenu | Object name | Entries |
 |---|---|---|
 | Project | `dynamo.file-menu.project` | `project.open_browse` `project.browse_assets` `project.recover` |
 | Recent and Welcome | `dynamo.file-menu.recent` | `project.welcome` `project.open_recent` |
 | Import and Merge | `dynamo.file-menu.import` | `project.psd_import` `project.psd_reimport` `project.merge` |
-| Export and Preview | `dynamo.file-menu.export` | `project.png_export` `project.atlas` `project.runtime_preview` |
+| Export and Preview | `dynamo.file-menu.export` | `project.runtime_export` `project.png_export` `project.atlas` `project.runtime_preview` |
 | Scripting | `dynamo.file-menu.scripting` | `project.python_console` |
 
 ### View
@@ -183,13 +183,13 @@ Pre-built nested submenu **Animation Dock Width** (`dynamo.workspace-menu.animat
 
 ## Existing action homes
 
-Total: **358** registered actions across **10** menus or groups.
+Total: **359** registered actions across **10** menus or groups.
 
 | Menu | Actions | Setup only | Animate only | Dynamic mode | Availability predicate |
 |---|---:|---:|---:|---:|---:|
 | Animation | 98 | 0 | 15 | 0 | 0 |
 | Application | 4 | 0 | 0 | 0 | 0 |
-| File | 17 | 0 | 0 | 0 | 1 |
+| File | 18 | 0 | 0 | 0 | 1 |
 | Hierarchy | 24 | 0 | 0 | 0 | 24 |
 | Mesh | 34 | 18 | 4 | 0 | 4 |
 | Rig | 68 | 52 | 2 | 0 | 0 |
@@ -307,32 +307,33 @@ Total: **358** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.about` | About DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3152` | menu |
-| `editor.command_search` | Search Commands… | existing | yes |  |  |  |  | `editor/application/main.cpp:3157` | dialog |
-| `editor.main_menu` | DynaMo Main Menu | existing | yes |  |  |  |  | `editor/application/main.cpp:3166` | menu |
-| `editor.quit` | Quit DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3154` | menu |
+| `editor.about` | About DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3156` | menu |
+| `editor.command_search` | Search Commands… | existing | yes |  |  |  |  | `editor/application/main.cpp:3161` | dialog |
+| `editor.main_menu` | DynaMo Main Menu | existing | yes |  |  |  |  | `editor/application/main.cpp:3170` | menu |
+| `editor.quit` | Quit DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3158` | menu |
 
 #### File
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1180` | menu |
-| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1079` | dialog |
-| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:942` | dialog |
-| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1077` | dialog |
-| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:920` | menu |
-| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:938` | dialog |
-| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:939` | dialog |
-| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:926` | dialog |
-| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1078` | dialog |
-| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1057` | dialog |
-| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1067` | dialog |
-| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:1053` | dialog |
-| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:1085` | dialog |
-| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1081` | dialog |
-| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:940` | menu |
-| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:941` | dialog |
-| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:919` | dialog |
+| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1184` | menu |
+| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1080` | dialog |
+| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:943` | dialog |
+| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1078` | dialog |
+| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:921` | menu |
+| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:939` | dialog |
+| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:940` | dialog |
+| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:927` | dialog |
+| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1079` | dialog |
+| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1058` | dialog |
+| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1068` | dialog |
+| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:1054` | dialog |
+| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:1089` | dialog |
+| `project.runtime_export` | Export for Game Engine… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1082` | dialog |
+| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1085` | dialog |
+| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:941` | menu |
+| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:942` | dialog |
+| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:920` | dialog |
 
 #### Hierarchy
 
@@ -479,9 +480,9 @@ Total: **358** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `settings.editor` | Editor Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:201` | dialog |
+| `settings.editor` | Editor Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:202` | dialog |
 | `settings.shortcuts` | Keyboard Shortcuts… | existing | yes |  |  |  |  | `editor/application/shortcut_settings.cpp:422` | dialog |
-| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:215` | dialog |
+| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:216` | dialog |
 
 #### View
 
@@ -585,12 +586,12 @@ Total: **358** registered actions across **10** menus or groups.
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
 | `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5922` | menu |
-| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3089` | menu |
+| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3093` | menu |
 | `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5935` | menu |
-| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3092` | menu |
-| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3090` | menu |
-| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3088` | menu |
-| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3091` | menu |
+| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3096` | menu |
+| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3094` | menu |
+| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3092` | menu |
+| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3095` | menu |
 
 #### Workspace
 

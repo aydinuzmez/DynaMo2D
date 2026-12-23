@@ -21,6 +21,7 @@
 #include "renderer/png.hpp"
 #include "renderer/scene_renderer.hpp"
 #include "atlas_export.hpp"
+#include "runtime_export.hpp"
 #include "animated_export.hpp"
 #include "psd_import.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -1078,6 +1079,9 @@ class EditorWindow final : public QMainWindow {
         add("project.png_export", "Export Frames or Animation…", {}, [this] { export_png_frames(); });
         add("project.atlas", "Export Texture Atlas…", {}, [this] { foundation::editor::choose_atlas_export(*this, *viewport); });
 #ifdef FOUNDATION_VIEWPORT_FORMAT
+        add("project.runtime_export", "Export for Game Engine…", {}, [this] {
+            foundation::editor::choose_runtime_export(*this, *viewport);
+        });
         add("project.runtime_preview", "Preview Runtime Package…", {}, [this] {
             foundation::editor::choose_runtime_preview(*this);
         });
@@ -1109,7 +1113,7 @@ class EditorWindow final : public QMainWindow {
         static constexpr const char* project[] = {"project.open_browse", "project.browse_assets", "project.recover"};
         static constexpr const char* recent[] = {"project.welcome", "project.open_recent"};
         static constexpr const char* import[] = {"project.psd_import", "project.psd_reimport", "project.merge"};
-        static constexpr const char* export_group[] = {"project.png_export", "project.atlas", "project.runtime_preview"};
+        static constexpr const char* export_group[] = {"project.runtime_export", "project.png_export", "project.atlas", "project.runtime_preview"};
         static constexpr const char* scripting[] = {
 #ifdef FOUNDATION_PYTHON
             "project.python_console"
@@ -3515,6 +3519,11 @@ int main(int argc, char** argv) {
         if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
         QApplication app(argc, argv);
         return foundation::editor::run_batch_pipeline(app.arguments());
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--runtime-export-smoke") {
+        if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
+        QApplication app(argc, argv);
+        return foundation::editor::run_runtime_export_smoke();
     }
 #endif
     QElapsedTimer startup;

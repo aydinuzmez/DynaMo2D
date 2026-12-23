@@ -1051,7 +1051,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         return menu_section(object_name, id) == section;
     };
     QStringList file_sections{"Project", "Recent and Welcome", "Import and Merge", "Export and Preview"};
-    std::vector<int> file_counts{3, 2, 3, 3};
+    std::vector<int> file_counts{3, 2, 3, 4};
 #ifdef FOUNDATION_PYTHON
     file_sections.append("Scripting");
     file_counts.push_back(1);

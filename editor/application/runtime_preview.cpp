@@ -316,7 +316,7 @@ private:
 
 void choose_runtime_preview(QWidget& owner) {
     const auto path = QFileDialog::getOpenFileName(&owner, "Preview Runtime Package", {},
-        "Runtime packages (*.json *.bytes *.bin);;All files (*)");
+        "Runtime packages (*.dynrt *.json *.bytes *.bin);;All files (*)");
     if (path.isEmpty()) return;
     auto preview = load_preview(path);
     if (!preview) {

@@ -23,6 +23,10 @@
 
 namespace foundation::editor {
 
+/// Packs these textures of the saved project into a new directory. Returns the problem, or an empty text.
+inline QString write_atlas(Viewport& viewport, const std::set<AssetId>& assets, const QString& destination,
+                           render::AtlasOptions options);
+
 inline QString export_atlas(Viewport& viewport, ObjectId skin, const QString& destination,
                             render::AtlasOptions options) {
     if (viewport.project_path().isEmpty()) return "Save the project before exporting an atlas.";
@@ -56,6 +60,12 @@ inline QString export_atlas(Viewport& viewport, ObjectId skin, const QString& de
         for (const auto id : project.traversal()) collect(id);
     }
     if (assets.empty()) return "No texture assets in the selected scope.";
+    return write_atlas(viewport, assets, destination, options);
+}
+
+inline QString write_atlas(Viewport& viewport, const std::set<AssetId>& assets, const QString& destination,
+                           render::AtlasOptions options) {
+    const auto& project = viewport.document();
     const QDir root(QFileInfo(viewport.project_path()).absolutePath());
     std::vector<render::AtlasInput> input;
     std::uint64_t decoded_bytes = 0;

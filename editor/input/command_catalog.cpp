@@ -36,6 +36,7 @@ constexpr Row homes[] = {
     {"project.psd_reimport", CommandHome::project_menu},
     {"project.python_console", CommandHome::project_menu},
     {"project.recover", CommandHome::project_menu},
+    {"project.runtime_export", CommandHome::project_menu},
     {"project.runtime_preview", CommandHome::project_menu},
     {"project.save_as", CommandHome::project_menu},
     {"project.welcome", CommandHome::project_menu},
