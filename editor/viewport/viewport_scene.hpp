@@ -2,6 +2,7 @@
 #include <deque>
 #include "foundation/animation.hpp"
 #include "renderer/gpu_scene.hpp"
+#include <QImage>
 #include <QSize>
 #include <QString>
 
@@ -191,6 +192,8 @@ class ViewportScene {
     [[nodiscard]] bool open_recovery(const QString& path);
     [[nodiscard]] const QString& path() const { return path_; }
     [[nodiscard]] QSize artwork_size(AssetId id) const;
+    /// The image of an asset, no larger than the extent. Empty when the file cannot be read.
+    [[nodiscard]] QImage artwork_thumbnail(AssetId id, QSize extent) const;
     void reload_images() { assets_dirty_ = dirty_ = true; }
     [[nodiscard]] bool dragging() const noexcept { return !drags_.empty(); }
     [[nodiscard]] Project* document() const noexcept { return project_.get(); }
@@ -301,6 +304,8 @@ class ViewportScene {
     void evaluate_rigs();
     void initialize_demo();
     void extract();
+    /// The decoded image of an asset inside the project folder, or nothing.
+    [[nodiscard]] std::shared_ptr<const render::Image> artwork(AssetId id) const;
     void read_assets();
     std::unique_ptr<Project> project_;
     Project::Subscription subscription_;

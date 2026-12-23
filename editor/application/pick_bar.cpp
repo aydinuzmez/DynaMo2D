@@ -23,7 +23,10 @@ PickBar::PickBar(QWidget* parent, Viewport& viewport) : QWidget(parent), viewpor
     request_->setObjectName("dynamo.pick.request");
     request_->setTextFormat(Qt::PlainText);
     request_->setWordWrap(true);
-    column->addWidget(request_);
+    auto* heading = new QHBoxLayout;
+    heading->setSpacing(8);
+    column->addLayout(heading);
+    heading->addWidget(request_, 1);
     problem_ = new QLabel(this);
     problem_->setObjectName("dynamo.pick.problem");
     problem_->setTextFormat(Qt::PlainText);
@@ -40,7 +43,7 @@ PickBar::PickBar(QWidget* parent, Viewport& viewport) : QWidget(parent), viewpor
     row->addStretch(1);
     auto* cancel_button = new QPushButton(QStringLiteral("Cancel"), this);
     cancel_button->setObjectName("dynamo.pick.cancel");
-    row->addWidget(cancel_button);
+    heading->addWidget(cancel_button);
     hide();
 
     connect(cancel_button, &QPushButton::clicked, this, [this] { cancel(); });
@@ -55,6 +58,26 @@ PickBar::PickBar(QWidget* parent, Viewport& viewport) : QWidget(parent), viewpor
 void PickBar::open(const QString& request, std::vector<std::pair<ObjectId, QString>> choices, Pick pick) {
     choices_ = std::move(choices);
     pick_ = std::move(pick);
+    pick_image_ = {};
+    choice_->clear();
+    choice_->setAccessibleName(request);
+    choice_->addItem(QStringLiteral("Choose…"));
+    for (const auto& [id, name] : choices_) choice_->addItem(name);
+    choice_->show();
+    begin(request);
+    choice_->setFocus(Qt::OtherFocusReason);
+}
+
+void PickBar::open_image(const QString& request, PickImage pick) {
+    choices_.clear();
+    pick_ = {};
+    pick_image_ = std::move(pick);
+    choice_->hide();
+    begin(request);
+}
+
+void PickBar::begin(const QString& request) {
+    ++request_number_;
     const auto selected = viewport_.selected_objects();
     selection_.assign(selected.begin(), selected.end());
     session_ = viewport_.project_session();
@@ -62,18 +85,14 @@ void PickBar::open(const QString& request, std::vector<std::pair<ObjectId, QStri
     seen_ = viewport_.selected_object();
     request_->setText(request);
     problem_->hide();
-    choice_->clear();
-    choice_->setAccessibleName(request);
-    choice_->addItem(QStringLiteral("Choose…"));
-    for (const auto& [id, name] : choices_) choice_->addItem(name);
     show();
-    choice_->setFocus(Qt::OtherFocusReason);
     timer_->start();
 }
 
 void PickBar::close_bar() {
     timer_->stop();
     pick_ = {};
+    pick_image_ = {};
     const bool focused = isAncestorOf(window()->focusWidget());
     hide();
     if (focused && parentWidget()) parentWidget()->setFocus(Qt::OtherFocusReason);
@@ -98,9 +117,18 @@ void PickBar::sync() {
     if (selected == seen_) return;
     seen_ = selected;
     if (!selected) return;
+    // Images belong to the slot that was selected. Another selection means that the user moved on.
+    if (choices_.empty()) return close_bar();
+    const auto offered = [this](ObjectId id) {
+        return std::ranges::find(choices_, id, &std::pair<ObjectId, QString>::first) != choices_.end();
+    };
+    // An image stands for the mesh that it uses.
+    if (const auto record = viewport_.document().object(selected))
+        if (const auto* attachment = std::get_if<MeshAttachmentDefinition>(&record->rig); attachment && offered(attachment->mesh))
+            return take(attachment->mesh);
     // An image lies below its slot, and the slot below its bone.
     for (auto id = selected; id;) {
-        if (std::ranges::find(choices_, id, &std::pair<ObjectId, QString>::first) != choices_.end()) return take(id);
+        if (offered(id)) return take(id);
         const auto record = viewport_.document().object(id);
         id = record && !std::holds_alternative<BoneDefinition>(record->rig) ? record->parent : ObjectId{};
     }
@@ -110,7 +138,19 @@ void PickBar::sync() {
 
 void PickBar::take(ObjectId id) {
     const auto pick = pick_;
-    const auto problem = pick(id);
+    const auto request = request_number_;
+    finish(pick(id), request);
+}
+
+void PickBar::take_image(AssetId image) {
+    if (!pick_image_) return;
+    const auto pick = pick_image_;
+    const auto request = request_number_;
+    finish(pick(image), request);
+}
+
+void PickBar::finish(const QString& problem, std::uint64_t request) {
+    if (request != request_number_) return;
     if (problem.isEmpty()) return close_bar();
     problem_->setText(problem);
     problem_->show();

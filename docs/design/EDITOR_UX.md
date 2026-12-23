@@ -111,6 +111,29 @@ or the centralized `InputRouter` input model.
   shows it at once. A slot that already shows something keeps it, and the status bar says how to change that.
 - A clipping shape needs a second slot. The status bar says so when there is none, or when no slot lies above.
 
+### Add an image, mesh, reference image or skin
+
+- The **Images** folder at the end of the hierarchy lists the PNG files of the project with small pictures. It is
+  closed at first, and search finds images by name.
+- Drag an image from the folder, or a PNG from the file manager, onto the character. The bone or image under the
+  pointer lights up. The image lands where it was released, upright and at its pixel size, in a new slot on that bone
+  and on top of the draw order. Several files share the place and keep their order.
+- An image dropped on an empty place asks for its bone in the bar and stays where it was dropped. A rig with one bone
+  uses that bone, and a project without a rig gets one.
+- An image dropped on a bone in the hierarchy gets a new slot at the middle of the bone. One dropped on a slot joins
+  that slot. A double click, or Enter, does the same for the selected bone or slot.
+- A click on an image marks its row and keeps the selected object. Delete and Rename do nothing on such a row and say
+  so.
+- The image takes the name of its file and joins the skin like a shape. Undo removes it.
+- **New Region Attachment**, **New Mesh Attachment** and **New Reference Image** open the Images folder. A thin bar
+  below the viewport says what the image is for, and a double click or Enter uses one. A project with a single image
+  uses it at once. A mesh attachment asks for the mesh first when the rig has several.
+- A file from outside the project folder is copied to its folder **Images**. Undo keeps the file. An unsaved project, an
+  unreadable file and Animate show a message instead.
+- **New Skin** creates an empty skin at once. The first skin of a rig is its fallback. Add its images, bones and
+  constraints in the Inspector.
+- Escape or **Cancel** closes the bar and changes nothing.
+
 ### Edit a bounding box, clipping shape, path or point
 
 - **Points** lists the corners of a bounding box or clipping shape in order. Choose one to edit its X and Y below the

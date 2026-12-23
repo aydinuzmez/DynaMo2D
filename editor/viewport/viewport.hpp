@@ -6,6 +6,7 @@
 #include "ffd_transform.hpp"
 #include "foundation/deformation.hpp"
 #include "renderer/attachment_outline.hpp"
+#include <QMimeData>
 #include <QElapsedTimer>
 #include <QStringList>
 #include <QWindow>
@@ -107,6 +108,8 @@ class Viewport final : public QWindow {
         return {};
     }
     [[nodiscard]] QSize artwork_size(AssetId id) const { return scene_.artwork_size(id); }
+    /// The image of an asset, no larger than the extent. Empty when the file cannot be read.
+    [[nodiscard]] QImage artwork_thumbnail(AssetId id, QSize extent) const { return scene_.artwork_thumbnail(id, extent); }
     [[nodiscard]] bool can_load_artwork(AssetId id) const { return artwork_size(id).isValid(); }
     void prepare_authoring_frame() { scene_.prepare(); }
     [[nodiscard]] std::optional<Transform2D> authoring_transform(ObjectId id) {
@@ -277,6 +280,8 @@ class Viewport final : public QWindow {
     /// Presses on the middle of a selected bone and drags. Returns whether the bone starts to move.
     [[nodiscard]] bool exercise_bone_drag(ObjectId bone);
     [[nodiscard]] bool exercise_name_clicks(Vector2 on_bone, bool with_handle);
+    /// The place in the viewport that shows a world position.
+    [[nodiscard]] Vector2 exercise_screen(Vector2 world) const { return camera_.screen(world); }
     /// The bone, or otherwise the image, that a click at this world position selects.
     [[nodiscard]] ObjectId exercise_pick(Vector2 world) {
         scene_.prepare();
@@ -381,6 +386,11 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::vector<MeshVertexId> weight_fix_vertices() const;
     /// Vertices that the staged cleanup or copy changes, and vertices that it covers.
     [[nodiscard]] std::pair<std::size_t, std::size_t> weight_fix_counts() const;
+    /// The local PNG files of a drag.
+    [[nodiscard]] static QStringList image_files(const QMimeData& mime);
+    /// Called with the PNG files dropped into the viewport, the place in the world and the bone or the bone of the
+    /// image below it.
+    void on_images_dropped(std::function<void(const QStringList&, Vector2, ObjectId)> drop) { images_dropped_ = std::move(drop); }
     /// Called with true for a simple hull when a command asks to create a mesh from the selected image.
     void on_image_trace(std::function<void(bool)> open) { image_trace_opener_ = std::move(open); }
     /// Previews a mesh from the pixels of the selected image on the character and describes it, or the problem.
@@ -486,6 +496,7 @@ class Viewport final : public QWindow {
     };
     std::optional<ImageTrace> image_trace_;
     std::function<void(bool)> image_trace_opener_;
+    std::function<void(const QStringList&, Vector2, ObjectId)> images_dropped_;
     void draw_image_trace(double unit);
     [[nodiscard]] bool can_adjust_attachment_uv() const;
     /// Drags the texture mapping of the selected mesh attachment in a preview dialog.
@@ -709,6 +720,8 @@ class Viewport final : public QWindow {
     /// The rig that a click prefers where rigs overlap.
     [[nodiscard]] ObjectId picked_rig() const { return selected_.empty() ? ObjectId{} : scene_.rig_of(selected_.front()); }
     [[nodiscard]] ObjectId pick_bone(Vector2 world) const;
+    [[nodiscard]] ObjectId bone_below(Vector2 world) const;
+    [[nodiscard]] bool drag_images(QEvent& event);
     bool bone_names_ = false, show_bones_ = true;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };
     std::vector<BoneLabelHit> bone_label_hits_;

@@ -33,7 +33,9 @@
 #include <thread>
 #include <QFileInfo>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QMouseEvent>
+#include <QUrl>
 #include <QPlatformSurfaceEvent>
 #include <QSaveFile>
 #include <QTemporaryFile>
@@ -458,6 +460,12 @@ bool Viewport::event(QEvent* event) {
             schedule_draw();
         }
         break;
+    case QEvent::DragEnter:
+    case QEvent::DragMove:
+    case QEvent::DragLeave:
+    case QEvent::Drop:
+        if (drag_images(*event)) return true;
+        break;
     case QEvent::Resize:
         schedule_draw();
         break;
@@ -471,6 +479,57 @@ bool Viewport::event(QEvent* event) {
         break;
     }
     return QWindow::event(event);
+}
+
+ObjectId Viewport::bone_below(Vector2 world) const {
+    if (const auto bone = pick_bone(world)) return bone;
+    const auto* item = scene_.pick_attachment(world, picked_rig());
+    // An image lies below its slot, and the slot below its bone.
+    for (auto id = item ? item->id : ObjectId{}; id;) {
+        const auto record = scene_.document()->object(id);
+        if (!record) return {};
+        if (std::holds_alternative<BoneDefinition>(record->rig)) return id;
+        id = record->parent;
+    }
+    return {};
+}
+
+QStringList Viewport::image_files(const QMimeData& mime) {
+    QStringList files;
+    for (const auto& url : mime.urls())
+        if (const auto file = url.toLocalFile(); file.endsWith(".png", Qt::CaseInsensitive)) files.push_back(file);
+    return files;
+}
+
+bool Viewport::drag_images(QEvent& event) {
+    if (event.type() == QEvent::DragLeave) {
+        outline_pointer_.reset();
+        schedule_draw();
+        return true;
+    }
+    auto& drag = static_cast<QDropEvent&>(event);
+    const auto files = image_files(*drag.mimeData());
+    if (files.empty() || !images_dropped_ || pressed_button_ != Qt::NoButton ||
+        !drag.possibleActions().testFlag(Qt::CopyAction)) {
+        drag.ignore();
+        return true;
+    }
+    drag.setDropAction(Qt::CopyAction);
+    drag.accept();
+    const Vector2 position{drag.position().x(), drag.position().y()};
+    if (event.type() != QEvent::Drop) {
+        // The hover highlight shows the bone or image that would take the files.
+        outline_pointer_ = position;
+        schedule_draw();
+        return true;
+    }
+    outline_pointer_.reset();
+    scene_.prepare();
+    const auto world = camera_.world(position);
+    // The drag ends first, because the other application waits for this event.
+    QTimer::singleShot(0, this, [this, files, world, bone = bone_below(world)] { images_dropped_(files, world, bone); });
+    schedule_draw();
+    return true;
 }
 
 void Viewport::exposeEvent(QExposeEvent*) {

@@ -122,8 +122,9 @@ same menu as right click.
 
 Implemented under [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313): colored type icons
 (`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand buttons, and folders for
-constraints, controls, skins, meshes and animations. A folder groups rows in the panel only; it is not an object and
-is not saved. The type filter is a list with icons. Draw order, events and audio are not objects and have no folder.
+constraints, controls, skins, meshes, animations and project images. A folder groups rows in the panel only; it is not
+an object and is not saved. The type filter is a list with icons. Draw order, events and audio are not objects and have
+no folder.
 
 **+ Add** groups: Bones, Artwork, Constraints, Character, Motion.
 
@@ -178,6 +179,8 @@ the viewport and never covers the artwork.
   Cancel, Escape or another tab drops it. Selecting another image previews that one.
 - Slots, clipping shapes, bounding boxes, paths, points and constraints are added without a dialog and their settings are in the Inspector. A transform constraint, and a path
   constraint in a rig with several paths, open a bar in the same place that asks for the bone or path to follow.
+- Project images live in the hierarchy, in the **Images** folder, and are dragged onto the character or a row. The bar
+  never lists images. It only says what an image is for, or asks for the bone when none is below a dropped image.
 - Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They

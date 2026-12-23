@@ -291,15 +291,27 @@ void ViewportScene::initialize_demo() {
     add("Amber overlay", {125, -70}, -0.3, {0.9, 0.8}, {}, {}, 2, Blend::multiply, false);
     add("Iridescent mesh", {-12, -115}, 0.1, {1.2, 0.84}, {0.2, 0}, {}, 1, Blend::additive, true);
 }
-QSize ViewportScene::artwork_size(AssetId id) const {
+std::shared_ptr<const Image> ViewportScene::artwork(AssetId id) const {
     const auto asset = project_->asset(id);
     if (!asset || root_.isEmpty()) return {};
     const auto canonical = QFileInfo(QDir(root_).filePath(QString::fromStdString(asset->path))).canonicalFilePath();
     const auto base = QFileInfo(root_).canonicalFilePath();
     if (canonical.isEmpty() || (!asset->linked && (base.isEmpty() ||
         !canonical.startsWith(base + QStringLiteral("/"))))) return {};
-    const auto image = png(canonical);
+    return png(canonical);
+}
+QSize ViewportScene::artwork_size(AssetId id) const {
+    const auto image = artwork(id);
     return image ? QSize(static_cast<int>(image->width), static_cast<int>(image->height)) : QSize{};
+}
+QImage ViewportScene::artwork_thumbnail(AssetId id, QSize extent) const {
+    const auto image = artwork(id);
+    if (!image) return {};
+    const QImage pixels(image->rgba.data(), static_cast<int>(image->width), static_cast<int>(image->height),
+                        static_cast<qsizetype>(image->width) * 4, QImage::Format_RGBA8888);
+    // A copy, because the pixels belong to the decoded image.
+    if (pixels.width() <= extent.width() && pixels.height() <= extent.height()) return pixels.copy();
+    return pixels.scaled(extent, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 void ViewportScene::read_assets() {
     if (root_.isEmpty() && !preview_textures_)
