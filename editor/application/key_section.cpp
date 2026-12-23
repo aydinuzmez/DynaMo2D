@@ -134,7 +134,7 @@ void KeySection::show_view() {
     }
     const bool bezier = view_->interpolation == Interpolation::bezier && !view_->stepped_only;
     hint_->setText(view_->handles_differ
-        ? QStringLiteral("The handles differ. The first key is shown, and a change applies to every selected key.")
+        ? QStringLiteral("Shows the first key. A change applies to all selected keys.")
         : QStringLiteral("Handles are fractions of the way to the next key. A value can overshoot."));
     form_->setRowVisible(hint_, bezier);
     for (std::size_t i = 0; i < handles_.size(); ++i) {
