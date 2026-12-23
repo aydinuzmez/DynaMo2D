@@ -861,6 +861,7 @@ void Viewport::draw() {
             }
         }
         draw_mesh_selection(unit);
+        draw_shown_mesh(unit);
         draw_image_trace(unit);
         if (const auto gizmo = transform_gizmo()) draw_gizmo(*gizmo, unit);
     }

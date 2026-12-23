@@ -2939,6 +2939,28 @@ void Viewport::draw_mesh_selection(double unit) {
                                        unit * 0.7, {1, 0.75f, 0.25f, 1});
 }
 
+const render::Item* Viewport::shown_mesh() const {
+    if (tab_ != input::EditorTab::mesh || mesh_tool_ != MeshTool::none || !editing_setup() || wire_) return nullptr;
+    return mesh_tool_target(MeshTool::vertex);
+}
+
+void Viewport::draw_shown_mesh(double unit) {
+    const auto* item = shown_mesh();
+    if (!item) return;
+    const auto& indices = item->mesh->indices;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, int> uses;
+    for (std::size_t i = 0; i < indices.size(); ++i)
+        ++uses[std::minmax(indices[i], indices[i % 3 == 2 ? i - 2 : i + 1])];
+    // The colors match the preview of Trace image.
+    for (const bool border : {false, true})
+        for (const auto& [edge, count] : uses) {
+            if ((count == 1) != border) continue;
+            const auto from = mesh_world(*item, edge.first), to = mesh_world(*item, edge.second);
+            if (border) geometry_.antialiased_line(from, to, 2 * unit, unit * 0.7, {1, 0.75f, 0.25f, 1});
+            else geometry_.line(from, to, unit, {0.4f, 0.84f, 0.98f, 0.5f});
+        }
+}
+
 void Viewport::draw_mesh_edit() {
     const auto* active = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
     if (!active) {
@@ -6048,6 +6070,17 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto converted = document().object(mesh_id);
     if (!converted || !std::holds_alternative<MeshDefinition>(converted->rig)) return fail(__LINE__);
     const auto& quad = std::get<MeshDefinition>(converted->rig);
+    scene_.prepare();
+    // The new mesh shows its edges in the Mesh tab before a tool is chosen.
+    {
+        const auto kept = std::exchange(tab_, input::EditorTab::mesh);
+        const auto* shown = shown_mesh();
+        const auto drawn = frame("01b-new-mesh");
+        tab_ = input::EditorTab::rig;
+        const bool hidden_elsewhere = !shown_mesh();
+        tab_ = kept;
+        if (!shown || shown->mesh->indices.size() != 6 || !drawn || !hidden_elsewhere) return fail(__LINE__);
+    }
     if (quad.vertices.size() != 4 || quad.triangles.size() != 2 || !document().undo() ||
         document().object(mesh_id) || !document().redo() || document().object(mesh_id) != converted)
         return fail(__LINE__);

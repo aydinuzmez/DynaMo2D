@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Mesh tab draws the edges of the selected mesh before a tool is chosen, so a mesh made with Trace image, Simple hull or From image is visible at once.
 - Trace image, Simple hull and From image in the Mesh tab also work while a slot is selected. They use the image that the slot shows.
 - Duplicate gives every copied bone, slot and constraint its own name, such as `Lower Arm 2`. A second copy of the same bone is named `Arm Copy 2`.
 - The character keeps its place on the screen when a bar opens or closes below the viewport.

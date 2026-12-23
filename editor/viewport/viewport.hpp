@@ -553,6 +553,9 @@ class Viewport final : public QWindow {
     /// Drags the texture coordinates of one or more vertices over the texture.
     void drag_vertex_uv();
     void draw_mesh_edit();
+    /// The mesh whose edges are drawn because it is selected in the Mesh tab while no mesh tool is on.
+    [[nodiscard]] const render::Item* shown_mesh() const;
+    void draw_shown_mesh(double unit);
     /// Selected points and edges, above the outline of the mesh.
     void draw_mesh_selection(double unit);
     [[nodiscard]] const render::Item* mesh_item() const;
