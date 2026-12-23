@@ -3108,7 +3108,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 return animation_panel && animation_panel->keyed_here(target, channel);
             });
         animation_panel = new foundation::AnimationPanel(window, *viewport, actions);
-        if (!development_run) animation_panel->remember_auto_key();
+        // Window tests neither read nor change the saved choice of the user.
+        const bool window_test = std::ranges::any_of(arguments, [](const QString& value) { return value.endsWith("-smoke"); });
+        if (!development_run && !window_test) animation_panel->remember_auto_key();
         viewport->use_animation_panel(*animation_panel);
 #ifdef FOUNDATION_VIEWPORT_FORMAT
         window.agent_panel = new foundation::AgentPanel(window, *viewport, *animation_panel);

@@ -8256,7 +8256,9 @@ bool AnimationPanel::exercise_dopesheet_scale() {
         return s.actions.invoke(QString::fromLatin1(command)) && !QApplication::activeModalWidget() &&
             !s.key_section->isHidden() && !field->isHidden() && field->text().isEmpty();
     };
+    // A refused text stays in its field for a correction. Start each entry without it.
     const auto scale = [&](const QString& factor) {
+        s.key_section->set(std::nullopt);
         if (!open_field("animation.scale_time", scale_field)) return false;
         type_key_field(*scale_field, factor);
         return true;
@@ -8285,6 +8287,7 @@ bool AnimationPanel::exercise_dopesheet_scale() {
     };
     if (!scale("3") || !unchanged() ||
         !reports("outside the animation", "Torso : Translate Y · Source frame 24")) return fail("range rejection");
+    if (scale_field->text() != "3") return fail("kept factor");
     if (!scale("2") || !unchanged() ||
         !reports("collide", "Torso : Translate Y · Frame 48")) return fail("collision rejection");
     qInfo("Native retiming rejection identifies the first channel and frame, preserving clip, dirty state and history");
@@ -8309,6 +8312,7 @@ bool AnimationPanel::exercise_dopesheet_scale() {
             s.actions.invoke("history.redo") && project.object(s.id) == next;
     };
     const auto offset = [&](const QString& frames) {
+        s.key_section->set(std::nullopt);
         if (!open_field("animation.offset_time", offset_field)) return false;
         type_key_field(*offset_field, frames);
         return true;

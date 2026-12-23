@@ -8440,39 +8440,41 @@ class RigControls {
         search_->clear();
         viewport_.select_object(bone);
         const auto slot = project.execute(CreateObject{"Inspector slot", bone, {}, {}, SlotDefinition{}});
-        if (!slot) return false;
+        if (!slot) return fail_navigation(__LINE__);
         const auto slot_id = slot->created_objects.front();
         viewport_.select_object(slot_id);
         refresh();
         if (!set_number(4, 20) || std::get<SlotDefinition>(project.object(slot_id)->rig).order != 20 ||
             !project.undo() || std::get<SlotDefinition>(project.object(slot_id)->rig).order != 0)
-            return false;
+            return fail_navigation(__LINE__);
         const auto second_slot = project.execute(CreateObject{"Inspector slot behind", sibling, {}, {}, SlotDefinition{}});
-        if (!second_slot) return false;
+        if (!second_slot) return fail_navigation(__LINE__);
         const auto second_id = second_slot->created_objects.front();
         const auto rank_before = project.ordered_children(bone);
         const auto order_revision = project.revision();
-        if (!actions_.invoke("rig.draw_order") || slot_order_->list().currentRow() != 0) return false;
+        if (!actions_.invoke("rig.draw_order") || slot_order_->list().currentRow() != 0) return fail_navigation(__LINE__);
         slot_order_->down().click();
         if (project.revision() != order_revision + 1 ||
             std::get<SlotDefinition>(project.object(slot_id)->rig).order != 1 ||
             std::get<SlotDefinition>(project.object(second_id)->rig).order != 0 ||
             project.ordered_children(bone) != rank_before || !project.undo() || !project.redo() || !project.undo())
-            return false;
+            return fail_navigation(__LINE__);
+        // The clicked list button has the focus, and lists keep their own keys.
+        if (!await_hierarchy_focus()) return fail_navigation(__LINE__);
         QKeyEvent order_key(QEvent::KeyPress, Qt::Key_Equal, {});
         QCoreApplication::sendEvent(&viewport_, &order_key);
         if (std::get<SlotDefinition>(project.object(slot_id)->rig).order != 1 || !project.undo())
-            return false;
+            return fail_navigation(__LINE__);
         qInfo("Slot draw order verified through the Inspector, reference key and atomic history");
         const auto group_parent = project.execute(CreateObject{"Group parent", created_rig->created_objects[0],
                                                                  {{}, {13, 6}}, {}, BoneDefinition{}});
-        if (!group_parent) return false;
+        if (!group_parent) return fail_navigation(__LINE__);
         const auto parent_id = group_parent->created_objects.front();
         const auto before_group = project.revision();
         const auto sibling_world = project.world_transform(sibling);
         const auto bone_world = project.world_transform(bone);
         viewport_.select_objects({sibling, bone});
-        if (!begin_tree_move(bone)) return false;
+        if (!begin_tree_move(bone)) return fail_navigation(__LINE__);
         viewport_.select_object(sibling);
         if (commit_tree_move(parent_id) || project.revision() != before_group) return false;
         viewport_.select_objects({sibling, bone});
@@ -11608,6 +11610,8 @@ class RigControls {
             deleteLater();
             if (keep) commit(text());
         }
+        /// False once the name is taken or left. The field itself goes away a little later.
+        [[nodiscard]] bool is_open() const { return static_cast<bool>(commit_); }
 
       protected:
         void keyPressEvent(QKeyEvent* event) override {
@@ -13358,7 +13362,7 @@ class RigControls {
     }
     /// Keeps the name field on its row when the rows change or scroll.
     void place_row_name() {
-        if (!row_name_) return;
+        if (!row_name_ || !row_name_->is_open()) return;
         const auto row = items_.find(named_row_);
         if (row == items_.end() || !viewport_.document().object(named_row_)) return row_name_->finish(false);
         auto area = tree_->visualRect(tree_->indexFromItem(row->second, 0));
@@ -13368,13 +13372,13 @@ class RigControls {
     }
     /// Types a name into the open field, or leaves it with Escape when the text is null. For tests.
     bool answer_row_name(const QString& text) {
-        if (!row_name_ || QApplication::activeModalWidget()) return false;
+        if (!row_name_ || !row_name_->is_open() || QApplication::activeModalWidget()) return false;
         const QPointer<RowName> field = row_name_;
         if (!text.isNull()) field->setText(text);
         QKeyEvent key(QEvent::KeyPress, text.isNull() ? Qt::Key_Escape : Qt::Key_Return, {});
         QCoreApplication::sendEvent(field, &key);
         refresh();
-        return !row_name_;
+        return !field || !field->is_open();
     }
     template <typename Callback> void rig_copy_name(ObjectId target, const QString& suffix, Callback callback) {
         const auto record = viewport_.document().object(target);
