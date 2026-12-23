@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The character keeps its place on the screen when a bar opens or closes below the viewport.
 - Trace image starts with far fewer points, and a coarse mesh covers every visible pixel instead of cutting the edges of the artwork. Raise Detail to follow the shape more closely.
 - With World chosen, X and Y below the viewport show and set the world position. With Local they stay the position in the parent, like the Inspector.
 - Paint stays available in Weights while a bone is selected, such as in Test pose. The selected bone becomes the bone to paint.

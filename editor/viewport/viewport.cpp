@@ -600,7 +600,7 @@ void Viewport::draw() {
         scene_.benchmark_pose();
         rig_update_ms_ = static_cast<double>(update.nsecsElapsed()) / 1e6;
     }
-    camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+    update_camera_size();
     auto& items = scene_.items;
     for (auto& item : items)
         item.filter = nearest_ ? render::Filter::nearest : render::Filter::linear;
@@ -2654,6 +2654,15 @@ void Viewport::selection_history(bool next) {
     });
     change_selection(std::move(selection), false);
 }
+void Viewport::update_camera_size() {
+    const Vector2 next{static_cast<double>(width()), static_cast<double>(height())};
+    // The camera center is the middle of the viewport. A bar takes its height from the bottom, so the center moves by
+    // half of it, and the artwork stays where it was below the pointer.
+    constexpr qint64 bar_change_ms = 500;
+    if (framed_ && bar_change_.isValid() && bar_change_.elapsed() < bar_change_ms)
+        camera_.center.y += (camera_.viewport.y - next.y) / (2 * camera_.zoom);
+    camera_.viewport = next;
+}
 bool Viewport::creates_first_skeleton() const {
     const auto& project = *scene_.document();
     return mesh_tool_ == MeshTool::none && !scene_.posed() && !previewed_character() &&
@@ -3687,7 +3696,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
             }
         }
         // A layout change may precede the next draw, which normally refreshes these dimensions.
-        if (!size().isEmpty()) camera_.viewport = {static_cast<double>(width()), static_cast<double>(height())};
+        if (!size().isEmpty()) update_camera_size();
         camera_.frame(all);
     };
     add("viewport.frame_all", "Zoom To Fit", "General", "Zoom To Fit", [frame] { frame(false); });

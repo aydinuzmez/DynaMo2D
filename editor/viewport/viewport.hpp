@@ -124,6 +124,10 @@ class Viewport final : public QWindow {
         const auto record = scene_.document()->object(id);
         return record ? std::optional{record->local} : std::nullopt;
     }
+    /// A bar below the viewport is opening, closing or changing its height. The artwork keeps its place on the screen
+    /// during the size change that follows.
+    void hold_view_for_bar() { bar_change_.start(); }
+    [[nodiscard]] Vector2 screen_position(Vector2 world) const { return camera_.screen(world); }
     /// Whether the transform tools and the values beside them use world axes.
     [[nodiscard]] bool world_axes() const noexcept { return world_axes_; }
     /// The frame that the local position of a selected object is measured in. See ViewportScene::transform_parent.
@@ -747,6 +751,8 @@ class Viewport final : public QWindow {
     void change_selection(std::vector<ObjectId> selection, bool record_history = true);
     void selection_history(bool next);
     void select_tool(char tool);
+    /// Gives the camera the current viewport size.
+    void update_camera_size();
     [[nodiscard]] bool can_create_bone() const;
     /// Weights remembers the selected mesh, and a selected bone of that mesh becomes the bone to paint.
     void follow_weight_selection();
@@ -797,6 +803,7 @@ class Viewport final : public QWindow {
     bool box_ = false, grid_ = true, overlays_ = true, wire_ = false, animated_ = false, world_axes_ = true;
     bool nearest_ = false;
     bool alternate_background_ = false, framed_ = false;
+    QElapsedTimer bar_change_;
     std::function<void()> display_changed_;
     std::function<void()> edit_attachment_uv_;
     std::size_t pixel_draw_attempts_ = 0, pixel_presentations_ = 0, pixel_waits_ = 0, pixel_losses_ = 0;

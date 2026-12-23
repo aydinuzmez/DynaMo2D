@@ -193,6 +193,7 @@ the viewport and never covers the artwork.
 - The fields of selected animation keys, or of a selected event, are the first section of the Inspector. They need no
   window.
 - Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
+- Opening or closing this bar leaves the artwork at the same height on the screen. The bar covers the lowest part instead.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
   show and edit the same local values as the Inspector, except that X and Y for Move are the world position while the

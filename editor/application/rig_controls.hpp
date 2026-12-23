@@ -4882,6 +4882,28 @@ class RigControls {
         if (!moves(false) || project.revision() != revision) return fail(__LINE__);
         if (!actions_.invoke("workspace.rigging") || !moves(true) || !actions_.actions().at("tool.rotate").checked())
             return fail(__LINE__);
+        // A bar below the viewport takes its height from the bottom, and the artwork keeps its height on the screen.
+        if (auto* bar = window_.findChild<QWidget*>("dynamo.pick")) {
+            const auto draw = [&] {
+                for (int i = 0; i < 4; ++i) {
+                    viewport_.redraw();
+                    QEventLoop wait;
+                    QTimer::singleShot(25, &wait, &QEventLoop::quit);
+                    wait.exec();
+                }
+            };
+            const auto still = [&](bool open) {
+                draw();
+                const auto height = viewport_.height();
+                const auto before = viewport_.screen_position(image);
+                bar->setVisible(open);
+                if (!settle([&] { return viewport_.height() != height; })) return false;
+                draw();
+                const auto after = viewport_.screen_position(image);
+                return (viewport_.height() < height) == open && std::abs(after.y - before.y) < 0.01;
+            };
+            if (!still(true) || !still(false)) return fail(__LINE__);
+        }
         qInfo("Rig feedback verified overlapping images, driven bones, the bone to paint and tools that end with their tab");
         return true;
     }

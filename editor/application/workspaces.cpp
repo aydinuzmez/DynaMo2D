@@ -30,6 +30,7 @@
 #include <QInputDialog>
 #include <QMainWindow>
 #include <QMenuBar>
+#include <QResizeEvent>
 #include <QSettings>
 #include <QStatusBar>
 #include <QFrame>
@@ -55,6 +56,24 @@
 
 namespace foundation {
 namespace {
+/// Tells the viewport about a bar below it that takes or returns height.
+class BarWatch final : public QObject {
+  public:
+    BarWatch(QWidget* bar, Viewport& viewport) : QObject(bar), viewport_(viewport) {}
+
+  protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        const auto* resized = event->type() == QEvent::Resize ? static_cast<QResizeEvent*>(event) : nullptr;
+        if (event->type() == QEvent::Show || event->type() == QEvent::Hide ||
+            (resized && resized->size().height() != resized->oldSize().height()))
+            viewport_.hold_view_for_bar();
+        return QObject::eventFilter(watched, event);
+    }
+
+  private:
+    Viewport& viewport_;
+};
+
 // Preset order follows the workspace tabs.
 const QStringList presets{"Rigging", "Mesh Editing", "Weight Painting", "Animation"};
 
@@ -271,7 +290,10 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     strip_ = new ToolStrip(center, actions);
     if (center && center->layout()) {
         for (const auto* bar : {"dynamo.proposal", "dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix"})
-            if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) center->layout()->addWidget(widget);
+            if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) {
+                center->layout()->addWidget(widget);
+                widget->installEventFilter(new BarWatch(widget, viewport_));
+            }
         start_bar_ = new QWidget(center);
         start_bar_->setObjectName("dynamo.start");
         start_bar_->setAccessibleName(QStringLiteral("First steps"));
