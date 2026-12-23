@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Weights now has a Bone list in the tool strip that shows and changes the bone being painted. Selecting a bone that the mesh does not use shows a message.
-- The Animation panel highlights the open view and the curve type of the selected keys. A change to one bone value in Animate now leaves only that value unkeyed, unless the bone has a Shear Y track.
+- The Animation panel highlights the curve type of the selected keys and keeps the open view highlighted while the window is inactive. A change to one bone value in Animate now leaves only that value unkeyed, unless the bone has a Shear Y track.
 - The clip preview in Weights can repeat.
 - Weight and mesh points are larger and filled, and the triangles of the edited mesh are visible.
 - With Rotate active, the status line now says when a constraint sets the rotation of the selected bone and names the target to move.

@@ -4101,7 +4101,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(view_tabs, &QTabBar::tabBarClicked, view_tabs, [view_tabs](int index) {
         if (index >= 0) view_tabs->setFocus(Qt::MouseFocusReason);
     });
-    // The open view is as clear as an active tool.
+    // The open view is as clear as an active tool, also while the window is inactive.
+    view_tabs->setDrawBase(false);
     view_tabs->setStyleSheet("QTabBar::tab { background: #262d38; border: 1px solid #343d49; border-radius: 4px; padding: 3px 9px; margin-right: 3px; }"
                              "QTabBar::tab:hover { background: #2e3642; }"
                              "QTabBar::tab:selected { background: #2b4560; border-color: #4f8fc9; }"
