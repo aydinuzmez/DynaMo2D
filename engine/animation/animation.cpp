@@ -254,6 +254,27 @@ std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t ke
     return handles;
 }
 
+KeyPastePlan plan_key_paste(const AnimationDefinition& clip, std::span<const AnimationKeyEdit> keys,
+                            AnimationTick offset, std::uint64_t watermark) {
+    KeyPastePlan plan;
+    for (auto key : keys) {
+        if (!key.value) continue;
+        key.value->time += offset;
+        const AnimationKey* existing = nullptr;
+        for (const auto& track : clip.tracks) {
+            if (track.target != key.target || track.channel != key.channel) continue;
+            const auto found = std::ranges::find(track.keys, key.value->time, &AnimationKey::time);
+            if (found != track.keys.end()) existing = &*found;
+        }
+        key.id = key.value->id = existing ? existing->id : ++watermark;
+        plan.keys.insert(key.id);
+        if (existing && *existing == *key.value) continue;
+        if (existing) ++plan.replaced;
+        plan.edits.push_back(std::move(key));
+    }
+    return plan;
+}
+
 ProjectResult<std::shared_ptr<const CompiledAnimation>> compile_animation(const Project& project,
                                                                           ObjectId id) {
     const auto record = project.object(id);

@@ -65,6 +65,28 @@ TEST(Animation, SmoothHandlesEaseEndsAndPassThroughKeys) {
     track.keys = {{1, 0, std::string{"a"}}, {2, 100, std::string{"b"}}};
     EXPECT_EQ(smooth_handles(track, 0), AnimationKey{}.handles);
 }
+TEST(Animation, PasteReplacesOccupiedFramesAndKeepsTheirIdentity) {
+    const ObjectId bone{1, 1}, other{1, 2};
+    constexpr auto x = AnimationChannel::translation_x;
+    AnimationDefinition clip;
+    clip.duration = 400;
+    clip.tracks = {{bone, x, {{1, 0, 1.0}, {2, 100, 2.0}, {3, 300, 3.0}}}};
+    const std::vector<AnimationKeyEdit> keys{{bone, x, 1, AnimationKey{1, 0, 9.0, Interpolation::bezier}},
+                                             {bone, x, 2, AnimationKey{2, 100, 8.0}},
+                                             {other, x, 5, AnimationKey{5, 0, 7.0}}};
+    const auto plan = plan_key_paste(clip, keys, 300, 5);
+    EXPECT_EQ(plan.replaced, 1u);
+    EXPECT_EQ(plan.keys, (std::set<std::uint64_t>{3, 6, 7}));
+    ASSERT_EQ(plan.edits.size(), 3u);
+    EXPECT_EQ(*plan.edits[0].value, (AnimationKey{3, 300, 9.0, Interpolation::bezier}));
+    EXPECT_EQ(*plan.edits[1].value, (AnimationKey{6, 400, 8.0}));
+    EXPECT_EQ(plan.edits[2].target, other);
+    // Pasting onto the same keys changes nothing but still reports them.
+    const std::vector<AnimationKeyEdit> same{{bone, x, 1, clip.tracks[0].keys[0]}};
+    const auto unchanged = plan_key_paste(clip, same, 0, 5);
+    EXPECT_TRUE(unchanged.edits.empty());
+    EXPECT_EQ(unchanged.keys, (std::set<std::uint64_t>{1}));
+}
 TEST(Animation, HierarchyKeyIndexFollowsAuthoredEditsAndHistory) {
     Fixture f;
     TreeKeyState state;

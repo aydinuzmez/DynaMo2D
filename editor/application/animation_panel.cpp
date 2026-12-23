@@ -4315,36 +4315,36 @@ struct AnimationPanel::State {
                     return reject();
             }
         }
-        for (const auto& item : clipboard) {
-            const TrackId target{mapping ? mapping->at(item.target) : item.target, item.channel};
-            const auto tick = start + (item.value->time - origin);
-            const auto row = std::ranges::find_if(data->tracks, [&](const auto& track) { return track_id(track) == target; });
-            if (row != data->tracks.end() && std::ranges::find(row->keys, tick, &AnimationKey::time) != row->keys.end())
-                return reject_at("A key already exists here. No keys were pasted.", target, tick);
-        }
         auto watermark = viewport.document().animation_key_watermark(id);
         if (clipboard.size() > std::numeric_limits<std::uint64_t>::max() - watermark)
             return;
-        EditAnimationKeys edits{id, {}};
-        std::set<std::uint64_t> pasted;
-        for (auto item : clipboard) {
+        auto keys = clipboard;
+        for (auto& item : keys) {
             if (mapping) item.target = mapping->at(item.target);
-            item.id = ++watermark;
-            item.value->id = item.id;
-            pasted.insert(item.id);
-            item.value->time = start + (item.value->time - origin);
             if (hold) item.value->interpolation = Interpolation::stepped;
-            edits.edits.push_back(std::move(item));
         }
+        auto plan = plan_key_paste(*data, keys, start - origin, watermark);
+        if (plan.edits.empty()) {
+            selected_keys = std::move(plan.keys);
+            timeline->selected_event.reset();
+            draw();
+            status->setText(QStringLiteral("The same keys are already here."));
+            return;
+        }
+        EditAnimationKeys edits{id, std::move(plan.edits)};
         const auto write_revision = viewport.document().revision();
         const auto scope = clipboard_ffd_sources.empty() ? QString{} :
             QStringLiteral("Deform key target · %1").arg(viewport.ffd_rig_scope(data->rig));
         if (!scope.isEmpty()) status->setText(scope);
         edit(std::move(edits));
         if (viewport.document().revision() != write_revision) {
-            selected_keys = std::move(pasted);
+            selected_keys = std::move(plan.keys);
             timeline->selected_event.reset();
             draw();
+            if (plan.replaced)
+                status->setText((plan.replaced == 1 ? QStringLiteral("Pasted %1 keys. %2 existing key was replaced.")
+                                                    : QStringLiteral("Pasted %1 keys. %2 existing keys were replaced."))
+                                    .arg(selected_keys.size()).arg(plan.replaced));
         }
         if (!scope.isEmpty() && viewport.document().revision() != write_revision)
             status->setText(scope);
@@ -9438,15 +9438,31 @@ bool AnimationPanel::exercise() {
         return failed(__LINE__);
     s.copy_keys();
     s.playback.seek(destination);
-    s.paste_keys(); // Occupied destination must reject the entire group.
+    s.paste_keys(); // The same keys are already there, so nothing is written.
     if (s.viewport.document().revision() != phase + 1)
         return failed(__LINE__);
     s.playback.seek(destination * 3);
     s.paste_keys();
     if (s.viewport.document().revision() != phase + 2)
         return failed(__LINE__);
+    // A paste onto occupied frames replaces those keys and keeps their identity.
+    const auto occupied = *s.data;
+    const auto copied = std::exchange(s.clipboard.front().value->value, 7.5);
+    s.playback.seek(destination * 3);
+    s.paste_keys();
+    const auto& replaced = s.data->tracks[0].keys;
+    const auto& previous = occupied.tracks[0].keys;
+    if (s.viewport.document().revision() != phase + 3 || replaced.size() != previous.size() ||
+        !std::ranges::equal(replaced, previous, {}, &AnimationKey::id, &AnimationKey::id) ||
+        !s.status->text().contains("replaced") || !s.viewport.document().undo()) return failed(__LINE__);
+    s.clipboard.front().value->value = copied;
+    refresh();
+    if (*s.data != occupied) return failed(__LINE__);
+    s.playback.seek(destination * 3);
+    s.paste_keys();
+    const auto deleting = s.viewport.document().revision();
     s.delete_keys();
-    if (s.viewport.document().revision() != phase + 3 || !s.viewport.document().undo())
+    if (s.viewport.document().revision() != deleting + 1 || !s.viewport.document().undo())
         return failed(__LINE__);
     refresh();
     if (!std::ranges::all_of(s.data->tracks, [&](const auto& track) {

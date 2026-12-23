@@ -47,6 +47,18 @@ compile_animation(const Project& project, ObjectId clip);
 /// overshoots. Returns the straight default handles when the interval has no numeric change.
 [[nodiscard]] std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t key);
 
+/// Keys to write for a paste. Keys that land on an occupied frame take over the identity of the key there.
+struct KeyPastePlan {
+    std::vector<AnimationKeyEdit> edits;
+    /// Every pasted key in its new place, also those that change nothing.
+    std::set<std::uint64_t> keys;
+    /// Existing keys that get another value or curve.
+    std::size_t replaced = 0;
+};
+/// Plans copied keys at their time plus `offset`. New keys are numbered after `watermark`.
+[[nodiscard]] KeyPastePlan plan_key_paste(const AnimationDefinition& clip, std::span<const AnimationKeyEdit> keys,
+                                          AnimationTick offset, std::uint64_t watermark);
+
 enum class AnimationBlend { override_value, additive };
 struct AnimationLayer {
     const CompiledAnimation* clip{};
