@@ -44,6 +44,17 @@ KeySection::KeySection(Callbacks callbacks) : callbacks_(std::move(callbacks)) {
     connect(frame_, &QLineEdit::editingFinished, this, [this] { commit_text(*frame_, callbacks_.set_frame); });
     connect(value_, &QLineEdit::editingFinished, this, [this] { commit_text(*value_, callbacks_.set_value); });
 
+    offset_ = text_field("animation.key.offset", "Offset in frames");
+    offset_->setPlaceholderText("-2 or 5");
+    offset_->setToolTip("Moves the selected keys by this many frames");
+    scale_ = text_field("animation.key.scale", "Scale key times");
+    scale_->setPlaceholderText("0.5 or 2");
+    scale_->setToolTip("Multiplies the time from the earliest selected key, from 0.01 to 10");
+    form_->addRow("Offset (frames)", offset_);
+    form_->addRow("Scale times (×)", scale_);
+    connect(offset_, &QLineEdit::editingFinished, this, [this] { commit_text(*offset_, callbacks_.offset); });
+    connect(scale_, &QLineEdit::editingFinished, this, [this] { commit_text(*scale_, callbacks_.scale); });
+
     interpolation_ = new QComboBox(body_);
     interpolation_->setObjectName("animation.interpolation.mode");
     interpolation_->setAccessibleName("Interpolation");
@@ -107,6 +118,11 @@ void KeySection::show_view() {
     frame_->setText(view_->frame.value_or(QString{}));
     value_->setText(view_->value.value_or(QString{}));
     value_->setEnabled(view_->value_editable);
+    // One key moves with its frame.
+    for (auto* field : {offset_, scale_}) {
+        field->clear();
+        form_->setRowVisible(field, view_->keys.size() > 1);
+    }
     value_label_->setText(view_->degrees ? "Value (degrees)" : "Value");
     {
         const QSignalBlocker blocked(interpolation_);
@@ -131,6 +147,18 @@ void KeySection::show_view() {
 
 void KeySection::reveal() {
     if (!view_) return;
+    if (view_->value && view_->value_editable) open(*value_);
+    else if (view_->frame) open(*frame_);
+    else open(*interpolation_);
+}
+
+void KeySection::reveal(Timing timing) {
+    if (!view_) return;
+    if (view_->keys.size() > 1) open(timing == Timing::offset ? *offset_ : *scale_);
+    else open(*frame_);
+}
+
+void KeySection::open(QWidget& field) {
     toggle_->setChecked(true);
     // The section is the first one in its panel.
     for (auto* parent = parentWidget(); parent; parent = parent->parentWidget())
@@ -138,15 +166,8 @@ void KeySection::reveal() {
             scroll->verticalScrollBar()->setValue(0);
             break;
         }
-    if (view_->value && view_->value_editable) {
-        value_->setFocus(Qt::OtherFocusReason);
-        value_->selectAll();
-    } else if (view_->frame) {
-        frame_->setFocus(Qt::OtherFocusReason);
-        frame_->selectAll();
-    } else {
-        interpolation_->setFocus(Qt::OtherFocusReason);
-    }
+    field.setFocus(Qt::OtherFocusReason);
+    if (auto* text = qobject_cast<QLineEdit*>(&field)) text->selectAll();
 }
 
 QString KeySection::problem() const { return problem_->text(); }
@@ -175,7 +196,7 @@ void KeySection::commit_handle(std::size_t index) {
 
 bool KeySection::focusNextPrevChild(bool next) {
     // Some platform tab policies skip a list that is not editable.
-    const bool from_value = next && (value_->hasFocus() || (frame_->hasFocus() && !value_->isEnabled()));
+    const bool from_value = next && (value_->hasFocus() || scale_->hasFocus() || (frame_->hasFocus() && !value_->isEnabled()));
     if (interpolation_->isVisible() && (from_value || (!next && handles_.front()->hasFocus()))) {
         interpolation_->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
         return true;

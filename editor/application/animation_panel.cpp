@@ -4310,32 +4310,29 @@ struct AnimationPanel::State {
                 if (selected_keys.contains(key.id)) edits.edits.push_back({track.target, track.channel, key.id, key});
         return edits;
     }
-    void offset_key_times() {
+    /// Moves the selected keys. Returns the problem, or an empty text.
+    QString offset_key_times(const QString& text) {
         auto edits = selected_timing_edits();
-        if (edits.edits.empty()) return;
-        const auto session = viewport.project_session();
-        const auto stamp = viewport.document().revision();
-        const auto keys = selected_keys;
-        bool ok = false;
-        const int frames = QInputDialog::getInt(&panel, "Offset Selected Key Times", "Frames", 0, -1000000, 1000000, 1, &ok);
-        if (!ok || frames == 0) return;
-        if (!animating() || !data || viewport.project_session() != session || viewport.document().revision() != stamp ||
-            id != edits.clip || selected_keys != keys) {
-            status->setText("The selection or animation changed. No keys were moved.");
-            return;
-        }
-        const auto magnitude = animation_time(std::abs(frames), data->frames_per_second);
-        if (!magnitude) return;
+        if (edits.edits.empty()) return {};
+        const auto frames = parse_number(text);
+        const auto magnitude = frames ? animation_time(std::abs(*frames), data->frames_per_second) : std::nullopt;
+        if (!magnitude) return QStringLiteral("Enter a number of frames.");
+        if (*magnitude == 0) return {};
         for (auto& entry : edits.edits) {
             auto& time = entry.value->time;
-            if (*magnitude > (frames < 0 ? time : data->duration - time)) {
+            if (*magnitude > (*frames < 0 ? time : data->duration - time)) {
                 reject_at("Offset keys would move outside the animation. No keys were moved.",
                           TrackId{entry.target, entry.channel}, time, true);
-                return;
+                return status->text();
             }
-            time += frames < 0 ? -*magnitude : *magnitude;
+            time += *frames < 0 ? -*magnitude : *magnitude;
         }
+        return retime_problem(std::move(edits));
+    }
+    QString retime_problem(EditAnimationKeys edits) {
+        const auto before = viewport.document().revision();
         retime(std::move(edits));
+        return viewport.document().revision() == before ? status->text() : QString{};
     }
     void reverse_key_times() {
         auto edits = selected_timing_edits();
@@ -4379,30 +4376,19 @@ struct AnimationPanel::State {
         }
         if (!edits.edits.empty()) retime(std::move(edits));
     }
-    void scale_key_times() {
-        if (!animating() || !data || selection().empty()) return;
-        const auto session = viewport.project_session();
-        const auto captured_revision = viewport.document().revision();
-        const auto clip = id;
-        const auto keys = selection();
+    /// Spreads the selected keys from the earliest one. Returns the problem, or an empty text.
+    QString scale_key_times(const QString& text) {
         auto edits = selected_timing_edits();
-        if (edits.edits.size() < 2) return;
+        if (edits.edits.size() < 2) return {};
+        const auto factor = parse_number(text);
+        if (!factor || *factor < 0.01 || *factor > 10) return QStringLiteral("Enter a factor from 0.01 to 10.");
         const auto anchor = std::ranges::min_element(edits.edits, {}, [](const auto& entry) {
             return entry.value->time;
         })->value->time;
-
-        bool ok = false;
-        const auto factor = QInputDialog::getDouble(&panel, "Scale Selected Key Times",
-            "Factor from the earliest selected key", 1, 0.01, 10, 3, &ok);
-        if (!ok) return;
-        if (!animating() || !data || viewport.project_session() != session || viewport.document().revision() != captured_revision ||
-            id != clip || selection() != keys) {
-            status->setText("The selection or animation changed. No keys were moved.");
-            return;
-        }
-        // The dialog uses thousandths. Split the product to avoid overflowing a signed tick.
-        constexpr AnimationTick precision = 1000;
-        const auto units = static_cast<AnimationTick>(std::llround(factor * precision));
+        // Millionths keep a third exact enough. Split the product to avoid overflowing a signed tick.
+        constexpr AnimationTick precision = 1000000;
+        const auto units = static_cast<AnimationTick>(std::llround(*factor * precision));
+        if (units == precision) return {};
         const auto limit = data->duration - anchor;
         for (auto& entry : edits.edits) {
             const auto delta = entry.value->time - anchor;
@@ -4411,11 +4397,11 @@ struct AnimationPanel::State {
             if (fraction > limit || whole > (limit - fraction) / units) {
                 reject_at("Scaled keys would move outside the animation. No keys were moved.",
                           TrackId{entry.target, entry.channel}, entry.value->time, true);
-                return;
+                return status->text();
             }
             entry.value->time = anchor + whole * units + fraction;
         }
-        retime(std::move(edits));
+        return retime_problem(std::move(edits));
     }
     void duration() {
         if (!animating() || !data)
@@ -4549,10 +4535,10 @@ struct AnimationPanel::State {
         return edits.edits.empty() ? QString{} : write_keys(std::move(edits));
     }
     /// Shows the fields of the selected keys or event in the Inspector and gives them keyboard focus.
-    void edit_keys() {
+    void edit_keys(std::optional<inspector::KeySection::Timing> timing = {}) {
         refresh_key_details();
         const bool event = event_view().has_value();
-        if (!animating() || (selected_keys.empty() && !event)) {
+        if (!animating() || (selected_keys.empty() && (!event || timing))) {
             status->setText("Select a key first.");
             return;
         }
@@ -4560,7 +4546,8 @@ struct AnimationPanel::State {
             inspector->show();
             inspector->raise();
         }
-        if (event) event_section->reveal();
+        if (timing) key_section->reveal(*timing);
+        else if (event) event_section->reveal();
         else key_section->reveal();
     }
 };
@@ -4639,7 +4626,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         [&s](const QString& text) { return s.set_key_frame(text); },
         [&s](const QString& text) { return s.set_key_value(text); },
         [&s](Interpolation kind) { s.apply_interpolation(kind); return QString{}; },
-        [&s](std::size_t index, double value) { return s.set_key_handle(index, value); }});
+        [&s](std::size_t index, double value) { return s.set_key_handle(index, value); },
+        [&s](const QString& text) { return s.offset_key_times(text); },
+        [&s](const QString& text) { return s.scale_key_times(text); }});
     s.key_section->setParent(panel);
     s.event_section = new inspector::EventSection({
         [&s](std::uint64_t event) { s.select_event(event); },
@@ -5167,10 +5156,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.cut_keys", "Cut Keys", {}, {}, [&s] { s.cut_keys(); });
     add("animation.paste_keys", "Paste Keys at Playhead", {}, {}, [&s] { s.paste_keys(); });
     add("animation.delete_keys", "Delete Selected Timeline Items", {}, {}, [&s] { s.delete_timeline_selection(); });
-    add("animation.offset_time", "Offset Selected Key Times…", {}, {}, [&s] { s.offset_key_times(); }, input::EditorMode::animate);
+    add("animation.offset_time", "Offset Selected Key Times", {}, {},
+        [&s] { s.edit_keys(inspector::KeySection::Timing::offset); }, input::EditorMode::animate);
     add("animation.reverse_time", "Reverse Selected Key Times", {}, {}, [&s] { s.reverse_key_times(); }, input::EditorMode::animate);
     add("animation.paste_hold", "Paste Keys at Playhead as Stepped", {}, {}, [&s] { s.paste_keys(true); }, input::EditorMode::animate);
-    add("animation.scale_time", "Scale Selected Key Times…", {}, {}, [&s] { s.scale_key_times(); });
+    add("animation.scale_time", "Scale Selected Key Times", {}, {},
+        [&s] { s.edit_keys(inspector::KeySection::Timing::scale); });
     add("animation.snap", "Snap to Frames", {}, {}, [&s] {
         s.snap = !s.snap;
         s.refresh_mode_state();
@@ -7919,19 +7910,18 @@ bool AnimationPanel::exercise_dopesheet_scale() {
             s.selected_keys.insert(track.keys[1].id);
         }
     };
-    const auto scale = [&](double factor, bool accept) {
-        bool delivered = false;
-        QTimer::singleShot(0, this, [&] {
-            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* spin = dialog->findChild<QDoubleSpinBox*>();
-            if (!spin) { dialog->reject(); return; }
-            spin->setValue(factor);
-            delivered = true;
-            if (accept) dialog->accept();
-            else dialog->reject();
-        });
-        return s.actions.invoke("animation.scale_time") && delivered;
+    auto* offset_field = s.key_section->findChild<QLineEdit*>("animation.key.offset");
+    auto* scale_field = s.key_section->findChild<QLineEdit*>("animation.key.scale");
+    if (!offset_field || !scale_field) return fail("key time fields");
+    // The command opens the field in the Inspector, and no window covers the character.
+    const auto open_field = [&](const char* command, const QLineEdit* field) {
+        return s.actions.invoke(QString::fromLatin1(command)) && !QApplication::activeModalWidget() &&
+            !s.key_section->isHidden() && !field->isHidden() && field->text().isEmpty();
+    };
+    const auto scale = [&](const QString& factor) {
+        if (!open_field("animation.scale_time", scale_field)) return false;
+        type_key_field(*scale_field, factor);
+        return true;
     };
     const auto revision = project.revision();
     const auto history = project.history_usage();
@@ -7942,22 +7932,29 @@ bool AnimationPanel::exercise_dopesheet_scale() {
             project.history_usage().redo_entries == history.redo_entries;
     };
     select_keys();
-    if (!scale(0.5, false) || !unchanged()) return fail("Cancel");
+    if (!open_field("animation.scale_time", scale_field)) return fail("open scale field");
+    scale_field->setText("0.5");
+    scale_field->setModified(true);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(scale_field, &escape);
+    if (!scale_field->text().isEmpty() || !unchanged()) return fail("Escape");
+    if (!scale("half") || !unchanged() || !s.key_section->problem().contains("0.01 to 10")) return fail("factor text");
+    s.key_section->set(std::nullopt);
     auto* main_window = qobject_cast<QMainWindow*>(this->window());
     const auto reports = [&](const QString& reason, const QString& location) {
         return main_window && s.status->text().contains(reason) && s.status->text().endsWith(location) &&
             main_window->statusBar()->currentMessage() == s.status->text();
     };
-    if (!scale(3, true) || !unchanged() ||
+    if (!scale("3") || !unchanged() ||
         !reports("outside the animation", "Torso : Translate Y · Source frame 24")) return fail("range rejection");
-    if (!scale(2, true) || !unchanged() ||
+    if (!scale("2") || !unchanged() ||
         !reports("collide", "Torso : Translate Y · Frame 48")) return fail("collision rejection");
     qInfo("Native retiming rejection identifies the first channel and frame, preserving clip, dirty state and history");
     auto expected = *before;
     for (auto& track : std::get<AnimationDefinition>(expected.rig).tracks) track.keys[1].time = 24000;
     const auto selected = s.selected_keys;
     s.filter->setText("No matching animation channel");
-    if (s.channels->count() != 0 || s.selected_keys != selected || !scale(0.5, true) ||
+    if (s.channels->count() != 0 || s.selected_keys != selected || !scale("0,5") ||
         project.object(s.id) != expected || project.revision() != revision + 1 ||
         project.history_usage().undo_entries != history.undo_entries + 1)
         return fail("cross-channel scale while filtered");
@@ -7973,29 +7970,21 @@ bool AnimationPanel::exercise_dopesheet_scale() {
             s.actions.invoke("history.undo") && project.object(s.id) == previous &&
             s.actions.invoke("history.redo") && project.object(s.id) == next;
     };
-    const auto offset = [&](int frames) {
-        bool delivered = false;
-        QTimer::singleShot(0, this, [&] {
-            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* field = dialog->findChild<QSpinBox*>();
-            if (!field) { dialog->reject(); return; }
-            field->setValue(frames);
-            delivered = field->value() == frames;
-            dialog->accept();
-        });
-        return s.actions.invoke("animation.offset_time") && delivered;
+    const auto offset = [&](const QString& frames) {
+        if (!open_field("animation.offset_time", offset_field)) return false;
+        type_key_field(*offset_field, frames);
+        return true;
     };
     s.selected_keys = selected;
     const auto before_rejection = project.revision();
-    if (!offset(-1) || project.revision() != before_rejection || project.object(s.id) != expected)
+    if (!offset("-1") || project.revision() != before_rejection || project.object(s.id) != expected)
         return fail("negative offset before clip start");
     auto shifted = expected;
     for (auto& row : std::get<AnimationDefinition>(shifted.rig).tracks) {
         row.keys[0].time = 2000;
         row.keys[1].time = 26000;
     }
-    if (!clean_roundtrip(expected, shifted, [&] { return offset(1); })) return fail("offset and history");
+    if (!clean_roundtrip(expected, shifted, [&] { return offset("1"); })) return fail("offset and history");
     s.selected_keys = selected;
     auto reversed = shifted;
     for (auto& row : std::get<AnimationDefinition>(reversed.rig).tracks) {

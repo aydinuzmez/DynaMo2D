@@ -211,6 +211,9 @@ or the centralized `InputRouter` input model.
   three keys. It is hidden without a selected key and outside Animate.
 - One key shows its object and channel, **Frame**, **Value** and **Interpolation**. Rotation is in degrees. Several keys
   show only what they share: **Interpolation** reads Mixed when they differ, and a change applies to all of them.
+- Several keys also show **Offset (frames)**, which moves them, and **Scale times (×)**, which spreads or tightens them from
+  the earliest one. **Offset Selected Key Times** and **Scale Selected Key Times** focus these fields. A move that leaves
+  the clip or meets another key is refused with the channel and frame, and no key moves.
 - **Bézier** adds the four handle fields. A key that becomes Bézier gets handles that follow its neighbors.
 - Enter, or leaving a field, applies a change as one undo step. Escape drops the typed text. A frame outside the clip, a
   frame with another key of the channel, a value that is not a number and a first handle after the second are refused

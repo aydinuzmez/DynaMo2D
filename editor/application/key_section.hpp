@@ -47,6 +47,8 @@ class KeySection final : public QWidget {
         std::function<QString(const QString&)> set_frame, set_value;
         std::function<QString(Interpolation)> set_interpolation;
         std::function<QString(std::size_t, double)> set_handle;
+        /// Moves several keys by frames, and spreads them from the earliest one by a factor.
+        std::function<QString(const QString&)> offset, scale;
     };
     explicit KeySection(Callbacks callbacks);
 
@@ -54,6 +56,9 @@ class KeySection final : public QWidget {
     void set(std::optional<KeyView> view);
     /// Opens the section and gives its main field keyboard focus.
     void reveal();
+    enum class Timing { offset, scale };
+    /// Opens the section at the field that moves or spreads the keys. One key has only its frame.
+    void reveal(Timing timing);
     [[nodiscard]] QString problem() const;
 
   protected:
@@ -61,6 +66,7 @@ class KeySection final : public QWidget {
 
   private:
     void show_view();
+    void open(QWidget& field);
     void show_problem(const QString& text);
     void commit_text(QLineEdit& field, const std::function<QString(const QString&)>& write);
     void commit_handle(std::size_t index);
@@ -71,7 +77,7 @@ class KeySection final : public QWidget {
     QWidget* body_{};
     QFormLayout* form_{};
     QLabel *context_{}, *value_label_{}, *hint_{}, *problem_{};
-    QLineEdit *frame_{}, *value_{};
+    QLineEdit *frame_{}, *value_{}, *offset_{}, *scale_{};
     QComboBox* interpolation_{};
     std::array<PropertySpinBox*, 4> handles_{};
     std::array<double, 4> shown_handles_{};
