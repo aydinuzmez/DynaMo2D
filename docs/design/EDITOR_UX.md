@@ -115,11 +115,16 @@ or the centralized `InputRouter` input model.
 
 - The **Images** folder at the end of the hierarchy lists the PNG files of the project with small pictures. It is
   closed at first, and search finds images by name.
-- Drag an image from the folder, or a PNG from the file manager, onto the character. The bone or image under the
-  pointer lights up. The image lands where it was released, upright and at its pixel size, in a new slot on that bone
-  and on top of the draw order. Several files share the place and keep their order.
-- An image dropped on an empty place asks for its bone in the bar and stays where it was dropped. A rig with one bone
-  uses that bone, and a project without a rig gets one.
+- Drag an image from the folder, or a PNG from the file manager, into the viewport. It lands where it was released,
+  upright and at its pixel size, and stays **loose**: it belongs to no bone, also when it was dropped on the character.
+  Nothing is asked. Several files share the place and keep their order.
+- A loose image lies above the rigs and can be moved, turned and scaled like other objects. The hierarchy lists it at
+  the top level with the note **not attached**. It does not follow a bone, and clips, character previews and runtime
+  packages never contain it.
+- To attach loose images, drag them in the hierarchy onto a bone. Each gets a new slot on top of the draw order.
+  Dragged onto a slot, one image joins that slot and is shown there, and the status bar names the image it replaced.
+  The image keeps its place, rotation and scale in the viewport. **Attach to Bone…** in the row menu does the same: click
+  the bone, or choose it in the bar. Each way is one undo step.
 - An image dropped on a bone in the hierarchy gets a new slot at the middle of the bone. One dropped on a slot joins
   that slot. A double click, or Enter, does the same for the selected bone or slot.
 - A click on an image marks its row and keeps the selected object. Delete and Rename do nothing on such a row and say

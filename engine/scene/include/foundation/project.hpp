@@ -375,6 +375,8 @@ struct PointAttachmentDefinition { bool operator==(const PointAttachmentDefiniti
 
 struct ReferenceImageDefinition {
     bool visible = true;
+    /// Artwork that is not attached to a bone yet. Editors draw it above the rigs, and other reference images below.
+    bool loose = false;
     bool operator==(const ReferenceImageDefinition&) const = default;
 };
 

@@ -179,8 +179,9 @@ the viewport and never covers the artwork.
   Cancel, Escape or another tab drops it. Selecting another image previews that one.
 - Slots, clipping shapes, bounding boxes, paths, points and constraints are added without a dialog and their settings are in the Inspector. A transform constraint, and a path
   constraint in a rig with several paths, open a bar in the same place that asks for the bone or path to follow.
-- Project images live in the hierarchy, in the **Images** folder, and are dragged onto the character or a row. The bar
-  never lists images. It only says what an image is for, or asks for the bone when none is below a dropped image.
+- Project images live in the hierarchy, in the **Images** folder, and are dragged into the viewport or onto a row. A
+  drop into the viewport asks nothing and leaves the image loose until it is attached in the hierarchy. The bar never
+  lists images. It only says what an image is for, or asks for the bone of **Attach to Bone…**.
 - The fields of selected animation keys are the first section of the Inspector. They need no window.
 - Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
@@ -314,9 +315,9 @@ and interpolation groups are Shortcut only, and the draw order steps are in the 
 
 `animation.audio_import`, `animation.create`, `animation.events`, `character.link`, `character.link_external`, `editor.new.new_skin`, `editor.new.new_slot`, `mesh.create_rig_control`, `rig.aim_create`, `rig.attachment_clipping`, `rig.attachment_hitbox`, `rig.attachment_mesh`, `rig.attachment_path`, `rig.attachment_point`, `rig.attachment_region`, `rig.bone_create`, `rig.constraint_create`, `rig.create`, `rig.ik_create`, `rig.path_constraint_create`, `rig.physics_constraint_create`, `rig.reference_image`
 
-### Hierarchy row menu (23)
+### Hierarchy row menu (24)
 
-`animation.copy_bone_pose`, `character.make_unique`, `character.preview`, `character.preview_external_animation`, `character.refresh`, `character.reset_transform`, `editor.selection.draw_order_down`, `rig.animate_order_bottom`, `rig.animate_order_top`, `rig.bone_duplicate`, `rig.bone_visibility`, `rig.draw_order`, `rig.duplicate`, `rig.reparent`, `rig.skin_default`, `rig.skin_select`, `selection.all`, `selection.clear`, `selection.delete`, `selection.manage_groups`, `selection.next`, `selection.previous`, `selection.rename`
+`animation.copy_bone_pose`, `character.make_unique`, `character.preview`, `character.preview_external_animation`, `character.refresh`, `character.reset_transform`, `editor.selection.draw_order_down`, `rig.animate_order_bottom`, `rig.animate_order_top`, `rig.attach_image`, `rig.bone_duplicate`, `rig.bone_visibility`, `rig.draw_order`, `rig.duplicate`, `rig.reparent`, `rig.skin_default`, `rig.skin_select`, `selection.all`, `selection.clear`, `selection.delete`, `selection.manage_groups`, `selection.next`, `selection.previous`, `selection.rename`
 
 ### Properties (29)
 

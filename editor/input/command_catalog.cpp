@@ -68,6 +68,7 @@ constexpr Row homes[] = {
     // item_menu
     {"animation.copy_bone_pose", CommandHome::item_menu},
     {"character.make_unique", CommandHome::item_menu},
+    {"rig.attach_image", CommandHome::item_menu},
     {"character.preview", CommandHome::item_menu},
     {"character.preview_external_animation", CommandHome::item_menu},
     {"character.refresh", CommandHome::item_menu},

@@ -390,7 +390,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] static QStringList image_files(const QMimeData& mime);
     /// Called with the PNG files dropped into the viewport, the place in the world and the bone or the bone of the
     /// image below it.
-    void on_images_dropped(std::function<void(const QStringList&, Vector2, ObjectId)> drop) { images_dropped_ = std::move(drop); }
+    void on_images_dropped(std::function<void(const QStringList&, Vector2)> drop) { images_dropped_ = std::move(drop); }
     /// Called with true for a simple hull when a command asks to create a mesh from the selected image.
     void on_image_trace(std::function<void(bool)> open) { image_trace_opener_ = std::move(open); }
     /// Previews a mesh from the pixels of the selected image on the character and describes it, or the problem.
@@ -496,7 +496,7 @@ class Viewport final : public QWindow {
     };
     std::optional<ImageTrace> image_trace_;
     std::function<void(bool)> image_trace_opener_;
-    std::function<void(const QStringList&, Vector2, ObjectId)> images_dropped_;
+    std::function<void(const QStringList&, Vector2)> images_dropped_;
     void draw_image_trace(double unit);
     [[nodiscard]] bool can_adjust_attachment_uv() const;
     /// Drags the texture mapping of the selected mesh attachment in a preview dialog.
@@ -720,7 +720,6 @@ class Viewport final : public QWindow {
     /// The rig that a click prefers where rigs overlap.
     [[nodiscard]] ObjectId picked_rig() const { return selected_.empty() ? ObjectId{} : scene_.rig_of(selected_.front()); }
     [[nodiscard]] ObjectId pick_bone(Vector2 world) const;
-    [[nodiscard]] ObjectId bone_below(Vector2 world) const;
     [[nodiscard]] bool drag_images(QEvent& event);
     bool bone_names_ = false, show_bones_ = true;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };

@@ -89,8 +89,8 @@ class RigControls {
                 std::function<bool()> animating,
                 std::function<bool(ObjectId, AnimationChannel)> keyed_here)
         : window_(window), viewport_(viewport), actions_(actions), animating_(std::move(animating)), keyed_here_(std::move(keyed_here)) {
-        viewport_.on_images_dropped([this](const QStringList& files, Vector2 place, ObjectId bone) {
-            drop_images(files, place, bone);
+        viewport_.on_images_dropped([this](const QStringList& files, Vector2 place) {
+            drop_images(files, place);
         });
         auto* menu = window.menuBar()->addMenu(QStringLiteral("&Rig"));
         menu->setObjectName(QStringLiteral("dynamo.rig-menu"));
@@ -204,6 +204,7 @@ class RigControls {
             const auto destination = hierarchy_drop(target, position);
             return destination && commit_tree_move(destination->first, destination->second);
         };
+        authoring_tree->whole_row = [this](ObjectId target) { return attaches_images(target); };
         authoring_tree->scope = [this] {
             return tree_move_ ? rig_edit_scopes(tree_move_->objects).join(QLatin1Char('\n')) : QString{};
         };
@@ -667,10 +668,12 @@ class RigControls {
             const auto row = selected();
             if (!row || !master_setup() || viewport_.selected_objects().size() != 1) return;
             const auto* image = std::get_if<ReferenceImageDefinition>(&row->rig);
-            if (image) edit(UpdateRig{row->id, ReferenceImageDefinition{!image->visible}});
+            if (image) edit(UpdateRig{row->id, ReferenceImageDefinition{!image->visible, image->loose}});
         }, input::EditorMode::setup, [this, reference = one_of({18})] {
             return master_setup() && viewport_.selected_objects().size() == 1 && reference();
         });
+        add(menu, "rig.attach_image", "", "", QStringLiteral("Attach to Bone…"),
+            [this] { ask_bone_for_images(); }, input::EditorMode::setup, [this] { return master_setup() && !selected_references().empty(); });
         add(menu, "rig.attachment_path", "", "", QStringLiteral("New Bézier Path"),
             [this] { create_slot_shape(SlotShape::path); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
@@ -890,7 +893,7 @@ class RigControls {
             "rig.attachment_clipping", "rig.attachment_point", nullptr,
             "rig.attachment_configure", "rig.path_configure", "rig.hitbox_configure", "rig.clipping_configure",
             "rig.point_coordinates", "rig.hitbox_bounds", "rig.image_sequence", nullptr,
-            "rig.reference_image", "rig.reference_visibility"};
+            "rig.reference_image", "rig.attach_image", "rig.reference_visibility"};
         static constexpr const char* skins[] = {
             "editor.new.new_skin", "rig.skin_configure", "rig.skin_select", "rig.skin_default",
             "editor.general.next_skin", "editor.general.previous_skin"};
@@ -7030,43 +7033,120 @@ class RigControls {
                 std::hypot(placed.linear.m00 - 1, placed.linear.m11 - 1, placed.linear.m01) < 1e-9 &&
                 std::ranges::contains(viewport_.rendered_attachments(), id);
         };
-        // An empty project gets a rig, and one undo step removes all of it.
-        if (!drop({arm}, {20, 15}) || project.revision() != start + 1) return fail(__LINE__);
+        const auto loose_at = [&](ObjectId id, Vector2 world) {
+            viewport_.prepare_authoring_frame();
+            const auto record = project.object(id);
+            return record && !record->parent && record->rig == RigDefinition{ReferenceImageDefinition{true, true}} &&
+                record->local == Transform2D{{}, world} && std::ranges::contains(viewport_.rendered_attachments(), id);
+        };
+        // A dropped image needs no rig and asks nothing. One undo step removes it.
+        if (!drop({arm}, {20, 15}) || project.revision() != start + 1 || !pick_bar_->isHidden()) return fail(__LINE__);
         const auto first = viewport_.selected_object();
-        const auto root = project.object(project.object(first)->parent)->parent;
-        if (!shown_at(first, {20, 15}, {30, 10}) || project.object(root)->name != "Root" ||
+        if (!loose_at(first, {20, 15}) || project.children({}).size() != 1 || !says("Drag it onto a bone") ||
             !QFileInfo::exists(directory.filePath("Images/arm.png")) || !project.undo() || !project.children({}).empty() ||
-            !project.redo() || !shown_at(first, {20, 15}, {30, 10})) return fail(__LINE__);
-        // Two files on the image go to its bone. The known file is not copied again.
+            !project.redo() || !loose_at(first, {20, 15})) return fail(__LINE__);
+        const auto rig_made = project.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}});
+        if (!rig_made) return fail(__LINE__);
+        const auto rig = rig_made->created_objects.front();
+        const auto root_made = project.execute(CreateObject{"Root", rig, {}, {}, BoneDefinition{}});
+        if (!root_made) return fail(__LINE__);
+        const auto root = root_made->created_objects.front();
         const auto bone = project.execute(CreateObject{"Arm", root, {{0, 1, -1, 0}, {200, 0}}, {}, BoneDefinition{60}});
         if (!bone) return fail(__LINE__);
-        const auto before = project.revision();
-        if (!drop({arm, hat}, {22, 14}) || project.revision() != before + 1 || viewport_.selected_objects().size() != 2)
-            return fail(__LINE__);
-        const std::vector<ObjectId> pair(viewport_.selected_objects().begin(), viewport_.selected_objects().end());
-        const auto slot_of = [&](ObjectId id) { return *project.object(project.object(id)->parent); };
-        if (!shown_at(pair[0], {22, 14}, {30, 10}) || !shown_at(pair[1], {22, 14}, {12, 8}) ||
-            slot_of(pair[0]).parent != root || project.asset_ids().size() != 2 ||
-            std::get<SlotDefinition>(slot_of(pair[0]).rig).order != 1 || std::get<SlotDefinition>(slot_of(pair[1]).rig).order != 2 ||
-            QDir(directory.filePath("Images")).entryList(QDir::Files).size() != 2) return fail(__LINE__);
-        // On a turned bone the image stays upright.
         const auto turned = bone->created_objects.front();
         const auto on_bone = Vector2{200, -30};
+        const auto slot_of = [&](ObjectId id) { return *project.object(project.object(id)->parent); };
+        const auto attach = [&](ObjectId moved, ObjectId target) {
+            refresh();
+            if (!begin_tree_move(moved)) return false;
+            const auto place = hierarchy_drop(target, DropPosition::onto);
+            const bool done = place && commit_tree_move(place->first, place->second);
+            tree_move_.reset();
+            return done;
+        };
+        // Files dropped on the character stay loose too, above the artwork. The known file is not copied again.
+        const auto before = project.revision();
+        if (!drop({arm, hat}, on_bone) || project.revision() != before + 1 || viewport_.selected_objects().size() != 2)
+            return fail(__LINE__);
+        const std::vector<ObjectId> pair(viewport_.selected_objects().begin(), viewport_.selected_objects().end());
+        if (!loose_at(pair[0], on_bone) || !loose_at(pair[1], on_bone) || project.asset_ids().size() != 2 ||
+            QDir(directory.filePath("Images")).entryList(QDir::Files).size() != 2) return fail(__LINE__);
+        refresh();
+        if (items_.at(pair[0])->data(0, note_role).toString() != "not attached" || items_.at(pair[0])->text(1) != "Loose image" ||
+            !items_.at(turned)->data(0, note_role).toString().isEmpty()) return fail(__LINE__);
+        // Both go to the turned bone in one undo step, and nothing moves. A slot takes one image only.
+        const auto loose = project.revision();
+        if (!attach(pair[0], turned) || project.revision() != loose + 1 || project.object(pair[0]) || project.object(pair[1]) ||
+            viewport_.selected_objects().size() != 2) return fail(__LINE__);
+        const std::vector<ObjectId> attached(viewport_.selected_objects().begin(), viewport_.selected_objects().end());
+        if (!shown_at(attached[0], on_bone, {30, 10}) || !shown_at(attached[1], on_bone, {12, 8}) ||
+            slot_of(attached[0]).parent != turned || slot_of(attached[1]).parent != turned ||
+            std::get<SlotDefinition>(slot_of(attached[0]).rig).order != 0 ||
+            std::get<SlotDefinition>(slot_of(attached[1]).rig).order != 1 || !project.undo() ||
+            !loose_at(pair[0], on_bone) || !loose_at(pair[1], on_bone)) return fail(__LINE__);
+        viewport_.select_objects(pair);
+        if (!attach(pair[0], turned)) return fail(__LINE__);
+        const auto arm_slot = slot_of(viewport_.selected_objects().front()).id;
+        const auto attached_again = viewport_.selected_objects().back();
+        // A turned, scaled and hidden image keeps its shape. In a filled slot it takes the place of the shown image.
+        const Transform2D bent{{0, 2, -1, 0}, {-40, 25}};
+        const auto extra = project.execute(CreateObject{"arm", {}, bent, project.object(first)->asset,
+                                                        ReferenceImageDefinition{false, true}});
+        if (!extra) return fail(__LINE__);
+        viewport_.select_objects({first, extra->created_objects.front()});
+        const auto several = project.revision();
+        if (attach(first, arm_slot) || project.revision() != several) return fail(__LINE__);
+        viewport_.select_object(extra->created_objects.front());
+        if (!attach(extra->created_objects.front(), arm_slot) || !says("showed arm before")) return fail(__LINE__);
+        const auto replaced = project.object(viewport_.selected_object());
         viewport_.prepare_authoring_frame();
-        if (!drop({hat}, on_bone) || slot_of(viewport_.selected_object()).parent != turned ||
-            !shown_at(viewport_.selected_object(), on_bone, {12, 8})) return fail(__LINE__);
-        // An empty place asks for the bone. Cancel changes nothing, and a pick keeps the place.
-        viewport_.select_objects({});
+        const auto placed = *viewport_.bone_world(turned) * replaced->local;
+        if (replaced->parent != arm_slot || std::get<SlotDefinition>(project.object(arm_slot)->rig).key != replaced->name ||
+            std::get<RegionDefinition>(replaced->rig).visible ||
+            std::hypot(placed.translation.x - bent.translation.x, placed.translation.y - bent.translation.y) > 1e-6 ||
+            std::hypot(placed.linear.m00 - bent.linear.m00, placed.linear.m01 - bent.linear.m01) > 1e-9 ||
+            std::hypot(placed.linear.m10 - bent.linear.m10, placed.linear.m11 - bent.linear.m11) > 1e-9) return fail(__LINE__);
+        // An image on a bone that a constraint turns does not jump when a drag starts.
+        const auto aim = project.execute(CreateObject{"Aim", rig, {}, {},
+            ConstraintDefinition{ConstraintKind::aim, turned, {}, {}, {300, 100}}});
+        if (!aim) return fail(__LINE__);
+        viewport_.select_object(attached_again);
+        viewport_.prepare_authoring_frame();
+        const auto drawn = viewport_.evaluated_attachment_vertices(attached_again);
+        const std::array hold{UpdateTransform{attached_again, project.object(attached_again)->local}};
+        if (drawn.empty() || !viewport_.preview_numeric_transform(hold, true)) return fail(__LINE__);
+        const auto held = viewport_.evaluated_attachment_vertices(attached_again);
+        viewport_.finish_numeric_transform(false);
+        if (!std::ranges::equal(drawn, held, [](Vector2 a, Vector2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-3; }) ||
+            !project.undo()) return fail(__LINE__);
+        // The command asks for the bone. Cancel changes nothing, and a pick keeps the place.
+        viewport_.select_object(first);
         const auto asked = project.revision();
-        const Vector2 empty{-150, -120};
-        if (!drop({arm}, empty) || pick_bar_->isHidden() || project.revision() != asked) return fail(__LINE__);
+        if (!actions_.invoke("rig.attach_image") || pick_bar_->isHidden() || project.revision() != asked) return fail(__LINE__);
         pick_bar_->cancel();
-        if (project.revision() != asked || !drop({arm}, empty) || pick_bar_->isHidden()) return fail(__LINE__);
-        viewport_.select_object(turned);
+        if (project.revision() != asked || viewport_.selected_object() != first || !actions_.invoke("rig.attach_image") ||
+            pick_bar_->isHidden()) return fail(__LINE__);
+        viewport_.select_object(root);
         pick_bar_->sync();
-        if (!pick_bar_->isHidden() || project.revision() != asked + 1 ||
-            slot_of(viewport_.selected_object()).parent != turned ||
-            !shown_at(viewport_.selected_object(), empty, {30, 10})) return fail(__LINE__);
+        if (!pick_bar_->isHidden() || project.revision() != asked + 1 || project.object(first) ||
+            slot_of(viewport_.selected_object()).parent != root ||
+            !shown_at(viewport_.selected_object(), {20, 15}, {30, 10})) return fail(__LINE__);
+        // A click on artwork below a loose image takes the loose one, also while the rig is selected.
+        if (!drop({hat}, {20, 15}) || !loose_at(viewport_.selected_object(), {20, 15})) return fail(__LINE__);
+        const auto top = viewport_.selected_object();
+        viewport_.select_object(root);
+        if (viewport_.rendered_attachments().back() != top || viewport_.exercise_pick(Vector2{20, 15}) != top)
+            return fail(__LINE__);
+        // Clips never show it.
+        const auto clip = project.execute(CreateObject{"Clip", {}, {}, {}, AnimationDefinition{rig}});
+        const auto compiled = clip ? compile_animation(project, clip->created_objects.front()) : std::unexpected(clip.error());
+        if (!compiled) return fail(__LINE__);
+        viewport_.animate_clip(*compiled, 0);
+        viewport_.prepare_authoring_frame();
+        const bool in_clip = std::ranges::contains(viewport_.rendered_attachments(), top);
+        viewport_.animate_clip(nullptr, 0);
+        viewport_.prepare_authoring_frame();
+        if (in_clip || !std::ranges::contains(viewport_.rendered_attachments(), top)) return fail(__LINE__);
         // The folder lists both images, closed at first, and follows undo and the search.
         auto* hierarchy = window_.findChild<QDockWidget*>("hierarchy");
         hierarchy->show();
@@ -7152,7 +7232,7 @@ class RigControls {
             if (tree_->hasFocus() && (!actions_.invoke(action) || !says("project image") || QApplication::activeModalWidget() ||
                                       project.revision() != kept)) return fail(__LINE__);
         // Another picture with the same file name gets its own copy.
-        if (!write(arm, 6, 6, 90) || !drop({arm}, on_bone) || !shown_at(viewport_.selected_object(), on_bone, {6, 6}) ||
+        if (!write(arm, 6, 6, 90) || !drop({arm}, on_bone) || !loose_at(viewport_.selected_object(), on_bone) ||
             !QFileInfo::exists(directory.filePath("Images/arm 2.png"))) return fail(__LINE__);
         const auto last = viewport_.selected_object();
         const auto saved = project.object(last);
@@ -9057,7 +9137,10 @@ class RigControls {
             "Object", "Skeleton", "Bone", "Slot", "Region Attachment", "Skin", "Constraint",
             "Linked Character", "Animation Clip", "Mesh", "Mesh Attachment", "FFD Vertex",
             "Warp", "Warp Control Point", "Rig Control", "Driven Parameter", "Stack Operation", "Point Attachment", "Reference Image", "Bounding Box Attachment", "Clipping Attachment", "Bézier Path"};
+        const auto* image = record ? std::get_if<ReferenceImageDefinition>(&record->rig) : nullptr;
+        const bool loose = image && image->loose;
         const auto context = inspected_objects_.size() > 1 ? QStringLiteral("Shared Properties") :
+            loose ? QStringLiteral("Loose Image") :
             record ? QString::fromUtf8(titles.at(record->rig.index())) : QStringLiteral("Properties");
         const auto title = inspected_stage_ ? QStringLiteral("Deformation Stack") : context;
         inspector_context_->setText(title);
@@ -11561,6 +11644,8 @@ class RigControls {
     }
 
     enum class DropPosition { above, onto, below };
+    /// A short dim text at the end of a hierarchy row.
+    static constexpr int note_role = Qt::UserRole + 6;
     class HierarchyTree final : public QTreeWidget {
       public:
         explicit HierarchyTree(QWidget* parent) : QTreeWidget(parent) {
@@ -11570,6 +11655,8 @@ class RigControls {
         }
         std::function<bool(ObjectId)> begin;
         std::function<bool(ObjectId, DropPosition)> accepts, commit;
+        /// Whether the dragged rows can only go onto this row, not beside it.
+        std::function<bool(ObjectId)> whole_row;
         std::function<QString()> scope;
         std::function<void()> end, leave;
         std::function<void(ObjectId)> toggle_visibility;
@@ -11721,6 +11808,17 @@ class RigControls {
                 painter->fillRect(option.rect, color);
             }
             QTreeWidget::drawRow(painter, option, index);
+            const auto note = index.siblingAtColumn(0).data(note_role).toString();
+            if (note.isEmpty()) return;
+            // The note stays left of the item menu, and gives way to a long name.
+            const auto cell = visualRect(index.siblingAtColumn(0));
+            const auto metrics = fontMetrics();
+            const auto name = metrics.horizontalAdvance(index.siblingAtColumn(0).data().toString()) + iconSize().width() + 16;
+            if (cell.width() - 28 - metrics.horizontalAdvance(note) < name) return;
+            painter->save();
+            painter->setPen(QColor(0x9a, 0xa6, 0xb5));
+            painter->drawText(cell.adjusted(0, 0, -28, 0), Qt::AlignRight | Qt::AlignVCenter, note);
+            painter->restore();
         }
         void paintEvent(QPaintEvent* event) override {
             QTreeWidget::paintEvent(event);
@@ -11758,7 +11856,7 @@ class RigControls {
             return item && is_folder(*item) ? nullptr : item;
         }
         DropPosition drop_position(const QTreeWidgetItem* item, QPoint point) const {
-            if (!item) return DropPosition::onto;
+            if (!item || whole_row(item_id(*item))) return DropPosition::onto;
             const auto row = visualItemRect(item);
             if (point.y() - row.top() < row.height() / 4) return DropPosition::above;
             if (row.bottom() - point.y() < row.height() / 4) return DropPosition::below;
@@ -12586,6 +12684,11 @@ class RigControls {
         if (!record) return std::nullopt;
         const auto moving = [&](ObjectId id) { return std::ranges::find(tree_move_->objects, id) != tree_move_->objects.end(); };
         if (moving(target)) return std::nullopt;
+        if (position == DropPosition::onto && attaches_images(target)) {
+            const bool slot = std::holds_alternative<SlotDefinition>(record->rig);
+            if (!master_setup() || (slot && tree_move_->objects.size() > 1)) return std::nullopt;
+            return std::pair{target, ObjectId{}};
+        }
         const auto parent = position == DropPosition::onto ? target : record->parent;
         const auto owner = project.object(parent);
         for (const auto id : tree_move_->objects) {
@@ -12611,8 +12714,24 @@ class RigControls {
             next = std::find_if(std::next(next), siblings.end(), [&](ObjectId id) { return !moving(id); });
         return std::pair{parent, next == siblings.end() ? ObjectId{} : *next};
     }
+    bool is_reference(ObjectId id) const {
+        const auto record = viewport_.document().object(id);
+        return record && std::holds_alternative<ReferenceImageDefinition>(record->rig);
+    }
+    /// Whether the dragged rows are images without a bone, and the target can carry them.
+    bool attaches_images(ObjectId target) const {
+        const auto record = viewport_.document().object(target);
+        return tree_move_ && record &&
+            (std::holds_alternative<BoneDefinition>(record->rig) || std::holds_alternative<SlotDefinition>(record->rig)) &&
+            std::ranges::all_of(tree_move_->objects, [this](ObjectId id) { return is_reference(id); });
+    }
     bool commit_tree_move(ObjectId parent, ObjectId before = {}) {
         if (!tree_move_is_current()) return false;
+        if (attaches_images(parent)) {
+            const auto problem = attach_images(tree_move_->objects, parent);
+            if (!problem.isEmpty()) say(problem);
+            return problem.isEmpty();
+        }
         const std::array<ProjectCommand, 1> commands{
             OrderObjects{tree_move_->objects, parent, before, ReparentMode::preserve_world}};
         return edit_batch(commands, tree_move_->context);
@@ -12752,7 +12871,12 @@ class RigControls {
         const auto* link = std::get_if<CharacterDefinition>(&record.rig);
         const auto source = external_source_summary(record);
         if (link && link->external) item.setText(1, QStringLiteral("External character"));
-        const auto details = constraint ? describe_constraint(*constraint) : source;
+        const auto* image = std::get_if<ReferenceImageDefinition>(&record.rig);
+        const bool loose = image && image->loose;
+        if (loose) item.setText(1, QStringLiteral("Loose image"));
+        item.setData(0, note_role, loose ? QStringLiteral("not attached") : QString{});
+        const auto details = constraint ? describe_constraint(*constraint)
+            : loose ? QStringLiteral("Drag it onto a bone or slot. Until then no clip or export contains it.") : source;
         item.setToolTip(1, details);
         item.setToolTip(0, item.text(1) + QStringLiteral(" · ") + item.text(0) +
                                (details.isEmpty() ? QString{} : QLatin1Char('\n') + details));
@@ -13165,7 +13289,7 @@ class RigControls {
         } else if (is(std::type_identity<PointAttachmentDefinition>{})) {
             add_all({"rig.point_coordinates"});
         } else if (is(std::type_identity<ReferenceImageDefinition>{})) {
-            add_all({"rig.reference_visibility"});
+            add_all({"rig.attach_image", "rig.reference_visibility"});
         } else if (is(std::type_identity<WarpDefinition>{})) {
             add_all({"mesh.edit_warp_lattice", "mesh.inspect_warp_lattice", "mesh.warp_targets"});
         } else if (is(std::type_identity<ControlDefinition>{})) {
@@ -13671,9 +13795,10 @@ class RigControls {
         return result;
     }
     /// Adds an attachment to the slot as one undo step and shows it there when the slot is empty. Returns the
-    /// problem, or an empty text.
+    /// problem, or an empty text. An attachment that replaces a loose image is always shown, so that it does not vanish.
     QString add_to_slot(const ObjectRecord& slot, const std::string& base, const Transform2D& local, AssetId image,
-                        RigDefinition definition, QString note = {}, const std::string& new_image = {}) {
+                        RigDefinition definition, QString note = {}, const std::string& new_image = {},
+                        ObjectId replaced = {}) {
         const auto owner = skeleton_owner(slot.id);
         const auto& project = viewport_.document();
         const bool point = std::holds_alternative<PointAttachmentDefinition>(definition);
@@ -13713,18 +13838,22 @@ class RigControls {
                 skin.entries.push_back(entry);
                 commands.emplace_back(UpdateRig{fallback->id, std::move(skin)});
             }
+            if (occupied && replaced) {
+                note = QStringLiteral("The slot showed %1 before.").arg(QString::fromStdString(slot_value.key));
+                slot_value.key.clear();
+            }
             if (slot_value.key.empty()) {
                 slot_value.key = name;
                 commands.emplace_back(UpdateRig{slot.id, slot_value});
-            }
-            if (occupied) {
+            } else if (occupied) {
                 if (!note.isEmpty()) note += ' ';
                 note += QStringLiteral("The slot still shows %1. Choose %2 as its Slot Image to show it.")
                     .arg(QString::fromStdString(slot_value.key), QString::fromStdString(name));
             }
         }
+        if (replaced) commands.emplace_back(DeleteObject{replaced});
         if (const auto problem = place_objects(commands); !problem.isEmpty()) return problem;
-        const auto added = QStringLiteral("%1 added").arg(QString::fromStdString(name));
+        const auto added = (replaced ? QStringLiteral("%1 attached") : QStringLiteral("%1 added")).arg(QString::fromStdString(name));
         say(note.isEmpty() ? added : added + QStringLiteral(". ") + note);
         return {};
     }
@@ -13783,7 +13912,7 @@ class RigControls {
     void ask_image(const QString& request, std::function<QString(AssetId)> use) {
         refresh();
         if (images_.empty())
-            return say(QStringLiteral("This project has no image. Drag a PNG file onto the character."));
+            return say(QStringLiteral("This project has no image. Drag a PNG file into the viewport."));
         const auto pick = [this, use = std::move(use)](AssetId image) {
             return viewport_.can_load_artwork(image) ? use(image)
                 : QStringLiteral("This image cannot be read. Relink it in Browse Project Assets.");
@@ -13818,7 +13947,7 @@ class RigControls {
         if (pick_bar_->asks_image()) return pick_bar_->take_image(image);
         const auto record = selected();
         if (!record || (!std::holds_alternative<BoneDefinition>(record->rig) && !std::holds_alternative<SlotDefinition>(record->rig)))
-            return say(QStringLiteral("Select a bone or slot for this image, or drag it onto the character."));
+            return say(QStringLiteral("Select a bone or slot for this image, or drag it into the viewport."));
         if (!viewport_.can_load_artwork(image))
             return say(QStringLiteral("This image cannot be read. Relink it in Browse Project Assets."));
         drop_on_row(record->id, {image_path(image)});
@@ -13904,97 +14033,174 @@ class RigControls {
             if (const auto inverse = world->inverse()) local.linear = inverse->linear;
         return add_to_slot(slot, source.name, local, source.image, region, {}, source.image ? std::string{} : source.path);
     }
-    /// Places PNG files that were dropped into the viewport, and asks for the bone when there is none below them.
-    void drop_images(const QStringList& files, Vector2 place, ObjectId bone) {
+    /// The commands that add images. A file is registered once, and copied files are removed when nothing uses them.
+    struct ImageEdit {
+        std::vector<ProjectCommand> commands;
+        std::map<std::string, std::size_t> registered;
+        std::vector<QString> copies;
+    };
+    /// Describes a new object for each image, and registers the images that the project does not know. Returns nothing
+    /// and sets the problem when a file cannot be copied.
+    std::vector<CreateObject> image_objects(const std::vector<DroppedImage>& images, ImageEdit& edit, QString& problem) const {
+        std::vector<CreateObject> objects;
+        for (const auto& image : images) {
+            const auto source = image_source(image, edit.copies);
+            if (!source) {
+                problem = QStringLiteral("%1 cannot be copied to the project folder.").arg(QFileInfo(image.file).fileName());
+                for (const auto& copy : edit.copies) QFile::remove(copy);
+                return {};
+            }
+            CreateObject object{source->name, {}, {}, source->image, {}};
+            if (!source->image) {
+                const auto [entry, added] = edit.registered.emplace(source->path, edit.commands.size());
+                if (added) edit.commands.emplace_back(RegisterAsset{source->path, {}});
+                object.asset_command = entry->second;
+            }
+            objects.push_back(std::move(object));
+        }
+        return objects;
+    }
+    /// Places PNG files where they were dropped into the viewport. They stay loose until they are attached to a bone.
+    void drop_images(const QStringList& files, Vector2 place) {
         const auto images = read_images(files);
         if (images.empty()) return;
-        const auto use = [this, images, place](ObjectId target) { return place_images(images, place, target); };
-        std::vector<std::pair<ObjectId, QString>> bones;
-        if (!bone) {
-            const auto selected_rig = skeleton_owner(viewport_.selected_object());
-            for (const auto& root : viewport_.document().ordered_children({})) {
-                if (skeleton_owner(root) != root || (selected_rig && root != selected_rig)) continue;
-                for (const auto& candidate : rig_records<BoneDefinition>(root))
-                    bones.emplace_back(candidate.id, rig_item_name(candidate));
-            }
-            if (bones.size() == 1) bone = bones.front().first;
+        ImageEdit edit;
+        QString problem;
+        auto objects = image_objects(images, edit, problem);
+        if (objects.empty()) return say(problem);
+        for (auto& object : objects) {
+            object.local.translation = place;
+            object.rig = ReferenceImageDefinition{true, true};
+            edit.commands.emplace_back(std::move(object));
         }
-        if (bones.size() > 1)
-            return pick_bar_->open(images.size() == 1
-                    ? QStringLiteral("Click the bone that should carry %1.").arg(QFileInfo(files.front()).completeBaseName())
-                    : QStringLiteral("Click the bone that should carry the %1 images.").arg(images.size()),
-                std::move(bones), use);
-        if (const auto problem = use(bone); !problem.isEmpty()) say(problem);
+        const auto result = viewport_.document().execute(edit.commands);
+        if (!result) {
+            for (const auto& copy : edit.copies) QFile::remove(copy);
+            return say(QString::fromStdString(result.error().detail));
+        }
+        viewport_.select_objects(result->created_objects);
+        viewport_.redraw();
+        say(images.size() == 1
+                ? QStringLiteral("%1 added. Drag it onto a bone or slot in the hierarchy to attach it.").arg(QFileInfo(files.front()).completeBaseName())
+                : QStringLiteral("%1 images added. Drag them onto a bone in the hierarchy to attach them.").arg(images.size()));
     }
-    /// Creates one slot for each image as one undo step. Without a bone it creates a rig too. Returns the problem, or
-    /// an empty text.
+    /// Creates one slot on the bone for each image. Returns the problem, or an empty text.
     QString place_images(const std::vector<DroppedImage>& images, Vector2 place, ObjectId bone) {
-        Transform2D local{{}, place};
-        if (bone) {
-            viewport_.prepare_authoring_frame();
-            const auto world = viewport_.bone_world(bone);
-            const auto inverse = world ? world->inverse() : std::nullopt;
-            if (!inverse) return QStringLiteral("This bone is hidden or its scale is zero. Choose another one.");
-            local = *inverse * local;
+        ImageEdit edit;
+        QString problem;
+        auto objects = image_objects(images, edit, problem);
+        if (objects.empty()) return problem;
+        for (std::size_t i = 0; i < objects.size(); ++i) {
+            objects[i].local.translation = place;
+            objects[i].rig = image_region(images[i].size);
         }
-        std::vector<ProjectCommand> commands;
-        // Counts the new objects, because the result lists them without the other commands.
-        std::size_t objects = 0;
-        const auto create = [&](CreateObject object) {
-            commands.emplace_back(std::move(object));
-            ++objects;
-            return rig_transaction_ref(commands.size() - 1);
-        };
-        auto rig = skeleton_owner(bone);
-        int order = rig ? top_order(rig) : 0;
+        problem = add_slots(std::move(edit.commands), std::move(objects), bone);
+        if (!problem.isEmpty()) for (const auto& copy : edit.copies) QFile::remove(copy);
+        else say(images.size() == 1 ? QStringLiteral("%1 added").arg(QFileInfo(images.front().file).completeBaseName())
+                                    : QStringLiteral("%1 images added").arg(images.size()));
+        return problem;
+    }
+    static RegionDefinition image_region(Vector2 size, bool visible = true) {
+        RegionDefinition region;
+        region.dimensions = size;
+        region.visible = visible;
+        return region;
+    }
+    /// Creates each region in its own new slot on the bone, on top of the draw order, as one undo step. The regions keep
+    /// their place in the world. Returns the problem, or an empty text.
+    QString add_slots(std::vector<ProjectCommand> commands, std::vector<CreateObject> regions, ObjectId bone,
+                      std::span<const ObjectId> replaced = {}) {
+        viewport_.prepare_authoring_frame();
+        const auto world = viewport_.bone_world(bone);
+        const auto inverse = world ? world->inverse() : std::nullopt;
+        if (!inverse) return QStringLiteral("This bone is hidden or its scale is zero. Choose another one.");
+        const auto rig = skeleton_owner(bone);
+        int order = top_order(rig);
         std::optional<ObjectRecord> fallback;
-        if (rig) {
-            for (const auto& skin : rig_records<SkinDefinition>(rig))
-                if (std::get<SkinDefinition>(skin.rig).fallback) fallback = skin;
-        } else {
-            rig = create(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}});
-            bone = create(CreateObject{"Root", rig, {}, {}, BoneDefinition{}});
-        }
+        for (const auto& skin : rig_records<SkinDefinition>(rig))
+            if (std::get<SkinDefinition>(skin.rig).fallback) fallback = skin;
         auto skin = fallback ? std::get<SkinDefinition>(fallback->rig) : SkinDefinition{true, {}};
-        std::map<std::string, std::size_t> registered;
-        std::vector<std::size_t> placed;
-        std::vector<QString> copies;
-        const auto drop_copies = [&] { for (const auto& copy : copies) QFile::remove(copy); };
-        for (const auto& image : images) {
-            const auto source = image_source(image, copies);
-            if (!source) {
-                drop_copies();
-                return QStringLiteral("%1 cannot be copied to the project folder.").arg(QFileInfo(image.file).fileName());
-            }
-            if (!source->image && !registered.contains(source->path)) {
-                registered.emplace(source->path, commands.size());
-                commands.emplace_back(RegisterAsset{source->path, {}});
-            }
-            const auto& name = source->name;
-            const auto slot = create(CreateObject{name, bone, {}, {}, SlotDefinition{order, name}});
+        const auto count = regions.size();
+        for (auto& region : regions) {
+            const auto name = region.name;
+            commands.emplace_back(CreateObject{name, bone, {}, {}, SlotDefinition{order, name}});
             if (order < std::numeric_limits<int>::max()) ++order;
-            RegionDefinition region;
-            region.dimensions = image.size;
-            CreateObject object{name, slot, local, {}, region};
-            if (source->image) object.asset = source->image;
-            else object.asset_command = registered.at(source->path);
-            placed.push_back(objects);
-            skin.entries.push_back({slot, name, create(std::move(object))});
+            const auto slot = rig_transaction_ref(commands.size() - 1);
+            region.parent = slot;
+            region.local = *inverse * region.local;
+            commands.emplace_back(std::move(region));
+            skin.entries.push_back({slot, name, rig_transaction_ref(commands.size() - 1)});
         }
         if (fallback) commands.emplace_back(UpdateRig{fallback->id, std::move(skin)});
-        else create(CreateObject{"Default", rig, {}, {}, std::move(skin)});
+        else commands.emplace_back(CreateObject{"Default", rig, {}, {}, std::move(skin)});
+        for (const auto id : replaced) commands.emplace_back(DeleteObject{id});
         const auto result = viewport_.document().execute(commands);
-        if (!result) {
-            drop_copies();
-            return QString::fromStdString(result.error().detail);
-        }
+        if (!result) return QString::fromStdString(result.error().detail);
+        // The result lists each slot before its region.
         std::vector<ObjectId> added;
-        for (const auto index : placed) added.push_back(result->created_objects[index]);
+        for (std::size_t i = 0; i < count; ++i) added.push_back(result->created_objects[2 * i + 1]);
         viewport_.select_objects(added);
         viewport_.redraw();
-        say(images.size() == 1 ? QStringLiteral("%1 added").arg(QFileInfo(images.front().file).completeBaseName())
-                               : QStringLiteral("%1 images added").arg(images.size()));
         return {};
+    }
+    /// The selected images without a bone, in draw order. Empty when something else is selected too.
+    std::vector<ObjectId> selected_references() const {
+        const auto selection = viewport_.selected_objects();
+        if (!std::ranges::all_of(selection, [this](ObjectId id) { return is_reference(id); })) return {};
+        auto images = viewport_.document().ordered_children({});
+        std::erase_if(images, [&](ObjectId id) { return !std::ranges::contains(selection, id); });
+        return images;
+    }
+    /// Turns images without a bone into regions of a slot, or into regions with a new slot each on a bone. They stay in
+    /// place. Returns the problem, or an empty text.
+    QString attach_images(const std::vector<ObjectId>& images, ObjectId target) {
+        const auto& project = viewport_.document();
+        const auto owner = project.object(target);
+        if (!owner || images.empty()) return QStringLiteral("This bone or slot no longer exists.");
+        std::vector<CreateObject> regions;
+        for (const auto id : images) {
+            const auto image = project.object(id);
+            if (!image || !viewport_.can_load_artwork(image->asset))
+                return QStringLiteral("This image cannot be read. Relink it in Browse Project Assets.");
+            const auto size = viewport_.artwork_size(image->asset);
+            regions.push_back({image->name, {}, image->local, image->asset,
+                               image_region({static_cast<double>(size.width()), static_cast<double>(size.height())},
+                                            std::get<ReferenceImageDefinition>(image->rig).visible)});
+        }
+        const auto name = QString::fromStdString(regions.front().name);
+        if (std::holds_alternative<BoneDefinition>(owner->rig)) {
+            const auto count = regions.size();
+            const auto problem = add_slots({}, std::move(regions), target, images);
+            if (problem.isEmpty())
+                say((count == 1 ? QStringLiteral("%1 attached to %2").arg(name) : QStringLiteral("%1 images attached to %2").arg(count))
+                        .arg(QString::fromStdString(owner->name)));
+            return problem;
+        }
+        viewport_.prepare_authoring_frame();
+        const auto world = viewport_.bone_world(owner->parent);
+        const auto inverse = world ? world->inverse() : std::nullopt;
+        if (!inverse) return QStringLiteral("The bone of this slot is hidden or its scale is zero.");
+        const auto& region = regions.front();
+        return add_to_slot(*owner, region.name, *inverse * region.local, region.asset, region.rig, {}, {}, images.front());
+    }
+    /// Asks for the bone that should carry the selected images. A single bone is used at once.
+    void ask_bone_for_images() {
+        const auto images = selected_references();
+        if (!master_setup() || images.empty()) return;
+        std::vector<std::pair<ObjectId, QString>> bones;
+        for (const auto& root : viewport_.document().ordered_children({})) {
+            if (skeleton_owner(root) != root) continue;
+            for (const auto& bone : rig_records<BoneDefinition>(root)) bones.emplace_back(bone.id, rig_item_name(bone));
+        }
+        if (bones.empty()) return say(QStringLiteral("This project has no bone. Draw one first."));
+        const auto use = [this, images](ObjectId bone) { return attach_images(images, bone); };
+        if (bones.size() == 1) {
+            if (const auto problem = use(bones.front().first); !problem.isEmpty()) say(problem);
+            return;
+        }
+        pick_bar_->open(images.size() == 1 ? QStringLiteral("Click the bone that should carry %1.").arg(object_name(images.front()))
+                                           : QStringLiteral("Click the bone that should carry the %1 images.").arg(images.size()),
+                        std::move(bones), use);
     }
     /// The path of the image inside the project folder. A file from elsewhere is copied there, and an equal copy is
     /// used again. Returns an empty text when the copy fails.

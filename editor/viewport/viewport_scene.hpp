@@ -299,6 +299,7 @@ class ViewportScene {
     std::vector<AnimationPreviewValue> inspector_preview_;
     std::vector<AnimationPreviewValue> animation_preview_;
     std::size_t generic_items_ = 0;
+    std::vector<render::Item> loose_items_;
     void park_character_preview();
     void refresh_rigs();
     void evaluate_rigs();

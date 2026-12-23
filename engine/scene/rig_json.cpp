@@ -201,8 +201,8 @@ RigDefinition rig_definition(const Json& j, bool aliases) {
         return FfdVertexDefinition{{vertex.scope, vertex.sequence}, pair(j.at("offset"))};
     }
     if (type == "reference_image") {
-        fields(j, {"kind", "visible"});
-        return ReferenceImageDefinition{j.at("visible").get<bool>()};
+        fields(j, {"kind", "visible"}, {"loose"});
+        return ReferenceImageDefinition{j.at("visible").get<bool>(), j.contains("loose") && j.at("loose").get<bool>()};
     }
     if (type == "path_attachment") {
         fields(j, {"kind", "knots", "closed"});
@@ -541,8 +541,11 @@ Json rig_definition(const RigDefinition& definition) {
         }
         return result;
     }
-    if (const auto* image = std::get_if<ReferenceImageDefinition>(&definition))
-        return {{"kind", "reference_image"}, {"visible", image->visible}};
+    if (const auto* image = std::get_if<ReferenceImageDefinition>(&definition)) {
+        Json result{{"kind", "reference_image"}, {"visible", image->visible}};
+        if (image->loose) result["loose"] = true;
+        return result;
+    }
     if (const auto* path = std::get_if<PathAttachmentDefinition>(&definition)) {
         const auto control = [](const PathControl& point) {
             auto influences = Json::array();

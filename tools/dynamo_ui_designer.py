@@ -220,7 +220,7 @@ MENU_GROUPS = {
             "rig.attachment_clipping", "rig.attachment_point", None,
             "rig.attachment_configure", "rig.path_configure", "rig.hitbox_configure", "rig.clipping_configure",
             "rig.point_coordinates", "rig.hitbox_bounds", "rig.image_sequence", None,
-            "rig.reference_image", "rig.reference_visibility")),
+            "rig.reference_image", "rig.attach_image", "rig.reference_visibility")),
         ("Skins", "dynamo.rig-menu.skins", (
             "editor.new.new_skin", "rig.skin_configure", "rig.skin_select", "rig.skin_default",
             "editor.general.next_skin", "editor.general.previous_skin")),

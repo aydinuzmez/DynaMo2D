@@ -379,6 +379,7 @@ void ViewportScene::extract() {
     const auto snapshot = project_->runtime_snapshot();
     items.clear();
     reference_meshes_.clear();
+    loose_items_.clear();
     for (const auto id : project_->ordered_children({})) {
         const auto row = project_->object(id);
         const auto* reference = row ? std::get_if<ReferenceImageDefinition>(&row->rig) : nullptr;
@@ -392,7 +393,7 @@ void ViewportScene::extract() {
         auto item = style->second;
         item.mesh = &geometry;
         item.transform = row->local;
-        items.push_back(item);
+        (reference->loose ? loose_items_ : items).push_back(item);
     }
     if (!snapshot) {
         message_ = QString::fromStdString(snapshot.error().detail);
@@ -1073,6 +1074,12 @@ void ViewportScene::evaluate_rigs() {
             }
         }
     }
+    // Artwork that waits for a bone lies above the rigs. Clips and characters never contain it.
+    if (!animation_ && !character_)
+        for (auto item : loose_items_) {
+            if (const auto record = project_->object(item.id)) item.transform = record->local;
+            items.push_back(std::move(item));
+        }
     if (animation_instances) {
         animation_evaluation_ms = static_cast<double>(evaluation_ns) / 1e6;
         animation_extraction_ms = static_cast<double>(frame.nsecsElapsed() - evaluation_ns) / 1e6;
@@ -1396,7 +1403,7 @@ ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance, ObjectId p
 const render::Item* ViewportScene::pick_attachment(Vector2 position, ObjectId preferred) const {
     const auto* top = render::pick_item(items, position);
     const auto rig = animation_ ? animation_->clip().rig : preferred;
-    if (!rig) return top;
+    if (!rig || (top && std::ranges::contains(loose_items_, top->id, &render::Item::id))) return top;
     for (const auto* item = top; item;
          item = render::pick_item(std::span(items).first(static_cast<std::size_t>(item - items.data())), position))
         if (rig_of(item->id) == rig) return item;
@@ -1539,7 +1546,12 @@ std::optional<ViewportScene::Drag> ViewportScene::prepare_drag(ObjectId id, Vect
              !std::holds_alternative<MeshAttachmentDefinition>(record->rig) &&
              !std::holds_alternative<ReferenceImageDefinition>(record->rig)))
             return std::nullopt;
-        if (record->parent) {
+        const auto slot = record->parent ? project_->object(record->parent) : std::nullopt;
+        // An attachment is drawn on the posed bone, which a constraint can move away from its setup.
+        const auto posed = slot && std::holds_alternative<SlotDefinition>(slot->rig) ? bone_world(slot->parent) : std::nullopt;
+        if (posed) {
+            parent = *posed;
+        } else if (record->parent) {
             const auto transform = project_->world_transform(record->parent);
             if (!transform) return std::nullopt;
             parent = *transform;

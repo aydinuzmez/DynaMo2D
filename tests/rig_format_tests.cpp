@@ -13,6 +13,29 @@
 
 namespace foundation {
 namespace {
+TEST(RigFormat, LooseImagesKeepTheirPlaceAndOlderReferencesStayTheSame) {
+    Project project;
+    const auto image = project.execute(RegisterAsset{"arm.png", {}});
+    ASSERT_TRUE(image);
+    const auto asset = image->created_assets.front();
+    const Transform2D place{{0, 2, -1, 0}, {-40, 25}};
+    const auto created = project.execute(std::array<ProjectCommand, 2>{
+        CreateObject{"Reference", {}, {}, asset, ReferenceImageDefinition{}},
+        CreateObject{"Arm", {}, place, asset, ReferenceImageDefinition{false, true}}});
+    ASSERT_TRUE(created);
+    const auto text = ProjectFormat::encode(project);
+    ASSERT_TRUE(text);
+    // Only a loose image writes the field, so files with other reference images stay as they were.
+    const auto field = text->find("\"loose\"");
+    ASSERT_NE(field, std::string::npos);
+    EXPECT_EQ(text->find("\"loose\"", field + 1), std::string::npos);
+    const auto loaded = ProjectFormat::decode(*text);
+    ASSERT_TRUE(loaded);
+    for (const auto id : created->created_objects) EXPECT_EQ((*loaded)->object(id), project.object(id));
+    const auto runtime = (*loaded)->runtime_snapshot();
+    ASSERT_TRUE(runtime);
+    EXPECT_TRUE(runtime->nodes().empty());
+}
 TEST(RigFormat, RuntimePackageResolvesRotatedAtlasRegion) {
     auto project = std::make_unique<Project>();
     const auto registered = project->execute(RegisterAsset{"sprite.png", {}});
