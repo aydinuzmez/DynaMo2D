@@ -24,8 +24,10 @@ inline QString runtime_file_name(const QString& rig) {
     return name.isEmpty() ? QStringLiteral("Rig") : name;
 }
 
-/// The file of an earlier export of this rig in a folder, also when the rig had another name then.
+/// The file of an earlier export of this rig in a folder, also when the rig had another name then. A file of this name
+/// that belongs to another rig does not count.
 inline QString exported_file(const QDir& folder, ObjectId rig, const QString& name) {
+    bool other = false;
     for (const auto& file : folder.entryList({"*.dynrt"}, QDir::Files, QDir::Name)) {
         QFile input(folder.filePath(file));
         if (!input.open(QIODevice::ReadOnly)) continue;
@@ -33,8 +35,9 @@ inline QString exported_file(const QDir& folder, ObjectId rig, const QString& na
         const auto package = RuntimePackage::decode({bytes.constData(), static_cast<std::size_t>(bytes.size())},
                                                     RuntimeEncoding::binary);
         if (package && package->rig == rig) return file;
+        other |= package && file.compare(name, Qt::CaseInsensitive) == 0;
     }
-    return folder.exists(name) ? name : QString{};
+    return !other && folder.exists(name) ? name : QString{};
 }
 
 /// What an export of this rig leaves out, as sentences for the user. Empty when it holds everything.
@@ -293,7 +296,9 @@ inline int run_runtime_export_smoke() {
     if (!QDir(files.path()).mkdir("Opened") || !finder.open(QIODevice::WriteOnly)) return fail(__LINE__);
     finder.close();
     if (const auto problem = export_runtime(viewport, rigs[1].first, used); !problem.isEmpty()) return fail(__LINE__, problem);
-    if (!edited.undo() || !edited.undo()) return fail(__LINE__);
+    // Another rig with the same name does not replace the export of the first one.
+    if (!edited.execute(RenameObject{rigs[1].first, "Hero: 1/2"}) || export_runtime(viewport, rigs[1].first, folder).isEmpty() ||
+        read(name) != kept || !edited.undo() || !edited.undo() || !edited.undo()) return fail(__LINE__);
     if (!QFile::remove(files.filePath("Arm.png")) || export_runtime(viewport, rigs[0].first, folder).isEmpty() ||
         read(name) != kept || !QDir(files.path()).entryList({".dynamo-*"}, QDir::AllEntries | QDir::Hidden).isEmpty())
         return fail(__LINE__);
