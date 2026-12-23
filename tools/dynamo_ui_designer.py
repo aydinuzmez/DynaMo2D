@@ -136,7 +136,8 @@ MENU_GROUPS = {
             "animation.key_active", "animation.key_selected", "animation.key_transform", "animation.key_tracks", "animation.key_shown", None,
             "animation.physics_reset", "animation.add_property", "animation.copy_bone_pose")),
         ("Keys", "dynamo.animation-menu.keys", (
-            "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_opposite", "animation.paste_hold",
+            "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_opposite", "animation.paste_mirrored",
+            "animation.paste_hold",
             "animation.duplicate_keys", "animation.delete_keys", None,
             "animation.offset_time", "animation.scale_time", "animation.reverse_time", None,
             "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",

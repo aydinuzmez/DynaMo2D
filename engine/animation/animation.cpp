@@ -6,6 +6,7 @@
 #include <map>
 #include <numbers>
 #include <set>
+#include <tuple>
 
 namespace foundation {
 namespace project_detail {
@@ -305,7 +306,38 @@ std::vector<std::string> opposite_side_names(std::string_view name) {
     return names;
 }
 
-SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const AnimationKeyEdit> keys) {
+namespace {
+double determinant(const Matrix2& m) { return m.m00 * m.m11 - m.m01 * m.m10; }
+
+/// Reflects one value of a part for its counterpart, except bone positions, which need both axes.
+void mirror_value(const Project& project, ObjectId source, ObjectId target, AnimationChannel channel, AnimationKey& key) {
+    auto* value = std::get_if<double>(&key.value);
+    if (!value) return;
+    using enum AnimationChannel;
+    if (channel == rotation || channel == shear_x || channel == shear_y) {
+        const auto from = project.world_transform(source), to = project.world_transform(target);
+        // A part that the setup flips by a negative scale turns the same way already.
+        if (from && to && determinant(from->linear) * determinant(to->linear) > 0) *value = -*value;
+    } else if (channel == ik_bend || channel == physics_force_x) {
+        *value = -*value;
+    } else if (channel == constraint_x) {
+        const auto from = project.object(source), to = project.object(target);
+        *value = std::get<ConstraintDefinition>(from->rig).position.x + std::get<ConstraintDefinition>(to->rig).position.x - *value;
+    }
+}
+
+/// Maps a bone movement in the frame of its parent to the mirrored one in the frame of the parent of the counterpart.
+std::optional<Matrix2> mirrored_frame(const Project& project, ObjectId rig, ObjectId source, ObjectId target) {
+    const auto frame = [&](ObjectId bone) { return project.world_transform(project.object(bone)->parent); };
+    const auto space = project.world_transform(rig), from = frame(source), to = frame(target);
+    if (!space || !from || !to) return {};
+    const auto into = space->inverse(), back = to->inverse();
+    if (!into || !back) return {};
+    return back->linear * space->linear * Matrix2{-1, 0, 0, 1} * into->linear * from->linear;
+}
+} // namespace
+
+SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const AnimationKeyEdit> keys, SideValues values) {
     std::map<std::pair<std::size_t, std::string>, std::vector<ObjectId>> named;
     std::vector<ObjectId> pending{rig};
     while (!pending.empty()) {
@@ -329,7 +361,11 @@ SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const Ani
         return match;
     };
     SwappedKeys result;
+    // The keys of a bone position at one time, X and Y.
+    std::map<std::tuple<ObjectId, ObjectId, AnimationTick>, std::array<std::optional<std::size_t>, 2>> moves;
     for (auto key : keys) {
+        const auto source = key.target;
+        bool matched = true;
         using enum AnimationTarget;
         const auto target = animation_channel_info(key.channel).target;
         if (key.channel == AnimationChannel::attachment || key.channel == AnimationChannel::draw_order ||
@@ -341,10 +377,34 @@ SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const Ani
         // Both parts have to name each other, so that two parts never share one.
         if (match && single_match(*match) == key.target) key.target = *match;
         else if (const auto record = project.object(key.target);
-                 record && !opposite_side_names(record->name).empty() &&
-                 !std::ranges::contains(result.unmatched, key.target))
-            result.unmatched.push_back(key.target);
+                 record && !opposite_side_names(record->name).empty()) {
+            matched = false;
+            if (!std::ranges::contains(result.unmatched, key.target)) result.unmatched.push_back(key.target);
+        }
+        if (values == SideValues::mirror && matched && key.value) {
+            if (key.channel == AnimationChannel::translation_x || key.channel == AnimationChannel::translation_y)
+                moves[{source, key.target, key.value->time}][key.channel == AnimationChannel::translation_y] = result.keys.size();
+            else mirror_value(project, source, key.target, key.channel, *key.value);
+        }
         result.keys.push_back(std::move(key));
+    }
+    for (const auto& [move, at] : moves) {
+        const auto& [source, target, time] = move;
+        const auto frame = mirrored_frame(project, rig, source, target);
+        if (!frame) continue;
+        const auto number = [&](std::size_t axis) -> double* {
+            return at[axis] ? std::get_if<double>(&result.keys[*at[axis]].value->value) : nullptr;
+        };
+        auto *x = number(0), *y = number(1);
+        if (x && y) {
+            const auto moved = *frame * Vector2{*x, *y};
+            *x = moved.x;
+            *y = moved.y;
+        } else {
+            // One axis alone cannot turn into both, so it keeps its size.
+            if (x) *x = std::copysign(*x, *x * frame->m00);
+            if (y) *y = std::copysign(*y, *y * frame->m11);
+        }
     }
     return result;
 }

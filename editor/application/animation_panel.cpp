@@ -4448,7 +4448,7 @@ struct AnimationPanel::State {
         delete_keys();
         if (viewport.document().revision() != revision_before) copy_keys_from(clip, keys);
     }
-    void paste_keys(bool hold = false, bool opposite = false) {
+    void paste_keys(bool hold = false, bool opposite = false, SideValues sides = SideValues::keep) {
         if (!animating() || !data || clipboard.empty())
             return;
         const auto reject = [this] { status->setText(QStringLiteral("The copied keys do not fit the current animation or FFD bindings.")); };
@@ -4495,8 +4495,10 @@ struct AnimationPanel::State {
         }
         QString remark;
         if (opposite) {
-            auto swapped = swap_sides(viewport.document(), data->rig, keys);
-            if (std::ranges::equal(keys, swapped.keys, {}, &AnimationKeyEdit::target, &AnimationKeyEdit::target)) {
+            const bool mirrored = sides == SideValues::mirror;
+            auto swapped = swap_sides(viewport.document(), data->rig, keys, sides);
+            // Mirroring also turns parts without a side, such as a spine.
+            if ((!mirrored || !swapped.unmatched.empty()) && std::ranges::equal(keys, swapped.keys, {}, &AnimationKeyEdit::target, &AnimationKeyEdit::target)) {
                 status->setText(QStringLiteral(
                     "No copied part has an opposite side. Name the parts alike, for example Left arm and Right arm."));
                 return;
@@ -4528,7 +4530,9 @@ struct AnimationPanel::State {
             timeline->selected_event.reset();
             draw();
             if (opposite && !plan.replaced)
-                status->setText(QStringLiteral("Pasted %1 keys to the opposite side.").arg(selected_keys.size()) + remark);
+                status->setText((sides == SideValues::mirror ? QStringLiteral("Pasted %1 keys mirrored to the opposite side.")
+                                                             : QStringLiteral("Pasted %1 keys to the opposite side."))
+                                    .arg(selected_keys.size()) + remark);
             if (plan.replaced)
                 status->setText((plan.replaced == 1 ? QStringLiteral("Pasted %1 keys. %2 existing key was replaced.")
                                                     : QStringLiteral("Pasted %1 keys. %2 existing keys were replaced."))
@@ -5442,6 +5446,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         [&s] { s.edit_keys(inspector::KeySection::Timing::offset); }, input::EditorMode::animate);
     add("animation.reverse_time", "Reverse Selected Key Times", {}, {}, [&s] { s.reverse_key_times(); }, input::EditorMode::animate);
     add("animation.paste_hold", "Paste Keys at Playhead as Stepped", {}, {}, [&s] { s.paste_keys(true); }, input::EditorMode::animate);
+    add("animation.paste_mirrored", "Paste Keys Mirrored", {}, {}, [&s] { s.paste_keys(false, true, SideValues::mirror); },
+        input::EditorMode::animate);
     add("animation.paste_opposite", "Paste Keys to Opposite Side", {}, {}, [&s] { s.paste_keys(false, true); },
         input::EditorMode::animate);
     add("animation.smooth_loop", "Smooth Loop Start and End", {}, {}, [&s] { s.smooth_loop_ends(); },
@@ -5806,7 +5812,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.key_shown", nullptr,
         "animation.physics_reset", "animation.add_property", "animation.copy_bone_pose"};
     static constexpr const char* keys[] = {
-        "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_opposite", "animation.paste_hold",
+        "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_opposite", "animation.paste_mirrored", "animation.paste_hold",
         "animation.duplicate_keys", "animation.delete_keys", nullptr,
         "animation.offset_time", "animation.scale_time", "animation.reverse_time", nullptr,
         "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",
@@ -5936,7 +5942,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.snap", "animation.timing_shift", "animation.timing_offset", "animation.timing_adjust", nullptr,
         "animation.lock_channels", "animation.sync_time_views", nullptr};
     static constexpr const char* option_keys[] = {
-        "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_opposite", "animation.paste_hold",
+        "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_opposite", "animation.paste_mirrored", "animation.paste_hold",
         "animation.duplicate_keys", "animation.delete_keys", nullptr,
         "animation.offset_time", "animation.scale_time", "animation.reverse_time", nullptr, "animation.curve"};
     static constexpr const char* option_keying[] = {

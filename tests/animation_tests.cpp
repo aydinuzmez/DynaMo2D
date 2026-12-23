@@ -419,5 +419,63 @@ TEST(Animation, LoopSmoothingSaysWhyAChannelStaysOpen) {
     EXPECT_EQ(result.open, 1U);
 }
 
+TEST(Animation, MirroredKeysReflectThePoseLeftToRight) {
+    Project project;
+    const auto ref = rig_transaction_ref;
+    ConstraintDefinition reach{.kind = ConstraintKind::two_bone, .bone = ref(3), .child = ref(4), .position = {-30, 10}};
+    auto other = reach;
+    other.bone = ref(5);
+    other.child = ref(6);
+    other.position = {34, 10};
+    const auto made = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, Transform2D{{}, {100, 50}}, {}, SkeletonDefinition{}},
+        CreateObject{"Hip", ref(0), {}, {}, BoneDefinition{10}},
+        CreateObject{"Spine", ref(1), Transform2D::from_components({0, 5}, std::numbers::pi / 2), {}, BoneDefinition{40}},
+        CreateObject{"Arm L", ref(2), Transform2D::from_components({40, 8}, 2), {}, BoneDefinition{20}},
+        CreateObject{"Hand L", ref(3), {{}, {20, 0}}, {}, BoneDefinition{10}},
+        CreateObject{"Arm R", ref(2), Transform2D::from_components({40, -8}, -2), {}, BoneDefinition{20}},
+        CreateObject{"Hand R", ref(5), {{}, {20, 0}}, {}, BoneDefinition{10}},
+        CreateObject{"Reach L", ref(0), {}, {}, reach}, CreateObject{"Reach R", ref(0), {}, {}, other},
+        CreateObject{"Tail L", ref(1), {}, {}, BoneDefinition{10}}});
+    ASSERT_TRUE(made) << made.error().detail;
+    const auto& ids = made->created_objects;
+    using enum AnimationChannel;
+    std::uint64_t next = 0;
+    const auto key = [&](std::size_t object, AnimationChannel channel, double value) {
+        return AnimationKeyEdit{ids[object], channel, ++next, AnimationKey{next, 10, value}};
+    };
+    const std::vector<AnimationKeyEdit> keys{
+        key(3, rotation, 0.3), key(3, translation_x, 1), key(3, translation_y, 2), key(3, scale_x, 1.5), key(3, shear_x, 0.1),
+        key(1, translation_x, 4), key(1, translation_y, 6), key(2, rotation, -0.2), key(1, scale_y, 1),
+        key(7, constraint_x, -25), key(7, constraint_y, 12), key(7, ik_bend, 1), key(9, rotation, 0.7)};
+    const auto mirrored = swap_sides(project, ids[0], keys, SideValues::mirror);
+    ASSERT_EQ(mirrored.keys.size(), keys.size());
+    const auto value = [&](std::size_t index) { return std::get<double>(mirrored.keys[index].value->value); };
+    EXPECT_EQ(mirrored.keys[0].target, ids[5]);
+    EXPECT_DOUBLE_EQ(value(0), -0.3);
+    EXPECT_NEAR(value(1), 1, 1e-12);
+    EXPECT_NEAR(value(2), -2, 1e-12);
+    EXPECT_EQ(value(3), 1.5);
+    EXPECT_EQ(value(4), -0.1);
+    // Parts without a side lean and move the other way.
+    EXPECT_EQ(mirrored.keys[7].target, ids[2]);
+    EXPECT_EQ(value(7), 0.2);
+    EXPECT_NEAR(value(6), 6, 1e-12);
+    // The setup targets lie at -30 and 34, so 5 to the right of one is 5 to the left of the other.
+    EXPECT_EQ(mirrored.keys[9].target, ids[8]);
+    EXPECT_EQ(value(9), 29);
+    EXPECT_EQ(value(10), 12);
+    EXPECT_EQ(value(11), -1);
+    // A part without its counterpart stays as it is.
+    EXPECT_EQ(value(12), 0.7);
+    EXPECT_EQ(mirrored.unmatched, std::vector<ObjectId>{ids[9]});
+    // Twice gives the first pose again.
+    const auto back = swap_sides(project, ids[0], std::vector(mirrored.keys.begin(), mirrored.keys.begin() + 5), SideValues::mirror);
+    for (std::size_t i = 0; i < 5; ++i) {
+        EXPECT_EQ(back.keys[i].target, keys[i].target);
+        EXPECT_NEAR(std::get<double>(back.keys[i].value->value), std::get<double>(keys[i].value->value), 1e-12);
+    }
+}
+
 } // namespace
 } // namespace foundation

@@ -85,9 +85,14 @@ struct SwappedKeys {
     /// Left out keys of attachments, draw order and mesh shapes, which belong to one side.
     std::size_t skipped = 0;
 };
-/// Gives the keys of each side to the matching part on the other side of the rig. Values stay the same, as a walk
-/// cycle needs for its second half. Parts without a side keep their keys.
-[[nodiscard]] SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const AnimationKeyEdit> keys);
+/// What happens to the values of swapped keys. A walk cycle seen from the side keeps them for its second half. A
+/// character seen from the front needs them mirrored.
+enum class SideValues { keep, mirror };
+/// Gives the keys of each side to the matching part on the other side of the rig. Parts without a side keep their keys.
+/// Mirrored values reflect the pose left to right in the space of the rig, relative to the setup. Parts without a side
+/// are reflected as well, and keys of unmatched parts stay as they are.
+[[nodiscard]] SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const AnimationKeyEdit> keys,
+                                     SideValues values = SideValues::keep);
 
 enum class AnimationBlend { override_value, additive };
 struct AnimationLayer {
