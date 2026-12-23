@@ -394,13 +394,16 @@ void WeightFixBar::apply() {
         say(explain(problem));
         return;
     }
+    const bool unweighted = fix_ == Fix::bind && !automatic_->isChecked() && !bound_.empty() &&
+        std::ranges::any_of(chosen_, [this](ObjectId bone) { return !std::ranges::contains(bound_, bone); });
     cancel();
     if (auto* window = qobject_cast<QMainWindow*>(this->window())) {
         // Frame statistics leave the notice in place until this time.
         window->statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 5000);
         window->statusBar()->showMessage(
             fix_ == Fix::bind ? (chosen_.size() == 1 ? QStringLiteral("Mesh bound to %1 bone")
-                                                     : QStringLiteral("Mesh bound to %1 bones")).arg(chosen_.size())
+                                                     : QStringLiteral("Mesh bound to %1 bones")).arg(chosen_.size()) +
+                (unweighted ? QStringLiteral(". New bones have no weight yet. Paint them, or use Auto Weights.") : QString{})
             : (fix_ == Fix::clean ? QStringLiteral("Weights cleaned on %1 points")
                : fix_ == Fix::copy ? QStringLiteral("Weights copied to %1 points")
                                    : QStringLiteral("Automatic weights set on %1 points")).arg(changed), 5000);
