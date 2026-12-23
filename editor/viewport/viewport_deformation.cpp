@@ -617,7 +617,14 @@ public:
         : QWidget(parent), mesh_(std::move(mesh)), texture_(std::move(texture)) {
         setObjectName(QStringLiteral("mesh.attachment_uv_canvas"));
         setAccessibleName(QStringLiteral("Texture and attachment UV wireframe"));
-        setMinimumSize(300, 300);
+        setMinimumSize(240, 200);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+    /// The place of the texture, with its proportions.
+    [[nodiscard]] QRectF plot() const {
+        const auto area = QRectF(rect()).adjusted(24, 24, -24, -24);
+        const auto size = QSizeF(texture_.isNull() ? QSize(1, 1) : texture_.size()).scaled(area.size(), Qt::KeepAspectRatio);
+        return {area.center() - QPointF(size.width(), size.height()) / 2, size};
     }
     [[nodiscard]] Vector2 offset() const { return offset_; }
 
@@ -659,7 +666,6 @@ protected:
     }
 
 private:
-    [[nodiscard]] QRectF plot() const { return QRectF(rect()).adjusted(24, 24, -24, -24); }
     render::Mesh mesh_;
     QImage texture_;
     std::optional<QPointF> anchor_;
@@ -675,7 +681,7 @@ public:
         : QWidget(parent), mapping_(mapping), texture_(std::move(texture)), selected_(std::move(selected)) {
         setObjectName(QStringLiteral("mesh.vertex_uv_canvas"));
         setAccessibleName(QStringLiteral("Texture and vertex texture coordinates"));
-        setMinimumSize(360, 360);
+        setMinimumSize(240, 200);
         setFocusPolicy(Qt::StrongFocus);
         bounds_.expand(Vector2{0, 0});
         bounds_.expand(Vector2{1, 1});
@@ -830,7 +836,7 @@ bool Viewport::can_drag_vertex_uv() const {
 }
 
 void Viewport::drag_vertex_uv() {
-    if (!can_drag_vertex_uv()) return;
+    if (!can_drag_vertex_uv() || !uv_opener_) return;
     const auto record = viewport_mesh_record();
     const auto& mesh = std::get<MeshDefinition>(record->rig);
     const auto attachment = mesh_attachment_;
@@ -859,37 +865,32 @@ void Viewport::drag_vertex_uv() {
         texture = QImage(image.rgba.data(), static_cast<int>(image.width), static_cast<int>(image.height),
             static_cast<qsizetype>(image.width) * 4, QImage::Format_RGBA8888).copy();
     }
-    QDialog dialog(QApplication::activeWindow());
-    dialog.setObjectName(QStringLiteral("mesh.vertex_uv_drag"));
-    dialog.setWindowTitle(QStringLiteral("Drag Vertex UV"));
-    QVBoxLayout layout(&dialog);
-    auto* help = new QLabel(write_scope(record->id) +
-        QStringLiteral("\nClick or box-select vertices. Hold Shift to add or remove one. Drag them, or use the arrow keys."), &dialog);
-    help->setWordWrap(true);
-    layout.addWidget(help);
-    auto* canvas = new VertexUvCanvas(mesh, mapping, std::move(texture), std::move(selected), &dialog);
-    layout.addWidget(canvas, 1);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    layout.addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    canvas->setFocus();
-    if (dialog.exec() != QDialog::Accepted) return;
-    EditMeshVertices command{record->id, mesh.topology_revision, {}};
-    for (const auto& [row, uv] : canvas->changes()) command.edits.push_back({mesh.vertices[row].id, {}, uv, {}});
-    if (command.edits.empty()) return;
-    if (session != project_session() || epoch != mesh_edit_context_epoch_ || character != previewed_character() ||
-        attachment != mesh_attachment_ || input_actions_->mode() != input::EditorMode::setup || !can_drag_vertex_uv()) {
-        mesh_edit_message_ = QStringLiteral("Vertex UV edit cancelled because its authoring context changed.");
-        return;
-    }
-    const auto result = document().execute(command, context);
-    mesh_edit_message_ = result ? QString{} : QString::fromStdString(result.error().detail);
+    const auto help = write_scope(record->id) +
+        QStringLiteral("\nClick or box-select vertices. Hold Shift to add or remove one. Drag them, or use the arrow keys.");
+    auto* canvas = new VertexUvCanvas(mesh, mapping, std::move(texture), std::move(selected), nullptr);
+    uv_opener_(help, canvas, [this, canvas, record, attachment, character, session, epoch, context] {
+        const auto& mesh = std::get<MeshDefinition>(record->rig);
+        EditMeshVertices command{record->id, mesh.topology_revision, {}};
+        for (const auto& [row, uv] : canvas->changes()) command.edits.push_back({mesh.vertices[row].id, {}, uv, {}});
+        if (command.edits.empty()) return;
+        if (session != project_session() || epoch != mesh_edit_context_epoch_ || character != previewed_character() ||
+            attachment != mesh_attachment_ || input_actions_->mode() != input::EditorMode::setup || !can_drag_vertex_uv()) {
+            mesh_edit_message_ = QStringLiteral("Vertex UV edit cancelled because its authoring context changed.");
+            return;
+        }
+        const auto result = document().execute(command, context);
+        mesh_edit_message_ = result ? QString{} : QString::fromStdString(result.error().detail);
+        schedule_draw();
+    }, [this] { refuse_uv(); });
+}
+
+void Viewport::refuse_uv() {
+    mesh_edit_message_ = QStringLiteral("UV edit cancelled because its authoring context changed.");
     schedule_draw();
 }
 
 void Viewport::drag_attachment_uv() {
-    if (!can_adjust_attachment_uv()) return;
+    if (!can_adjust_attachment_uv() || !uv_opener_) return;
     const auto record = document().object(selected_object());
     auto attachment = std::get<MeshAttachmentDefinition>(record->rig);
     const auto character = previewed_character();
@@ -911,38 +912,34 @@ void Viewport::drag_attachment_uv() {
         texture = QImage(image.rgba.data(), static_cast<int>(image.width), static_cast<int>(image.height),
             static_cast<qsizetype>(image.width) * 4, QImage::Format_RGBA8888).copy();
     }
-    QDialog dialog(QApplication::activeWindow());
-    dialog.setObjectName(QStringLiteral("mesh.attachment_uv_drag"));
-    dialog.setWindowTitle(QStringLiteral("Drag Attachment UV"));
-    QFormLayout layout(&dialog);
-    layout.addRow(new QLabel(write_scope(link ? character : record->id) +
-        QStringLiteral("\nDrag the wireframe to shift the texture coordinates."), &dialog));
-    auto* canvas = new AttachmentUvCanvas(*item->mesh, std::move(texture), &dialog);
-    layout.addRow(canvas);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    layout.addRow(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    if (dialog.exec() != QDialog::Accepted || canvas->offset() == Vector2{}) return;
-    value.translation = value.translation + canvas->offset();
-    if (session != project_session() || epoch != mesh_edit_context_epoch_ || selected_object() != record->id ||
-        character != previewed_character() || input_actions_->mode() != input::EditorMode::setup ||
-        !can_adjust_attachment_uv()) {
-        mesh_edit_message_ = QStringLiteral("Attachment UV edit cancelled because its authoring context changed.");
-        return;
-    }
-    UpdateRig command{record->id, attachment};
-    if (link) {
-        auto changed = *link;
-        auto& appearance = changed.regions[record->id];
-        appearance.uv_transform = value;
-        command = {owner->id, std::move(changed)};
-    } else {
-        attachment.uv_transform = value;
-        command.definition = attachment;
-    }
-    const auto result = document().execute(command, context);
-    mesh_edit_message_ = result ? QString{} : QString::fromStdString(result.error().detail);
+    const auto help = write_scope(link ? character : record->id) +
+        QStringLiteral("\nDrag the wireframe to shift the texture coordinates.");
+    auto* canvas = new AttachmentUvCanvas(*item->mesh, std::move(texture), nullptr);
+    uv_opener_(help, canvas, [this, canvas, record, owner, start = value, attachment, character, session, epoch, context]() mutable {
+        if (canvas->offset() == Vector2{}) return;
+        const auto* link = owner ? std::get_if<CharacterDefinition>(&owner->rig) : nullptr;
+        auto value = start;
+        value.translation = value.translation + canvas->offset();
+        if (session != project_session() || epoch != mesh_edit_context_epoch_ || selected_object() != record->id ||
+            character != previewed_character() || input_actions_->mode() != input::EditorMode::setup ||
+            !can_adjust_attachment_uv()) {
+            mesh_edit_message_ = QStringLiteral("Attachment UV edit cancelled because its authoring context changed.");
+            return;
+        }
+        UpdateRig command{record->id, attachment};
+        if (link) {
+            auto changed = *link;
+            auto& appearance = changed.regions[record->id];
+            appearance.uv_transform = value;
+            command = {owner->id, std::move(changed)};
+        } else {
+            attachment.uv_transform = value;
+            command.definition = attachment;
+        }
+        const auto result = document().execute(command, context);
+        mesh_edit_message_ = result ? QString{} : QString::fromStdString(result.error().detail);
+        schedule_draw();
+    }, [this] { refuse_uv(); });
 }
 
 bool Viewport::can_generate_alpha_mesh() const {
@@ -6073,6 +6070,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     scene_.prepare();
     enum class UvPreviewExit { cancel, selection, attachment, owner, mode, tool, session, shared, pinned, revision, commit };
     bool uv_preview_delivered = false;
+    std::function<void()> use_uv_panel;
     bool uv_mode_round_trip = false;
     bool uv_owner_round_trip = false;
     bool uv_tool_changed = false;
@@ -6084,13 +6082,15 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     bool hover_cleared_on_reopen = false;
     const auto drag_uv = [&](UvPreviewExit exit, const QString& reopen_path = {}) {
         uv_preview_delivered = false;
-        QTimer::singleShot(0, &dialog_callbacks, [&, exit, reopen_path] {
-            auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!modal || modal->objectName() != "mesh.attachment_uv_drag") return;
-            auto* canvas = modal->findChild<QWidget*>("mesh.attachment_uv_canvas");
-            if (!canvas) { modal->reject(); return; }
+        use_uv_panel = [&, exit, reopen_path] {
+            auto* panel = window.findChild<QWidget*>("dynamo.uv");
+            if (!panel || panel->isHidden() || QApplication::activeModalWidget()) return;
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            auto* canvas = static_cast<AttachmentUvCanvas*>(panel->findChild<QWidget*>("mesh.attachment_uv_canvas"));
+            if (!canvas) return;
+            if (panel->layout()) panel->layout()->activate();
             const QPointF start(canvas->width() / 2.0, canvas->height() / 2.0);
-            const QPointF end = start + QPointF((canvas->width() - 48) / 4.0, 0);
+            const QPointF end = start + QPointF(canvas->plot().width() / 4.0, 0);
             QMouseEvent press(QEvent::MouseButtonPress, start, start, Qt::LeftButton, Qt::LeftButton, {});
             QMouseEvent move(QEvent::MouseMove, end, end, Qt::NoButton, Qt::LeftButton, {});
             QMouseEvent release(QEvent::MouseButtonRelease, end, end, Qt::LeftButton, Qt::NoButton, {});
@@ -6143,13 +6143,14 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                     RenameObject{current->id, current->name + " UV preview revision"}).has_value();
             }
             QApplication::sendEvent(canvas, &release);
-            if (exit == UvPreviewExit::cancel) {
-                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
-                QApplication::sendEvent(modal, &escape);
-            } else {
-                modal->accept();
-            }
-        });
+            panel->findChild<QPushButton*>(exit == UvPreviewExit::cancel ? "dynamo.uv.cancel" : "dynamo.uv.apply")->click();
+            uv_preview_delivered = panel->isHidden();
+        };
+    };
+    const auto uv_action = [&] {
+        if (!menu_action("mesh.drag_attachment_uv")) return false;
+        use_uv_panel();
+        return true;
     };
     const auto drag_revision = document().revision();
     const auto drag_history = document().history_usage();
@@ -6157,7 +6158,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                             UvPreviewExit::owner, UvPreviewExit::mode, UvPreviewExit::tool}) {
         if (exit == UvPreviewExit::owner && !link) continue;
         drag_uv(exit);
-        if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
+        if (!uv_action() || !uv_preview_delivered ||
             document().revision() != drag_revision || document().object(edited_id) != unedited ||
             document().object(mesh_id) != converted || document().object(*attachment_id) != original_attachment ||
             document().history_usage().undo_entries != drag_history.undo_entries ||
@@ -6172,7 +6173,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     }
     const auto uv_source_region = document().object(region->id);
     drag_uv(UvPreviewExit::revision);
-    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_revision_delivered ||
+    if (!uv_action() || !uv_preview_delivered || !uv_revision_delivered ||
         mesh_edit_message_ != "Expected revision is stale" || mesh_gesture_ || !mesh_selection_.empty() ||
         document().revision() != drag_revision + 1 ||
         document().history_usage().undo_entries != drag_history.undo_entries + 1 ||
@@ -6182,7 +6183,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         return fail(__LINE__);
     const auto commit_revision = document().revision();
     drag_uv(UvPreviewExit::commit);
-    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered ||
+    if (!uv_action() || !uv_preview_delivered ||
         document().revision() != commit_revision + 1 ||
         document().history_usage().undo_entries != drag_history.undo_entries + 1 ||
         document().object(mesh_id) != converted) return fail(__LINE__);
@@ -6653,7 +6654,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto shared_history = document().history_usage();
     select_object(*attachment_id);
     drag_uv(UvPreviewExit::shared);
-    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !shared_selection_delivered ||
+    if (!uv_action() || !uv_preview_delivered || !shared_selection_delivered ||
         !mesh_edit_message_.contains("authoring context changed") || mesh_gesture_ || !mesh_selection_.empty() ||
         document().revision() != shared_revision || document().history_usage().undo_entries != shared_history.undo_entries ||
         document().history_usage().redo_entries != shared_history.redo_entries ||
@@ -6663,7 +6664,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     const auto uv_session = project_session();
     select_object(*attachment_id);
     drag_uv(UvPreviewExit::session, path);
-    if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_document_reopened ||
+    if (!uv_action() || !uv_preview_delivered || !uv_document_reopened ||
         project_session() == uv_session || !hover_before_reopen || !hover_cleared_on_reopen ||
         !mesh_edit_message_.contains("authoring context changed") ||
         document().revision() != saved_revision || document().object(edited_id) != saved_uv_owner ||
@@ -6736,7 +6737,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         select_object(*attachment_id);
         scene_.prepare();
         drag_uv(UvPreviewExit::pinned, pinned_path);
-        if (!menu_action("mesh.drag_attachment_uv") || !uv_preview_delivered || !uv_document_reopened ||
+        if (!uv_action() || !uv_preview_delivered || !uv_document_reopened ||
             !hover_before_reopen || !hover_cleared_on_reopen || project_session() == prior_session ||
             !mesh_edit_message_.contains("authoring context changed") || mesh_gesture_ ||
             !mesh_selection_.empty() || document().history_usage().undo_entries != 0 ||
@@ -8819,10 +8820,14 @@ bool Viewport::exercise_setup_vertex_tools(ObjectId mesh_id) {
     for (const bool accept : {false, true}) {
         select({0, 1});
         bool delivered = false;
-        QTimer::singleShot(0, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* canvas = static_cast<VertexUvCanvas*>(dialog->findChild<QWidget*>("mesh.vertex_uv_canvas"));
+        const auto edit_uv = [&] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            const auto widgets = QApplication::allWidgets();
+            const auto found = std::ranges::find(widgets, QStringLiteral("dynamo.uv"), &QWidget::objectName);
+            auto* panel = found == widgets.end() ? nullptr : *found;
+            if (!panel || panel->isHidden() || QApplication::activeModalWidget()) return;
+            if (panel->layout()) panel->layout()->activate();
+            auto* canvas = static_cast<VertexUvCanvas*>(panel->findChild<QWidget*>("mesh.vertex_uv_canvas"));
             if (canvas && canvas->selected() == std::set<std::uint32_t>{0, 1}) {
                 const auto start = canvas->location(0);
                 send(*canvas, QEvent::MouseButtonPress, start, true);
@@ -8832,12 +8837,20 @@ bool Viewport::exercise_setup_vertex_tools(ObjectId mesh_id) {
                 QApplication::sendEvent(canvas, &nudge);
                 delivered = canvas->changes().size() == 2;
             }
-            if (accept) dialog->accept();
-            else dialog->reject();
-        });
+            if (accept) {
+                panel->findChild<QPushButton*>("dynamo.uv.apply")->click();
+            } else {
+                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+                if (canvas) QApplication::sendEvent(canvas, &escape);
+                for (int i = 0; i < 20 && !panel->isHidden(); ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            }
+            delivered &= panel->isHidden();
+        };
         const auto before = mesh();
         const auto depth = document().history_usage().undo_entries;
-        if (!input_actions_->invoke("mesh.drag_vertex_uv") || !delivered) return fail(__LINE__);
+        if (!input_actions_->invoke("mesh.drag_vertex_uv")) return fail(__LINE__);
+        edit_uv();
+        if (!delivered) return fail(__LINE__);
         const auto after = mesh();
         if (!accept) {
             if (after != before || document().history_usage().undo_entries != depth) return fail(__LINE__);

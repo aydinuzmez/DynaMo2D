@@ -260,6 +260,8 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
         for (const auto* bar : {"dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix"})
             if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) center->layout()->addWidget(widget);
         center->layout()->addWidget(strip_);
+        auto* row = center->findChild<QHBoxLayout*>("dynamo.viewport.row");
+        if (auto* uv = window_.findChild<QWidget*>("dynamo.uv"); uv && row) row->addWidget(uv, 1);
     }
     animation_bar_ = new AnimationBar(window_, actions);
     // Qt reports this while it rearranges docks, so wait until it has finished.

@@ -4,6 +4,7 @@
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
 #include "image_trace_bar.hpp"
+#include "uv_panel.hpp"
 #include "weight_fix_bar.hpp"
 #include "renderer/png.hpp"
 #include <foundation/deformation.hpp>
@@ -2056,6 +2057,10 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         if (shown) fix_bar->cancel();
     });
     auto* trace_bar = new ImageTraceBar(&window, viewport);
+    auto* uv_panel = new UvPanel(&window, viewport);
+    viewport.on_uv_edit([uv_panel](const QString& help, QWidget* canvas, std::function<void()> apply, std::function<void()> refuse) {
+        uv_panel->open(help, canvas, std::move(apply), std::move(refuse));
+    });
     viewport.on_image_trace([trace_bar](bool hull) { trace_bar->open(hull); });
     static constexpr const char* mesh_root[] = {"mesh.edit", "mesh.edit_character_weights"};
     static constexpr const char* geometry[] = {

@@ -4,6 +4,7 @@
 #include "animation_panel.hpp"
 #include "mesh_editor.hpp"
 #include "image_trace_bar.hpp"
+#include "uv_panel.hpp"
 #include "pick_bar.hpp"
 #include "settings_bar.hpp"
 #include "weight_fix_bar.hpp"
@@ -3181,11 +3182,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         auto* trace_bar = dynamic_cast<foundation::ImageTraceBar*>(window.findChild<QWidget*>("dynamo.image-trace"));
         auto* ghost_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.ghosts"));
         auto* mix_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.mix"));
+        auto* uv_panel = dynamic_cast<foundation::UvPanel*>(window.findChild<QWidget*>("dynamo.uv"));
         auto* pick_bar = dynamic_cast<foundation::PickBar*>(window.findChild<QWidget*>("dynamo.pick"));
         router = std::make_unique<foundation::input::InputRouter>(
             actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
             [viewport](QEvent& event) { return viewport->route_pointer(event); },
-            [viewport, weights_dock, fix_bar, trace_bar, pick_bar, ghost_bar, mix_bar](QObject* target) {
+            [viewport, weights_dock, fix_bar, trace_bar, uv_panel, pick_bar, ghost_bar, mix_bar](QObject* target) {
                 const auto* widget = qobject_cast<QWidget*>(target);
                 // Escape in the viewport also ends the mix preview, because the pose cannot be edited during it.
                 for (auto* bar : {ghost_bar, mix_bar})
@@ -3198,6 +3200,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 if (pick_bar && pick_bar->isVisible() &&
                     (target == viewport || qobject_cast<QTreeView*>(target) || (widget && pick_bar->isAncestorOf(widget)))) {
                     pick_bar->cancel_later();
+                    return true;
+                }
+                if (uv_panel && uv_panel->isVisible() &&
+                    (target == viewport || (widget && uv_panel->isAncestorOf(widget)))) {
+                    uv_panel->cancel_later();
                     return true;
                 }
                 if (trace_bar && trace_bar->isVisible() &&
@@ -3223,7 +3230,12 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         auto* column = new QVBoxLayout(center);
         column->setContentsMargins(0, 0, 0, 0);
         column->setSpacing(0);
-        column->addWidget(viewport_container, 1);
+        // The texture coordinates open beside the character.
+        auto* row = new QHBoxLayout;
+        row->setObjectName("dynamo.viewport.row");
+        row->setSpacing(0);
+        row->addWidget(viewport_container, 1);
+        column->addLayout(row, 1);
         center->setFocusProxy(viewport_container);
         window.setCentralWidget(center);
     } else {

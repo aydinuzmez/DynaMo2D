@@ -204,8 +204,9 @@ or the centralized `InputRouter` input model.
 - With **Vertices** active, a drag moves the mesh. **More > Edit FFD Offsets in Viewport** makes drags move the FFD points
   of the selected vertices instead, with Rotate, Scale, soft selection, copy and paste. A check mark shows that it is on.
   It turns off when the vertex tool closes. A vertex without an FFD point stays in place and the status line says so.
-- **More > Drag Vertex UV…** shows the vertices over the texture. Click or box-select them, hold `Shift` to add or remove
-  one, and drag or use the arrow keys. **OK** applies the change as one undo step and **Cancel** discards it.
+- **More > Drag Vertex UV** opens the texture beside the character and shows the vertices over it. Click or box-select
+  them, hold `Shift` to add or remove one, and drag or use the arrow keys. **Apply** or `Enter` writes one undo step.
+  **Cancel** or `Escape` discards the change. The panel closes when the project or the selection changes.
 
 ### Edit animation keys
 

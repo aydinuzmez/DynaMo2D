@@ -407,6 +407,11 @@ class Viewport final : public QWindow {
     /// Called with the PNG files dropped into the viewport, the place in the world and the bone or the bone of the
     /// image below it.
     void on_images_dropped(std::function<void(const QStringList&, Vector2)> drop) { images_dropped_ = std::move(drop); }
+    /// Called with a help text, a texture canvas without a parent, a function that writes its values, and one that
+    /// reports that the project or the selection changed before that.
+    void on_uv_edit(std::function<void(const QString&, QWidget*, std::function<void()>, std::function<void()>)> open) {
+        uv_opener_ = std::move(open);
+    }
     /// Called with true for a simple hull when a command asks to create a mesh from the selected image.
     void on_image_trace(std::function<void(bool)> open) { image_trace_opener_ = std::move(open); }
     /// Previews a mesh from the pixels of the selected image on the character and describes it, or the problem.
@@ -512,11 +517,13 @@ class Viewport final : public QWindow {
     };
     std::optional<ImageTrace> image_trace_;
     std::function<void(bool)> image_trace_opener_;
+    std::function<void(const QString&, QWidget*, std::function<void()>, std::function<void()>)> uv_opener_;
     std::function<void(const QStringList&, Vector2)> images_dropped_;
     void draw_image_trace(double unit);
     [[nodiscard]] bool can_adjust_attachment_uv() const;
     /// Drags the texture mapping of the selected mesh attachment in a preview dialog.
     void drag_attachment_uv();
+    void refuse_uv();
     [[nodiscard]] bool can_drag_vertex_uv() const;
     /// Drags the texture coordinates of one or more vertices over the texture.
     void drag_vertex_uv();
