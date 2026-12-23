@@ -4480,12 +4480,33 @@ struct AnimationPanel::State {
         changed.tracks.erase(changed.tracks.begin() + channel_index());
         edit(UpdateRig{id, std::move(changed)});
     }
+    /// The part of the clip that repeats, or nothing when the clip plays once.
+    AnimationLoop played_loop() const {
+        if (data->loop || !looping) return data->loop;
+        return std::pair{AnimationTick{0}, data->duration};
+    }
+    void smooth_loop_ends() {
+        if (!animating() || !data) return;
+        auto smoothing = smooth_loop(*data);
+        const auto open = smoothing.open == 0 ? QString{}
+            : (smoothing.open == 1 ? QStringLiteral(" %1 channel starts and ends differently.")
+                                   : QStringLiteral(" %1 channels start and end differently.")).arg(smoothing.open);
+        const auto changed = smoothing.edits.size();
+        if (changed) {
+            const auto before = viewport.document().revision();
+            edit(EditAnimationKeys{id, std::move(smoothing.edits)});
+            if (viewport.document().revision() == before) return;
+            status->setText(QStringLiteral("Joined the curves at the ends of the loop.") + open);
+        } else {
+            status->setText(QStringLiteral("No Bezier key at the ends of the loop needs a change.") + open);
+        }
+    }
     /// Handles for a key that becomes Bezier. They follow the neighboring keys.
     std::array<double, 4> new_handles(const AnimationKeyEdit& entry) const {
         for (const auto& track : data->tracks) {
             if (track.target != entry.target || track.channel != entry.channel) continue;
             const auto key = std::ranges::find(track.keys, entry.id, &AnimationKey::id);
-            if (key != track.keys.end()) return smooth_handles(track, static_cast<std::size_t>(key - track.keys.begin()));
+            if (key != track.keys.end()) return smooth_handles(track, static_cast<std::size_t>(key - track.keys.begin()), played_loop());
         }
         return AnimationKey{}.handles;
     }
@@ -5217,6 +5238,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         [&s] { s.edit_keys(inspector::KeySection::Timing::offset); }, input::EditorMode::animate);
     add("animation.reverse_time", "Reverse Selected Key Times", {}, {}, [&s] { s.reverse_key_times(); }, input::EditorMode::animate);
     add("animation.paste_hold", "Paste Keys at Playhead as Stepped", {}, {}, [&s] { s.paste_keys(true); }, input::EditorMode::animate);
+    add("animation.smooth_loop", "Smooth Loop Start and End", {}, {}, [&s] { s.smooth_loop_ends(); },
+        input::EditorMode::animate);
     add("animation.scale_time", "Scale Selected Key Times", {}, {},
         [&s] { s.edit_keys(inspector::KeySection::Timing::scale); });
     add("animation.snap", "Snap to Frames", {}, {}, [&s] {
@@ -5581,7 +5604,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.duplicate_keys", "animation.delete_keys", nullptr,
         "animation.offset_time", "animation.scale_time", "animation.reverse_time", nullptr,
         "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",
-        "animation.interpolation.bezier"};
+        "animation.interpolation.bezier", "animation.smooth_loop"};
     static constexpr const char* clip[] = {
         "animation.duration", "animation.events", nullptr,
         "animation.track", "animation.remove_track", nullptr,
@@ -5698,7 +5721,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.add_property", "animation.track", "animation.remove_track", "animation.physics_reset"};
     static constexpr const char* option_clip[] = {
         "animation.duration", "animation.frame_rate", "animation.events", nullptr,
-        "animation.loop_start", "animation.loop_end", nullptr,
+        "animation.loop_start", "animation.loop_end", "animation.smooth_loop", nullptr,
         "animation.transition", "animation.mix_preview"};
     static constexpr const char* option_audio[] = {
         "animation.audio_import", "animation.audio_offset", "animation.audio_remove", "animation.audio_export"};

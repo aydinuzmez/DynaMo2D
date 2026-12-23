@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "foundation/animation.hpp"
 #include "../editor/application/tree_key_state.hpp"
 
@@ -64,6 +65,52 @@ TEST(Animation, SmoothHandlesEaseEndsAndPassThroughKeys) {
     EXPECT_EQ(smooth_handles(track, 1), AnimationKey{}.handles);
     track.keys = {{1, 0, std::string{"a"}}, {2, 100, std::string{"b"}}};
     EXPECT_EQ(smooth_handles(track, 0), AnimationKey{}.handles);
+}
+TEST(Animation, SmoothLoopKeepsAnEvenSpeedAcrossItsEnds) {
+    constexpr auto smooth = Interpolation::bezier;
+    // The last interval and the first one both rise by 10.
+    AnimationTrack track{{1, 1}, AnimationChannel::translation_x,
+                         {{1, 0, 0.0, smooth}, {2, 100, 10.0, smooth}, {3, 200, -10.0, smooth}, {4, 300, 0.0, smooth}}};
+    const AnimationLoop loop{{0, 300}};
+    EXPECT_EQ(smooth_handles(track, 0)[1], 0);
+    EXPECT_NEAR(smooth_handles(track, 0, loop)[1], 1.0 / 3, 1e-12);
+    EXPECT_NEAR(smooth_handles(track, 2, loop)[3], 2.0 / 3, 1e-12);
+    // The turn in the middle stays level.
+    EXPECT_NEAR(smooth_handles(track, 0, loop)[3], 1, 1e-12);
+
+    AnimationDefinition clip;
+    clip.duration = 300;
+    // Keys that ease to a stop at both ends.
+    for (auto& key : track.keys) key.handles = {1.0/3, 0, 2.0/3, 1};
+    clip.tracks = {track};
+    auto plan = smooth_loop(clip);
+    EXPECT_EQ(plan.open, 0u);
+    ASSERT_EQ(plan.edits.size(), 2u);
+    // Only the outer handles change.
+    EXPECT_EQ(plan.edits[0].value->handles[2], track.keys[0].handles[2]);
+    EXPECT_EQ(plan.edits[1].value->handles[0], track.keys[2].handles[0]);
+    for (const auto& edit : plan.edits)
+        *std::ranges::find(clip.tracks[0].keys, edit.id, &AnimationKey::id) = *edit.value;
+    EXPECT_TRUE(smooth_loop(clip).edits.empty());
+    // Both sides of the seam have the same speed.
+    const auto step = [&](AnimationTick a, AnimationTick b) {
+        return *sample_animation_number(clip.tracks[0], b) - *sample_animation_number(clip.tracks[0], a);
+    };
+    EXPECT_NEAR(step(0, 1), step(299, 300), 1e-2);
+
+    clip.tracks[0].keys.back().value = 5.0;
+    plan = smooth_loop(clip);
+    EXPECT_TRUE(plan.edits.empty());
+    EXPECT_EQ(plan.open, 1u);
+    // A wheel that turns once ends where it started.
+    clip.tracks = {{{1, 1}, AnimationChannel::rotation,
+                    {{1, 0, 0.0, smooth, {1.0/3, 0, 2.0/3, 1}}, {2, 300, 2 * std::numbers::pi, smooth, {1.0/3, 0, 2.0/3, 1}}}}};
+    plan = smooth_loop(clip);
+    ASSERT_EQ(plan.edits.size(), 1u);
+    EXPECT_NEAR(plan.edits[0].value->handles[1], 1.0 / 3, 1e-12);
+    EXPECT_NEAR(plan.edits[0].value->handles[3], 2.0 / 3, 1e-12);
+    clip.tracks[0].keys[0].interpolation = clip.tracks[0].keys[1].interpolation = Interpolation::linear;
+    EXPECT_TRUE(smooth_loop(clip).edits.empty());
 }
 TEST(Animation, PasteReplacesOccupiedFramesAndKeepsTheirIdentity) {
     const ObjectId bone{1, 1}, other{1, 2};

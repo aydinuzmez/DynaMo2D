@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <numbers>
 #include <set>
 
 namespace foundation {
@@ -230,7 +231,25 @@ std::optional<double> sample_animation_number(const AnimationTrack& track, Anima
 
 namespace foundation {
 
-std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t key) {
+namespace {
+/// The first and last key of a loop that ends on the value it starts with.
+std::optional<std::pair<std::size_t, std::size_t>> closed_loop(const AnimationTrack& track, const AnimationLoop& loop) {
+    if (!loop) return {};
+    const auto first = std::ranges::find(track.keys, loop->first, &AnimationKey::time);
+    const auto last = std::ranges::find(track.keys, loop->second, &AnimationKey::time);
+    if (first == track.keys.end() || last == track.keys.end() || first >= last) return {};
+    const auto* from = std::get_if<double>(&first->value);
+    const auto* to = std::get_if<double>(&last->value);
+    if (!from || !to) return {};
+    auto difference = *to - *from;
+    if (track.channel == AnimationChannel::rotation) difference = std::remainder(difference, 2 * std::numbers::pi);
+    if (!(std::abs(difference) <= 1e-9)) return {};
+    return std::pair{static_cast<std::size_t>(first - track.keys.begin()),
+                     static_cast<std::size_t>(last - track.keys.begin())};
+}
+} // namespace
+
+std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t key, const AnimationLoop& loop) {
     const auto& keys = track.keys;
     // Value change per tick of the interval after a key. Zero without a numeric interval.
     const auto secant = [&](std::size_t index) {
@@ -247,11 +266,43 @@ std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t ke
     const auto tangent = [&](double before, double after) {
         return before * after > 0 ? 2 / (1 / before + 1 / after) : 0.0;
     };
-    const auto start = key ? tangent(secant(key - 1), slope) : 0.0;
-    const auto end = tangent(slope, secant(key + 1));
+    // The interval before the start of a closed loop is its last one, and the interval after its end is its first one.
+    const auto closed = closed_loop(track, loop);
+    const auto before = closed && key == closed->first ? secant(closed->second - 1) : key ? secant(key - 1) : 0.0;
+    const auto after = secant(closed && key + 1 == closed->second ? closed->first : key + 1);
+    const auto start = tangent(before, slope);
+    const auto end = tangent(slope, after);
     handles[1] = start / slope / 3;
     handles[3] = 1 - end / slope / 3;
     return handles;
+}
+
+LoopSmoothing smooth_loop(const AnimationDefinition& clip) {
+    LoopSmoothing result;
+    const auto loop = clip.loop.value_or(std::pair{AnimationTick{0}, clip.duration});
+    for (const auto& track : clip.tracks) {
+        const auto numeric = [](const AnimationKey& key) { return std::holds_alternative<double>(key.value); };
+        if (track.keys.size() < 2 || !std::ranges::all_of(track.keys, numeric) ||
+            std::ranges::all_of(track.keys, [&](const auto& key) { return key.value == track.keys.front().value; }) ||
+            std::ranges::all_of(track.keys, [](const auto& key) { return key.interpolation == Interpolation::stepped; }))
+            continue;
+        const auto closed = closed_loop(track, loop);
+        if (!closed) {
+            ++result.open;
+            continue;
+        }
+        const auto [first, last] = *closed;
+        const std::set<std::size_t> outer{first, last - 1};
+        for (const auto index : outer) {
+            auto key = track.keys[index];
+            if (key.interpolation != Interpolation::bezier) continue;
+            const auto smooth = smooth_handles(track, index, loop);
+            if (index == first) std::copy_n(smooth.begin(), 2, key.handles.begin());
+            if (index + 1 == last) std::copy_n(smooth.begin() + 2, 2, key.handles.begin() + 2);
+            if (key != track.keys[index]) result.edits.push_back({track.target, track.channel, key.id, key});
+        }
+    }
+    return result;
 }
 
 KeyPastePlan plan_key_paste(const AnimationDefinition& clip, std::span<const AnimationKeyEdit> keys,

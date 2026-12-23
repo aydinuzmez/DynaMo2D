@@ -282,6 +282,7 @@ constexpr Row homes[] = {
     {"animation.select_channel_target", CommandHome::animation},
     {"animation.show_dopesheet", CommandHome::animation},
     {"animation.show_graph", CommandHome::animation},
+    {"animation.smooth_loop", CommandHome::animation},
     {"animation.snap", CommandHome::animation},
     {"animation.stop", CommandHome::animation},
     {"animation.sync_time_views", CommandHome::animation},

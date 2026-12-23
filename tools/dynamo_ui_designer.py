@@ -140,7 +140,7 @@ MENU_GROUPS = {
             "animation.duplicate_keys", "animation.delete_keys", None,
             "animation.offset_time", "animation.scale_time", "animation.reverse_time", None,
             "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",
-            "animation.interpolation.bezier")),
+            "animation.interpolation.bezier", "animation.smooth_loop")),
         ("Clip", "dynamo.animation-menu.clip", (
             "animation.duration", "animation.events", None,
             "animation.track", "animation.remove_track", None,

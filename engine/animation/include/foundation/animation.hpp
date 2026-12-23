@@ -45,7 +45,19 @@ compile_animation(const Project& project, ObjectId clip);
 /// Bezier handles that give the interval after `key` a smooth start. The curve is level at the first and last key and
 /// where the direction of change turns, passes through the other keys with an even speed on both sides, and never
 /// overshoots. Returns the straight default handles when the interval has no numeric change.
-[[nodiscard]] std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t key);
+/// With a loop, a channel that starts and ends the loop on the same value also keeps an even speed across its ends.
+/// Rotations that differ by full turns count as the same value.
+using AnimationLoop = std::optional<std::pair<AnimationTick, AnimationTick>>;
+[[nodiscard]] std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t key,
+                                                   const AnimationLoop& loop = {});
+struct LoopSmoothing {
+    std::vector<AnimationKeyEdit> edits;
+    /// Moving channels that end on another value than they start with, or lack a key at an end of the loop.
+    std::size_t open = 0;
+};
+/// Joins the curves at both ends of the loop, or of the whole clip without one. It changes only the outer handles of
+/// Bezier keys.
+[[nodiscard]] LoopSmoothing smooth_loop(const AnimationDefinition& clip);
 
 /// Keys to write for a paste. Keys that land on an occupied frame take over the identity of the key there.
 struct KeyPastePlan {
