@@ -99,14 +99,14 @@ related command runs.
 
 ### Animation
 
-6 submenus, 77 actions in sections.
+6 submenus, 80 actions in sections.
 
 | Submenu | Object name | Entries |
 |---|---|---|
 | Playback | `dynamo.animation-menu.playback` | `animation.play_reverse` `animation.pause` `animation.restart` `animation.stop` `animation.repeat` — `animation.focus_playhead` `animation.seek_start` `animation.seek_end` — `animation.first_key` `animation.previous_key` `animation.next_key` `animation.last_key` — `animation.previous_frame` `animation.next_frame` `animation.back_10` `animation.forward_10` — `animation.snap` `animation.loop_start` `animation.loop_end` — `animation.playback_speed` |
 | Keying | `dynamo.animation-menu.keying` | `animation.auto_key` `animation.key_edited` `animation.key_pose` `animation.key` — `animation.key_active` `animation.key_selected` `animation.key_transform` `animation.key_tracks` `animation.key_shown` — `animation.physics_reset` `animation.add_property` `animation.copy_bone_pose` |
 | Keys | `dynamo.animation-menu.keys` | `animation.copy_keys` `animation.cut_keys` `animation.paste_keys` `animation.paste_opposite` `animation.paste_hold` `animation.duplicate_keys` `animation.delete_keys` — `animation.offset_time` `animation.scale_time` `animation.reverse_time` — `animation.curve` `animation.interpolation.stepped` `animation.interpolation.linear` `animation.interpolation.bezier` `animation.smooth_loop` |
-| Clip | `dynamo.animation-menu.clip` | `animation.duration` `animation.events` — `animation.track` `animation.remove_track` — `animation.transition` `animation.mix_preview` — `animation.previous_clip` `animation.next_clip` — `animation.ghosting` `animation.ghost_options` |
+| Clip | `dynamo.animation-menu.clip` | `animation.rename_clip` `animation.duplicate_clip` `animation.delete_clip` — `animation.duration` `animation.events` — `animation.track` `animation.remove_track` — `animation.transition` `animation.mix_preview` — `animation.previous_clip` `animation.next_clip` — `animation.ghosting` `animation.ghost_options` |
 | Audio | `dynamo.animation-menu.audio` | `animation.audio_import` `animation.audio_offset` `animation.audio_remove` `animation.audio_export` |
 | Timeline | `dynamo.animation-menu.timeline` | `animation.show_dopesheet` `animation.show_graph` `animation.show_timeline` — `animation.expand_all` `animation.collapse_all` `animation.refresh_tracks` — `animation.sync_time_views` `animation.lock_channels` `animation.select_channel_target` — `animation.timing_shift` `animation.timing_adjust` `animation.timing_offset` — `animation.key_visibility` `animation.key_display_options` `animation.curve_visibility` `animation.curve_frame` |
 
@@ -183,11 +183,11 @@ Pre-built nested submenu **Animation Dock Width** (`dynamo.workspace-menu.animat
 
 ## Existing action homes
 
-Total: **360** registered actions across **10** menus or groups.
+Total: **363** registered actions across **10** menus or groups.
 
 | Menu | Actions | Setup only | Animate only | Dynamic mode | Availability predicate |
 |---|---:|---:|---:|---:|---:|
-| Animation | 99 | 0 | 16 | 0 | 0 |
+| Animation | 102 | 0 | 19 | 0 | 0 |
 | Application | 4 | 0 | 0 | 0 | 0 |
 | File | 18 | 0 | 0 | 0 | 1 |
 | Hierarchy | 24 | 0 | 0 | 0 | 24 |
@@ -204,105 +204,108 @@ Total: **360** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `animation.add_property` | Add Property | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5295` | menu |
-| `animation.audio_export` | Export Timeline Audio… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5312` | dialog |
-| `animation.audio_import` | Import Audio Reference… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5309` | dialog |
-| `animation.audio_offset` | Audio Timing | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5310` | menu |
-| `animation.audio_remove` | Remove Audio Reference | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5311` | menu |
-| `animation.auto_key` | Auto Key | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5280` | menu |
-| `animation.back_10` | Previous Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5496` | menu |
-| `animation.cancel.dopesheet` | Cancel (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5513` | menu |
-| `animation.cancel.graph` | Cancel (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5513` | menu |
-| `animation.collapse_all` | Collapse All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5554` | menu |
-| `animation.copy.dopesheet` | Copy (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5535` | menu |
-| `animation.copy.graph` | Copy (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5535` | menu |
-| `animation.copy_bone_pose` | Copy Selected Bone Pose | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5333` | menu |
-| `animation.copy_keys` | Copy Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5334` | menu |
-| `animation.create` | New Animation | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5305` | menu |
-| `animation.curve` | Key Properties | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5315` | menu |
-| `animation.curve_frame` | Frame Visible Curves | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5415` | menu |
-| `animation.curve_visibility` | Curve Visibility | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5410` | menu |
-| `animation.cut.dopesheet` | Cut (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5537` | menu |
-| `animation.cut.graph` | Cut (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5537` | menu |
-| `animation.cut_keys` | Cut Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5335` | menu |
-| `animation.delete.dopesheet` | Delete (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5543` | menu |
-| `animation.delete.graph` | Delete (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5543` | menu |
-| `animation.delete_keys` | Delete Selected Timeline Items | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5337` | menu |
-| `animation.duplicate_keys` | Duplicate Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5329` | menu |
-| `animation.duration` | Set Duration | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5353` | menu |
-| `animation.events` | New Event | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5306` | menu |
-| `animation.expand_all` | Expand All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5548` | menu |
-| `animation.first_key` | First Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5454` | menu |
-| `animation.focus_playhead` | Center Playhead | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5265` | menu |
-| `animation.forward_10` | Next Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5490` | menu |
-| `animation.frame_rate` | Frames Per Second | existing | yes |  |  | Animate |  | `editor/application/animation_panel.cpp:5260` | menu |
-| `animation.ghost_options` | Ghost Skeleton Options | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5368` | view-button |
-| `animation.ghosting` | Ghost Skeleton Poses | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5363` | view-button |
-| `animation.interpolation.bezier` | Bezier | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.bezier.dopesheet` | Bezier | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.bezier.graph` | Bezier | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.linear` | Linear | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.linear.dopesheet` | Linear | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.linear.graph` | Linear | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.stepped` | Stepped | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.stepped.dopesheet` | Stepped | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.interpolation.stepped.graph` | Stepped | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5323` | menu |
-| `animation.key` | Insert or Update Key | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5314` | menu |
-| `animation.key_active` | Key Active | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5298` | menu |
-| `animation.key_display_options` | Key Display Options | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5407` | menu |
-| `animation.key_edited` | Key Edited | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5287` | menu |
-| `animation.key_pose` | Key Whole Pose | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5303` | menu |
-| `animation.key_selected` | Key Selected | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5299` | menu |
-| `animation.key_shown` | Key Shown | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5304` | menu |
-| `animation.key_tracks` | Key Selected Channels | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5302` | menu |
-| `animation.key_transform` | Key Transform Values | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5300` | menu |
-| `animation.key_visibility` | Key Visibility | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5404` | menu |
-| `animation.last_key` | Last Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5460` | menu |
-| `animation.lock_channels` | Lock Channel Selection | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5682` | menu |
-| `animation.loop_end` | Set Loop End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5374` | menu |
-| `animation.loop_start` | Set Loop Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5372` | menu |
-| `animation.mix_preview` | Preview Animation Mix | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5370` | menu |
-| `animation.mode` | Setup / Animate | existing | no |  |  |  |  | `editor/application/animation_panel.cpp:5278` | project-bar |
-| `animation.next_clip` | Next Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5446` | menu |
-| `animation.next_frame` | Next Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5478` | menu |
-| `animation.next_key` | Next Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5466` | menu |
-| `animation.offset_time` | Offset Selected Key Times | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5338` | menu |
-| `animation.paste.dopesheet` | Paste (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5539` | menu |
-| `animation.paste.graph` | Paste (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5539` | menu |
-| `animation.paste_hold` | Paste Keys at Playhead as Stepped | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5341` | menu |
-| `animation.paste_keys` | Paste Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5336` | menu |
-| `animation.paste_opposite` | Paste Keys to Opposite Side | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5342` | menu |
-| `animation.pause` | Pause | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5384` | menu |
-| `animation.physics_reset` | Key Physics Reset | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5288` | menu |
-| `animation.play_forward` | Play Forward | existing | no |  |  |  |  | `editor/application/animation_panel.cpp:5355` | animation-panel |
-| `animation.play_reverse` | Play Backward | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5359` | menu |
-| `animation.playback_speed` | Playback Speed | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5395` | menu |
-| `animation.previous_clip` | Previous Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5450` | menu |
-| `animation.previous_frame` | Previous Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5484` | menu |
-| `animation.previous_key` | Previous Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5472` | menu |
-| `animation.refresh_tracks` | Refresh Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5655` | menu |
-| `animation.remove_track` | Remove Track | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5354` | menu |
-| `animation.repeat` | Repeat | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5375` | menu |
-| `animation.restart` | Restart | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5385` | menu |
-| `animation.reverse_time` | Reverse Selected Key Times | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5340` | menu |
-| `animation.scale_time` | Scale Selected Key Times | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5346` | menu |
-| `animation.seek_end` | Go to Clip End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5274` | menu |
-| `animation.seek_start` | Go to Clip Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5273` | menu |
-| `animation.select_all.dopesheet` | Select All (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5541` | menu |
-| `animation.select_all.graph` | Select All (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5541` | menu |
-| `animation.select_channel_target` | Select Channel Objects | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5665` | menu |
-| `animation.show_dopesheet` | Dopesheet | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5507` | menu |
-| `animation.show_graph` | Graph | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5508` | menu |
-| `animation.show_timeline` | Timeline | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5509` | menu |
-| `animation.smooth_loop` | Smooth Loop Start and End | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5344` | menu |
-| `animation.snap` | Snap to Frames | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5348` | menu |
-| `animation.stop` | Stop | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5438` | menu |
-| `animation.sync_time_views` | Sync Dopesheet and Curves | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5677` | menu |
-| `animation.timing_adjust` | Adjust Selected Keys While Posing | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5661` | menu |
-| `animation.timing_offset` | Offset Keys Around the Loop | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5663` | menu |
-| `animation.timing_shift` | Move Later Keys Too | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5659` | menu |
-| `animation.track` | New Empty Track | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5313` | menu |
-| `animation.transition` | Crossfade to Clip | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5371` | menu |
+| `animation.add_property` | Add Property | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5339` | menu |
+| `animation.audio_export` | Export Timeline Audio… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5363` | dialog |
+| `animation.audio_import` | Import Audio Reference… | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5360` | dialog |
+| `animation.audio_offset` | Audio Timing | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5361` | menu |
+| `animation.audio_remove` | Remove Audio Reference | existing | yes |  | Audio |  |  | `editor/application/animation_panel.cpp:5362` | menu |
+| `animation.auto_key` | Auto Key | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5324` | menu |
+| `animation.back_10` | Previous Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5547` | menu |
+| `animation.cancel.dopesheet` | Cancel (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5564` | menu |
+| `animation.cancel.graph` | Cancel (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5564` | menu |
+| `animation.collapse_all` | Collapse All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5605` | menu |
+| `animation.copy.dopesheet` | Copy (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5586` | menu |
+| `animation.copy.graph` | Copy (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5586` | menu |
+| `animation.copy_bone_pose` | Copy Selected Bone Pose | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5384` | menu |
+| `animation.copy_keys` | Copy Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5385` | menu |
+| `animation.create` | New Animation | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5349` | menu |
+| `animation.curve` | Key Properties | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5366` | menu |
+| `animation.curve_frame` | Frame Visible Curves | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5466` | menu |
+| `animation.curve_visibility` | Curve Visibility | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5461` | menu |
+| `animation.cut.dopesheet` | Cut (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5588` | menu |
+| `animation.cut.graph` | Cut (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5588` | menu |
+| `animation.cut_keys` | Cut Keys | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5386` | menu |
+| `animation.delete.dopesheet` | Delete (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5594` | menu |
+| `animation.delete.graph` | Delete (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5594` | menu |
+| `animation.delete_clip` | Delete Animation | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5355` | menu |
+| `animation.delete_keys` | Delete Selected Timeline Items | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5388` | menu |
+| `animation.duplicate_clip` | Duplicate Animation | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5353` | menu |
+| `animation.duplicate_keys` | Duplicate Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5380` | menu |
+| `animation.duration` | Set Duration | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5404` | menu |
+| `animation.events` | New Event | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5357` | menu |
+| `animation.expand_all` | Expand All Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5599` | menu |
+| `animation.first_key` | First Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5505` | menu |
+| `animation.focus_playhead` | Center Playhead | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5309` | menu |
+| `animation.forward_10` | Next Frame (10) | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5541` | menu |
+| `animation.frame_rate` | Frames Per Second | existing | yes |  |  | Animate |  | `editor/application/animation_panel.cpp:5304` | menu |
+| `animation.ghost_options` | Ghost Skeleton Options | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5419` | view-button |
+| `animation.ghosting` | Ghost Skeleton Poses | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5414` | view-button |
+| `animation.interpolation.bezier` | Bezier | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.bezier.dopesheet` | Bezier | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.bezier.graph` | Bezier | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.linear` | Linear | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.linear.dopesheet` | Linear | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.linear.graph` | Linear | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.stepped` | Stepped | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.stepped.dopesheet` | Stepped | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.interpolation.stepped.graph` | Stepped | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5374` | menu |
+| `animation.key` | Insert or Update Key | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5365` | menu |
+| `animation.key_active` | Key Active | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5342` | menu |
+| `animation.key_display_options` | Key Display Options | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5458` | menu |
+| `animation.key_edited` | Key Edited | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5331` | menu |
+| `animation.key_pose` | Key Whole Pose | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5347` | menu |
+| `animation.key_selected` | Key Selected | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5343` | menu |
+| `animation.key_shown` | Key Shown | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5348` | menu |
+| `animation.key_tracks` | Key Selected Channels | existing | yes |  | Keying |  |  | `editor/application/animation_panel.cpp:5346` | menu |
+| `animation.key_transform` | Key Transform Values | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5344` | menu |
+| `animation.key_visibility` | Key Visibility | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5455` | menu |
+| `animation.last_key` | Last Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5511` | menu |
+| `animation.lock_channels` | Lock Channel Selection | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5733` | menu |
+| `animation.loop_end` | Set Loop End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5425` | menu |
+| `animation.loop_start` | Set Loop Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5423` | menu |
+| `animation.mix_preview` | Preview Animation Mix | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5421` | menu |
+| `animation.mode` | Setup / Animate | existing | no |  |  |  |  | `editor/application/animation_panel.cpp:5322` | project-bar |
+| `animation.next_clip` | Next Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5497` | menu |
+| `animation.next_frame` | Next Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5529` | menu |
+| `animation.next_key` | Next Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5517` | menu |
+| `animation.offset_time` | Offset Selected Key Times | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5389` | menu |
+| `animation.paste.dopesheet` | Paste (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5590` | menu |
+| `animation.paste.graph` | Paste (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5590` | menu |
+| `animation.paste_hold` | Paste Keys at Playhead as Stepped | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5392` | menu |
+| `animation.paste_keys` | Paste Keys at Playhead | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5387` | menu |
+| `animation.paste_opposite` | Paste Keys to Opposite Side | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5393` | menu |
+| `animation.pause` | Pause | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5435` | menu |
+| `animation.physics_reset` | Key Physics Reset | existing | yes |  | Keying | Animate |  | `editor/application/animation_panel.cpp:5332` | menu |
+| `animation.play_forward` | Play Forward | existing | no |  |  |  |  | `editor/application/animation_panel.cpp:5406` | animation-panel |
+| `animation.play_reverse` | Play Backward | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5410` | menu |
+| `animation.playback_speed` | Playback Speed | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5446` | menu |
+| `animation.previous_clip` | Previous Animation | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5501` | menu |
+| `animation.previous_frame` | Previous Frame | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5535` | menu |
+| `animation.previous_key` | Previous Key | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5523` | menu |
+| `animation.refresh_tracks` | Refresh Tracks | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5706` | menu |
+| `animation.remove_track` | Remove Track | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5405` | menu |
+| `animation.rename_clip` | Rename Animation… | existing | yes |  | Clip | Animate |  | `editor/application/animation_panel.cpp:5351` | dialog |
+| `animation.repeat` | Repeat | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5426` | menu |
+| `animation.restart` | Restart | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5436` | menu |
+| `animation.reverse_time` | Reverse Selected Key Times | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5391` | menu |
+| `animation.scale_time` | Scale Selected Key Times | existing | yes |  | Keys |  |  | `editor/application/animation_panel.cpp:5397` | menu |
+| `animation.seek_end` | Go to Clip End | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5318` | menu |
+| `animation.seek_start` | Go to Clip Start | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5317` | menu |
+| `animation.select_all.dopesheet` | Select All (dopesheet) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5592` | menu |
+| `animation.select_all.graph` | Select All (graph) | existing | yes |  |  |  |  | `editor/application/animation_panel.cpp:5592` | menu |
+| `animation.select_channel_target` | Select Channel Objects | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5716` | menu |
+| `animation.show_dopesheet` | Dopesheet | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5558` | menu |
+| `animation.show_graph` | Graph | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5559` | menu |
+| `animation.show_timeline` | Timeline | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5560` | menu |
+| `animation.smooth_loop` | Smooth Loop Start and End | existing | yes |  | Keys | Animate |  | `editor/application/animation_panel.cpp:5395` | menu |
+| `animation.snap` | Snap to Frames | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5399` | menu |
+| `animation.stop` | Stop | existing | yes |  | Playback |  |  | `editor/application/animation_panel.cpp:5489` | menu |
+| `animation.sync_time_views` | Sync Dopesheet and Curves | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5728` | menu |
+| `animation.timing_adjust` | Adjust Selected Keys While Posing | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5712` | menu |
+| `animation.timing_offset` | Offset Keys Around the Loop | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5714` | menu |
+| `animation.timing_shift` | Move Later Keys Too | existing | yes |  | Timeline |  |  | `editor/application/animation_panel.cpp:5710` | menu |
+| `animation.track` | New Empty Track | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5364` | menu |
+| `animation.transition` | Crossfade to Clip | existing | yes |  | Clip |  |  | `editor/application/animation_panel.cpp:5422` | menu |
 
 #### Application
 
@@ -586,9 +589,9 @@ Total: **360** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:6001` | menu |
+| `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:6070` | menu |
 | `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3094` | menu |
-| `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:6014` | menu |
+| `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:6083` | menu |
 | `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3097` | menu |
 | `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3095` | menu |
 | `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3093` | menu |

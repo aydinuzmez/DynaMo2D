@@ -427,6 +427,10 @@ Click a row value to type at the playhead. Enter accepts, Tab accepts and opens 
 
 A move of the playhead still drops an unkeyed pose. The status line names its frame, and Undo returns to it until the project changes. **Key Whole Pose** keys the turn of every bone, the position of root bones and every channel of the clip in one undo step. Auto Key keeps its state for the next session.
 
+## Clip commands
+
+The open clip is renamed, duplicated and deleted from the Clip section of the Animation menu, or from the context menu of the clip list. A copy opens at once and offers its name in the panel. A deleted clip gives way to its neighbor, and Undo brings it back, so no question is asked.
+
 ## Export for Game Engine
 
 The project menu exports one rig with its clips and the textures it uses. The rig of the selection and a folder beside the project are filled in. An export to a new folder appears only when it is complete. The folder of an earlier export of the same rig is updated in place, and files that the engine added stay. A folder with other files is refused.

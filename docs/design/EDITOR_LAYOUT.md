@@ -296,9 +296,10 @@ performance evidence does not exist for this design.
 Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
 actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
 (`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
-and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 360, including the later `warp.translate`,
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 363, including the later `warp.translate`,
 `warp.rotate`, `warp.scale`, `ffd.edit_offsets`, `mesh.drag_vertex_uv`,
-`animation.key_transform`, `tool.keep_children`, `mesh.clean_weights`, `mesh.copy_weights`, `rig.attach_image`, `mesh.bind_bones`, `mesh.auto_weights`, `animation.smooth_loop`, `animation.paste_opposite`, `project.runtime_export` and `animation.key_pose`. The counts in this document exclude those 56.
+`animation.key_transform`, `tool.keep_children`, `mesh.clean_weights`, `mesh.copy_weights`, `rig.attach_image`, `mesh.bind_bones`, `mesh.auto_weights`, `animation.smooth_loop`, `animation.paste_opposite`, `project.runtime_export`, `animation.key_pose`, `animation.rename_clip`, `animation.duplicate_clip` and
+`animation.delete_clip`. The counts in this document exclude those 59.
 
 | Action | Home |
 |---|---|

@@ -142,6 +142,7 @@ MENU_GROUPS = {
             "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",
             "animation.interpolation.bezier", "animation.smooth_loop")),
         ("Clip", "dynamo.animation-menu.clip", (
+            "animation.rename_clip", "animation.duplicate_clip", "animation.delete_clip", None,
             "animation.duration", "animation.events", None,
             "animation.track", "animation.remove_track", None,
             "animation.transition", "animation.mix_preview", None,

@@ -4237,11 +4237,7 @@ struct AnimationPanel::State {
                 return reject_timing("An external character uses the clips of its own project. Select a rig in this project.");
         const auto rig = new_clip_rig();
         if (!rig) return reject_timing("Select a rig, then create an animation.");
-        std::set<QString> used;
-        for (const auto clip : ids)
-            if (const auto record = viewport.document().object(clip)) used.insert(QString::fromStdString(record->name));
-        QString name = "Animation";
-        for (int number = 2; used.contains(name); ++number) name = QStringLiteral("Animation %1").arg(number);
+        const auto name = free_clip_name("Animation");
         const auto result = viewport.document().execute(
             CreateObject{name.toStdString(), {}, {}, {}, AnimationDefinition{*rig, 48000, 24}});
         if (!result) return reject_timing(QString::fromStdString(result.error().detail));
@@ -4250,13 +4246,61 @@ struct AnimationPanel::State {
         if (!animating())
             mode();
         // The clip is ready. The name can be typed at once, or left as it is.
-        ask({"Animation name", name, {}, {}, "Rename", [this, clip = id](const QString& text, int) -> QString {
+        rename_clip();
+    }
+    /// The name itself, or the first free number after it.
+    QString free_clip_name(QString name) const {
+        std::set<QString> used;
+        for (const auto clip : ids)
+            if (const auto record = viewport.document().object(clip)) used.insert(QString::fromStdString(record->name));
+        if (!used.contains(name)) return name;
+        static const QRegularExpression number("^(.*\\S) \\d{1,6}$");
+        if (const auto match = number.match(name); match.hasMatch()) name = match.captured(1);
+        int next = 2;
+        while (used.contains(QStringLiteral("%1 %2").arg(name).arg(next))) ++next;
+        return QStringLiteral("%1 %2").arg(name).arg(next);
+    }
+    void rename_clip() {
+        const auto open = viewport.document().object(id);
+        if (!open) return;
+        ask({"Animation name", QString::fromStdString(open->name), {}, {}, "Rename",
+             [this, clip = id](const QString& text, int) -> QString {
             const auto record = viewport.document().object(clip);
             const auto changed = text.trimmed().toStdString();
             if (changed.empty()) return "Enter a name.";
             if (!record || record->name == changed) return {};
             return refused([&] { edit(RenameObject{clip, changed}); });
         }});
+    }
+    /// Copies the open clip with its keys and events, opens the copy and offers its name.
+    void duplicate_clip() {
+        auto& project = viewport.document();
+        const auto open = project.object(id);
+        if (!open) return;
+        pause_playback();
+        const auto result = project.execute(
+            DuplicateAnimation{id, free_clip_name(QString::fromStdString(open->name)).toStdString()},
+            {project.id(), project.revision()});
+        if (!result) return reject_timing(QString::fromStdString(result.error().detail));
+        panel.refresh();
+        const auto copy = std::ranges::find(ids, result->created_objects.front());
+        if (copy == ids.end()) return;
+        clips->setCurrentIndex(static_cast<int>(copy - ids.begin()));
+        rename_clip();
+    }
+    /// Deletes the open clip and opens the one that takes its place. Undo brings it back.
+    void delete_clip() {
+        auto& project = viewport.document();
+        const auto open = project.object(id);
+        if (!open) return;
+        pause_playback();
+        const auto place = clips->currentIndex();
+        const auto name = QString::fromStdString(open->name);
+        if (const auto result = project.execute(DeleteObject{id}, {project.id(), project.revision()}); !result)
+            return reject_timing(QString::fromStdString(result.error().detail));
+        panel.refresh();
+        if (clips->count()) clips->setCurrentIndex(std::min(place, clips->count() - 1));
+        status->setText(QStringLiteral("Deleted the animation %1. Undo brings it back.").arg(name));
     }
     void track() {
         if (animating() && data) open_property_picker(true);
@@ -5303,6 +5347,13 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.key_pose", "Key Whole Pose", "Keying", {}, [&s] { s.key_whole_pose(); }, input::EditorMode::animate);
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
     add("animation.create", "New Animation", "New", "New Animation", [&s] { s.create(); });
+    const auto clip_open = [&s] { return s.animating() && s.data.has_value() && !s.incoming; };
+    registry.menu(*menu, {"animation.rename_clip", "Rename Animation…", {}, {}, input::InputContext::global,
+        false, false, [&s](input::Trigger) { s.rename_clip(); }, clip_open, input::EditorMode::animate});
+    registry.menu(*menu, {"animation.duplicate_clip", "Duplicate Animation", {}, {}, input::InputContext::global,
+        false, false, [&s](input::Trigger) { s.duplicate_clip(); }, clip_open, input::EditorMode::animate});
+    registry.menu(*menu, {"animation.delete_clip", "Delete Animation", {}, {}, input::InputContext::global,
+        false, false, [&s](input::Trigger) { s.delete_clip(); }, clip_open, input::EditorMode::animate});
     registry.menu(*menu, {"animation.events", "New Event", {}, {}, input::InputContext::global,
         false, false, [&s](input::Trigger) { s.add_event(); }, [&s] { return s.data.has_value(); },
         input::EditorMode::animate});
@@ -5709,6 +5760,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.curve", "animation.interpolation.stepped", "animation.interpolation.linear",
         "animation.interpolation.bezier", "animation.smooth_loop"};
     static constexpr const char* clip[] = {
+        "animation.rename_clip", "animation.duplicate_clip", "animation.delete_clip", nullptr,
         "animation.duration", "animation.events", nullptr,
         "animation.track", "animation.remove_track", nullptr,
         "animation.transition", "animation.mix_preview", nullptr,
@@ -5739,6 +5791,23 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.clip_picker->setModel(s.clips->model());
     s.clip_picker->setFixedWidth(TimelineLayout::clip_picker_width);
     connect(s.clip_picker, &QComboBox::activated, s.clips, &QComboBox::setCurrentIndex);
+    for (auto* picker : {s.clips, s.clip_picker}) {
+        picker->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(picker, &QWidget::customContextMenuRequested, this, [&registry, picker](const QPoint& point) {
+            auto* choices = new QMenu(picker);
+            choices->setAttribute(Qt::WA_DeleteOnClose);
+            for (const auto& [name, label] : {std::pair{"animation.create", "New Animation"},
+                                              std::pair{"animation.rename_clip", "Rename Animation…"},
+                                              std::pair{"animation.duplicate_clip", "Duplicate Animation"},
+                                              std::pair{"animation.delete_clip", "Delete Animation"}}) {
+                auto* choice = choices->addAction(label);
+                choice->setEnabled(registry.available(name));
+                QObject::connect(choice, &QAction::triggered, picker,
+                                 [&registry, id = QString(name)] { static_cast<void>(registry.invoke(id)); });
+            }
+            choices->popup(picker->mapToGlobal(point));
+        });
+    }
     auto* clip_item = toolbar->append(TimelineLayout::clip_group, "Animation…");
     toolbar->replace_control(clip_item, s.clip_picker);
     connect(clip_item, &QAction::triggered, this, [&s] {
@@ -8605,6 +8674,25 @@ bool AnimationPanel::exercise_timeline_header() {
     type_key_field(*prompt_text, "Wave");
     if (!s.prompt->isHidden() || s.clip_picker->currentText() != "Wave" || !s.actions.invoke("history.undo") ||
         s.ids.size() != count + 1 || !s.actions.invoke("history.undo") || s.ids.size() != count) return fail(__LINE__);
+    // A copy opens with the keys of its source. Deleting a clip opens its neighbor, and Undo brings it back.
+    const auto copied = s.id;
+    const auto source_name = project.object(copied)->name;
+    const auto source_keys = *s.data;
+    if (!s.actions.invoke("animation.duplicate_clip") || s.id == copied || !s.data || *s.data != source_keys ||
+        s.ids.size() != count + 1 || project.object(s.id)->name == source_name || s.prompt->isHidden())
+        return fail(__LINE__);
+    type_key_field(*prompt_text, "Wave copy");
+    if (project.object(s.id)->name != "Wave copy" || !s.actions.invoke("animation.rename_clip") || s.prompt->isHidden())
+        return fail(__LINE__);
+    type_key_field(*prompt_text, "Run");
+    const auto removed = s.id;
+    if (project.object(removed)->name != "Run" || !s.actions.invoke("animation.delete_clip") || project.object(removed) ||
+        s.ids.size() != count || !s.data || !s.actions.invoke("history.undo") || !project.object(removed)) return fail(__LINE__);
+    for (int step = 0; step < 3; ++step)
+        if (!s.actions.invoke("history.undo")) return fail(__LINE__);
+    if (s.ids.size() != count || project.object(removed) || !project.object(copied)) return fail(__LINE__);
+    s.choose(copied);
+    s.clips->setCurrentIndex(static_cast<int>(std::ranges::find(s.ids, copied) - s.ids.begin()));
     // Escape drops the text, and a refused speed keeps the line open.
     const auto speed = s.playback_speed;
     if (!s.actions.invoke("animation.playback_speed") || s.prompt->isHidden()) return fail(__LINE__);
