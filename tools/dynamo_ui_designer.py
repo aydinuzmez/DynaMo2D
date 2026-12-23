@@ -133,7 +133,7 @@ MENU_GROUPS = {
             "animation.playback_speed")),
         ("Keying", "dynamo.animation-menu.keying", (
             "animation.auto_key", "animation.key_edited", "animation.key", None,
-            "animation.key_active", "animation.key_selected", "animation.key_tracks", "animation.key_shown", None,
+            "animation.key_active", "animation.key_selected", "animation.key_transform", "animation.key_tracks", "animation.key_shown", None,
             "animation.physics_reset", "animation.add_property", "animation.copy_bone_pose")),
         ("Keys", "dynamo.animation-menu.keys", (
             "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_hold",

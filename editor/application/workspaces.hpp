@@ -49,6 +49,7 @@ class Workspaces {
     void set_authoring_context(const QString& context);
     void set_main_window_minimized(bool minimized);
     void sync_panels();
+    [[nodiscard]] ToolStrip& tool_strip() const noexcept { return *strip_; }
     /// Names the current clip in the bar that replaces the closed Animation panel in Setup.
     void set_clip(const QString& name);
     void toggle_tools();

@@ -151,7 +151,10 @@ the viewport and never covers the artwork.
 - **Don't move** keeps the chosen images or child bones in place while a bone is edited. It builds on
   `rig.bone_compensate`.
 - **Fix weights** offers cleanup, copy and projection. Each is one flow that previews, then applies or cancels.
-- **Not in slice 2:** Transform values, and a live Don't move switch. Don't move… opens the existing dialog. Fix
+- **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
+  show and edit the same local values as the Inspector. ≠ marks objects with different values. In Animate the key
+  button keys the shown values (`animation.key_transform`).
+- **Not in slice 2:** a live Don't move switch. Don't move… opens the existing dialog. Fix
   weights lists the existing preview, apply and cancel commands, which need the Weights panel open.
 - The **View** button holds display switches, camera commands and image reload.
 
@@ -242,8 +245,8 @@ performance evidence does not exist for this design.
 Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
 actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
 (`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
-and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 349, including the later `warp.translate`,
-`warp.rotate`, `warp.scale`, `ffd.edit_offsets` and `mesh.drag_vertex_uv`. The counts in this document exclude those 45.
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 350, including the later `warp.translate`,
+`warp.rotate`, `warp.scale`, `ffd.edit_offsets`, `mesh.drag_vertex_uv` and `animation.key_transform`. The counts in this document exclude those 46.
 
 | Action | Home |
 |---|---|

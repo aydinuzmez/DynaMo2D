@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The tool strip in Rig and Animate now has number fields for the active tool: position, rotation, scale or shear. They match the Inspector. In Animate a key button, also available as Key Transform Values, keys the shown values in one step.
+
 - Rig, Mesh and Weights now show a slim bar in place of the closed Animation panel. It names the current clip and opens Animate.
 
 - Fixed a crash when a tab such as Weights was opened for the first time after an update from an earlier panel layout.

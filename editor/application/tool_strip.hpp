@@ -16,6 +16,8 @@ namespace foundation::input { class ActionRegistry; class ShortcutManager; }
 
 namespace foundation {
 
+class TransformValues;
+
 /// Returns focus to the viewport after a mouse click on a control, so tool shortcuts keep working.
 /// Keyboard focus is unaffected.
 void keep_viewport_focus(QWidget& control);
@@ -40,6 +42,8 @@ class ToolStrip final : public QWidget {
     [[nodiscard]] QMenu& view_menu() const { return *view_menu_; }
     [[nodiscard]] QDoubleSpinBox& brush_size() const { return *brush_size_; }
     [[nodiscard]] QDoubleSpinBox& brush_strength() const { return *brush_strength_; }
+    /// Transform values of the Rig tab, then of the Animate tab.
+    [[nodiscard]] const std::array<TransformValues*, 2>& transform_values() const { return transform_values_; }
     /// The visible button for an action in the active tab, or null.
     [[nodiscard]] QToolButton* button(const QString& id) const;
     /// Visible controls in keyboard order.
@@ -76,6 +80,7 @@ class ToolStrip final : public QWidget {
     QToolButton* toggle_{};
     QDoubleSpinBox* brush_size_{};
     QDoubleSpinBox* brush_strength_{};
+    std::array<TransformValues*, 2> transform_values_{};
     input::EditorTab tab_ = input::EditorTab::rig;
     bool collapsed_{};
     std::function<void(bool)> collapsed_changed_;

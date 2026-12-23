@@ -1454,6 +1454,7 @@ struct AnimationPanel::State {
     std::function<void()> mode_changing;
     std::function<void(bool)> mode_changed;
     std::function<void(const QString&)> clip_changed;
+    std::function<void()> key_transform;
     QComboBox *clips{}, *channels{};
     QToolButton* auto_key_button{};
     QToolButton* key_button{};
@@ -4498,6 +4499,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     s.add_property_menu->setObjectName("dynamo.timeline.add_property_menu");
     add("animation.key_active", "Key Active", "Keying", "Key Active", [&s] { s.key_scope(0); });
     add("animation.key_selected", "Key Selected", "Keying", "Key Selected", [&s] { s.key_scope(1); });
+    add("animation.key_transform", "Key Transform Values", "Keying", {}, [&s] { if (s.key_transform) s.key_transform(); },
+        input::EditorMode::animate);
     add("animation.key_tracks", "Key Selected Channels", {}, {}, [&s] { s.key_scope(3); });
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
     add("animation.create", "New Animation…", "New", "New Animation", [&s] { s.create(); });
@@ -4926,7 +4929,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.playback_speed"};
     static constexpr const char* keying[] = {
         "animation.auto_key", "animation.key_edited", "animation.key", nullptr,
-        "animation.key_active", "animation.key_selected", "animation.key_tracks", "animation.key_shown", nullptr,
+        "animation.key_active", "animation.key_selected", "animation.key_transform", "animation.key_tracks",
+        "animation.key_shown", nullptr,
         "animation.physics_reset", "animation.add_property", "animation.copy_bone_pose"};
     static constexpr const char* keys[] = {
         "animation.copy_keys", "animation.cut_keys", "animation.paste_keys", "animation.paste_hold",
@@ -5316,6 +5320,58 @@ bool AnimationPanel::keyed_here(ObjectId target, AnimationChannel channel) const
     });
     return track != s.data->tracks.end() &&
            std::ranges::binary_search(track->keys, s.playback.time(), {}, &AnimationKey::time);
+}
+
+void AnimationPanel::on_key_transform(std::function<void()> callback) { state_->key_transform = std::move(callback); }
+
+bool AnimationPanel::key_channels(std::span<const std::pair<ObjectId, AnimationChannel>> channels) {
+    auto& s = *state_;
+    if (!s.animating() || !s.data) return false;
+    auto& project = s.viewport.document();
+    EditAnimationKeys batch{s.id, {}};
+    auto identity = project.animation_key_watermark(s.id);
+    const bool staged = s.pending_time == s.playback.time();
+    for (const auto& [target, channel] : channels) {
+        const auto record = project.object(target);
+        if (!record || !can_edit_inspector_channel(target, channel)) {
+            s.reject_timing("Key rejected: a selected object does not belong to the open clip.");
+            return false;
+        }
+        const auto edit = s.pending.find({target, channel});
+        const bool edited = staged && edit != s.pending.end();
+        const auto track = std::ranges::find_if(s.data->tracks, [&](const auto& row) {
+            return row.target == target && row.channel == channel;
+        });
+        if (track != s.data->tracks.end()) {
+            const auto existing = std::ranges::find(track->keys, s.playback.time(), &AnimationKey::time);
+            if (existing != track->keys.end()) {
+                if (!edited) continue;
+                auto key = *existing;
+                key.value = edit->second;
+                batch.edits.push_back({target, channel, key.id, std::move(key)});
+                continue;
+            }
+        }
+        if (identity == std::numeric_limits<std::uint64_t>::max()) return false;
+        auto key = track == s.data->tracks.end() ? s.sample_key({target, channel, {}}, *record, ++identity, true)
+                                                 : s.sample_key(*track, *record, ++identity, true);
+        batch.edits.push_back({target, channel, key.id, std::move(key)});
+    }
+    if (batch.edits.empty()) {
+        s.reject_timing("The shown values already have a key at this frame.");
+        return false;
+    }
+    const auto result = project.execute(batch, {project.id(), project.revision()});
+    if (!result) {
+        s.reject_timing(QString::fromStdString(result.error().detail));
+        return false;
+    }
+    if (staged)
+        for (const auto& channel : channels) s.pending.erase(channel);
+    s.viewport.clear_animation_edits();
+    refresh();
+    s.draw();
+    return true;
 }
 
 bool AnimationPanel::transition_active() const noexcept { return bool(state_->incoming); }

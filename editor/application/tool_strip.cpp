@@ -1,4 +1,5 @@
 #include "tool_strip.hpp"
+#include "transform_values.hpp"
 
 #include "../input/command_catalog.hpp"
 #include "../input/input.hpp"
@@ -194,10 +195,11 @@ class ViewportFocus final : public QObject {
     }
 };
 
-// Brush values sit in a labeled holder. The value takes the focus.
-QWidget* focus_target(QWidget* cell) {
+// Values sit in a labeled holder. The values take the focus.
+std::vector<QWidget*> focus_targets(QWidget* cell) {
+    if (const auto* values = dynamic_cast<TransformValues*>(cell)) return values->focus_order();
     auto* value = cell->findChild<QDoubleSpinBox*>();
-    return value ? value : cell;
+    return {value ? value : cell};
 }
 
 QString text(const char* value) { return QString::fromUtf8(value); }
@@ -313,6 +315,13 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
             brush_size_ = field("Size", "dynamo.tool.brush-size", 1, 512, 1, 0);
             brush_strength_ = field("Strength", "dynamo.tool.brush-strength", 0, 1, 0.05, 2);
         }
+        const bool rig_tools = group.tab == input::EditorTab::rig && !transform_values_[0];
+        if (rig_tools || (group.tab == input::EditorTab::animate && !transform_values_[1])) {
+            auto* values = new TransformValues(this, !rig_tools);
+            transform_values_[rig_tools ? 0 : 1] = values;
+            add_cell(values);
+            if (!rig_tools) cells_.back().context = input::ToolContext::bones;
+        }
         if (group.menu_title) {
             auto* button = menu_button(group.menu_title, "dynamo.tool-menu." + tab_name + "." +
                                                              text(group.title).toLower().replace(' ', '-'));
@@ -336,9 +345,17 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
 
     QWidget* previous = nullptr;
     const auto chain = [&previous](QWidget* widget) {
-        auto* target = focus_target(widget);
-        if (previous) setTabOrder(previous, target);
-        previous = target;
+        auto targets = focus_targets(widget);
+        if (dynamic_cast<TransformValues*>(widget)) {
+            // Values that are unused or disabled now still need their place.
+            targets.clear();
+            for (auto* field : widget->findChildren<QDoubleSpinBox*>()) targets.push_back(field);
+            targets.push_back(widget->findChild<QToolButton*>());
+        }
+        for (auto* target : targets) {
+            if (previous) setTabOrder(previous, target);
+            previous = target;
+        }
     };
     for (const auto& cell : cells_) chain(cell.widget);
     chain(view_button_);
@@ -452,6 +469,9 @@ void ToolStrip::refresh() {
     toggle_->setIcon(tool_icon(collapsed_ ? "Show" : "Hide", devicePixelRatioF()));
     toggle_->setAccessibleName(collapsed_ ? "Show tools" : "Hide tools");
     toggle_->setToolTip(toggle_->accessibleName());
+    for (const auto& cell : cells_)
+        if (const auto* tool = qobject_cast<QToolButton*>(cell.widget); tool && tool->isChecked() && cell.tab == tab_)
+            for (auto* values : transform_values_) values->show_tool(tool->property("actionId").toString());
     arrange(width(), context(), true);
 }
 
@@ -535,8 +555,9 @@ std::vector<QWidget*> ToolStrip::focus_order() const {
     std::vector<QWidget*> result;
     const auto current = context();
     for (const auto& cell : cells_) {
-        auto* target = focus_target(cell.widget);
-        if (shown(cell, current) && target->isEnabled()) result.push_back(target);
+        if (!shown(cell, current)) continue;
+        for (auto* target : focus_targets(cell.widget))
+            if (target->isEnabled()) result.push_back(target);
     }
     result.push_back(view_button_);
     result.push_back(toggle_);

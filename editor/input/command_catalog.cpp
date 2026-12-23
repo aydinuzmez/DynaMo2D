@@ -246,6 +246,7 @@ constexpr Row homes[] = {
     {"animation.key_edited", CommandHome::animation},
     {"animation.key_selected", CommandHome::animation},
     {"animation.key_shown", CommandHome::animation},
+    {"animation.key_transform", CommandHome::animation},
     {"animation.key_tracks", CommandHome::animation},
     {"animation.key_visibility", CommandHome::animation},
     {"animation.last_key", CommandHome::animation},

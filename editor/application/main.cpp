@@ -3229,6 +3229,21 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             };
             bind_dock_sync(bind_dock_sync, views);
         }
+        // The strip shows and edits the same transform values as the Inspector.
+        const auto transform_values = workspaces->tool_strip().transform_values();
+        for (auto* values : transform_values) {
+            values->on_edit([controls = rig_controls.get()](foundation::TransformField field, double value) {
+                controls->edit_transform_value(field, value);
+            });
+            values->on_key([&actions] { static_cast<void>(actions.invoke("animation.key_transform")); });
+        }
+        if (animation_panel)
+            animation_panel->on_key_transform([controls = rig_controls.get(), values = transform_values.back()] {
+                controls->key_transform_values(values->fields());
+            });
+        rig_controls->on_transform_state([transform_values](const foundation::TransformState& state) {
+            for (auto* values : transform_values) values->show_state(state);
+        });
         rig_controls->on_authoring_context([&workspaces](const QString& context) {
             workspaces->set_authoring_context(context);
         });
@@ -3419,7 +3434,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy() &&
                 workspaces->exercise_panels(actions, *shortcuts) &&
                 workspaces->exercise_views(*viewport, actions, *shortcuts) && rig_controls->exercise_mode_tree() &&
-                rig_controls->exercise_contextual_inspector();
+                rig_controls->exercise_contextual_inspector() && rig_controls->exercise_transform_strip();
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||

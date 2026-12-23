@@ -59,6 +59,7 @@
 #include <QPlainTextEdit>
 #include "renderer/png.hpp"
 #include <QPointer>
+#include "transform_values.hpp"
 #include <QListWidget>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -1087,6 +1088,131 @@ class RigControls {
         return true;
     }
 
+    bool exercise_transform_strip() {
+        const auto fail = [](int line) { qWarning() << "Transform strip failed" << line; return false; };
+        const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto rig = project.execute(CreateObject{"Strip rig", {}, {}, {}, SkeletonDefinition{}});
+        if (!rig) return fail(__LINE__);
+        const auto owner = rig->created_objects.front();
+        const auto made = project.execute(std::array<ProjectCommand, 3>{
+            CreateObject{"Strip bone", owner, {{}, {10.123456, 4}}, {}, BoneDefinition{}},
+            CreateObject{"Strip peer", owner, {{}, {30, 4}}, {}, BoneDefinition{}},
+            CreateObject{"Strip clip", {}, {}, {}, AnimationDefinition{owner, 48000, 24, {}}}});
+        if (!made) return fail(__LINE__);
+        const auto bone = made->created_objects[0], peer = made->created_objects[1], clip = made->created_objects[2];
+        const auto select = [&](std::vector<ObjectId> ids) {
+            viewport_.select_objects(ids);
+            viewport_.prepare_authoring_frame();
+            property_animation_->refresh();
+            refresh();
+            QCoreApplication::processEvents();
+        };
+        const auto tool = [&](const char* id) {
+            const bool chosen = actions_.invoke(QString::fromLatin1(id));
+            actions_.refresh_availability();
+            QCoreApplication::processEvents();
+            return chosen;
+        };
+        const auto strip = [&](std::size_t tab) {
+            return static_cast<TransformValues*>(
+                window_.findChildren<QWidget*>("dynamo.tool.transform-values").at(static_cast<qsizetype>(tab)));
+        };
+        const auto field = [&](std::size_t tab, int slot) {
+            return strip(tab)->findChild<QDoubleSpinBox*>(QStringLiteral("dynamo.tool.transform-value.%1").arg(slot));
+        };
+        const auto press = [](QWidget& target, int key, const QString& text = {}) {
+            QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text);
+            QCoreApplication::sendEvent(&target, &event);
+        };
+        const auto type = [&](QDoubleSpinBox& target, const QString& text) {
+            target.selectAll();
+            for (const auto letter : text) press(target, 0, QString(letter));
+            press(target, Qt::Key_Return);
+        };
+        const auto local = [&](ObjectId id) { return project.object(id)->local; };
+        if (!tool("workspace.rigging") || !tool("tool.translate")) return fail(__LINE__);
+        select({});
+        auto* x = field(0, 0);
+        auto* y = field(0, 1);
+        if (!x || !y || !x->isVisible() || x->isEnabled() || !strip(0)->focus_order().empty()) return fail(__LINE__);
+        select({bone});
+        if (!x->isEnabled() || !near(x->value(), 10.123456) || !near(y->value(), 4)) return fail(__LINE__);
+
+        // Leaving a shortened value alone keeps its full precision.
+        const auto untouched = project.revision();
+        press(*x, Qt::Key_Return);
+        if (project.revision() != untouched || !near(local(bone).translation.x, 10.123456)) return fail(__LINE__);
+        type(*x, "25");
+        if (project.revision() != untouched + 1 || !near(local(bone).translation.x, 25) ||
+            !near(numeric_[0]->value(), 25)) return fail(__LINE__);
+        press(*x, Qt::Key_Up);
+        press(*x, Qt::Key_Return);
+        if (project.revision() != untouched + 2 || !near(local(bone).translation.x, 26)) return fail(__LINE__);
+        if (!actions_.invoke("history.undo") || !actions_.invoke("history.undo")) return fail(__LINE__);
+        refresh();
+        if (!near(local(bone).translation.x, 10.123456) || !near(x->value(), 10.123456)) return fail(__LINE__);
+
+        // Each tool shows its own values.
+        if (!tool("tool.rotate") || !y->isHidden() || strip(0)->fields().size() != 1) return fail(__LINE__);
+        type(*x, "90");
+        if (!near(editable_linear_transform(local(bone).linear)->rotation, std::numbers::pi / 2)) return fail(__LINE__);
+        if (!tool("tool.scale") || y->isHidden()) return fail(__LINE__);
+        type(*y, "2");
+        if (!near(editable_linear_transform(local(bone).linear)->scale.y, 2)) return fail(__LINE__);
+        const auto refused = project.revision();
+        type(*y, "0");
+        if (project.revision() != refused || !near(y->value(), 2)) return fail(__LINE__);
+        if (!tool("tool.shear") || strip(0)->fields().size() != 1 || !tool("tool.translate")) return fail(__LINE__);
+
+        select({bone, peer});
+        if (x->prefix().isEmpty() || !y->prefix().isEmpty()) return fail(__LINE__);
+        const auto shared = project.revision();
+        type(*x, "7");
+        if (project.revision() != shared + 1 || !near(local(bone).translation.x, 7) ||
+            !near(local(peer).translation.x, 7) || !x->prefix().isEmpty()) return fail(__LINE__);
+
+        // Animate: values pose the bone, and the button keys both shown channels in one step.
+        select({bone});
+        if (!tool("workspace.animation") || !tool("tool.translate")) return fail(__LINE__);
+        select({bone});
+        auto* pose = field(1, 0);
+        auto* key = strip(1)->findChild<QToolButton*>("dynamo.tool.transform-key");
+        if (!pose || !pose->isVisible() || !key || !key->isEnabled() || key->text() != QStringLiteral("◇") ||
+            strip(0)->findChild<QToolButton*>("dynamo.tool.transform-key")->isVisible()) return fail(__LINE__);
+        const auto setup = project.object(bone);
+        const auto tracks = [&] { return std::get<AnimationDefinition>(project.object(clip)->rig).tracks; };
+        const auto& auto_action = actions_.actions().at("animation.auto_key");
+        const bool auto_key = auto_action.checked && auto_action.checked();
+        if (auto_key && !tool("animation.auto_key")) return fail(__LINE__);
+        const auto before = project.revision();
+        type(*pose, "12");
+        if (project.revision() != before || project.object(bone) != setup || !near(pose->value(), 12)) return fail(__LINE__);
+        key->click();
+        refresh();
+        if (project.revision() != before + 1 || project.object(bone) != setup || tracks().size() != 2 ||
+            !keyed_here_(bone, AnimationChannel::translation_x) || !keyed_here_(bone, AnimationChannel::translation_y) ||
+            key->text() != QStringLiteral("◆") || !near(pose->value(), 12)) return fail(__LINE__);
+        key->click();
+        if (project.revision() != before + 1) return fail(__LINE__);
+        type(*pose, "15");
+        key->click();
+        refresh();
+        if (project.revision() != before + 2 || tracks().front().keys.size() != 1 || !near(pose->value(), 15))
+            return fail(__LINE__);
+        select({bone, peer});
+        if (key->text() != QStringLiteral("◈")) return fail(__LINE__);
+        if (!actions_.invoke("history.undo") || !actions_.invoke("history.undo") || !tracks().empty()) return fail(__LINE__);
+        select({bone});
+        if (key->text() != QStringLiteral("◇") || !near(pose->value(), 7)) return fail(__LINE__);
+        if (auto_key && !tool("animation.auto_key")) return fail(__LINE__);
+        if (!tool("workspace.rigging")) return fail(__LINE__);
+        qInfo("Tool strip transform values verified typing, stepping, precision, mixed values, refusal, posing, keys and history");
+        return true;
+    }
+
     bool exercise_multiple_skeletons() {
         const auto fail = [](int line) { qWarning() << "Multiple Skeletons fixture failed at line" << line; return false; };
         if (!actions_.invoke("project.new")) return fail(__LINE__);
@@ -1765,6 +1891,36 @@ class RigControls {
         }
         qInfo("Inspector inherited length reset retained the unrelated character transform override");
         return true;
+    }
+
+    /// Reports the transform values of the selection now and whenever the Inspector shows new ones.
+    void on_transform_state(std::function<void(const TransformState&)> callback) {
+        transform_state_changed_ = std::move(callback);
+        publish_transform_state();
+    }
+    /// Edits one transform value exactly as the Inspector field does.
+    void edit_transform_value(TransformField field, double value) {
+        const auto index = transform_numeric(field);
+        {
+            const QSignalBlocker block(numeric_[index]);
+            numeric_[index]->setPrefix({});
+            numeric_[index]->setValue(value);
+        }
+        edit_number(index, true);
+        inspected_revision_ = 0;
+        refresh();
+    }
+    /// Keys these values of the selection at the playhead in one undo step.
+    void key_transform_values(std::span<const TransformField> fields) {
+        if (!animating_() || !property_animation_) return;
+        std::vector<std::pair<ObjectId, AnimationChannel>> channels;
+        for (const auto id : viewport_.selected_objects())
+            for (const auto field : fields)
+                channels.emplace_back(id, transform_channels[transform_numeric(field)]);
+        if (channels.empty()) return;
+        static_cast<void>(property_animation_->key_channels(channels));
+        inspected_revision_ = 0;
+        refresh();
     }
 
     void use_animation_panel(AnimationPanel& panel) { property_animation_ = &panel; }
@@ -8272,6 +8428,7 @@ class RigControls {
             inspected_ = id;
             inspected_revision_ = project.revision();
             inspector_animate_ = animate;
+            publish_transform_state();
             return;
         }
         inspected_ = id;
@@ -8341,6 +8498,7 @@ class RigControls {
         } else
             inspector_->setText("Select an object to inspect its properties.");
         if (refresh_layout) update_inspector_sections(record ? &*record : nullptr);
+        publish_transform_state();
     }
 
   private:
@@ -10742,6 +10900,7 @@ class RigControls {
         const QSignalBlocker blocked(editor);
         editor->setPrefix({});
         editor->setValue(value);
+        publish_transform_state();
     }
     void finish_numeric_scrub(bool commit) {
         if (!numeric_scrub_) return;
@@ -10752,18 +10911,45 @@ class RigControls {
     }
     std::optional<NumericScrub> numeric_scrub_;
 
+    // One entry for each numeric Inspector field. Only the transform fields use it.
+    static constexpr std::array transform_channels{
+        AnimationChannel::translation_x, AnimationChannel::translation_y,
+        AnimationChannel::translation_x, AnimationChannel::translation_x, AnimationChannel::draw_order,
+        AnimationChannel::rotation, AnimationChannel::scale_x, AnimationChannel::scale_y,
+        AnimationChannel::shear_x};
+    static constexpr std::size_t transform_numeric(TransformField field) {
+        const auto index = static_cast<std::size_t>(field);
+        return index < 2 ? index : index + 3;
+    }
+    void publish_transform_state() {
+        if (!transform_state_changed_) return;
+        const bool animate = animating_();
+        TransformState state;
+        for (std::size_t i = 0; i < transform_field_count; ++i) {
+            const auto index = transform_numeric(static_cast<TransformField>(i));
+            const auto* field = numeric_[index];
+            auto& value = state.values[i];
+            value.enabled = field->isEnabled() && !inspected_objects_.empty();
+            if (!value.enabled) continue;
+            value.value = field->value();
+            value.mixed = !field->prefix().isEmpty();
+            if (!animate) continue;
+            const auto keys = std::ranges::count_if(inspected_objects_, [&](ObjectId object) {
+                return keyed_here_(object, transform_channels[index]);
+            });
+            value.keys = keys == 0 ? TransformValue::Keys::none
+                : std::cmp_equal(keys, inspected_objects_.size()) ? TransformValue::Keys::all : TransformValue::Keys::some;
+        }
+        transform_state_changed_(state);
+    }
+
     void refresh_key_state(bool animate) {
         key_edited_->setVisible(animate && !inspected_objects_.empty());
-        constexpr std::array channels{
-            AnimationChannel::translation_x, AnimationChannel::translation_y,
-            AnimationChannel::translation_x, AnimationChannel::translation_x, AnimationChannel::draw_order,
-            AnimationChannel::rotation, AnimationChannel::scale_x, AnimationChannel::scale_y,
-            AnimationChannel::shear_x};
         for (std::size_t i = 0; i < scrub_labels_.size(); ++i) {
             auto* label = scrub_labels_[i];
             if (!label) continue;
             const auto count = animate ? std::ranges::count_if(inspected_objects_, [&](ObjectId object) {
-                return keyed_here_(object, channels[i]);
+                return keyed_here_(object, transform_channels[i]);
             }) : 0;
             const auto name = numeric_[i]->accessibleName();
             label->setText(count == 0 ? name : name + (std::cmp_equal(count, inspected_objects_.size())
@@ -11604,7 +11790,7 @@ class RigControls {
         }
         viewport_.redraw();
     }
-    void edit_number(std::size_t field) {
+    void edit_number(std::size_t field, bool typed = false) {
         const auto value = numeric_[field]->value();
         auto& project = viewport_.document();
         const bool animate = animating_();
@@ -11617,7 +11803,7 @@ class RigControls {
                          (property_animation_ && property_animation_->hierarchy_clip() != inspector_clip_))) ||
             project.revision() != inspected_revision_ ||
             !std::ranges::equal(viewport_.selected_objects(), inspected_objects_) ||
-            (value == displayed_numbers_[field] && !numeric_[field]->modified()))
+            (value == displayed_numbers_[field] && !typed && !numeric_[field]->modified()))
             return;
         std::vector<ProjectCommand> commands;
         commands.reserve(inspected_objects_.size());
@@ -13638,6 +13824,7 @@ class RigControls {
     std::uint64_t property_session_{};
     AnimationPanel* property_animation_{};
     std::function<void(const QString&)> authoring_context_changed_;
+    std::function<void(const TransformState&)> transform_state_changed_;
     QLabel *inspector_ = nullptr, *inspector_context_ = nullptr, *inspector_edit_scope_ = nullptr;
     QGroupBox *transform_group_{}, *property_group_{};
     QFormLayout *transform_fields_{}, *property_fields_{};
