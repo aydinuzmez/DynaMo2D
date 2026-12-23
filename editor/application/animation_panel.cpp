@@ -6393,7 +6393,7 @@ bool AnimationPanel::exercise_row_controls() {
         return true;
     };
     const auto local = [&] { return s.viewport.authoring_transform(bone).value_or(Transform2D{}); };
-    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    const auto close_to = [](double a, double b) { return std::abs(a - b) < 1e-6; };
     const State::TrackId x{bone, AnimationChannel::translation_x}, y{bone, AnimationChannel::translation_y},
         turn{bone, AnimationChannel::rotation}, alpha{slot, AnimationChannel::tint_a}, image{slot, AnimationChannel::attachment},
         order{slot, AnimationChannel::draw_order};
@@ -6429,26 +6429,26 @@ bool AnimationPanel::exercise_row_controls() {
     const auto revision = project.revision();
     if (!type(turn, "400") || project.revision() != revision || s.pending.size() != 1 || state(turn).key != Key::changed ||
         state(turn).value != text(turn.second, 400 * std::numbers::pi / 180) ||
-        !near(local().linear.m00, setup.linear.m00 * std::cos(400 * std::numbers::pi / 180) +
+        !close_to(local().linear.m00, setup.linear.m00 * std::cos(400 * std::numbers::pi / 180) +
                                   setup.linear.m01 * std::sin(400 * std::numbers::pi / 180))) return fail(__LINE__);
-    if (!type(x, "7,5") || s.pending.size() != 2 || !near(local().translation.x, 47.5) || state(y).key != Key::none)
+    if (!type(x, "7,5") || s.pending.size() != 2 || !close_to(local().translation.x, 47.5) || state(y).key != Key::none)
         return fail(__LINE__);
-    if (!s.actions.invoke("history.undo") || !near(local().translation.x, 45) || s.pending.size() != 1) return fail(__LINE__);
-    if (!s.actions.invoke("history.redo") || !near(local().translation.x, 47.5)) return fail(__LINE__);
+    if (!s.actions.invoke("history.undo") || !close_to(local().translation.x, 45) || s.pending.size() != 1) return fail(__LINE__);
+    if (!s.actions.invoke("history.redo") || !close_to(local().translation.x, 47.5)) return fail(__LINE__);
     // Text that is no number, a value outside its range, Escape and an unchanged field all keep the value.
-    if (!type(x, "abc") || !near(local().translation.x, 47.5) || !type(order, "1.5") || s.pending.contains(order) || state(order).value != "0" ||
-        !type(x, "99", Qt::Key_Escape) || !near(local().translation.x, 47.5) || s.value_edit || !s.value_field->isHidden() ||
+    if (!type(x, "abc") || !close_to(local().translation.x, 47.5) || !type(order, "1.5") || s.pending.contains(order) || state(order).value != "0" ||
+        !type(x, "99", Qt::Key_Escape) || !close_to(local().translation.x, 47.5) || s.value_edit || !s.value_field->isHidden() ||
         !type(alpha, "1") || s.pending.contains(alpha)) return fail(__LINE__);
     // Another application leaves the open field alone. Leaving it for another control accepts the value.
     if (!click(s.track_row(x), Part::value)) return fail(__LINE__);
     s.value_field->setText("6");
     QFocusEvent away(QEvent::FocusOut, Qt::ActiveWindowFocusReason), left(QEvent::FocusOut, Qt::MouseFocusReason);
     QCoreApplication::sendEvent(s.value_field, &away);
-    if (!s.value_edit || !near(local().translation.x, 47.5)) return fail(__LINE__);
+    if (!s.value_edit || !close_to(local().translation.x, 47.5)) return fail(__LINE__);
     QCoreApplication::sendEvent(s.value_field, &left);
-    if (s.value_edit || !near(local().translation.x, 46)) return fail(__LINE__);
+    if (s.value_edit || !close_to(local().translation.x, 46)) return fail(__LINE__);
     // Tab accepts the value and opens the next row.
-    if (!type(x, "8", Qt::Key_Tab) || !near(local().translation.x, 48) || !s.value_edit || s.value_edit->track != y)
+    if (!type(x, "8", Qt::Key_Tab) || !close_to(local().translation.x, 48) || !s.value_edit || s.value_edit->track != y)
         return fail(__LINE__);
     s.finish_value_edit(false);
     // A frame change drops the unkeyed values as before.
@@ -6481,8 +6481,8 @@ bool AnimationPanel::exercise_row_controls() {
     s.auto_key = true;
     const auto before_auto = project.revision();
     if (!type(x, "12") || project.revision() != before_auto + 1 || state(x).key != Key::all || state(y).key != Key::none ||
-        !near(local().translation.x, 52) || !s.actions.invoke("history.undo") || !type(alpha, "0.5") ||
-        state(alpha).key != Key::all || !near(s.channel_number(alpha).value_or(0), 0.5) || !s.actions.invoke("history.undo"))
+        !close_to(local().translation.x, 52) || !s.actions.invoke("history.undo") || !type(alpha, "0.5") ||
+        state(alpha).key != Key::all || !close_to(s.channel_number(alpha).value_or(0), 0.5) || !s.actions.invoke("history.undo"))
         return fail(__LINE__);
     s.auto_key = false;
 
@@ -6502,29 +6502,29 @@ bool AnimationPanel::exercise_row_controls() {
     };
     const auto before_drag = project.revision();
     drag(x, reach + 20);
-    if (!s.value_drag || !near(local().translation.x, 65) || project.revision() != before_drag) return fail(__LINE__);
+    if (!s.value_drag || !close_to(local().translation.x, 65) || project.revision() != before_drag) return fail(__LINE__);
     pointer(x, QEvent::MouseMove, -reach);
-    if (!near(local().translation.x, 45 - 2 * reach)) return fail(__LINE__);
+    if (!close_to(local().translation.x, 45 - 2 * reach)) return fail(__LINE__);
     pointer(x, QEvent::MouseMove, reach - 30);
     pointer(x, QEvent::MouseButtonRelease, reach - 30);
-    if (s.value_drag || !near(local().translation.x, 15) || state(x).key != Key::changed || s.pending.size() != 1 ||
+    if (s.value_drag || !close_to(local().translation.x, 15) || state(x).key != Key::changed || s.pending.size() != 1 ||
         s.pose_undo.size() != 1 || project.revision() != before_drag || !s.track_row(x)->isSelected() ||
-        !s.actions.invoke("history.undo") || !near(local().translation.x, 45) || !s.pending.empty()) return fail(__LINE__);
+        !s.actions.invoke("history.undo") || !close_to(local().translation.x, 45) || !s.pending.empty()) return fail(__LINE__);
     // A click with a small movement changes nothing, Escape returns the value and a drag on the value does not open it.
     drag(x, reach - 1);
     pointer(x, QEvent::MouseButtonRelease, reach - 1);
-    if (!near(local().translation.x, 45) || !s.pending.empty()) return fail(__LINE__);
+    if (!close_to(local().translation.x, 45) || !s.pending.empty()) return fail(__LINE__);
     drag(turn, reach + 15);
     QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, {});
-    if (!near(s.channel_number(turn).value_or(0), std::numbers::pi / 3)) return fail(__LINE__);
+    if (!close_to(s.channel_number(turn).value_or(0), std::numbers::pi / 3)) return fail(__LINE__);
     QCoreApplication::sendEvent(&tree, &cancel);
     pointer(turn, QEvent::MouseMove, reach + 40);
     pointer(turn, QEvent::MouseButtonRelease, reach + 40);
-    if (s.value_drag || !s.pending.empty() || !near(s.channel_number(turn).value_or(0), std::numbers::pi / 4)) return fail(__LINE__);
+    if (s.value_drag || !s.pending.empty() || !close_to(s.channel_number(turn).value_or(0), std::numbers::pi / 4)) return fail(__LINE__);
     drag(alpha, -reach - 40, true);
     pointer(alpha, QEvent::MouseButtonRelease, -reach - 40, true);
-    if (s.value_edit || !near(s.channel_number(alpha).value_or(0), 0.6) || !s.actions.invoke("history.undo") ||
-        !near(s.channel_number(alpha).value_or(0), 1)) return fail(__LINE__);
+    if (s.value_edit || !close_to(s.channel_number(alpha).value_or(0), 0.6) || !s.actions.invoke("history.undo") ||
+        !close_to(s.channel_number(alpha).value_or(0), 1)) return fail(__LINE__);
     drag(order, reach + 25);
     pointer(order, QEvent::MouseButtonRelease, reach + 25);
     if (state(order).value != "2" || !s.actions.invoke("history.undo") || !s.pending.empty()) return fail(__LINE__);
@@ -6533,8 +6533,8 @@ bool AnimationPanel::exercise_row_controls() {
     drag(x, reach + 20);
     if (project.revision() != before_drag) return fail(__LINE__);
     pointer(x, QEvent::MouseButtonRelease, reach + 20);
-    if (project.revision() != before_drag + 1 || state(x).key != Key::all || !near(local().translation.x, 65) ||
-        !s.actions.invoke("history.undo") || state(x).key != Key::none || !near(local().translation.x, 45)) return fail(__LINE__);
+    if (project.revision() != before_drag + 1 || state(x).key != Key::all || !close_to(local().translation.x, 65) ||
+        !s.actions.invoke("history.undo") || state(x).key != Key::none || !close_to(local().translation.x, 45)) return fail(__LINE__);
     s.auto_key = false;
 
     // A closed pair hides its rows and keeps their keys on its own row.
