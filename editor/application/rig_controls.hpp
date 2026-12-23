@@ -60,6 +60,7 @@
 #include "renderer/png.hpp"
 #include <QPointer>
 #include "transform_values.hpp"
+#include "hierarchy_icons.hpp"
 #include <QListWidget>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -130,7 +131,28 @@ class RigControls {
                                "Constraint", "Character", "Animation", "Mesh", "Mesh attachment",
                                "FFD vertex", "Warp", "Warp point", "Rig control", "Driven parameter",
                                "Stack strength", "Attachments"});
-        layout->addWidget(kind_filter_);
+        constexpr std::pair<const char*, std::size_t> filter_icons[]{{"Object", 0U}, {"Skeleton", 1U}, {"Bone", 2U}, {"Slot", 3U},
+            {"Region", 4U}, {"Skin", 5U}, {"Constraint", 6U}, {"Character", 7U}, {"Animation", 8U}, {"Mesh", 9U},
+            {"Mesh attachment", 10U}, {"FFD vertex", 11U}, {"Warp", 12U}, {"Warp point", 13U}, {"Rig control", 14U},
+            {"Driven parameter", 15U}, {"Stack strength", 16U}, {"Attachments", 4U}};
+        for (const auto& [text, kind] : filter_icons)
+            kind_filter_->setItemIcon(kind_filter_->findText(QString::fromLatin1(text)), ui::hierarchy_icon(kind));
+        auto* filter_row = new QHBoxLayout;
+        filter_row->addWidget(kind_filter_, 1);
+        for (const bool expand : {false, true}) {
+            auto* button = new QToolButton(panel);
+            button->setObjectName(expand ? "dynamo.hierarchy.expand" : "dynamo.hierarchy.collapse");
+            button->setText(expand ? QStringLiteral("⊞") : QStringLiteral("⊟"));
+            button->setAccessibleName(expand ? "Expand all" : "Collapse all");
+            button->setToolTip(button->accessibleName());
+            button->setFocusPolicy(Qt::StrongFocus);
+            QObject::connect(button, &QToolButton::clicked, &connection_context_, [this, expand] {
+                if (expand) tree_->expandAll();
+                else tree_->collapseAll();
+            });
+            filter_row->addWidget(button);
+        }
+        layout->addLayout(filter_row);
         selection_visibility_ = new QLabel("0 objects selected", panel);
         selection_visibility_->setObjectName("dynamo.hierarchy.selection_visibility");
         auto* selection_row = new QFormLayout;
@@ -184,19 +206,30 @@ class RigControls {
         tree_ = authoring_tree;
         tree_->setAccessibleName("Project hierarchy");
         tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind"), QStringLiteral("Keys")});
+        tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Kind"), QStringLiteral("Keys"), QString{}});
         tree_->header()->setSectionResizeMode(2, QHeaderView::Fixed);
         tree_->header()->resizeSection(2, 72);
         tree_->setColumnHidden(2, true);
         tree_->header()->setStretchLastSection(false);
         tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        // Icons and tooltips name the type. The hidden text still serves search and the type filter.
+        tree_->setColumnHidden(1, true);
+        tree_->header()->setMinimumSectionSize(20);
+        tree_->header()->setSectionResizeMode(3, QHeaderView::Fixed);
+        tree_->header()->resizeSection(3, 24);
+        tree_->header()->moveSection(3, 0);
+        tree_->headerItem()->setIcon(3, ui::hierarchy_eye_icon(true, true));
+        tree_->headerItem()->setToolTip(3, "Visibility");
+        tree_->headerItem()->setData(3, Qt::AccessibleTextRole, "Visibility");
+        tree_->setIconSize({16, 16});
+        authoring_tree->toggle_visibility = [this](ObjectId object) { toggle_row_visibility(object); };
         tree_->setIndentation(12);
         tree_->setTextElideMode(Qt::ElideRight);
         const auto reserve_name_column = [tree = tree_] {
             constexpr int name_minimum = 120;
             const auto* header = tree->header();
-            const auto kind = std::max(header->sectionSize(1), header->sectionSizeHint(1));
+            const auto kind = header->sectionSize(3);
             const auto keys = tree->isColumnHidden(2) ? 0 : header->sectionSize(2);
             const auto frame_and_scrollbar = tree->verticalScrollBar()->sizeHint().width() + 2 * tree->frameWidth();
             tree->setMinimumWidth(name_minimum + kind + keys + frame_and_scrollbar);
@@ -416,7 +449,7 @@ class RigControls {
         QObject::connect(tree_, &QTreeWidget::customContextMenuRequested, &connection_context_,
             [this](const QPoint& point) {
                 auto* item = tree_->itemAt(point);
-                if (!item) return;
+                if (!item || is_folder(*item)) return;
                 if (!item->isSelected()) tree_->setCurrentItem(item);
                 else tree_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
                 open_hierarchy_menu(tree_->viewport()->mapToGlobal(point));
@@ -1375,6 +1408,78 @@ class RigControls {
         return true;
     }
 
+    /// Folders, the visibility eye and expand or collapse all.
+    bool exercise_hierarchy_folders() {
+        const auto fail = [](int line) { qWarning() << "Hierarchy folder workflow failed" << line; return false; };
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto made = project.execute(std::array<ProjectCommand, 5>{
+            CreateObject{"Folder rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"First skin", rig_transaction_ref(0), {}, {}, SkinDefinition{}},
+            CreateObject{"Folder bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Second skin", rig_transaction_ref(0), {}, {}, SkinDefinition{}},
+            CreateObject{"Child bone", rig_transaction_ref(2), {}, {}, BoneDefinition{}}});
+        if (!made) return fail(__LINE__);
+        const auto& ids = made->created_objects;
+        refresh();
+        auto* rig = items_.at(ids[0]);
+        const auto* folder = items_.at(ids[1])->parent();
+        if (rig->childCount() != 2 || rig->child(0) != items_.at(ids[2]) || rig->child(1) != folder ||
+            !is_folder(*folder) || folder != items_.at(ids[3])->parent() || folder->text(0) != "Skins (2)" ||
+            folder->flags().testFlag(Qt::ItemIsSelectable) || logical_parent(*items_.at(ids[1])) != ids[0])
+            return fail(__LINE__);
+        const auto click = [this](QPoint at) {
+            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, QPointF(at), QPointF(tree_->viewport()->mapToGlobal(at)), Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(tree_->viewport(), &event);
+            }
+        };
+        // The eye hides one object in one undo step and leaves the selection alone.
+        viewport_.select_object(ids[0]);
+        refresh();
+        tree_->expandAll();
+        tree_->doItemsLayout();
+        const auto revision = project.revision();
+        const auto visible = [&] { return std::get<BoneDefinition>(project.object(ids[2])->rig).visible; };
+        click({tree_->columnViewportPosition(3) + tree_->columnWidth(3) / 2,
+               tree_->visualItemRect(items_.at(ids[2])).center().y()});
+        if (visible() || project.revision() != revision + 1 || viewport_.selected_object() != ids[0] ||
+            items_.at(ids[2])->toolTip(3) != "Show") return fail(__LINE__);
+        if (!project.undo() || !visible()) return fail(__LINE__);
+        refresh();
+        if (items_.at(ids[2])->toolTip(3) != "Hide") return fail(__LINE__);
+        // Clicking a folder selects no object and keeps the row menu away.
+        click(tree_->visualItemRect(folder).center());
+        if (viewport_.selected_objects().size() > 1 || (viewport_.selected_object() && viewport_.selected_object() != ids[0]))
+            return fail(__LINE__);
+        search_->setText("Second skin");
+        if (folder->isHidden() || !folder->isExpanded() || !items_.at(ids[1])->isHidden() ||
+            !items_.at(ids[2])->isHidden() || search_matches_ != std::vector{ids[3]}) return fail(__LINE__);
+        search_->clear();
+        // A folder disappears with its last row and returns with undo.
+        if (!project.execute(std::array<ProjectCommand, 2>{DeleteObject{ids[1]}, DeleteObject{ids[3]}})) return fail(__LINE__);
+        refresh();
+        if (!folders_.empty() || rig->childCount() != 1) return fail(__LINE__);
+        if (!project.undo()) return fail(__LINE__);
+        refresh();
+        if (folders_.size() != 1 || folders_.begin()->second->childCount() != 2 || rig->child(1) != folders_.begin()->second)
+            return fail(__LINE__);
+        // A new bone stays before the folders.
+        if (!project.execute(CreateObject{"Later bone", ids[0], {}, {}, BoneDefinition{}})) return fail(__LINE__);
+        refresh();
+        if (rig->childCount() != 3 || rig->child(2) != folders_.begin()->second) return fail(__LINE__);
+        const auto press = [this](const char* name) {
+            auto* button = window_.findChild<QToolButton*>(QString::fromLatin1(name));
+            if (button) button->click();
+            return button != nullptr;
+        };
+        if (!press("dynamo.hierarchy.collapse") || rig->isExpanded() || !press("dynamo.hierarchy.expand") ||
+            !rig->isExpanded() || !folders_.begin()->second->isExpanded()) return fail(__LINE__);
+        qInfo("Hierarchy verified folders, the visibility eye, filtering and undo");
+        return true;
+    }
+
     bool exercise_mode_tree() {
         const auto fail = [](int line) { qWarning() << "Mode-aware Tree workflow failed" << line; return false; };
         // Establish native keyboard focus before creating the fixture document.
@@ -1431,18 +1536,18 @@ class RigControls {
             QCoreApplication::processEvents();
             const auto* header = tree_->header();
             const auto name = header->sectionSize(0);
-            const auto kind = header->sectionSize(1);
+            const auto eye = header->sectionSize(3);
             const auto keys = header->sectionSize(2);
             const auto name_rect = tree_->visualItemRect(row);
             const bool readable = header->sectionResizeMode(0) == QHeaderView::Stretch &&
-                header->sectionResizeMode(1) == QHeaderView::ResizeToContents &&
-                header->sectionResizeMode(2) == QHeaderView::Fixed &&
-                name >= 120 && kind > 0 && keys == (animate ? 72 : 0) &&
-                tree_->minimumWidth() >= 120 + kind + keys + tree_->verticalScrollBar()->sizeHint().width() +
+                tree_->isColumnHidden(1) && row->toolTip(0).startsWith(row->text(1)) && !row->icon(0).isNull() &&
+                header->visualIndex(3) == 0 && header->sectionResizeMode(2) == QHeaderView::Fixed &&
+                name >= 120 && eye == 24 && keys == (animate ? 72 : 0) &&
+                tree_->minimumWidth() >= 120 + eye + keys + tree_->verticalScrollBar()->sizeHint().width() +
                     2 * tree_->frameWidth() &&
-                name_rect.isValid() && name_rect.left() < name;
+                name_rect.isValid() && name_rect.left() < eye + name;
             qInfo() << "Native Rig Hierarchy columns" << (animate ? "Animate" : "Setup")
-                    << "Name" << name << "Kind" << kind << "Keys" << keys
+                    << "Name" << name << "Eye" << eye << "Keys" << keys
                     << "dock" << hierarchy_dock->width() << "minimum" << tree_->minimumWidth()
                     << "nested item x" << name_rect.left();
             window_.resizeDocks({hierarchy_dock}, {previous_width}, Qt::Horizontal);
@@ -8196,7 +8301,7 @@ class RigControls {
                 struct RowMove {
                     QTreeWidgetItem* item;
                     ObjectId destination;
-                    std::vector<ObjectId> expanded;
+                    std::vector<RowKey> expanded;
                 };
                 std::vector<RowMove> moves;
                 std::map<ObjectId, ObjectRecord> insertions;
@@ -8217,8 +8322,7 @@ class RigControls {
                     if (!object.hierarchy_changed || object.presentation_only) continue;
                     const auto row = items_.find(object.id);
                     if (row == items_.end()) return;
-                    auto* before = row->second->parent();
-                    const auto previous_parent = before ? item_id(*before) : ObjectId{};
+                    const auto previous_parent = logical_parent(*row->second);
                     if (previous_parent == record->parent) continue;
                     resequence.insert(previous_parent);
                     resequence.insert(record->parent);
@@ -8248,7 +8352,7 @@ class RigControls {
                 std::vector<QTreeWidgetItem*> deleted_roots;
                 for (const auto id : removals) {
                     auto* item = items_.at(id);
-                    if (auto* parent = item->parent(); !parent || !removals.contains(item_id(*parent)))
+                    if (const auto parent = logical_parent(*item); !parent || !removals.contains(parent))
                         deleted_roots.push_back(item);
                     items_.erase(id);
                     if (const auto control = control_items_.find(id); control != control_items_.end()) {
@@ -8258,6 +8362,7 @@ class RigControls {
                     }
                 }
                 for (auto* item : deleted_roots) delete item;
+                std::erase_if(folders_, [&](const auto& folder) { return removals.contains(folder.first.first); });
                 for (std::size_t i = 0; i < parents.size(); ++i) {
                     const auto parent = parents[i];
                     const auto group = pending.find(parent);
@@ -8269,7 +8374,8 @@ class RigControls {
                     resequence.insert(parent);
                 }
                 for (const auto& move : moves) {
-                    if (move.destination) items_.at(move.destination)->addChild(move.item);
+                    const auto moved = document.object(item_id(*move.item));
+                    if (auto* container = moved ? row_container(*moved) : nullptr) container->addChild(move.item);
                     else tree_->addTopLevelItem(move.item);
                 }
                 for (const auto& move : moves) restore_expansion(move.expanded);
@@ -8287,6 +8393,7 @@ class RigControls {
                 }
                 for (const auto id : resequence)
                     if (!id || items_.contains(id)) reorder_rows(id);
+                if (!resequence.empty() || !insertions.empty() || !removals.empty()) finish_folders();
                 if (!resequence.empty() || !insertions.empty() || !removals.empty()) {
                     hierarchy_selection_dirty_ = true;
                     const auto row = items_.find(anchor);
@@ -8305,14 +8412,15 @@ class RigControls {
         }
         const bool rebuilt = needs_rebuild_ || project.revision() != revision_;
         if (rebuilt) {
-            std::set<ObjectId> expanded;
+            std::vector<RowKey> expanded;
             const bool preserve_view = !needs_rebuild_;
             const auto top_position = tree_->verticalScrollBar()->value();
             if (preserve_view)
-                for (const auto& [key, row] : items_)
-                    if (row->isExpanded()) expanded.insert(key);
+                for (QTreeWidgetItemIterator row(tree_); *row; ++row)
+                    if ((*row)->isExpanded()) expanded.push_back(row_key(**row));
             tree_->clear();
             items_.clear();
+            folders_.clear();
             std::vector<ObjectId> pending;
             const auto enqueue = [&](ObjectId parent) {
                 const auto siblings = project.ordered_children(parent);
@@ -8324,19 +8432,21 @@ class RigControls {
                 pending.pop_back();
                 const auto record = project.object(key);
                 if (!record) continue;
-                const auto parent = items_.find(record->parent);
-                auto* item =
-                    parent == items_.end() ? new QTreeWidgetItem(tree_) : new QTreeWidgetItem(parent->second);
+                auto* parent = row_container(*record);
+                auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);
                 update_row(*item, *record);
                 item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(record->id.scope));
                 item->setData(0, Qt::UserRole + 1, QVariant::fromValue<qulonglong>(record->id.sequence));
                 items_.emplace(key, item);
                 enqueue(key);
             }
-            if (preserve_view) {
-                for (const auto key : expanded)
-                    if (const auto row = items_.find(key); row != items_.end()) row->second->setExpanded(true);
-            } else tree_->expandToDepth(2);
+            finish_folders();
+            if (preserve_view) restore_expansion(expanded);
+            else {
+                tree_->expandToDepth(2);
+                // A character opens with its bones in view.
+                for (const auto& [key, folder] : folders_) folder->setExpanded(false);
+            }
             revision_ = project.revision();
             needs_rebuild_ = false;
             filter();
@@ -11040,11 +11150,27 @@ class RigControls {
         std::function<bool(ObjectId, DropPosition)> accepts, commit;
         std::function<QString()> scope;
         std::function<void()> end, leave;
+        std::function<void(ObjectId)> toggle_visibility;
 
       protected:
+        void mousePressEvent(QMouseEvent* event) override {
+            const auto at = event->position().toPoint();
+            const auto* item = itemAt(at);
+            if (event->button() == Qt::LeftButton && item && columnAt(at.x()) == 3) {
+                // The eye never changes the selection.
+                if (item->data(3, Qt::UserRole).toInt()) toggle_visibility(item_id(*item));
+                event->accept();
+                return;
+            }
+            QTreeWidget::mousePressEvent(event);
+        }
+        void mouseDoubleClickEvent(QMouseEvent* event) override {
+            if (columnAt(event->position().toPoint().x()) == 3) mousePressEvent(event);
+            else QTreeWidget::mouseDoubleClickEvent(event);
+        }
         void startDrag(Qt::DropActions) override {
             const auto* current = currentItem();
-            if (!current || !begin(item_id(*current))) return;
+            if (!current || is_folder(*current) || !begin(item_id(*current))) return;
             auto* drag = new QDrag(this);
             auto* mime = new QMimeData;
             mime->setData("application/x-dynamo-hierarchy-item", {});
@@ -11071,7 +11197,7 @@ class RigControls {
         }
         void dragMoveEvent(QDragMoveEvent* event) override {
             const auto point = event->position().toPoint();
-            const auto* item = itemAt(point);
+            const auto* item = object_at(point);
             const auto position = drop_position(item, point);
             if (event->source() == this && item && accepts(item_id(*item), position)) {
                 indicator_ = {visualItemRect(item), position};
@@ -11090,7 +11216,7 @@ class RigControls {
         }
         void dropEvent(QDropEvent* event) override {
             const auto point = event->position().toPoint();
-            const auto* item = itemAt(point);
+            const auto* item = object_at(point);
             clear_indicator();
             if (event->source() == this && item && commit(item_id(*item), drop_position(item, point)))
                 event->acceptProposedAction();
@@ -11111,6 +11237,10 @@ class RigControls {
         }
 
       private:
+        const QTreeWidgetItem* object_at(QPoint point) const {
+            const auto* item = itemAt(point);
+            return item && is_folder(*item) ? nullptr : item;
+        }
         DropPosition drop_position(const QTreeWidgetItem* item, QPoint point) const {
             if (!item) return DropPosition::onto;
             const auto row = visualItemRect(item);
@@ -11660,8 +11790,102 @@ class RigControls {
         commit_draw_order(*draft, ids);
     }
 
+    // Folders group rows by type. They exist only in the tree and are not project objects.
+    struct Folder {
+        const char* name;
+        std::array<std::size_t, 2> kinds;
+    };
+    static constexpr std::array folder_types{Folder{"Constraints", {6, 6}}, Folder{"Controls", {14, 15}},
+                                             Folder{"Skins", {5, 5}}, Folder{"Meshes", {9, 9}},
+                                             Folder{"Animations", {8, 8}}};
+    /// A row and, for folders, the index of its type. Object rows use no_folder.
+    using RowKey = std::pair<ObjectId, int>;
+    static constexpr int no_folder = -1;
+
+    static bool is_folder(const QTreeWidgetItem& item) { return item.data(0, Qt::UserRole + 2).isValid(); }
+    static int folder_type(const RigDefinition& rig) {
+        for (std::size_t i = 0; i < folder_types.size(); ++i)
+            if (std::ranges::find(folder_types[i].kinds, rig.index()) != folder_types[i].kinds.end())
+                return static_cast<int>(i);
+        return no_folder;
+    }
+    /// The project parent of a row, seen through its folder.
+    static ObjectId logical_parent(const QTreeWidgetItem& item) {
+        const auto* parent = item.parent();
+        if (parent && is_folder(*parent)) parent = parent->parent();
+        return parent ? item_id(*parent) : ObjectId{};
+    }
+    static RowKey row_key(const QTreeWidgetItem& item) {
+        return is_folder(item) ? RowKey{logical_parent(item), item.data(0, Qt::UserRole + 2).toInt()}
+                               : RowKey{item_id(item), no_folder};
+    }
+    /// The item that holds this object's row, or null for the top level. Creates the folder when needed.
+    QTreeWidgetItem* row_container(const ObjectRecord& record) {
+        const auto found = items_.find(record.parent);
+        auto* parent = found == items_.end() ? nullptr : found->second;
+        const auto type = folder_type(record.rig);
+        if (type == no_folder || (parent && parent->text(1) != QLatin1String("Skeleton"))) return parent;
+        auto& folder = folders_[{parent ? record.parent : ObjectId{}, type}];
+        if (!folder) {
+            folder = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree_);
+            folder->setData(0, Qt::UserRole + 2, type);
+            folder->setFlags(Qt::ItemIsEnabled);
+            folder->setIcon(0, ui::hierarchy_folder_icon());
+        }
+        return folder;
+    }
+    /// Removes empty folders, updates their counts and keeps them after the other rows.
+    void finish_folders() {
+        std::map<ObjectId, std::vector<QTreeWidgetItem*>> groups;
+        for (auto folder = folders_.begin(); folder != folders_.end();) {
+            auto* item = folder->second;
+            if (!item->childCount()) {
+                delete item;
+                folder = folders_.erase(folder);
+                continue;
+            }
+            const auto name = QStringLiteral("%1 (%2)")
+                .arg(QString::fromLatin1(folder_types[static_cast<std::size_t>(folder->first.second)].name))
+                .arg(item->childCount());
+            if (item->text(0) != name) item->setText(0, name);
+            groups[folder->first.first].push_back(item);
+            ++folder;
+        }
+        for (const auto& [owner, folders] : groups) {
+            auto* parent = folders.front()->parent();
+            const auto child = [&](int index) { return parent ? parent->child(index) : tree_->topLevelItem(index); };
+            const int first = (parent ? parent->childCount() : tree_->topLevelItemCount()) - static_cast<int>(folders.size());
+            bool placed = true;
+            for (std::size_t i = 0; i < folders.size(); ++i) placed &= child(first + static_cast<int>(i)) == folders[i];
+            if (placed) continue;
+            for (auto* folder : folders) {
+                const auto expanded = expanded_subtree(*folder);
+                if (parent) parent->addChild(parent->takeChild(parent->indexOfChild(folder)));
+                else tree_->addTopLevelItem(tree_->takeTopLevelItem(tree_->indexOfTopLevelItem(folder)));
+                restore_expansion(expanded);
+            }
+        }
+    }
+    /// Shows or hides one object without selecting it. Setup only, like the menu command.
+    void toggle_row_visibility(ObjectId object) {
+        const auto& project = viewport_.document();
+        const auto record = project.object(object);
+        if (!record || animating_()) {
+            window_.statusBar()->showMessage("Visibility belongs to the setup. Open Rig, Mesh or Weights to change it.", 5000);
+            return;
+        }
+        auto definition = record->rig;
+        auto* visible = visibility(definition);
+        if (!visible) return;
+        *visible = !*visible;
+        const std::array<ProjectCommand, 1> commands{UpdateRig{object, std::move(definition)}};
+        static_cast<void>(edit_batch(commands, {project.id(), project.revision()}));
+        refresh();
+    }
+
     void insert_hierarchy_row(const ObjectRecord& record) {
-        auto* item = record.parent ? new QTreeWidgetItem(items_.at(record.parent)) : new QTreeWidgetItem(tree_);
+        auto* container = row_container(record);
+        auto* item = container ? new QTreeWidgetItem(container) : new QTreeWidgetItem(tree_);
         update_row(*item, record);
         item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(record.id.scope));
         item->setData(0, Qt::UserRole + 1, QVariant::fromValue<qulonglong>(record.id.sequence));
@@ -11676,34 +11900,38 @@ class RigControls {
         control_items_.emplace(record.id, control);
     }
 
-    static std::vector<ObjectId> expanded_subtree(QTreeWidgetItem& root) {
-        std::vector<ObjectId> expanded;
+    static std::vector<RowKey> expanded_subtree(QTreeWidgetItem& root) {
+        std::vector<RowKey> expanded;
         std::vector<QTreeWidgetItem*> pending{&root};
         while (!pending.empty()) {
             auto* item = pending.back();
             pending.pop_back();
-            if (item->isExpanded()) expanded.push_back(item_id(*item));
+            if (item->isExpanded()) expanded.push_back(row_key(*item));
             for (int i = 0; i < item->childCount(); ++i) pending.push_back(item->child(i));
         }
         return expanded;
     }
 
-    void restore_expansion(std::span<const ObjectId> ids) {
-        for (const auto id : ids)
-            if (const auto row = items_.find(id); row != items_.end()) row->second->setExpanded(true);
+    void restore_expansion(std::span<const RowKey> keys) {
+        for (const auto& key : keys) {
+            if (key.second != no_folder) {
+                if (const auto folder = folders_.find(key); folder != folders_.end()) folder->second->setExpanded(true);
+            } else if (const auto row = items_.find(key.first); row != items_.end()) row->second->setExpanded(true);
+        }
     }
 
     void reorder_rows(ObjectId parent) {
-        auto* parent_item = parent ? items_.at(parent) : nullptr;
         const auto siblings = viewport_.document().ordered_children(parent);
-        for (std::size_t index = 0; index < siblings.size(); ++index) {
-            auto* item = items_.at(siblings[index]);
-            const int desired = static_cast<int>(index);
-            if ((parent_item ? parent_item->child(desired) : tree_->topLevelItem(desired)) == item) continue;
-            const int current = parent_item ? parent_item->indexOfChild(item) : tree_->indexOfTopLevelItem(item);
+        std::map<QTreeWidgetItem*, int> next;
+        for (const auto sibling : siblings) {
+            auto* item = items_.at(sibling);
+            auto* container = item->parent();
+            const int desired = next[container]++;
+            if ((container ? container->child(desired) : tree_->topLevelItem(desired)) == item) continue;
+            const int current = container ? container->indexOfChild(item) : tree_->indexOfTopLevelItem(item);
             if (current < 0) continue;
             const auto expanded = expanded_subtree(*item);
-            if (parent_item) parent_item->insertChild(desired, parent_item->takeChild(current));
+            if (container) container->insertChild(desired, container->takeChild(current));
             else tree_->insertTopLevelItem(desired, tree_->takeTopLevelItem(current));
             restore_expansion(expanded);
         }
@@ -11907,8 +12135,21 @@ class RigControls {
         const auto* constraint = std::get_if<ConstraintDefinition>(&record.rig);
         const auto* link = std::get_if<CharacterDefinition>(&record.rig);
         const auto source = external_source_summary(record);
-        item.setToolTip(1, constraint ? describe_constraint(*constraint) : source);
         if (link && link->external) item.setText(1, QStringLiteral("External character"));
+        const auto details = constraint ? describe_constraint(*constraint) : source;
+        item.setToolTip(1, details);
+        item.setToolTip(0, item.text(1) + QStringLiteral(" · ") + item.text(0) +
+                               (details.isEmpty() ? QString{} : QLatin1Char('\n') + details));
+        item.setData(0, Qt::AccessibleTextRole, item.text(0) + QStringLiteral(", ") + item.text(1));
+        const auto* bone = std::get_if<BoneDefinition>(&record.rig);
+        item.setIcon(0, ui::hierarchy_icon(record.rig.index(), bone ? bone->display_rgb : 0));
+        auto definition = record.rig;
+        const auto* visible = visibility(definition);
+        item.setData(3, Qt::UserRole, visible ? *visible ? 1 : 2 : 0);
+        item.setIcon(3, visible ? ui::hierarchy_eye_icon(*visible, true) : QIcon{});
+        item.setData(3, Qt::AccessibleTextRole, visible ? *visible ? "Visible" : "Hidden" : "");
+        item.setToolTip(3, visible ? *visible ? "Hide" : "Show" : "");
+        item.setForeground(0, visible && !*visible ? QBrush(QColor(0x7d, 0x89, 0x98)) : QBrush{});
     }
     void update_selection_visibility() {
         const auto selection = viewport_.selected_objects();
@@ -11958,14 +12199,14 @@ class RigControls {
         if (active && !filter_expansion_) {
             filter_expansion_.emplace();
             filter_scroll_ = tree_->verticalScrollBar()->value();
-            for (const auto& [id, row] : items_)
-                if (row->isExpanded()) filter_expansion_->insert(id);
+            for (QTreeWidgetItemIterator it(tree_); *it; ++it)
+                if ((*it)->isExpanded()) filter_expansion_->insert(row_key(**it));
         }
         search_matches_.clear();
         if (!active) {
-            for (const auto& [id, row] : items_) {
-                row->setHidden(false);
-                if (filter_expansion_) row->setExpanded(filter_expansion_->contains(id));
+            for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+                (*it)->setHidden(false);
+                if (filter_expansion_) (*it)->setExpanded(filter_expansion_->contains(row_key(**it)));
             }
             if (filter_expansion_) tree_->verticalScrollBar()->setValue(filter_scroll_);
             filter_expansion_.reset();
@@ -11975,6 +12216,13 @@ class RigControls {
         rows.reserve(items_.size());
         for (QTreeWidgetItemIterator it(tree_); *it; ++it) rows.push_back(*it);
         for (auto* item : std::views::reverse(rows)) {
+            if (is_folder(*item)) {
+                bool shown = false;
+                for (int i = 0; i < item->childCount(); ++i) shown |= !item->child(i)->isHidden();
+                item->setHidden(!shown);
+                if (shown) item->setExpanded(true);
+                continue;
+            }
             const auto type = item->text(1);
             const auto filter_type = kind_filter_->currentText();
             const bool match_type = !kind || type == filter_type ||
@@ -13737,7 +13985,7 @@ class RigControls {
     QComboBox* kind_filter_{};
     QLabel* selection_visibility_{};
     QPushButton* reveal_selection_{};
-    std::optional<std::set<ObjectId>> filter_expansion_;
+    std::optional<std::set<RowKey>> filter_expansion_;
     int filter_scroll_{};
     std::vector<ObjectId> search_matches_;
     QLineEdit* search_ = nullptr;
@@ -13832,6 +14080,7 @@ class RigControls {
     std::uint64_t tree_session_{};
     Revision revision_ = 0;
     std::map<ObjectId, QTreeWidgetItem*> items_;
+    std::map<RowKey, QTreeWidgetItem*> folders_;
     TreeKeyState tree_keys_;
     std::shared_ptr<const CompiledAnimation> tree_clip_;
     AnimationTick tree_key_tick_{};

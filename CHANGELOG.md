@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The hierarchy has colored type icons and folders for constraints, controls, skins, meshes and animations. An eye in each row shows or hides that object in Setup. New buttons expand or collapse the whole tree. Folders exist only in the panel and are not saved in the project.
 - Move, Rotate, Scale and Shear have larger, distinct handles that light up under the pointer. IK targets are easier to see and the grid is quieter.
 - Bones now have a filled, tapered shape with a dark edge. The bone under the pointer lights up and shows its name. Bone names no longer sit in boxes, parent links are dashed, and bones fade while a mesh or weight tool is active.
 - The tool strip in Rig and Animate now has number fields for the active tool: position, rotation, scale or shear. They match the Inspector. In Animate a key button, also available as Key Transform Values, keys the shown values in one step.
