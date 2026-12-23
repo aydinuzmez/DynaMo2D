@@ -42,7 +42,26 @@ AnimationBar::AnimationBar(QMainWindow& window, input::ActionRegistry& actions) 
     open_->setToolTip("Open the Animate tab with the timeline");
     open_->setFocusPolicy(Qt::StrongFocus);
     connect(open_, &QToolButton::clicked, this, [&actions] { static_cast<void>(actions.invoke("workspace.animation")); });
+    const auto transport = [&](const char* name, const char* label, const char* action) {
+        auto* button = new QToolButton(row);
+        button->setObjectName(QString::fromLatin1(name));
+        button->setText(label);
+        button->setAccessibleName(QString::fromLatin1(label) + QStringLiteral(" clip preview"));
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->hide();
+        connect(button, &QToolButton::clicked, this, [&actions, action] { static_cast<void>(actions.invoke(action)); });
+        return button;
+    };
+    play_ = transport("dynamo.animation-bar.play", "Play", "animation.play_forward");
+    stop_ = transport("dynamo.animation-bar.stop", "Stop", "animation.stop");
+    stop_->setToolTip("End the preview and show the setup pose");
+    frame_ = new QLabel(row);
+    frame_->setObjectName("dynamo.animation-bar.frame");
+    frame_->hide();
     layout->addWidget(title);
+    layout->addWidget(play_);
+    layout->addWidget(stop_);
+    layout->addWidget(frame_);
     layout->addWidget(clip_, 1);
     layout->addWidget(open_);
     row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -55,6 +74,23 @@ void AnimationBar::show_clip(const QString& name) {
     if (name_ == name) return;
     name_ = name;
     update_text();
+}
+
+void AnimationBar::show_preview(bool offered, bool available, bool active, bool playing, int frame) {
+    if (play_->isHidden() == offered) play_->setVisible(offered);
+    if (play_->isEnabled() != available) play_->setEnabled(available);
+    const auto label = playing ? QStringLiteral("Pause") : QStringLiteral("Play");
+    if (play_->text() != label) {
+        play_->setText(label);
+        play_->setAccessibleName(label + QStringLiteral(" clip preview"));
+    }
+    const auto help = !available ? QStringLiteral("The project has no clip to preview")
+        : playing ? QStringLiteral("Hold this frame and keep painting")
+                  : QStringLiteral("Play the clip while you paint weights. The setup does not change.");
+    if (play_->toolTip() != help) play_->setToolTip(help);
+    if (stop_->isHidden() == active) stop_->setVisible(active);
+    if (frame_->isHidden() == active) frame_->setVisible(active);
+    if (active) frame_->setText(QStringLiteral("Frame %1").arg(frame));
 }
 
 void AnimationBar::resizeEvent(QResizeEvent* event) {

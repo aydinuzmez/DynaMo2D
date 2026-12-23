@@ -1691,6 +1691,26 @@ struct AnimationPanel::State {
     State(AnimationPanel& owner, Viewport& target, input::ActionRegistry& registry)
         : panel(owner), viewport(target), actions(registry) {}
     bool animating() const { return actions.mode() == input::EditorMode::animate; }
+    /// Setup shows the clip without editing it. Only the Weights tab offers this.
+    bool shows_clip() const { return animating() || setup_preview; }
+    void begin_setup_preview() {
+        if (setup_preview || animating() || !preview_offered || !compiled) return;
+        setup_preview = true;
+        viewport.preview_clip_in_setup(true);
+        if (playback.time() == compiled->clip().duration) playback.seek(0);
+        draw();
+    }
+    void end_setup_preview() {
+        if (!setup_preview) return;
+        playback.pause();
+        timer.stop();
+        stop_audio();
+        setup_preview = false;
+        viewport.preview_clip_in_setup(false);
+        draw();
+    }
+    bool setup_preview{}, preview_offered{};
+    std::function<void(AnimationPanel::SetupPreview)> setup_preview_changed;
     static constexpr int notice_ms = 4500;
     void reject_timing(const QString& message) {
         status->setText(message);
@@ -2269,7 +2289,11 @@ struct AnimationPanel::State {
                     deformation_preview.push_back({target.first, target.second, *number});
                 else deformation_preview.push_back({target.first, target.second, 0, std::get<std::string>(value)});
             }
-        viewport.animate_clip(animating() ? compiled : nullptr, playback.time(), deformation_preview);
+        viewport.animate_clip(shows_clip() ? compiled : nullptr, playback.time(), deformation_preview);
+        if (setup_preview && !compiled) {
+            setup_preview = false;
+            viewport.preview_clip_in_setup(false);
+        }
         if (animating() && incoming && transition_ticks > 0)
             viewport.blend_clip(incoming, incoming_clock.time(),
                                 static_cast<double>(transition_progress) /
@@ -2282,6 +2306,9 @@ struct AnimationPanel::State {
             clip_picker->setToolTip(clips->currentText());
         }
         if (clip_changed) clip_changed(clips->currentText());
+        if (setup_preview_changed)
+            setup_preview_changed({preview_offered, compiled != nullptr, setup_preview, setup_preview && timer.isActive(),
+                data ? static_cast<int>(playback.time() * data->frames_per_second / animation_ticks_per_second) : 0});
         if (overview) {
             const auto clip = viewport.document().object(id);
             const auto name = clip ? QString::fromStdString(clip->name) : QString{};
@@ -2582,6 +2609,7 @@ struct AnimationPanel::State {
     void mode() {
         if (mode_changing) mode_changing();
         else viewport.cancel_input();
+        end_setup_preview();
         actions.set_mode(animating() ? input::EditorMode::setup : input::EditorMode::animate);
         if (animating()) {
             viewport.enter_animate_mode();
@@ -2592,8 +2620,10 @@ struct AnimationPanel::State {
         actions.refresh_availability();
     }
     void play(bool reverse) {
-        if (!animating())
-            mode();
+        if (!animating()) {
+            if (preview_offered) begin_setup_preview();
+            else mode();
+        }
         if (!compiled)
             return;
         if (timer.isActive()) return pause_playback();
@@ -2608,6 +2638,7 @@ struct AnimationPanel::State {
         clock_ticks = 0;
         timer.start(16);
         sync_audio();
+        if (setup_preview) draw();
     }
     bool mix_preview_available() const {
         return animating() && compiled && !timer.isActive() && !incoming;
@@ -4548,7 +4579,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.duration", "Set Duration…", {}, {}, [&s] { s.duration(); });
     add("animation.remove_track", "Remove Track", {}, {}, [&s] { s.remove_track(); });
     add("animation.play_forward", "Play Forward", "Playback", "Play Forward", [&s] {
-        if (s.animating())
+        if (s.animating() || s.preview_offered)
             s.play(false);
     }, std::nullopt, false);
     add("animation.play_reverse", "Play Backward", "Playback", "Play Backward", [&s] {
@@ -4675,6 +4706,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.stop_audio();
         s.change_playhead([&] { s.playback.stop(); });
         s.incoming.reset();
+        s.end_setup_preview();
         s.draw();
     });
     add("animation.next_clip", "Next Animation", "Animate Mode", "Next Animation", [&s] {
@@ -5438,6 +5470,80 @@ void AnimationPanel::on_mode_change(std::function<void()> before, std::function<
     state_->mode_changed = std::move(after);
 }
 
+void AnimationPanel::on_setup_preview(std::function<void(SetupPreview)> callback) {
+    state_->setup_preview_changed = std::move(callback);
+    state_->draw();
+}
+
+void AnimationPanel::offer_setup_preview(bool offered) {
+    auto& s = *state_;
+    if (s.preview_offered == offered) return;
+    s.end_setup_preview();
+    s.preview_offered = offered;
+    s.draw();
+}
+
+bool AnimationPanel::exercise_setup_preview() {
+    const auto fail = [](int line) { qWarning() << "Clip preview workflow failed" << line; return false; };
+    auto& s = *state_;
+    s.viewport.new_project();
+    auto& project = s.viewport.document();
+    const auto rig = project.execute(std::array<ProjectCommand, 2>{
+        CreateObject{"Preview rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Preview bone", rig_transaction_ref(0), {}, {}, BoneDefinition{}}});
+    if (!rig) return fail(__LINE__);
+    const auto bone = rig->created_objects[1];
+    AnimationDefinition clip{rig->created_objects[0], animation_ticks_per_second, 24};
+    clip.tracks.push_back({bone, AnimationChannel::translation_x,
+                           {{1, 0, 0.0}, {2, animation_ticks_per_second, 100.0}}});
+    if (!project.execute(CreateObject{"Preview clip", {}, {}, {}, std::move(clip)})) return fail(__LINE__);
+    refresh();
+    const auto x = [&] {
+        const auto pose = s.viewport.authoring_transform(bone);
+        return pose ? pose->translation.x : 0;
+    };
+    // Rig and Mesh do not offer the preview, so Play leaves them alone.
+    if (!s.actions.invoke("workspace.rigging") || s.animating() || !s.compiled) return fail(__LINE__);
+    if (!s.actions.invoke("animation.play_forward") || s.setup_preview || s.timer.isActive()) return fail(__LINE__);
+    if (!s.actions.invoke("workspace.weight_painting")) return fail(__LINE__);
+    auto* play = window()->findChild<QToolButton*>("dynamo.animation-bar.play");
+    auto* stop = window()->findChild<QToolButton*>("dynamo.animation-bar.stop");
+    if (!play || !stop || play->isHidden() || !play->isEnabled() || !stop->isHidden()) return fail(__LINE__);
+    const auto revision = project.revision();
+    play->click();
+    if (!s.setup_preview || !s.timer.isActive() || s.animating() || play->text() != "Pause" || stop->isHidden())
+        return fail(__LINE__);
+    s.seek(animation_ticks_per_second / 2);
+    s.draw();
+    if (std::abs(x() - 50) > 0.001) return fail(__LINE__);
+    // The clip only shows its pose. A transform tool cannot write a key or change the setup.
+    s.viewport.select_object(bone);
+    const std::array edit{UpdateTransform{bone, Transform2D{{7, 0}}}};
+    static_cast<void>(s.viewport.apply_authoring_transforms(edit));
+    if (project.revision() != revision || !s.pending.empty()) return fail(__LINE__);
+    // A project edit such as a weight stroke keeps the clip running.
+    if (!project.execute(RenameObject{bone, "Painted bone"})) return fail(__LINE__);
+    refresh();
+    if (!s.setup_preview || !s.timer.isActive() || s.playback.time() != animation_ticks_per_second / 2) return fail(__LINE__);
+    // Pause holds the frame for painting. Stop returns to the setup pose.
+    play->click();
+    if (!s.setup_preview || s.timer.isActive() || std::abs(x() - 50) > 0.001 || play->text() != "Play") return fail(__LINE__);
+    stop->click();
+    if (s.setup_preview || !stop->isHidden() || s.viewport.previews_clip_in_setup() || s.viewport.authoring_transform(bone))
+        return fail(__LINE__);
+    // Leaving the tab ends the preview.
+    play->click();
+    if (!s.actions.invoke("workspace.rigging") || s.setup_preview || s.timer.isActive() || !play->isHidden())
+        return fail(__LINE__);
+    if (!s.actions.invoke("workspace.weight_painting")) return fail(__LINE__);
+    play->click();
+    if (!s.actions.invoke("workspace.animation") || s.setup_preview || s.timer.isActive() || !s.animating() ||
+        s.viewport.previews_clip_in_setup()) return fail(__LINE__);
+    if (!s.actions.invoke("workspace.rigging") || project.revision() != revision + 1) return fail(__LINE__);
+    qInfo("Clip preview verified play, pause, stop, tab changes and an unchanged setup");
+    return true;
+}
+
 void AnimationPanel::on_clip_change(std::function<void(const QString&)> callback) {
     state_->clip_changed = std::move(callback);
     if (state_->clip_changed) state_->clip_changed(state_->clips->currentText());
@@ -5497,7 +5603,19 @@ void AnimationPanel::refresh() {
         s.clips->addItem(QString::fromStdString(record->name));
     }
     s.clips->setCurrentIndex(s.ids.empty() ? -1 : selected);
+    if (source_changed) s.end_setup_preview();
+    // A weight stroke edits the project, but the preview clip keeps playing from the same time.
+    const bool keep_playing = s.setup_preview && s.timer.isActive();
+    const auto resume = s.playback.time();
     s.choose(s.ids.empty() ? ObjectId{} : s.ids[static_cast<std::size_t>(selected)]);
+    if (keep_playing && s.compiled) {
+        s.playback.seek(std::min(resume, s.compiled->clip().duration));
+        s.playback.play();
+        s.clock.restart();
+        s.clock_ticks = 0;
+        s.timer.start(16);
+        s.draw();
+    }
 }
 
 void AnimationPanel::trace_ffd_cold_state(const char* phase) const {

@@ -8285,6 +8285,10 @@ class RigControls {
         publish_authoring_context(animating_(), viewport_.authoring_pose(),
                                   property_animation_ ? property_animation_->hierarchy_clip() : nullptr);
     }
+    void refresh_authoring_context() const {
+        publish_authoring_context(animating_(), viewport_.authoring_pose(),
+                                  property_animation_ ? property_animation_->hierarchy_clip() : nullptr);
+    }
 
     void refresh() {
         auto& project = viewport_.document();
@@ -12459,7 +12463,8 @@ class RigControls {
                 context.append(selection_context);
             }
         } else if (!posed || !link) {
-            if (posed) context.append(QStringLiteral("Test pose, setup unchanged"));
+            if (viewport_.previews_clip_in_setup()) context.append(QStringLiteral("Clip preview, setup unchanged"));
+            else if (posed) context.append(QStringLiteral("Test pose, setup unchanged"));
             context.append(selection_context);
         }
         if (!preview_context.isEmpty()) context.append(preview_context);

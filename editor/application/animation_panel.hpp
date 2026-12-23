@@ -19,6 +19,17 @@ class AnimationPanel final : public QDockWidget {
     [[nodiscard]] const AnimationTrack* current_channel(ObjectId clip) const;
     void register_views(QMenu& menu, input::ActionRegistry& registry);
     void on_mode_change(std::function<void()> before, std::function<void(bool)> after);
+    /// Clip preview in Setup. The viewport shows the clip, setup values stay as they are and no key is written.
+    struct SetupPreview {
+        bool offered{}, available{}, active{}, playing{};
+        int frame{};
+        friend bool operator==(const SetupPreview&, const SetupPreview&) = default;
+    };
+    /// Reports the preview now and after every change.
+    void on_setup_preview(std::function<void(SetupPreview)> callback);
+    /// Allows Play and Stop to preview the clip in Setup. False ends a running preview.
+    void offer_setup_preview(bool offered);
+    [[nodiscard]] bool exercise_setup_preview();
     /// Reports the current clip name now and after every change. The name is empty without a clip.
     void on_clip_change(std::function<void(const QString&)> callback);
     /// The setup value is the neutral value when the property has no existing key at the playhead.

@@ -51,6 +51,8 @@ class Workspaces {
     void sync_panels();
     [[nodiscard]] ToolStrip& tool_strip() const noexcept { return *strip_; }
     /// Names the current clip in the bar that replaces the closed Animation panel in Setup.
+    /// Shows the clip preview controls in the Animation bar.
+    [[nodiscard]] AnimationBar& animation_bar() const { return *animation_bar_; }
     void set_clip(const QString& name);
     void toggle_tools();
     void open_view_menu();

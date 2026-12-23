@@ -171,6 +171,9 @@ the viewport and never covers the artwork.
 - Repeat stays beside the playback buttons as well, because its state affects every playback.
 - In Rig, Mesh and Weights a slim bar replaces the closed panel. It names the current clip and opens Animate. It
   hides while the Animation panel is open and while the viewport fills the window.
+- In Weights the bar also has Play, Pause and Stop. The clip shows its pose only: the brush keeps working, transform
+  tools refuse to edit, no key is written and the status line reads "Clip preview, setup unchanged". Pause holds the
+  frame. Stop, or another tab, returns to the setup pose.
 
 ### Owner decisions for slice 4
 

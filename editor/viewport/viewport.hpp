@@ -164,6 +164,9 @@ class Viewport final : public QWindow {
     void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                       std::span<const AnimationPreviewValue> preview = {});
     void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);
+    /// While on, a clip only shows its pose. Transform tools refuse to edit until it is off.
+    void preview_clip_in_setup(bool preview) { scene_.preview_clip_in_setup(preview); }
+    [[nodiscard]] bool previews_clip_in_setup() const noexcept { return scene_.previews_clip_in_setup(); }
     void preview_layers(std::vector<ViewportScene::PreviewLayer> layers);
     [[nodiscard]] bool make_external_unique(ObjectId id, std::string name) {
         return scene_.make_external_unique(id, std::move(name));

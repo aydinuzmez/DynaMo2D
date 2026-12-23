@@ -1,5 +1,6 @@
 #include "../input/input.hpp"
 #include "../viewport/viewport.hpp"
+#include "animation_bar.hpp"
 #include "animation_panel.hpp"
 #include "mesh_editor.hpp"
 #include "foundation/core.hpp"
@@ -3272,7 +3273,19 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         if (animation_panel) animation_panel->on_clip_change([&workspaces](const QString& name) {
             if (workspaces) workspaces->set_clip(name);
         });
-        workspaces->on_tab_changed([bar = window.project_bar](foundation::input::EditorTab tab) { bar->sync_tab(tab); });
+        workspaces->on_tab_changed([bar = window.project_bar, panel = animation_panel](foundation::input::EditorTab tab) {
+            bar->sync_tab(tab);
+            // Painted weights can be judged in motion without leaving the tab.
+            if (panel) panel->offer_setup_preview(tab == foundation::input::EditorTab::weights);
+        });
+        if (animation_panel)
+            animation_panel->on_setup_preview([&workspaces, controls = rig_controls.get(), active = false](
+                                                  const foundation::AnimationPanel::SetupPreview& state) mutable {
+                if (workspaces)
+                    workspaces->animation_bar().show_preview(state.offered, state.available, state.active,
+                                                             state.playing, state.frame);
+                if (std::exchange(active, state.active) != state.active) controls->refresh_authoring_context();
+            });
         router->enable_menu_navigation(foundation::platform() == foundation::Platform::windows);
         window.refresh_title();
     }
@@ -3427,6 +3440,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             }
             const bool ok = fresh && window.project_bar && window.project_bar->exercise() &&
                 workspaces && workspaces->exercise() && rig_controls->exercise_hierarchy_folders() &&
+                (!animation_panel || animation_panel->exercise_setup_preview()) &&
                 rig_controls->exercise_inspector() &&
                 rig_controls->exercise_bone_creation() && rig_controls->exercise_property_editors() &&
                 foundation::exercise_shortcut_settings(actions, *shortcuts, *workspace_settings) &&

@@ -69,6 +69,8 @@ class ViewportScene {
     [[nodiscard]] const Project* pinned_source() const;
     [[nodiscard]] AnimationTick authoring_tick() const noexcept { return animation_time_; }
     [[nodiscard]] bool authoring_pose() const noexcept { return pose_mode_; }
+    void preview_clip_in_setup(bool preview) noexcept { clip_preview_ = preview; }
+    [[nodiscard]] bool previews_clip_in_setup() const noexcept { return clip_preview_; }
     bool begin_numeric_transform(std::span<const UpdateTransform> values);
     bool preview_numeric_transform(std::span<const UpdateTransform> values);
     void finish_numeric_transform(bool commit);
@@ -180,7 +182,8 @@ class ViewportScene {
         bool world_axes;
         std::optional<Transform2D> earlier_override;
     };
-    [[nodiscard]] std::optional<Drag> prepare_drag(ObjectId id, Vector2 start, char mode, bool world_axes) const;
+    [[nodiscard]] std::optional<Drag> prepare_drag(ObjectId id, Vector2 start, char mode, bool world_axes,
+                                      bool read_only = false) const;
     struct RigEntry {
         std::shared_ptr<const CompiledRig> definition;
         std::unique_ptr<RigPose> pose;
@@ -230,7 +233,7 @@ class ViewportScene {
     std::map<AssetId, render::TextureKey> external_images_;
     std::map<AssetId, render::TextureKey> sequence_images_;
     std::map<ObjectId, std::vector<AssetId>> sequence_assets_;
-    bool pose_mode_ = false, ghosting_ = false;
+    bool pose_mode_ = false, ghosting_ = false, clip_preview_ = false;
     GhostOptions ghost_options_;
     std::shared_ptr<const CompiledAnimation> animation_;
     std::vector<PreviewLayer> preview_layers_;

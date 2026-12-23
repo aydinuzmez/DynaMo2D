@@ -1327,8 +1327,9 @@ void ViewportScene::animate() {
     mesh.vertices.back().u = static_cast<float>(0.5 + 0.29 * std::sin(phase_));
     mesh.vertices[4].y = static_cast<float>(89 + 11 * std::sin(phase_));
 }
-std::optional<ViewportScene::Drag> ViewportScene::prepare_drag(ObjectId id, Vector2 world, char mode, bool world_axes) const {
-    if ((!animation_ && character_ && !pose_mode_) || (animation_ && !animation_edit))
+std::optional<ViewportScene::Drag> ViewportScene::prepare_drag(ObjectId id, Vector2 world, char mode, bool world_axes,
+                                                             bool read_only) const {
+    if ((!animation_ && character_ && !pose_mode_) || (animation_ && ((clip_preview_ && !read_only) || !animation_edit)))
         return std::nullopt;
     const auto record = project_->object(id);
     const auto owner = owners_.find(id);
@@ -1447,7 +1448,7 @@ std::optional<ObjectRecord> ViewportScene::pinned_source_record(ObjectId id) con
 }
 std::optional<Transform2D> ViewportScene::authoring_transform(ObjectId id) const {
     if ((!animation_ && !pose_mode_) || !owners_.contains(id)) return std::nullopt;
-    const auto edit = prepare_drag(id, {}, 'g', false);
+    const auto edit = prepare_drag(id, {}, 'g', false, true);
     return edit ? std::optional{edit->before} : std::nullopt;
 }
 bool ViewportScene::begin_numeric_transform(std::span<const UpdateTransform> values) {
