@@ -313,30 +313,30 @@ Total: **365** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.about` | About DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3208` | menu |
-| `editor.command_search` | Search Commands… | existing | yes |  |  |  |  | `editor/application/main.cpp:3213` | dialog |
-| `editor.main_menu` | DynaMo Main Menu | existing | yes |  |  |  |  | `editor/application/main.cpp:3222` | menu |
-| `editor.quit` | Quit DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3210` | menu |
+| `editor.about` | About DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3216` | menu |
+| `editor.command_search` | Search Commands… | existing | yes |  |  |  |  | `editor/application/main.cpp:3221` | dialog |
+| `editor.main_menu` | DynaMo Main Menu | existing | yes |  |  |  |  | `editor/application/main.cpp:3230` | menu |
+| `editor.quit` | Quit DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3218` | menu |
 
 #### File
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1199` | menu |
-| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1095` | dialog |
+| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1204` | menu |
+| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1100` | dialog |
 | `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:958` | dialog |
-| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1093` | dialog |
+| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1098` | dialog |
 | `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:936` | menu |
 | `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:954` | dialog |
 | `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:955` | dialog |
 | `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:942` | dialog |
-| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1094` | dialog |
+| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1099` | dialog |
 | `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1073` | dialog |
-| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1083` | dialog |
+| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1088` | dialog |
 | `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:1069` | dialog |
-| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:1104` | dialog |
-| `project.runtime_export` | Export for Game Engine… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1097` | dialog |
-| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1100` | dialog |
+| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:1109` | dialog |
+| `project.runtime_export` | Export for Game Engine… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1102` | dialog |
+| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1105` | dialog |
 | `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:956` | menu |
 | `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:957` | dialog |
 | `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:935` | dialog |
@@ -345,30 +345,30 @@ Total: **365** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.tree.child` | Child | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.child_bone` | Child Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.collapse` | Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13090` | menu |
-| `editor.tree.expand` | Expand | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13087` | menu |
-| `editor.tree.expand_collapse` | Expand/Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13093` | menu |
-| `editor.tree.next_sibling` | Next Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.next_sibling_bone` | Next Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.parent` | Parent | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.parent_bone` | Parent Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.previous_sibling` | Previous Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.previous_sibling_bone` | Previous Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13072` | menu |
-| `editor.tree.replace` | Replace | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13099` | menu |
-| `editor.tree.scroll_to_selection` | Scroll To Selection | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13096` | menu |
-| `editor.tree.search` | Search | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13100` | menu |
-| `editor.tree.search_clear` | Search - Clear | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13113` | menu |
-| `editor.tree.search_next` | Search - Next | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13106` | menu |
-| `editor.tree.search_previous` | Search - Previous | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13107` | menu |
-| `editor.tree.search_select_all` | Search - Select All | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13108` | menu |
-| `editor.tree.tree_down` | Tree Down | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13084` | menu |
-| `editor.tree.tree_filter` | Tree Filter | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13114` | menu |
-| `editor.tree.tree_filter_attachments` | Tree Filter - Attachments | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13117` | menu |
-| `editor.tree.tree_filter_bones` | Tree Filter - Bones | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13115` | menu |
-| `editor.tree.tree_filter_slots` | Tree Filter - Slots | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13116` | menu |
-| `editor.tree.tree_up` | Tree Up | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13081` | menu |
+| `editor.tree.child` | Child | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.child_bone` | Child Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.collapse` | Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13100` | menu |
+| `editor.tree.expand` | Expand | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13097` | menu |
+| `editor.tree.expand_collapse` | Expand/Collapse | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13103` | menu |
+| `editor.tree.next_sibling` | Next Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.next_sibling_bone` | Next Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.parent` | Parent | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.parent_bone` | Parent Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.previous_sibling` | Previous Sibling | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.previous_sibling_bone` | Previous Sibling Bone | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13082` | menu |
+| `editor.tree.replace` | Replace | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13109` | menu |
+| `editor.tree.scroll_to_selection` | Scroll To Selection | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13106` | menu |
+| `editor.tree.search` | Search | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13110` | menu |
+| `editor.tree.search_clear` | Search - Clear | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13123` | menu |
+| `editor.tree.search_next` | Search - Next | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13116` | menu |
+| `editor.tree.search_previous` | Search - Previous | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13117` | menu |
+| `editor.tree.search_select_all` | Search - Select All | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13118` | menu |
+| `editor.tree.tree_down` | Tree Down | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13094` | menu |
+| `editor.tree.tree_filter` | Tree Filter | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13124` | menu |
+| `editor.tree.tree_filter_attachments` | Tree Filter - Attachments | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13127` | menu |
+| `editor.tree.tree_filter_bones` | Tree Filter - Bones | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13125` | menu |
+| `editor.tree.tree_filter_slots` | Tree Filter - Slots | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13126` | menu |
+| `editor.tree.tree_up` | Tree Up | existing | yes |  |  |  | yes | `editor/application/rig_controls.hpp:13091` | menu |
 
 #### Mesh
 
@@ -413,74 +413,74 @@ Total: **365** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `character.artwork` | Character Images | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:769` | menu |
-| `character.commit_pose` | Commit Bone Overrides to Setup | existing | yes | yes | Pose | Setup |  | `editor/application/rig_controls.hpp:850` | viewport-tools |
-| `character.length` | Character Bone Length | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:800` | menu |
-| `character.link` | Link Character… | existing | yes |  | Characters |  |  | `editor/application/rig_controls.hpp:747` | dialog |
-| `character.link_external` | Link External Character… | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:757` | dialog |
-| `character.make_unique` | Make Character Rig Unique… | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:815` | dialog |
-| `character.mesh_attachment` | Assign Character Mesh | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:771` | menu |
-| `character.pose_mode` | Pose Mode | existing | yes | yes | Pose | Setup |  | `editor/application/rig_controls.hpp:834` | viewport-tools |
-| `character.preview` | Preview Character… | existing | yes |  | Characters |  |  | `editor/application/rig_controls.hpp:761` | dialog |
-| `character.preview_external_animation` | Preview External Animation… | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:791` | dialog |
-| `character.refresh` | Refresh External Rig | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:777` | menu |
-| `character.reset_override` | Reset Character Bone | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:802` | menu |
-| `character.reset_pose` | Reset Pose | existing | yes | yes | Pose | Setup |  | `editor/application/rig_controls.hpp:868` | viewport-tools |
-| `character.reset_transform` | Reset Selected Transforms to Inherited | existing | yes |  | Bones and Objects |  |  | `editor/application/rig_controls.hpp:620` | menu |
-| `character.show_rigs` | Show Rig Assets | existing | yes |  | Characters |  |  | `editor/application/rig_controls.hpp:765` | menu |
-| `character.skin` | Character Skin | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:767` | menu |
-| `character.translation` | Character Bone Position | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:798` | menu |
-| `editor.general.next_skin` | Next Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:742` | menu |
-| `editor.general.previous_skin` | Previous Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:744` | menu |
-| `editor.new.new_skin` | New Skin | existing | yes |  | Skins | Setup |  | `editor/application/rig_controls.hpp:714` | menu |
-| `editor.new.new_slot` | New Slot | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:651` | menu |
-| `editor.selection.draw_order_bottom` | Draw Order Bottom | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:615` | menu |
-| `editor.selection.draw_order_down` | Draw Order Down | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:615` | menu |
-| `editor.selection.draw_order_down_5` | Draw Order Down (5) | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:615` | menu |
-| `editor.selection.draw_order_top` | Draw Order Top | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:615` | menu |
-| `editor.selection.draw_order_up` | Draw Order Up | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:615` | menu |
-| `editor.selection.draw_order_up_5` | Draw Order Up (5) | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:615` | menu |
-| `rig.aim_create` | Add One-Bone IK / Aim | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:636` | menu |
-| `rig.animate_order_bottom` | Animate Group to Back | existing | yes |  | Slots | Animate |  | `editor/application/rig_controls.hpp:602` | menu |
-| `rig.animate_order_top` | Animate Group to Front | existing | yes |  | Slots | Animate |  | `editor/application/rig_controls.hpp:599` | menu |
-| `rig.attach_image` | Attach to Bone… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:667` | dialog |
-| `rig.attachment_clipping` | New Clipping Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:677` | menu |
-| `rig.attachment_configure` | Image Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:709` | menu |
-| `rig.attachment_hitbox` | New Bounding Box Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:685` | menu |
-| `rig.attachment_mesh` | New Mesh Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:701` | dialog |
-| `rig.attachment_path` | New Bézier Path | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:669` | menu |
-| `rig.attachment_point` | New Point Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:694` | menu |
-| `rig.attachment_region` | New Region Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:699` | dialog |
-| `rig.bone_compensate` | Compensated Bone Transform… | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:504` | dialog |
-| `rig.bone_create` | New Bone | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:513` | menu |
-| `rig.bone_duplicate` | Duplicate | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:530` | menu |
-| `rig.bone_length` | Bone Length | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:554` | menu |
-| `rig.bone_visibility` | Toggle Selected Visibility | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:562` | menu |
-| `rig.clipping_configure` | Clipping Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:681` | menu |
-| `rig.constraint_configure` | Constraint Properties | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:647` | menu |
-| `rig.constraint_create` | Add Transform Constraint… | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:640` | dialog |
-| `rig.create` | New Skeleton | existing | yes |  |  |  |  | `editor/application/rig_controls.hpp:508` | menu |
-| `rig.draw_order` | Slot Draw Order | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:605` | menu |
-| `rig.duplicate` | Duplicate Rig… | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:804` | dialog |
-| `rig.hitbox_bounds` | Inspect Evaluated Bounds | existing | yes |  | Attachments |  |  | `editor/application/rig_controls.hpp:693` | menu |
-| `rig.hitbox_configure` | Bounding Box Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:689` | menu |
-| `rig.ik_create` | Add IK Constraint | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:638` | menu |
-| `rig.image_sequence` | Image Sequence | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:703` | menu |
-| `rig.path_configure` | Path Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:673` | menu |
-| `rig.path_constraint_create` | Add Path Constraint… | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:645` | dialog |
-| `rig.physics_constraint_create` | Add Physics Constraint | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:643` | menu |
-| `rig.point_coordinates` | Inspect Evaluated Point | existing | yes |  | Attachments |  |  | `editor/application/rig_controls.hpp:698` | menu |
-| `rig.reference_image` | New Reference Image… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:657` | dialog |
-| `rig.reference_visibility` | Toggle Reference Image Visibility | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:659` | view-button |
-| `rig.reparent` | Reparent Bone… | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:592` | dialog |
-| `rig.skin_configure` | Skin Properties | existing | yes |  | Skins | Setup |  | `editor/application/rig_controls.hpp:716` | menu |
-| `rig.skin_default` | Default Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:740` | menu |
-| `rig.skin_select` | Choose Skin… | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:727` | dialog |
-| `rig.slot_attachment` | Slot Image | existing | yes |  | Slots |  |  | `editor/application/rig_controls.hpp:720` | menu |
-| `rig.slot_configure` | Slot Properties | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:653` | menu |
-| `selection.delete` | Delete Selected Subtrees | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:853` | menu |
-| `selection.rename` | Rename | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:548` | menu |
-| `view.slot_color` | Slot Color | existing | yes |  | Panels |  |  | `editor/application/rig_controls.hpp:731` | menu |
+| `character.artwork` | Character Images | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:771` | menu |
+| `character.commit_pose` | Commit Bone Overrides to Setup | existing | yes | yes | Pose | Setup |  | `editor/application/rig_controls.hpp:852` | viewport-tools |
+| `character.length` | Character Bone Length | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:802` | menu |
+| `character.link` | Link Character… | existing | yes |  | Characters |  |  | `editor/application/rig_controls.hpp:749` | dialog |
+| `character.link_external` | Link External Character… | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:759` | dialog |
+| `character.make_unique` | Make Character Rig Unique… | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:817` | dialog |
+| `character.mesh_attachment` | Assign Character Mesh | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:773` | menu |
+| `character.pose_mode` | Pose Mode | existing | yes | yes | Pose | Setup |  | `editor/application/rig_controls.hpp:836` | viewport-tools |
+| `character.preview` | Preview Character… | existing | yes |  | Characters |  |  | `editor/application/rig_controls.hpp:763` | dialog |
+| `character.preview_external_animation` | Preview External Animation… | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:793` | dialog |
+| `character.refresh` | Refresh External Rig | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:779` | menu |
+| `character.reset_override` | Reset Character Bone | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:804` | menu |
+| `character.reset_pose` | Reset Pose | existing | yes | yes | Pose | Setup |  | `editor/application/rig_controls.hpp:870` | viewport-tools |
+| `character.reset_transform` | Reset Selected Transforms to Inherited | existing | yes |  | Bones and Objects |  |  | `editor/application/rig_controls.hpp:622` | menu |
+| `character.show_rigs` | Show Rig Assets | existing | yes |  | Characters |  |  | `editor/application/rig_controls.hpp:767` | menu |
+| `character.skin` | Character Skin | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:769` | menu |
+| `character.translation` | Character Bone Position | existing | yes |  | Characters | Setup |  | `editor/application/rig_controls.hpp:800` | menu |
+| `editor.general.next_skin` | Next Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:744` | menu |
+| `editor.general.previous_skin` | Previous Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:746` | menu |
+| `editor.new.new_skin` | New Skin | existing | yes |  | Skins | Setup |  | `editor/application/rig_controls.hpp:716` | menu |
+| `editor.new.new_slot` | New Slot | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:653` | menu |
+| `editor.selection.draw_order_bottom` | Draw Order Bottom | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:617` | menu |
+| `editor.selection.draw_order_down` | Draw Order Down | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:617` | menu |
+| `editor.selection.draw_order_down_5` | Draw Order Down (5) | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:617` | menu |
+| `editor.selection.draw_order_top` | Draw Order Top | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:617` | menu |
+| `editor.selection.draw_order_up` | Draw Order Up | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:617` | menu |
+| `editor.selection.draw_order_up_5` | Draw Order Up (5) | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:617` | menu |
+| `rig.aim_create` | Add One-Bone IK / Aim | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:638` | menu |
+| `rig.animate_order_bottom` | Animate Group to Back | existing | yes |  | Slots | Animate |  | `editor/application/rig_controls.hpp:604` | menu |
+| `rig.animate_order_top` | Animate Group to Front | existing | yes |  | Slots | Animate |  | `editor/application/rig_controls.hpp:601` | menu |
+| `rig.attach_image` | Attach to Bone… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:669` | dialog |
+| `rig.attachment_clipping` | New Clipping Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:679` | menu |
+| `rig.attachment_configure` | Image Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:711` | menu |
+| `rig.attachment_hitbox` | New Bounding Box Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:687` | menu |
+| `rig.attachment_mesh` | New Mesh Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:703` | dialog |
+| `rig.attachment_path` | New Bézier Path | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:671` | menu |
+| `rig.attachment_point` | New Point Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:696` | menu |
+| `rig.attachment_region` | New Region Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:701` | dialog |
+| `rig.bone_compensate` | Compensated Bone Transform… | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:506` | dialog |
+| `rig.bone_create` | New Bone | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:515` | menu |
+| `rig.bone_duplicate` | Duplicate | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:532` | menu |
+| `rig.bone_length` | Bone Length | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:556` | menu |
+| `rig.bone_visibility` | Toggle Selected Visibility | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:564` | menu |
+| `rig.clipping_configure` | Clipping Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:683` | menu |
+| `rig.constraint_configure` | Constraint Properties | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:649` | menu |
+| `rig.constraint_create` | Add Transform Constraint… | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:642` | dialog |
+| `rig.create` | New Skeleton | existing | yes |  |  |  |  | `editor/application/rig_controls.hpp:510` | menu |
+| `rig.draw_order` | Slot Draw Order | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:607` | menu |
+| `rig.duplicate` | Duplicate Rig… | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:806` | dialog |
+| `rig.hitbox_bounds` | Inspect Evaluated Bounds | existing | yes |  | Attachments |  |  | `editor/application/rig_controls.hpp:695` | menu |
+| `rig.hitbox_configure` | Bounding Box Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:691` | menu |
+| `rig.ik_create` | Add IK Constraint | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:640` | menu |
+| `rig.image_sequence` | Image Sequence | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:705` | menu |
+| `rig.path_configure` | Path Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:675` | menu |
+| `rig.path_constraint_create` | Add Path Constraint… | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:647` | dialog |
+| `rig.physics_constraint_create` | Add Physics Constraint | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:645` | menu |
+| `rig.point_coordinates` | Inspect Evaluated Point | existing | yes |  | Attachments |  |  | `editor/application/rig_controls.hpp:700` | menu |
+| `rig.reference_image` | New Reference Image… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:659` | dialog |
+| `rig.reference_visibility` | Toggle Reference Image Visibility | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:661` | view-button |
+| `rig.reparent` | Reparent Bone… | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:594` | dialog |
+| `rig.skin_configure` | Skin Properties | existing | yes |  | Skins | Setup |  | `editor/application/rig_controls.hpp:718` | menu |
+| `rig.skin_default` | Default Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:742` | menu |
+| `rig.skin_select` | Choose Skin… | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:729` | dialog |
+| `rig.slot_attachment` | Slot Image | existing | yes |  | Slots |  |  | `editor/application/rig_controls.hpp:722` | menu |
+| `rig.slot_configure` | Slot Properties | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:655` | menu |
+| `selection.delete` | Delete Selected Subtrees | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:855` | menu |
+| `selection.rename` | Rename | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:550` | menu |
+| `view.slot_color` | Slot Color | existing | yes |  | Panels |  |  | `editor/application/rig_controls.hpp:733` | menu |
 
 #### Settings
 
@@ -591,14 +591,14 @@ Total: **365** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `view.agent` | Agent | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3141` | menu |
+| `view.agent` | Agent | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3149` | menu |
 | `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:6122` | menu |
-| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3136` | menu |
+| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3144` | menu |
 | `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:6135` | menu |
-| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3139` | menu |
-| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3137` | menu |
-| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3135` | menu |
-| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3138` | menu |
+| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3147` | menu |
+| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3145` | menu |
+| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3143` | menu |
+| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3146` | menu |
 
 #### Workspace
 

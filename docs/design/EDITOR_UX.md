@@ -426,7 +426,7 @@ Click a row value to type at the playhead. Enter accepts, Tab accepts and opens 
 
 ## Empty project
 
-A project without objects shows its first steps in a bar below the viewport: a hint to drop PNG files, and the buttons Import PSD, New Skeleton, Open Project and Recent and Sample. The first object hides the bar, and Undo to an empty project shows it again.
+A project without objects shows its first steps in a bar below the viewport: a hint to drop PNG files, and the buttons Import PSD, New Skeleton, Open Project and Recent and Sample. Images are kept beside the project, so a project without a file asks where to save it when PNG files are dropped or a PSD is imported, and then goes on. Cancel adds nothing. The first object hides the bar, and Undo to an empty project shows it again.
 
 ## Names and deletion
 

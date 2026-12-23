@@ -1071,6 +1071,11 @@ class EditorWindow final : public QMainWindow {
         });
 #endif
         add("project.psd_import", "Import Layered PSD…", {}, [this] {
+            // The layers are kept beside the project, so a new project needs its place first.
+            if (viewport->project_path().isEmpty() && !save_file(false)) {
+                statusBar()->showMessage(QStringLiteral("No layers were imported. They are kept beside the project, so save it first."), 8000);
+                return;
+            }
             const auto session = viewport->project_session();
             const auto revision = viewport->document().revision();
             const auto file = QFileDialog::getOpenFileName(this, "Import Layered PSD", {}, "Photoshop PSD (*.psd)");
@@ -2242,6 +2247,7 @@ class EditorWindow final : public QMainWindow {
         remember_project();
         refresh_title();
     }
+  public:
     bool save_file(bool as) {
         auto path = viewport->project_path();
         if (as || path.isEmpty())
@@ -2257,6 +2263,7 @@ class EditorWindow final : public QMainWindow {
         refresh_title();
         return true;
     }
+  private:
     bool confirm_changes() {
         if (!viewport->project_dirty())
             return true;
@@ -3107,6 +3114,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             [&](foundation::ObjectId target, foundation::AnimationChannel channel) {
                 return animation_panel && animation_panel->keyed_here(target, channel);
             });
+        rig_controls->save_first = [&window] { return window.save_file(false); };
         animation_panel = new foundation::AnimationPanel(window, *viewport, actions);
         // Window tests neither read nor change the saved choice of the user.
         const bool window_test = std::ranges::any_of(arguments, [](const QString& value) { return value.endsWith("-smoke"); });

@@ -85,6 +85,8 @@ namespace foundation {
 /// Thin native inspector for the authoritative project commands.
 class RigControls {
   public:
+    /// Asks where to save a project that has no file yet. Returns whether it was saved.
+    std::function<bool()> save_first;
     RigControls(QMainWindow& window, Viewport& viewport, input::ActionRegistry& actions,
                 std::function<bool()> animating,
                 std::function<bool(ObjectId, AnimationChannel)> keyed_here)
@@ -6995,10 +6997,18 @@ class RigControls {
         const auto says = [&](const char* message) { return window_.statusBar()->currentMessage().contains(message); };
         // Refused drops change neither the project nor its folder.
         const auto start = project.revision();
-        if (!drop({arm}, {}) || !says("Save the project") || project.revision() != start) return fail(__LINE__);
+        // A project without a file asks for its place. Cancel adds nothing, and saving goes on with the images.
         const auto path = directory.filePath("Drop.dynamo");
+        const auto ask = std::exchange(save_first, [] { return false; });
+        const bool refused = drop({arm}, {}) && says("save it first") && project.revision() == start;
+        save_first = [&] { return viewport_.save_project(path); };
+        const bool added = drop({arm}, {}) && project.traversal().size() == 1 && project.undo() && project.traversal().empty();
+        save_first = ask;
+        if (!ask || !refused || !added || !QFile::remove(directory.filePath("Images/arm.png")) ||
+            !QDir(directory.path()).rmdir("Images")) return fail(__LINE__);
+        const auto before_drops = project.revision();
         if (!viewport_.save_project(path) || !drop({outside.filePath("notes.txt")}, {}, false) ||
-            !drop({arm, broken}, {}) || !says("broken.png is not a readable PNG") || project.revision() != start ||
+            !drop({arm, broken}, {}) || !says("broken.png is not a readable PNG") || project.revision() != before_drops ||
             QFileInfo::exists(directory.filePath("Images"))) return fail(__LINE__);
         const auto shown_at = [&](ObjectId id, Vector2 world, Vector2 size) {
             viewport_.prepare_authoring_frame();
@@ -7019,7 +7029,7 @@ class RigControls {
                 record->local == Transform2D{{}, world} && std::ranges::contains(viewport_.rendered_attachments(), id);
         };
         // A dropped image needs no rig and asks nothing. One undo step removes it.
-        if (!drop({arm}, {20, 15}) || project.revision() != start + 1 || !pick_bar_->isHidden()) return fail(__LINE__);
+        if (!drop({arm}, {20, 15}) || project.revision() != before_drops + 1 || !pick_bar_->isHidden()) return fail(__LINE__);
         const auto first = viewport_.selected_object();
         if (!loose_at(first, {20, 15}) || project.children({}).size() != 1 || !says("Drag it onto a bone") ||
             !QFileInfo::exists(directory.filePath("Images/arm.png")) || !project.undo() || !project.children({}).empty() ||
@@ -13983,8 +13993,10 @@ class RigControls {
             say(QStringLiteral("Images are added to the setup. Open Rig and end Test pose or the character preview."));
             return {};
         }
+        // Images are kept beside the project, so a new project needs its place first.
+        if (viewport_.project_path().isEmpty() && save_first) static_cast<void>(save_first());
         if (viewport_.project_path().isEmpty()) {
-            say(QStringLiteral("Save the project before you add images."));
+            say(QStringLiteral("No images were added. They are kept beside the project, so save it first."));
             return {};
         }
         for (const auto& file : files) {

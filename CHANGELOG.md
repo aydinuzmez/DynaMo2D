@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A project without a file asks where to save it when you drop PNG files or import a PSD, and then adds the images. Before, the drop was refused.
 - Selected animation keys are edited in the Inspector instead of a window. The **Key** section shows the frame, value, interpolation and Bézier handles, each change is one undo step, and the character stays in view. A double click on a key goes straight to its value.
 - The hierarchy has an **Images** folder with small pictures of the project images. Drag one, or a PNG from the file manager, into the viewport. The image stays loose where you drop it, at its own size, and one undo removes it. Drag it in the hierarchy onto a bone or slot, or use Attach to Bone, when it is ready, and it keeps its place. A folder image can also go straight onto a bone or slot row. A file from outside the project folder is copied into the project.
 - The Animation panel no longer opens windows for a name or a number. New Animation creates the clip at once, and names, playback speed, audio start and crossfades are asked in a line of the panel.
