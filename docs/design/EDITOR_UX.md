@@ -231,6 +231,16 @@ or the centralized `InputRouter` input model.
   when playback starts or when nothing that can be animated is selected.
 - **New Empty Track** opens the same list and adds the track without a key.
 
+### Answer a question of the Animation panel
+
+- **New Animation** creates the clip at once and opens it. A line at the bottom of the panel offers its name for typing.
+  Escape keeps the suggested name.
+- **Playback Speed**, **Audio Timing** and **Crossfade to Clip** ask in the same line. Enter applies the answer and Escape
+  drops it. A refused answer keeps the line open and shows the reason.
+- **Set Duration** and **Frames Per Second** focus their numbers in the header. The line asks for them when the header has
+  no room. The length is in frames.
+- **Insert or Update Key** keys the active channel with its current value and focuses the value in the Inspector.
+
 ### Set ghost poses and preview a mix
 
 - **Ghost Skeleton Options** opens a bar below the viewport and shows the ghosts when they are off. Every change shows on

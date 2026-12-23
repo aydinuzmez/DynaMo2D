@@ -4,6 +4,7 @@
 
 - Selected animation keys are edited in the Inspector instead of a window. The **Key** section shows the frame, value, interpolation and Bézier handles, each change is one undo step, and the character stays in view. A double click on a key goes straight to its value.
 - The hierarchy has an **Images** folder with small pictures of the project images. Drag one, or a PNG from the file manager, into the viewport. The image stays loose where you drop it, at its own size, and one undo removes it. Drag it in the hierarchy onto a bone or slot, or use Attach to Bone, when it is ready, and it keeps its place. A folder image can also go straight onto a bone or slot row. A file from outside the project folder is copied into the project.
+- The Animation panel no longer opens windows for a name or a number. New Animation creates the clip at once, and names, playback speed, audio start and crossfades are asked in a line of the panel.
 - Ghost pose settings and the animation mix preview are now bars below the viewport, so every change shows on the uncovered character.
 - Add Property is now a searchable list inside the Animation panel instead of a window. It stays open, so several properties can be added one after another.
 - Several selected keys can now be moved by frames and spread by a factor in the Inspector. The two windows for this are gone.

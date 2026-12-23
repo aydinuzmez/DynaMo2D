@@ -9,6 +9,7 @@
 #include <QFile>
 #include "animation_panel.hpp"
 #include "event_section.hpp"
+#include "inline_prompt.hpp"
 #include "key_section.hpp"
 #include "property_picker.hpp"
 #include "property_rows.hpp"
@@ -38,7 +39,6 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QImage>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QAccessible>
@@ -1798,6 +1798,11 @@ struct AnimationPanel::State {
     QAction* add_property_menu{};
     PropertyPicker* property_picker{};
     QPointer<SettingsBar> ghost_bar, mix_bar;
+    InlinePrompt* prompt{};
+    /// The project and clip that the open prompt belongs to.
+    std::pair<std::uint64_t, ObjectId> prompt_context;
+    /// The last refusal, for the prompt that caused it.
+    QString refusal;
     /// The clips that the mix preview offers, and the state they belong to.
     std::vector<std::shared_ptr<const CompiledAnimation>> mix_choices;
     std::tuple<std::uint64_t, Revision, ObjectId> mix_context;
@@ -2032,6 +2037,7 @@ struct AnimationPanel::State {
     std::function<void(AnimationPanel::SetupPreview)> setup_preview_changed;
     static constexpr int notice_ms = 4500;
     void reject_timing(const QString& message) {
+        refusal = message;
         status->setText(message);
         if (auto* window = qobject_cast<QMainWindow*>(panel.window()))
         {
@@ -2039,6 +2045,30 @@ struct AnimationPanel::State {
             window->statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + notice_ms);
             window->statusBar()->showMessage(message, notice_ms);
         }
+    }
+    /// Asks in the panel instead of a window. The commit returns the problem, or an empty text.
+    void ask(InlinePrompt::Request request) {
+        prompt_context = {viewport.project_session(), id};
+        prompt->open(std::move(request));
+    }
+    /// Runs a change and returns why it was refused, or an empty text.
+    QString refused(const std::function<void()>& change) {
+        refusal.clear();
+        change();
+        return std::exchange(refusal, {});
+    }
+    /// Focuses a number of the header, or asks for it when the header has no room for it.
+    void edit_time_field(std::size_t field, const QString& label, const QString& note) {
+        if (!animating() || !data) return;
+        auto* number = time_fields[field];
+        if (number->isVisible()) {
+            number->setFocus(Qt::OtherFocusReason);
+            number->selectAll();
+            return;
+        }
+        ask({label, number->text(), note, {}, "Apply", [this, field](const QString& text, int) {
+            return refused([&] { apply_time_field(field, text); });
+        }});
     }
     void reject_at(const QString& message, const QString& channel, AnimationTick tick, bool source_frame = false) {
         const auto frame = static_cast<double>(tick) * data->frames_per_second / animation_ticks_per_second;
@@ -2354,16 +2384,17 @@ struct AnimationPanel::State {
         if (!master_clip_context() || !data) return;
         const auto record = viewport.document().object(id);
         if (!record || !record->asset) return;
-        const auto session = viewport.project_session();
-        const auto stamp = viewport.document().revision();
-        const auto clip = id;
-        bool accepted = false;
-        const auto seconds = QInputDialog::getDouble(&panel, "Audio Timing", "Start time (seconds)",
-            static_cast<double>(data->audio_offset) / animation_ticks_per_second, -86400, 86400, 6, &accepted);
-        if (!accepted || session != viewport.project_session() || stamp != viewport.document().revision() || clip != id) return;
-        auto changed = *data;
-        changed.audio_offset = static_cast<AnimationTick>(std::llround(seconds * animation_ticks_per_second));
-        edit(UpdateRig{id, changed});
+        ask({"Audio start", QString::number(static_cast<double>(data->audio_offset) / animation_ticks_per_second, 'g', 10),
+             "Seconds from the start of the clip. A negative time skips the start of the sound.", {}, "Apply",
+             [this](const QString& text, int) -> QString {
+                 const auto seconds = parse_number(text);
+                 if (!seconds || std::abs(*seconds) > 86400) return "Enter a time from -86400 to 86400 seconds.";
+                 if (!master_clip_context()) return "Pause on a clip of this project first.";
+                 auto changed = *data;
+                 changed.audio_offset = static_cast<AnimationTick>(std::llround(*seconds * animation_ticks_per_second));
+                 if (changed.audio_offset == data->audio_offset) return {};
+                 return refused([&] { edit(UpdateRig{id, std::move(changed)}); });
+             }});
     }
     void export_audio() {
         if (!audio || !data) return;
@@ -2657,6 +2688,7 @@ struct AnimationPanel::State {
                                 static_cast<double>(transition_progress) /
                                     static_cast<double>(transition_ticks));
         show_mix();
+        if (prompt && prompt_context != std::pair{viewport.project_session(), id}) prompt->close_prompt();
         if (ghost_bar && !animating()) ghost_bar->close_bar();
         refresh_time_fields();
         refresh_mode_state();
@@ -3440,35 +3472,35 @@ struct AnimationPanel::State {
         });
     }
     void crossfade() {
-        if (!animating() || !compiled)
-            return;
-        std::vector<std::shared_ptr<const CompiledAnimation>> choices;
+        if (!animating() || !compiled) return;
+        std::vector<ObjectId> targets;
         QStringList names;
         for (const auto candidate : ids) {
-            if (candidate == id)
-                continue;
-            const auto result = compile_animation(viewport.document(), candidate);
-            if (result && (*result)->clip().rig == compiled->clip().rig) {
-                choices.push_back(*result);
-                names.push_back(QString::fromStdString(viewport.document().object(candidate)->name));
-            }
+            const auto record = viewport.document().object(candidate);
+            const auto* animation = record ? std::get_if<AnimationDefinition>(&record->rig) : nullptr;
+            if (candidate == id || !animation || animation->rig != compiled->clip().rig) continue;
+            targets.push_back(candidate);
+            names.push_back(QString::fromStdString(record->name));
         }
-        if (choices.empty())
-            return;
-        bool ok = false;
-        const auto target =
-            QInputDialog::getItem(&panel, "Transition", "Target Animation", names, 0, false, &ok);
-        if (!ok)
-            return;
-        const auto seconds =
-            QInputDialog::getDouble(&panel, "Transition", "Duration in seconds", 0.3, 0.01, 60, 3, &ok);
-        if (!ok)
-            return;
-        incoming = choices[static_cast<std::size_t>(names.indexOf(target))];
+        if (targets.empty()) return reject_timing("No other animation of this rig to crossfade to.");
+        ask({"Crossfade to", QString::number(0.3), "Seconds, from 0.01 to 60", names, "Play",
+             [this, targets](const QString& text, int choice) -> QString {
+                 const auto seconds = parse_number(text);
+                 if (!seconds || *seconds < 0.01 || *seconds > 60) return "Enter a time from 0.01 to 60 seconds.";
+                 if (choice < 0 || !animating() || !compiled) return "Choose an animation.";
+                 const auto target = compile_animation(viewport.document(), targets[static_cast<std::size_t>(choice)]);
+                 if (!target) return "This animation cannot be played.";
+                 start_crossfade(*target, std::llround(*seconds * animation_ticks_per_second));
+                 return {};
+             }});
+    }
+    void start_crossfade(std::shared_ptr<const CompiledAnimation> target, AnimationTick length) {
+        if (mix_bar) mix_bar->close_bar();
+        incoming = std::move(target);
         incoming_clock.bind(incoming);
         incoming_clock.repeat(looping);
         incoming_clock.play();
-        transition_ticks = std::llround(seconds * 48000);
+        transition_ticks = length;
         transition_progress = 0;
         playback.play();
         clock.restart();
@@ -3648,32 +3680,25 @@ struct AnimationPanel::State {
         const auto& track = data->tracks[static_cast<std::size_t>(index)];
         edit(EditAnimationKeys{id, {{track.target, track.channel, key.id, std::move(key)}}});
     }
+    /// Keys the active channel at the playhead with its current value, and focuses the value in the Inspector.
     void insert() {
-        if (!animating() || !data || channel_index() < 0)
-            return;
+        if (!animating() || !data || channel_index() < 0) return;
+        // Pausing can move the playhead to a frame.
+        pause_playback();
         const auto& track = data->tracks[static_cast<std::size_t>(channel_index())];
-        if (track.channel == AnimationChannel::attachment)
-            return;
+        if (track.channel == AnimationChannel::physics_reset)
+            return reject_timing("Use Key Physics Reset for this channel.");
         const auto next = viewport.document().animation_key_watermark(id);
-        if (next == std::numeric_limits<std::uint64_t>::max())
-            return;
+        const auto record = viewport.document().object(track.target);
+        if (!record || next == std::numeric_limits<std::uint64_t>::max()) return;
         const auto existing = std::ranges::find(track.keys, playback.time(), &AnimationKey::time);
-        const auto start = sample_animation_number(track, playback.time()).value_or(0);
-        bool accepted = false;
-        const auto value =
-            QInputDialog::getDouble(&panel, "Animation Key", "Value", start, -1e10, 1e10, 5, &accepted);
-        if (!accepted)
-            return;
-        const bool discrete =
-            track.channel == AnimationChannel::draw_order || track.channel == AnimationChannel::ik_bend ||
-            track.channel == AnimationChannel::physics_reset ||
-            (track.channel >= AnimationChannel::sequence_index && track.channel <= AnimationChannel::sequence_mode);
-        auto key = existing == track.keys.end()
-                       ? AnimationKey{next + 1, playback.time(), value,
-                                      discrete ? Interpolation::stepped : Interpolation::linear}
-                       : *existing;
-        key.value = value;
-        key_edit(std::move(key));
+        const auto key = existing == track.keys.end() ? next + 1 : existing->id;
+        if (existing == track.keys.end() &&
+            !refused([&] { key_edit(sample_key(track, *record, key)); }).isEmpty()) return;
+        selected_keys = {key};
+        timeline->selected_event.reset();
+        draw();
+        edit_keys();
     }
     bool key_pending(std::span<const AnimationPreviewValue> only = {}) {
         if (!animating() || !data || pending.empty())
@@ -4135,11 +4160,11 @@ struct AnimationPanel::State {
                 return reject_timing("An external character uses the clips of its own project. Select a rig in this project.");
         const auto rig = new_clip_rig();
         if (!rig) return reject_timing("Select a rig, then create an animation.");
-        bool ok = false;
-        const auto name =
-            QInputDialog::getText(&panel, "Animation", "Name", QLineEdit::Normal, "Animation", &ok);
-        if (!ok || name.isEmpty())
-            return;
+        std::set<QString> used;
+        for (const auto clip : ids)
+            if (const auto record = viewport.document().object(clip)) used.insert(QString::fromStdString(record->name));
+        QString name = "Animation";
+        for (int number = 2; used.contains(name); ++number) name = QStringLiteral("Animation %1").arg(number);
         const auto result = viewport.document().execute(
             CreateObject{name.toStdString(), {}, {}, {}, AnimationDefinition{*rig, 48000, 24}});
         if (!result) return reject_timing(QString::fromStdString(result.error().detail));
@@ -4147,6 +4172,14 @@ struct AnimationPanel::State {
         panel.refresh();
         if (!animating())
             mode();
+        // The clip is ready. The name can be typed at once, or left as it is.
+        ask({"Animation name", name, {}, {}, "Rename", [this, clip = id](const QString& text, int) -> QString {
+            const auto record = viewport.document().object(clip);
+            const auto changed = text.trimmed().toStdString();
+            if (changed.empty()) return "Enter a name.";
+            if (!record || record->name == changed) return {};
+            return refused([&] { edit(RenameObject{clip, changed}); });
+        }});
     }
     void track() {
         if (animating() && data) open_property_picker(true);
@@ -4429,17 +4462,6 @@ struct AnimationPanel::State {
             entry.value->time = anchor + whole * units + fraction;
         }
         return retime_problem(std::move(edits));
-    }
-    void duration() {
-        if (!animating() || !data)
-            return;
-        bool ok = false;
-        const auto seconds =
-            QInputDialog::getDouble(&panel, "Clip Duration", "Seconds",
-                                    static_cast<double>(data->duration) / 48000, 0, 360000, 4, &ok);
-        if (!ok)
-            return;
-        set_duration(std::llround(seconds * 48000));
     }
     void set_duration(AnimationTick duration) {
         if (duration == data->duration) return;
@@ -4940,6 +4962,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     s.channels->hide();
     layout->addWidget(tabs, 1);
+    s.prompt = new InlinePrompt(panel);
+    s.prompt->closed = [&s] {
+        (s.timeline->isVisible() ? s.timeline : s.curve)->setFocus(Qt::OtherFocusReason);
+    };
+    layout->addWidget(s.prompt);
     s.property_picker = new PropertyPicker(panel, {
         [&s](std::size_t row) { s.add_picked_property(row); },
         [&s, panel, tabs, channel_pane] {
@@ -5110,17 +5137,9 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.draw();
     });
     panel_menu->setMenu(panel_commands);
-    static_cast<void>(registry.add({"animation.frame_rate", "Frames Per Second…", {}, {},
-        input::InputContext::global, false, false, [&s, panel](input::Trigger) {
-            if (!s.data) return;
-            const auto clip = s.id;
-            const auto revision = s.viewport.document().revision();
-            bool ok = false;
-            const int fps = QInputDialog::getInt(panel, "Frames Per Second", "Frames per second",
-                static_cast<int>(s.data->frames_per_second), 1, 1000, 1, &ok);
-            if (!ok || !s.animating() || !s.data || clip != s.id || revision != s.viewport.document().revision() ||
-                s.data->frames_per_second == static_cast<unsigned>(fps)) return;
-            s.set_frame_rate(static_cast<unsigned>(fps));
+    static_cast<void>(registry.add({"animation.frame_rate", "Frames Per Second", {}, {},
+        input::InputContext::global, false, false, [&s](input::Trigger) {
+            s.edit_time_field(4, "Frame rate", "Frames per second, from 1 to 1000");
         }, [&s] { return s.data.has_value(); }, input::EditorMode::animate}));
     connect(panel_commands, &QMenu::aboutToShow, this, [&registry] { registry.refresh_availability(); });
     add("animation.focus_playhead", "Center Playhead", {}, {}, [&s] {
@@ -5161,16 +5180,16 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         input::EditorMode::animate);
     add("animation.key_tracks", "Key Selected Channels", {}, {}, [&s] { s.key_scope(3); });
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
-    add("animation.create", "New Animation…", "New", "New Animation", [&s] { s.create(); });
+    add("animation.create", "New Animation", "New", "New Animation", [&s] { s.create(); });
     registry.menu(*menu, {"animation.events", "New Event", {}, {}, input::InputContext::global,
         false, false, [&s](input::Trigger) { s.add_event(); }, [&s] { return s.data.has_value(); },
         input::EditorMode::animate});
     add("animation.audio_import", "Import Audio Reference…", {}, {}, [&s] { s.import_audio(); });
-    add("animation.audio_offset", "Audio Timing…", {}, {}, [&s] { s.offset_audio(); });
+    add("animation.audio_offset", "Audio Timing", {}, {}, [&s] { s.offset_audio(); });
     add("animation.audio_remove", "Remove Audio Reference", {}, {}, [&s] { s.set_audio_reference({}, 0); });
     add("animation.audio_export", "Export Timeline Audio…", {}, {}, [&s] { s.export_audio(); });
     add("animation.track", "New Empty Track", {}, {}, [&s] { s.track(); });
-    add("animation.key", "Insert or Update Key…", {}, {}, [&s] { s.insert(); });
+    add("animation.key", "Insert or Update Key", {}, {}, [&s] { s.insert(); });
     add("animation.curve", "Key Properties", {}, {}, [&s] { s.edit_keys(); });
     for (const auto& [label, suffix, kind] : {
              std::tuple{"Stepped", "stepped", Interpolation::stepped},
@@ -5205,7 +5224,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.refresh_mode_state();
         s.actions.refresh_availability();
     }, std::nullopt, true, [&s] { return s.snap; });
-    add("animation.duration", "Set Duration…", {}, {}, [&s] { s.duration(); });
+    add("animation.duration", "Set Duration", {}, {}, [&s] { s.edit_time_field(3, "Clip length", "Frames"); });
     add("animation.remove_track", "Remove Track", {}, {}, [&s] { s.remove_track(); });
     add("animation.play_forward", "Play Forward", "Playback", "Play Forward", [&s] {
         if (s.animating() || s.preview_offered)
@@ -5223,7 +5242,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.ghost_options", "Ghost Skeleton Options", {}, {}, [&s] { s.open_ghost_settings(); },
         input::EditorMode::animate);
     add("animation.mix_preview", "Preview Animation Mix", {}, {}, [&s] { s.preview_mix(); }, input::EditorMode::animate);
-    add("animation.transition", "Crossfade to Clip…", {}, {}, [&s] { s.crossfade(); });
+    add("animation.transition", "Crossfade to Clip", {}, {}, [&s] { s.crossfade(); });
     add("animation.loop_start", "Set Loop Start", "Dopesheet", "Set Loop Start",
         [&s] { s.set_loop_marker(false); });
     add("animation.loop_end", "Set Loop End", "Dopesheet", "Set Loop End", [&s] { s.set_loop_marker(true); });
@@ -5247,11 +5266,14 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         s.timer.start();
         s.draw();
     });
-    add("animation.playback_speed", "Playback Speed…", "Playback", "Playback Speed", [&s] {
-        bool ok = false;
-        const auto speed = QInputDialog::getDouble(&s.panel, "Playback Speed", "Speed multiplier",
-            s.playback_speed, 0.05, 8.0, 3, &ok);
-        if (ok) s.save_playback_speed(speed);
+    add("animation.playback_speed", "Playback Speed", "Playback", "Playback Speed", [&s] {
+        s.ask({"Playback speed", QString::number(s.playback_speed), "1 is normal speed. From 0.05 to 8", {}, "Apply",
+               [&s](const QString& text, int) -> QString {
+                   const auto speed = parse_number(text);
+                   if (!speed || *speed < 0.05 || *speed > 8) return "Enter a speed from 0.05 to 8.";
+                   s.save_playback_speed(*speed);
+                   return {};
+               }});
     });
     add("animation.key_visibility", "Key Visibility", "Timeline", "Key Visibility", [&s] {
         if (auto* button = s.key_visibility_menu) button->popup(QCursor::pos());
@@ -5636,13 +5658,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         return item;
     };
     auto* frame_item = header_number(TimelineLayout::frame_group, 0, "Frame", "Current frame");
-    connect(frame_item, &QAction::triggered, this, [this, &s] {
-        if (!s.animating() || !s.data) return;
-        bool ok = false;
-        const auto text = QInputDialog::getText(this, "Current Frame", "Frame", QLineEdit::Normal,
-                                                s.time_fields[0]->text(), &ok);
-        if (ok) s.apply_time_field(0, text);
-    });
+    connect(frame_item, &QAction::triggered, this, [&s] { s.edit_time_field(0, "Current frame", "Frame"); });
     connect(header_number(TimelineLayout::settings_group, 3, "Length", "Clip length in frames"), &QAction::triggered,
             this, [&registry] { static_cast<void>(registry.invoke("animation.duration")); });
     connect(header_number(TimelineLayout::settings_group, 4, "FPS", "Frames per second"), &QAction::triggered,
@@ -6843,13 +6859,10 @@ bool AnimationPanel::exercise_audio() {
         s.viewport.document().object(clip) != attached) return fail(__LINE__);
     refresh();
     if (!s.audio || !s.emit_audio(0, false, true) || !s.emit_audio(24000, true, true)) return fail(__LINE__);
-    QTimer::singleShot(0, &lifetime, [] {
-        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-            dialog->setDoubleValue(0.25);
-            dialog->accept();
-        }
-    });
-    if (!s.actions.invoke("animation.audio_offset") || !s.data || s.data->audio_offset != 12000 ||
+    if (!s.actions.invoke("animation.audio_offset") || QApplication::activeModalWidget() || s.prompt->isHidden())
+        return fail(__LINE__);
+    type_key_field(*s.prompt->findChild<QLineEdit*>("dynamo.timeline.prompt.text"), "0,25");
+    if (!s.prompt->isHidden() || !s.data || s.data->audio_offset != 12000 ||
         s.timeline->audio_offset != 12000 || s.emit_audio(0, false, true) ||
         !s.emit_audio(12000, false, true)) return fail(__LINE__);
     const auto timed = s.viewport.document().object(clip);
@@ -8434,14 +8447,26 @@ bool AnimationPanel::exercise_timeline_header() {
     s.viewport.select_object(s.id);
     const auto rig = s.data->rig;
     const auto count = s.ids.size();
-    QTimer::singleShot(0, this, [] {
-        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-            dialog->setTextValue("Wave");
-            dialog->accept();
-        }
-    });
-    if (!s.actions.invoke("animation.create") || s.ids.size() != count + 1 || !s.data || s.data->rig != rig ||
-        s.clip_picker->currentText() != "Wave" || !s.actions.invoke("history.undo")) return fail(__LINE__);
+    // A new clip opens at once. Its name is asked in the panel, and an empty one is refused.
+    if (!s.actions.invoke("animation.create") || QApplication::activeModalWidget() || s.ids.size() != count + 1 ||
+        !s.data || s.data->rig != rig || !s.clip_picker->currentText().startsWith("Animation") || s.prompt->isHidden())
+        return fail(__LINE__);
+    auto* prompt_text = s.prompt->findChild<QLineEdit*>("dynamo.timeline.prompt.text");
+    auto* prompt_note = s.prompt->findChild<QLabel*>("dynamo.timeline.prompt.note");
+    if (!prompt_text || !prompt_note) return fail(__LINE__);
+    type_key_field(*prompt_text, " ");
+    if (s.prompt->isHidden() || prompt_note->text() != "Enter a name.") return fail(__LINE__);
+    type_key_field(*prompt_text, "Wave");
+    if (!s.prompt->isHidden() || s.clip_picker->currentText() != "Wave" || !s.actions.invoke("history.undo") ||
+        s.ids.size() != count + 1 || !s.actions.invoke("history.undo") || s.ids.size() != count) return fail(__LINE__);
+    // Escape drops the text, and a refused speed keeps the line open.
+    const auto speed = s.playback_speed;
+    if (!s.actions.invoke("animation.playback_speed") || s.prompt->isHidden()) return fail(__LINE__);
+    type_key_field(*prompt_text, "9");
+    if (s.prompt->isHidden() || s.playback_speed != speed) return fail(__LINE__);
+    QKeyEvent drop(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(prompt_text, &drop);
+    if (!s.prompt->isHidden() || s.playback_speed != speed) return fail(__LINE__);
     s.clips->setCurrentIndex(active);
     s.selected_keys.clear();
     s.seek(0);
@@ -8629,13 +8654,12 @@ bool AnimationPanel::exercise_timeline_layout() {
             if (!s.actions.invoke("history.undo")) return fail(__LINE__);
         if (project.object(clip) != original) return fail(__LINE__);
         const int fps = s.data->frames_per_second == 30 ? 24 : 30;
-        QTimer::singleShot(0, this, [fps] {
-            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                dialog->setIntValue(fps);
-                dialog->accept();
-            }
-        });
-        if (!s.actions.invoke("animation.frame_rate") || !s.data ||
+        if (!s.actions.invoke("animation.frame_rate") || QApplication::activeModalWidget()) return fail(__LINE__);
+        // The header shows the rate when it has room for it.
+        type_key_field(s.prompt->isHidden() ? static_cast<QLineEdit&>(*s.time_fields[4])
+                                            : *s.prompt->findChild<QLineEdit*>("dynamo.timeline.prompt.text"),
+                       QString::number(fps));
+        if (!s.data ||
             s.data->frames_per_second != static_cast<unsigned>(fps)) return fail(__LINE__);
         const auto changed = project.object(clip);
         if (changed == original || !project.undo() || project.object(clip) != original ||
