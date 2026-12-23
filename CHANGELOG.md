@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Windows build compiles the MCP server again. Comparing a JSON value with a string view was ambiguous for MSVC.
 - The hierarchy is calmer: one line above the rows, dim icons, eyes only where they are needed, and a grey note that tells "Hand" and "Hand Back" apart. The type filter, Expand All and Collapse All are inside the search field, Escape empties the search, and the selected row stays in view when a tab has less room.
 - Rotating a bone under a turned parent keys only its rotation. A rounding error in the position used to add Local X and Local Y keys as well.
 - **Undo** and **Redo** name what the step changed, such as **Undo Edit Slot** or **Undo Transform Bones**, and their buttons show the same text.

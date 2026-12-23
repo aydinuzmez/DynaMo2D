@@ -460,7 +460,7 @@ public:
         } else if (method == "resources/list") {
             result = {{"resources", Json::array({{{"uri", uri}, {"name", "Project snapshot"},
                                                    {"mimeType", "application/json"}}})}};
-        } else if (method == "resources/read" && params.value("uri", Json{}) == uri) {
+        } else if (method == "resources/read" && params.value("uri", Json{}) == Json(uri)) {
             try {
                 refresh();
             } catch (const mcp::Refusal& refusal) {

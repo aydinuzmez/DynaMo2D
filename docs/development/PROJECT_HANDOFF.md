@@ -93,6 +93,10 @@ Local and not pushed: a clip edit keeps only the changed keys, tracks and events
 
 Native macOS ARM64 Release on `b994405` passed 70 of 70 on the first attempt, with no input during the run. It covers the draw order list, the larger history and the smaller clip steps. The owner approved a push of these commits when Foundation run 51426863708 has ended.
 
+Foundation run 51426863708 on `6d59b1b` failed on 2026-12-23. The headless job passed. The editor job built Dawn and Qt from source for 77 minutes and then stopped on a compile error: `mcp_server.cpp` compared a JSON value with a string view, which is ambiguous for MSVC. The fix is local and not verified on Windows. The last Windows editor pass is `4a84ce5`.
+
+Local on 2026-12-23 and not pushed: undo step names, the Hierarchy panel title, one rotation key instead of three when a bone turns under a turned parent, and the calm hierarchy ([layout](../design/EDITOR_LAYOUT.md#hierarchy)). Background passed 180 of 180 and the windowless editor checks passed except three that also fail there without these changes. A native run is outstanding.
+
 Local and not pushed, made after that native run: the left panel is titled Hierarchy, by owner request, and Undo and Redo name what a step changed. Background passed 179 of 179 on macOS ARM64 Release. A temporary probe without a window showed the new names on both buttons after a real edit. The new button check in `ProjectBar::exercise` did not run, because the function needs the native macOS menu before it. NOT VERIFIED: a native window test on these two changes, and Windows.
 
 ### Test routine
