@@ -136,10 +136,11 @@ void OrderedList::show_items() {
     list_->clear();
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const auto& text = items_[i].first;
-        auto* item = new QListWidgetItem(options_.ordered ? QStringLiteral("%1. %2").arg(i + 1).arg(text) : text, list_);
+        const bool numbered = options_.ordered && !options_.arrange_only;
+        auto* item = new QListWidgetItem(numbered ? QStringLiteral("%1. %2").arg(i + 1).arg(text) : text, list_);
         item->setData(Qt::UserRole, static_cast<int>(i));
         // A narrow panel cuts long names.
-        if (!options_.ordered || options_.arrange_only) item->setToolTip(text);
+        if (!numbered) item->setToolTip(text);
         if (options_.arrange_only) item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
     }
 }

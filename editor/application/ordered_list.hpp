@@ -36,7 +36,7 @@ class OrderedList final : public QWidget {
         /// Numbers the entries and offers to move them. Turn off where the order has no meaning.
         bool ordered = true;
         /// The entries are given and only their order changes, also by dragging. Hides the add and remove buttons.
-        /// Several entries can be selected and move together.
+        /// Several entries can be selected and move together. The entries have no numbers.
         bool arrange_only = false;
         /// Adds an entry behind the current one in place of a menu of choices. The owner writes the project.
         std::function<void()> create{};

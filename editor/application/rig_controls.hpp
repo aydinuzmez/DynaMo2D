@@ -2894,13 +2894,14 @@ class RigControls {
         const auto order_of = [&](ObjectId id) { return std::get<SlotDefinition>(project.object(id)->rig).order; };
         // The Inspector lists every slot of the rig. The arrows and a drag change the order.
         if (!actions_.invoke("rig.draw_order") || QApplication::activeModalWidget() || slot_order_->isHidden() ||
-            slot_order_->list().count() != 3 || slot_order_->list().currentRow() != 0 || !slot_order_->add().isHidden() ||
+            slot_order_->list().count() != 3 || slot_order_->list().currentRow() != 1 ||
+            slot_order_->list().item(0)->text() != "Auxiliary slot" || !slot_order_->add().isHidden() ||
             !slot_order_->remove().isHidden()) return fail(__LINE__);
         // Both selected slots move together in one undo step and stay selected.
-        slot_order_->down().click();
+        slot_order_->up().click();
         if (project.revision() != order_revision + 1 || order_of(auxiliary) != 0 || order_of(back) != 1 || order_of(front) != 2 ||
-            slot_order_->list().selectedItems().size() != 2 || slot_order_->list().currentRow() != 1 ||
-            slot_order_->down().isEnabled() || !slot_order_->up().isEnabled() || !project.undo()) return fail(__LINE__);
+            slot_order_->list().selectedItems().size() != 2 || slot_order_->list().currentRow() != 0 ||
+            slot_order_->up().isEnabled() || !slot_order_->down().isEnabled() || !project.undo()) return fail(__LINE__);
         refresh();
         // A new selection on the character replaces the one in the list.
         for (const auto id : {back, auxiliary}) {
@@ -2909,13 +2910,13 @@ class RigControls {
             if (slot_order_->list().selectedItems().size() != 1) return fail(__LINE__);
         }
         const auto single_revision = project.revision();
-        slot_order_->up().click();
-        slot_order_->up().click();
-        if (project.revision() != single_revision + 2 || slot_order_->list().currentRow() != 0 || order_of(auxiliary) != 0 ||
+        slot_order_->down().click();
+        slot_order_->down().click();
+        if (project.revision() != single_revision + 2 || slot_order_->list().currentRow() != 2 || order_of(auxiliary) != 0 ||
             order_of(back) != 1 || order_of(front) != 2 || !project.undo() || !project.undo() || order_of(auxiliary) != 2)
             return fail(__LINE__);
         refresh();
-        if (!slot_order_->list().model()->moveRow({}, 0, {}, 3)) return fail(__LINE__);
+        if (!slot_order_->list().model()->moveRow({}, 2, {}, 0)) return fail(__LINE__);
         QCoreApplication::processEvents();
         if (order_of(front) != 0 || order_of(auxiliary) != 1 || order_of(back) != 2 || !project.undo() || order_of(back) != 0)
             return fail(__LINE__);
@@ -8619,8 +8620,8 @@ class RigControls {
         const auto second_id = second_slot->created_objects.front();
         const auto rank_before = project.ordered_children(bone);
         const auto order_revision = project.revision();
-        if (!actions_.invoke("rig.draw_order") || slot_order_->list().currentRow() != 0) return fail_navigation(__LINE__);
-        slot_order_->down().click();
+        if (!actions_.invoke("rig.draw_order") || slot_order_->list().currentRow() != 1) return fail_navigation(__LINE__);
+        slot_order_->up().click();
         if (project.revision() != order_revision + 1 ||
             std::get<SlotDefinition>(project.object(slot_id)->rig).order != 1 ||
             std::get<SlotDefinition>(project.object(second_id)->rig).order != 0 ||
@@ -12566,17 +12567,18 @@ class RigControls {
         property_animation_->pause_deformation_playback();
         property_animation_->stage_inspector_values(values, true);
     }
-    /// All slots of the rig of the selected slot or image, back to front.
+    /// All slots of the rig of the selected slot or image. The front slot is the first row, as in layer lists, while the
+    /// project counts from the back.
     void build_slot_order(QWidget& parent, QVBoxLayout& layout) {
         slot_order_ = new inspector::OrderedList("dynamo.inspector.slot.order",
-            {.title = "Slots, back to front", .add = {}, .item = "slot",
-             .hint = "The last slot is drawn in front. Drag the selected slots, or move them with the arrows.",
+            {.title = "Slots, front to back", .add = {}, .item = "slot",
+             .hint = "The first slot is drawn in front. Drag the selected slots, or move them with the arrows.",
              .unique = true, .arrange_only = true},
             [this](std::vector<inspector::Value> slots) {
                 const auto draft = draw_order();
                 if (!draft || !inspector_current()) return;
                 std::vector<ObjectId> ids;
-                for (const auto& slot : slots) ids.push_back(std::get<ObjectId>(slot));
+                for (const auto& slot : std::views::reverse(slots)) ids.push_back(std::get<ObjectId>(slot));
                 commit_draw_order(*draft, ids);
                 refresh();
             }, &parent);
@@ -12590,13 +12592,14 @@ class RigControls {
             return;
         }
         std::vector<inspector::OrderedList::Entry> slots;
-        for (const auto& slot : draft->slots) slots.emplace_back(QString::fromStdString(slot.name), slot.id);
+        for (const auto& slot : std::views::reverse(draft->slots))
+            slots.emplace_back(QString::fromStdString(slot.name), slot.id);
         slot_order_->set({}, std::move(slots));
         // A new selection shows its place. Later the current row stays with the user.
         if (ordered_selection_ == draft->selected) return;
         ordered_selection_ = draft->selected;
         std::vector<inspector::Value> chosen;
-        for (const auto& slot : draft->slots)
+        for (const auto& slot : std::views::reverse(draft->slots))
             if (draft->selected.contains(slot.id)) chosen.emplace_back(slot.id);
         slot_order_->select(chosen);
     }
