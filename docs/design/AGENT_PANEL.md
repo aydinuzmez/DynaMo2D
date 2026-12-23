@@ -69,5 +69,5 @@ Slice 1 is useful without an agent and tests the hardest part first.
 ## Owner decisions
 
 1. **Where the conversation happens.** Decided on 2026-12-23: outside DynaMo, in a program such as Claude or Codex. DynaMo shows the proposals.
-2. **Apply without asking.** Recommended: always ask. The alternative is a switch that applies small edits at once, because Undo exists.
+2. **Apply without asking.** Decided on 2026-12-23: never. Every change waits for Apply, also a small one.
 3. **Phase.** Recommended: slice 1 after the current editor slices pass their window tests, and slices 2 to 4 in Phase 09. Neither changes the v1.0 scope until the owner approves it.
