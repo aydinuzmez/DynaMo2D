@@ -19,6 +19,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
 #include <QPlainTextEdit>
@@ -127,6 +128,76 @@ int exercise_skills(AgentPanel& panel, const QString& project_folder, Agent& age
     return shown->isHidden() || !shown->toPlainText().startsWith("# ") ? __LINE__ : 0;
 }
 
+/// The animator writes a skill in the panel, and the agent reads it without another step.
+int exercise_own_skill(AgentPanel& panel, const QString& project_folder, Agent& agent) {
+    auto& skills = panel.skills();
+    const auto part = [&]<typename Widget>(const char* name, Widget*) { return skills.findChild<Widget*>(QString::fromLatin1(name)); };
+    auto* add = part("dynamo.agent.skills.add", static_cast<QPushButton*>(nullptr));
+    auto* save = part("dynamo.agent.skill.form.save", static_cast<QPushButton*>(nullptr));
+    auto* name = part("dynamo.agent.skill.form.name", static_cast<QLineEdit*>(nullptr));
+    auto* description = part("dynamo.agent.skill.form.description", static_cast<QLineEdit*>(nullptr));
+    auto* text = part("dynamo.agent.skill.form.text", static_cast<QPlainTextEdit*>(nullptr));
+    auto* problem = part("dynamo.agent.skill.form.problem", static_cast<QLabel*>(nullptr));
+    auto* form = name->parentWidget();
+    if (!add->isEnabled() || !form->isHidden()) return __LINE__;
+    add->click();
+    save->click();
+    if (form->isHidden() || problem->isHidden() || !problem->text().contains("name")) return __LINE__;
+    name->setText("walk-cycle");
+    text->setPlainText("Use a warp for \"soft\" parts.\n\nKeep the feet down.");
+    save->click();
+    if (form->isHidden() || !problem->text().contains("already")) return __LINE__;
+    name->setText(QString::fromUtf8("Bizim stil \xc4\xb1\xc5\x9f\xc4\xb1k"));
+    description->setText("How we move");
+    save->click();
+    if (!form->isHidden() || add->isHidden() || !QFile::exists(project_folder + "/.dynamo-skills/bizim-stil-k.json")) return __LINE__;
+    const auto listed = [&](const QString& wanted) {
+        for (const auto& item : agent.read("read_skill")["skills"].toArray())
+            if (item.toObject()["name"] == wanted) return item.toObject();
+        return QJsonObject{};
+    };
+    const auto own = name->text();
+    if (listed(own)["from"] != "project" || listed(own)["description"] != "How we move" || listed("walk-cycle")["from"] != "DynaMo") return __LINE__;
+    if (agent.read("read_skill", {{"name", own}})["text"] != "Use a warp for \"soft\" parts.\n\nKeep the feet down.\n") return __LINE__;
+    // An edit keeps the switch. Turned off, the skill stays off after an edit.
+    const auto edit = [&] {
+        for (auto* button : skills.findChildren<QToolButton*>("dynamo.agent.skill.edit"))
+            if (!button->parentWidget()->isHidden() && button->accessibleName().endsWith(own)) button->click();
+        return !form->isHidden() && name->isReadOnly() && name->text() == own;
+    };
+    if (!edit() || text->toPlainText() != "Use a warp for \"soft\" parts.\n\nKeep the feet down.") return __LINE__;
+    text->setPlainText("Second text");
+    save->click();
+    if (!form->isHidden() || agent.read("read_skill", {{"name", own}})["text"] != "Second text\n") return __LINE__;
+    skills.turn(own.toStdString(), false);
+    if (!edit()) return __LINE__;
+    text->setPlainText("Third text");
+    save->click();
+    if (!form->isHidden() || !listed(own).isEmpty()) return __LINE__;
+    // A file that changed under the form is not overwritten.
+    if (!edit()) return __LINE__;
+    QFile file(project_folder + "/.dynamo-skills/bizim-stil-k.json");
+    if (!file.open(QIODevice::Append) || file.write("\n") != 1) return __LINE__;
+    file.close();
+    text->setPlainText("Lost");
+    save->click();
+    if (form->isHidden() || !problem->text().contains("changed")) return __LINE__;
+    if (!file.open(QIODevice::ReadOnly) || !file.readAll().contains("Third text")) return __LINE__;
+    // A long text is refused, and Cancel leaves no file.
+    part("dynamo.agent.skill.form.cancel", static_cast<QPushButton*>(nullptr))->click();
+    add->click();
+    if (name->isReadOnly() || !name->text().isEmpty() || !text->toPlainText().isEmpty()) return __LINE__;
+    name->setText("Long");
+    text->setPlainText(QString(70'000, 'a'));
+    save->click();
+    if (form->isHidden() || !problem->text().contains("too long") || QFile::exists(project_folder + "/.dynamo-skills/long.json")) return __LINE__;
+    // The form belongs to the project. An unsaved project has no folder for skills.
+    skills.open({1, 1}, {});
+    if (!form->isHidden() || add->isEnabled()) return __LINE__;
+    panel.sync();
+    return add->isEnabled() ? 0 : __LINE__;
+}
+
 /// A connected agent reads, waits for Allow, proposes, and learns about the decision. Returns the line that failed.
 int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& folder, const QString& path, Agent& agent) {
     const auto button = [&](const char* name) -> QPushButton* {
@@ -163,6 +234,7 @@ int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& fo
         return QString{};
     }();
     if (const auto line = exercise_skills(panel, QFileInfo(path).absolutePath(), agent)) return line;
+    if (const auto line = exercise_own_skill(panel, QFileInfo(path).absolutePath(), agent)) return line;
 
     // Images are a permission of their own.
     const QJsonObject look{{"clip", walk}, {"frames", QJsonArray{0}}, {"bones", true}, {"focus", QJsonArray{arm}}};

@@ -101,7 +101,10 @@ Slice 1 is useful without an agent and tests the hardest part first.
 - A connected agent gets only the skills that are on and usable. Before a connection it can read the drafts of DynaMo, whatever the switches say. A script is marked, never runs and is not sent.
 - A file that cannot be read, or that takes the name of another skill, is left out and the section says so.
 - **Analysis** shows the last analysis that an agent submitted, with its questions first. It is hidden until there is one and goes away with the project. Questions open the panel. The panel says that DynaMo cannot check the answers.
-- Open: **Add skill** does not exist yet. A project skill is a file that you write yourself.
+- **Add skill** opens a form in the section with a name, one sentence and the guidance. Save writes a file in `.dynamo-skills` and turns the skill on. The project has to be saved first.
+- **Edit** opens the same form for a project skill. The name stays, because other skills can need it. The switch stays as it was. A file that changed in the meantime is not overwritten.
+- The connected agent is told to read every project skill that is on, and that these decide where they differ from the skills of DynaMo.
+- Open: a skill file is not part of Undo, and there is no command to delete one. The form does not offer version, needs or script.
 
 ### Slice 3 as built
 

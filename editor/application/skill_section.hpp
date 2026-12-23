@@ -9,6 +9,9 @@
 
 class QCheckBox;
 class QLabel;
+class QLineEdit;
+class QPlainTextEdit;
+class QPushButton;
 class QSettings;
 class QToolButton;
 class QVBoxLayout;
@@ -29,6 +32,12 @@ class SkillSection final : public QWidget {
     /// Reads the project folder again. Rows are only built again when a skill changed.
     void reload();
     void turn(const std::string& name, bool on);
+    /// Opens the form for a new skill, or for a skill of the project with this name.
+    void write(const std::string& name = {});
+    /// Saves the form as a file in the project folder. A new skill is on, and an edited one stays as it was. Returns why
+    /// it was not saved, or nothing.
+    [[nodiscard]] QString save();
+    void cancel();
     /// The skills that are on and whose needs are on. Reads the project folder first.
     [[nodiscard]] Skills available();
 
@@ -38,12 +47,15 @@ class SkillSection final : public QWidget {
         bool from_project{};
         /// Marks the content of a project skill, so that a permission does not carry over to another text.
         QString mark;
+        std::filesystem::path file{};
         QCheckBox* box{};
         QLabel* note{};
     };
     [[nodiscard]] QString key(const Entry& entry) const;
     [[nodiscard]] bool chosen(const Entry& entry) const;
     [[nodiscard]] Skills usable() const;
+    [[nodiscard]] Entry* find(const std::string& name);
+    void build_form();
     void build();
     void refresh();
 
@@ -55,6 +67,14 @@ class SkillSection final : public QWidget {
     QToolButton* toggle_{};
     QWidget* body_{};
     QVBoxLayout* rows_{};
+    QPushButton* add_{};
+    QWidget* form_{};
+    QLabel *form_title_{}, *form_problem_{};
+    QLineEdit *form_name_{}, *form_description_{};
+    QPlainTextEdit* form_text_{};
+    /// The skill in the form and its content when the form opened. Both are empty for a new one.
+    std::string edited_;
+    QString edited_mark_;
     std::vector<QWidget*> frames_;
 };
 

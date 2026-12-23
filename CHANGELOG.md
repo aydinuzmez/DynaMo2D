@@ -27,7 +27,7 @@
 - Connected AI agents can propose a warp for an image, with controls to animate it, together with the keys that use it.
 - The new **Agent** panel, in the Panels menu, shows suggested changes as cards. Preview shows one on the character and in the timeline while the project stays as it is. Apply writes it as one undo step, and Discard removes it. A proposal made before a later edit cannot be applied. Scripts of the Python console arrive there too.
 - AI agents such as Claude Code or Codex can connect to the project that is open in the editor and suggest changes in the Agent panel. The connection is off at the start, and you allow each program, and images separately. Not available on Windows yet.
-- The Agent panel lists the skills that a connected agent can read, with a switch for each. Skills in the `.dynamo-skills` folder of a project stay off until you turn them on. The panel also shows what the agent found out about a clip and its questions.
+- The Agent panel lists the skills that a connected agent can read, with a switch for each. Skills in the `.dynamo-skills` folder of a project stay off until you turn them on. **Add skill** and **Edit** write your own rules for a project in the panel. The panel also shows what the agent found out about a clip and its questions.
 - An agent has to analyze the action, view, character and rig of a clip before it can propose keys for it.
 - Three skill drafts for these agents cover this analysis, the animation principles and a walk cycle.
 - Fixed a crash on macOS that could occur while the first frame was drawn.

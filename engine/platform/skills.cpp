@@ -8,7 +8,6 @@
 namespace foundation {
 namespace {
 using Json = nlohmann::json;
-constexpr std::size_t max_manifest = 64 * 1024, max_files = 64;
 
 /// A prompt is one text or a list of its lines, which keeps long skills readable.
 std::string prompt_text(const Json& prompt) {
@@ -45,9 +44,9 @@ Skills read_shipped_skills() {
 std::optional<std::string> read_skill_file(const std::filesystem::path& file) {
     std::ifstream input(file, std::ios::binary);
     if (!input) return {};
-    std::string body(max_manifest + 1, '\0');
+    std::string body(max_skill_file + 1, '\0');
     input.read(body.data(), static_cast<std::streamsize>(body.size()));
-    if (input.bad() || input.gcount() > static_cast<std::streamsize>(max_manifest)) return {};
+    if (input.bad() || input.gcount() > static_cast<std::streamsize>(max_skill_file)) return {};
     body.resize(static_cast<std::size_t>(input.gcount()));
     return body;
 }
@@ -62,7 +61,7 @@ std::optional<std::vector<std::filesystem::path>> project_skill_files(const std:
     for (auto item = std::filesystem::directory_iterator(folder, error);
          !error && item != std::filesystem::directory_iterator{}; item.increment(error)) {
         if (item->path().extension() != ".json") continue;
-        if (!std::filesystem::is_regular_file(item->symlink_status(error)) || error || files.size() >= max_files) return {};
+        if (!std::filesystem::is_regular_file(item->symlink_status(error)) || error || files.size() >= max_project_skills) return {};
         files.push_back(item->path());
     }
     if (error) return {};

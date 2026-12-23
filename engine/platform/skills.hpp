@@ -21,6 +21,8 @@ struct Skill {
     std::string description{};
     bool operator==(const Skill&) const = default;
 };
+/// Limits for the manifest files of a project.
+inline constexpr std::size_t max_skill_file = 64 * 1024, max_project_skills = 64;
 using Skills = std::map<std::string, Skill>;
 
 /// Adds the skill of a manifest. False when it cannot be read or the name is taken.
