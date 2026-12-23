@@ -101,7 +101,7 @@ VIEW_LOOP = (
 )
 
 DOCKS = (
-    ("hierarchy", "Rig hierarchy", "Shared tree: project objects and, in Animate, key state"),
+    ("hierarchy", "Hierarchy", "Shared tree: project objects and, in Animate, key state"),
     ("inspector", "Inspector", "Typed properties of the current selection"),
     ("rigControls", "Rig Controls", "Custom control selection; tabbed with Inspector"),
     ("agent", "Agent", "Proposed changes with preview, Apply and Discard; tabbed with Inspector, closed by default"),

@@ -96,7 +96,7 @@ class RigControls {
         });
         auto* menu = window.menuBar()->addMenu(QStringLiteral("&Rig"));
         menu->setObjectName(QStringLiteral("dynamo.rig-menu"));
-        auto* dock = new QDockWidget(QStringLiteral("Rig hierarchy"), &window);
+        auto* dock = new QDockWidget(QStringLiteral("Hierarchy"), &window);
         dock->setObjectName("hierarchy");
         dock->setTitleBarWidget(new DockTabHeader(window, *dock));
         auto* panel = new QWidget(dock);

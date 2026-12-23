@@ -51,7 +51,7 @@ raised panel, never a panel's side.
 
 | Area | Dock object | Title | Role |
 |---|---|---|---|
-| Left | `hierarchy` | Rig hierarchy | Project tree, Animate key state and selection |
+| Left | `hierarchy` | Hierarchy | Project tree, Animate key state and selection |
 | Right | `inspector` | Inspector | Typed properties of the current selection |
 | Right tab | `rigControls` | Rig Controls | Custom control dock, tabbed with Inspector |
 | Bottom | `animation` | Animation | Dope sheet and graph tabs; console and diagnostics tab with it |
