@@ -585,6 +585,10 @@ class Viewport final : public QWindow {
     void prune_object_selection();
     struct TransformGizmo { Vector2 center, x, y, uniform; };
     [[nodiscard]] std::optional<TransformGizmo> transform_gizmo() const;
+    enum class GizmoPart { none, x, y, all };
+    /// The transform handle at a screen position.
+    [[nodiscard]] GizmoPart gizmo_part(Vector2 at) const;
+    void draw_gizmo(const TransformGizmo& gizmo, double unit);
     ViewportScene::TransformAxis pressed_axis_ = ViewportScene::TransformAxis::free;
     void change_selection(std::vector<ObjectId> selection, bool record_history = true);
     void selection_history(bool next);

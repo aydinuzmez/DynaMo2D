@@ -196,6 +196,9 @@ constexpr int label_limit = 256;
 }
 
 namespace {
+/// Distance from the pivot to the transform handles, in screen pixels.
+constexpr double handle_length = 54;
+
 double coverage_fringe(double unit, double pixel_ratio) { return unit * 0.7 / pixel_ratio; }
 
 float linear_component(std::uint32_t value) {
@@ -232,7 +235,7 @@ ObjectId Viewport::hovered_bone() const {
         mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
     const auto world = camera_.world(*outline_pointer_);
-    if (scene_.pick_target(world, 11 / camera_.zoom)) return {};
+    if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom)) return {};
     return scene_.pick_bone(world, 8 / camera_.zoom);
 }
 
@@ -567,11 +570,15 @@ void Viewport::draw() {
     const auto unit = 1 / camera_.zoom;
     if (grid_) {
         const auto step = std::pow(2.0, std::ceil(std::log2(34 * unit)));
-        const render::Color grid{0.12f, 0.16f, 0.22f, 0.45f};
+        // Quiet lines keep the artwork in front. Every fourth line is slightly stronger.
+        const auto grid = [step](double at) {
+            const bool major = std::fmod(std::abs(std::round(at / step)), 4) == 0;
+            return major ? render::Color{0.060f, 0.080f, 0.110f, 0.75f} : render::Color{0.036f, 0.048f, 0.068f, 0.7f};
+        };
         for (double x = std::ceil(top_left.x / step) * step; x <= bottom_right.x; x += step)
-            geometry_.line({x, top_left.y}, {x, bottom_right.y}, unit, grid);
+            geometry_.line({x, top_left.y}, {x, bottom_right.y}, unit, grid(x));
         for (double y = std::ceil(bottom_right.y / step) * step; y <= top_left.y; y += step)
-            geometry_.line({top_left.x, y}, {bottom_right.x, y}, unit, grid);
+            geometry_.line({top_left.x, y}, {bottom_right.x, y}, unit, grid(y));
         geometry_.line({top_left.x, 0}, {bottom_right.x, 0}, unit, {0.43f, 0.14f, 0.12f, 0.8f});
         geometry_.line({0, top_left.y}, {0, bottom_right.y}, unit, {0.13f, 0.39f, 0.24f, 0.8f});
         geometry_.circle({}, 5 * unit, unit, {0.8f, 0.83f, 0.9f, 0.8f});
@@ -736,19 +743,24 @@ void Viewport::draw() {
             const auto selected = std::ranges::find(selected_, target.id) != selected_.end();
             const render::Color pink = !target.diagnostic.isEmpty() ? render::Color{1, 0.25f, 0.20f, 1}
                 : selected ? render::Color{1, 0.75f, 0.36f, 1} : render::Color{1, 0.30f, 0.60f, 0.92f};
-            geometry_.line(target.origin, target.position, selected ? 2 * unit : unit,
-                           selected ? pink : render::Color{0.64f, 0.25f, 0.40f, 0.55f});
+            const auto fringe = coverage_fringe(unit, devicePixelRatio());
+            constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.85f};
+            geometry_.antialiased_line(target.origin, target.position, (selected ? 2 : 1) * unit, fringe,
+                                       selected ? pink : render::Color{0.64f, 0.25f, 0.40f, 0.5f});
             if (selected && target.elbow) {
-                geometry_.line(target.origin, *target.elbow, 2 * unit, pink);
-                geometry_.circle(*target.elbow, 5 * unit, unit, pink);
+                geometry_.antialiased_line(target.origin, *target.elbow, 2 * unit, fringe, pink);
+                geometry_.ring(*target.elbow, 5 * unit, 1.5 * unit, fringe, pink);
             }
             if (!target.diagnostic.isEmpty())
-                geometry_.circle(target.position, 11 * unit, unit, pink);
-            geometry_.circle(target.position, 8 * unit, 2 * unit, pink);
-            geometry_.line(target.position - Vector2{4 * unit, 0}, target.position + Vector2{4 * unit, 0},
-                           unit, pink);
-            geometry_.line(target.position - Vector2{0, 4 * unit}, target.position + Vector2{0, 4 * unit},
-                           unit, pink);
+                geometry_.ring(target.position, 12 * unit, 1.5 * unit, fringe, pink);
+            const auto arm = [&](Vector2 from, Vector2 to, double width, render::Color color) {
+                geometry_.antialiased_line(target.position + from * unit, target.position + to * unit, width * unit, fringe, color);
+            };
+            geometry_.ring(target.position, 8 * unit, 4.5 * unit, fringe, edge);
+            // Four ticks point at the target and leave its joint visible.
+            for (const auto direction : {Vector2{1, 0}, Vector2{-1, 0}, Vector2{0, 1}, Vector2{0, -1}})
+                arm(direction * 8, direction * 13, 2, pink);
+            geometry_.ring(target.position, 8 * unit, 2 * unit, fringe, pink);
         }
     }
     if (overlays_) {
@@ -769,23 +781,7 @@ void Viewport::draw() {
                 draw_attachment_outlines(unit);
             }
         }
-        if (const auto gizmo = transform_gizmo()) {
-            const auto center = gizmo->center;
-            if (mode_ == 'r') geometry_.circle(center, 34 * unit, 2 * unit, outline);
-            else {
-                constexpr render::Color red{1, 0.25f, 0.24f, 1}, green{0.26f, 0.9f, 0.52f, 1};
-                geometry_.line(center, gizmo->x, 2 * unit, red);
-                geometry_.line(center, gizmo->y, 2 * unit, green);
-                geometry_.circle(gizmo->x, 4 * unit, 2 * unit, red);
-                geometry_.circle(gizmo->y, 4 * unit, 2 * unit, green);
-                if (mode_ == 's') {
-                    geometry_.line(gizmo->x, gizmo->uniform, unit, outline);
-                    geometry_.line(gizmo->y, gizmo->uniform, unit, outline);
-                    geometry_.circle(gizmo->uniform, 5 * unit, 2 * unit, outline);
-                }
-            }
-            geometry_.circle(center, 4 * unit, unit, outline);
-        }
+        if (const auto gizmo = transform_gizmo()) draw_gizmo(*gizmo, unit);
     }
     if (box_) {
         BoundingBox2D box;
@@ -1072,10 +1068,10 @@ bool Viewport::exercise_rig() {
     const auto ring = transform_gizmo();
     if (!ring) return false;
     const auto center = camera_.screen(ring->center);
-    pointer(QEvent::MouseButtonPress, center + Vector2{34, 0}, Qt::LeftButton, Qt::LeftButton);
-    pointer(QEvent::MouseMove, center + Vector2{0, -34}, Qt::NoButton, Qt::LeftButton);
+    pointer(QEvent::MouseButtonPress, center + Vector2{handle_length, 0}, Qt::LeftButton, Qt::LeftButton);
+    pointer(QEvent::MouseMove, center + Vector2{0, -handle_length}, Qt::NoButton, Qt::LeftButton);
     if (!scene_.dragging() || follower_tip() == tip || document().object(driver->id) != driver) return false;
-    pointer(QEvent::MouseButtonRelease, center + Vector2{0, -34}, Qt::LeftButton, {});
+    pointer(QEvent::MouseButtonRelease, center + Vector2{0, -handle_length}, Qt::LeftButton, {});
     scene_.prepare();
     const auto changed_driver = document().object(driver->id);
     const auto edited_tip = follower_tip();
@@ -2470,11 +2466,85 @@ std::optional<Viewport::TransformGizmo> Viewport::transform_gizmo() const {
     const auto basis = world_axes_ ? Matrix2{} : frame->linear;
     const auto handle = [&](Vector2 axis) {
         const auto direction = basis * axis;
-        return center + direction * (34 / (camera_.zoom * std::max(0.001, std::hypot(direction.x, direction.y))));
+        return center + direction * (handle_length / (camera_.zoom * std::max(0.001, std::hypot(direction.x, direction.y))));
     };
     const auto x = handle({1, 0}), y = handle({0, 1});
     return TransformGizmo{center, x, y, x + y - center};
 }
+Viewport::GizmoPart Viewport::gizmo_part(Vector2 at) const {
+    const auto gizmo = overlays_ ? transform_gizmo() : std::nullopt;
+    if (!gizmo) return GizmoPart::none;
+    const auto distance = [&](Vector2 p) {
+        const auto delta = camera_.screen(p) - at;
+        return std::hypot(delta.x, delta.y);
+    };
+    if (mode_ == 'r')
+        return std::abs(distance(gizmo->center) - handle_length) <= 8 ? GizmoPart::all : GizmoPart::none;
+    if (mode_ == 's' && distance(gizmo->uniform) <= 8) return GizmoPart::all;
+    const auto x = distance(gizmo->x), y = distance(gizmo->y);
+    if (std::min(x, y) > 9) return GizmoPart::none;
+    return x < y ? GizmoPart::x : GizmoPart::y;
+}
+
+void Viewport::draw_gizmo(const TransformGizmo& gizmo, double unit) {
+    const auto fringe = coverage_fringe(unit, devicePixelRatio());
+    const auto hovered = outline_pointer_ && pressed_button_ == Qt::NoButton ? gizmo_part(*outline_pointer_)
+                                                                            : GizmoPart::none;
+    constexpr render::Color red{0.92f, 0.07f, 0.07f, 1}, green{0.09f, 0.62f, 0.16f, 1}, orange{1, 0.36f, 0.04f, 1};
+    constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.9f};
+    const auto tint = [&](GizmoPart part, render::Color color) {
+        const bool active = hovered == part || (pressed_button_ == Qt::LeftButton && pressed_axis_ != ViewportScene::TransformAxis::free &&
+            (part == GizmoPart::x) == (pressed_axis_ == ViewportScene::TransformAxis::x) && part != GizmoPart::all);
+        if (active) for (std::size_t i = 0; i < 3; ++i) color[i] += (1 - color[i]) * 0.6f;
+        return color;
+    };
+    const auto shape = [&](std::span<const Vector2> points, render::Color color) {
+        geometry_.polygon(points, 1.25 * unit, fringe, edge);
+        geometry_.polygon(points, 0, fringe, color);
+    };
+    const auto shaft = [&](Vector2 from, Vector2 to, double width, render::Color color) {
+        geometry_.antialiased_line(from, to, (width + 2.5) * unit, fringe, edge);
+        geometry_.antialiased_line(from, to, width * unit, fringe, color);
+    };
+    if (mode_ == 'r') {
+        const auto color = tint(GizmoPart::all, orange);
+        const auto radius = handle_length * unit;
+        // The hand shows the current angle.
+        shaft(gizmo.center, gizmo.x, 1.5, color);
+        geometry_.ring(gizmo.center, radius, 5.5 * unit, fringe, edge);
+        geometry_.ring(gizmo.center, radius, 3 * unit, fringe, color);
+    } else {
+        if (mode_ == 's') {
+            constexpr render::Color guide{0.45f, 0.2f, 0.05f, 0.7f};
+            geometry_.antialiased_line(gizmo.x, gizmo.uniform, 1.25 * unit, fringe, guide);
+            geometry_.antialiased_line(gizmo.y, gizmo.uniform, 1.25 * unit, fringe, guide);
+        }
+        const auto handle = [&](Vector2 tip, GizmoPart part, render::Color base) {
+            const auto color = tint(part, base);
+            const auto along = (tip - gizmo.center) * (1 / handle_length);
+            const Vector2 across{-along.y, along.x};
+            shaft(gizmo.center, tip - along * 4, 2.5, color);
+            if (mode_ == 's')
+                shape(std::array{tip - along * 5 - across * 5, tip + along * 5 - across * 5,
+                                 tip + along * 5 + across * 5, tip - along * 5 + across * 5}, color);
+            else if (mode_ == 'h')
+                shape(std::array{tip - along * 4 - across * 9, tip + along * 4 - across * 3,
+                                 tip + along * 4 + across * 9, tip - along * 4 + across * 3}, color);
+            else
+                shape(std::array{tip - along * 6 - across * 6, tip + along * 8, tip - along * 6 + across * 6}, color);
+        };
+        handle(gizmo.y, GizmoPart::y, green);
+        handle(gizmo.x, GizmoPart::x, red);
+        if (mode_ == 's') {
+            const auto x = Vector2{5 * unit, 0}, y = Vector2{0, 5 * unit};
+            shape(std::array{gizmo.uniform - x - y, gizmo.uniform + x - y, gizmo.uniform + x + y, gizmo.uniform - x + y},
+                  tint(GizmoPart::all, orange));
+        }
+    }
+    geometry_.disc(gizmo.center, 5.25 * unit, fringe, edge);
+    geometry_.disc(gizmo.center, 4 * unit, fringe, {1, 1, 1, 1});
+}
+
 void Viewport::mousePressEvent(QMouseEvent* event) {
     if (pressed_button_ != Qt::NoButton)
         return;
@@ -2520,26 +2590,14 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
             }
         }
     }
-    if (!command_drag_ && overlays_) {
-        if (const auto gizmo = transform_gizmo()) {
-            const auto distance = [&](Vector2 p) {
-                const auto delta = camera_.screen(p) - press_at_;
-                return std::hypot(delta.x, delta.y);
-            };
-            if ((mode_ == 's' && distance(gizmo->uniform) <= 8) ||
-                (mode_ == 'r' && std::abs(distance(gizmo->center) - 34) <= 8)) {
-                pressed_object_ = selected_object();
-                capture_transform_scope(pressed_object_);
-                return;
-            }
-            if (const auto x = distance(gizmo->x), y = distance(gizmo->y); mode_ != 'r' && std::min(x, y) <= 9) {
-                pressed_object_ = selected_object();
-                capture_transform_scope(pressed_object_);
-                pressed_axis_ = x < y ? ViewportScene::TransformAxis::x : ViewportScene::TransformAxis::y;
-                return;
-            }
+    if (!command_drag_)
+        if (const auto part = gizmo_part(press_at_); part != GizmoPart::none) {
+            pressed_object_ = selected_object();
+            capture_transform_scope(pressed_object_);
+            if (part == GizmoPart::x) pressed_axis_ = ViewportScene::TransformAxis::x;
+            if (part == GizmoPart::y) pressed_axis_ = ViewportScene::TransformAxis::y;
+            return;
         }
-    }
     if (!command_drag_)
         pressed_target_ = scene_.pick_target(world, 11 / camera_.zoom);
     if (pressed_target_)
@@ -2561,7 +2619,8 @@ const render::Item* Viewport::hovered_attachment() const {
         pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
     const auto world = camera_.world(*outline_pointer_);
-    if (scene_.pick_target(world, 11 / camera_.zoom) || scene_.pick_bone(world, 8 / camera_.zoom))
+    if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom) ||
+        scene_.pick_bone(world, 8 / camera_.zoom))
         return {};
     return render::pick_item(scene_.items, world);
 }
@@ -2668,8 +2727,9 @@ void Viewport::mouseMoveEvent(QMouseEvent* event) {
     if (pressed_button_ == Qt::NoButton) {
         const auto previous = hovered_attachment();
         const auto previous_bone = hovered_bone();
+        const auto previous_part = outline_pointer_ ? gizmo_part(*outline_pointer_) : GizmoPart::none;
         outline_pointer_ = now;
-        if (previous != hovered_attachment() || previous_bone != hovered_bone() || (mesh_tool_ != MeshTool::none && mesh_item()))
+        if (previous != hovered_attachment() || previous_bone != hovered_bone() || previous_part != gizmo_part(now) || (mesh_tool_ != MeshTool::none && mesh_item()))
             schedule_draw();
         return;
     }
