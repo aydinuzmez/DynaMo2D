@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Graph fits its value axis to the visible curves, including Bézier overshoot. Before, it always kept -1 to 1 in view.
 - A plain click on one of several selected keys leaves only that key selected. A drag still moves them all.
 - Clicking an object in the Animation list selects it on the character.
 - Rotation fields take angles beyond half a turn. Before, typing -205 became -20.

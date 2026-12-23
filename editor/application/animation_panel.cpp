@@ -2871,17 +2871,27 @@ struct AnimationPanel::State {
         pending_button->setVisible(animating() && !pending.empty());
         pending_button->setText(QStringLiteral("%1 unkeyed").arg(pending.size()));
         curve->active_channel = channels->currentText();
-        curve->low = -1;
-        curve->high = 1;
+        double low = std::numeric_limits<double>::max(), high = std::numeric_limits<double>::lowest();
         curve->lanes.clear();
         const auto include_range = [&](const AnimationTrack& row) {
+            if (hidden_tracks.contains(track_id(row))) return;
             const auto factor = display_factor(row.channel);
-            for (const auto& key : row.keys)
-                if (const auto numeric = std::get_if<double>(&key.value);
-                    numeric && std::abs(*numeric) < 1e20) {
-                    curve->low = std::min(curve->low, *numeric * factor);
-                    curve->high = std::max(curve->high, *numeric * factor);
-                }
+            const auto include = [&](double value) {
+                if (!(std::abs(value) < 1e20)) return;
+                low = std::min(low, value * factor);
+                high = std::max(high, value * factor);
+            };
+            for (std::size_t i = 0; i < row.keys.size(); ++i) {
+                const auto& key = row.keys[i];
+                const auto* numeric = std::get_if<double>(&key.value);
+                if (!numeric) continue;
+                include(*numeric);
+                if (key.interpolation != Interpolation::bezier || i + 1 == row.keys.size()) continue;
+                // A curve stays between its keys and handles, so an overshoot is in view too.
+                if (const auto* next = std::get_if<double>(&row.keys[i + 1].value))
+                    for (const auto handle : {key.handles[1], key.handles[3]})
+                        include(*numeric + (*next - *numeric) * handle);
+            }
         };
         if (track) include_range(*track);
         for (const auto& row : timeline->lanes) {
@@ -2892,6 +2902,13 @@ struct AnimationPanel::State {
             curve->lanes.push_back(row);
             include_range(*row.track);
         }
+        // The value axis fits the visible curves. A flat curve keeps some room around it.
+        if (low > high) low = -1, high = 1;
+        const auto span = high - low;
+        const auto room = span > std::max(1e-6, std::abs(high) * 1e-6) ? span * 0.08 : std::max(0.1, std::abs(high) * 0.1);
+        curve->low = low - room;
+        curve->high = high + room;
+    }
     /// Objects of the selected object rows, in the order of the list.
     [[nodiscard]] std::vector<ObjectId> selected_row_objects() const {
         std::vector<ObjectId> objects;
@@ -5542,26 +5559,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         if (auto* button = s.curve_visibility_menu) button->popup(QCursor::pos());
     });
     add("animation.curve_frame", "Frame Visible Curves", "Timeline", "Frame Visible Curves", [&s, tabs] {
-        auto* canvas = s.curve;
-        double low = std::numeric_limits<double>::max(), high = std::numeric_limits<double>::lowest();
-        const auto include = [&](const AnimationTrack* row) {
-            if (!row || s.hidden_tracks.contains(State::track_id(*row))) return;
-            const auto factor = display_factor(row->channel);
-            for (const auto& key : row->keys)
-                if (const auto* value = std::get_if<double>(&key.value)) {
-                    low = std::min(low, *value * factor);
-                    high = std::max(high, *value * factor);
-                }
-        };
-        if (s.curve->track) include(s.curve->track);
-        for (const auto& row : s.curve->lanes) include(row.track);
-        if (low <= high) {
-            const auto span = std::max(1e-6, high - low);
-            canvas->low = low - span * 0.08;
-            canvas->high = high + span * 0.08;
-        }
+        // Drawing fits the value axis to the visible curves.
         tabs->setCurrentIndex(1);
-        canvas->update();
         s.draw();
     });
     add("animation.stop", "Stop", "Playback", "Stop", [&s] {
@@ -6930,6 +6929,15 @@ bool AnimationPanel::exercise_row_controls() {
     click_at(*s.timeline, key_at(0), Qt::ShiftModifier);
     if (!s.selected_keys.contains(1) || !s.selected_keys.contains(2)) return fail(__LINE__);
 
+    // The value axis fits the visible curve, also when it is flat or far from zero.
+    const auto fits = [&](const State::TrackId& channel, double low, double high) {
+        s.selected_tracks = {channel};
+        const auto index = std::ranges::find_if(s.data->tracks, [&](const auto& track) { return State::track_id(track) == channel; });
+        s.channels->setCurrentIndex(s.channels->findData(static_cast<int>(index - s.data->tracks.begin())));
+        s.draw();
+        return s.curve->low < low && s.curve->high > high && s.curve->high - s.curve->low < (high - low) * 1.2 + 0.3;
+    };
+    if (!fits(x, 0, 10) || !fits(turn, 0, 90) || !fits(alpha, 1, 1)) return fail(__LINE__);
     drag(order, reach + 25);
     pointer(order, QEvent::MouseButtonRelease, reach + 25);
     if (state(order).value != "2" || !s.actions.invoke("history.undo") || !s.pending.empty()) return fail(__LINE__);
