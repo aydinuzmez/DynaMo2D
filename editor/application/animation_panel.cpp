@@ -1516,6 +1516,8 @@ struct AnimationPanel::State {
     QDockWidget* animations_panel{};
     std::vector<QAction*> key_toolbar_actions;
     QToolButton* repeat_button{};
+    /// Footer buttons that light up for the interpolation of the selected keys.
+    std::vector<std::pair<Interpolation, QAction*>> curve_actions;
     AnimationCanvas *timeline{}, *curve{};
     QScrollArea* dope_scroll{};
     QWidget* graph_page{};
@@ -2264,6 +2266,16 @@ struct AnimationPanel::State {
         } else if (animating() && selected_keys.size() > 1) {
             details = QStringLiteral("%1 keys · Interpolation…").arg(selected_keys.size());
         }
+        std::optional<Interpolation> shared;
+        bool mixed = false;
+        if (animating() && data && !selected_keys.empty())
+            for (const auto& row : data->tracks)
+                for (const auto& key : row.keys) {
+                    if (!selected_keys.contains(key.id)) continue;
+                    mixed |= shared && *shared != key.interpolation;
+                    shared = key.interpolation;
+                }
+        for (const auto& [kind, item] : curve_actions) item->setChecked(!mixed && shared == kind);
         key_details->setVisible(!details.isEmpty());
         key_details->setToolTip(details);
         key_details->setText(key_details->fontMetrics().horizontalAdvance(details) + 18 > key_details->width() ? "Edit…" : details);
@@ -2307,7 +2319,7 @@ struct AnimationPanel::State {
         }
         if (clip_changed) clip_changed(clips->currentText());
         if (setup_preview_changed)
-            setup_preview_changed({preview_offered, compiled != nullptr, setup_preview, setup_preview && timer.isActive(),
+            setup_preview_changed({preview_offered, compiled != nullptr, setup_preview, setup_preview && timer.isActive(), looping,
                 data ? static_cast<int>(playback.time() * data->frames_per_second / animation_ticks_per_second) : 0});
         if (overview) {
             const auto clip = viewport.document().object(id);
@@ -3184,11 +3196,22 @@ struct AnimationPanel::State {
                 const auto turn = 2 * std::numbers::pi;
                 angle += std::round((previous - angle) / turn) * turn;
             }
-            staged[{bone, AnimationChannel::rotation}] = angle;
-            staged[{bone, AnimationChannel::scale_x}] = components->scale.x;
-            staged[{bone, AnimationChannel::scale_y}] = components->scale.y;
-            staged[{bone, AnimationChannel::shear_x}] = components->shear;
-            staged[{bone, AnimationChannel::shear_y}] = 0;
+            // Key only what the tool changed. A keyed Shear Y cannot be told apart from the other parts, so it needs all.
+            const auto before = editable_linear_transform(*inverse * original.linear);
+            const bool all = !before || std::ranges::any_of(data->tracks, [&](const auto& track) {
+                return track.target == bone && track.channel == AnimationChannel::shear_y;
+            });
+            const auto differs = [](double a, double b) { return std::abs(a - b) > 1e-9; };
+            if (all || differs(std::remainder(components->rotation - before->rotation, 2 * std::numbers::pi), 0))
+                staged[{bone, AnimationChannel::rotation}] = angle;
+            if (all || differs(components->scale.x, before->scale.x) || differs(components->scale.y, before->scale.y)) {
+                staged[{bone, AnimationChannel::scale_x}] = components->scale.x;
+                staged[{bone, AnimationChannel::scale_y}] = components->scale.y;
+            }
+            if (all || differs(components->shear, before->shear)) {
+                staged[{bone, AnimationChannel::shear_x}] = components->shear;
+                staged[{bone, AnimationChannel::shear_y}] = 0;
+            }
         }
         if (pending_time != playback.time()) pending.clear();
         pending_time = playback.time();
@@ -4078,6 +4101,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     connect(view_tabs, &QTabBar::tabBarClicked, view_tabs, [view_tabs](int index) {
         if (index >= 0) view_tabs->setFocus(Qt::MouseFocusReason);
     });
+    // The open view is as clear as an active tool.
+    view_tabs->setStyleSheet("QTabBar::tab { background: #262d38; border: 1px solid #343d49; border-radius: 4px; padding: 3px 9px; margin-right: 3px; }"
+                             "QTabBar::tab:hover { background: #2e3642; }"
+                             "QTabBar::tab:selected { background: #2b4560; border-color: #4f8fc9; }"
+                             "QTabBar::tab:focus { border-color: #9acbff; }");
     for (const auto* name : TimelineLayout::views_order) view_tabs->addTab(QString::fromLatin1(name));
     view_tabs->setCurrentIndex(1);
     setTitleBarWidget(new DockTabHeader(owner, *this));
@@ -4382,7 +4410,17 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         // Both timeline contexts share the same profile category and command name.
         item->setProperty("timelineBinding", id + ".dopesheet");
         item->setEnabled(false);
-        connect(item, &QAction::triggered, this, [&registry, id] { static_cast<void>(registry.invoke(id)); });
+        item->setCheckable(true);
+        button->setStyleSheet("QToolButton { border: 1px solid transparent; border-radius: 4px; padding: 2px 7px; }"
+                              "QToolButton:hover:enabled { background: #2e3642; }"
+                              "QToolButton:checked { background: #2b4560; border-color: #4f8fc9; }"
+                              "QToolButton:disabled { color: #66717f; }"
+                              "QToolButton:focus { border-color: #9acbff; }");
+        s.curve_actions.emplace_back(static_cast<Interpolation>(s.curve_actions.size()), item);
+        connect(item, &QAction::triggered, this, [&registry, &s, id] {
+            static_cast<void>(registry.invoke(id));
+            s.refresh_key_details();
+        });
         button->setDefaultAction(item);
         button->setAccessibleName(item->text());
         button->setObjectName(id);
@@ -4654,11 +4692,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         [&s] { s.set_loop_marker(false); });
     add("animation.loop_end", "Set Loop End", "Dopesheet", "Set Loop End", [&s] { s.set_loop_marker(true); });
     add("animation.repeat", "Repeat", "Playback", "Repeat", [&s] {
-        if (s.animating()) {
+        if (s.animating() || s.preview_offered) {
             s.looping = !s.looping;
             s.playback.repeat(s.looping);
             if (s.repeat_button) s.repeat_button->setChecked(s.looping);
             s.actions.refresh_availability();
+            if (!s.animating()) s.draw();
         }
     }, std::nullopt, true, [&s] { return s.looping; });
     add("animation.pause", "Pause", "Playback", "Pause", [&s] { s.pause_playback(); });
@@ -5537,6 +5576,14 @@ bool AnimationPanel::exercise_setup_preview() {
     if (!project.execute(RenameObject{bone, "Painted bone"})) return fail(__LINE__);
     refresh();
     if (!s.setup_preview || !s.timer.isActive() || s.playback.time() != animation_ticks_per_second / 2) return fail(__LINE__);
+    // Repeat keeps the clip running for longer strokes.
+    auto* repeat = window()->findChild<QToolButton*>("dynamo.animation-bar.repeat");
+    if (!repeat || repeat->isHidden() || !repeat->isEnabled() || repeat->isChecked() != s.looping) return fail(__LINE__);
+    const bool looping = s.looping;
+    repeat->click();
+    if (s.looping == looping || repeat->isChecked() != s.looping || !s.setup_preview) return fail(__LINE__);
+    repeat->click();
+    if (s.looping != looping || repeat->isChecked() != looping) return fail(__LINE__);
     // Pause holds the frame for painting. Stop returns to the setup pose.
     play->click();
     if (!s.setup_preview || s.timer.isActive() || std::abs(x() - 50) > 0.001 || play->text() != "Play") return fail(__LINE__);
@@ -5551,6 +5598,35 @@ bool AnimationPanel::exercise_setup_preview() {
     play->click();
     if (!s.actions.invoke("workspace.animation") || s.setup_preview || s.timer.isActive() || !s.animating() ||
         s.viewport.previews_clip_in_setup()) return fail(__LINE__);
+    // A turn stages rotation only, and a move leaves the other channels alone.
+    s.auto_key = false;
+    const auto setup = Transform2D{};
+    const auto stage = [&](Transform2D value) {
+        s.pending.clear();
+        const std::array posed{ViewportScene::BoneTransformEdit{bone, setup, setup, value}};
+        return s.bone_edit(posed);
+    };
+    if (!stage(Transform2D::from_components({}, 0.4, {1, 1})) || s.pending.size() != 1 ||
+        !s.pending.contains({bone, AnimationChannel::rotation}) || s.pending_button->text() != "1 unkeyed")
+        return fail(__LINE__);
+    if (!stage(Transform2D{{}, {5, 0}}) || s.pending.size() != 2 ||
+        !s.pending.contains({bone, AnimationChannel::translation_x})) return fail(__LINE__);
+    if (!stage(Transform2D::from_components({}, 0, {2, 1})) || s.pending.size() != 2 ||
+        !s.pending.contains({bone, AnimationChannel::scale_x})) return fail(__LINE__);
+    s.pending.clear();
+    s.draw();
+    // The footer shows the interpolation of the selected keys.
+    const auto lit = [&](Interpolation kind) {
+        return std::ranges::all_of(s.curve_actions, [&](const auto& entry) {
+            return entry.second->isChecked() == (entry.first == kind);
+        });
+    };
+    s.selected_keys = {1};
+    s.refresh_key_details();
+    if (s.curve_actions.size() != 3 || !lit(s.data->tracks.front().keys.front().interpolation)) return fail(__LINE__);
+    s.selected_keys.clear();
+    s.refresh_key_details();
+    if (std::ranges::any_of(s.curve_actions, [](const auto& entry) { return entry.second->isChecked(); })) return fail(__LINE__);
     if (!s.actions.invoke("workspace.rigging") || project.revision() != revision + 1) return fail(__LINE__);
     // The next checks share this project and expect their own clip to become current.
     if (!project.execute(DeleteObject{created->created_objects.front()})) return fail(__LINE__);

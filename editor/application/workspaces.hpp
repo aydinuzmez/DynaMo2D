@@ -54,6 +54,8 @@ class Workspaces {
     /// Shows the clip preview controls in the Animation bar.
     [[nodiscard]] AnimationBar& animation_bar() const { return *animation_bar_; }
     void set_clip(const QString& name);
+    /// Shows the bone that weight painting changes. Call after a frame.
+    void sync_paint_bone();
     void toggle_tools();
     void open_view_menu();
     void sync_shortcut_hints(const input::ShortcutManager& shortcuts);
@@ -66,6 +68,16 @@ class Workspaces {
     bool capture_presets(Viewport& viewport, const QString& directory, const input::ActionRegistry& actions);
 
   private:
+    struct PaintContext {
+        DocumentId document;
+        Revision revision{};
+        ObjectId mesh, character;
+        bool painting{};
+        bool operator==(const PaintContext&) const = default;
+    };
+    std::optional<PaintContext> paint_context_;
+    std::vector<ObjectId> paint_bones_;
+    QStringList paint_bone_names_;
     static constexpr int layout_version = 2;
     bool exercise_migration();
     bool restore(const QByteArray& layout);

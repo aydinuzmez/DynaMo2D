@@ -10,7 +10,9 @@
 #include "menu_organizer.hpp"
 #include "renderer/png.hpp"
 
+#include <QComboBox>
 #include <QDockWidget>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QEventLoop>
@@ -293,6 +295,10 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
             field.setValue(amount);
         });
     };
+    QObject::connect(&strip_->paint_bone(), &QComboBox::activated, &window_, [this](int index) {
+        if (index >= 0 && static_cast<std::size_t>(index) < paint_bones_.size())
+            viewport_.configure_weight_brush(viewport_.weight_brush(), paint_bones_[static_cast<std::size_t>(index)]);
+    });
     link(strip_->brush_size(), "weights.radius", &Viewport::WeightBrush::radius);
     link(strip_->brush_strength(), "weights.strength", &Viewport::WeightBrush::strength);
 
@@ -536,6 +542,48 @@ void Workspaces::update_tool_guidance() {
 }
 
 void Workspaces::set_clip(const QString& name) { animation_bar_->show_clip(name); }
+
+void Workspaces::sync_paint_bone() {
+    if (tab_ != input::EditorTab::weights) return;
+    const auto& project = viewport_.document();
+    const PaintContext context{project.id(), project.revision(), viewport_.selected_object(),
+                               viewport_.previewed_character(), viewport_.weight_tool_active()};
+    auto& list = strip_->paint_bone();
+    if (context != paint_context_) {
+        paint_context_ = context;
+        const auto target = viewport_.weight_target();
+        std::vector<ObjectId> bones;
+        if (target) for (const auto& bone : target->geometry.bones) bones.push_back(bone.id);
+        QStringList names;
+        for (const auto bone : bones) names.append(viewport_.weight_influence_name(bone));
+        const QSignalBlocker blocked(&list);
+        if (bones != paint_bones_ || names != paint_bone_names_) {
+            list.clear();
+            list.addItems(names);
+            paint_bones_ = std::move(bones);
+            paint_bone_names_ = std::move(names);
+        }
+        list.setEnabled(!paint_bones_.empty());
+    }
+    if (paint_bones_.empty()) return;
+    auto current = std::ranges::find(paint_bones_, viewport_.weight_bone());
+    if (current == paint_bones_.end()) {
+        const auto previous = viewport_.weight_bone();
+        current = paint_bones_.begin();
+        viewport_.configure_weight_brush(viewport_.weight_brush(), *current);
+        if (previous && project.object(previous)) {
+            // Frame statistics leave the notice in place until this time.
+            window_.statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 6000);
+            window_.statusBar()->showMessage(QStringLiteral("%1 is not bound to this mesh. Painting %2.")
+                .arg(viewport_.weight_influence_name(previous), paint_bone_names_.front()), 6000);
+        }
+    }
+    const auto index = static_cast<int>(current - paint_bones_.begin());
+    if (list.currentIndex() != index) {
+        const QSignalBlocker blocked(&list);
+        list.setCurrentIndex(index);
+    }
+}
 
 void Workspaces::update_animation_bar() {
     const bool shown = !animate_ && docks_[2]->isHidden() && maximized_layout_.isEmpty();
@@ -997,7 +1045,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !in_section("dynamo.file-menu", "Project", "project.open_browse"))
         return fail(__LINE__);
     if (!check_menu_structure("dynamo.view-menu", {"history.undo", "history.redo"},
-            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 15, 22, 5, 4}) ||
+            {"Selection", "Tools", "Mesh", "Deformation", "Weights", "Viewport"}, {5, 9, 15, 22, 5, 5}) ||
         menu_section("dynamo.view-menu", "history.undo") != "<root>" ||
         !in_section("dynamo.view-menu", "Selection", "selection.manage_groups") ||
         !in_section("dynamo.view-menu", "Tools", "editor.tools.nudge_up_10") ||

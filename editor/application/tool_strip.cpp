@@ -5,6 +5,7 @@
 #include "../input/input.hpp"
 
 #include <QAction>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QFocusEvent>
@@ -199,7 +200,9 @@ class ViewportFocus final : public QObject {
 std::vector<QWidget*> focus_targets(QWidget* cell) {
     if (const auto* values = dynamic_cast<TransformValues*>(cell)) return values->focus_order();
     auto* value = cell->findChild<QDoubleSpinBox*>();
-    return {value ? value : cell};
+    if (value) return {value};
+    if (auto* list = cell->findChild<QComboBox*>()) return {list};
+    return {cell};
 }
 
 QString text(const char* value) { return QString::fromUtf8(value); }
@@ -312,6 +315,21 @@ ToolStrip::ToolStrip(QWidget* parent, input::ActionRegistry& actions) : QWidget(
                 add_cell(holder);
                 return value;
             };
+            auto* holder = new QWidget(this);
+            auto* layout = new QHBoxLayout(holder);
+            layout->setContentsMargins(4, 0, 0, 0);
+            layout->setSpacing(4);
+            auto* label = new QLabel(QStringLiteral("Bone"), holder);
+            paint_bone_ = new QComboBox(holder);
+            paint_bone_->setObjectName("dynamo.tool.paint-bone");
+            paint_bone_->setAccessibleName("Bone to paint");
+            paint_bone_->setToolTip("Painting changes the weights of this bone");
+            paint_bone_->setFixedWidth(paint_bone_->fontMetrics().horizontalAdvance("Right shoulder") + 44);
+            paint_bone_->setEnabled(false);
+            label->setBuddy(paint_bone_);
+            layout->addWidget(label);
+            layout->addWidget(paint_bone_);
+            add_cell(holder);
             brush_size_ = field("Size", "dynamo.tool.brush-size", 1, 512, 1, 0);
             brush_strength_ = field("Strength", "dynamo.tool.brush-strength", 0, 1, 0.05, 2);
         }

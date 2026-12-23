@@ -71,6 +71,13 @@ class ViewportScene {
     [[nodiscard]] bool authoring_pose() const noexcept { return pose_mode_; }
     /// While on, moving a setup bone leaves its child bones and images where they are.
     void keep_children(bool keep) noexcept { keep_children_ = keep; }
+    /// The local transform that an active gesture shows for this object, before it is committed.
+    [[nodiscard]] std::optional<Transform2D> gesture_transform(ObjectId id) const {
+        const auto drag = std::ranges::find(drags_, id, &Drag::id);
+        return drag == drags_.end() ? std::nullopt : std::optional{drag->staged};
+    }
+    /// The enabled constraint that sets this bone's rotation, if any.
+    [[nodiscard]] ObjectId rotation_driver(ObjectId bone) const;
     /// Local transforms that hold the children of these setup edits as posed now. Empty while the switch is off.
     [[nodiscard]] ProjectResult<std::vector<UpdateTransform>> kept_children(std::span<const UpdateTransform> edits);
     [[nodiscard]] bool keeps_children() const noexcept { return keep_children_; }

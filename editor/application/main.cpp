@@ -2467,6 +2467,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             window.report_problem(viewport->file_message());
             if (animation_panel) animation_panel->refresh();
             if (rig_controls) rig_controls->refresh();
+            if (workspaces) workspaces->sync_paint_bone();
             window.report_metrics(viewport->status());
             if (window.viewport)
                 window.refresh_title();
@@ -3283,7 +3284,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                                                   const foundation::AnimationPanel::SetupPreview& state) mutable {
                 if (workspaces)
                     workspaces->animation_bar().show_preview(state.offered, state.available, state.active,
-                                                             state.playing, state.frame);
+                                                             state.playing, state.repeating, state.frame);
                 if (std::exchange(active, state.active) != state.active) controls->refresh_authoring_context();
             });
         router->enable_menu_navigation(foundation::platform() == foundation::Platform::windows);
@@ -3449,7 +3450,8 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 workspaces->exercise_modes(actions) && rig_controls->exercise_mode_policy() &&
                 workspaces->exercise_panels(actions, *shortcuts) &&
                 workspaces->exercise_views(*viewport, actions, *shortcuts) && rig_controls->exercise_mode_tree() &&
-                rig_controls->exercise_contextual_inspector() && rig_controls->exercise_transform_strip();
+                rig_controls->exercise_contextual_inspector() && rig_controls->exercise_transform_strip() &&
+                rig_controls->exercise_rig_feedback();
             app.exit(ok ? 0 : 1);
         });
     if (smoke || failure_smoke || capture || count || lost_smoke || pixel_smoke || edit_smoke || rig_smoke ||

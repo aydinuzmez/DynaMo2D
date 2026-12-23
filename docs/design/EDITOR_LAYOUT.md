@@ -153,7 +153,7 @@ the viewport and never covers the artwork.
 |---|---|
 | Rig | Tools (Create bone, Test pose), Transform values, Axes, Don't move |
 | Mesh | Edit (Vertices, Edges, Faces, UV, Warp grid), Change (Add point, Split edge, Delete, More), Create mesh (Trace image, Simple hull) |
-| Weights | Brush (Add, Subtract, Replace, Smooth), Size and Strength, Check (Test pose, Fix weights) |
+| Weights | Brush (Add, Subtract, Replace, Smooth), Bone, Size and Strength, Check (Test pose, Fix weights) |
 | Animate | Edit (Bones, Mesh points, Warp grid), Transform values with key buttons, Axes for bones or Shape (Soft select, Reset, More) for points |
 
 - **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
@@ -161,6 +161,8 @@ the viewport and never covers the artwork.
 - **Don't move** (`tool.keep_children`) is a switch. While it is on, direct child bones, their descendants and the
   images of the edited bone stay in place. It applies to the viewport tools and the number fields. A weighted mesh
   still follows its bones. `rig.bone_compensate` keeps the dialog for exact offsets in the bone's menu.
+- **Bone** names the bone being painted and lists the bones of the mesh. Selecting an unbound bone keeps the current
+  one and shows a message.
 - **Fix weights** offers cleanup, copy and projection. Each is one flow that previews, then applies or cancels.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
   show and edit the same local values as the Inspector. ≠ marks objects with different values. In Animate the key
@@ -181,7 +183,7 @@ the viewport and never covers the artwork.
 - Repeat stays beside the playback buttons as well, because its state affects every playback.
 - In Rig, Mesh and Weights a slim bar replaces the closed panel. It names the current clip and opens Animate. It
   hides while the Animation panel is open and while the viewport fills the window.
-- In Weights the bar also has Play, Pause and Stop. The clip shows its pose only: the brush keeps working, transform
+- In Weights the bar also has Play, Pause, Stop and Repeat. The clip shows its pose only: the brush keeps working, transform
   tools refuse to edit, no key is written and the status line reads "Clip preview, setup unchanged". Pause holds the
   frame. Stop, or another tab, returns to the setup pose.
 

@@ -123,7 +123,10 @@ The right side shows why a tool is unavailable, followed by the authoring contex
 
 - **Bone**: filled taper from joint to tip with a dark edge and a ring at the joint. Selected bones use orange, others
   cyan. The bone under the pointer is lighter and shows its name. Parent links without contact are dashed.
-- **Bone names**: small text with a dark outline and no box.
+- **Other rigs in Animate**: bones outside the current clip's rig are faded.
+- **Bone names**: small text with a dark outline and no box. A name that would sit nearer to another joint is hidden
+  unless its bone is selected or under the pointer.
+- **Mesh and weight points**: filled dots with a dark edge over faint triangle lines. Weights run from blue to red.
 - **Handles**: Move has arrows, Rotate a ring with an angle line, Scale squares and Shear slanted bars. The part under
   the pointer turns light.
 - **Constraint target**: a pink ring with four ticks and a line to the constrained chain.

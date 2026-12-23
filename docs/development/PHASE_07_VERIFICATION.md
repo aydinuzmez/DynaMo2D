@@ -2792,7 +2792,23 @@ Physical input, screen readers and Windows are NOT VERIFIED. No release coverage
 
 Follow-up based on `2e5e827`: the strip shows the transform values of the active tool in Rig and Animate, and `animation.key_transform` keys them. `editor.workspaces` checks typing, stepping, full precision after leaving a shortened value, different values in a selection, a refused zero scale, posing without a setup change, keys for both shown channels in one history entry, a repeated key, an edited key and undo. The strip still fits at 1080 x 640 and takes one more row there. With ASan and UBSan the background preset passed 135 of 135, and `editor.workspaces` and five related native tests passed. First failures on record: `editor.workspaces` failed at the View menu check once, while other apps were in use on the Mac, and at a command count that the new command had changed. It then passed three of three. The cause of the first failure is unconfirmed. The full native Release preset has not run on this change.
 
-Not implemented in this slice: a live Don't move switch. Fix weights commands need the Weights panel open. More Commands still repeats some tools. Users with a saved custom shortcut profile keep their bindings and do not receive the new defaults.
+Overnight follow-up on 2026-12-23, local commits `159e7c4` to `9f1eb1b` and the review changes after them:
+
+| Change | Evidence |
+|---|---|
+| Bones, handles and names | Focused native tests and window captures of each tab |
+| Hierarchy icons, folders and the visibility eye | `editor.workspaces` checks folders, filtering, the eye and undo |
+| Clip preview in Weights | `editor.workspaces` checks that no key is written, the setup is unchanged, and Repeat, Stop and leaving the tab |
+| Overlapping rigs and images | `editor.workspaces` checks bone and image selection |
+| Smooth Bezier start | Automated curve tests and `editor.workspaces` |
+| Don't move switch | `KeepChildren` tests and the bone transform check in `editor.workspaces`, with one undo step |
+| Bone list, driven bone message | `editor.workspaces` switches the painted bone, selects an unbound bone and checks both messages |
+
+An animator role used the running editor and reported twelve findings. Nine are applied, one of them only as a message. Open for the owner, because they change established input: Undo in Animate passes the unkeyed pose and reaches the setup, bone names take clicks before bones and handles, and tools stay active in tabs that do not show them. Rotating an IK-driven bone still changes nothing; only a message was added. The role did not test shortcuts, menus, playback smoothness or scale, shear and IK drags.
+
+First failures on record. `editor.gpu-mesh-smoke` failed once in a full native run on `2a2908d`, at the boundary weld check. Repeats on the same Mac while it was in use passed 5 of 5 on the previous build and 3 of 5 on the new one, and 3 of 3 while idle. A covered window is suspected and unproven. `editor.workspaces` stopped intermittently because the clip preview test left its clip behind; the test now deletes it. With the screen locked, 14 native tests that need an active window fail, and the same 14 fail on the previous build. During the review changes, `editor.workspaces`, `editor.gpu-mesh-smoke` and `editor.gpu-mode-integration` failed because of the changes themselves and passed after the fixes.
+
+Fix weights commands need the Weights panel open. More Commands still repeats some tools. Users with a saved custom shortcut profile keep their bindings and do not receive the new defaults.
 
 Physical `cmd + E`, `cmd + K` and `F5` to `F8` delivery, screen readers and Windows are NOT VERIFIED. No release coverage change.
 

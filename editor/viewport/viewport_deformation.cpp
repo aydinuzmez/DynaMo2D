@@ -2793,6 +2793,15 @@ void Viewport::finish_mesh_gesture(Vector2 screen) {
     }
 }
 
+void Viewport::draw_mesh_selection(double unit) {
+    const auto* active = mesh_tool_ == MeshTool::edge ? mesh_item() : nullptr;
+    if (!active || !mesh_edit_message_.isEmpty()) return;
+    for (const auto& element : mesh_selection_)
+        if (element[0] != element[1] && element[1] < active->mesh->vertices.size())
+            geometry_.antialiased_line(mesh_world(*active, element[0]), mesh_world(*active, element[1]), 2.5 * unit,
+                                       unit * 0.7, {1, 0.75f, 0.25f, 1});
+}
+
 void Viewport::draw_mesh_edit() {
     const auto* active = mesh_tool_ == MeshTool::none ? nullptr : mesh_item();
     if (!active) {
@@ -2808,6 +2817,17 @@ void Viewport::draw_mesh_edit() {
     geometry_.append(std::span(&edited, 1));
     geometry_.append(items.subspan(index + 1));
     const auto unit = 1 / camera_.zoom;
+    // Inner edges appear once in each direction, so one direction is enough. The outline shows the border.
+    const auto draw_triangles = [&] {
+        // The bind overlay draws its own lines in the same area.
+        if (mesh_bind_overlay_) return;
+        const auto& indices = edited.mesh->indices;
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            const auto from = indices[i], to = indices[i % 3 == 2 ? i - 2 : i + 1];
+            if (from < to)
+                geometry_.line(mesh_world(edited, from), mesh_world(edited, to), unit, {0.4f, 0.84f, 0.98f, 0.28f});
+        }
+    };
     if (mesh_gesture_ && mesh_gesture_->transform != FfdTransform::translate) {
         const auto& gesture = *mesh_gesture_;
         const auto pivot = gesture.pivot;
@@ -2942,12 +2962,15 @@ void Viewport::draw_mesh_edit() {
         if (!hide_weight_indicators_for_weld_capture_ && !paint_gesture_) {
             const auto target = weight_target();
             if (target) {
+                draw_triangles();
                 for (std::uint32_t i = 0; i < target->geometry.vertices.size() && i < edited.mesh->vertices.size(); ++i) {
                     const auto& influences = target->geometry.vertices[i].influences;
                     const auto found = std::ranges::find(influences, paint_bone_, &MeshInfluence::bone);
                     const auto amount = found == influences.end() ? 0.0f : static_cast<float>(found->weight);
-                    geometry_.circle(mesh_world(edited, i), 2.5 * unit, unit,
-                                     {0.18f + 0.82f * amount, 0.25f, 0.93f - 0.75f * amount, 1});
+                    const auto at = mesh_world(edited, i);
+                    geometry_.disc(at, 4.75 * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
+                    geometry_.disc(at, 3.5 * unit, unit * 0.7,
+                                   {0.18f + 0.82f * amount, 0.25f, 0.93f - 0.75f * amount, 1});
                 }
             }
         }
@@ -2990,6 +3013,7 @@ void Viewport::draw_mesh_edit() {
         constexpr render::Color invalid_color{1, 0.32f, 0.28f, 1};
         const bool faces = mesh_tool_ == MeshTool::face;
         const auto elements = mesh_elements(*edited.mesh, mesh_tool_ == MeshTool::edge, faces);
+        if (mesh_tool_ == MeshTool::vertex) draw_triangles();
         const auto hovered = outline_pointer_ && !mesh_gesture_ && pressed_button_ == Qt::NoButton
             ? mesh_element_at(edited, camera_, *outline_pointer_, elements, faces) : std::nullopt;
         for (const auto& element : elements) {
@@ -3002,8 +3026,10 @@ void Viewport::draw_mesh_edit() {
                 const auto c = mesh_world(edited, element[2]);
                 for (const auto& [from, to] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}})
                     geometry_.line(from, to, (highlighted ? 2 : 1) * unit, color);
-            } else if (element[0] == element[1])
-                geometry_.circle(a, (highlighted ? 4 : 2.5) * unit, unit, color);
+            } else if (element[0] == element[1]) {
+                geometry_.disc(a, (highlighted ? 5.25 : 4) * unit, unit * 0.7, {0.004f, 0.006f, 0.01f, 0.9f});
+                geometry_.disc(a, (highlighted ? 4 : 2.75) * unit, unit * 0.7, color);
+            }
             else
                 geometry_.line(a, b, (highlighted ? 2 : 1) * unit, color);
         }

@@ -1222,6 +1222,19 @@ ObjectId ViewportScene::rig_of(ObjectId id) const {
         record = record->parent ? project_->object(record->parent) : std::nullopt;
     return record ? record->id : ObjectId{};
 }
+ObjectId ViewportScene::rotation_driver(ObjectId bone) const {
+    const auto rig = owners_.find(bone);
+    if (rig == owners_.end()) return {};
+    for (const auto id : project_->children(rig->second)) {
+        const auto record = project_->object(id);
+        const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+        if (!constraint || !constraint->enabled || constraint->mix < 1) continue;
+        if ((constraint->kind == ConstraintKind::aim && constraint->bone == bone) ||
+            (constraint->kind == ConstraintKind::two_bone && (constraint->bone == bone || constraint->child == bone)))
+            return id;
+    }
+    return {};
+}
 ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance, ObjectId preferred) const {
     ObjectId selected{};
     bool animated = false;

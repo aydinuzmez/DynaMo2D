@@ -146,6 +146,10 @@ class RigControls {
             button->setAccessibleName(expand ? "Expand all" : "Collapse all");
             button->setToolTip(button->accessibleName());
             button->setFocusPolicy(Qt::StrongFocus);
+            button->setStyleSheet("QToolButton { background: #262d38; border: 1px solid #343d49; border-radius: 4px; padding: 3px 6px; }"
+                                  "QToolButton:hover { background: #2e3642; }"
+                                  "QToolButton:pressed { background: #304a60; }"
+                                  "QToolButton:focus { border-color: #9acbff; }");
             QObject::connect(button, &QToolButton::clicked, &connection_context_, [this, expand] {
                 if (expand) tree_->expandAll();
                 else tree_->collapseAll();
@@ -2643,6 +2647,10 @@ class RigControls {
         };
         if (!viewport_.preview_numeric_transform(staged, true) || moved() || project.revision() != live_revision)
             return fail(__LINE__);
+        // The number fields follow the gesture before it is committed.
+        const auto angle_before = numeric_[5]->value();
+        refresh();
+        if (std::abs(numeric_[0]->value() - 3) > 1e-4 || std::abs(numeric_[5]->value() - angle_before) < 1) return fail(__LINE__);
         viewport_.finish_numeric_transform(false);
         if (project.revision() != live_revision || moved() || !held()) return fail(__LINE__);
         if (!viewport_.preview_numeric_transform(staged, true)) return fail(__LINE__);
@@ -4601,6 +4609,90 @@ class RigControls {
         show(muzzle);
         if (world_values_->isHidden() || !actions_.invoke("animation.mode")) return fail(__LINE__);
         qInfo("Shape fields verified for polygons, clipping, paths, weights, world values, history, focus order and rejection");
+        return true;
+    }
+    /// Overlapping images, bones that a constraint turns and the list of bones to paint.
+    bool exercise_rig_feedback() {
+        const auto fail = [](int line) { qWarning() << "Rig feedback failed" << line; return false; };
+        if (animating_() && !actions_.invoke("animation.mode")) return fail(__LINE__);
+        QTemporaryDir directory;
+        viewport_.new_project();
+        auto& project = viewport_.document();
+        const auto png = render::encode_png({1, 1, {255, 0, 0, 255}});
+        QFile file(directory.filePath("red.png"));
+        if (!directory.isValid() || png.empty() || !file.open(QIODevice::WriteOnly) ||
+            file.write(reinterpret_cast<const char*>(png.data()), static_cast<qint64>(png.size())) !=
+                static_cast<qint64>(png.size())) return fail(__LINE__);
+        file.close();
+        const auto asset = project.execute(RegisterAsset{"red.png", {}});
+        if (!asset) return fail(__LINE__);
+        const auto ref = [](std::uint64_t i) { return rig_transaction_ref(i); };
+        const auto rig = [&](const char* name) {
+            MeshDefinition geometry;
+            const std::vector<MeshInfluence> weights{{ref(1), 1}};
+            geometry.vertices = {{{2, 1}, {-32, -32}, {0, 1}, weights}, {{2, 2}, {32, -32}, {1, 1}, weights},
+                                 {{2, 3}, {32, 32}, {1, 0}, weights}};
+            geometry.triangles = {{{3, 1}, {{{2, 1}, {2, 2}, {2, 3}}}}};
+            geometry.bones = {{ref(1), {}}, {ref(2), Transform2D{{}, {-90, 0}}}};
+            const auto made = project.execute(std::vector<ProjectCommand>{
+                CreateObject{name, {}, {}, {}, SkeletonDefinition{}},
+                CreateObject{"Upper", ref(0), {}, {}, BoneDefinition{40}},
+                CreateObject{"Lower", ref(1), {{}, {90, 0}}, {}, BoneDefinition{40}},
+                CreateObject{"Loose", ref(0), {{}, {0, 120}}, {}, BoneDefinition{40}},
+                CreateObject{"Slot", ref(1), {}, {}, SlotDefinition{0, "art"}},
+                CreateObject{"Shape", ref(0), {}, {}, geometry},
+                CreateObject{"Art", ref(4), {}, asset->created_assets.front(), MeshAttachmentDefinition{ref(5)}},
+                CreateObject{"Default", ref(0), {}, {}, SkinDefinition{true, {{ref(4), "art", ref(6)}}}},
+                CreateObject{"Turn", ref(0), {}, {}, ConstraintDefinition{ConstraintKind::aim, ref(3), {}, {}, {200, 120}}}});
+            if (!made) qWarning() << QString::fromStdString(made.error().detail);
+            return made ? made->created_objects : std::vector<ObjectId>{};
+        };
+        const auto first = rig("First rig"), second = rig("Second rig");
+        if (first.empty() || second.empty() || !viewport_.save_project(directory.filePath("Feedback.dynamo")))
+            return fail(__LINE__);
+        const auto select = [&](ObjectId id) {
+            viewport_.select_object(id);
+            viewport_.prepare_authoring_frame();
+            refresh();
+        };
+        // The image under the pointer belongs to the selected rig, whichever rig is in front.
+        const Vector2 image{24, -26};
+        for (const auto* ids : {&first, &second, &first}) {
+            select((*ids)[3]);
+            if (viewport_.exercise_pick(image) != (*ids)[6]) return fail(__LINE__);
+        }
+        // Rotate explains why a bone that a constraint turns does not follow the pointer.
+        if (!actions_.invoke("tool.rotate")) return fail(__LINE__);
+        const auto driven = QStringLiteral("Rotation is set by Turn");
+        select(first[3]);
+        if (!viewport_.status().contains(driven)) return fail(__LINE__);
+        select(first[1]);
+        if (viewport_.status().contains(driven)) return fail(__LINE__);
+        // The strip names the bone that Paint changes, and leaves a bone that the mesh does not use.
+        auto* bones = window_.findChild<QComboBox*>("dynamo.tool.paint-bone");
+        if (!bones) return true;
+        const auto settle = [&](const auto& ready) {
+            for (int i = 0; i < 80 && !ready(); ++i) {
+                viewport_.redraw();
+                QEventLoop wait;
+                QTimer::singleShot(25, &wait, &QEventLoop::quit);
+                wait.exec();
+            }
+            return ready();
+        };
+        if (!actions_.invoke("workspace.weight_painting")) return fail(__LINE__);
+        viewport_.configure_weight_brush(viewport_.weight_brush(), first[3]);
+        select(first[6]);
+        if (!settle([&] { return bones->isEnabled() && viewport_.weight_bone() == first[1]; }) || bones->count() != 2 ||
+            bones->currentText() != "Upper" ||
+            !window_.statusBar()->currentMessage().startsWith("Loose is not bound to this mesh")) return fail(__LINE__);
+        bones->setCurrentIndex(1);
+        QMetaObject::invokeMethod(bones, "activated", Qt::DirectConnection, 1);
+        if (viewport_.weight_bone() != first[2]) return fail(__LINE__);
+        viewport_.configure_weight_brush(viewport_.weight_brush(), first[1]);
+        if (!settle([&] { return bones->currentText() == "Upper"; })) return fail(__LINE__);
+        if (!actions_.invoke("workspace.rigging")) return fail(__LINE__);
+        qInfo("Rig feedback verified overlapping images, driven bones and the bone to paint");
         return true;
     }
     /// Covers warps, warp points, FFD vertices and the deformer order of a mesh.
@@ -8527,6 +8619,7 @@ class RigControls {
             inspector_animate_ != animate || inspector_pose_ != posed;
         if (!context_changed && !hierarchy_selection_dirty_ && inspected_revision_ == project.revision() &&
             channel == inspector_channel_ && (!animate || inspected_tick_ == tick)) {
+            follow_displayed_transform();
             // The frame that shows an edit is drawn after the edit refreshed this panel.
             if (!world_values_->isHidden()) refresh_world_values();
             follow_mesh_vertex();
@@ -11110,6 +11203,30 @@ class RigControls {
                 : std::cmp_equal(keys, inspected_objects_.size()) ? TransformValue::Keys::all : TransformValue::Keys::some;
         }
         transform_state_changed_(state);
+    }
+
+    /// Dragging and unkeyed poses change the transform on screen without a new revision.
+    void follow_displayed_transform() {
+        if (inspected_objects_.size() != 1 || numeric_scrub_ || property_scrub_) return;
+        const bool pose = inspector_animate_ || inspector_pose_;
+        auto record = viewport_.document().object(inspected_objects_.front());
+        const auto local = record ? viewport_.displayed_transform(record->id, pose) : std::nullopt;
+        if (!local) return;
+        record->local = *local;
+        bool changed = false;
+        for (std::size_t i = 0; i < transform_field_count; ++i) {
+            const auto index = transform_numeric(static_cast<TransformField>(i));
+            auto* field = numeric_[index];
+            const auto value = field->isEnabled() ? property_number(*record, index) : std::nullopt;
+            // A number that is being typed stays.
+            if (!value || field->modified() || std::abs(*value - displayed_numbers_[index]) < 1e-6) continue;
+            const QSignalBlocker blocked(field);
+            field->setValue(*value);
+            displayed_numbers_[index] = field->value();
+            field->clear_modified();
+            changed = true;
+        }
+        if (changed) publish_transform_state();
     }
 
     void refresh_key_state(bool animate) {

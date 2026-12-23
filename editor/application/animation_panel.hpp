@@ -21,7 +21,7 @@ class AnimationPanel final : public QDockWidget {
     void on_mode_change(std::function<void()> before, std::function<void(bool)> after);
     /// Clip preview in Setup. The viewport shows the clip, setup values stay as they are and no key is written.
     struct SetupPreview {
-        bool offered{}, available{}, active{}, playing{};
+        bool offered{}, available{}, active{}, playing{}, repeating{};
         int frame{};
         friend bool operator==(const SetupPreview&, const SetupPreview&) = default;
     };

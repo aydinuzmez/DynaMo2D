@@ -111,6 +111,13 @@ class Viewport final : public QWindow {
         scene_.prepare();
         return scene_.authoring_transform(id);
     }
+    /// The local transform on screen: an active gesture, then the pose, then the setup value.
+    [[nodiscard]] std::optional<Transform2D> displayed_transform(ObjectId id, bool pose) const {
+        if (const auto staged = scene_.gesture_transform(id)) return staged;
+        if (pose) return scene_.authoring_transform(id);
+        const auto record = scene_.document()->object(id);
+        return record ? std::optional{record->local} : std::nullopt;
+    }
     [[nodiscard]] AnimationTick authoring_tick() const noexcept { return scene_.authoring_tick(); }
     [[nodiscard]] bool authoring_pose() const noexcept { return scene_.authoring_pose(); }
     bool preview_numeric_transform(std::span<const UpdateTransform> edits, bool begin) {
@@ -242,7 +249,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] ObjectId exercise_pick(Vector2 world) {
         scene_.prepare();
         if (const auto bone = pick_bone(world)) return bone;
-        const auto* item = scene_.pick_attachment(world);
+        const auto* item = scene_.pick_attachment(world, picked_rig());
         return item ? item->id : ObjectId{};
     }
     [[nodiscard]] bool exercise_input(QWidget& host);
@@ -420,6 +427,8 @@ class Viewport final : public QWindow {
     /// Drags the texture coordinates of one or more vertices over the texture.
     void drag_vertex_uv();
     void draw_mesh_edit();
+    /// Selected points and edges, above the outline of the mesh.
+    void draw_mesh_selection(double unit);
     [[nodiscard]] const render::Item* mesh_item() const;
     /// The geometry of `mesh` while the vertex or weight tool edits it.
     [[nodiscard]] std::optional<MeshDefinition> vertex_tool_geometry(ObjectId mesh) const;
@@ -628,10 +637,14 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_bone_hover();
     /// The bone that a click would pick, or no object while a tool or gesture owns the pointer.
     [[nodiscard]] ObjectId hovered_bone() const;
+    /// The rig that a click prefers where rigs overlap.
+    [[nodiscard]] ObjectId picked_rig() const { return selected_.empty() ? ObjectId{} : scene_.rig_of(selected_.front()); }
     [[nodiscard]] ObjectId pick_bone(Vector2 world) const;
     bool bone_names_ = false, show_bones_ = true;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };
     std::vector<BoneLabelHit> bone_label_hits_;
+    /// The name under the pointer in the previous frame. A click selects its bone.
+    ObjectId hovered_label_;
     std::vector<double> bone_name_widths_;
     QStringList bone_name_lines_;
     double bone_name_dpr_ = 0;

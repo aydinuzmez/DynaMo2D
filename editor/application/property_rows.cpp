@@ -80,11 +80,12 @@ const Property& find_property(const QString& id) {
 
 QString PropertySpinBox::textFromValue(double value) const {
     auto text = QDoubleSpinBox::textFromValue(value);
-    if (decimals() <= 6) return text;
     const auto point = text.lastIndexOf(locale().decimalPoint());
     if (point < 0) return text;
     const auto zero = locale().zeroDigit();
-    while (text.size() > point + 7 && text.endsWith(zero)) text.chop(1);
+    while (text.size() > point + 1 && text.endsWith(zero)) text.chop(1);
+    if (text.size() == point + 1) text.chop(1);
+    if (text == locale().negativeSign() + zero) return zero;
     return text;
 }
 

@@ -24,6 +24,7 @@ AnimationBar::AnimationBar(QMainWindow& window, input::ActionRegistry& actions) 
                   "QToolButton { background: #262d38; border: 1px solid #343d49; border-radius: 4px; padding: 1px 8px; }"
                   "QToolButton:hover { background: #2e3642; }"
                   "QToolButton:pressed { background: #304a60; }"
+                  "QToolButton:checked { background: #2b4560; border-color: #4f8fc9; }"
                   "QToolButton:focus { border-color: #9acbff; }");
     auto* row = new QWidget(this);
     auto* layout = new QHBoxLayout(row);
@@ -55,11 +56,15 @@ AnimationBar::AnimationBar(QMainWindow& window, input::ActionRegistry& actions) 
     play_ = transport("dynamo.animation-bar.play", "Play", "animation.play_forward");
     stop_ = transport("dynamo.animation-bar.stop", "Stop", "animation.stop");
     stop_->setToolTip("End the preview and show the setup pose");
+    repeat_ = transport("dynamo.animation-bar.repeat", "Repeat", "animation.repeat");
+    repeat_->setCheckable(true);
+    repeat_->setToolTip("Start again at the end of the clip");
     frame_ = new QLabel(row);
     frame_->setObjectName("dynamo.animation-bar.frame");
     frame_->hide();
     layout->addWidget(title);
     layout->addWidget(play_);
+    layout->addWidget(repeat_);
     layout->addWidget(stop_);
     layout->addWidget(frame_);
     layout->addWidget(clip_, 1);
@@ -76,7 +81,8 @@ void AnimationBar::show_clip(const QString& name) {
     update_text();
 }
 
-void AnimationBar::show_preview(bool offered, bool available, bool active, bool playing, int frame) {
+void AnimationBar::show_preview(bool offered, bool available, bool active, bool playing, bool repeating,
+                                int frame) {
     if (play_->isHidden() == offered) play_->setVisible(offered);
     if (play_->isEnabled() != available) play_->setEnabled(available);
     const auto label = playing ? QStringLiteral("Pause") : QStringLiteral("Play");
@@ -88,6 +94,9 @@ void AnimationBar::show_preview(bool offered, bool available, bool active, bool 
         : playing ? QStringLiteral("Hold this frame and keep painting")
                   : QStringLiteral("Play the clip while you paint weights. The setup does not change.");
     if (play_->toolTip() != help) play_->setToolTip(help);
+    if (repeat_->isHidden() == offered) repeat_->setVisible(offered);
+    if (repeat_->isEnabled() != available) repeat_->setEnabled(available);
+    if (repeat_->isChecked() != repeating) repeat_->setChecked(repeating);
     if (stop_->isHidden() == active) stop_->setVisible(active);
     if (frame_->isHidden() == active) frame_->setVisible(active);
     if (active) frame_->setText(QStringLiteral("Frame %1").arg(frame));

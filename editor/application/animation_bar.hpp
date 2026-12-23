@@ -17,7 +17,8 @@ class AnimationBar final : public QToolBar {
     /// Shows the clip that Animate opens with. An empty name means that the project has no clip.
     void show_clip(const QString& name);
     /// Shows Play and Stop where the clip can be previewed in Setup.
-    void show_preview(bool offered, bool available, bool active, bool playing, int frame);
+    void show_preview(bool offered, bool available, bool active, bool playing, bool repeating,
+                      int frame);
     [[nodiscard]] QString clip() const { return name_; }
     [[nodiscard]] QToolButton& open_button() const { return *open_; }
 
@@ -28,7 +29,7 @@ class AnimationBar final : public QToolBar {
     void update_text();
     QString name_;
     QLabel* clip_{};
-    QToolButton *open_{}, *play_{}, *stop_{};
+    QToolButton *open_{}, *play_{}, *stop_{}, *repeat_{};
     QLabel* frame_{};
 };
 

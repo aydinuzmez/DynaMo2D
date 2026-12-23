@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Weights now has a Bone list in the tool strip that shows and changes the bone being painted. Selecting a bone that the mesh does not use shows a message.
+- The Animation panel highlights the open view and the curve type of the selected keys. A change to one bone value in Animate now leaves only that value unkeyed, unless the bone has a Shear Y track.
+- The clip preview in Weights can repeat.
+- Weight and mesh points are larger and filled, and the triangles of the edited mesh are visible.
+- With Rotate active, the status line now says when a constraint sets the rotation of the selected bone and names the target to move.
+- In Animate, bones of other rigs fade behind the rig of the current clip. Clicking overlapping images prefers the selected rig. A bone name that would sit beside another joint is hidden until the bone is selected or under the pointer.
+- Number fields no longer show trailing zeros and follow a gesture or clip as it moves.
 - Don't move in Rig is now a switch. While it is on, child bones and images stay in place as you move, rotate, scale or shear a bone, in the viewport and in the number fields. One undo restores everything. Weighted meshes still follow their bones. The exact dialog remains in the bone's menu as Compensated Bone Transform.
 - Keys that become Bezier now start with a smooth curve instead of a straight line. The curve eases at the ends and where motion turns, and runs through the keys between without a stop. Existing curves do not change.
 - Where rigs lie on top of each other, a click in Animate now selects the rig of the current clip. In Rig it stays on the selected rig, and weight painting stays on the rig of the chosen bone.

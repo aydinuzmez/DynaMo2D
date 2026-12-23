@@ -26,7 +26,7 @@ class PropertySpinBox final : public QDoubleSpinBox {
     using QDoubleSpinBox::QDoubleSpinBox;
     bool modified() const { return lineEdit()->isModified(); }
     void clear_modified() { lineEdit()->setModified(false); }
-    /// Fields with more than six decimals show the extra digits only when a value needs them.
+    /// Shows only the decimals that the value needs.
     QString textFromValue(double value) const override;
 };
 

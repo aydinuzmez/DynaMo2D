@@ -234,19 +234,26 @@ ObjectId Viewport::hovered_bone() const {
     if (!overlays_ || !show_bones_ || !outline_pointer_ || pressed_button_ != Qt::NoButton ||
         mesh_tool_ != MeshTool::none || pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
+    // The highlight follows the order of a click: name, handle, target, bone.
+    if (hovered_label_) return hovered_label_;
     const auto world = camera_.world(*outline_pointer_);
     if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom)) return {};
     return pick_bone(world);
 }
 ObjectId Viewport::pick_bone(Vector2 world) const {
-    return scene_.pick_bone(world, 8 / camera_.zoom, selected_.empty() ? ObjectId{} : scene_.rig_of(selected_.front()));
+    return scene_.pick_bone(world, 8 / camera_.zoom, picked_rig());
 }
 
 void Viewport::draw_bones(double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
     const auto hovered = hovered_bone();
     // Point and weight tools need a clear view of the artwork.
-    const float strength = mesh_tool_ == MeshTool::none ? 1.0f : 0.4f;
+    const float tool_strength = mesh_tool_ == MeshTool::none ? 1.0f : 0.4f;
+    // The clip moves one rig. The others stay visible in the background.
+    const bool has_clip = std::ranges::any_of(scene_.bones, [](const auto& bone) { return bone.in_active_clip; });
+    const auto strength_of = [&](const auto& bone) {
+        return tool_strength * (has_clip && !bone.in_active_clip ? 0.22f : 1.0f);
+    };
     const auto is_selected = [&](ObjectId id) { return std::ranges::find(selected_, id) != selected_.end(); };
     for (const auto& bone : scene_.bones) {
         if (!bone.parent || !bone.parent_tip) continue;
@@ -261,7 +268,7 @@ void Viewport::draw_bones(double unit) {
         for (double at = 0; at < dashes; ++at)
             geometry_.antialiased_line(*bone.parent + link * (at / dashes),
                                        *bone.parent + link * (std::min(at + 0.5, dashes) / dashes), 1.2 * unit, fringe,
-                                       {0.35f, 0.42f, 0.55f, 0.75f * strength});
+                                       {0.35f, 0.42f, 0.55f, 0.75f * strength_of(bone)});
     }
     // Selected and hovered bones stay on top of their neighbors.
     for (const bool emphasized : {false, true})
@@ -269,8 +276,8 @@ void Viewport::draw_bones(double unit) {
             const bool selected = is_selected(bone.id), hover = bone.id == hovered;
             if ((selected || hover) != emphasized) continue;
             render::Color fill{linear_component(bone.rgb >> 16), linear_component(bone.rgb >> 8),
-                               linear_component(bone.rgb), 0.92f * strength};
-            render::Color outline{0.004f, 0.006f, 0.01f, 0.95f * strength};
+                               linear_component(bone.rgb), 0.92f * strength_of(bone)};
+            render::Color outline{0.004f, 0.006f, 0.01f, 0.95f * strength_of(bone)};
             if (selected) fill = {1, 0.36f, 0.04f, 1};
             if (hover) {
                 if (!selected)
@@ -376,12 +383,25 @@ void Viewport::append_bone_names(double unit) {
                     return candidate.intersects(placed.bounds.adjusted(-2, -2, 2, 2));
                 });
         };
-        for (int ring = 0; ring <= 4 && bounds.isEmpty(); ++ring) {
+        // A name that would sit at another joint misinforms. The selected and the hovered bone always keep theirs.
+        const bool keep = bone == hovered || std::ranges::find(selected_, bone) != selected_.end();
+        const auto misleading = [&](const QRectF& candidate) {
+            const auto distance = [&](Vector2 joint) {
+                const auto at = camera_.screen(joint);
+                return std::hypot(at.x - std::clamp(at.x, candidate.left(), candidate.right()),
+                                  at.y - std::clamp(at.y, candidate.top(), candidate.bottom()));
+            };
+            const auto own = distance(origin);
+            return std::ranges::any_of(origins, [&](const auto& other) {
+                return other.first != bone && other.second != origin && distance(other.second) < own;
+            });
+        };
+        for (int ring = 0; ring <= (keep ? 4 : 0) && bounds.isEmpty(); ++ring) {
             const auto offset = ring * (label_height + 3);
             for (const auto& corner : corners) {
                 const bool above = corner.y() < screen.y;
                 const QRectF candidate(corner + QPointF(0, above ? -offset : offset), label_size);
-                if (!fits(candidate)) continue;
+                if (!fits(candidate) || (!keep && misleading(candidate))) continue;
                 bounds = candidate;
                 if (ring > 0) {
                     const auto edge = bounds.center().x() > screen.x ? bounds.left() : bounds.right();
@@ -731,6 +751,13 @@ void Viewport::draw() {
                 geometry_.line(ghost.origin, ghost.tip, 2 * unit,
                                ghost.future ? ghost_color(ghost_settings.future_rgb)
                                             : ghost_color(ghost_settings.past_rgb));
+        hovered_label_ = {};
+        if (bone_names_ && outline_pointer_ && pressed_button_ == Qt::NoButton)
+            for (const auto& label : std::views::reverse(bone_label_hits_))
+                if (label.bounds.contains(QPointF(outline_pointer_->x, outline_pointer_->y))) {
+                    hovered_label_ = label.bone;
+                    break;
+                }
         if (show_bones_) draw_bones(unit);
         for (const auto id : selected_) {
             const auto point = evaluated_point(id);
@@ -784,6 +811,7 @@ void Viewport::draw() {
                 draw_attachment_outlines(unit);
             }
         }
+        draw_mesh_selection(unit);
         if (const auto gizmo = transform_gizmo()) draw_gizmo(*gizmo, unit);
     }
     if (box_) {
@@ -2297,6 +2325,10 @@ QString Viewport::status() const {
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
     const auto selection = selected_.size() == 1 ? QStringLiteral("1 object selected")
         : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(selected_.size()));
+    if (mode_ == 'r' && mesh_tool_ == MeshTool::none && selected_.size() == 1)
+        if (const auto driver = scene_.rotation_driver(selected_.front()))
+            return editor_mode + scope + name + QStringLiteral("Rotation is set by %1. Move its target to pose this bone.")
+                .arg(QString::fromStdString(scene_.document()->object(driver)->name));
     return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + scope + name +
            QStringLiteral("%1%   %2   %3 draws   %4 triangles")
                .arg(camera_.zoom * 100, 0, 'f', 0)
@@ -2491,7 +2523,7 @@ Viewport::GizmoPart Viewport::gizmo_part(Vector2 at) const {
 
 void Viewport::draw_gizmo(const TransformGizmo& gizmo, double unit) {
     const auto fringe = coverage_fringe(unit, devicePixelRatio());
-    const auto hovered = outline_pointer_ && pressed_button_ == Qt::NoButton ? gizmo_part(*outline_pointer_)
+    const auto hovered = outline_pointer_ && pressed_button_ == Qt::NoButton && !hovered_label_ ? gizmo_part(*outline_pointer_)
                                                                             : GizmoPart::none;
     constexpr render::Color red{0.92f, 0.07f, 0.07f, 1}, green{0.09f, 0.62f, 0.16f, 1}, orange{1, 0.36f, 0.04f, 1};
     constexpr render::Color edge{0.004f, 0.006f, 0.01f, 0.9f};
@@ -2607,7 +2639,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         return;
     pressed_object_ = pick_bone(world);
     if (!pressed_object_)
-        if (const auto* item = scene_.pick_attachment(world)) pressed_object_ = item->id;
+        if (const auto* item = scene_.pick_attachment(world, picked_rig())) pressed_object_ = item->id;
     if (!selected_.empty() && !command_drag_ && mode_ != 'n') {
         const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
         if (selected != scene_.items.end() &&
@@ -2622,10 +2654,10 @@ const render::Item* Viewport::hovered_attachment() const {
         pan_key_ || zoom_key_ || mode_ == 'n')
         return {};
     const auto world = camera_.world(*outline_pointer_);
-    if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom) ||
-        pick_bone(world))
+    if (hovered_label_ || gizmo_part(*outline_pointer_) != GizmoPart::none ||
+        scene_.pick_target(world, 11 / camera_.zoom) || pick_bone(world))
         return {};
-    return scene_.pick_attachment(world);
+    return scene_.pick_attachment(world, picked_rig());
 }
 
 void Viewport::draw_attachment_outlines(double unit) {
