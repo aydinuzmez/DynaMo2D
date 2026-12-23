@@ -61,7 +61,7 @@ raised panel, never a panel's side.
 Geometry and persistence:
 
 - Default window size is 1280 x 800 logical pixels (`main.cpp`).
-- The left width hint is 280 px and the right width hint is 320 px. The Animation height hint is 240 px.
+- The left width hint is 280 px and the right width hint is 320 px. The Animation panel opens at 30% of the window height, from 220 to 320 px, so the viewport keeps the larger share.
 - Qt dock layout state is saved with version 2 under `workspace/v3/setup/` and `workspace/v3/animate/`, keyed by
   workspace name. The first start copies layouts from `workspace/v1/` and `workspace/v2/animate/` and leaves those
   keys unchanged. Restoring a floating dock does not steal activation from the main editor window.

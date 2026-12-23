@@ -103,7 +103,8 @@ struct TimelineLayout {
     static constexpr int summary_center = ruler_height + row_height / 2;
     static constexpr int summary_key_radius = 4;
     static constexpr int header_height = ruler_height + row_height;
-    static constexpr int initial_rows = 6;
+    // Rows that stay visible at the smallest height. More would ask for a taller panel than Graph needs.
+    static constexpr int minimum_rows = 4;
     static constexpr int transport_button_width = 22;
     static constexpr int transport_spacing = 2;
     static constexpr int compact_transport_spacing = 1;
@@ -4312,7 +4313,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     tabs->setDocumentMode(true);
     s.dope_scroll = new QScrollArea(tabs);
     s.dope_scroll->setWidgetResizable(true);
-    s.dope_scroll->setMinimumHeight(TimelineLayout::header_height + TimelineLayout::initial_rows * TimelineLayout::row_height);
+    s.dope_scroll->setMinimumHeight(TimelineLayout::header_height + TimelineLayout::minimum_rows * TimelineLayout::row_height);
     s.timeline = new AnimationCanvas(false, s.dope_scroll, s.selected_keys);
     s.timeline->choose_lane = [&s](int channel) {
         if (!s.data || channel < 0) return;

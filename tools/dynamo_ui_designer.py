@@ -113,7 +113,7 @@ LAYOUT_FACTS = (
     "Hierarchy is on the left (280 px wide), Inspector tabbed with Rig Controls on the right (320 px wide), and "
     "Animation, Console and Diagnostics on the bottom.",
     "Rig, Mesh, Weights and Animate tabs in the project bar choose the mode, the layout and the viewport tools. "
-    "Animation opens in Animate. Its height hint is 240 px.",
+    "Animation opens in Animate. Its default height is 30% of the window, from 220 to 320 px.",
     "The viewport tool strip sits directly below the viewport. It belongs to the central area and is not a dock.",
     "The status bar shows the authoring context (`dynamo.authoring-context`) and the reason a tool is unavailable.",
     "Tool strip and View button tables live in `editor/input/tool_layout.hpp`. The editor, command search and this "

@@ -378,7 +378,9 @@ void Workspaces::apply_default(const QString& name) {
     // Size hints apply only to presets and Reset. Qt restores saved layouts independently.
     window_.resizeDocks({docks_[0]}, {280}, Qt::Horizontal);
     window_.resizeDocks({docks_[1]}, {320}, Qt::Horizontal);
-    if (!docks_[2]->isHidden()) window_.resizeDocks({docks_[2]}, {animate_ ? 240 : 220}, Qt::Vertical);
+    // The viewport keeps the larger share of a small window.
+    if (!docks_[2]->isHidden())
+        window_.resizeDocks({docks_[2]}, {std::clamp(window_.height() * 3 / 10, 220, 320)}, Qt::Vertical);
     update_animation_bar();
 }
 
@@ -830,6 +832,11 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
             if (tab_ != input::EditorTab::animate || !animation_bar_->isHidden() || docks_[2]->isHidden() ||
                 !actions.invoke(action) || animation_bar_->isHidden()) return fail(__LINE__);
             settle();
+        }
+        // The Animation panel leaves the viewport the larger share.
+        if (animate && docks_[2]->height() > window_.height() * 9 / 20) {
+            qWarning() << "Animation panel height" << docks_[2]->height() << window_.height() << canvas->height();
+            return fail(__LINE__);
         }
         if (window_.width() > 1080 || window_.height() > 640 || !strip_->fits() || canvas->height() < 160 ||
             canvas->mapTo(&window_, QPoint(0, canvas->height())).y() > strip_->mapTo(&window_, QPoint()).y()) {
