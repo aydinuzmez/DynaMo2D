@@ -1090,11 +1090,6 @@ bool exercise_rig_control_authoring(QMainWindow& window, Viewport& viewport, Ani
     if (!evaluated_control(project, bypassed) || !response_result->text().startsWith("Output while off: ") ||
         !registry.invoke("history.undo") || project.object(drive_id) != expected_drive || !evaluated_control(project, driven))
         return fail(__LINE__);
-    QObject delete_callbacks;
-    QTimer::singleShot(0, &delete_callbacks, [] {
-        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
-            if (auto* yes = box->button(QMessageBox::Yes)) yes->click();
-    });
     if (!registry.invoke("selection.delete") || project.object(drive_id) || !evaluated_control(project, bypassed) ||
         !registry.invoke("history.undo") || project.object(drive_id) != expected_drive || !evaluated_control(project, driven))
         return fail(__LINE__);

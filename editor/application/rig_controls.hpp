@@ -256,6 +256,7 @@ class RigControls {
         });
         // Search and Expand All open the folder without a signal, but every open folder is painted.
         authoring_tree->painted = [this] {
+            place_row_name();
             const auto* folder = images_folder();
             if (pictures_pending_ && folder && folder->isExpanded() && !image_loader_->isActive()) image_loader_->start(0);
         };
@@ -504,62 +505,51 @@ class RigControls {
             [this] { compensate_bone(); }, input::EditorMode::setup, [this, bone_on_master] {
                 return viewport_.selected_objects().size() == 1 && bone_on_master();
             });
-        add(menu, "rig.create", "Menu", "New Skeleton", QStringLiteral("New Skeleton…"), [this] {
-            name(QStringLiteral("Skeleton name"), QStringLiteral("Skeleton"), [&](std::string value) {
-                edit(CreateObject{std::move(value), {}, {}, {}, SkeletonDefinition{}}, true);
-            });
+        add(menu, "rig.create", "Menu", "New Skeleton", QStringLiteral("New Skeleton"), [this] {
+            const auto revision = viewport_.document().revision();
+            edit(CreateObject{"Skeleton", {}, {}, {}, SkeletonDefinition{}}, true);
+            if (viewport_.document().revision() != revision) name_in_row(viewport_.selected_object());
         });
-        add(menu, "rig.bone_create", "New", "New Bone", QStringLiteral("New Bone…"), [this] {
+        add(menu, "rig.bone_create", "New", "New Bone", QStringLiteral("New Bone"), [this] {
             const auto parent = selected();
             if (animating_() || viewport_.authoring_pose() || !parent ||
                 (parent->rig.index() != 1 && parent->rig.index() != 2)) return;
             const auto& project = viewport_.document();
             const EditContext context{project.id(), project.revision()};
-            const auto session = viewport_.project_session();
             const double x = parent->rig.index() == 2 ? std::get<BoneDefinition>(parent->rig).length : 0;
-            name(QStringLiteral("Bone name"), QString::fromStdString(new_bone_name(project, parent->id)), [&](std::string value) {
-                if (animating_() || viewport_.authoring_pose() || viewport_.project_session() != session ||
-                    viewport_.selected_object() != parent->id) return;
-                const auto result = viewport_.document().execute(
-                    CreateObject{std::move(value), parent->id, {{}, {x, 0}}, {}, BoneDefinition{}}, context);
-                if (result) viewport_.select_object(result->created_objects.front());
-                else window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
-                refresh();
-                viewport_.redraw();
-            });
+            const auto result = viewport_.document().execute(
+                CreateObject{new_bone_name(project, parent->id), parent->id, {{}, {x, 0}}, {}, BoneDefinition{}}, context);
+            if (result) viewport_.select_object(result->created_objects.front());
+            else window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
+            refresh();
+            viewport_.redraw();
+            if (result) name_in_row(result->created_objects.front());
         }, input::EditorMode::setup, [this, parent = one_of({1, 2})] {
             return !viewport_.authoring_pose() && parent();
         });
-        add(menu, "rig.bone_duplicate", "Selection", "Duplicate", QStringLiteral("Duplicate…"), [this] {
+        add(menu, "rig.bone_duplicate", "Selection", "Duplicate", QStringLiteral("Duplicate"), [this] {
             if (animating_() || viewport_.authoring_pose()) return;
             auto& project = viewport_.document();
             const auto roots = selection_roots(viewport_.selected_objects());
             if (roots.empty()) return;
-            const EditContext context{project.id(), project.revision()};
-            const auto session = viewport_.project_session();
-            const auto duplicate = [&](std::optional<std::string> label) {
-                if (viewport_.project_session() != session || animating_() || viewport_.authoring_pose()) return;
-                const auto result = viewport_.document().execute(DuplicateHierarchy{roots, std::move(label)}, context);
-                if (result) {
-                    auto ids = result->created_objects;
-                    ids.resize(roots.size());
-                    viewport_.select_objects(std::move(ids));
-                } else window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 5000);
-                refresh();
-                viewport_.redraw();
-            };
-            if (roots.size() == 1) {
-                const auto record = project.object(roots.front());
-                if (record) name(QStringLiteral("Duplicate name"), QString::fromStdString(record->name) + " Copy",
-                                 [&](std::string value) { duplicate(std::move(value)); });
-            } else duplicate(std::nullopt);
+            std::optional<std::string> label;
+            if (roots.size() == 1)
+                if (const auto record = project.object(roots.front())) label = record->name + " Copy";
+            const auto result = project.execute(DuplicateHierarchy{roots, std::move(label)}, {project.id(), project.revision()});
+            if (result) {
+                auto ids = result->created_objects;
+                ids.resize(roots.size());
+                viewport_.select_objects(std::move(ids));
+            } else window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 5000);
+            refresh();
+            viewport_.redraw();
+            if (result && roots.size() == 1) name_in_row(result->created_objects.front());
         }, input::EditorMode::setup, [this] { return !viewport_.authoring_pose() && !selection_roots(viewport_.selected_objects()).empty(); });
-        add(menu, "selection.rename", "Selection", "Rename", QStringLiteral("Rename…"), [this] {
+        add(menu, "selection.rename", "Selection", "Rename", QStringLiteral("Rename"), [this] {
             const auto record = selected();
             if (!record || refuse_on_image())
                 return;
-            name(QStringLiteral("Node name"), QString::fromStdString(record->name),
-                 [&](std::string value) { edit(RenameObject{record->id, std::move(value)}); });
+            name_in_row(record->id);
         }, input::EditorMode::setup, [this] { return selected().has_value(); });
         add(menu, "rig.bone_length", "", "", QStringLiteral("Bone Length"), [this] { reveal_field("bone.length"); },
             input::EditorMode::setup, [this] {
@@ -860,19 +850,20 @@ class RigControls {
         add(menu, "character.commit_pose", "", "", QStringLiteral("Commit Bone Overrides to Setup"),
             [this] { viewport_.commit_pose(); }, input::EditorMode::setup,
             [this] { return viewport_.authoring_pose() && !viewport_.previewed_character(); });
-        add(menu, "selection.delete", "Selection", "Delete", QStringLiteral("Delete Selected Subtrees…"),
+        add(menu, "selection.delete", "Selection", "Delete", QStringLiteral("Delete Selected Subtrees"),
             [this] {
                 if (animating_() || refuse_on_image()) return;
                 const auto roots = selection_roots(viewport_.selected_objects());
                 if (roots.empty()) return;
                 const auto& project = viewport_.document();
                 const EditContext context{project.id(), project.revision()};
-                if (QMessageBox::question(&window_, QStringLiteral("Delete Rig Nodes"),
-                                          QStringLiteral("Delete %1 selected subtrees and their descendants?").arg(roots.size())) !=
-                    QMessageBox::Yes)
-                    return;
+                const auto label = roots.size() == 1 ? object_name(roots.front())
+                                                     : QStringLiteral("%1 objects").arg(roots.size());
                 auto commands = delete_rig_nodes(roots);
-                if (edit_batch(commands, context)) viewport_.select_object({});
+                if (!edit_batch(commands, context)) return;
+                viewport_.select_object({});
+                say(roots.size() == 1 ? QStringLiteral("Deleted %1 and everything below it. Undo brings it back.").arg(label)
+                                      : QStringLiteral("Deleted %1 and everything below them. Undo brings them back.").arg(label));
             }, input::EditorMode::setup, [this] { return !selection_roots(viewport_.selected_objects()).empty(); });
         add(menu, "character.reset_pose", "", "", QStringLiteral("Reset Pose"),
             [this] { viewport_.reset_pose(); }, input::EditorMode::setup,
@@ -1290,16 +1281,7 @@ class RigControls {
         if (!actions_.invoke("project.new")) return fail(__LINE__);
         auto& project = viewport_.document();
         const auto create = [&](const char* action, const char* name) {
-            QObject callbacks;
-            bool delivered = false;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-                if (!dialog) return;
-                dialog->setTextValue(QString::fromLatin1(name));
-                delivered = true;
-                dialog->accept();
-            });
-            return actions_.invoke(action) && delivered;
+            return actions_.invoke(action) && answer_row_name(QString::fromLatin1(name));
         };
         if (!create("rig.create", "First Skeleton")) return fail(__LINE__);
         const auto a = viewport_.selected_object();
@@ -1854,25 +1836,25 @@ class RigControls {
         viewport_.select_object(parent);
         refresh();
         const auto revision = project.revision();
-        QTimer::singleShot(0, &window_, [] {
-            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) dialog->reject();
-        });
-        if (!actions_.invoke("rig.bone_create") || project.revision() != revision) return false;
-        QTimer::singleShot(0, &window_, [] {
-            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                dialog->setTextValue("Native child bone");
-                dialog->accept();
-            }
-        });
-        if (!actions_.invoke("rig.bone_create") || project.revision() != revision + 1) return false;
+        // Escape keeps the suggested name of the new bone.
+        const auto suggested = new_bone_name(project, parent);
+        if (!actions_.invoke("rig.bone_create") || project.revision() != revision + 1 || !answer_row_name({}) ||
+            project.revision() != revision + 1 || project.object(viewport_.selected_object())->name != suggested ||
+            !project.undo()) return false;
+        viewport_.select_object(parent);
+        refresh();
+        const auto before_child = project.revision();
+        if (!actions_.invoke("rig.bone_create") || !answer_row_name("Native child bone") ||
+            project.revision() != before_child + 2) return false;
         const auto child = viewport_.selected_object();
         const auto created = project.object(child);
         if (!created || created->parent != parent || created->name != "Native child bone" ||
             created->local.translation.x != std::get<BoneDefinition>(record->rig).length ||
             !std::holds_alternative<BoneDefinition>(created->rig) ||
-            !project.undo() || project.object(child) || !project.redo() || project.object(child) != created)
+            !project.undo() || !project.undo() || project.object(child) || !project.redo() || !project.redo() ||
+            project.object(child) != created)
             return false;
-        qInfo("Bone creation dialog verified cancellation, parent tip placement and undo/redo");
+        qInfo("Bone creation verified the name field, parent tip placement and undo/redo");
         window_.centralWidget()->setFocus(Qt::OtherFocusReason);
         return viewport_.exercise_bone_tool();
     }
@@ -2360,10 +2342,6 @@ class RigControls {
 
         // Duplicate and remove an aim through the same hierarchy actions used for bones.
         viewport_.select_object(aim);
-        QTimer::singleShot(0, &window_, [] {
-            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))
-                dialog->accept();
-        });
         if (!actions_.invoke("rig.bone_duplicate")) return fail(__LINE__);
         const auto copy = viewport_.selected_object();
         const auto duplicate = project.object(copy);
@@ -2373,11 +2351,7 @@ class RigControls {
             project.object(copy) || !project.redo() || project.object(copy) != duplicate)
             return fail(__LINE__);
         viewport_.select_object(copy);
-        QTimer::singleShot(0, &window_, [] {
-            if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
-                dialog->button(QMessageBox::Yes)->click();
-        });
-        if (!actions_.invoke("selection.delete") || project.object(copy) ||
+        if (!actions_.invoke("selection.delete") || QApplication::activeModalWidget() || project.object(copy) ||
             !project.undo() || project.object(copy) != duplicate || !project.redo() || project.object(copy))
             return fail(__LINE__);
 
@@ -3254,20 +3228,8 @@ class RigControls {
         if (!order(red, green) || !project.undo() || !order(red, blue)) return fail(__LINE__);
         viewport_.choose_skin(default_skin, ids[0]);
 
-        const auto duplicate_selected = [&]() {
-            QTimer::singleShot(0, &window_, [] {
-                if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))
-                    dialog->accept();
-            });
-            return actions_.invoke("rig.bone_duplicate");
-        };
-        const auto delete_selected = [&]() {
-            QTimer::singleShot(0, &window_, [] {
-                if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
-                    dialog->button(QMessageBox::Yes)->click();
-            });
-            return actions_.invoke("selection.delete");
-        };
+        const auto duplicate_selected = [&]() { return actions_.invoke("rig.bone_duplicate") && answer_row_name({}); };
+        const auto delete_selected = [&]() { return actions_.invoke("selection.delete"); };
         viewport_.select_object(blue);
         if (!duplicate_selected()) return fail(__LINE__);
         const auto blue_copy = viewport_.selected_object();
@@ -8442,14 +8404,8 @@ class RigControls {
         send_tree_key(Qt::Key_Left, input::primary_modifier() | Qt::ShiftModifier);
         if (viewport_.selected_object() != bone) return fail_navigation(__LINE__);
         const auto before_rename = project.object(bone)->name;
-        QTimer::singleShot(0, &window_, [] {
-            if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                dialog->setTextValue("Native hierarchy bone");
-                dialog->accept();
-            }
-        });
         send_tree_key(Qt::Key_F2);
-        if (project.object(bone)->name != "Native hierarchy bone" ||
+        if (!answer_row_name("Native hierarchy bone") || project.object(bone)->name != "Native hierarchy bone" ||
             !project.undo() || project.object(bone)->name != before_rename ||
             !project.redo() || project.object(bone)->name != "Native hierarchy bone" || !project.undo())
             return fail_navigation(__LINE__);
@@ -8556,10 +8512,6 @@ class RigControls {
         if (!new_rows) return false;
         viewport_.select_objects(new_rows->created_objects);
         const auto deletion_revision = project.revision();
-        QTimer::singleShot(0, &window_, [] {
-            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
-                box->button(QMessageBox::Yes)->click();
-        });
         if (!actions_.invoke("selection.delete") || project.revision() != deletion_revision + 1 ||
             project.object(new_rows->created_objects[0]) || project.object(new_rows->created_objects[1]) ||
             !project.undo() || !project.object(new_rows->created_objects[0]) ||
@@ -11635,6 +11587,41 @@ class RigControls {
     enum class DropPosition { above, onto, below };
     /// A short dim text at the end of a hierarchy row.
     static constexpr int note_role = Qt::UserRole + 6;
+    /// The name field that lies on a hierarchy row.
+    class RowName final : public QLineEdit {
+      public:
+        RowName(QWidget* parent, const QString& name, std::function<void(const QString&)> commit)
+            : QLineEdit(name, parent), before_(QApplication::focusWidget()), commit_(std::move(commit)) {
+            setObjectName("dynamo.hierarchy.name");
+            setAccessibleName("Object name");
+        }
+        void finish(bool keep) {
+            if (!commit_) return;
+            const auto commit = std::exchange(commit_, {});
+            hide();
+            deleteLater();
+            if (keep) commit(text());
+        }
+
+      protected:
+        void keyPressEvent(QKeyEvent* event) override {
+            const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+            if (!enter && event->key() != Qt::Key_Escape) return QLineEdit::keyPressEvent(event);
+            // The hierarchy below would open the search with Enter.
+            event->accept();
+            const auto before = before_;
+            finish(enter);
+            if (before) before->setFocus(Qt::OtherFocusReason);
+        }
+        void focusOutEvent(QFocusEvent* event) override {
+            QLineEdit::focusOutEvent(event);
+            if (event->reason() != Qt::ActiveWindowFocusReason && event->reason() != Qt::PopupFocusReason) finish(true);
+        }
+
+      private:
+        QPointer<QWidget> before_;
+        std::function<void(const QString&)> commit_;
+    };
     class HierarchyTree final : public QTreeWidget {
       public:
         explicit HierarchyTree(QWidget* parent) : QTreeWidget(parent) {
@@ -13327,6 +13314,62 @@ class RigControls {
         if (ok && !value.isEmpty())
             callback(value.toStdString());
     }
+    /// Lets the user type a name in the hierarchy row of an object. Enter or a click elsewhere keeps it, Escape does not.
+    void name_in_row(ObjectId id) {
+        const auto record = viewport_.document().object(id);
+        if (!record) return;
+        if (row_name_) row_name_->finish(true);
+        for (auto* parent = tree_->parentWidget(); parent; parent = parent->parentWidget())
+            if (auto* dock = qobject_cast<QDockWidget*>(parent)) {
+                dock->show();
+                dock->raise();
+                break;
+            }
+        refresh();
+        const auto row = items_.find(id);
+        if (row == items_.end()) return;
+        if (row->second->isHidden()) {
+            search_->clear();
+            kind_filter_->setCurrentIndex(0);
+        }
+        tree_->scrollToItem(row->second);
+        named_row_ = id;
+        const auto name = QString::fromStdString(record->name);
+        const auto session = viewport_.project_session();
+        row_name_ = new RowName(tree_->viewport(), name, [this, id, session](const QString& text) {
+            const auto current = viewport_.document().object(id);
+            if (!current || session != viewport_.project_session() || animating_() || text.trimmed().isEmpty() ||
+                text.toStdString() == current->name) return;
+            auto& project = viewport_.document();
+            if (const auto result = project.execute(RenameObject{id, text.toStdString()}, {project.id(), project.revision()}); !result)
+                say(QString::fromStdString(result.error().detail));
+            viewport_.redraw();
+        });
+        place_row_name();
+        row_name_->show();
+        row_name_->setFocus(Qt::OtherFocusReason);
+        row_name_->selectAll();
+    }
+    /// Keeps the name field on its row when the rows change or scroll.
+    void place_row_name() {
+        if (!row_name_) return;
+        const auto row = items_.find(named_row_);
+        if (row == items_.end() || !viewport_.document().object(named_row_)) return row_name_->finish(false);
+        auto area = tree_->visualRect(tree_->indexFromItem(row->second, 0));
+        if (area.isEmpty()) return;
+        area.setLeft(area.left() + tree_->iconSize().width() + 4);
+        if (row_name_->geometry() != area) row_name_->setGeometry(area);
+    }
+    /// Types a name into the open field, or leaves it with Escape when the text is null. For tests.
+    bool answer_row_name(const QString& text) {
+        if (!row_name_ || QApplication::activeModalWidget()) return false;
+        const QPointer<RowName> field = row_name_;
+        if (!text.isNull()) field->setText(text);
+        QKeyEvent key(QEvent::KeyPress, text.isNull() ? Qt::Key_Escape : Qt::Key_Return, {});
+        QCoreApplication::sendEvent(field, &key);
+        refresh();
+        return !row_name_;
+    }
     template <typename Callback> void rig_copy_name(ObjectId target, const QString& suffix, Callback callback) {
         const auto record = viewport_.document().object(target);
         if (!record) return;
@@ -14568,6 +14611,8 @@ class RigControls {
     std::uint64_t tree_session_{};
     Revision revision_ = 0;
     std::map<ObjectId, QTreeWidgetItem*> items_;
+    QPointer<RowName> row_name_;
+    ObjectId named_row_;
     std::map<RowKey, QTreeWidgetItem*> folders_;
     TreeKeyState tree_keys_;
     std::shared_ptr<const CompiledAnimation> tree_clip_;

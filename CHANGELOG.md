@@ -18,6 +18,7 @@
 - Moving to another frame or clip no longer loses an unkeyed pose for good, and other edits leave it on the character. The status line says that it was dropped, and Undo returns to that clip, frame and pose.
 - Key Whole Pose keys every bone and every channel of the clip at the playhead. Auto Key stays on or off after a restart.
 - Export for Game Engine, in the project menu, writes a rig with its clips and an atlas of its textures into one folder that the Unity package reads. Exporting to the same folder again updates the files, also after the rig was renamed. The folder is remembered, sound is left out with a note, and large images get larger pages. The command line is no longer needed for this.
+- New Skeleton, New Bone, Duplicate and Rename take the name in the hierarchy row instead of a window. Delete no longer asks, because Undo brings objects and mesh parts back.
 - Paste Keys Mirrored gives a pose to the other side of the rig and reflects it left to right, for characters seen from the front.
 - Paste Keys to Opposite Side swaps a copied pose between the left and right, or front and rear, parts of a rig. Copy the first contact pose of a walk cycle and paste it halfway to get the second one.
 - Loops no longer stop for a moment where they repeat. Smooth Loop Start and End, in the Keys menu and the clip options, joins the curves of channels that start and end on the same value.

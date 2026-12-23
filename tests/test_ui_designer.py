@@ -139,7 +139,7 @@ class SurfaceInventoryTests(unittest.TestCase):
         self.assertEqual(by_id["character.pose_mode"]["mode"],
                          {"setup": True, "animate": False, "basis": "literal"})
         self.assertEqual(by_id["history.undo"]["home"], "View")
-        self.assertEqual(by_id["rig.create"]["label"], "New Skeleton…")
+        self.assertEqual(by_id["rig.create"]["label"], "New Skeleton")
         self.assertEqual(by_id["rig.create"]["home"], "Rig")
         self.assertIn("animation.", by_id["animation.mode"]["id"])
         self.assertIn("workspace.rigging", by_id)

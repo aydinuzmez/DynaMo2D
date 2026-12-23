@@ -500,9 +500,6 @@ void Viewport::edit_viewport_mesh(MeshEdit operation) {
                 if (std::ranges::any_of(selection, selected)) removal.faces.push_back(face.id);
             }
         }
-        if (QMessageBox::question(parent, QStringLiteral("Delete Mesh Elements"),
-                scope + QStringLiteral("\nRemove selected elements and incident faces?")) != QMessageBox::Yes)
-            return;
         command = std::move(removal);
     } else if (operation == MeshEdit::face) {
         AddMeshFace face{target, topology, {}};
@@ -6323,13 +6320,12 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         }, "04-split") || !document().undo()) return fail(__LINE__);
     if (!tool("mesh.viewport_faces", MeshTool::face) || !click((vertex(0) + vertex(1) + vertex(2)) * (1.0 / 3.0)))
         return fail(__LINE__);
-    const auto confirm_deletion = [&] {
+    const auto confirm_rebuild = [&] {
         QTimer::singleShot(0, &dialog_callbacks, [] {
             if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
                 if (auto* yes = dialog->button(QMessageBox::Yes)) yes->click();
         });
     };
-    confirm_deletion();
     if (!check("mesh.viewport_delete", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles.size() == 1 &&
                 edited.triangles.front() == quad.triangles.back();
@@ -6449,7 +6445,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     }
     if (!document().undo() || document().object(region->id) != region ||
         document().object(mesh_id) != staged_mesh) return fail(__LINE__);
-    confirm_deletion();
+    confirm_rebuild();
     if (!check("mesh.viewport_triangulate_outline", [&](const MeshDefinition& edited) {
             return edited.vertices == quad.vertices && edited.triangles.size() == 2;
         }, "07a-auto-triangulate")) return fail(__LINE__);
@@ -6464,7 +6460,6 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
     if (corner == topology.vertices.end()) return fail(__LINE__);
     const auto removed = corner->id;
     if (!click(vertex(static_cast<std::uint32_t>(corner - topology.vertices.begin())))) return fail(__LINE__);
-    confirm_deletion();
     if (!check("mesh.viewport_delete", [&](const MeshDefinition& edited) {
             return std::ranges::equal(edited.vertices, topology.vertices | std::views::filter(
                     [&](const auto& item) { return item.id != removed; })) &&

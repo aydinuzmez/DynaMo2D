@@ -423,6 +423,12 @@ Clicking or scrubbing the ruler and pausing land on whole frames while Snap to F
 
 Click a row value to type at the playhead. Enter accepts, Tab accepts and opens the next value, Shift+Tab goes back and Escape drops the text. F2 opens the value of the current row. Drag a numeric row right to raise the value and left to lower it. Position and rotation change by 1 per pixel, whole numbers by 1 per 10 pixels, sequence rate by 0.1 per pixel and other values by 0.01 per pixel. The value stops at the limit of its range. Release makes one Undo step, or one key with Auto Key. Escape returns the old value. Typing or using a row key button pauses playback. One key button click is one Undo step. Removing the last key keeps the row. Screen readers get the value and key state as the row description.
 
+## Names and deletion
+
+New Skeleton, New Bone, Duplicate and Rename open the name field in the hierarchy row. A new object exists at once with a suggested name. Enter or a click elsewhere keeps the typed name and Escape keeps the earlier one. Creation and naming are separate Undo steps.
+
+Delete does not ask, because Undo brings everything back. The status bar names what was deleted. This also holds for mesh vertices, edges and faces. Duplicate Rig, Make Character Rig Unique and Link Character still ask for a name in a window, because they show which shared rig changes.
+
 ## Keys for the other side
 
 **Paste Keys to Opposite Side** keeps the values, which suits the second half of a walk seen from the side. **Paste Keys Mirrored** reflects the pose left to right, for a character seen from the front. Turns change direction, IK targets move to the mirrored place, the IK bend changes side, and parts without a side lean the other way. Values are reflected relative to the setup, so both sides need a mirrored setup pose for an exact result.

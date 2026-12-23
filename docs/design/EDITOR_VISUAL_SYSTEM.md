@@ -164,7 +164,7 @@ availability predicates stay unchanged; `find_menu_action` provides recursive lo
 | Animation | New Animation… | Playback, Keying, Keys, Clip, Audio, Timeline | 66 |
 | File | New Project, Open…, Save, Save As… | Project, Recent and Welcome, Import and Merge, Export and Preview, Scripting (Python builds) | 11 (12 with Scripting) |
 | View | Undo, Redo | Selection, Tools, Mesh, Deformation, Weights, Viewport | 55 |
-| Rig | New Skeleton…, New Bone… | Bones and Objects, Constraints, Slots, Attachments, Skins, Characters, Pose | 58 |
+| Rig | New Skeleton, New Bone | Bones and Objects, Constraints, Slots, Attachments, Skins, Characters, Pose | 58 |
 | Mesh | Edit Mesh in Viewport, Edit Character Weights… | Geometry, Deformation and Controls, Warp, FFD | 34 |
 | Workspace | — | Presets, Custom; pre-built nested Animation Dock Width (Full window, Under viewport) | 10 |
 | Views | — | Docks, Panels, Animation | 17 |

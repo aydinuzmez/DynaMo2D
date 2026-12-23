@@ -3407,7 +3407,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
     for (const auto& [id, label, operation] : std::array{
              std::tuple{"mesh.viewport_insert", "Insert Mesh Vertex…", MeshEdit::insert},
              std::tuple{"mesh.viewport_add_face", "Create Mesh Face", MeshEdit::face},
-             std::tuple{"mesh.viewport_delete", "Delete Mesh Elements…", MeshEdit::remove},
+             std::tuple{"mesh.viewport_delete", "Delete Mesh Elements", MeshEdit::remove},
              std::tuple{"mesh.viewport_split", "Split Mesh Edge", MeshEdit::split},
              std::tuple{"mesh.viewport_flip", "Flip Mesh Edge", MeshEdit::flip},
              std::tuple{"mesh.viewport_triangulate", "Triangulate Mesh Boundary…", MeshEdit::triangulate},
