@@ -433,9 +433,11 @@ bool Workspaces::activate(const QString& name) {
     if (!active_.isEmpty()) layouts_[active_] = current_layout();
     maximized_layout_.clear();
     active_ = name;
+    const auto left = tab_;
     tab_ = presets.contains(name) ? static_cast<input::EditorTab>(presets.indexOf(name))
         : animate_ ? input::EditorTab::animate
         : static_cast<input::EditorTab>(std::clamp(custom_tabs_.value(name), 0, 2));
+    if (tab_ != left) viewport_.leave_tools_for(tab_);
     if (!restore(layouts_.value(name))) apply_default(preset_for(tab_));
     update_tools();
     window_.statusBar()->showMessage(QStringLiteral("Workspace — %1").arg(name), 2500);

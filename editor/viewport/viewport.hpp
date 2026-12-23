@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../input/tool_layout.hpp"
 #include "../input/input.hpp"
 #include "viewport_scene.hpp"
 #include "ffd_transform.hpp"
@@ -172,6 +173,8 @@ class Viewport final : public QWindow {
     }
     /// True when Undo or Redo changes the unkeyed pose instead of the project.
     [[nodiscard]] bool can_step_pose(bool redo) const;
+    /// Ends a mesh, weight or bone creation tool that `tab` does not offer. Transform tools stay.
+    void leave_tools_for(input::EditorTab tab);
     void clear_animation_edits() {
         scene_.clear_animation_edits();
         schedule_draw();

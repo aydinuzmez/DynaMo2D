@@ -4693,8 +4693,16 @@ class RigControls {
         if (viewport_.weight_bone() != first[2]) return fail(__LINE__);
         viewport_.configure_weight_brush(viewport_.weight_brush(), first[1]);
         if (!settle([&] { return bones->currentText() == "Upper"; })) return fail(__LINE__);
+        // A tool ends with the tab that offers it. Mesh points are offered in Mesh and Animate.
+        if (!actions_.invoke("tool.weights") || !viewport_.weight_tool_active() || !actions_.invoke("workspace.mesh_editing") ||
+            viewport_.weight_tool_active()) return fail(__LINE__);
+        if (!actions_.invoke("mesh.viewport_vertices") || !viewport_.vertex_tool_active() ||
+            !actions_.invoke("workspace.mesh_editing") || !viewport_.vertex_tool_active() ||
+            !actions_.invoke("workspace.weight_painting") || viewport_.vertex_tool_active()) return fail(__LINE__);
+        if (!actions_.invoke("tool.weights") || !actions_.invoke("workspace.weight_painting") ||
+            !viewport_.weight_tool_active()) return fail(__LINE__);
         if (!actions_.invoke("workspace.rigging")) return fail(__LINE__);
-        qInfo("Rig feedback verified overlapping images, driven bones and the bone to paint");
+        qInfo("Rig feedback verified overlapping images, driven bones, the bone to paint and tools that end with their tab");
         return true;
     }
     /// Covers warps, warp points, FFD vertices and the deformer order of a mesh.

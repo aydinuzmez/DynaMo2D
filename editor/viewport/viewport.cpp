@@ -2493,6 +2493,21 @@ void Viewport::select_tool(char tool) {
     if (input_actions_) input_actions_->refresh_availability();
     schedule_draw();
 }
+void Viewport::leave_tools_for(input::EditorTab tab) {
+    using input::EditorTab;
+    const bool offered = [&] {
+        switch (mesh_tool_) {
+        case MeshTool::none: return mode_ != 'n' || tab == EditorTab::rig;
+        case MeshTool::weights: return tab == EditorTab::weights;
+        case MeshTool::vertex:
+        case MeshTool::warp: return tab == EditorTab::mesh || tab == EditorTab::animate;
+        case MeshTool::edge:
+        case MeshTool::face: return tab == EditorTab::mesh;
+        }
+        return true;
+    }();
+    if (!offered) select_tool(mode_ == 'n' ? 'g' : mode_);
+}
 void Viewport::enter_animate_mode() {
     ++mesh_edit_context_epoch_;
     cancel_weight_copy();
