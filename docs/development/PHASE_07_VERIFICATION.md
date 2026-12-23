@@ -2901,6 +2901,26 @@ PRO-041, Testing / PARTIAL on a local candidate based on `ef479b6`. A mesh made 
 
 The first background run passed 144 of 145. `tools.ui_inventory` expected two fewer commands without a menu entry, and the count was updated. The rigid Auto Weights command of the Weights panel keeps its behavior and is labeled Assign to Nearest Bone Start. A linked character that uses a rig from another file cannot bind bones. A character with its own weights keeps them. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
 
+## Animator review: keys, clips, export and setup
+
+Testing / PARTIAL on the local commits `f7ffd4a` to `7338fdc`. A review of the editor from the view of an animator listed the gaps. Each one is a separate commit.
+
+| Work | Background evidence | Written for a window, NOT RUN |
+|---|---|---|
+| Paste replaces occupied keys, loop ends join smoothly, keys go to the opposite side (`f7ffd4a`, `c56026d`, `b3c5827`) | Tests of the key plan, the loop and the side names | Paste over occupied frames in the timeline test |
+| Export for Game Engine (`b42a1d6`) | `editor.runtime-export` writes a rig, reads it back, updates the folder, keeps files of the engine and refuses a foreign folder | The export window has no test. The result was not imported into Unity. |
+| Undo returns to a dropped pose, Key Whole Pose, remembered Auto Key (`c34e678`) | None beyond the command inventory | The return to a dropped pose. Key Whole Pose and the remembered Auto Key have no test. |
+| Rename, duplicate and delete a clip (`8a1edb0`) | The copy command in the animation tests | All three commands in the timeline test. The context menu has no test. |
+| Slot order in the Inspector, spread image drops, bone names (`7338fdc`) | `Arrange.KeepsBoxesApartAroundTheOrigin`, `Project.NamesNewBonesAfterTheirPlace` | The arrows, a drag of a row and two dropped images in the rig tests |
+
+| Preset on `7338fdc` | Result |
+|---|---|
+| Background, macOS ARM64 Release | 152 of 152 |
+| Background, macOS ARM64 ASan/UBSan | 152 of 152, no memory errors |
+| Native Release | NOT RUN. It waits for an idle Mac. |
+
+First failures on record: the loop test failed once because its keys already had smooth handles, and its data changed. The export refused a rig without textures (149 of 150), and it now writes an empty atlas for it. The command inventory rejected the clip commands until they were registered one by one. Values pasted to the opposite side are swapped and not mirrored. Undo returns to a dropped pose only until the project changes. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+
 ## In-window project menu
 
 [Issue #311](https://github.com/aydinuzmez/DynaMo2D/issues/311) tracks DYN-P07-AC05-S01, AC09 and AC36 (PRO-011 and PRO-003). Testing / PARTIAL on a local candidate based on `9974d87`. The macOS ARM64 Release build uses Metal and has Python disabled.
