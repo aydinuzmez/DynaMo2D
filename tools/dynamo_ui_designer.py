@@ -199,6 +199,7 @@ MENU_GROUPS = {
             "mesh.viewport_weight_smooth")),
         ("Viewport", "dynamo.view-menu.viewport", (
             "editor.tools.local_axes", "editor.tools.world_axes", "viewport.world_axes", None,
+            "tool.keep_children", None,
             "viewport.demo")),
     ),
     "Rig": (

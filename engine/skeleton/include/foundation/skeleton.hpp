@@ -9,6 +9,16 @@ namespace foundation {
 /// Filters the parent's linear map using the specified affine inheritance policy.
 [[nodiscard]] Transform2D inherited_transform(Transform2D parent, Inheritance mode) noexcept;
 
+/// Returns the local transforms that keep direct child bones and images in place while `edits` change setup bones.
+/// Children that `edits` change themselves are left out. Images are regions and meshes without bone weights; a
+/// weighted mesh follows its bones and is not listed. Fails when a changed bone cannot be inverted.
+///
+/// `posed` can supply world transforms of changed bones before and after the edit, with constraints applied. A bone
+/// that a constraint holds does not move, so its children need no change. Other bones use the setup hierarchy.
+struct BoneFrames { Transform2D before, after; };
+[[nodiscard]] ProjectResult<std::vector<UpdateTransform>> keep_children_in_place(
+    const Project& project, std::span<const UpdateTransform> edits, const std::map<ObjectId, BoneFrames>& posed = {});
+
 /// Samples the raw response of a nonempty curve with strictly increasing finite input keys.
 [[nodiscard]] double sample_drive_response(const DriveDefinition& binding, double input);
 

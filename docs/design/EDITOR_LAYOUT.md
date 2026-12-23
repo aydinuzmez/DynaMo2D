@@ -148,14 +148,14 @@ the viewport and never covers the artwork.
 
 - **Test pose** uses the existing temporary Pose Mode (`character.pose_mode`). The viewport shows
   "Test pose, setup unchanged" while it is active.
-- **Don't move** keeps the chosen images or child bones in place while a bone is edited. It builds on
-  `rig.bone_compensate`.
+- **Don't move** (`tool.keep_children`) is a switch. While it is on, direct child bones, their descendants and the
+  images of the edited bone stay in place. It applies to the viewport tools and the number fields. A weighted mesh
+  still follows its bones. `rig.bone_compensate` keeps the dialog for exact offsets in the bone's menu.
 - **Fix weights** offers cleanup, copy and projection. Each is one flow that previews, then applies or cancels.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
   show and edit the same local values as the Inspector. ≠ marks objects with different values. In Animate the key
   button keys the shown values (`animation.key_transform`).
-- **Not in slice 2:** a live Don't move switch. Don't move… opens the existing dialog. Fix
-  weights lists the existing preview, apply and cancel commands, which need the Weights panel open.
+- **Fix weights** is a list for now: it holds the existing preview, apply and cancel commands, which need the Weights panel open.
 - The **View** button holds display switches, camera commands and image reload.
 
 ## Animation panel

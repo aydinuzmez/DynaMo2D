@@ -164,6 +164,81 @@ Transform2D inherited_transform(Transform2D parent, Inheritance mode) noexcept {
     return {basis, parent.translation};
 }
 
+ProjectResult<std::vector<UpdateTransform>> keep_children_in_place(const Project& project,
+                                                                   std::span<const UpdateTransform> edits,
+                                                                   const std::map<ObjectId, BoneFrames>& posed) {
+    std::map<ObjectId, Transform2D> locals;
+    for (const auto& edit : edits) locals.insert_or_assign(edit.id, edit.local);
+    std::vector<UpdateTransform> kept;
+    // World transform with the edits and the children kept so far.
+    const auto world = [&](this const auto& self, ObjectId id) -> Transform2D {
+        const auto record = project.object(id);
+        if (!record) return {};
+        const auto parent = record->parent ? self(record->parent) : Transform2D{};
+        const auto* bone = std::get_if<BoneDefinition>(&record->rig);
+        const auto found = locals.find(id);
+        return (bone ? inherited_transform(parent, bone->inheritance) : parent) *
+               (found == locals.end() ? record->local : found->second);
+    };
+    // The child keeps its place when its local transform absorbs the change of its parent frame.
+    const auto keep = [&](const ObjectRecord& child, Transform2D before, Transform2D after) -> ProjectResult<void> {
+        if (locals.contains(child.id)) return {};
+        const auto inverse = after.inverse();
+        if (!inverse)
+            return std::unexpected(ProjectError{ProjectErrorCode::singular_parent,
+                                                "The children cannot stay in place with this scale."});
+        const auto change = *inverse * before;
+        const auto still = [&](Vector2 point) {
+            const auto moved = change.local_to_world(point) - point;
+            return std::hypot(moved.x, moved.y) <= 1e-9;
+        };
+        if (still({0, 0}) && still({1, 0}) && still({0, 1})) return {};
+        const auto local = change * child.local;
+        locals.emplace(child.id, local);
+        kept.push_back({child.id, local});
+        return {};
+    };
+    const auto is_image = [&](const ObjectRecord& record) {
+        if (std::holds_alternative<RegionDefinition>(record.rig)) return true;
+        const auto* attachment = std::get_if<MeshAttachmentDefinition>(&record.rig);
+        const auto mesh = attachment ? project.object(attachment->mesh) : std::nullopt;
+        const auto* geometry = mesh ? std::get_if<MeshDefinition>(&mesh->rig) : nullptr;
+        return geometry && geometry->bones.empty();
+    };
+    // Parents first, because an edited child sees the edited parent.
+    std::vector<ObjectId> bones;
+    for (const auto id : project.traversal())
+        if (std::ranges::contains(edits, id, &UpdateTransform::id)) bones.push_back(id);
+    for (const auto id : bones) {
+        const auto record = project.object(id);
+        if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
+        BoneFrames frame;
+        if (const auto found = posed.find(id); found != posed.end()) frame = found->second;
+        else {
+            const auto before = project.world_transform(id);
+            if (!before) return std::unexpected(before.error());
+            frame = {*before, world(id)};
+        }
+        for (const auto child : project.children(id)) {
+            const auto row = project.object(child);
+            if (!row) continue;
+            if (const auto* bone = std::get_if<BoneDefinition>(&row->rig)) {
+                if (auto result = keep(*row, inherited_transform(frame.before, bone->inheritance),
+                                       inherited_transform(frame.after, bone->inheritance)); !result)
+                    return std::unexpected(result.error());
+            } else if (std::holds_alternative<SlotDefinition>(row->rig)) {
+                for (const auto image : project.children(child)) {
+                    const auto item = project.object(image);
+                    if (!item || !is_image(*item)) continue;
+                    if (auto result = keep(*item, frame.before * row->local, frame.after * row->local); !result)
+                        return std::unexpected(result.error());
+                }
+            }
+        }
+    }
+    return kept;
+}
+
 ProjectResult<void> validate_rig(std::span<const ObjectRecord> records) {
     std::map<ObjectId, const ObjectRecord*> nodes;
     bool has_rig = false;

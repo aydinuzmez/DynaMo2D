@@ -69,6 +69,11 @@ class ViewportScene {
     [[nodiscard]] const Project* pinned_source() const;
     [[nodiscard]] AnimationTick authoring_tick() const noexcept { return animation_time_; }
     [[nodiscard]] bool authoring_pose() const noexcept { return pose_mode_; }
+    /// While on, moving a setup bone leaves its child bones and images where they are.
+    void keep_children(bool keep) noexcept { keep_children_ = keep; }
+    /// Local transforms that hold the children of these setup edits as posed now. Empty while the switch is off.
+    [[nodiscard]] ProjectResult<std::vector<UpdateTransform>> kept_children(std::span<const UpdateTransform> edits);
+    [[nodiscard]] bool keeps_children() const noexcept { return keep_children_; }
     void preview_clip_in_setup(bool preview) noexcept { clip_preview_ = preview; }
     [[nodiscard]] bool previews_clip_in_setup() const noexcept { return clip_preview_; }
     bool begin_numeric_transform(std::span<const UpdateTransform> values);
@@ -239,7 +244,11 @@ class ViewportScene {
     std::map<AssetId, render::TextureKey> external_images_;
     std::map<AssetId, render::TextureKey> sequence_images_;
     std::map<ObjectId, std::vector<AssetId>> sequence_assets_;
-    bool pose_mode_ = false, ghosting_ = false, clip_preview_ = false;
+    bool pose_mode_ = false, ghosting_ = false, clip_preview_ = false, keep_children_ = false;
+    /// Children held during the current gesture, and where their images were drawn before it.
+    std::vector<UpdateTransform> kept_children_;
+    std::map<ObjectId, Transform2D> kept_images_;
+    [[nodiscard]] ProjectResult<std::vector<UpdateTransform>> kept_children();
     GhostOptions ghost_options_;
     std::shared_ptr<const CompiledAnimation> animation_;
     std::vector<PreviewLayer> preview_layers_;

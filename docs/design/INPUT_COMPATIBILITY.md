@@ -337,6 +337,7 @@ For current DynaMo Setup and Animate behavior, action prerequisites and native e
 | `editor.tools.weights_update_bindings` | Tools | — | macOS | Viewport | 06 | Planned | Applicability pending: reference behavior or DynaMo counterpart needs review | — |
 | `editor.tools.weights_weld_all` | Tools | — | macOS | Viewport | 06 | Planned | Applicability pending: reference behavior or DynaMo counterpart needs review | — |
 | `editor.tools.weights_weld_overlapping` | Tools | — | macOS | Viewport | 06 | Planned | Applicability pending: reference behavior or DynaMo counterpart needs review | — |
+| `tool.keep_children` | Tools | — | macOS | Viewport | 07 | Implemented and verified | DynaMo action without a default binding. Native bone compensation test. | Rig: child bones and images stay in place while a bone is moved, rotated, scaled or sheared. |
 | `editor.tools.world_axes` | Tools | — | macOS | Viewport | 07 | Implemented and verified | Native viewport input smoke | Applies world gizmo axes. Inspector transform values remain authored local values. |
 | `editor.tree.child_bone` | Tree | — | macOS | Tree | 07 | Implemented but unverified | DynaMo action registered. Per-binding workflow pending. | Applies when the rig hierarchy owns keyboard focus. |
 | `editor.tree.child` | Tree | — | macOS | Tree | 07 | Implemented and verified | DynaMo native editor smoke | Applies when the rig hierarchy owns keyboard focus. |

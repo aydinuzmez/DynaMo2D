@@ -2626,6 +2626,40 @@ class RigControls {
             project.object(ids[2]) != child_before || !actions_.invoke("history.redo") ||
             project.object(ids[1]) != parent_after || project.object(ids[2]) != child_after ||
             !same_world(ids[2], *child_world)) return fail(__LINE__);
+        // The live switch holds the same children while a tool or a number field edits the bone.
+        const auto live_child = project.world_transform(ids[2]), live_grandchild = project.world_transform(ids[3]);
+        const auto held = [&] { return same_world(ids[2], *live_child) && same_world(ids[3], *live_grandchild); };
+        viewport_.select_object(ids[1]);
+        viewport_.prepare_authoring_frame();
+        refresh();
+        if (!actions_.invoke("tool.keep_children") || !viewport_.keeps_children()) return fail(__LINE__);
+        const std::array staged{UpdateTransform{ids[1], Transform2D::from_components({3, 17}, 0.7, {1.25, 0.8})}};
+        const auto live_before = project.object(ids[1]);
+        const auto live_revision = project.revision();
+        const auto live_tip = viewport_.inspector_bone_tip(ids[2]);
+        const auto moved = [&] {
+            const auto now = viewport_.inspector_bone_tip(ids[2]);
+            return !now || !live_tip || !near(*now, *live_tip);
+        };
+        if (!viewport_.preview_numeric_transform(staged, true) || moved() || project.revision() != live_revision)
+            return fail(__LINE__);
+        viewport_.finish_numeric_transform(false);
+        if (project.revision() != live_revision || moved() || !held()) return fail(__LINE__);
+        if (!viewport_.preview_numeric_transform(staged, true)) return fail(__LINE__);
+        viewport_.finish_numeric_transform(true);
+        if (project.revision() != live_revision + 1 || project.object(ids[1])->local != staged.front().local ||
+            !held() || moved() || !actions_.invoke("history.undo") || project.object(ids[1]) != live_before || !held())
+            return fail(__LINE__);
+        refresh();
+        numeric_[0]->setValue(41);
+        QMetaObject::invokeMethod(numeric_[0], "editingFinished", Qt::DirectConnection);
+        if (std::abs(project.object(ids[1])->local.translation.x - 41) > 1e-6 || !held() ||
+            !actions_.invoke("history.undo") || project.object(ids[1]) != live_before) return fail(__LINE__);
+        if (!actions_.invoke("tool.keep_children") || viewport_.keeps_children()) return fail(__LINE__);
+        if (!viewport_.preview_numeric_transform(staged, true)) return fail(__LINE__);
+        viewport_.finish_numeric_transform(true);
+        if (held() || !actions_.invoke("history.undo") || project.object(ids[1]) != live_before) return fail(__LINE__);
+        refresh();
         const auto saved = QFileInfo(path).dir().filePath("compensated.dynamo");
         if (!viewport_.save_project(saved) || !viewport_.open_project(saved) ||
             viewport_.document().object(ids[1]) != parent_after || viewport_.document().object(ids[2]) != child_after ||
@@ -10964,7 +10998,8 @@ class RigControls {
             commands.insert(commands.begin(), cleared.begin(), cleared.end());
         }
         if (!keys.empty() && property_animation_) property_animation_->stage_inspector_values(keys);
-        if (!commands.empty()) static_cast<void>(edit_batch(commands, {project.id(), property_revision_}));
+        if (!commands.empty() && keep_children(commands))
+            static_cast<void>(edit_batch(commands, {project.id(), property_revision_}));
         inspected_revision_ = 0;
         refresh();
     }
@@ -12106,7 +12141,7 @@ class RigControls {
             refresh();
             return;
         }
-        if (commands.empty()) return;
+        if (commands.empty() || !keep_children(commands)) return;
         const auto result = project.execute(commands, {document_, inspected_revision_});
         if (!result) {
             window_.statusBar()->showMessage(QString::fromStdString(result.error().detail), 4000);
@@ -13025,6 +13060,22 @@ class RigControls {
         const auto current = found == skins.end() ? (step > 0 ? -1 : 0)
                                                   : static_cast<int>(found - skins.begin());
         viewport_.choose_skin(skins[static_cast<std::size_t>((current + step + size) % size)].id, owner);
+    }
+    /// Adds the child transforms for "Don't move". False when the children cannot be kept; nothing is edited then.
+    bool keep_children(std::vector<ProjectCommand>& commands) {
+        if (!viewport_.keeps_children()) return true;
+        std::vector<UpdateTransform> edits;
+        for (const auto& command : commands)
+            if (const auto* edit = std::get_if<UpdateTransform>(&command)) edits.push_back(*edit);
+        auto kept = viewport_.kept_children(edits);
+        if (!kept) {
+            window_.statusBar()->showMessage(QString::fromStdString(kept.error().detail), 5000);
+            inspected_revision_ = 0;
+            refresh();
+            return false;
+        }
+        for (auto& child : *kept) commands.emplace_back(std::move(child));
+        return true;
     }
     void compensate_bone() {
         const auto record = selected();

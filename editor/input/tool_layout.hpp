@@ -42,7 +42,7 @@ struct ToolGroup {
 namespace tool_items {
 inline constexpr ToolItem rig_tools[] = {
     {"tool.create", "Create bone"}, {"tool.translate", "Move"}, {"tool.rotate", "Rotate"},
-    {"tool.scale", "Scale"}, {"tool.shear", "Shear"}, {"rig.bone_compensate", "Don't move…"}};
+    {"tool.scale", "Scale"}, {"tool.shear", "Shear"}, {"tool.keep_children", "Don't move"}};
 inline constexpr ToolItem axes[] = {{"editor.tools.local_axes", "Local"}, {"editor.tools.world_axes", "World"}};
 inline constexpr ToolItem test_pose[] = {{"character.pose_mode", "Test pose"}};
 inline constexpr ToolItem pose_more[] = {{"character.reset_pose"}, {"character.commit_pose"}};

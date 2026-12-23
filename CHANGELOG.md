@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Don't move in Rig is now a switch. While it is on, child bones and images stay in place as you move, rotate, scale or shear a bone, in the viewport and in the number fields. One undo restores everything. Weighted meshes still follow their bones. The exact dialog remains in the bone's menu as Compensated Bone Transform.
 - Keys that become Bezier now start with a smooth curve instead of a straight line. The curve eases at the ends and where motion turns, and runs through the keys between without a stop. Existing curves do not change.
 - Where rigs lie on top of each other, a click in Animate now selects the rig of the current clip. In Rig it stays on the selected rig, and weight painting stays on the rig of the chosen bone.
 - Weights can now play the clip while you paint. Play, Pause and Stop sit in the slim Animation bar. The setup does not change and no key is written; Stop or another tab ends the preview.

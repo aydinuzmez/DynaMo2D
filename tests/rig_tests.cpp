@@ -17,6 +17,55 @@ void near(Vector2 actual, Vector2 expected, double tolerance = 1e-8) {
     EXPECT_NEAR(actual.x, expected.x, tolerance);
     EXPECT_NEAR(actual.y, expected.y, tolerance);
 }
+TEST(KeepChildren, HoldsChildBonesAndImagesForEveryInheritance) {
+    const auto close = [](Transform2D a, Transform2D b) {
+        for (const auto point : {Vector2{0, 0}, Vector2{10, 0}, Vector2{0, 10}}) {
+            const auto p = a.local_to_world(point), q = b.local_to_world(point);
+            EXPECT_NEAR(p.x, q.x, 1e-9);
+            EXPECT_NEAR(p.y, q.y, 1e-9);
+        }
+    };
+    for (const auto inheritance : {Inheritance::full, Inheritance::translation_only, Inheritance::no_rotation_or_reflection,
+                                   Inheritance::no_scale, Inheritance::no_scale_or_reflection}) {
+        Project project;
+        BoneDefinition inherited;
+        inherited.inheritance = inheritance;
+        const auto art = project.execute(RegisterAsset{"image.png", {}}).value().created_assets.front();
+        const auto made = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Bone", rig_transaction_ref(0), Transform2D::from_components({4, 3}, 0.2, {1, 1}), {}, BoneDefinition{}},
+            CreateObject{"Child", rig_transaction_ref(1), Transform2D::from_components({30, 5}, 0.4, {1, 2}), {}, inherited},
+            CreateObject{"Grandchild", rig_transaction_ref(2), {{}, {12, 0}}, {}, BoneDefinition{}},
+            CreateObject{"Slot", rig_transaction_ref(1), {}, {}, SlotDefinition{}},
+            CreateObject{"Image", rig_transaction_ref(4), {{}, {7, -2}}, art, RegionDefinition{}}});
+        ASSERT_TRUE(made) << made.error().detail;
+        const auto& ids = made->created_objects;
+        std::map<ObjectId, Transform2D> before;
+        for (const auto id : {ids[2], ids[3], ids[5]}) before.emplace(id, project.world_transform(id).value());
+        const std::array edits{UpdateTransform{ids[1], Transform2D::from_components({-20, 9}, 1.1, {1.5, 0.75})}};
+        const auto kept = keep_children_in_place(project, edits);
+        ASSERT_TRUE(kept) << kept.error().detail;
+        ASSERT_EQ(kept->size(), 2U);
+        std::vector<ProjectCommand> commands{edits.front()};
+        for (const auto& child : *kept) commands.emplace_back(child);
+        ASSERT_TRUE(project.execute(commands));
+        for (const auto& [id, world] : before) close(project.world_transform(id).value(), world);
+        ASSERT_TRUE(project.undo());
+        // A child that is edited in the same step keeps its own value, and an edit of another type holds nothing.
+        const std::array both{edits.front(), UpdateTransform{ids[2], Transform2D{}}};
+        EXPECT_EQ(keep_children_in_place(project, both)->size(), 2U);
+        EXPECT_TRUE(keep_children_in_place(project, std::array{UpdateTransform{ids[5], Transform2D{}}})->empty());
+        // A constraint can hold the edited bone. Its posed frame does not change, so its children need no change.
+        const auto still = project.world_transform(ids[1]).value();
+        EXPECT_TRUE(keep_children_in_place(project, edits, {{ids[1], {still, still}}})->empty());
+        if (inheritance == Inheritance::full) {
+            const std::array flat{UpdateTransform{ids[1], Transform2D::from_components({}, 0, {0, 1})}};
+            ASSERT_FALSE(keep_children_in_place(project, flat));
+            EXPECT_EQ(keep_children_in_place(project, flat).error().code, ProjectErrorCode::singular_parent);
+        }
+    }
+}
+
 TEST(Rig, KeyedPhysicsResetUsesExactTickAndLayerWeight) {
     Project project;
     const auto rig = add(project, "Rig", {}, SkeletonDefinition{});

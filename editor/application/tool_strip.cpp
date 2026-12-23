@@ -85,7 +85,7 @@ QIcon tool_icon(const QString& id, qreal scale) {
         arrow(painter, {8, 8}, {14, 2});
     } else if (id == "tool.shear") {
         painter.drawPolygon(QPolygonF{{5, 3}, {15, 3}, {11, 13}, {1, 13}});
-    } else if (id == "rig.bone_compensate") {
+    } else if (id == "tool.keep_children") {
         painter.drawRoundedRect(QRectF(3, 7, 10, 7), 1.5, 1.5);
         painter.drawArc(QRectF(5, 2, 6, 9), 0, 180 * 16);
     } else if (id == "editor.tools.local_axes") {

@@ -1600,8 +1600,49 @@ std::vector<ViewportScene::BoneTransformEdit> ViewportScene::animation_drag_edit
     }
     return edits;
 }
+ProjectResult<std::vector<UpdateTransform>> ViewportScene::kept_children() {
+    std::vector<UpdateTransform> edits;
+    for (const auto& entry : drags_)
+        if (entry.staged != entry.before) edits.push_back({entry.id, entry.staged});
+    return kept_children(edits);
+}
+ProjectResult<std::vector<UpdateTransform>> ViewportScene::kept_children(std::span<const UpdateTransform> edits) {
+    if (!keep_children_ || edits.empty() || animation_ || pose_mode_ || character_) return {};
+    std::map<ObjectId, BoneFrames> frames;
+    for (auto& [id, rig] : rigs_) {
+        std::vector<std::pair<std::size_t, const UpdateTransform*>> changed;
+        const auto compiled = rig.definition->bones();
+        for (const auto& edit : edits)
+            if (const auto bone = std::ranges::find(compiled, edit.id, &CompiledRig::Bone::id); bone != compiled.end())
+                changed.emplace_back(static_cast<std::size_t>(bone - compiled.begin()), &edit);
+        if (changed.empty()) continue;
+        auto& pose = *rig.pose;
+        // Compare the poses without the children that an earlier step of this gesture already holds.
+        for (const auto& child : kept_children_) pose.clear_override(child.id);
+        for (const auto& [index, edit] : changed) pose.clear_override(edit->id);
+        pose.evaluate();
+        for (const auto& [index, edit] : changed) frames[edit->id].before = pose.world()[index];
+        for (const auto& [index, edit] : changed) static_cast<void>(pose.override_bone(edit->id, edit->local));
+        pose.evaluate();
+        for (const auto& [index, edit] : changed) frames[edit->id].after = pose.world()[index];
+        for (const auto& [index, edit] : changed) pose.clear_override(edit->id);
+        pose.evaluate();
+    }
+    return keep_children_in_place(*project_, edits, frames);
+}
 void ViewportScene::evaluate_drag_preview() {
     bool rig_changed = false;
+    if (kept_images_.empty() && keep_children_)
+        for (const auto& item : items) kept_images_.emplace(item.id, item.transform);
+    if (auto kept = kept_children()) {
+        for (const auto& child : kept_children_)
+            if (const auto owner = owners_.find(child.id); owner != owners_.end())
+                rigs_.at(owner->second).pose->clear_override(child.id);
+        kept_children_ = std::move(*kept);
+        for (const auto& child : kept_children_)
+            if (const auto owner = owners_.find(child.id); owner != owners_.end())
+                static_cast<void>(rigs_.at(owner->second).pose->override_bone(child.id, child.local));
+    }
     for (const auto& entry : drags_) {
         if (const auto owner = owners_.find(entry.id); owner != owners_.end()) {
             static_cast<void>(rigs_.at(owner->second).pose->override_bone(entry.id, entry.staged));
@@ -1625,6 +1666,10 @@ void ViewportScene::evaluate_drag_preview() {
     for (auto& item : items)
         if (const auto found = worlds.find(item.id); found != worlds.end())
             item.transform = found->second;
+    for (const auto& child : kept_children_)
+        if (const auto before = kept_images_.find(child.id); before != kept_images_.end() && !owners_.contains(child.id))
+            for (auto& item : items)
+                if (item.id == child.id) item.transform = before->second;
 }
 void ViewportScene::finish(bool commit) {
     numeric_transform_ = false;
@@ -1682,6 +1727,22 @@ void ViewportScene::finish(bool commit) {
     }
     bool rig_changed = false;
     std::vector<ProjectCommand> commands;
+    if (commit) {
+        auto kept = kept_children();
+        if (kept)
+            for (auto& child : *kept) commands.emplace_back(std::move(child));
+        else {
+            message_ = QString::fromStdString(kept.error().detail);
+            commit = false;
+        }
+    }
+    for (const auto& child : std::exchange(kept_children_, {})) {
+        if (const auto owner = owners_.find(child.id); owner != owners_.end())
+            rigs_.at(owner->second).pose->clear_override(child.id);
+        rig_changed = true;
+        changes_.push_back(child.id);
+    }
+    kept_images_.clear();
     for (const auto& entry : drags_) {
         if (const auto owner = owners_.find(entry.id); owner != owners_.end()) {
             auto& rig = rigs_.at(owner->second);

@@ -3394,6 +3394,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, {}, {}, [this] { return !world_axes_; });
     add("editor.tools.world_axes", "World Axes", "Tools", "World Axes", [this] { world_axes_ = true; },
         InputContext::viewport, {}, {}, [this] { return world_axes_; });
+    add("tool.keep_children", "Don't Move Children", {}, {}, [this] { scene_.keep_children(!scene_.keeps_children()); },
+        InputContext::viewport, EditorMode::setup, {}, [this] { return scene_.keeps_children(); });
     add("viewport.reload_images", "Reload Images", {}, {}, [this] { scene_.reload_images(); });
     add("viewport.demo", "Toggle Demo Motion", {}, {}, [this] { animated_ = !animated_; });
     registry.add({"viewport.pan_drag", "Pan Drag", "General", "Pan Drag", InputContext::viewport, false, true,
@@ -3452,6 +3454,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         "mesh.viewport_weight_smooth"};
     static constexpr const char* viewport[] = {
         "editor.tools.local_axes", "editor.tools.world_axes", "viewport.world_axes", nullptr,
+        "tool.keep_children", nullptr,
         "viewport.demo"};
     const std::array sections{
         ui::MenuSection{"Selection", "dynamo.view-menu.selection", selection},
