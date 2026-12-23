@@ -4696,6 +4696,11 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     viewport.set_animation_edit([&s](std::span<const ViewportScene::BoneTransformEdit> edits) {
         return s.bone_edit(edits);
     });
+    viewport.set_animation_target([&s](ObjectId constraint, Vector2 position) {
+        const std::array values{AnimationPreviewValue{constraint, AnimationChannel::constraint_x, position.x},
+                                AnimationPreviewValue{constraint, AnimationChannel::constraint_y, position.y}};
+        s.panel.stage_inspector_values(values, true);
+    });
     viewport.set_animation_adjust([&s](ViewportScene::AdjustPhase phase, char tool,
                                          std::span<const ViewportScene::BoneTransformEdit> edits) {
         return s.adjust_animation(phase, tool, edits);
@@ -6329,6 +6334,124 @@ bool AnimationPanel::exercise_setup_preview() {
     if (!project.execute(DeleteObject{created->created_objects.front()})) return fail(__LINE__);
     refresh();
     qInfo("Clip preview verified play, pause, stop, tab changes and an unchanged setup");
+    return true;
+}
+
+bool AnimationPanel::exercise_target_turn() {
+    const auto fail = [](int line) { qWarning() << "IK target rotation failed" << line; return false; };
+    auto& s = *state_;
+    auto& view = s.viewport;
+    const auto ref = rig_transaction_ref;
+    ConstraintDefinition reach{.kind = ConstraintKind::two_bone, .bone = ref(2), .child = ref(3), .position = {60, 40}};
+    ConstraintDefinition look{.bone = ref(5), .position = {-90, 110}};
+    // A turned and mirrored root checks that the pointer and the bend side agree in any frame.
+    for (const bool mirrored : {false, true}) {
+        view.new_project();
+        auto& project = view.document();
+        const auto root = Transform2D::from_components({5, 5}, 0.4, {1, mirrored ? -1. : 1.});
+        const auto made = project.execute(std::vector<ProjectCommand>{
+            CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+            CreateObject{"Root", ref(0), root, {}, BoneDefinition{10}},
+            CreateObject{"Upper", ref(1), {}, {}, BoneDefinition{50}},
+            CreateObject{"Lower", ref(2), {{}, {50, 0}}, {}, BoneDefinition{45}},
+            CreateObject{"Reach", ref(0), {}, {}, reach},
+            CreateObject{"Eye", ref(1), {{}, {-40, 0}}, {}, BoneDefinition{60}},
+            CreateObject{"Look", ref(0), {}, {}, look},
+            CreateObject{"Clip", {}, {}, {}, AnimationDefinition{ref(0), animation_ticks_per_second, 24}}});
+        if (!made) { qWarning() << made.error().detail.c_str(); return fail(__LINE__); }
+        const auto ids = made->created_objects;
+        const auto upper = ids[2], lower = ids[3], ik = ids[4], eye = ids[5], aim = ids[6], clip = ids[7];
+        const auto direction = [&](ObjectId bone) {
+            const auto shown = view.exercise_bone(bone);
+            return shown ? std::atan2(shown->tip.y - shown->origin.y, shown->tip.x - shown->origin.x) : 0;
+        };
+        const auto apart = [](double a, double b) { return std::abs(std::remainder(a - b, 2 * std::numbers::pi)); };
+        const auto position = [&](ObjectId id) { return std::get<ConstraintDefinition>(project.object(id)->rig).position; };
+        // Drags a point on the bone around its joint in small steps, as a pointer would.
+        const auto rotate = [&](ObjectId bone, double angle, bool release = true) {
+            const auto shown = view.exercise_bone(bone);
+            if (!shown) return;
+            view.select_object(bone);
+            static_cast<void>(s.actions.invoke("tool.rotate"));
+            const auto arm = (shown->tip - shown->origin) * 0.5;
+            std::vector<Vector2> path;
+            for (int step = 0; step <= 12; ++step)
+                path.push_back(shown->origin + Transform2D::from_components({}, angle * step / 12).linear * arm);
+            view.exercise_drag(path, release);
+        };
+        const auto verify = [&](bool animate) {
+            const auto edits = [&] { return project.history_usage().undo_entries; };
+            const auto key_count = [&] {
+                std::size_t count = 0;
+                for (const auto& track : std::get<AnimationDefinition>(project.object(clip)->rig).tracks) count += track.keys.size();
+                return count;
+            };
+            const auto undo = [&] { return s.actions.invoke("history.undo"); };
+            const auto a = direction(upper), b = direction(lower), e = direction(eye);
+            const auto before = edits();
+            // The whole chain turns with its first bone, and only the second bone turns with the second.
+            rotate(upper, 0.6);
+            if (apart(direction(upper), a + 0.6) > 1e-3 || apart(direction(lower), b + 0.6) > 1e-3) return fail(__LINE__);
+            if (edits() != before + 1 || (animate ? key_count() != 2 : position(ik) == reach.position)) return fail(__LINE__);
+            if (!undo() || apart(direction(upper), a) > 1e-9 || apart(direction(lower), b) > 1e-9) return fail(__LINE__);
+            // The joint opens and closes on its own side, and stops when it is straight.
+            const auto closing = std::remainder(b - a, 2 * std::numbers::pi) > 0 ? 1.0 : -1.0;
+            rotate(lower, 0.8 * closing);
+            if (apart(direction(upper), a) > 1e-3 || apart(direction(lower), b + 0.8 * closing) > 1e-3) return fail(__LINE__);
+            if (edits() != before + 1 || !undo()) return fail(__LINE__);
+            rotate(lower, -2.8 * closing);
+            if (apart(direction(upper), a) > 1e-3 || apart(direction(lower), a) > 1e-3 || !undo()) return fail(__LINE__);
+            // An aim bone takes its point along.
+            rotate(eye, -0.8);
+            if (apart(direction(eye), e - 0.8) > 1e-3 || edits() != before + 1 || !undo() ||
+                apart(direction(eye), e) > 1e-9) return fail(__LINE__);
+            // Escape restores the pose and changes nothing.
+            rotate(upper, 0.6, false);
+            if (apart(direction(upper), a + 0.6) > 1e-3) return fail(__LINE__);
+            view.cancel_input();
+            if (apart(direction(upper), a) > 1e-9 || edits() != before) return fail(__LINE__);
+            // The target itself can be dragged.
+            const std::array path{reach.position, reach.position + Vector2{-12, 6}, reach.position + Vector2{-25, 10}};
+            view.exercise_drag(path);
+            const auto hand = view.exercise_bone(lower);
+            if (!hand || std::hypot(hand->tip.x - path[2].x, hand->tip.y - path[2].y) > 1e-3 || edits() != before + 1 ||
+                (animate && key_count() != 2) || !undo()) return fail(__LINE__);
+            return apart(direction(upper), a) < 1e-9;
+        };
+        if (!s.actions.invoke("workspace.rigging") || s.animating() || !verify(false)) return fail(__LINE__);
+        view.select_object(clip);
+        refresh();
+        if (!s.actions.invoke("workspace.animation") || !s.animating() || s.id != clip) return fail(__LINE__);
+        s.auto_key = true;
+        if (!verify(true) || position(ik) != reach.position || position(aim) != look.position) return fail(__LINE__);
+        // Without Auto Key the new target stays an unkeyed change.
+        s.auto_key = false;
+        const auto a = direction(upper);
+        const auto revision = project.revision();
+        rotate(upper, 0.6);
+        if (apart(direction(upper), a + 0.6) > 1e-3 || project.revision() != revision || s.pending.size() != 2 ||
+            !s.pending.contains({ik, AnimationChannel::constraint_x}) || !step_pose(false) ||
+            apart(direction(upper), a) > 1e-9) return fail(__LINE__);
+        // An IK that is only partly on, or that follows a bone, keeps its target in place.
+        for (const bool follows : {false, true}) {
+            auto changed = std::get<ConstraintDefinition>(project.object(ik)->rig);
+            changed.target = follows ? eye : ObjectId{};
+            changed.mix = follows ? 1 : 0.5;
+            // The aim that turns the followed bone runs first.
+            changed.order = 1;
+            if (!project.execute(UpdateRig{ik, changed})) return fail(__LINE__);
+            refresh();
+            rotate(upper, 0.6);
+            if (s.pending.contains({ik, AnimationChannel::constraint_x})) return fail(__LINE__);
+            s.discard_pending();
+            view.clear_animation_edits();
+            if (!project.undo()) return fail(__LINE__);
+            refresh();
+        }
+        if (!s.actions.invoke("workspace.rigging")) return fail(__LINE__);
+    }
+    if (!s.actions.invoke("tool.translate")) return fail(__LINE__);
+    qInfo("IK and aim targets follow a rotated bone in Setup and Animate");
     return true;
 }
 

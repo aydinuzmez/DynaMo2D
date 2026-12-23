@@ -23,6 +23,8 @@ class ViewportScene {
     enum class AdjustPhase { begin, preview, commit, cancel };
     using AnimationAdjust = std::function<bool(AdjustPhase, char, std::span<const BoneTransformEdit>)>;
     AnimationAdjust animation_adjust;
+    /// Receives the new position of an IK or aim target that was moved in a clip.
+    std::function<void(ObjectId, Vector2)> animation_target;
     void clear_animation_edits();
     struct PosedBone { ObjectId bone, owner; Transform2D value; };
     /// The unkeyed bone pose that is drawn over the clip.
@@ -86,6 +88,8 @@ class ViewportScene {
     }
     /// The enabled constraint that sets this bone's rotation, if any.
     [[nodiscard]] ObjectId rotation_driver(ObjectId bone) const;
+    /// The IK or aim constraint whose target follows when this bone is rotated, or an empty ID.
+    [[nodiscard]] ObjectId rotation_target(ObjectId bone) const;
     /// Local transforms that hold the children of these setup edits as posed now. Empty while the switch is off.
     [[nodiscard]] ProjectResult<std::vector<UpdateTransform>> kept_children(std::span<const UpdateTransform> edits);
     [[nodiscard]] bool keeps_children() const noexcept { return keep_children_; }
@@ -174,7 +178,7 @@ class ViewportScene {
     [[nodiscard]] const render::Item* pick_attachment(Vector2 position, ObjectId preferred = {}) const;
     [[nodiscard]] ObjectId pick_target(Vector2 position, double tolerance) const;
     void begin_target(ObjectId id);
-    [[nodiscard]] bool dragging_target() const noexcept { return target_drag_.has_value(); }
+    [[nodiscard]] bool dragging_target() const noexcept { return target_drag_ && !target_turn_; }
     void preview_target(Vector2 position);
     void finish_target(bool commit);
     void new_project();
@@ -227,6 +231,20 @@ class ViewportScene {
         Revision revision;
         std::optional<Vector2> previous;
     };
+    /// A rotation of a bone that a constraint sets. It moves the target around the bone instead.
+    /// Points are in the frame of the first constrained bone.
+    struct TargetTurn {
+        ObjectId constraint;
+        Transform2D frame;
+        Vector2 pivot, target;
+        double turned{};
+        /// Child bone only: its angle from a straight joint, positive toward the bend, and the turn that adds to it.
+        std::optional<double> joint{};
+        double toward_bend{};
+    };
+    [[nodiscard]] std::optional<TargetTurn> target_turn(ObjectId bone) const;
+    void preview_target_turn(Vector2 from, Vector2 to);
+    std::optional<TargetTurn> target_turn_;
     struct WeightPreview {
         ObjectId mesh;
         Revision topology;

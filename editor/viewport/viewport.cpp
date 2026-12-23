@@ -1008,6 +1008,23 @@ QString Viewport::pixel_test_status() const {
         .arg(pixel_waits_).arg(pixel_losses_).arg(renderer_ != nullptr)
         .arg(renderer_ && renderer_->capture_pending()).arg(static_cast<bool>(pixels_done_)).arg(pixel_hidden_polls_);
 }
+std::optional<ViewportScene::BoneOverlay> Viewport::exercise_bone(ObjectId bone) {
+    scene_.prepare();
+    const auto found = std::ranges::find(scene_.bones, bone, &ViewportScene::BoneOverlay::id);
+    return found == scene_.bones.end() ? std::nullopt : std::optional{*found};
+}
+void Viewport::exercise_drag(std::span<const Vector2> path, bool release) {
+    scene_.prepare();
+    const auto send = [this](QEvent::Type type, Vector2 world, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        const auto at = camera_.screen(world);
+        const QPointF position(at.x, at.y);
+        QMouseEvent event(type, position, position, button, buttons, {});
+        QCoreApplication::sendEvent(this, &event);
+    };
+    send(QEvent::MouseButtonPress, path.front(), Qt::LeftButton, Qt::LeftButton);
+    for (const auto world : path.subspan(1)) send(QEvent::MouseMove, world, Qt::NoButton, Qt::LeftButton);
+    if (release) send(QEvent::MouseButtonRelease, path.back(), Qt::LeftButton, {});
+}
 bool Viewport::exercise_rig() {
     if (scene_.bones.empty() || scene_.items.empty() || scene_.targets.empty())
         return false;
@@ -2384,10 +2401,14 @@ QString Viewport::status() const {
         ? QStringLiteral("Animate  •  ") : QStringLiteral("Setup  •  ");
     const auto selection = selected_.size() == 1 ? QStringLiteral("1 object selected")
         : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(selected_.size()));
-    if (mode_ == 'r' && mesh_tool_ == MeshTool::none && selected_.size() == 1 && transforms_enabled())
+    if (mode_ == 'r' && mesh_tool_ == MeshTool::none && selected_.size() == 1 && transforms_enabled()) {
+        if (const auto target = scene_.rotation_target(selected_.front()))
+            return editor_mode + scope + name + QStringLiteral("Rotating this bone moves the target of %1.")
+                .arg(QString::fromStdString(scene_.document()->object(target)->name));
         if (const auto driver = scene_.rotation_driver(selected_.front()))
             return editor_mode + scope + name + QStringLiteral("Rotation is set by %1. Move its target to pose this bone.")
                 .arg(QString::fromStdString(scene_.document()->object(driver)->name));
+    }
     return editor_mode + (scene_.posed() ? QStringLiteral("Pose  •  ") : QString{}) + scope + name +
            QStringLiteral("%1%   %2   %3 draws   %4 triangles")
                .arg(camera_.zoom * 100, 0, 'f', 0)

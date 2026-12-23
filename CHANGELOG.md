@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rotating a bone that IK or an aim constraint turns now moves the target with it, in Setup and in Animate. The second bone of an IK chain stops when the joint is straight. Animate also lets you drag the target in the viewport, and both write Target X and Y.
 - Objects added after a project is reopened now go last among their siblings in the hierarchy. Before, they could appear at a random place in the list.
 - Mesh and Weights now select bones without moving them. Test pose, or a transform tool you choose there, still moves them. A right click in these tabs ends the brush or mesh tool and no longer turns on Rotate.
 - Rows in the Animation panel now show their value at the playhead and a key button. Click a value to type a new one, or drag the row right to raise it and left to lower it. X and Y share a group in the Dopesheet, and every second row has a lighter background.

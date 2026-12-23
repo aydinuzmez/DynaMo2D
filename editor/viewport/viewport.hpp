@@ -153,6 +153,9 @@ class Viewport final : public QWindow {
     void set_animation_edit(ViewportScene::AnimationEdit handler) {
         scene_.animation_edit = std::move(handler);
     }
+    void set_animation_target(std::function<void(ObjectId, Vector2)> handler) {
+        scene_.animation_target = std::move(handler);
+    }
     void configure_ghosts(ViewportScene::GhostOptions options) {
         scene_.configure_ghosts(options);
         schedule_draw();
@@ -261,6 +264,9 @@ class Viewport final : public QWindow {
     void benchmark_rig() noexcept { rig_benchmark_ = true; }
     [[nodiscard]] bool exercise_capture_teardown();
     [[nodiscard]] bool exercise_rig();
+    /// Test support: the drawn bone, and a left drag along world points.
+    [[nodiscard]] std::optional<ViewportScene::BoneOverlay> exercise_bone(ObjectId bone);
+    void exercise_drag(std::span<const Vector2> path, bool release = true);
     [[nodiscard]] bool exercise_character_group_pose(const std::function<bool()>& numeric);
     [[nodiscard]] bool exercise_group_drag(char tool = 'g', const std::function<void()>& interrupt = {});
     [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {}, bool replace_document = false);

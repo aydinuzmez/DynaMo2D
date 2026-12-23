@@ -327,6 +327,8 @@ class RigPose {
     }
     [[nodiscard]] bool bone_active(std::size_t index) const { return active_bones_[index]; }
     [[nodiscard]] bool constraint_active(std::size_t index) const { return active_constraints_[index]; }
+    /// The settings of a constraint in this pose, with animated and driven values and with inactive ones disabled.
+    [[nodiscard]] ConstraintDefinition constraint_settings(std::size_t index) const;
     [[nodiscard]] std::span<const Transform2D> world() const noexcept { return world_; }
     [[nodiscard]] std::span<const Transform2D> local() const noexcept { return local_; }
     /// Editable input at a valid dense bone index, before driven values and constraints.
@@ -485,7 +487,6 @@ class RigPose {
                                         Transform2D transform_target, Vector2 target,
                                         Transform2D& first, Transform2D& second) const;
     [[nodiscard]] Transform2D input_local(std::size_t index) const;
-    [[nodiscard]] ConstraintDefinition constraint_settings(std::size_t index) const;
     void evaluate_impl(bool reference);
     void evaluate_constraint_graph();
     void attachments();

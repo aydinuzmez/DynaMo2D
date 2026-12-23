@@ -11,6 +11,7 @@
 #include <QSaveFile>
 #include <algorithm>
 #include <cstring>
+#include <numbers>
 #include <set>
 #include <utility>
 
@@ -1272,6 +1273,80 @@ ObjectId ViewportScene::rotation_driver(ObjectId bone) const {
     }
     return {};
 }
+ObjectId ViewportScene::rotation_target(ObjectId bone) const {
+    const auto turn = target_turn(bone);
+    return turn ? turn->constraint : ObjectId{};
+}
+std::optional<ViewportScene::TargetTurn> ViewportScene::target_turn(ObjectId bone) const {
+    if ((keep_children_ && !animation_ && !pose_mode_) || (animation_ ? clip_preview_ || !animation_target : bool(character_))) return {};
+    const auto owner = owners_.find(bone);
+    if (owner == owners_.end()) return {};
+    const auto& rig = rigs_.at(owner->second);
+    if (animation_ && rig.definition->skeleton() != animation_->clip().rig) return {};
+    const auto constraints = rig.definition->constraints();
+    const auto writes = [](const ConstraintDefinition& c, ObjectId id) {
+        return id && (c.bone == id || c.child == id || std::ranges::find(c.path_bones, id) != c.path_bones.end());
+    };
+    std::optional<std::size_t> driver;
+    for (std::size_t i = 0; i < constraints.size(); ++i) {
+        const auto c = rig.pose->constraint_settings(i);
+        if (!c.enabled || c.mix <= 0 || !writes(c, bone)) continue;
+        if (driver) return {};
+        driver = i;
+    }
+    if (!driver) return {};
+    const auto c = rig.pose->constraint_settings(*driver);
+    const auto id = constraints[*driver].id;
+    if ((c.kind != ConstraintKind::aim && c.kind != ConstraintKind::two_bone) || c.target || c.mix < 1 ||
+        c.softness > 0 || c.stretch || c.compress || !project_->object(id)) return {};
+    // Another constraint on the other bone of the chain would not follow the target.
+    for (std::size_t i = 0; i < constraints.size(); ++i) {
+        const auto other = rig.pose->constraint_settings(i);
+        if (i != *driver && other.enabled && other.mix > 0 && (writes(other, c.bone) || writes(other, c.child))) return {};
+    }
+    const auto overlay = std::ranges::find(targets, id, &TargetOverlay::id);
+    if (overlay == targets.end() || !overlay->diagnostic.isEmpty()) return {};
+    const auto first = prepare_drag(c.bone, {}, 'g', false, true);
+    const auto inverse = first ? first->parent.inverse() : std::nullopt;
+    if (!inverse) return {};
+    const auto compiled_bones = rig.definition->bones();
+    const auto index = [&](ObjectId target) {
+        return static_cast<std::size_t>(std::ranges::find(compiled_bones, target, &CompiledRig::Bone::id) - compiled_bones.begin());
+    };
+    const auto world = rig.pose->world();
+    const auto origin = inverse->local_to_world(world[index(c.bone)].translation);
+    TargetTurn turn{id, first->parent, origin, inverse->local_to_world(overlay->position)};
+    if (bone == c.child) {
+        const auto child = index(c.child);
+        turn.pivot = inverse->local_to_world(world[child].translation);
+        turn.target = inverse->local_to_world(world[child].local_to_world({rig.pose->bone_length(child), 0}));
+        const auto link = turn.pivot - origin, end = turn.target - turn.pivot;
+        turn.toward_bend = -c.bend;
+        turn.joint = turn.toward_bend * std::atan2(link.x * end.y - link.y * end.x, link.x * end.x + link.y * end.y);
+        if (*turn.joint < -1e-3) return {};
+    }
+    const auto arm = turn.target - turn.pivot;
+    return std::hypot(arm.x, arm.y) > 1e-6 ? std::optional{turn} : std::nullopt;
+}
+void ViewportScene::preview_target_turn(Vector2 from, Vector2 to) {
+    auto& turn = *target_turn_;
+    const auto inverse = turn.frame.inverse();
+    if (!inverse) return;
+    const auto a = inverse->local_to_world(from) - turn.pivot, b = inverse->local_to_world(to) - turn.pivot;
+    if (std::hypot(a.x, a.y) < 1e-6 || std::hypot(b.x, b.y) < 1e-6) return;
+    // Follow the pointer over more than half a turn, so that a joint at its limit does not jump to the other one.
+    const auto angle = std::atan2(b.y, b.x) - std::atan2(a.y, a.x);
+    turn.turned += std::remainder(angle - turn.turned, 2 * std::numbers::pi);
+    auto applied = turn.turned;
+    if (turn.joint) {
+        // The IK keeps its bend side, so the joint stops when it is straight and just before it folds flat.
+        const auto joint = std::clamp(*turn.joint + turn.toward_bend * applied, 0.0, std::numbers::pi - 1e-3);
+        applied = turn.toward_bend * (joint - *turn.joint);
+    }
+    if (std::abs(applied) < 1e-9) return preview_target(target_drag_->before);
+    const auto rotated = Transform2D::from_components({}, applied).linear * (turn.target - turn.pivot);
+    preview_target(turn.frame.local_to_world(turn.pivot + rotated));
+}
 ObjectId ViewportScene::pick_bone(Vector2 position, double tolerance, ObjectId preferred) const {
     ObjectId selected{};
     bool animated = false;
@@ -1307,9 +1382,10 @@ const render::Item* ViewportScene::pick_attachment(Vector2 position, ObjectId pr
     return top;
 }
 ObjectId ViewportScene::pick_target(Vector2 position, double tolerance) const {
-    if (animation_ || (character_ && !pose_mode_))
+    if (animation_ ? clip_preview_ || !animation_target : character_ && !pose_mode_)
         return {};
     for (const auto& target : targets) {
+        if (animation_ && rigs_.at(owners_.at(target.id)).definition->skeleton() != animation_->clip().rig) continue;
         const auto p = target.position - position;
         const auto record = project_->object(target.id);
         if (record) {
@@ -1343,7 +1419,20 @@ void ViewportScene::finish_target(bool commit) {
     if (!target_drag_)
         return;
     const auto drag = *target_drag_;
-    if (commit && !pose_mode_) {
+    if (target_turn_) {
+        target_turn_.reset();
+        drags_.clear();
+    }
+    if (animation_) {
+        target_drag_.reset();
+        target_positions_.erase(drag.id);
+        rigs_.at(owners_.at(drag.id)).pose->clear_target(drag.id);
+        evaluate_rigs();
+        if (commit && drag.current != drag.before && project_->revision() == drag.revision)
+            animation_target(drag.id, drag.current);
+        return;
+    }
+    if (commit && !pose_mode_ && drag.current != drag.before) {
         if (const auto record = project_->object(drag.id)) {
             auto definition = std::get<ConstraintDefinition>(record->rig);
             definition.position = drag.current;
@@ -1492,6 +1581,11 @@ void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectI
     drag_pivot_ = drag_pivot_ * (1.0 / static_cast<double>(drags_.size()));
     adjusting_animation_ = interactive && animation_ && animation_adjust &&
         (mode == 'g' || mode == 'r' || mode == 's') && animation_adjust(AdjustPhase::begin, mode, {});
+    if (mode == 'r' && drags_.size() == 1 && !adjusting_animation_)
+        if (auto turn = target_turn(drags_.front().id)) {
+            begin_target(turn->constraint);
+            target_turn_ = std::move(turn);
+        }
 }
 std::optional<Transform2D> ViewportScene::transform_gizmo(ObjectId id) const {
     if (const auto entry = prepare_drag(id, {}, 'g', true))
@@ -1583,6 +1677,7 @@ void ViewportScene::nudge(std::span<const ObjectId> selection, Vector2 offset) {
 void ViewportScene::preview(Vector2 world) {
     if (drags_.empty() || project_->revision() != drags_.front().revision) return;
     const auto& gesture = drags_.front();
+    if (target_turn_) return preview_target_turn(gesture.start, world);
     auto offset = world - gesture.start;
     if (gesture.mode == 'g' && drag_axis_ != TransformAxis::free) {
         const auto direction = drag_basis_ * (drag_axis_ == TransformAxis::x ? Vector2{1, 0} : Vector2{0, 1});
@@ -1724,6 +1819,7 @@ void ViewportScene::evaluate_drag_preview() {
 void ViewportScene::finish(bool commit) {
     numeric_transform_ = false;
     if (drags_.empty()) return;
+    if (target_turn_) return finish_target(commit);
     const auto revision = drags_.front().revision;
     commit &= project_->revision() == revision;
     if (std::exchange(adjusting_animation_, false)) {

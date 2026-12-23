@@ -4663,13 +4663,19 @@ class RigControls {
         }
         // A name never takes the click of a handle or bone below it.
         if (!viewport_.exercise_name_clicks({16, 0}, true)) return fail(__LINE__);
-        // Rotate explains why a bone that a constraint turns does not follow the pointer.
+        // Rotate says that the target follows, or why a bone that a constraint turns cannot follow the pointer.
         if (!actions_.invoke("tool.rotate")) return fail(__LINE__);
         const auto driven = QStringLiteral("Rotation is set by Turn");
+        const auto follows = QStringLiteral("Rotating this bone moves the target of Turn");
         select(first[3]);
-        if (!viewport_.status().contains(driven)) return fail(__LINE__);
+        if (!viewport_.status().contains(follows)) return fail(__LINE__);
+        auto turn = std::get<ConstraintDefinition>(project.object(first[8])->rig);
+        turn.target = first[2];
+        if (!project.execute(UpdateRig{first[8], turn})) return fail(__LINE__);
+        select(first[3]);
+        if (!viewport_.status().contains(driven) || !project.undo()) return fail(__LINE__);
         select(first[1]);
-        if (viewport_.status().contains(driven)) return fail(__LINE__);
+        if (viewport_.status().contains(driven) || viewport_.status().contains(follows)) return fail(__LINE__);
         // The strip names the bone that Paint changes, and leaves a bone that the mesh does not use.
         auto* bones = window_.findChild<QComboBox*>("dynamo.tool.paint-bone");
         if (!bones) return true;

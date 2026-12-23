@@ -54,6 +54,13 @@ or the centralized `InputRouter` input model.
   the first field.
 - Bone, Child bone and Target offer objects from the same rig. **World point** clears the target of an aim or IK
   constraint and shows Point X and Point Y.
+- Rotate a bone that an IK or aim constraint turns, and its target follows. The first bone of an IK chain turns the
+  whole chain, the second turns alone and stops when the joint is straight. Escape cancels and one Undo reverts it.
+  In Animate the change goes to Target X and Target Y, so the hand moves in a line between two keys.
+- The target can also be dragged, in Setup and in Animate.
+- The target stays in place when it is a bone, when Mix is below 1, when Softness, Stretch or Compress is used, when
+  another constraint changes the same bones, in a character pose and while **Don't move** or an Adjust of selected
+  rotation keys is active. The status bar says whether the target follows.
 - Values from 0 to 1 have a slider beside the number. Escape cancels a slider drag.
 - **Path bones** lists the bones in order. Add, move or remove one at a time. The last bone cannot be removed.
 - When the rig rejects a target or order, change the other value first or turn off **Enabled** while you rearrange.
