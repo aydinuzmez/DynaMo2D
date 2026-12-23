@@ -1987,6 +1987,54 @@ TEST(SharedRig, HierarchyCopiesRemapSelectedRigLinksAndRetainExternalReferences)
     EXPECT_EQ(ProjectFormat::encode(**reopened).value(), *encoded);
 }
 
+TEST(SharedRig, CopiedLimbsKeepTheirArtworkInEverySkin) {
+    Project project;
+    const auto setup = project.execute(std::vector<ProjectCommand>{
+        RegisterAsset{"arm.png", {}},
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Arm", rig_transaction_ref(1), {}, {}, BoneDefinition{}},
+        CreateObject{"Arm slot", rig_transaction_ref(2), {}, {}, SlotDefinition{.key = "arm"}},
+    });
+    ASSERT_TRUE(setup);
+    const auto image = project.asset_ids().front();
+    const auto rig = setup->created_objects[0], arm = setup->created_objects[1], slot = setup->created_objects[2];
+    const auto region = project.execute(CreateObject{"Arm image", slot, {}, image, RegionDefinition{.dimensions = {4, 4}}});
+    ASSERT_TRUE(region);
+    const auto art = region->created_objects.front();
+    const auto skins = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Default", rig, {}, {}, SkinDefinition{true, {{slot, "arm", art}}}},
+        CreateObject{"Armor", rig, {}, {}, SkinDefinition{false, {{slot, "arm", art}}, {arm}}},
+    });
+    ASSERT_TRUE(skins);
+    const auto shared = skins->created_objects[0], armor = skins->created_objects[1];
+    const auto before = std::get<SkinDefinition>(project.object(armor)->rig);
+
+    const auto copied = project.execute(DuplicateHierarchy{{arm}, "Arm Back"});
+    ASSERT_TRUE(copied);
+    const auto new_arm = copied->created_objects.front();
+    const auto new_slot = project.children(new_arm).front();
+    const auto new_art = project.children(new_slot).front();
+    const SkinEntry entry{new_slot, "arm", new_art};
+    const auto in = [&](ObjectId skin) { return std::get<SkinDefinition>(project.object(skin)->rig); };
+    ASSERT_EQ(in(shared).entries.size(), 2);
+    EXPECT_EQ(in(shared).entries.back(), entry);
+    ASSERT_EQ(in(armor).entries.size(), 2);
+    EXPECT_EQ(in(armor).entries.back(), entry);
+    EXPECT_EQ(in(armor).bones, (std::vector{arm, new_arm}));
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(in(armor), before);
+    EXPECT_EQ(in(shared).entries.size(), 1);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(in(shared).entries.back(), entry);
+    // Copying artwork and its skin together leaves both skins complete.
+    const auto both = project.execute(DuplicateHierarchy{{arm, armor}});
+    ASSERT_TRUE(both);
+    EXPECT_EQ(in(armor).entries.size(), 3);
+    const auto encoded = ProjectFormat::encode(project);
+    ASSERT_TRUE(encoded);
+    ASSERT_TRUE(ProjectFormat::decode(*encoded));
+}
+
 TEST(SharedRig, LinksShareDefinitionsAndMakeUniqueBakesOverrides) {
     Project project;
     const std::vector<ProjectCommand> edits{

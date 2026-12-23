@@ -1303,6 +1303,33 @@ struct Project::State::Draft {
             if (object(record.id)) return fail(duplicate, "Object identity collision");
             put(record.id, std::move(record));
         }
+        // A copied slot finds its artwork through the skins of its rig, so skins outside the copy list the copies too.
+        if (hierarchy) {
+            std::set<ObjectId> rigs;
+            for (const auto id : hierarchy->roots) {
+                auto top = object(id);
+                while (top && top->parent) top = object(top->parent);
+                if (top && !remap.contains(top->id)) rigs.insert(top->id);
+            }
+            for (const auto rig : rigs)
+                for (const auto id : children(rig)) {
+                    const auto* record = object(id);
+                    const auto* skin = record ? std::get_if<SkinDefinition>(&record->rig) : nullptr;
+                    if (!skin) continue;
+                    auto listed = *skin;
+                    for (const auto& entry : skin->entries)
+                        if (remap.contains(entry.slot) && remap.contains(entry.region))
+                            listed.entries.push_back({mapped(entry.slot), entry.key, mapped(entry.region)});
+                    for (const auto bone : skin->bones)
+                        if (remap.contains(bone)) listed.bones.push_back(mapped(bone));
+                    for (const auto constraint : skin->constraints)
+                        if (remap.contains(constraint)) listed.constraints.push_back(mapped(constraint));
+                    if (listed == *skin) continue;
+                    auto changed = *record;
+                    changed.rig = std::move(listed);
+                    put(id, std::move(changed));
+                }
+        }
         rig_check = true;
         created.emplace(command_index, new_root);
         return new_root;
