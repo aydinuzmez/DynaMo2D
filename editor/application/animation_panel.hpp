@@ -53,6 +53,8 @@ class AnimationPanel final : public QDockWidget {
     /// Undoes or redoes the latest unkeyed change of the pose. Returns false when a project edit comes first.
     bool step_pose(bool redo);
     [[nodiscard]] bool can_step_pose(bool redo) const;
+    /// Starts with the Auto Key state of the last session and keeps later changes for the next one.
+    void remember_auto_key();
     /// Refreshes the panel after the project history moved from `before`.
     void follow_history(Revision before);
     void pause_deformation_playback();

@@ -1863,6 +1863,19 @@ struct AnimationPanel::State {
     std::optional<ValueDrag> value_drag;
     static constexpr std::size_t pose_step_limit = 256;
     std::vector<PoseStep> pose_undo, pose_redo;
+    /// The unkeyed pose that a move of the playhead dropped. Undo returns to it until the project changes.
+    struct DroppedPose {
+        ObjectId clip;
+        std::uint64_t session{};
+        Revision revision{};
+        AnimationTick time{};
+        decltype(pending) values;
+        std::vector<ViewportScene::PosedBone> bones;
+        std::vector<PoseStep> steps;
+    };
+    std::optional<DroppedPose> dropped_pose;
+    /// Normal sessions keep Auto Key for the next start.
+    bool remembers_auto_key{};
     std::vector<ViewportScene::PosedBone> posed_bones;
     /// Redo ends when the project changes in another way than through its history.
     Revision pose_redo_revision{};
@@ -2645,10 +2658,70 @@ struct AnimationPanel::State {
         pose_undo.clear();
         pose_redo.clear();
         posed_bones.clear();
+        dropped_pose.reset();
+    }
+    /// The playhead left the frame of the unkeyed pose. It is set aside, so that Undo can return to it.
+    void drop_pending() {
+        auto kept = std::move(dropped_pose);
+        if (!pending.empty() && animating())
+            kept = DroppedPose{id, viewport.project_session(), viewport.document().revision(), pending_time, pending,
+                               posed_bones, pose_undo};
+        discard_pending();
+        dropped_pose = std::move(kept);
+    }
+    [[nodiscard]] bool can_restore_pose() const {
+        return dropped_pose && pending.empty() && pose_undo.empty() && animating() && data && dropped_pose->clip == id &&
+            dropped_pose->session == viewport.project_session() &&
+            dropped_pose->revision == viewport.document().revision();
+    }
+    void restore_pose() {
+        auto pose = std::move(*dropped_pose);
+        pause_playback();
+        seek(pose.time);
+        draw();
+        pending = std::move(pose.values);
+        posed_bones = std::move(pose.bones);
+        pose_undo = std::move(pose.steps);
+        pending_time = playback.time();
+        dropped_pose.reset();
+        viewport.restore_animation_pose(posed_bones);
+        draw();
+    }
+    /// Keys every bone turn, the position of root bones and every channel of the clip.
+    void key_whole_pose() {
+        if (!animating() || !data) return;
+        pause_playback();
+        const auto& project = viewport.document();
+        std::set<TrackId> channels_to_key;
+        std::vector<ObjectId> open{data->rig};
+        while (!open.empty()) {
+            const auto parent = open.back();
+            open.pop_back();
+            for (const auto child : project.children(parent)) {
+                open.push_back(child);
+                const auto record = project.object(child);
+                if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
+                channels_to_key.emplace(child, AnimationChannel::rotation);
+                if (parent == data->rig) {
+                    channels_to_key.emplace(child, AnimationChannel::translation_x);
+                    channels_to_key.emplace(child, AnimationChannel::translation_y);
+                }
+            }
+        }
+        for (const auto& track : data->tracks)
+            if (track.channel != AnimationChannel::physics_reset) channels_to_key.insert(track_id(track));
+        if (pending_time == playback.time())
+            for (const auto& [channel, value] : pending) channels_to_key.insert(channel);
+        const std::vector<TrackId> list(channels_to_key.begin(), channels_to_key.end());
+        const auto before = project.revision();
+        if (panel.key_channels(list) && project.revision() != before)
+            status->setText(QStringLiteral("Keyed the whole pose at frame %1.")
+                .arg(frame_text(static_cast<double>(playback.time()) * data->frames_per_second / animation_ticks_per_second)));
+        else if (project.revision() == before) reject_timing("The whole pose has keys at this frame already.");
     }
     /// Call before a change of `pending`.
     void begin_pose_step() {
-        if (pending_time != playback.time()) discard_pending();
+        if (pending_time != playback.time()) drop_pending();
         pending_time = playback.time();
         pose_redo.clear();
         if (pose_undo.size() == pose_step_limit) pose_undo.erase(pose_undo.begin());
@@ -2670,7 +2743,7 @@ struct AnimationPanel::State {
     void draw() {
         refresh_add_property();
         if (pending_time != playback.time())
-            discard_pending();
+            drop_pending();
         std::vector<AnimationPreviewValue> deformation_preview;
         for (const auto& [target, value] : pending)
             if (target.second >= AnimationChannel::tint_r) {
@@ -2719,6 +2792,10 @@ struct AnimationPanel::State {
                 .arg(static_cast<double>(playback.time()) / animation_ticks_per_second, 0, 'f', 3) +
             (auto_key ? QStringLiteral("   Auto Key") : QString{}) +
             (pending.empty() ? QString{} : QStringLiteral("   Unkeyed edits")));
+        if (can_restore_pose() && !timer.isActive())
+            status->setText(QStringLiteral("The unkeyed pose at frame %1 was dropped. Undo returns to it.   ")
+                .arg(frame_text(static_cast<double>(dropped_pose->time) * data->frames_per_second /
+                                animation_ticks_per_second)) + status->text());
         if (animating() && !event_notice.isEmpty())
             status->setText(status->text() + QStringLiteral("   ") + event_notice);
         if (!audio_error.isEmpty()) status->setText(status->text() + "   " + audio_error);
@@ -5203,6 +5280,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.auto_key", "Auto Key", "Animate Mode", "Auto Key", [&s] {
         if (s.animating()) {
             s.auto_key = !s.auto_key;
+            if (s.remembers_auto_key) QSettings("DynaMo", "DynaMo").setValue("timeline/autoKey", s.auto_key);
             s.draw();
         }
     }, input::EditorMode::animate);
@@ -5222,6 +5300,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.key_transform", "Key Transform Values", "Keying", {}, [&s] { if (s.key_transform) s.key_transform(); },
         input::EditorMode::animate);
     add("animation.key_tracks", "Key Selected Channels", {}, {}, [&s] { s.key_scope(3); });
+    add("animation.key_pose", "Key Whole Pose", "Keying", {}, [&s] { s.key_whole_pose(); }, input::EditorMode::animate);
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
     add("animation.create", "New Animation", "New", "New Animation", [&s] { s.create(); });
     registry.menu(*menu, {"animation.events", "New Event", {}, {}, input::InputContext::global,
@@ -5619,7 +5698,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.snap", "animation.loop_start", "animation.loop_end", nullptr,
         "animation.playback_speed"};
     static constexpr const char* keying[] = {
-        "animation.auto_key", "animation.key_edited", "animation.key", nullptr,
+        "animation.auto_key", "animation.key_edited", "animation.key_pose", "animation.key", nullptr,
         "animation.key_active", "animation.key_selected", "animation.key_transform", "animation.key_tracks",
         "animation.key_shown", nullptr,
         "animation.physics_reset", "animation.add_property", "animation.copy_bone_pose"};
@@ -5740,7 +5819,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         "animation.duplicate_keys", "animation.delete_keys", nullptr,
         "animation.offset_time", "animation.scale_time", "animation.reverse_time", nullptr, "animation.curve"};
     static constexpr const char* option_keying[] = {
-        "animation.key_edited", "animation.key", "animation.key_active", "animation.key_selected",
+        "animation.key_edited", "animation.key_pose", "animation.key", "animation.key_active", "animation.key_selected",
         "animation.key_tracks", "animation.key_shown", nullptr,
         "animation.add_property", "animation.track", "animation.remove_track", "animation.physics_reset"};
     static constexpr const char* option_clip[] = {
@@ -6069,6 +6148,7 @@ bool AnimationPanel::key_channels(std::span<const std::pair<ObjectId, AnimationC
 
 bool AnimationPanel::can_step_pose(bool redo) const {
     const auto& s = *state_;
+    if (!redo && s.can_restore_pose()) return true;
     if (!s.animating() || !s.data || s.pending_time != s.playback.time()) return false;
     const auto& steps = redo ? s.pose_redo : s.pose_undo;
     if (steps.empty()) return false;
@@ -6082,6 +6162,10 @@ bool AnimationPanel::can_step_pose(bool redo) const {
 bool AnimationPanel::step_pose(bool redo) {
     if (!can_step_pose(redo)) return false;
     auto& s = *state_;
+    if (!redo && s.can_restore_pose()) {
+        s.restore_pose();
+        return true;
+    }
     auto& from = redo ? s.pose_redo : s.pose_undo;
     auto& to = redo ? s.pose_undo : s.pose_redo;
     auto step = std::move(from.back());
@@ -6093,6 +6177,12 @@ bool AnimationPanel::step_pose(bool redo) {
     s.viewport.restore_animation_pose(s.posed_bones);
     s.draw();
     return true;
+}
+
+void AnimationPanel::remember_auto_key() {
+    state_->remembers_auto_key = true;
+    state_->auto_key = QSettings("DynaMo", "DynaMo").value("timeline/autoKey", false).toBool();
+    state_->draw();
 }
 
 void AnimationPanel::follow_history(Revision before) {
@@ -6281,8 +6371,17 @@ bool AnimationPanel::exercise_setup_preview() {
     if (!s.actions.invoke("history.redo") || !shown(rest + 5) || !s.actions.invoke("history.redo") || !shown(rest + 9) ||
         !named("Painted bone")) return fail(__LINE__);
     if (!s.actions.invoke("history.redo") || !named("Later edit") || !shown(rest + 9)) return fail(__LINE__);
-    // Another frame drops the pose, so Undo reaches the project again.
-    s.seek(s.playback.time() == 0 ? animation_ticks_per_second / 4 : 0);
+    // Another frame drops the pose. Undo returns to it until the project changes.
+    const auto posed_at = s.playback.time();
+    const auto elsewhere = posed_at == 0 ? animation_ticks_per_second / 4 : AnimationTick{0};
+    s.seek(elsewhere);
+    s.draw();
+    if (!s.pending.empty() || !s.status->text().contains("was dropped") || !can_step_pose(false) ||
+        !s.actions.invoke("history.undo") || s.playback.time() != posed_at || s.pending.empty() || !shown(rest + 9) ||
+        !named("Later edit")) return fail(__LINE__);
+    s.seek(elsewhere);
+    s.draw();
+    s.discard_pending();
     s.draw();
     if (can_step_pose(false) || !s.actions.invoke("history.undo") || !named("Painted bone")) return fail(__LINE__);
     const auto after_pose = project.revision();

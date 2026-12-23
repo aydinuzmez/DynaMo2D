@@ -3082,6 +3082,7 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                 return animation_panel && animation_panel->keyed_here(target, channel);
             });
         animation_panel = new foundation::AnimationPanel(window, *viewport, actions);
+        if (!development_run) animation_panel->remember_auto_key();
         viewport->use_animation_panel(*animation_panel);
         rig_controls->use_animation_panel(*animation_panel);
         foundation::register_mesh_editor(window, *viewport, *animation_panel, actions, rig_controls->deform_inspector());

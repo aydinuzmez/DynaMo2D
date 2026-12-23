@@ -423,6 +423,10 @@ Clicking or scrubbing the ruler and pausing land on whole frames while Snap to F
 
 Click a row value to type at the playhead. Enter accepts, Tab accepts and opens the next value, Shift+Tab goes back and Escape drops the text. F2 opens the value of the current row. Drag a numeric row right to raise the value and left to lower it. Position and rotation change by 1 per pixel, whole numbers by 1 per 10 pixels, sequence rate by 0.1 per pixel and other values by 0.01 per pixel. The value stops at the limit of its range. Release makes one Undo step, or one key with Auto Key. Escape returns the old value. Typing or using a row key button pauses playback. One key button click is one Undo step. Removing the last key keeps the row. Screen readers get the value and key state as the row description.
 
+## Unkeyed poses
+
+A move of the playhead still drops an unkeyed pose. The status line names its frame, and Undo returns to it until the project changes. **Key Whole Pose** keys the turn of every bone, the position of root bones and every channel of the clip in one undo step. Auto Key keeps its state for the next session.
+
 ## Export for Game Engine
 
 The project menu exports one rig with its clips and the textures it uses. The rig of the selection and a folder beside the project are filled in. An export to a new folder appears only when it is complete. The folder of an earlier export of the same rig is updated in place, and files that the engine added stay. A folder with other files is refused.
