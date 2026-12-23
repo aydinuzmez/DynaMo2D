@@ -82,14 +82,22 @@ jobs:
         id: runner-image
         shell: bash
         run: printf 'version=%s\n' "${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Name the dependency cache
+        id: cache-name
+        shell: bash
+        env:
+          CACHE_KEY: vcpkg-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.version }}-${{ hashFiles('vcpkg.json', 'cmake/QtArm64Port.cmake', 'cmake/qt-arm-yield.patch') }}
+        run: printf 'key=%s\n' "$CACHE_KEY" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         id: vcpkg-cache
         with:
           path: .tools/vcpkg-cache
-          key: vcpkg-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.version }}-${{ hashFiles('vcpkg.json', 'cmake/QtArm64Port.cmake', 'cmake/qt-arm-yield.patch') }}
-          # A failed run leaves its dependencies under a longer key.
+          key: ${{ steps.cache-name.outputs.key }}
+          # A failed run leaves its dependencies under a longer key. Run 51444039725 saved its Windows editor build without
+          # the start of the key. Remove that line after a Windows editor run has passed.
           restore-keys: |
-            vcpkg-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.version }}-${{ hashFiles('vcpkg.json', 'cmake/QtArm64Port.cmake', 'cmake/qt-arm-yield.patch') }}-
+            ${{ steps.cache-name.outputs.key }}-
+            ${{ matrix.suite == 'editor' && runner.os == 'Windows' && '-51444039725-1' || '' }}
       - name: Prepare pkg-config on macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -173,4 +181,4 @@ jobs:
         uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: .tools/vcpkg-cache
-          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ steps.cache-name.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
