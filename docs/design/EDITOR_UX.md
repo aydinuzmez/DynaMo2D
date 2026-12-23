@@ -376,7 +376,7 @@ Limits and unverified areas:
 - Unavailable results stay selectable, are dimmed and state the reason, such as `Select a slot`. Return does
   nothing on them.
 - **+ Add** in the hierarchy lists create commands under Bones, Artwork, Constraints, Character and Motion.
-  Disabled entries explain the requirement in a tooltip.
+  Disabled entries state the requirement on the right of the row, such as `Select a bone`.
 - The item menu opens with right click, the context menu key or the button on the current row. It adds the
   commands for one selected object's type. Existing entries and their order are unchanged.
 - `cmd + K` opens command search in the default profile.

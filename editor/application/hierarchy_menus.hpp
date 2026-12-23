@@ -55,13 +55,24 @@ inline void add_commands(QMenu& menu, input::ActionRegistry& actions, std::span<
     }
 }
 
-/// Rebuilds the Add menu for the current selection and mode.
-inline void populate_add_menu(QMenu& menu, input::ActionRegistry& actions) {
+/// Rebuilds the Add menu for the current selection and mode. A disabled row states its reason on the right. `rig_locked`
+/// is the reason for the commands that edit a rig when no rig can be edited, whatever is selected.
+inline void populate_add_menu(QMenu& menu, input::ActionRegistry& actions, const QString& rig_locked = {}) {
     menu.clear();
     menu.setToolTipsVisible(true);
     for (const auto& group : add_groups) {
         menu.addSection(QString::fromLatin1(group.title));
         add_commands(menu, actions, group.ids);
+    }
+    for (auto* item : menu.actions()) {
+        const auto id = item->data().toString();
+        if (item->isEnabled() || id.isEmpty()) continue;
+        if (!rig_locked.isEmpty() && (id.startsWith(QLatin1String("rig.")) || id.startsWith(QLatin1String("editor.new.")))) {
+            item->setToolTip(rig_locked);
+            item->setStatusTip(rig_locked);
+        }
+        // Text after a tab goes to the column on the right.
+        if (!item->statusTip().isEmpty()) item->setText(item->text() + QLatin1Char('\t') + item->statusTip());
     }
 }
 

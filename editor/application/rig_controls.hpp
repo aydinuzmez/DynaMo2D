@@ -127,7 +127,11 @@ class RigControls {
         add_menu->setAccessibleName("Add");
         add_button->setMenu(add_menu);
         QObject::connect(add_menu, &QMenu::aboutToShow, &connection_context_,
-                         [this, add_menu] { ui::populate_add_menu(*add_menu, actions_); });
+                         [this, add_menu] {
+                             const bool shared = !animating_() && !master_setup();
+                             ui::populate_add_menu(*add_menu, actions_,
+                                 shared ? QStringLiteral("Choose Show Rig Assets first") : QString{});
+                         });
         auto* search_row = new QHBoxLayout;
         search_row->addWidget(search_, 1);
         search_row->addWidget(add_button);
@@ -4879,6 +4883,28 @@ class RigControls {
         if (!moves(false) || project.revision() != revision) return fail(__LINE__);
         if (!actions_.invoke("workspace.rigging") || !moves(true) || !actions_.actions().at("tool.rotate").checked())
             return fail(__LINE__);
+        // Rows of the Add menu that cannot run say what they need.
+        if (auto* menu = window_.findChild<QMenu*>("dynamo.hierarchy.add-menu")) {
+            const auto current = viewport_.selected_objects();
+            const std::vector<ObjectId> kept(current.begin(), current.end());
+            const auto shows = [&](const char* id, const char* reason) {
+                menu->aboutToShow();
+                const auto rows = menu->actions();
+                const auto row = std::ranges::find_if(rows, [&](const QAction* item) {
+                    return item->data().toString() == QLatin1String(id);
+                });
+                if (row == rows.end()) return false;
+                return (*row)->text().section(QLatin1Char('\t'), 1) == QLatin1String(reason) &&
+                    (*row)->isEnabled() == !*reason;
+            };
+            viewport_.select_objects({});
+            const bool explained = !master_setup() ||
+                (shows("rig.ik_create", "Select a bone") && shows("rig.attachment_region", "Select a slot") &&
+                 shows("mesh.create_rig_control", "Select a skeleton") && shows("rig.create", ""));
+            if (!master_setup()) qInfo("The Add menu reasons were not checked");
+            viewport_.select_objects(kept);
+            if (!explained) return fail(__LINE__);
+        }
         // A bar below the viewport takes its height from the bottom, and the artwork keeps its height on the screen.
         if (auto* bar = window_.findChild<QWidget*>("dynamo.pick")) {
             const auto draw = [&] {

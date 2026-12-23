@@ -446,6 +446,7 @@ QString unavailable_reason(const ActionRegistry& registry, const QString& id) {
     if (contains(bone_commands, id)) return QStringLiteral("Select a bone");
     if (contains(slot_commands, id)) return QStringLiteral("Select a slot");
     if (id == QLatin1String("rig.bone_create")) return QStringLiteral("Select a skeleton or bone");
+    if (id == QLatin1String("mesh.create_rig_control")) return QStringLiteral("Select a skeleton");
     if (id == QLatin1String("editor.new.new_skin")) return QStringLiteral("Select part of a skeleton");
     if (id == QLatin1String("character.link_external")) return QStringLiteral("Save the project first");
     if (id == QLatin1String("animation.events")) return QStringLiteral("Open an animation");
