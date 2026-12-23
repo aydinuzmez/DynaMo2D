@@ -14,7 +14,7 @@
     "- What happens, in one sentence with a verb? Who does it, to what, and why now?",
     "- What should the viewer feel or understand? Which single moment must be read?",
     "- Where is it used: a game loop, a reaction, a scene, an interface? How large is the character on the screen? Small characters need larger and simpler poses.",
-    "- What comes before and after it? Must it start or end in the pose of another clip?",
+    "- What comes before and after it? Must it start or end in the pose of another clip? Is that pose a good stance for this action?",
     "- Does it loop? Does the character stay in place or travel? Who moves it, the clip or the game?",
     "- How long may it take, and must something happen on an exact frame, such as a hit, a sound or an event?",
     "",
