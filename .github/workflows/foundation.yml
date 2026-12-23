@@ -83,9 +83,13 @@ jobs:
         shell: bash
         run: printf 'version=%s\n' "${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        id: vcpkg-cache
         with:
           path: .tools/vcpkg-cache
           key: vcpkg-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.version }}-${{ hashFiles('vcpkg.json', 'cmake/QtArm64Port.cmake', 'cmake/qt-arm-yield.patch') }}
+          # A failed run leaves its dependencies under a longer key.
+          restore-keys: |
+            vcpkg-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-image.outputs.version }}-${{ hashFiles('vcpkg.json', 'cmake/QtArm64Port.cmake', 'cmake/qt-arm-yield.patch') }}-
       - name: Prepare pkg-config on macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -162,3 +166,11 @@ jobs:
             cmake --build --preset "$preset"
             ctest --preset "$preset" --output-on-failure -LE gpu -E "^editor[.](workspaces|constraint-authoring|attachment-authoring)$"
           done
+      # The cache above is saved only when the job passes. Dawn and Qt take over an hour to build, so a failed run keeps them.
+      # Its own key leaves the complete cache to the next run that passes.
+      - name: Keep built dependencies of a failed run
+        if: (failure() || cancelled()) && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: .tools/vcpkg-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}-${{ github.run_id }}-${{ github.run_attempt }}
