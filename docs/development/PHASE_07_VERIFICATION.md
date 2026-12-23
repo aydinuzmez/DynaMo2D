@@ -2919,7 +2919,21 @@ Testing / PARTIAL on the local commits `f7ffd4a` to `7338fdc`. A review of the e
 | Background, macOS ARM64 ASan/UBSan | 152 of 152, no memory errors |
 | Native Release | NOT RUN. It waits for an idle Mac. |
 
-First failures on record: the loop test failed once because its keys already had smooth handles, and its data changed. The export refused a rig without textures (149 of 150), and it now writes an empty atlas for it. The command inventory rejected the clip commands until they were registered one by one. Values pasted to the opposite side are swapped and not mirrored. Undo returns to a dropped pose only until the project changes. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+First failures on record: the loop test failed once because its keys already had smooth handles, and its data changed. The export refused a rig without textures (149 of 150), and it now writes an empty atlas for it. The command inventory rejected the clip commands until they were registered one by one. Values pasted to the opposite side are swapped and not mirrored. Physical input, screen readers and Windows are NOT VERIFIED. No release coverage change.
+
+### Second review
+
+A second review read the code of these commits without opening the editor and found ten gaps. `ad906b5` to `8d0979b` close them.
+
+| Gap | Change | Evidence |
+|---|---|---|
+| Another clip dropped an unkeyed pose for good, and other edits hid it while its values waited. Undo of a clip command opened the first clip. | `ad906b5` | Written into the clip preview and timeline tests, NOT RUN |
+| Sound, images over 2044 pixels and a renamed rig stopped the export. The folder was not remembered. Loose images were left out silently. | `729c881` | `editor.runtime-export`. The remembered folder has no test. |
+| Smooth Loop did not say why a channel stayed open. | `5607f87` | `Animation.LoopSmoothingSaysWhyAChannelStaysOpen` |
+| Newly bound bones had no weight, without a note. | `ac72e94` | None |
+| The slot list moved one slot at a time. | `8d0979b` | Written into the rig test, NOT RUN |
+
+On `8d0979b` the background preset passed 153 of 153 in Release and with ASan/UBSan, without memory errors. The first run of the extended export test failed because its loose image had no file. Its data was corrected. The native preset has not run.
 
 ## In-window project menu
 
