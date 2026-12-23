@@ -109,7 +109,7 @@ inline constexpr std::array<ToolGroup, 15> tool_groups{{
 inline constexpr ToolItem view_items[] = {
     {"viewport.frame_all", "Zoom To Fit"}, {"viewport.frame_selection", "Frame Selection"},
     {"viewport.zoom_100", "Zoom To 100%"}, {"viewport.flip_horizontal", "Flip Horizontally"},
-    {"workspace.maximize_viewport", "Focus View"}, {nullptr},
+    {"workspace.maximize_viewport", "Focus View"}, {"selection.bring_back_all", "Bring All Back"}, {nullptr},
     {"viewport.grid", "Show Grid"}, {"viewport.overlays", "Show Selection Overlays"},
     {"editor.options.show_bones", "Show Bones"}, {"editor.options.bone_names", "Show Bone Names"},
     {"viewport.wireframe", "Show Wireframe"}, {"viewport.world_axes", "Use World Axes"},

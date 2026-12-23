@@ -812,7 +812,7 @@ void Viewport::draw() {
             }
         }
         for (const auto& clip : scene_.clipping_overlay) {
-            if (std::ranges::find(selected_, clip.id) == selected_.end()) continue;
+            if (std::ranges::find(selected_, clip.id) == selected_.end() || scene_.is_put_away(clip.id)) continue;
             const auto& vertices = clip.mesh.vertices;
             for (std::size_t i = 0; i < vertices.size(); ++i) {
                 const auto& a = vertices[i];
@@ -3027,7 +3027,7 @@ void Viewport::mousePressEvent(QMouseEvent* event) {
         if (const auto* item = scene_.pick_attachment(world, picked_rig())) pressed_object_ = item->id;
     if (!selected_.empty() && !command_drag_ && mode_ != 'n' && transforms_enabled()) {
         const auto selected = std::ranges::find(scene_.items, selected_.front(), &render::Item::id);
-        if (selected != scene_.items.end() &&
+        if (selected != scene_.items.end() && selected->visible &&
             std::hypot(world.x - selected->transform.translation.x,
                        world.y - selected->transform.translation.y) <= 42 / camera_.zoom)
             pressed_object_ = selected->id;
@@ -3760,7 +3760,7 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         };
         BoundingBox2D all;
         for (const auto& item : scene_.items) {
-            if (!included(item.id)) continue;
+            if (!item.visible || !included(item.id)) continue;
             const auto b = render::bounds(item);
             if (!b.empty()) {
                 all.expand(b.minimum);

@@ -96,6 +96,8 @@ constexpr Row homes[] = {
     {"selection.manage_groups", CommandHome::item_menu},
     {"selection.next", CommandHome::item_menu},
     {"selection.previous", CommandHome::item_menu},
+    {"selection.put_away", CommandHome::item_menu},
+    {"selection.put_away_others", CommandHome::item_menu},
     {"selection.rename", CommandHome::item_menu},
     // properties
     {"character.artwork", CommandHome::properties},
@@ -210,6 +212,7 @@ constexpr Row homes[] = {
     {"animation.ghosting", CommandHome::view},
     {"editor.options.bone_names", CommandHome::view},
     {"editor.options.show_bones", CommandHome::view},
+    {"selection.bring_back_all", CommandHome::view},
     {"ffd.foldover_overlay", CommandHome::view},
     {"mesh.stack_preview", CommandHome::view},
     {"mesh.viewport_bind_overlay", CommandHome::view},

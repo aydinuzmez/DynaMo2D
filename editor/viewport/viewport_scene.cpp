@@ -83,6 +83,8 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     sequence_assets_.clear();
     sequence_images_.clear();
     character_ = {};
+    away_roots_.clear();
+    away_revision_.reset();
     character_cache_ = {};
     animation_.reset();
     preview_layers_.clear();
@@ -125,7 +127,9 @@ void ViewportScene::swap_project(std::unique_ptr<Project> project) {
     const auto character = character_;
     auto skins = preview_skins_;
     auto styles = styles_;
+    auto away = away_roots_;
     replace_project(std::move(project), {});
+    away_roots_ = std::move(away);
     path_ = path;
     root_ = root;
     character_ = character;
@@ -727,6 +731,49 @@ void ViewportScene::profile_animation_frame(std::size_t instances) {
     profile_tick_ += 800;
     evaluate_rigs();
 }
+void ViewportScene::put_away(std::set<ObjectId> roots) {
+    finish(false);
+    finish_target(false);
+    away_roots_ = std::move(roots);
+    away_revision_.reset();
+    if (!dirty_) evaluate_rigs();
+}
+void ViewportScene::show_put_away(bool show) {
+    if (std::exchange(away_paused_, show) != show && !away_roots_.empty() && !dirty_) evaluate_rigs();
+}
+const std::set<ObjectId>& ViewportScene::put_away_parts() const {
+    if (away_revision_ == project_->revision()) return away_parts_;
+    away_revision_ = project_->revision();
+    away_parts_.clear();
+    std::vector<ObjectId> pending;
+    for (const auto root : away_roots_)
+        if (project_->object(root)) pending.push_back(root);
+    while (!pending.empty()) {
+        const auto id = pending.back();
+        pending.pop_back();
+        if (!away_parts_.insert(id).second) continue;
+        const auto children = project_->children(id);
+        pending.insert(pending.end(), children.begin(), children.end());
+    }
+    if (away_parts_.empty()) return away_parts_;
+    // A constraint goes with the bones it moves, and its target bone goes when nothing else uses it.
+    std::map<ObjectId, bool> targets_away;
+    for (const auto id : project_->traversal()) {
+        const auto record = project_->object(id);
+        const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+        if (!constraint) continue;
+        const auto away = [&](ObjectId bone) { return !bone || away_parts_.contains(bone); };
+        const bool gone = away(constraint->bone) && away(constraint->child) && std::ranges::all_of(constraint->path_bones, away);
+        if (constraint->target) {
+            const auto [target, first] = targets_away.emplace(constraint->target, gone);
+            if (!first) target->second &= gone;
+        }
+        if (gone) away_parts_.insert(id);
+    }
+    for (const auto& [target, gone] : targets_away)
+        if (gone && project_->children(target).empty()) away_parts_.insert(target);
+    return away_parts_;
+}
 void ViewportScene::evaluate_rigs() {
     animation_error_.clear();
     ++pose_generation_;
@@ -816,7 +863,7 @@ void ViewportScene::evaluate_rigs() {
                     ghost_sample.time = time;
                     ghost_sample.future = future;
                     for (std::size_t index = 0; index < world.size(); ++index)
-                        if (bone_view[index].definition.visible) {
+                        if (bone_view[index].definition.visible && !is_put_away(bone_view[index].id)) {
                             ghosts.push_back({
                                 world[index].translation,
                                 world[index].local_to_world({bone_view[index].definition.length, 0}), future, time});
@@ -886,6 +933,7 @@ void ViewportScene::evaluate_rigs() {
                                     deformation.controls, deformation.warp_linear}, true});
                         }
                     }
+                    std::erase_if(ghost_sample.items, [&](const auto& item) { return is_put_away(item.id); });
                     ghost_samples.push_back(std::move(ghost_sample));
                 }
             }
@@ -895,7 +943,7 @@ void ViewportScene::evaluate_rigs() {
             const auto definitions = rig.definition->bones();
             for (std::size_t i = 0; i < world.size(); ++i) {
                 const auto& bone = definitions[i];
-                if (!bone.definition.visible || !rig.pose->bone_active(i))
+                if (!bone.definition.visible || !rig.pose->bone_active(i) || is_put_away(bone.id))
                     continue;
                 bones.push_back({bone.id, world[i].translation,
                                  world[i].local_to_world({rig.pose->bone_length(i), 0}),
@@ -906,12 +954,14 @@ void ViewportScene::evaluate_rigs() {
                                                    {rig.pose->bone_length(*bone.parent), 0})} : std::nullopt});
             }
             for (const auto& point : rig.definition->point_attachments())
-                if (const auto transform = rig.pose->point_attachment_transform(point.first))
+                if (const auto transform = rig.pose->point_attachment_transform(point.first);
+                    transform && !is_put_away(point.first))
                     evaluated_points.emplace(point.first, *transform);
             const auto constraints = rig.definition->constraints();
             for (std::size_t index = 0; index < constraints.size(); ++index) {
                 if (!rig.pose->constraint_active(index)) continue;
                 const auto& c = constraints[index];
+                if (is_put_away(c.id)) continue;
                 const auto& constraint = std::get<ConstraintDefinition>(c.rig);
                 if (!constraint.enabled || constraint.kind == ConstraintKind::path || constraint.kind == ConstraintKind::physics)
                     continue;
@@ -948,12 +998,14 @@ void ViewportScene::evaluate_rigs() {
                                                    : Vector2{};
         ++instance;
         for (auto path : rig.pose->paths()) {
+            if (is_put_away(path.id)) continue;
             for (auto& knot : path.knots)
                 for (auto* control : {&knot.position, &knot.incoming, &knot.outgoing})
                     control->position = control->position + placement;
             evaluated_paths.push_back(std::move(path));
         }
         for (auto hitbox : rig.pose->hitboxes()) {
+            if (is_put_away(hitbox.id)) continue;
             for (auto& point : hitbox.vertices) point = point + placement;
             hitbox.bounds.minimum = hitbox.bounds.minimum + placement;
             hitbox.bounds.maximum = hitbox.bounds.maximum + placement;
@@ -1119,6 +1171,8 @@ void ViewportScene::evaluate_rigs() {
             if (const auto record = project_->object(item.id)) item.transform = record->local;
             items.push_back(std::move(item));
         }
+    // Every item stays in the list, because other parts can be clipped by it or ordered against it.
+    for (auto& item : items) item.visible = !is_put_away(item.id);
     if (animation_instances) {
         animation_evaluation_ms = static_cast<double>(evaluation_ns) / 1e6;
         animation_extraction_ms = static_cast<double>(frame.nsecsElapsed() - evaluation_ns) / 1e6;
@@ -1635,6 +1689,8 @@ std::optional<Vector2> ViewportScene::transform_pivot(std::span<const ObjectId> 
 void ViewportScene::begin_transform(std::span<const ObjectId> selection, ObjectId primary, Vector2 world,
                                     char mode, bool world_axes, TransformAxis axis, bool interactive) {
     if (!drags_.empty()) finish(false);
+    // A pointer or an arrow key must not move what nobody sees. Number fields still can.
+    if (std::ranges::any_of(selection, [this](ObjectId id) { return is_put_away(id); })) return;
     const auto first = prepare_drag(primary, world, mode, world_axes);
     if (!first) return;
     for (const auto id : selection) {
@@ -1671,6 +1727,7 @@ std::optional<Transform2D> ViewportScene::transform_parent(ObjectId id, std::spa
     return entry && transform_root(id, selection) ? std::optional{entry->parent} : std::nullopt;
 }
 std::optional<Transform2D> ViewportScene::transform_gizmo(ObjectId id) const {
+    if (is_put_away(id)) return std::nullopt;
     if (const auto entry = prepare_drag(id, {}, 'g', true))
         return entry->parent * entry->before;
     return std::nullopt;

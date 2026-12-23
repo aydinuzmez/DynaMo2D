@@ -199,6 +199,29 @@ class RigControls {
             show_filter();
             filter();
         };
+        // This line shows only while something is away.
+        away_notice_ = new QWidget(panel);
+        auto* away_row = new QHBoxLayout(away_notice_);
+        away_row->setContentsMargins(4, 0, 0, 0);
+        away_text_ = new QLabel(away_notice_);
+        away_text_->setObjectName("dynamo.hierarchy.away");
+        away_text_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        away_text_->setStyleSheet("color: #94a0af;");
+        auto* bring_back = new QToolButton(away_notice_);
+        bring_back->setObjectName("dynamo.hierarchy.bring_back");
+        bring_back->setText(QStringLiteral("×"));
+        bring_back->setAccessibleName("Bring All Back");
+        bring_back->setToolTip("Bring All Back");
+        bring_back->setFocusPolicy(Qt::StrongFocus);
+        bring_back->setFixedSize(24, 22);
+        bring_back->setStyleSheet("QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; }"
+                                  "QToolButton:hover { background: #2e3642; }"
+                                  "QToolButton:focus { border-color: #9acbff; }");
+        away_row->addWidget(away_text_, 1);
+        away_row->addWidget(bring_back);
+        layout->addWidget(away_notice_);
+        away_notice_->hide();
+        QObject::connect(bring_back, &QToolButton::clicked, &connection_context_, [this] { set_put_away({}); });
         // This line shows only while a search or filter keeps the selection out of the list.
         selection_notice_ = new QWidget(panel);
         auto* selection_row = new QHBoxLayout(selection_notice_);
@@ -271,6 +294,11 @@ class RigControls {
         tree_->setIconSize({16, 16});
         tree_->setItemDelegate(new QuietRows(*authoring_tree, animating_));
         authoring_tree->toggle_visibility = [this](ObjectId object) { toggle_row_visibility(object); };
+        authoring_tree->bring_back = [this](ObjectId object) {
+            auto roots = viewport_.put_away_roots();
+            roots.erase(object);
+            set_put_away(std::move(roots));
+        };
         authoring_tree->image_file = [this](AssetId image) {
             if (viewport_.can_load_artwork(image)) return image_path(image);
             say(QStringLiteral("This image cannot be read. Relink it in Browse Project Assets."));
@@ -598,7 +626,7 @@ class RigControls {
                     return record && std::holds_alternative<BoneDefinition>(record->rig);
                 });
             });
-        add(menu, "rig.bone_visibility", "Selection", "Visibility", QStringLiteral("Toggle Selected Visibility"), [this] {
+        add(menu, "rig.bone_visibility", "Selection", "Visibility", QStringLiteral("Hide in Setup"), [this] {
             if (animating_()) return;
             auto& project = viewport_.document();
             std::vector<UpdateRig> edits;
@@ -628,6 +656,12 @@ class RigControls {
                 return row && visibility(row->rig);
             });
         });
+        add(menu, "selection.put_away", "Selection", "Put Away", QStringLiteral("Put Away"), [this] { toggle_put_away(); },
+            std::nullopt, [this] { return !away_targets().empty(); });
+        add(menu, "selection.put_away_others", "Selection", "Put Away Others", QStringLiteral("Put Away Others"),
+            [this] { put_away_others(); }, std::nullopt, [this] { return !away_targets().empty(); });
+        add(menu, "selection.bring_back_all", "Selection", "Bring All Back", QStringLiteral("Bring All Back"),
+            [this] { set_put_away({}); }, std::nullopt, [this] { return !viewport_.put_away_roots().empty(); });
         add(menu, "rig.reparent", "Setup Mode", "Set Parent", QStringLiteral("Reparent Bone…"), [this] {
             const auto record = selected();
             if (!record || record->rig.index() != 2)
@@ -910,6 +944,7 @@ class RigControls {
         static constexpr const char* rig_root[] = {"rig.create", "rig.bone_create"};
         static constexpr const char* bones[] = {
             "rig.bone_duplicate", "selection.rename", "rig.bone_length", "rig.bone_visibility", nullptr,
+            "selection.put_away", "selection.put_away_others", "selection.bring_back_all", nullptr,
             "rig.reparent", "rig.bone_compensate", "character.reset_transform", nullptr,
             "selection.delete"};
         static constexpr const char* constraints[] = {
@@ -1527,6 +1562,92 @@ class RigControls {
     }
 
     /// Folders, the visibility eye and expand or collapse all.
+    /// Puts a bone with a child and a slot away and brings it back in every way the editor offers.
+    bool exercise_put_away(ObjectId rig, ObjectId bone, ObjectId child, ObjectId slot) {
+        const auto fail = [](int line) { qWarning() << "Put Away workflow failed" << line; return false; };
+        auto& project = viewport_.document();
+        const auto made = project.execute(std::array<ProjectCommand, 6>{
+            CreateObject{"Target", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Reach", rig, {}, {}, ConstraintDefinition{.kind = ConstraintKind::aim, .bone = bone, .target = rig_transaction_ref(0)}},
+            CreateObject{"Shared", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Other bone", rig, {}, {}, BoneDefinition{}},
+            CreateObject{"Reach shared", rig, {}, {}, ConstraintDefinition{.kind = ConstraintKind::aim, .bone = child, .target = rig_transaction_ref(2)}},
+            CreateObject{"Other shared", rig, {}, {}, ConstraintDefinition{.kind = ConstraintKind::aim, .bone = rig_transaction_ref(3), .target = rig_transaction_ref(2)}}});
+        if (!made) {
+            qWarning() << QString::fromStdString(made.error().detail);
+            return fail(__LINE__);
+        }
+        const auto target = made->created_objects[0], shared = made->created_objects[2], other = made->created_objects[3];
+        const auto run = [&](const char* id) {
+            static_cast<void>(actions_.invoke(QString::fromLatin1(id)));
+            refresh();
+        };
+        const auto select = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        const auto spoken = [&](ObjectId id) { return items_.at(id)->data(0, Qt::AccessibleTextRole).toString(); };
+        select(bone);
+        items_.at(bone)->setExpanded(true);
+        const auto revision = project.revision();
+        for (const auto id : {bone, child, target, shared, other})
+            if (!viewport_.draws(id)) return fail(__LINE__);
+        run("selection.put_away");
+        // The part, what lies below it and its own target go. A target that another bone uses stays.
+        if (viewport_.draws(bone) || viewport_.draws(child) || viewport_.draws(target) || !viewport_.draws(shared) ||
+            !viewport_.draws(other)) return fail(__LINE__);
+        if (project.revision() != revision || viewport_.selected_object() != bone || items_.at(bone)->isExpanded() ||
+            !spoken(bone).endsWith(", away") || away_notice_->isHidden() || away_text_->text() != "Folder bone is away")
+            return fail(__LINE__);
+        QMenu row_menu;
+        populate_hierarchy_menu(row_menu);
+        if (!std::ranges::any_of(row_menu.actions(), [](const QAction* item) { return item->text() == "Bring Back"; }) ||
+            std::ranges::any_of(row_menu.actions(), [](const QAction* item) { return item->text() == "Put Away"; }))
+            return fail(__LINE__);
+        // While a target is picked, everything shows.
+        viewport_.show_put_away(true);
+        if (!viewport_.draws(bone)) return fail(__LINE__);
+        viewport_.show_put_away(false);
+        // An edit of the project keeps the part away, and undo leaves it away.
+        if (!project.execute(RenameObject{bone, "Renamed bone"})) return fail(__LINE__);
+        refresh();
+        if (viewport_.draws(bone) || away_text_->text() != "Renamed bone is away" || !project.undo()) return fail(__LINE__);
+        refresh();
+        if (viewport_.draws(bone)) return fail(__LINE__);
+        run("selection.put_away");
+        if (!viewport_.draws(bone) || !viewport_.draws(target) || !items_.at(bone)->isExpanded() || !away_notice_->isHidden() ||
+            spoken(bone).contains("away")) return fail(__LINE__);
+        // Below a part that is away, the key brings that part back.
+        run("selection.put_away");
+        select(child);
+        run("selection.put_away");
+        if (!viewport_.draws(bone) || !viewport_.put_away_roots().empty()) return fail(__LINE__);
+        // A click on the word in the row brings it back.
+        select(bone);
+        run("selection.put_away");
+        const auto* tree = static_cast<HierarchyTree*>(tree_);
+        tree_->scrollToItem(items_.at(bone));
+        const auto word = tree->away_rect(tree_->indexFromItem(items_.at(bone), 0)).center();
+        for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, QPointF(word), QPointF(tree_->viewport()->mapToGlobal(word)), Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(tree_->viewport(), &event);
+        }
+        if (!viewport_.draws(bone)) return fail(__LINE__);
+        // Put Away Others leaves the part, what lies below it and the targets that move it.
+        run("selection.put_away_others");
+        if (!viewport_.draws(bone) || !viewport_.draws(child) || !viewport_.draws(target) || !viewport_.draws(shared) ||
+            viewport_.draws(other)) return fail(__LINE__);
+        run("selection.bring_back_all");
+        if (!viewport_.draws(other) || !away_notice_->isHidden() || project.revision() <= revision) return fail(__LINE__);
+        // A slot stands for its images.
+        select(slot);
+        run("selection.put_away");
+        if (viewport_.put_away_roots() != std::set{slot}) return fail(__LINE__);
+        run("selection.bring_back_all");
+        return static_cast<bool>(project.undo());
+    }
+
     bool exercise_hierarchy_folders() {
         const auto fail = [](int line) { qWarning() << "Hierarchy folder workflow failed" << line; return false; };
         viewport_.new_project();
@@ -1652,6 +1773,7 @@ class RigControls {
         if (!note(3).isEmpty() || !project.undo()) return fail(__LINE__);
         refresh();
         if (note(3) != "Far") return fail(__LINE__);
+        if (!exercise_put_away(ids[0], ids[2], ids[4], single)) return fail(__LINE__);
         // Less room for the list keeps the selected row in view.
         tree_->expandAll();
         select(twins->created_objects[3]);
@@ -9048,6 +9170,7 @@ class RigControls {
                     if (!id || items_.contains(id)) reorder_rows(id);
                 if (!resequence.empty() || !insertions.empty() || !removals.empty()) finish_folders();
                 update_row_notes();
+                refresh_away();
                 if (!resequence.empty() || !insertions.empty() || !removals.empty()) {
                     hierarchy_selection_dirty_ = true;
                     const auto row = items_.find(anchor);
@@ -9106,6 +9229,7 @@ class RigControls {
             }
             revision_ = project.revision();
             needs_rebuild_ = false;
+            refresh_away();
             filter();
             if (preserve_view) tree_->verticalScrollBar()->setValue(top_position);
         }
@@ -11896,6 +12020,8 @@ class RigControls {
     enum class DropPosition { above, onto, below };
     /// A short dim text at the end of a hierarchy row.
     static constexpr int note_role = Qt::UserRole + 6;
+    /// 2 on the row of an object that was put away, 1 on the rows it took along.
+    static constexpr int away_role = Qt::UserRole + 7;
     static constexpr int note_gap = 8;
     /// Escape empties a search field. In an empty field the key keeps its usual meaning.
     class EscapeClears final : public QObject {
@@ -12003,12 +12129,35 @@ class RigControls {
         std::function<void(ObjectId, const QStringList&)> drop_images;
         std::function<void(AssetId)> use_image;
         std::function<void()> painted;
+        std::function<void(ObjectId)> bring_back;
+        /// The grey text after a name: what tells it apart, and whether it is away.
+        static QString row_note(const QModelIndex& index) {
+            const auto note = index.data(note_role).toString();
+            if (index.data(away_role).toInt() != 2) return note;
+            return note.isEmpty() ? QStringLiteral("away") : note + QStringLiteral("  away");
+        }
+        /// Where the word "away" stands in a row, or an empty rectangle.
+        QRect away_rect(const QModelIndex& index) const {
+            if (!index.isValid() || index.data(away_role).toInt() != 2) return {};
+            const auto note = row_note(index);
+            const auto cell = visualRect(index);
+            const auto name = short_name(index, note, cell.width(), selectionModel()->isSelected(index));
+            const auto right = cell.left() + iconSize().width() + 8 + name_metrics(index).horizontalAdvance(name) + note_gap +
+                             fontMetrics().horizontalAdvance(note);
+            const auto width = fontMetrics().horizontalAdvance(QStringLiteral("away"));
+            return QRect(right - width - 3, cell.top(), width + 6, cell.height());
+        }
+        /// The names of rigs are bolder, and so wider, than the others.
+        QFontMetrics name_metrics(const QModelIndex& index) const {
+            const auto own = index.data(Qt::FontRole);
+            return own.isValid() ? QFontMetrics(qvariant_cast<QFont>(own).resolve(font())) : fontMetrics();
+        }
         /// The name as it fits beside its note. A long name is cut first, so the note that tells rows apart stays.
-        QString short_name(const QString& name, const QString& note, int width, bool selected) const {
-            const auto metrics = fontMetrics();
+        QString short_name(const QModelIndex& index, const QString& note, int width, bool selected) const {
+            const auto metrics = name_metrics(index);
             // The right end of a selected row belongs to its item menu.
-            const auto room = width - iconSize().width() - 8 - note_gap - metrics.horizontalAdvance(note) - (selected ? 28 : 2);
-            return metrics.elidedText(name, Qt::ElideRight, std::max(room, metrics.horizontalAdvance(QStringLiteral("MM…"))));
+            const auto room = width - iconSize().width() - 8 - note_gap - fontMetrics().horizontalAdvance(note) - (selected ? 28 : 2);
+            return metrics.elidedText(index.data().toString(), Qt::ElideRight, std::max(room, metrics.horizontalAdvance(QStringLiteral("MM…"))));
         }
 
       protected:
@@ -12028,6 +12177,11 @@ class RigControls {
                 // An image is not an object. The selection stays, because it can be the target.
                 setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
                 image_press_ = at;
+                event->accept();
+                return;
+            }
+            if (event->button() == Qt::LeftButton && item && away_rect(indexFromItem(item, 0)).contains(at)) {
+                bring_back(item_id(*item));
                 event->accept();
                 return;
             }
@@ -12159,11 +12313,11 @@ class RigControls {
                 painter->fillRect(option.rect, color);
             }
             QTreeWidget::drawRow(painter, option, index);
-            const auto note = index.siblingAtColumn(0).data(note_role).toString();
+            const auto note = row_note(index.siblingAtColumn(0));
             if (note.isEmpty()) return;
             const auto cell = visualRect(index.siblingAtColumn(0));
-            const auto name = short_name(index.siblingAtColumn(0).data().toString(), note, cell.width(), selectionModel()->isSelected(index));
-            const auto left = iconSize().width() + 8 + fontMetrics().horizontalAdvance(name) + note_gap;
+            const auto name = short_name(index.siblingAtColumn(0), note, cell.width(), selectionModel()->isSelected(index));
+            const auto left = iconSize().width() + 8 + name_metrics(index.siblingAtColumn(0)).horizontalAdvance(name) + note_gap;
             painter->save();
             painter->setPen(QColor(0x94, 0xa0, 0xaf));
             painter->drawText(cell.adjusted(left, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, note);
@@ -12237,8 +12391,12 @@ class RigControls {
                 return;
             }
             if (index.column() != 0) return;
-            if (const auto note = index.data(note_role).toString(); !note.isEmpty())
-                option->text = tree_.short_name(option->text, note, option->rect.width(), option->state & QStyle::State_Selected);
+            if (index.data(away_role).toInt()) {
+                option->palette.setColor(QPalette::Text, QColor(0x7d, 0x89, 0x98));
+                option->palette.setColor(QPalette::HighlightedText, QColor(0xb6, 0xc0, 0xcd));
+            }
+            if (const auto note = HierarchyTree::row_note(index); !note.isEmpty())
+                option->text = tree_.short_name(index, note, option->rect.width(), option->state & QStyle::State_Selected);
             // A picture of an image is no type icon.
             if (!lit && index.data(Qt::DecorationRole).typeId() == QMetaType::QIcon) option->icon = dim(option->icon);
         }
@@ -13305,10 +13463,145 @@ class RigControls {
         item.setToolTip(3, visible ? *visible ? "Hide" : "Show" : "");
         item.setForeground(0, visible && !*visible ? QBrush(QColor(0x7d, 0x89, 0x98)) : QBrush{});
     }
+    /// What Put Away acts on: the selected bones, slots, objects and rigs. Artwork stands for its slot, so that a later
+    /// image of the slot stays away too.
+    std::vector<ObjectId> away_targets() const {
+        const auto& project = viewport_.document();
+        std::vector<ObjectId> result;
+        for (auto id : viewport_.selected_objects()) {
+            auto record = project.object(id);
+            if (record && record->parent) {
+                const auto parent = project.object(record->parent);
+                if (parent && std::holds_alternative<SlotDefinition>(parent->rig)) {
+                    id = record->parent;
+                    record = parent;
+                }
+            }
+            if (!record || !can_put_away(*record)) return {};
+            if (!std::ranges::contains(result, id)) result.push_back(id);
+        }
+        return result;
+    }
+    static bool can_put_away(const ObjectRecord& record) {
+        return std::holds_alternative<std::monostate>(record.rig) || std::holds_alternative<SkeletonDefinition>(record.rig) ||
+            std::holds_alternative<BoneDefinition>(record.rig) || std::holds_alternative<SlotDefinition>(record.rig) ||
+            std::holds_alternative<ReferenceImageDefinition>(record.rig);
+    }
+    /// The object that was put away and took this one along, or an empty ID.
+    ObjectId away_root(ObjectId id) const {
+        const auto& roots = viewport_.put_away_roots();
+        while (id && !roots.contains(id)) {
+            const auto record = viewport_.document().object(id);
+            id = record ? record->parent : ObjectId{};
+        }
+        return id;
+    }
+    bool all_away(std::span<const ObjectId> ids) const {
+        return std::ranges::all_of(ids, [this](ObjectId id) { return static_cast<bool>(away_root(id)); });
+    }
+    /// The put away objects that still exist and lie below no other one.
+    std::vector<ObjectId> away_rows() const {
+        std::vector<ObjectId> result;
+        for (const auto id : viewport_.put_away_roots()) {
+            const auto record = viewport_.document().object(id);
+            if (record && !away_root(record->parent)) result.push_back(id);
+        }
+        return result;
+    }
+    void set_put_away(std::set<ObjectId> roots) {
+        viewport_.put_away(std::move(roots));
+        refresh_away();
+    }
+    void toggle_put_away() {
+        const auto targets = away_targets();
+        if (targets.empty()) return;
+        auto roots = viewport_.put_away_roots();
+        const auto name = targets.size() == 1 ? object_name(targets.front()) : QStringLiteral("%1 parts").arg(targets.size());
+        if (all_away(targets)) {
+            for (const auto id : targets)
+                for (auto root = away_root(id); root; root = away_root(id)) {
+                    if (!roots.erase(root)) break;
+                    viewport_.put_away(roots);
+                }
+            set_put_away(std::move(roots));
+            say(targets.size() == 1 ? QStringLiteral("%1 is back.").arg(name) : QStringLiteral("%1 are back.").arg(name));
+            return;
+        }
+        roots.insert(targets.begin(), targets.end());
+        set_put_away(std::move(roots));
+        say(targets.size() == 1 ? QStringLiteral("%1 is away. It still animates, and the project is unchanged.").arg(name)
+                                : QStringLiteral("%1 are away. They still animate, and the project is unchanged.").arg(name));
+    }
+    /// Leaves the selected parts, the parents they hang on and the targets that move them.
+    void put_away_others() {
+        const auto targets = away_targets();
+        if (targets.empty()) return;
+        const auto& project = viewport_.document();
+        std::set<ObjectId> kept, above;
+        std::vector<ObjectId> pending(targets.begin(), targets.end());
+        const auto keep = [&] {
+            while (!pending.empty()) {
+                const auto id = pending.back();
+                pending.pop_back();
+                if (!kept.insert(id).second) continue;
+                const auto children = project.children(id);
+                pending.insert(pending.end(), children.begin(), children.end());
+            }
+        };
+        keep();
+        for (const auto id : project.traversal()) {
+            const auto record = project.object(id);
+            const auto* constraint = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
+            if (constraint && constraint->target && (kept.contains(constraint->bone) || kept.contains(constraint->child)))
+                pending.push_back(constraint->target);
+        }
+        keep();
+        for (const auto id : kept)
+            for (auto record = project.object(id); record && record->parent && above.insert(record->parent).second;)
+                record = project.object(record->parent);
+        std::set<ObjectId> roots;
+        pending = project.ordered_children({});
+        while (!pending.empty()) {
+            const auto id = pending.back();
+            pending.pop_back();
+            const auto record = project.object(id);
+            if (!record || kept.contains(id) || !can_put_away(*record)) continue;
+            if (!above.contains(id)) {
+                roots.insert(id);
+                continue;
+            }
+            const auto children = project.ordered_children(id);
+            pending.insert(pending.end(), children.begin(), children.end());
+        }
+        const auto count = roots.size();
+        set_put_away(std::move(roots));
+        say(count ? QStringLiteral("Everything else is away. Bring All Back returns it.") : QStringLiteral("There is nothing else to put away."));
+    }
+    /// Marks the rows of what is away and says so above the list.
+    void refresh_away() {
+        const auto& parts = viewport_.put_away_parts();
+        const auto rows = away_rows();
+        for (const auto& [id, item] : items_) {
+            const int state = std::ranges::contains(rows, id) ? 2 : parts.contains(id) ? 1 : 0;
+            const auto before = item->data(0, away_role).toInt();
+            if (before == state) continue;
+            item->setData(0, away_role, state);
+            speak_row(*item);
+            if (state == 2) {
+                if (item->isExpanded()) away_open_.insert(id);
+                item->setExpanded(false);
+            } else if (before == 2 && away_open_.erase(id)) item->setExpanded(true);
+        }
+        if (rows.empty()) away_open_.clear();
+        away_text_->setText(rows.size() == 1 ? QStringLiteral("%1 is away").arg(object_name(rows.front()))
+                                             : QStringLiteral("%1 parts are away").arg(rows.size()));
+        away_notice_->setVisible(!rows.empty());
+    }
     static void speak_row(QTreeWidgetItem& item) {
         const auto note = item.data(0, note_role).toString();
         item.setData(0, Qt::AccessibleTextRole, item.text(0) + QStringLiteral(", ") + item.text(1) +
-                                                    (note.isEmpty() ? QString{} : QStringLiteral(", ") + note));
+                                                    (note.isEmpty() ? QString{} : QStringLiteral(", ") + note) +
+                                                    (item.data(0, away_role).toInt() ? QStringLiteral(", away") : QString{}));
     }
     /// Tells bones and slots with the same name apart inside each rig.
     void update_row_notes() {
@@ -13757,8 +14050,21 @@ class RigControls {
         for (const auto& scope : rig_edit_scopes(viewport_.selected_objects())) context.addSection(scope);
         context.setToolTipsVisible(true);
         const auto add_action = [&](const char* id) { ui::add_commands(context, actions_, std::array{id}); };
-        for (const auto* id : {"selection.rename", "rig.bone_duplicate", "rig.bone_visibility", "selection.delete"})
+        for (const auto* id : {"selection.rename", "rig.bone_duplicate", "selection.put_away", "selection.put_away_others",
+                               "rig.bone_visibility", "selection.delete"})
             add_action(id);
+        // These two take back what they did, so they say which way they go.
+        const auto away = away_targets();
+        const auto ids = viewport_.selected_objects();
+        for (auto* item : context.actions()) {
+            if (item->data().toString() == QLatin1String("selection.put_away") && !away.empty() && all_away(away))
+                item->setText(QStringLiteral("Bring Back"));
+            if (item->data().toString() == QLatin1String("rig.bone_visibility") && std::ranges::any_of(ids, [this](ObjectId id) {
+                    auto record = viewport_.document().object(id);
+                    const auto* visible = record ? visibility(record->rig) : nullptr;
+                    return visible && !*visible;
+                })) item->setText(QStringLiteral("Show in Setup"));
+        }
         const auto row = selected();
         if (row && (std::holds_alternative<MeshAttachmentDefinition>(row->rig) ||
                     std::holds_alternative<MeshDefinition>(row->rig))) {
@@ -15016,6 +15322,10 @@ class RigControls {
     QToolButton* filter_button_{};
     KindFilter* kind_filter_{};
     QWidget* selection_notice_{};
+    QWidget* away_notice_{};
+    QLabel* away_text_{};
+    /// Rows that were open before they were put away.
+    std::set<ObjectId> away_open_;
     QLabel* selection_visibility_{};
     QPushButton* reveal_selection_{};
     std::optional<std::set<RowKey>> filter_expansion_;

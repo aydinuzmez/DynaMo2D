@@ -394,6 +394,7 @@ For current DynaMo Setup and Animate behavior, action prerequisites and native e
 | `viewport.zoom_drag` | General | — | macOS | Viewport | 04.1 | Implemented but unverified | Reference imported. Workflow check pending. | — |
 | rig.bone_duplicate | Selection | — | macOS | Global | 07 | Implemented and verified | Native macOS hierarchy smoke | Copies selected hierarchy roots atomically and remaps internal references. The existing action ID remains stable. |
 | rig.bone_visibility | Selection | — | macOS | Viewport | 07 | Implemented and verified | Native macOS hierarchy smoke | Toggles a selection of objects with authorable visibility. |
+| selection.put_away | Selection | — | macOS | Global | 07 | Implemented but unverified | Windowless hierarchy workflow. Native check pending. | Shift+H, a DynaMo addition approved by the owner. Changes the view only, never the project. |
 | selection.rename | Selection | — | macOS | Global | 07 | Implemented and verified | Native macOS hierarchy smoke | Native F2 dialog with command history. |
 | editor.tree.next_sibling | Tree | — | macOS | Tree | 07 | Implemented and verified | Native macOS hierarchy smoke | Moves between visible sibling rows. |
 | editor.tree.previous_sibling | Tree | — | macOS | Tree | 07 | Implemented and verified | Native macOS hierarchy smoke | Moves between visible sibling rows. |

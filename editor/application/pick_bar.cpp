@@ -85,12 +85,15 @@ void PickBar::begin(const QString& request) {
     seen_ = viewport_.selected_object();
     request_->setText(request);
     problem_->hide();
+    // Anything can be the answer, also what is away.
+    viewport_.show_put_away(true);
     show();
     timer_->start();
 }
 
 void PickBar::close_bar() {
     timer_->stop();
+    viewport_.show_put_away(false);
     pick_ = {};
     pick_image_ = {};
     const bool focused = isAncestorOf(window()->focusWidget());

@@ -1085,6 +1085,23 @@
       ]
     },
     {
+      "category": "Selection",
+      "action": "Put Away",
+      "bindings": [
+        "shift + H"
+      ]
+    },
+    {
+      "category": "Selection",
+      "action": "Put Away Others",
+      "bindings": []
+    },
+    {
+      "category": "Selection",
+      "action": "Bring All Back",
+      "bindings": []
+    },
+    {
       "category": "Setup Mode",
       "action": "Set Parent",
       "bindings": [

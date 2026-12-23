@@ -1,5 +1,6 @@
 #pragma once
 #include <deque>
+#include <set>
 #include "foundation/animation.hpp"
 #include "renderer/gpu_scene.hpp"
 #include <QImage>
@@ -97,6 +98,16 @@ class ViewportScene {
     /// Local transforms that hold the children of these setup edits as posed now. Empty while the switch is off.
     [[nodiscard]] ProjectResult<std::vector<UpdateTransform>> kept_children(std::span<const UpdateTransform> edits);
     [[nodiscard]] bool keeps_children() const noexcept { return keep_children_; }
+    /// Takes these objects and everything below them off the screen. They still animate, but are not drawn and cannot be
+    /// picked. Constraint targets go along when they serve only parts that are away. This is a view state: the project, its
+    /// history and exports never contain it. Another project starts without it.
+    void put_away(std::set<ObjectId> roots);
+    [[nodiscard]] const std::set<ObjectId>& put_away_roots() const noexcept { return away_roots_; }
+    /// Everything that is off the screen, for the current revision of the project.
+    [[nodiscard]] const std::set<ObjectId>& put_away_parts() const;
+    [[nodiscard]] bool is_put_away(ObjectId id) const { return !away_paused_ && put_away_parts().contains(id); }
+    /// Draws everything for a while, for example while a target is picked.
+    void show_put_away(bool show);
     void preview_clip_in_setup(bool preview) noexcept { clip_preview_ = preview; }
     [[nodiscard]] bool previews_clip_in_setup() const noexcept { return clip_preview_; }
     bool begin_numeric_transform(std::span<const UpdateTransform> values);
@@ -310,6 +321,10 @@ class ViewportScene {
     std::vector<AnimationPreviewValue> animation_preview_;
     std::size_t generic_items_ = 0;
     std::vector<render::Item> loose_items_;
+    std::set<ObjectId> away_roots_;
+    mutable std::set<ObjectId> away_parts_;
+    mutable std::optional<Revision> away_revision_;
+    bool away_paused_{};
     void park_character_preview();
     void refresh_rigs();
     void evaluate_rigs();

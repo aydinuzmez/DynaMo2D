@@ -208,6 +208,7 @@ MENU_GROUPS = {
     "Rig": (
         ("Bones and Objects", "dynamo.rig-menu.bones", (
             "rig.bone_duplicate", "selection.rename", "rig.bone_length", "rig.bone_visibility", None,
+            "selection.put_away", "selection.put_away_others", "selection.bring_back_all", None,
             "rig.reparent", "rig.bone_compensate", "character.reset_transform", None,
             "selection.delete")),
         ("Constraints", "dynamo.rig-menu.constraints", (

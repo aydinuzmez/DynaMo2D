@@ -99,6 +99,8 @@ Local on 2026-12-23 and not pushed: undo step names, the Hierarchy panel title, 
 
 Foundation now keeps the built dependencies of a failed or cancelled run under a key of its own, so the next run does not build Dawn and Qt again. NOT VERIFIED until a hosted run uses it. The first run after this push still builds them and can reach the 90 minute limit. The owner approved the push of `d5175b9` and later commits after the native run passed.
 
+Put Away ([layout](../design/EDITOR_LAYOUT.md#hierarchy)) is implemented locally and not pushed. Its windowless workflow and pictures of the editor were checked. Native window tests: NOT RUN for it.
+
 Local and not pushed, made after that native run: the left panel is titled Hierarchy, by owner request, and Undo and Redo name what a step changed. Background passed 179 of 179 on macOS ARM64 Release. A temporary probe without a window showed the new names on both buttons after a real edit. The new button check in `ProjectBar::exercise` did not run, because the function needs the native macOS menu before it. NOT VERIFIED: a native window test on these two changes, and Windows.
 
 ### Test routine

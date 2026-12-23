@@ -132,19 +132,26 @@ The list stays calm, so names carry it:
 - The list scrolls to what is selected on the character, and a tab with less room keeps the selected row in view.
 - Escape empties the search.
 
+**Put Away** (Shift+H, `selection.put_away`) takes the selected bones, slots, objects or rigs and everything below them off
+the screen, in every tab. They are not drawn and cannot be clicked or dragged, but still animate. Constraints that move only
+these parts go too, with a target bone that nothing else uses. The part stays selected. Its row turns grey, closes and ends
+in "away". The key, **Bring Back** in the row menu or a click on "away" returns it. One line above the list names the part, or
+counts several, and its × brings all back. **Put Away Others** keeps only the selected parts, their parents and their targets.
+**Bring All Back** is in the View menu. While the editor asks for a target, everything shows.
+
+This is a view state. It is never saved, exported or undoable, and another project starts without it. H is a different command,
+**Hide in Setup**, which changes the project.
+
 ### Next steps of the calm hierarchy
 
 Accepted after an animator and a designer review that used the editor. Each step is its own change, in this order.
 Planned work, not implemented:
 
-1. **Put Away** and **Put Away Others** take the selection and everything below it off the screen in every tab. It is not
-   drawn and not clickable, still animates, and is never saved, exported or undoable. The list keeps one closed row ending
-   in "away". Its key needs owner approval. The command that saves visibility is then called **Hide in Setup**.
-2. **Slot fields first in Properties.** A click on artwork opens its slot at the top, and a bone shows all its slots there
+1. **Slot fields first in Properties.** A click on artwork opens its slot at the top, and a bone shows all its slots there
    with their images and draw order.
-3. **The Animation panel follows the selection.** It scrolls to the selected part and highlights it.
-4. **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
-   the Animation panel shows the same. This must not come before steps 2 and 3, which replace what it removes.
+2. **The Animation panel follows the selection.** It scrolls to the selected part and highlights it.
+3. **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
+   the Animation panel shows the same. This must not come before steps 1 and 2, which replace what it removes.
 
 Implemented under [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313): colored type icons
 (`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand commands, and folders for
@@ -336,10 +343,10 @@ performance evidence does not exist for this design.
 Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
 actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
 (`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
-and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 364, including the later `warp.translate`,
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 368, including the later `warp.translate`,
 `warp.rotate`, `warp.scale`, `ffd.edit_offsets`, `mesh.drag_vertex_uv`,
 `animation.key_transform`, `tool.keep_children`, `mesh.clean_weights`, `mesh.copy_weights`, `rig.attach_image`, `mesh.bind_bones`, `mesh.auto_weights`, `animation.smooth_loop`, `animation.paste_opposite`, `project.runtime_export`, `animation.key_pose`, `animation.rename_clip`, `animation.duplicate_clip`,
-`animation.delete_clip` and `animation.paste_mirrored`. The counts in this document exclude those 60.
+`animation.delete_clip`, `animation.paste_mirrored`, `selection.put_away`, `selection.put_away_others` and `selection.bring_back_all`. The counts in this document exclude those 63.
 
 | Action | Home |
 |---|---|

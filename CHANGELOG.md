@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Put Away (Shift+H) takes the selected parts and everything below them off the screen in every tab while they keep animating. Put Away Others leaves only the selection. Neither is saved, exported or undoable. The command on H is now called Hide in Setup.
 - The Windows build compiles the MCP server again. Comparing a JSON value with a string view was ambiguous for MSVC.
 - The hierarchy is calmer: one line above the rows, dim icons, eyes only where they are needed, and a grey note that tells "Hand" and "Hand Back" apart. The type filter, Expand All and Collapse All are inside the search field, Escape empties the search, and the selected row stays in view when a tab has less room.
 - Rotating a bone under a turned parent keys only its rotation. A rounding error in the position used to add Local X and Local Y keys as well.

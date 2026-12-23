@@ -332,6 +332,25 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool prepare_outline_mesh_benchmark();
     [[nodiscard]] double outline_transition_ms() const noexcept { return outline_transition_ms_; }
     [[nodiscard]] double outline_preparation_ms() const noexcept { return outline_preparation_ms_; }
+    /// Takes objects off the screen without changing the project. See ViewportScene::put_away.
+    void put_away(std::set<ObjectId> roots) {
+        scene_.put_away(std::move(roots));
+        outline_pointer_.reset();
+        schedule_draw();
+    }
+    void show_put_away(bool show) {
+        scene_.show_put_away(show);
+        schedule_draw();
+    }
+    [[nodiscard]] const std::set<ObjectId>& put_away_roots() const noexcept { return scene_.put_away_roots(); }
+    [[nodiscard]] const std::set<ObjectId>& put_away_parts() const { return scene_.put_away_parts(); }
+    /// Whether the viewport draws any part of this object now. For tests.
+    [[nodiscard]] bool draws(ObjectId id) {
+        scene_.prepare();
+        return std::ranges::contains(scene_.bones, id, &ViewportScene::BoneOverlay::id) ||
+            std::ranges::contains(scene_.targets, id, &ViewportScene::TargetOverlay::id) ||
+            std::ranges::any_of(scene_.items, [id](const auto& item) { return item.id == id && item.visible; });
+    }
     void commit_pose() {
         scene_.commit_pose();
         schedule_draw();
