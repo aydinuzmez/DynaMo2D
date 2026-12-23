@@ -2226,13 +2226,57 @@ void Viewport::select_object(ObjectId id) {
 void Viewport::select_objects(std::vector<ObjectId> ids) {
     change_selection(std::move(ids));
 }
+void Viewport::show_other_document(std::uint64_t session) {
+    auto selected = selected_;
+    auto selections = selections_;
+    const auto index = selection_index_;
+    auto groups = groups_;
+    const bool framed = framed_;
+    reset_project_tools();
+    project_session_ = session;
+    observe_animation_panel_document();
+    framed_ = framed;
+    groups_ = std::move(groups);
+    selections_ = std::move(selections);
+    selection_index_ = index;
+    scene_.prepare();
+    std::erase_if(selected, [this](ObjectId id) {
+        return !document().object(id) && !scene_.external_inspector_record(id);
+    });
+    change_selection(std::move(selected), false);
+    if (deformation_animation_) deformation_animation_->refresh();
+}
+
+void Viewport::preview_project(std::unique_ptr<Project> copy) {
+    if (!copy) return;
+    end_project_preview();
+    cancel_input();
+    if (deformation_animation_) deformation_animation_->hold_view();
+    own_session_ = project_session_;
+    scene_.begin_project_preview(std::move(copy));
+    show_other_document(++latest_session_);
+    if (deformation_animation_) deformation_animation_->show_held_view(false);
+}
+
+void Viewport::end_project_preview() {
+    if (!scene_.previewing_project()) return;
+    cancel_input();
+    if (deformation_animation_) deformation_animation_->pause();
+    static_cast<void>(scene_.end_project_preview());
+    show_other_document(own_session_);
+    if (deformation_animation_) deformation_animation_->show_held_view(true);
+    if (project_preview_ended_) project_preview_ended_();
+}
+
 void Viewport::new_project() {
+    end_project_preview();
     cancel_input();
     scene_.new_project();
     reset_project_tools();
 }
 
 bool Viewport::open_project(const QString& file) {
+    end_project_preview();
     cancel_input();
     if (!scene_.open(file))
         return false;
@@ -2241,6 +2285,7 @@ bool Viewport::open_project(const QString& file) {
 }
 
 bool Viewport::open_recovery(const QString& path) {
+    end_project_preview();
     cancel_input();
     if (!scene_.open_recovery(path))
         return false;
@@ -2271,7 +2316,7 @@ void Viewport::observe_animation_panel_document() {
 }
 
 void Viewport::reset_project_tools() {
-    ++project_session_;
+    project_session_ = ++latest_session_;
     availability_dirty_ = true;
     outline_pointer_.reset();
     region_contours_.clear();

@@ -56,7 +56,7 @@ endif()
 
 if(FOUNDATION_PROJECT_FORMAT)
     find_package(nlohmann_json 3.12 CONFIG REQUIRED)
-    add_library(foundation_format STATIC engine/scene/project_format.cpp engine/scene/rig_json.cpp engine/scene/runtime_package.cpp)
+    add_library(foundation_format STATIC engine/scene/project_format.cpp engine/scene/proposals.cpp engine/scene/rig_json.cpp engine/scene/runtime_package.cpp)
     target_link_libraries(foundation_format PUBLIC foundation_core PRIVATE nlohmann_json::nlohmann_json)
     foundation_target(foundation_format)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")

@@ -16,9 +16,6 @@
 #include "settings_bar.hpp"
 #include "dock_tab_header.hpp"
 #include "menu_organizer.hpp"
-#ifdef FOUNDATION_PYTHON
-#include "python_console.hpp"
-#endif
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include <foundation/project_format.hpp>
 #endif
@@ -1875,6 +1872,13 @@ struct AnimationPanel::State {
         std::vector<PoseStep> steps;
     };
     std::optional<DroppedPose> dropped_pose;
+    struct HeldView {
+        AnimationPanel::View view;
+        std::optional<DroppedPose> pose;
+        /// The pose was on screen, not only kept for Undo.
+        bool shown{};
+    };
+    std::optional<HeldView> held_view;
     /// The clips that were open before, the latest last.
     std::vector<ObjectId> visited_clips;
     /// The open clip that left the project. It opens again when Undo or Redo brings it back.
@@ -5320,16 +5324,6 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     setWidget(panel);
     setObjectName("animation");
     owner.addDockWidget(Qt::BottomDockWidgetArea, this);
-#ifdef FOUNDATION_PYTHON
-    auto* console = new QDockWidget("Console", &owner);
-    console->setObjectName("pythonConsole");
-    console->setTitleBarWidget(new DockTabHeader(owner, *console));
-    console->setWidget(new editor::PythonConsole(viewport, console));
-    owner.setTabPosition(Qt::BottomDockWidgetArea, QTabWidget::North);
-    owner.addDockWidget(Qt::BottomDockWidgetArea, console);
-    owner.tabifyDockWidget(this, console);
-    console->hide();
-#endif
     hide();
     auto* menu = owner.menuBar()->addMenu("Animation");
     menu->setObjectName("dynamo.animation-menu");
@@ -6902,6 +6896,44 @@ bool AnimationPanel::exercise_row_controls() {
 void AnimationPanel::on_clip_change(std::function<void(const QString&)> callback) {
     state_->clip_changed = std::move(callback);
     if (state_->clip_changed) state_->clip_changed(state_->clips->currentText());
+}
+
+void AnimationPanel::pause() {
+    if (state_->timer.isActive()) state_->pause_playback();
+}
+
+AnimationPanel::View AnimationPanel::view() const { return {state_->id, state_->playback.time()}; }
+
+bool AnimationPanel::show_clip(ObjectId clip, AnimationTick time) {
+    auto& s = *state_;
+    if (!std::ranges::contains(s.ids, clip)) return false;
+    pause();
+    s.open_clip(clip);
+    if (s.compiled) s.seek(std::min(time, s.compiled->clip().duration));
+    s.draw();
+    return true;
+}
+
+void AnimationPanel::hold_view() {
+    auto& s = *state_;
+    pause();
+    s.end_setup_preview();
+    const bool shown = !s.pending.empty();
+    s.drop_pending();
+    s.held_view = State::HeldView{view(), std::move(s.dropped_pose), shown};
+    s.dropped_pose.reset();
+}
+
+void AnimationPanel::show_held_view(bool pose) {
+    auto& s = *state_;
+    if (!s.held_view) return;
+    static_cast<void>(show_clip(s.held_view->view.clip, s.held_view->view.time));
+    if (!pose) return;
+    auto held = std::move(*s.held_view);
+    s.held_view.reset();
+    if (!held.pose) return;
+    s.dropped_pose = std::move(held.pose);
+    if (held.shown && s.can_restore_pose()) s.restore_pose();
 }
 
 bool AnimationPanel::is_animating() const noexcept {

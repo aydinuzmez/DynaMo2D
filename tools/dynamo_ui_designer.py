@@ -104,6 +104,7 @@ DOCKS = (
     ("hierarchy", "Rig hierarchy", "Shared tree: project objects and, in Animate, key state"),
     ("inspector", "Inspector", "Typed properties of the current selection"),
     ("rigControls", "Rig Controls", "Custom control selection; tabbed with Inspector"),
+    ("agent", "Agent", "Proposed changes with preview, Apply and Discard; tabbed with Inspector, closed by default"),
     ("animation", "Animation", "Dope sheet and graph tabs on one dock"),
     ("diagnostics", "Metrics and Diagnostics", "Status and metrics"),
     ("pythonConsole", "Python Console", "Trusted Python authoring; tabbed with Animation when enabled"),
@@ -265,7 +266,7 @@ MENU_GROUPS = {
     "Views": (
         ("Docks", "dynamo.views.docks", (
             "view.tree", "view.inspector", "view.tools", "view.viewport_display", "view.rig_controls",
-            "diagnostics.panel")),
+            "view.agent", "diagnostics.panel")),
         ("Panels", "dynamo.views.panels", (
             "mesh.show_tools", "mesh.show_weights", "rig.skin_select", "view.slot_color", "character.preview")),
         ("Animation", "dynamo.views.animation", (

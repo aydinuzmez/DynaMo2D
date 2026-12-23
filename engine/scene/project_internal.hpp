@@ -15,7 +15,7 @@ struct Delta { std::optional<Record> before; std::optional<Record> after; };
 using Edges = std::set<std::pair<ObjectId, ObjectId>>;
 
 struct Journal {
-    std::string_view description;
+    std::string description;
     std::map<ObjectId, Delta<ObjectRecord>> objects;
     std::map<AssetId, Delta<AssetRecord>> assets;
     std::optional<std::pair<ProjectMetadata, ProjectMetadata>> metadata;
@@ -65,6 +65,7 @@ struct Project::State {
     HistoryLimits limits;
     std::size_t history_bytes = 0;
     bool notifying = false;
+    std::optional<std::string> read_only_reason;
 
     struct Draft;
 

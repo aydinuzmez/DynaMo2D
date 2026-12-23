@@ -188,6 +188,13 @@ class ViewportScene {
     [[nodiscard]] bool open(const QString& file);
     [[nodiscard]] bool save(const QString& file);
     [[nodiscard]] bool dirty() const;
+    /// Shows a copy in place of the project, which waits unchanged with its history. Transform tools refuse to edit the copy.
+    void begin_project_preview(std::unique_ptr<Project> copy);
+    /// Drops the copy and shows the project again. Returns false without a preview.
+    bool end_project_preview();
+    [[nodiscard]] bool previewing_project() const noexcept { return aside_.has_value(); }
+    /// The project itself, also while a copy is shown.
+    [[nodiscard]] const Project& own_document() const noexcept { return aside_ ? *aside_->project : *project_; }
     [[nodiscard]] bool write_recovery(const QString& path);
     [[nodiscard]] bool open_recovery(const QString& path);
     [[nodiscard]] const QString& path() const { return path_; }
@@ -321,6 +328,16 @@ class ViewportScene {
     TransformAxis drag_axis_ = TransformAxis::free;
     QString animation_error_;
     void replace_project(std::unique_ptr<Project> project, const QString& path);
+    /// What belongs to the project while a preview shows a copy of it.
+    struct Aside {
+        std::unique_ptr<Project> project;
+        Revision demo_revision{};
+        bool recovered_copy{};
+        std::map<ObjectId, CharacterPreview> character_previews{};
+    };
+    std::optional<Aside> aside_;
+    /// Replaces the document and keeps the file, the character and the skins that are shown.
+    void swap_project(std::unique_ptr<Project> project);
     void observe();
     Revision demo_revision_ = 0;
     bool recovered_copy_ = false;

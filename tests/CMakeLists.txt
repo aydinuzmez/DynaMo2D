@@ -16,7 +16,7 @@ if(TARGET foundation_headless)
 endif()
 
 if(TARGET foundation_format)
-    add_executable(foundation_format_tests project_format_tests.cpp)
+    add_executable(foundation_format_tests project_format_tests.cpp proposal_tests.cpp)
     target_link_libraries(foundation_format_tests PRIVATE foundation_format GTest::gtest_main)
     foundation_target(foundation_format_tests)
     gtest_discover_tests(foundation_format_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS background)

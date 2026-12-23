@@ -1,6 +1,6 @@
 # Agent panel
 
-Status: draft for owner review. Nothing here is implemented. It details the [Agent panel](EDITOR_LAYOUT.md#agent-panel) of the editor layout and depends on Phase 09.
+Status: slice 1 is implemented and passes background tests on macOS. It has not been tried in a window. Slices 2 to 4 are a draft for owner review. This page details the [Agent panel](EDITOR_LAYOUT.md#agent-panel) of the editor layout and depends on Phase 09.
 
 ## Purpose
 
@@ -49,11 +49,11 @@ The first skills are `animation-analysis`, `animation-principles` and `walk-cycl
 1. In the connected program, the animator writes, for example, "make the arms swing less in this walk".
 2. The agent reads the project and stages a proposal. The project is unchanged.
 3. Preview shows the proposal on the character and in the timeline. Playback and scrubbing work. A bar below the viewport says "Previewing a proposal" and holds Apply and Discard, as for other temporary operations.
-4. Apply writes one Undo step named after the proposal. Discard and `Escape` end the preview.
+4. Apply writes one Undo step named after the proposal. Discard removes the proposal. `Escape` only ends the preview and keeps the card.
 
 One proposal can be previewed at a time. An unkeyed pose is kept during a preview and returns after Discard.
 
-If the project changes after the proposal, Apply is off and the card says "The project changed" with a button that asks the agent to update it. A stale proposal is never merged silently.
+If the project changes after the proposal, Apply is off and the card says "The project changed". With a connection, a button asks the agent to update it. A stale proposal is never merged silently.
 
 ## Rules
 
@@ -82,8 +82,19 @@ Requests run on the owner thread of the project, like all other edits. A long re
 
 Slice 1 is useful without an agent and tests the hardest part first.
 
+### Slice 1 as built
+
+- A preview is a read-only copy of the project. The viewport, the hierarchy and the timeline show the copy, and the project waits unchanged with its history. The copy refuses every edit, Undo and Redo with the reason.
+- The view, selection, clip, frame and an unkeyed pose return with the project. An active mesh tool and the test pose of a rig do not.
+- Every command of the File menu except the Python console ends the preview first, so a saved or exported file never contains the proposal.
+- A proposal that changes a clip opens Animate on that clip. Discard and `Escape` return to the tab before.
+- A stale proposal stays refused after Undo, because the revision is compared and not the content.
+- At most 32 proposals are open. The panel opens when one arrives. A new object can be selected only during its preview.
+- The Python console feeds the panel. The first comment line of a script names the proposal. Builds without Python have no source of proposals until slice 3, and the panel stays empty there.
+- Open: the editor does not show the name of an Undo step yet, and nobody has tried the keyboard order or a screen reader.
+
 ## Owner decisions
 
 1. **Where the conversation happens.** Decided on 2026-12-23: outside DynaMo, in a program such as Claude or Codex. DynaMo shows the proposals.
 2. **Apply without asking.** Decided on 2026-12-23: never. Every change waits for Apply, also a small one.
-3. **Phase.** Recommended: slice 1 after the current editor slices pass their window tests, and slices 2 to 4 in Phase 09. Neither changes the v1.0 scope until the owner approves it.
+3. **Phase.** Decided on 2026-12-23: slice 1 starts now. Slices 2 to 4 stay recommended for Phase 09. The v1.0 scope does not change until the owner approves it.

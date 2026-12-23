@@ -73,6 +73,7 @@ class Workspaces {
     struct PaintContext {
         DocumentId document;
         Revision revision{};
+        std::uint64_t session{};
         ObjectId mesh, character;
         bool painting{};
         bool operator==(const PaintContext&) const = default;

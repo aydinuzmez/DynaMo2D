@@ -236,8 +236,9 @@ Approved on 2026-12-22 after a first-use test by an animator role. These change 
 
 The panel hosts a proposal preview and Apply or Discard. The conversation stays in the connected program, such as
 Claude or Codex, by owner decision on 2026-12-23. An applied proposal is one undo step
-through the Command API. This depends on Phase 09 and is outside the slices below. A [draft design](AGENT_PANEL.md)
-awaits owner review.
+through the Command API. The panel is a tab beside Properties and Controls, closed by default. A bar below the viewport
+names the previewed proposal. The panel is outside the slices below. The [design](AGENT_PANEL.md) lists what is
+implemented and what awaits owner review.
 
 ## Command search
 
@@ -349,9 +350,9 @@ and interpolation groups are Shortcut only, and the draw order steps are in the 
 
 `animation.add_property`, `animation.audio_export`, `animation.audio_offset`, `animation.audio_remove`, `animation.auto_key`, `animation.collapse_all`, `animation.copy_keys`, `animation.curve`, `animation.curve_frame`, `animation.curve_visibility`, `animation.cut_keys`, `animation.delete_keys`, `animation.duplicate_keys`, `animation.duration`, `animation.expand_all`, `animation.first_key`, `animation.focus_playhead`, `animation.frame_rate`, `animation.interpolation.bezier`, `animation.interpolation.linear`, `animation.interpolation.stepped`, `animation.key`, `animation.key_active`, `animation.key_display_options`, `animation.key_edited`, `animation.key_selected`, `animation.key_shown`, `animation.key_tracks`, `animation.key_visibility`, `animation.last_key`, `animation.lock_channels`, `animation.loop_end`, `animation.loop_start`, `animation.mix_preview`, `animation.next_frame`, `animation.next_key`, `animation.offset_time`, `animation.paste_hold`, `animation.paste_keys`, `animation.pause`, `animation.physics_reset`, `animation.play_forward`, `animation.play_reverse`, `animation.playback_speed`, `animation.previous_frame`, `animation.previous_key`, `animation.remove_track`, `animation.repeat`, `animation.restart`, `animation.reverse_time`, `animation.scale_time`, `animation.seek_end`, `animation.seek_start`, `animation.select_channel_target`, `animation.show_dopesheet`, `animation.show_graph`, `animation.snap`, `animation.stop`, `animation.sync_time_views`, `animation.timing_adjust`, `animation.timing_offset`, `animation.timing_shift`, `animation.track`, `animation.transition`
 
-### Panels menu (29)
+### Panels menu (30)
 
-`animation.show_timeline`, `character.show_rigs`, `diagnostics.panel`, `mesh.apply_boundary_weld`, `mesh.apply_weight_cleanup`, `mesh.apply_weight_copy`, `mesh.apply_weight_projection`, `mesh.cancel_boundary_weld`, `mesh.preview_boundary_weld`, `mesh.preview_weight_cleanup`, `mesh.preview_weight_copy`, `mesh.preview_weight_projection`, `mesh.show_stack`, `mesh.show_tools`, `mesh.show_weights`, `view.animations`, `view.inspector`, `view.playback`, `view.rig_controls`, `view.slot_color`, `view.tools`, `view.tree`, `view.viewport_display`, `workspace.deformation`, `workspace.open_custom`, `workspace.rename_custom`, `workspace.reset`, `workspace.rig_controls`, `workspace.save_as`
+`animation.show_timeline`, `character.show_rigs`, `diagnostics.panel`, `mesh.apply_boundary_weld`, `mesh.apply_weight_cleanup`, `mesh.apply_weight_copy`, `mesh.apply_weight_projection`, `mesh.cancel_boundary_weld`, `mesh.preview_boundary_weld`, `mesh.preview_weight_cleanup`, `mesh.preview_weight_copy`, `mesh.preview_weight_projection`, `mesh.show_stack`, `mesh.show_tools`, `mesh.show_weights`, `view.agent`, `view.animations`, `view.inspector`, `view.playback`, `view.rig_controls`, `view.slot_color`, `view.tools`, `view.tree`, `view.viewport_display`, `workspace.deformation`, `workspace.open_custom`, `workspace.rename_custom`, `workspace.reset`, `workspace.rig_controls`, `workspace.save_as`
 
 ### Shortcut only (35)
 

@@ -2,6 +2,9 @@
 #include "../viewport/viewport.hpp"
 #include "animation_bar.hpp"
 #include "animation_panel.hpp"
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+#include "agent_panel.hpp"
+#endif
 #include "mesh_editor.hpp"
 #include "image_trace_bar.hpp"
 #include "../viewport/surface.hpp"
@@ -256,6 +259,9 @@ class EditorWindow final : public QMainWindow {
     foundation::Viewport* viewport = nullptr;
     QSettings* editor_settings = nullptr;
     foundation::Workspaces* workspace_controller = nullptr;
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+    foundation::AgentPanel* agent_panel = nullptr;
+#endif
 
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     void export_png_frames() {
@@ -907,8 +913,13 @@ class EditorWindow final : public QMainWindow {
         auto* files = menuBar()->addMenu(QStringLiteral("File"));
         files->setObjectName(QStringLiteral("dynamo.file-menu"));
         const auto add = [&](QString id, QString label, QString reference, auto fn) {
+            // Files and exports hold the project, never a proposal that is only previewed.
+            const bool leaves_preview = id != "project.python_console";
             registry.menu(*files, {std::move(id), std::move(label), "Menu", std::move(reference),
-                                   InputContext::global, false, false, [fn](Trigger) { fn(); }});
+                                   InputContext::global, false, false, [this, fn, leaves_preview](Trigger) {
+                                       if (leaves_preview) viewport->end_project_preview();
+                                       fn();
+                                   }});
         };
         const auto open = [this] {
             if (!confirm_changes())
@@ -1054,7 +1065,7 @@ class EditorWindow final : public QMainWindow {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #ifdef FOUNDATION_PYTHON
         add("project.python_console", "Python Console…", {}, [this] {
-            foundation::editor::show_python_console(*this, *viewport);
+            if (agent_panel) foundation::editor::show_python_console(*this, *viewport, *agent_panel);
         });
 #endif
         add("project.psd_import", "Import Layered PSD…", {}, [this] {
@@ -2099,7 +2110,9 @@ class EditorWindow final : public QMainWindow {
                        QStringLiteral("[*]"));
         setWindowModified(viewport->project_dirty());
         if (project_bar) {
-            const auto history = viewport->document().history_usage();
+            // A preview has no history of its own. Undo works again when the project returns.
+            const auto history = viewport->previewing_project() ? foundation::HistoryUsage{}
+                                                                : viewport->document().history_usage();
             project_bar->sync_document(path, isWindowModified(), history.undo_entries != 0 || viewport->can_step_pose(false),
                                        history.redo_entries != 0 || viewport->can_step_pose(true));
         }
@@ -2139,7 +2152,7 @@ class EditorWindow final : public QMainWindow {
             const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
             recovery_path_ = QDir(recovery_root_).filePath(name + " - " + stamp + " - " + token + ".dynamo-recovery");
         }
-        const auto next = foundation::EditContext{viewport->document().id(), viewport->document().revision()};
+        const auto next = foundation::EditContext{viewport->own_document().id(), viewport->own_document().revision()};
         if (recovery_checkpoint_.document == next.document &&
             recovery_checkpoint_.revision == next.revision)
             return true;
@@ -3095,6 +3108,20 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         animation_panel = new foundation::AnimationPanel(window, *viewport, actions);
         if (!development_run) animation_panel->remember_auto_key();
         viewport->use_animation_panel(*animation_panel);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        window.agent_panel = new foundation::AgentPanel(window, *viewport, *animation_panel);
+        window.agent_panel->changed = [&window] { window.refresh_title(); };
+#ifdef FOUNDATION_PYTHON
+        auto* script_console = new QDockWidget("Console", &window);
+        script_console->setObjectName("pythonConsole");
+        script_console->setTitleBarWidget(new foundation::DockTabHeader(window, *script_console));
+        script_console->setWidget(new foundation::editor::PythonConsole(*viewport, *window.agent_panel, script_console));
+        window.setTabPosition(Qt::BottomDockWidgetArea, QTabWidget::North);
+        window.addDockWidget(Qt::BottomDockWidgetArea, script_console);
+        window.tabifyDockWidget(animation_panel, script_console);
+        script_console->hide();
+#endif
+#endif
         rig_controls->use_animation_panel(*animation_panel);
         foundation::register_mesh_editor(window, *viewport, *animation_panel, actions, rig_controls->deform_inspector());
         auto* views = window.menuBar()->addMenu(QStringLiteral("Views"));
@@ -3106,6 +3133,9 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                  std::tuple{"view.tools", "Tools", "dynamo.tool-strip"},
                  std::tuple{"view.viewport_display", "Viewport Display", "dynamo.view-button"},
                  std::tuple{"view.rig_controls", "Rig Controls", "rigControls"},
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+                 std::tuple{"view.agent", "Agent", "agent"},
+#endif
                  std::tuple{"diagnostics.panel", "Metrics and Diagnostics", "diagnostics"}}) {
             const auto dock_name = QString::fromLatin1(name);
             auto* item = views->addAction(QString::fromLatin1(label));
@@ -3116,8 +3146,10 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
                             if (window.workspace_controller) window.workspace_controller->toggle_tools();
                         } else if (dock_name == "dynamo.view-button") {
                             if (window.workspace_controller) window.workspace_controller->open_view_menu();
-                        } else if (auto* dock = window.findChild<QDockWidget*>(dock_name))
+                        } else if (auto* dock = window.findChild<QDockWidget*>(dock_name)) {
                             dock->setVisible(dock->isHidden());
+                            if (dock_name == "agent" && !dock->isHidden()) dock->raise();
+                        }
                     }});
             actions.bind(*item, id);
             // Viewport Display opens a menu. The other entries show or hide a surface.
@@ -3149,7 +3181,11 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         views->addSeparator();
         animation_panel->register_views(*views, actions);
         static constexpr const char* docks[] = {"view.tree", "view.inspector", "view.tools",
-            "view.viewport_display", "view.rig_controls", "diagnostics.panel",
+            "view.viewport_display", "view.rig_controls",
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+            "view.agent",
+#endif
+            "diagnostics.panel",
 #ifdef FOUNDATION_PYTHON
             "view.python_console",
 #endif
@@ -3194,11 +3230,21 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         auto* mix_bar = dynamic_cast<foundation::SettingsBar*>(window.findChild<QWidget*>("dynamo.mix"));
         auto* uv_panel = dynamic_cast<foundation::UvPanel*>(window.findChild<QWidget*>("dynamo.uv"));
         auto* pick_bar = dynamic_cast<foundation::PickBar*>(window.findChild<QWidget*>("dynamo.pick"));
+        auto* proposal_bar = window.findChild<QWidget*>("dynamo.proposal");
         router = std::make_unique<foundation::input::InputRouter>(
             actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
             [viewport](QEvent& event) { return viewport->route_pointer(event); },
-            [viewport, weights_dock, fix_bar, trace_bar, uv_panel, pick_bar, ghost_bar, mix_bar](QObject* target) {
+            [viewport, weights_dock, fix_bar, trace_bar, uv_panel, pick_bar, ghost_bar, mix_bar, proposal_bar, &window](QObject* target) {
                 const auto* widget = qobject_cast<QWidget*>(target);
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+                // The preview is over the whole project, so Escape ends it before anything in it.
+                if (proposal_bar && proposal_bar->isVisible() &&
+                    (target == viewport || (widget && (proposal_bar->isAncestorOf(widget) ||
+                                                      window.agent_panel->isAncestorOf(widget))))) {
+                    window.agent_panel->bar().leave_later();
+                    return true;
+                }
+#endif
                 // Escape in the viewport also ends the mix preview, because the pose cannot be edited during it.
                 for (auto* bar : {ghost_bar, mix_bar})
                     if (bar && bar->isVisible() &&
@@ -3268,10 +3314,19 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         }
         workspaces = std::make_unique<foundation::Workspaces>(window, *viewport, actions, *workspace_settings);
         window.workspace_controller = workspaces.get();
+#ifdef FOUNDATION_VIEWPORT_FORMAT
+        if (window.agent_panel)
+            window.agent_panel->open_timeline = [controller = workspaces.get()] {
+                const auto tab = controller->tab();
+                static_cast<void>(controller->open_tab(foundation::input::EditorTab::animate));
+                return std::function<void()>([controller, tab] { static_cast<void>(controller->open_tab(tab)); });
+            };
+#endif
         if (auto* views = window.findChild<QMenu*>(QStringLiteral("dynamo.views"))) {
             const std::array dock_toggles{
                 std::pair{"view.tree", "hierarchy"}, std::pair{"view.inspector", "inspector"},
-                std::pair{"view.rig_controls", "rigControls"}, std::pair{"diagnostics.panel", "diagnostics"}};
+                std::pair{"view.rig_controls", "rigControls"},
+                std::pair{"view.agent", "agent"}, std::pair{"diagnostics.panel", "diagnostics"}};
             const auto bind_dock_sync = [&](auto&& self, QMenu* menu) -> void {
                 for (auto* item : menu->actions()) {
                     if (auto* child = item->menu()) {
@@ -3552,6 +3607,11 @@ int main(int argc, char** argv) {
         return foundation::exercise_layer_replacement() ? 0 : 1;
     }
 #endif
+    if (argc > 1 && std::string_view(argv[1]) == "--agent-panel-smoke") {
+        if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
+        QApplication app(argc, argv);
+        return foundation::run_agent_panel_smoke();
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--runtime-export-smoke") {
         if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
         QApplication app(argc, argv);

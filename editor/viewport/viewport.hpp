@@ -245,11 +245,23 @@ class Viewport final : public QWindow {
         scene_.skin(id, owner);
         schedule_draw();
     }
+    /// Shows a read-only copy of the project, for example with a proposal in it. The view, the selection, the open clip
+    /// and an unkeyed pose return with the project. Opening, creating or saving a project ends the preview first.
+    void preview_project(std::unique_ptr<Project> copy);
+    void end_project_preview();
+    [[nodiscard]] bool previewing_project() const noexcept { return scene_.previewing_project(); }
+    /// The project itself, also while a copy is shown.
+    [[nodiscard]] const Project& own_document() const noexcept { return scene_.own_document(); }
+    /// Called after each preview, when the project is shown again.
+    void on_project_preview_ended(std::function<void()> callback) { project_preview_ended_ = std::move(callback); }
     void new_project();
     [[nodiscard]] bool open_project(const QString& file);
     [[nodiscard]] bool write_recovery(const QString& path) { return scene_.write_recovery(path); }
     [[nodiscard]] bool open_recovery(const QString& path);
-    [[nodiscard]] bool save_project(const QString& file) { return scene_.save(file); }
+    [[nodiscard]] bool save_project(const QString& file) {
+        end_project_preview();
+        return scene_.save(file);
+    }
     [[nodiscard]] bool project_dirty() const { return scene_.dirty(); }
     [[nodiscard]] QString project_path() const { return scene_.path(); }
     [[nodiscard]] QString file_message() const { return scene_.message(); }
@@ -709,7 +721,11 @@ class Viewport final : public QWindow {
     std::map<ObjectId, MeshContour> mesh_contours_;
 
     std::vector<ObjectId> selected_;
-    std::uint64_t project_session_{};
+    std::uint64_t project_session_{}, latest_session_{};
+    /// The session of the project while a copy is shown. It returns with the project.
+    std::uint64_t own_session_{};
+    std::function<void()> project_preview_ended_;
+    void show_other_document(std::uint64_t session);
     Revision selection_revision_{};
     void prune_object_selection();
     struct TransformGizmo { Vector2 center, x, y, uniform; };

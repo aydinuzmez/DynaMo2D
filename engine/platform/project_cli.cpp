@@ -225,15 +225,18 @@ Json encode_ids(const std::vector<Id>& values) {
     return result;
 }
 
+std::vector<ProjectCommand> commands_from(const Json& commands) {
+    if (!commands.is_array()) throw BadInput{"Expected a command array"};
+    std::vector<ProjectCommand> group;
+    group.reserve(commands.size());
+    for (const auto& item : commands) group.push_back(command_from(item));
+    return group;
+}
+
 ProjectResult<EditReceipt> operation(Project& project, const Json& data, EditContext context) {
     if (data.contains("commands")) {
         fields(data, {"commands"});
-        const auto& commands = data.at("commands");
-        if (!commands.is_array()) throw BadInput{"Expected a command array"};
-        std::vector<ProjectCommand> group;
-        group.reserve(commands.size());
-        for (const auto& item : commands) group.push_back(command_from(item));
-        return project.execute(group, context);
+        return project.execute(commands_from(data.at("commands")), context);
     }
     fields(data, {"history"});
     const auto action = data.at("history").get<std::string>();
@@ -355,6 +358,17 @@ PythonScriptPlan prepare_python_script(const Project& project, std::string_view 
         plan.output += error.what();
     }
     return plan;
+}
+
+ProjectResult<std::vector<ProjectCommand>> python_script_commands(const PythonScriptPlan& plan) {
+    if (!plan.ok) return std::unexpected(ProjectError{ProjectErrorCode::malformed, "No validated script plan"});
+    try {
+        return commands_from(parse(plan.commands));
+    } catch (const BadInput& error) {
+        return std::unexpected(ProjectError{ProjectErrorCode::malformed, error.detail});
+    } catch (const Json::exception& error) {
+        return std::unexpected(ProjectError{ProjectErrorCode::malformed, error.what()});
+    }
 }
 
 ProjectResult<EditReceipt> apply_python_script(Project& project, const PythonScriptPlan& plan) {

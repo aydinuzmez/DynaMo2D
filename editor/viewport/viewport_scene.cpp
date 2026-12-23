@@ -65,6 +65,9 @@ ViewportScene::ViewportScene(std::unique_ptr<Project> project, const QString& fi
 }
 
 bool ViewportScene::dirty() const {
+    if (aside_)
+        return aside_->recovered_copy ||
+            (path_.isEmpty() ? aside_->project->revision() != aside_->demo_revision : aside_->project->dirty());
     return recovered_copy_ || (path_.isEmpty() ? project_->revision() != demo_revision_ : project_->dirty());
 }
 
@@ -117,6 +120,42 @@ void ViewportScene::replace_project(std::unique_ptr<Project> project, const QStr
     observe();
 }
 
+void ViewportScene::swap_project(std::unique_ptr<Project> project) {
+    const auto path = path_, root = root_;
+    const auto character = character_;
+    auto skins = preview_skins_;
+    auto styles = styles_;
+    replace_project(std::move(project), {});
+    path_ = path;
+    root_ = root;
+    character_ = character;
+    preview_skins_ = std::move(skins);
+    styles_ = std::move(styles);
+}
+
+void ViewportScene::begin_project_preview(std::unique_ptr<Project> copy) {
+    end_project_preview();
+    finish(false);
+    finish_target(false);
+    park_character_preview();
+    subscription_.reset();
+    Aside aside{std::exchange(project_, std::make_unique<Project>()), demo_revision_, recovered_copy_,
+                std::move(character_previews_)};
+    swap_project(std::move(copy));
+    aside_ = std::move(aside);
+}
+
+bool ViewportScene::end_project_preview() {
+    if (!aside_) return false;
+    auto aside = std::move(*aside_);
+    aside_.reset();
+    swap_project(std::move(aside.project));
+    demo_revision_ = aside.demo_revision;
+    recovered_copy_ = aside.recovered_copy;
+    character_previews_ = std::move(aside.character_previews);
+    return true;
+}
+
 bool ViewportScene::open(const QString& file) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
     const auto utf8 = file.toUtf8();
@@ -137,7 +176,7 @@ bool ViewportScene::open(const QString& file) {
 
 bool ViewportScene::write_recovery(const QString& path) {
 #ifdef FOUNDATION_VIEWPORT_FORMAT
-    const auto content = ProjectFormat::encode(*project_);
+    const auto content = ProjectFormat::encode(own_document());
     if (!content || content->size() > ProjectFormat::max_bytes) {
         message_ = QStringLiteral("Could not encode the project recovery copy.");
         return false;
@@ -622,7 +661,7 @@ void ViewportScene::restore_animation_pose(std::span<const PosedBone> posed) {
         evaluate_rigs();
 }
 bool ViewportScene::pose_clip_bone(ObjectId bone, const BoneChannels& values) {
-    if (!animation_ || clip_preview_ || !drags_.empty()) return false;
+    if (!animation_ || clip_preview_ || aside_ || !drags_.empty()) return false;
     prepare();
     const auto owner = owners_.find(bone);
     if (owner == owners_.end()) return false;
@@ -1306,7 +1345,7 @@ ObjectId ViewportScene::rotation_target(ObjectId bone) const {
     return turn ? turn->constraint : ObjectId{};
 }
 std::optional<ViewportScene::TargetTurn> ViewportScene::target_turn(ObjectId bone) const {
-    if ((keep_children_ && !animation_ && !pose_mode_) || (animation_ ? clip_preview_ || !animation_target : bool(character_))) return {};
+    if (aside_ || (keep_children_ && !animation_ && !pose_mode_) || (animation_ ? clip_preview_ || !animation_target : bool(character_))) return {};
     const auto owner = owners_.find(bone);
     if (owner == owners_.end()) return {};
     const auto& rig = rigs_.at(owner->second);
@@ -1410,7 +1449,7 @@ const render::Item* ViewportScene::pick_attachment(Vector2 position, ObjectId pr
     return top;
 }
 ObjectId ViewportScene::pick_target(Vector2 position, double tolerance) const {
-    if (animation_ ? clip_preview_ || !animation_target : character_ && !pose_mode_)
+    if (aside_ || (animation_ ? clip_preview_ || !animation_target : character_ && !pose_mode_))
         return {};
     for (const auto& target : targets) {
         if (animation_ && rigs_.at(owners_.at(target.id)).definition->skeleton() != animation_->clip().rig) continue;
@@ -1522,6 +1561,7 @@ void ViewportScene::animate() {
 }
 std::optional<ViewportScene::Drag> ViewportScene::prepare_drag(ObjectId id, Vector2 world, char mode, bool world_axes,
                                                              bool read_only) const {
+    if (aside_ && !read_only) return std::nullopt;
     if ((!animation_ && character_ && !pose_mode_) || (animation_ && ((clip_preview_ && !read_only) || !animation_edit)))
         return std::nullopt;
     const auto record = project_->object(id);

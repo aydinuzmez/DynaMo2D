@@ -216,6 +216,14 @@ bool Workspaces::restore(const QByteArray& layout) {
     const auto previous = window_.saveState(layout_version);
     const bool active_before = QApplication::activeWindow() == &window_;
     if (window_.restoreState(layout, layout_version)) {
+        // Qt puts a panel that is newer than the layout beside the others. It belongs to the tabs of the Inspector.
+        QByteArray name;
+        QDataStream stream(&name, QIODevice::WriteOnly);
+        stream << QStringLiteral("agent");
+        if (auto* agent = window_.findChild<QDockWidget*>("agent"); agent && !layout.contains(name)) {
+            window_.tabifyDockWidget(docks_[1], agent);
+            agent->hide();
+        }
         // Restoring a floating dock can give its native window activation; keep keyboard focus with the editor.
         if (active_before && QApplication::activeWindow() != &window_) {
             window_.activateWindow();
@@ -262,7 +270,7 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     auto* center = window_.centralWidget();
     strip_ = new ToolStrip(center, actions);
     if (center && center->layout()) {
-        for (const auto* bar : {"dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix"})
+        for (const auto* bar : {"dynamo.proposal", "dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick", "dynamo.ghosts", "dynamo.mix"})
             if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) center->layout()->addWidget(widget);
         start_bar_ = new QWidget(center);
         start_bar_->setObjectName("dynamo.start");
@@ -377,6 +385,11 @@ void Workspaces::apply_default(const QString& name) {
         console->setFloating(false);
         window_.removeDockWidget(console);
     }
+    auto* agent = window_.findChild<QDockWidget*>("agent");
+    if (agent) {
+        agent->setFloating(false);
+        window_.removeDockWidget(agent);
+    }
     auto* diagnostics = window_.findChild<QDockWidget*>("diagnostics");
     if (diagnostics) {
         diagnostics->setFloating(false);
@@ -389,6 +402,10 @@ void Workspaces::apply_default(const QString& name) {
     window_.addDockWidget(Qt::LeftDockWidgetArea, docks_[0]);
     window_.addDockWidget(Qt::RightDockWidgetArea, docks_[1]);
     window_.tabifyDockWidget(docks_[1], docks_[3]);
+    if (agent) {
+        window_.tabifyDockWidget(docks_[3], agent);
+        agent->hide();
+    }
 
     window_.addDockWidget(Qt::BottomDockWidgetArea, docks_[2]);
     if (console) {
@@ -587,7 +604,7 @@ void Workspaces::set_clip(const QString& name) { animation_bar_->show_clip(name)
 void Workspaces::sync_paint_bone() {
     if (tab_ != input::EditorTab::weights) return;
     const auto& project = viewport_.document();
-    const PaintContext context{project.id(), project.revision(), viewport_.selected_object(),
+    const PaintContext context{project.id(), project.revision(), viewport_.project_session(), viewport_.selected_object(),
                                viewport_.previewed_character(), viewport_.weight_tool_active()};
     auto& list = strip_->paint_bone();
     if (context != paint_context_) {
@@ -1129,9 +1146,9 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         !in_section("dynamo.workspace-menu", "Custom", "workspace.reset"))
         return fail(__LINE__);
 #ifdef FOUNDATION_PYTHON
-    const std::vector<int> views_counts{7, 5, 6};
+    const std::vector<int> views_counts{8, 5, 6};
 #else
-    const std::vector<int> views_counts{6, 5, 6};
+    const std::vector<int> views_counts{7, 5, 6};
 #endif
     if (!check_menu_structure("dynamo.views", {}, {"Docks", "Panels", "Animation"}, views_counts) ||
         !in_section("dynamo.views", "Docks", "view.viewport_display") ||

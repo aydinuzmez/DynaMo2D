@@ -58,6 +58,16 @@ class AnimationPanel final : public QDockWidget {
     /// Refreshes the panel after the project history moved from `before`.
     void follow_history(Revision before);
     void pause_deformation_playback();
+    void pause();
+    /// The open clip and the playhead.
+    struct View { ObjectId clip; AnimationTick time{}; };
+    [[nodiscard]] View view() const;
+    /// Opens a clip of the shown document and moves the playhead. Returns false when the clip is missing.
+    bool show_clip(ObjectId clip, AnimationTick time);
+    /// Remembers the open clip, the playhead and an unkeyed pose while the viewport shows a copy of the project.
+    void hold_view();
+    /// Returns to the remembered clip and playhead. With `pose`, the unkeyed pose returns too and nothing stays remembered.
+    void show_held_view(bool pose);
     void stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
     void stage_inspector_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
     [[nodiscard]] bool exercise_ffd_pending(ObjectId target, AnimationChannel channel, double value) const;

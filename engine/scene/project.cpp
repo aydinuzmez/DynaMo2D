@@ -212,7 +212,7 @@ std::size_t rig_bytes(const RigDefinition& definition) {
 }
 
 std::size_t journal_bytes(const Journal& journal) {
-    std::size_t total = sizeof(Journal) + 2 * sizeof(void*);
+    std::size_t total = sizeof(Journal) + 2 * sizeof(void*) + journal.description.capacity();
     for (const auto& entry : journal.objects) {
         const auto& change = entry.second;
         total += sizeof(entry) + 3 * sizeof(void*);
@@ -1406,12 +1406,14 @@ std::string_view error_name(ProjectErrorCode code) noexcept {
     case malformed: return "malformed";
     case unsupported_version: return "unsupported_version";
     case io: return "io";
+    case read_only: return "read_only";
     }
     return "unknown";
 }
 
 ProjectResult<void> Project::State::check_context(EditContext context) const {
     if (notifying) return fail(reentrant_edit, "Cannot edit while delivering a change notification");
+    if (read_only_reason) return fail(ProjectErrorCode::read_only, *read_only_reason);
     if (context.document && *context.document != document) return fail(wrong_document, "Document identity mismatch");
     if (context.revision && *context.revision != revision) return fail(stale_revision, "Expected revision is stale");
     if (revision == std::numeric_limits<Revision>::max()) return fail(exhausted, "Revision space exhausted");
@@ -1820,8 +1822,9 @@ ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> comm
         "Split Mesh Edge", "Flip Mesh Edge", "Add Mesh Vertex", "Add Mesh Face", "Remove Mesh Elements",
         "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset"};
     const auto type = commands.front().index();
-    journal.description = std::ranges::all_of(commands, [type](const auto& command) { return command.index() == type; })
-        ? descriptions[type] : "Edit Project";
+    journal.description = !context.description.empty() ? std::move(context.description)
+        : std::string(std::ranges::all_of(commands, [type](const auto& command) { return command.index() == type; })
+            ? descriptions[type] : "Edit Project");
     journal.before_token = state.token;
     journal.after_token = state.revision + 1;
     journal.bytes = journal_bytes(journal);
@@ -1854,6 +1857,9 @@ std::string_view Project::undo_description() const noexcept {
 std::string_view Project::redo_description() const noexcept {
     return state_->redo_entries.empty() ? std::string_view{} : state_->redo_entries.back().description;
 }
+
+void Project::make_read_only(std::string reason) { state_->read_only_reason = std::move(reason); }
+bool Project::read_only() const noexcept { return state_->read_only_reason.has_value(); }
 
 HistoryUsage Project::history_usage() const noexcept {
     return {state_->undo_entries.size(), state_->redo_entries.size(), state_->history_bytes,

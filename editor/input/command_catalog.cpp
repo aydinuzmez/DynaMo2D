@@ -305,6 +305,7 @@ constexpr Row homes[] = {
     {"mesh.show_stack", CommandHome::panels},
     {"mesh.show_tools", CommandHome::panels},
     {"mesh.show_weights", CommandHome::panels},
+    {"view.agent", CommandHome::panels},
     {"view.animations", CommandHome::panels},
     {"view.inspector", CommandHome::panels},
     {"view.playback", CommandHome::panels},

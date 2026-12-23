@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../viewport/viewport.hpp"
+#include "agent_panel.hpp"
 #include "python_script.hpp"
 
 #include <QDialog>
@@ -11,9 +12,19 @@
 
 namespace foundation::editor {
 
+/// The first line of a script names its proposal when it is a comment.
+[[nodiscard]] inline std::string script_title(const QString& script) {
+    const auto line = script.trimmed().section('\n', 0, 0).trimmed();
+    auto title = line.startsWith('#') ? line.mid(1).trimmed() : QString{};
+    if (title.isEmpty()) title = QStringLiteral("Run a Python script");
+    while (title.toUtf8().size() > static_cast<qsizetype>(ProposalList::max_title)) title.chop(1);
+    return title.toStdString();
+}
+
+/// Runs a script on a private copy. Its commands become a proposal in the Agent panel, which Apply writes.
 class PythonConsole final : public QWidget {
 public:
-    PythonConsole(Viewport& viewport, QWidget* parent) : QWidget(parent) {
+    PythonConsole(Viewport& viewport, AgentPanel& agent, QWidget* parent) : QWidget(parent) {
         auto* layout = new QVBoxLayout(this);
         auto* notice = new QLabel(
             "Run only code you trust. Python runs with the editor's operating-system permissions.", this);
@@ -27,7 +38,7 @@ public:
         output->setAccessibleName("Python output and command history");
         output->setReadOnly(true);
         output->setMaximumBlockCount(2000);
-        script->setPlaceholderText("print(snapshot)\n# submit([...]) queues project commands for review");
+        script->setPlaceholderText("# The first comment names the proposal\nprint(snapshot)\n# submit([...]) queues project commands for review");
         layout->addWidget(script);
         layout->addWidget(output);
         auto* buttons = new QHBoxLayout;
@@ -41,41 +52,45 @@ public:
         buttons->addStretch();
         layout->addLayout(buttons);
         connect(script, &QPlainTextEdit::textChanged, this, [this, apply] {
-            plan_.reset();
+            proposal_ = {};
             apply->setEnabled(false);
         });
-        connect(run, &QPushButton::clicked, this, [this, &viewport, script, output, apply] {
-            session_ = viewport.project_session();
-            plan_ = prepare_python_script(viewport.document(), script->toPlainText().toStdString());
-            output->appendPlainText(">>> " + script->toPlainText());
-            output->appendPlainText(QString::fromStdString(plan_->output));
-            if (plan_->ok) output->appendPlainText(QString::fromStdString(plan_->commands));
-            apply->setEnabled(plan_->ok && !plan_->commands.empty() && plan_->commands != "[]");
-        });
-        connect(apply, &QPushButton::clicked, this, [this, &viewport, output, apply] {
-            if (!plan_ || session_ != viewport.project_session()) {
-                output->appendPlainText("The document changed. Run and review the script again.");
-            } else {
-                const auto result = apply_python_script(viewport.document(), *plan_);
-                output->appendPlainText(result ? QStringLiteral("Changes applied.")
-                                              : QString::fromStdString(result.error().detail));
+        connect(run, &QPushButton::clicked, this, [this, &viewport, &agent, script, output, apply] {
+            // Running again replaces the proposal of the same script.
+            agent.discard(std::exchange(proposal_, {}));
+            const auto text = script->toPlainText();
+            const auto plan = prepare_python_script(viewport.own_document(), text.toStdString());
+            output->appendPlainText(">>> " + text);
+            output->appendPlainText(QString::fromStdString(plan.output));
+            if (plan.ok) output->appendPlainText(QString::fromStdString(plan.commands));
+            if (plan.ok && !plan.commands.empty() && plan.commands != "[]") {
+                auto commands = python_script_commands(plan);
+                const auto added = commands
+                    ? agent.add({script_title(text), "Python", plan.commands, std::move(*commands)})
+                    : ProjectResult<ProposalId>{std::unexpected(commands.error())};
+                if (added) proposal_ = *added;
+                else output->appendPlainText(QString::fromStdString(added.error().detail));
             }
-            plan_.reset();
+            apply->setEnabled(proposal_ != ProposalId{});
+        });
+        connect(apply, &QPushButton::clicked, this, [this, &agent, output, apply] {
+            const auto result = agent.apply(std::exchange(proposal_, {}));
+            output->appendPlainText(result ? QStringLiteral("Changes applied.")
+                                          : QString::fromStdString(result.error().detail));
             apply->setEnabled(false);
         });
     }
 
 private:
-    std::optional<PythonScriptPlan> plan_;
-    std::uint64_t session_{};
+    ProposalId proposal_{};
 };
 
-inline void show_python_console(QWidget& owner, Viewport& viewport) {
+inline void show_python_console(QWidget& owner, Viewport& viewport, AgentPanel& agent) {
     QDialog dialog(&owner);
     dialog.setObjectName("python.console");
     dialog.setWindowTitle("Python Console");
     QVBoxLayout layout(&dialog);
-    layout.addWidget(new PythonConsole(viewport, &dialog));
+    layout.addWidget(new PythonConsole(viewport, agent, &dialog));
     dialog.resize(680, 480);
     dialog.exec();
 }

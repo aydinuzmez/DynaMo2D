@@ -39,7 +39,7 @@ using Revision = std::uint64_t;
 enum class ProjectErrorCode {
     invalid_id, invalid_name, invalid_transform, invalid_reference, cycle, singular_parent,
     invalid_path, duplicate, stale_revision, wrong_document, empty_transaction, no_history,
-    reentrant_edit, exhausted, malformed, unsupported_version, io
+    reentrant_edit, exhausted, malformed, unsupported_version, io, read_only
 };
 
 /// Stable machine name for an error code.
@@ -562,6 +562,8 @@ using ProjectCommand = std::variant<CreateObject, DeleteObject, RenameObject, Up
 struct EditContext {
     std::optional<DocumentId> document;
     std::optional<Revision> revision;
+    /// Names the history entry of this edit. Empty uses the name of the command. Undo and Redo ignore it.
+    std::string description{};
 };
 
 enum class ChangeKind { created, deleted, modified };
@@ -680,8 +682,12 @@ public:
     [[nodiscard]] ProjectResult<EditReceipt> execute(std::span<const ProjectCommand> commands, EditContext context = {});
     [[nodiscard]] ProjectResult<EditReceipt> undo(EditContext context = {});
     [[nodiscard]] ProjectResult<EditReceipt> redo(EditContext context = {});
+    /// Refuses every later edit, Undo and Redo of this document with `read_only` and this reason. It cannot be taken back.
+    /// Previews use it for a private copy.
+    void make_read_only(std::string reason);
+    [[nodiscard]] bool read_only() const noexcept;
     [[nodiscard]] HistoryUsage history_usage() const noexcept;
-    /// Static human-readable descriptions of the next history entries, empty when unavailable.
+    /// Human-readable descriptions of the next history entries, empty when unavailable. Valid until the next edit.
     [[nodiscard]] std::string_view undo_description() const noexcept;
     [[nodiscard]] std::string_view redo_description() const noexcept;
     /// Inspect aggregate authored counts without copying object or mesh records.
