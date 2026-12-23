@@ -168,6 +168,8 @@ std::vector<Value> OrderedList::chosen_entries() const {
 void OrderedList::select(const std::vector<Value>& entries) {
     {
         const QSignalBlocker blocked(list_);
+        // Qt keeps an earlier selection when the current item changes from code.
+        list_->clearSelection();
         QListWidgetItem* first = nullptr;
         for (const auto& entry : entries) {
             const auto found = std::ranges::find(items_, entry, &Entry::second);

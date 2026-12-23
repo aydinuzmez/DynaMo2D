@@ -2831,8 +2831,13 @@ class RigControls {
             slot_order_->list().selectedItems().size() != 2 || slot_order_->list().currentRow() != 1 ||
             slot_order_->down().isEnabled() || !slot_order_->up().isEnabled() || !project.undo()) return fail(__LINE__);
         refresh();
+        // A new selection on the character replaces the one in the list.
+        for (const auto id : {back, auxiliary}) {
+            viewport_.select_object(id);
+            refresh();
+            if (slot_order_->list().selectedItems().size() != 1) return fail(__LINE__);
+        }
         const auto single_revision = project.revision();
-        slot_order_->list().setCurrentRow(2);
         slot_order_->up().click();
         slot_order_->up().click();
         if (project.revision() != single_revision + 2 || slot_order_->list().currentRow() != 0 || order_of(auxiliary) != 0 ||
