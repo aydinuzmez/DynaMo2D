@@ -1146,7 +1146,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
         return fail(__LINE__);
     if (!check_menu_structure("dynamo.rig-menu", {"rig.create", "rig.bone_create"},
             {"Bones and Objects", "Constraints", "Slots", "Attachments", "Skins", "Characters", "Pose"},
-            {8, 6, 7, 16, 6, 13, 3}) ||
+            {11, 6, 7, 16, 6, 13, 3}) ||
         !in_section("dynamo.rig-menu", "Bones and Objects", "selection.delete") ||
         !in_section("dynamo.rig-menu", "Constraints", "rig.constraint_configure") ||
         !in_section("dynamo.rig-menu", "Slots", "rig.draw_order") ||
