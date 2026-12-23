@@ -5682,8 +5682,9 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             std::size_t faces;
             const char* capture_name;
         };
+        // Cells of two pixels cover every visible pixel: 4 by 4 for the ring with its nested island, 2 by 2 for the other.
         for (const auto& sample : std::array<AlphaCase, 2>{{
-                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 20, "00d-alpha-density"}}}) {
+                {200, 12, 80, "00c-alpha-threshold"}, {150, 6, 40, "00d-alpha-density"}}}) {
             select_object(region->id);
             scene_.prepare();
             const auto before = document().revision();
