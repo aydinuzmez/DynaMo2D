@@ -120,6 +120,11 @@ and audio. Icons differ in shape as well as color. The toolbar has type filters,
 all and **+ Add**. Each row has a visibility control. The selected row shows a **⋯** button that opens the
 same menu as right click.
 
+Implemented under [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313): colored type icons
+(`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand buttons, and folders for
+constraints, controls, skins, meshes and animations. A folder groups rows in the panel only; it is not an object and
+is not saved. The type filter is a list with icons. Draw order, events and audio are not objects and have no folder.
+
 **+ Add** groups: Bones, Artwork, Constraints, Character, Motion.
 
 ## Properties
@@ -134,6 +139,11 @@ Sections depend on the selected object. Fields edit in place and replace the mat
 | Constraint, FFD, warp grid, slot attachment, skin, animation | Fields of that type, see [feature map](#feature-map) |
 
 ## Viewport
+
+Bones are filled, tapered shapes with a dark edge and a joint ring. The bone under the pointer lights up and shows
+its name. Move, Rotate, Scale and Shear have different handles. Bones fade while a mesh or weight tool is active.
+Where rigs overlap, a click in Animate selects the rig of the current clip and a click in Rig stays on the selected
+rig.
 
 The tool panel changes with the tab. Every tool shows an icon and a text label. A chevron hides the panel and
 leaves a small Tools button. When space is short, tools wrap to more rows and labels stay. The panel sits below

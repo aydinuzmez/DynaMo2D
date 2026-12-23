@@ -119,6 +119,18 @@ The right side shows why a tool is unavailable, followed by the authoring contex
 - **Dialog**: existing modal dialogs keep their current layout; `Viewport Preferences…` remains the
   menu-level shortcut into the same preference model.
 
+## Viewport drawing
+
+- **Bone**: filled taper from joint to tip with a dark edge and a ring at the joint. Selected bones use orange, others
+  cyan. The bone under the pointer is lighter and shows its name. Parent links without contact are dashed.
+- **Bone names**: small text with a dark outline and no box.
+- **Handles**: Move has arrows, Rotate a ring with an angle line, Scale squares and Shear slanted bars. The part under
+  the pointer turns light.
+- **Constraint target**: a pink ring with four ticks and a line to the constrained chain.
+- **Grid**: quiet lines with stronger major lines and colored axes, always behind the character.
+- **Hierarchy icons**: one shape and color per object type, drawn in code by `hierarchy_icons.cpp`. Shape carries the
+  meaning on its own, so color is not required to tell types apart.
+
 ## Surface placement rules
 
 | Surface | What belongs there | Examples |

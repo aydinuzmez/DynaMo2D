@@ -5507,7 +5507,8 @@ bool AnimationPanel::exercise_setup_preview() {
     AnimationDefinition clip{rig->created_objects[0], animation_ticks_per_second, 24};
     clip.tracks.push_back({bone, AnimationChannel::translation_x,
                            {{1, 0, 0.0}, {2, animation_ticks_per_second, 100.0}}});
-    if (!project.execute(CreateObject{"Preview clip", {}, {}, {}, std::move(clip)})) return fail(__LINE__);
+    const auto created = project.execute(CreateObject{"Preview clip", {}, {}, {}, std::move(clip)});
+    if (!created) return fail(__LINE__);
     refresh();
     const auto x = [&] {
         const auto pose = s.viewport.authoring_transform(bone);
@@ -5551,6 +5552,9 @@ bool AnimationPanel::exercise_setup_preview() {
     if (!s.actions.invoke("workspace.animation") || s.setup_preview || s.timer.isActive() || !s.animating() ||
         s.viewport.previews_clip_in_setup()) return fail(__LINE__);
     if (!s.actions.invoke("workspace.rigging") || project.revision() != revision + 1) return fail(__LINE__);
+    // The next checks share this project and expect their own clip to become current.
+    if (!project.execute(DeleteObject{created->created_objects.front()})) return fail(__LINE__);
+    refresh();
     qInfo("Clip preview verified play, pause, stop, tab changes and an unchanged setup");
     return true;
 }
