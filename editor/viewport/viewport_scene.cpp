@@ -1273,6 +1273,15 @@ ObjectId ViewportScene::rotation_driver(ObjectId bone) const {
     }
     return {};
 }
+std::optional<Transform2D> ViewportScene::bone_world(ObjectId id) const {
+    const auto owner = owners_.find(id);
+    if (owner == owners_.end()) return {};
+    const auto& rig = rigs_.at(owner->second);
+    const auto compiled_bones = rig.definition->bones();
+    const auto bone = std::ranges::find(compiled_bones, id, &CompiledRig::Bone::id);
+    if (bone == compiled_bones.end()) return {};
+    return rig.pose->world()[static_cast<std::size_t>(bone - compiled_bones.begin())];
+}
 ObjectId ViewportScene::rotation_target(ObjectId bone) const {
     const auto turn = target_turn(bone);
     return turn ? turn->constraint : ObjectId{};

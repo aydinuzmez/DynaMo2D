@@ -48,6 +48,19 @@ or the centralized `InputRouter` input model.
   master value.
 - Field, reset, drag and keyboard rules match slots, described next.
 
+### Add a constraint
+
+- Select a bone and choose a constraint from **+ Add**, the bone's menu or **Add constraint** in the Inspector. It is
+  created at once as one undo step and selected, so its target can be dragged and its fields edited.
+- **IK** uses the selected bone and the child bone at its tip. A bone without a child uses its parent instead, and two
+  selected bones form the chain themselves. The target starts at the tip and the elbow keeps its side.
+- **Aim** puts the target in front of the bone. **Physics** starts with the default values.
+- **Transform** opens a bar below the viewport. Click the bone to follow in the viewport or hierarchy, or choose it in
+  the bar. The bone keeps its place as an offset. Escape or **Cancel** returns to the bone.
+- **Path** uses the selected bones, parents first. A rig with several paths asks for one in the same bar, and a rig
+  without a path shows a message. The bones move to the path.
+- Except for Path, adding a constraint does not move the character. A constraint that cannot be added says why.
+
 ### Edit a constraint
 
 - Select a constraint. The Inspector shows only the fields that its kind uses. **Constraint Properties** focuses

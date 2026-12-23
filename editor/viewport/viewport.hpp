@@ -95,6 +95,8 @@ class Viewport final : public QWindow {
         const auto bone = std::ranges::find(scene_.bones, id, &ViewportScene::BoneOverlay::id);
         return bone == scene_.bones.end() ? std::nullopt : std::optional{bone->tip};
     }
+    /// Transform of a bone on screen, after constraints.
+    [[nodiscard]] std::optional<Transform2D> bone_world(ObjectId id) const { return scene_.bone_world(id); }
     [[nodiscard]] std::optional<ViewportScene::TargetOverlay> inspect_constraint_overlay(ObjectId id) const {
         const auto entry = std::ranges::find(scene_.targets, id, &ViewportScene::TargetOverlay::id);
         return entry == scene_.targets.end() ? std::nullopt : std::optional{*entry};

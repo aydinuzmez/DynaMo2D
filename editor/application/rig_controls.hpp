@@ -7,6 +7,7 @@
 #include "inspector_properties.hpp"
 #include "mesh_editor.hpp"
 #include "ordered_list.hpp"
+#include "pick_bar.hpp"
 #include "point_editor.hpp"
 #include "property_rows.hpp"
 #include "response_editor.hpp"
@@ -610,17 +611,17 @@ class RigControls {
             }
             if (value != *source) edit(UpdateRig{character->id, std::move(value)});
         });
-        add(menu, "rig.aim_create", "", "", QStringLiteral("Add One-Bone IK / Aim…"),
+        add(menu, "rig.aim_create", "", "", QStringLiteral("Add One-Bone IK / Aim"),
             [this] { add_constraint(ConstraintKind::aim); }, input::EditorMode::setup, bone_on_master);
-        add(menu, "rig.ik_create", "New", "New IK Constraint", QStringLiteral("Add IK Constraint…"),
+        add(menu, "rig.ik_create", "New", "New IK Constraint", QStringLiteral("Add IK Constraint"),
             [this] { add_constraint(ConstraintKind::two_bone); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.constraint_create", "New", "New Transform Constraint",
             QStringLiteral("Add Transform Constraint…"),
             [this] { add_constraint(ConstraintKind::transform); }, input::EditorMode::setup, bone_on_master);
-        add(menu, "rig.physics_constraint_create", "", "", QStringLiteral("Add Physics Constraint…"),
-            [this] { create_physics_constraint(); }, input::EditorMode::setup, bone_on_master);
+        add(menu, "rig.physics_constraint_create", "", "", QStringLiteral("Add Physics Constraint"),
+            [this] { add_constraint(ConstraintKind::physics); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.path_constraint_create", "", "", QStringLiteral("Add Path Constraint…"),
-            [this] { create_path_constraint(); }, input::EditorMode::setup, bone_on_master);
+            [this] { add_constraint(ConstraintKind::path); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.constraint_configure", "", "", QStringLiteral("Constraint Properties"),
             [this] { reveal_field("constraint.enabled"); }, input::EditorMode::setup, [this, constraint = one_of({6})] {
                 return master_setup() && constraint();
@@ -2162,44 +2163,47 @@ class RigControls {
                 if (combo.itemText(i).startsWith(title + " [")) return i;
             return -1;
         };
-        const auto dialog_edit = [&](const char* action, const QString& name_value, const QString& target_name,
-                                     int evaluation_order, bool reject_first = false) {
-            bool configured = false;
+        // Adds a constraint without a dialog. A transform constraint then takes its target from a click.
+        const auto place = [&](const char* action, const QString& name, ObjectId target = {}) {
             const auto before = project.revision();
-            QTimer::singleShot(0, &window_, [&] {
-                auto* dialog = window_.findChild<QDialog*>("dynamo.constraint-dialog");
-                if (!dialog) return;
-                auto* name = dialog->findChild<QLineEdit*>("constraint.name");
-                auto* target = dialog->findChild<QComboBox*>("constraint.target");
-                auto* order = dialog->findChild<QSpinBox*>("constraint.order");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (!name || !target || !order || !buttons || combo_item(*target, "Other rig target") >= 0) {
-                    dialog->reject();
-                    return;
-                }
-                const auto choice = combo_item(*target, target_name);
-                if (choice < 0) { dialog->reject(); return; }
-                name->setText(name_value);
-                target->setCurrentIndex(choice);
-                if (reject_first) {
-                    order->setValue(-10);
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                    const auto* error = dialog->findChild<QLabel*>("constraint.diagnostic");
-                    if (!dialog->isVisible() || !error || !error->text().contains("subtree") ||
-                        project.revision() != before) {
-                        dialog->reject();
-                        return;
-                    }
-                }
-                order->setValue(evaluation_order);
-                buttons->button(QDialogButtonBox::Ok)->click();
-                configured = !dialog->isVisible();
-                if (!configured) {
-                    qWarning() << dialog->findChild<QLabel*>("constraint.diagnostic")->text();
-                    dialog->reject();
-                }
-            });
-            return actions_.invoke(QString::fromLatin1(action)) && configured && project.revision() == before + 1;
+            const auto depth = project.history_usage().undo_entries;
+            const auto from = viewport_.selected_object();
+            const auto shown = [&] {
+                std::vector<Vector2> tips;
+                for (const auto id : {ids[1], ids[2], ids[5], ids[6]}) tips.push_back(tip(id).value_or(Vector2{1e9, 1e9}));
+                return tips;
+            };
+            const auto pose = shown();
+            if (!actions_.invoke(QString::fromLatin1(action)) || QApplication::activeModalWidget()) return false;
+            if (target) {
+                auto* choice = pick_bar_->findChild<QComboBox*>("dynamo.pick.choice");
+                auto* problem = pick_bar_->findChild<QLabel*>("dynamo.pick.problem");
+                // The bone itself and other rigs are not offered, and picking one explains that.
+                if (pick_bar_->isHidden() || combo_item(*choice, "Other rig target") >= 0 ||
+                    combo_item(*choice, object_name(from)) >= 0 || project.revision() != before) return false;
+                viewport_.select_object(ids[11]);
+                pick_bar_->sync();
+                if (problem->isHidden() || project.revision() != before) return false;
+                QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+                QCoreApplication::sendEvent(choice, &escape);
+                // The bar closes after its key event.
+                for (int i = 0; i < 20 && pick_bar_->isVisible(); ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+                if (!pick_bar_->isHidden() || viewport_.selected_object() != from || project.revision() != before ||
+                    !actions_.invoke(QString::fromLatin1(action))) return false;
+                viewport_.select_object(target);
+                pick_bar_->sync();
+            }
+            const auto id = viewport_.selected_object();
+            const auto added = project.object(id);
+            if (!pick_bar_->isHidden() || !added || !std::holds_alternative<ConstraintDefinition>(added->rig) ||
+                QString::fromStdString(added->name) != name || project.revision() != before + 1 ||
+                project.history_usage().undo_entries != depth + 1) return false;
+            const auto unmoved = [&] { return std::ranges::equal(shown(), pose, near); };
+            if (!unmoved() || !project.undo() || project.object(id) || !unmoved() || !project.redo() ||
+                project.object(id) != added || !unmoved()) return false;
+            viewport_.select_object(id);
+            refresh();
+            return true;
         };
         // Sets the order before the target, so each step on its own is valid. The target is the last undo step.
         const auto retarget = [&](const QString& target_name, int evaluation_order) {
@@ -2210,14 +2214,48 @@ class RigControls {
         };
 
         viewport_.select_object(ids[1]);
-        if (!dialog_edit("rig.ik_create", "Arm IK", "Target A", 0)) return fail(__LINE__);
+        // The elbow keeps its side, also on a mirrored bone, and the target starts at the tip.
+        for (const double mirror : {1.0, -1.0})
+            for (const double turn : {0.7, -0.7}) {
+                const auto straight = project.revision();
+                if (!project.execute(std::vector<ProjectCommand>{
+                        UpdateTransform{ids[1], {{1, 0, 0, mirror}, {}}},
+                        UpdateTransform{ids[2], {{std::cos(turn), -std::sin(turn), std::sin(turn), std::cos(turn)}, {24, 0}}}})) return fail(__LINE__);
+                viewport_.select_object(ids[1]);
+                const auto end = tip(ids[2]);
+                if (!place("rig.ik_create", "Forearm IK")) return fail(__LINE__);
+                const auto bent = std::get<ConstraintDefinition>(project.object(viewport_.selected_object())->rig);
+                if (bent.bone != ids[1] || bent.child != ids[2] || bent.target || !near(end, bent.position)) return fail(__LINE__);
+                if (!project.undo() || !project.undo() || project.revision() <= straight) return fail(__LINE__);
+            }
+        // The last bone of a limb uses its parent, and two selected bones are the chain.
+        for (const auto& chosen : {std::vector{ids[2]}, std::vector{ids[2], ids[1]}}) {
+            viewport_.select_objects(chosen);
+            if (!place("rig.ik_create", "Forearm IK") ||
+                std::get<ConstraintDefinition>(project.object(viewport_.selected_object())->rig).bone != ids[1] ||
+                !project.undo()) return fail(__LINE__);
+        }
+        // A lone bone cannot form a chain, and a rig without a path has nothing to follow.
+        viewport_.select_object(ids[6]);
+        const auto lone = project.revision();
+        if (!actions_.invoke("rig.ik_create") || project.revision() != lone ||
+            !window_.statusBar()->currentMessage().contains("child bone") ||
+            !actions_.invoke("rig.path_constraint_create") || project.revision() != lone ||
+            !window_.statusBar()->currentMessage().contains("no path")) return fail(__LINE__);
+        viewport_.select_object(ids[1]);
+        if (!place("rig.ik_create", "Forearm IK") || !retarget("Target A", 0)) return fail(__LINE__);
         const auto ik = viewport_.selected_object();
         if (!near(tip(ids[2]), {32, 18})) return fail(__LINE__);
         const auto overlay = viewport_.inspect_constraint_overlay(ik);
         if (!overlay || !overlay->elbow || !overlay->diagnostic.isEmpty()) return fail(__LINE__);
         viewport_.select_object(ids[5]);
-        if (!dialog_edit("rig.constraint_create", "Follow Forearm", "Forearm", 20, true)) return fail(__LINE__);
+        if (!place("rig.constraint_create", "Follower Transform", ids[2])) return fail(__LINE__);
         const auto follow = viewport_.selected_object();
+        auto matched = std::get<ConstraintDefinition>(project.object(follow)->rig);
+        matched.offset = {};
+        if (!project.execute(UpdateRig{follow, matched})) return fail(__LINE__);
+        refresh();
+        if (!enter_row_number("constraint.order", 20)) return fail(__LINE__);
         const auto follows = [&] {
             viewport_.prepare_authoring_frame();
             const auto info = viewport_.inspect_constraint_overlay(follow);
@@ -2251,7 +2289,7 @@ class RigControls {
             std::get<ConstraintDefinition>(project.object(follow)->rig).mix != 0.999 ||
             !project.undo() || !follows()) return fail(__LINE__);
         viewport_.select_object(ids[6]);
-        if (!dialog_edit("rig.aim_create", "Look At", "Target B", 30)) return fail(__LINE__);
+        if (!place("rig.aim_create", "Look Aim") || !retarget("Target B", 30)) return fail(__LINE__);
         const auto aim = viewport_.selected_object();
         const auto direction = Vector2{38, 43};
         const auto look_tip = Vector2{-20, -10} + direction * (12 / std::hypot(direction.x, direction.y));
@@ -7147,38 +7185,21 @@ class RigControls {
         if (!fixture || !property_animation_) return fail(__LINE__);
         const auto ids = fixture->created_objects;
         viewport_.select_object(ids[1]);
-        bool delivered = false;
-        QObject lifetime;
-        QTimer::singleShot(0, &lifetime, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() != "dynamo.physics-constraint") return;
-            auto* inertia = dialog->findChild<QDoubleSpinBox*>("physics.inertia");
-            auto* damping = dialog->findChild<QDoubleSpinBox*>("physics.damping");
-            auto* strength = dialog->findChild<QDoubleSpinBox*>("physics.strength");
-            auto* force = dialog->findChild<QDoubleSpinBox*>("physics.force-x");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            if (inertia && damping && strength && force && buttons) {
-                inertia->setValue(1);
-                damping->setValue(0);
-                strength->setValue(0);
-                force->setValue(3600);
-                buttons->button(QDialogButtonBox::Ok)->click();
-                delivered = !dialog->isVisible();
-                if (!delivered)
-                    if (const auto* problem = dialog->findChild<QLabel*>("rig.problem"))
-                        qWarning() << problem->text();
-            }
-            if (dialog->isVisible()) dialog->reject();
-        });
         const auto revision = project.revision();
         const auto depth = project.history_usage().undo_entries;
-        if (!actions_.invoke("rig.physics_constraint_create") || !delivered ||
+        if (!actions_.invoke("rig.physics_constraint_create") || QApplication::activeModalWidget() ||
             project.revision() != revision + 1 || project.history_usage().undo_entries != depth + 1)
             return fail(__LINE__);
         const auto id = viewport_.selected_object();
+        const auto added = project.object(id);
+        if (!added || !actions_.invoke("history.undo") || project.object(id) ||
+            !actions_.invoke("history.redo") || project.object(id) != added) return fail(__LINE__);
+        auto settings = std::get<ConstraintDefinition>(added->rig);
+        settings.physics_inertia = 1;
+        settings.physics_damping = settings.physics_strength = 0;
+        settings.physics_force = {3600, 0};
+        if (!project.execute(UpdateRig{id, settings})) return fail(__LINE__);
         const auto authored = project.object(id);
-        if (!authored || !actions_.invoke("history.undo") || project.object(id) ||
-            !actions_.invoke("history.redo") || project.object(id) != authored) return fail(__LINE__);
         const auto check = [&](AnimationTick tick, double expected) {
             if (!property_animation_->exercise_ffd_reopened_clip(ids[2], tick)) return false;
             viewport_.prepare_authoring_frame();
@@ -7243,36 +7264,6 @@ class RigControls {
             CreateObject{"Fallback", ref(0), {}, {}, SkinDefinition{true, {{ref(4), "path", ref(5)}}}}});
         if (!fixture) return fail(__LINE__);
         const auto ids = fixture->created_objects;
-        const auto form = [&](bool tangent) {
-            bool delivered = false;
-            QObject lifetime;
-            QTimer::singleShot(0, &lifetime, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "dynamo.path-constraint") return;
-                auto* chain = dialog->findChild<QLineEdit*>("path-constraint.bones");
-                auto* position = dialog->findChild<QDoubleSpinBox*>("path-constraint.position");
-                auto* spacing = dialog->findChild<QDoubleSpinBox*>("path-constraint.spacing");
-                auto* pp = dialog->findChild<QCheckBox*>("path-constraint.position-percent");
-                auto* sp = dialog->findChild<QCheckBox*>("path-constraint.spacing-percent");
-                auto* follow = dialog->findChild<QCheckBox*>("path-constraint.tangent");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (chain && position && spacing && pp && sp && follow && buttons) {
-                    chain->setText("2, 3");
-                    position->setValue(25);
-                    spacing->setValue(50);
-                    pp->setChecked(true);
-                    sp->setChecked(true);
-                    follow->setChecked(tangent);
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                    delivered = !dialog->isVisible();
-                    if (!delivered)
-                        if (const auto* problem = dialog->findChild<QLabel*>("rig.problem"))
-                            qWarning() << problem->text();
-                }
-                if (dialog->isVisible()) dialog->reject();
-            });
-            return actions_.invoke("rig.path_constraint_create") && delivered;
-        };
         const auto check = [&](Vector2 a, Vector2 b) {
             viewport_.prepare_authoring_frame();
             const auto tip_a = viewport_.inspector_bone_tip(ids[2]);
@@ -7280,12 +7271,28 @@ class RigControls {
             return tip_a && tip_b && std::hypot(tip_a->x - a.x, tip_a->y - a.y) < 0.05 &&
                 std::hypot(tip_b->x - b.x, tip_b->y - b.y) < 0.05;
         };
-        viewport_.select_object(ids[2]);
+        // One path needs no question. Of two paths, the bar asks for one.
+        viewport_.select_objects({ids[3], ids[2]});
         const auto revision = project.revision();
         const auto history = project.history_usage().undo_entries;
-        if (!form(true) || project.revision() != revision + 1 ||
-            project.history_usage().undo_entries != history + 1 || !check({0, 35}, {0, 85})) return fail(__LINE__);
+        if (!actions_.invoke("rig.path_constraint_create") || !pick_bar_->isHidden() || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history + 1 || !project.undo()) return fail(__LINE__);
+        const auto second = project.execute(CreateObject{"Second path", ids[4], {}, {}, path});
+        if (!second) return fail(__LINE__);
+        viewport_.select_objects({ids[3], ids[2]});
+        if (!actions_.invoke("rig.path_constraint_create") || pick_bar_->isHidden() ||
+            pick_bar_->findChild<QComboBox*>("dynamo.pick.choice")->count() != 3) return fail(__LINE__);
+        viewport_.select_object(ids[5]);
+        pick_bar_->sync();
         const auto constraint = viewport_.selected_object();
+        const auto placed = project.object(constraint);
+        if (!pick_bar_->isHidden() || !placed || !std::holds_alternative<ConstraintDefinition>(placed->rig)) return fail(__LINE__);
+        auto along = std::get<ConstraintDefinition>(placed->rig);
+        if (along.target != ids[5]) return fail(__LINE__);
+        along.path_position = 25;
+        along.path_spacing = 50;
+        along.path_position_percent = along.path_spacing_percent = true;
+        if (!project.execute(UpdateRig{constraint, along}) || !check({0, 35}, {0, 85})) return fail(__LINE__);
         const auto tangent = project.object(constraint);
         if (!tangent || std::get<ConstraintDefinition>(tangent->rig).path_bones != std::vector{ids[2], ids[3]} ||
             !actions_.invoke("rig.constraint_configure")) return fail(__LINE__);
@@ -13795,397 +13802,151 @@ class RigControls {
         for (const auto id : roots) commands.emplace_back(DeleteObject{id});
         return commands;
     }
-    void create_physics_constraint() {
-        if (!master_setup()) return;
-        const auto record = selected();
-        if (!record) return;
-        if (!std::holds_alternative<BoneDefinition>(record->rig)) return;
-        const auto rig = skeleton_owner(record->id);
-        ConstraintDefinition value;
-        value.kind = ConstraintKind::physics;
-        value.bone = record->id;
-        for (const auto& existing : rig_records<ConstraintDefinition>(rig)) {
-            const auto order = std::get<ConstraintDefinition>(existing.rig).order;
-            if (order < std::numeric_limits<int>::max()) value.order = std::max(value.order, order + 1);
-        }
-        QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.physics-constraint");
-        dialog.setWindowTitle("Add Physics Constraint");
-        QFormLayout form(&dialog);
-        QLineEdit name(QStringLiteral("Physics constraint"));
-        QDoubleSpinBox inertia, damping, strength, force_x, force_y, mix;
-        inertia.setObjectName("physics.inertia");
-        damping.setObjectName("physics.damping");
-        strength.setObjectName("physics.strength");
-        force_x.setObjectName("physics.force-x");
-        force_y.setObjectName("physics.force-y");
-        mix.setObjectName("physics.mix");
-        for (auto* field : {&inertia, &damping, &strength, &force_x, &force_y, &mix}) field->setDecimals(6);
-        inertia.setRange(0, 1000);
-        damping.setRange(0, 1000);
-        strength.setRange(0, 1000);
-        force_x.setRange(-1000000, 1000000);
-        force_y.setRange(-1000000, 1000000);
-        mix.setRange(0, 1);
-        inertia.setValue(value.physics_inertia);
-        damping.setValue(value.physics_damping);
-        strength.setValue(value.physics_strength);
-        force_x.setValue(value.physics_force.x);
-        force_y.setValue(value.physics_force.y);
-        mix.setValue(value.mix);
-        QSpinBox order;
-        order.setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
-        order.setValue(value.order);
-        QCheckBox enabled("Enabled");
-        enabled.setChecked(value.enabled);
-        form.addRow("Name", &name);
-        form.addRow("Inertia", &inertia);
-        form.addRow("Damping", &damping);
-        form.addRow("Strength", &strength);
-        form.addRow("Force X", &force_x);
-        form.addRow("Force Y", &force_y);
-        form.addRow("Mix", &mix);
-        form.addRow("Evaluation order", &order);
-        form.addRow(&enabled);
-        run_rig_form(dialog, form, [&] {
-            auto edited = value;
-            edited.physics_inertia = inertia.value();
-            edited.physics_damping = damping.value();
-            edited.physics_strength = strength.value();
-            edited.physics_force = {force_x.value(), force_y.value()};
-            edited.mix = mix.value();
-            edited.enabled = enabled.isChecked();
-            edited.order = order.value();
-            const auto label = name.text().trimmed().toStdString();
-            std::vector<ProjectCommand> commands;
-            commands.emplace_back(CreateObject{label, rig, {}, {}, edited});
-            return commands;
-        });
+    void say(const QString& text) {
+        // Frame statistics leave the notice in place until this time.
+        window_.statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 5000);
+        window_.statusBar()->showMessage(text, 5000);
     }
-
-    void create_path_constraint() {
-        if (!master_setup()) return;
-        const auto record = selected();
-        if (!record) return;
-        if (!std::holds_alternative<BoneDefinition>(record->rig)) return;
-        const auto rig = skeleton_owner(record->id);
-        auto& project = viewport_.document();
-        ConstraintDefinition value;
-        value.kind = ConstraintKind::path;
-        value.bone = record->id;
-        value.path_bones = {record->id};
-        for (const auto& existing : rig_records<ConstraintDefinition>(rig)) {
-            const auto order = std::get<ConstraintDefinition>(existing.rig).order;
-            if (order < std::numeric_limits<int>::max()) value.order = std::max(value.order, order + 1);
-        }
-        const auto bones = rig_records<BoneDefinition>(rig);
-        std::vector<std::pair<ObjectId, QString>> paths;
-        for (const auto& slot : rig_records<SlotDefinition>(rig))
-            for (auto id : project.ordered_children(slot.id))
-                if (const auto candidate = project.object(id); candidate &&
-                    std::holds_alternative<PathAttachmentDefinition>(candidate->rig))
-                    paths.emplace_back(id, rig_item_name(*candidate));
-        QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.path-constraint");
-        dialog.setWindowTitle("Add Path Constraint");
-        QFormLayout form(&dialog);
-        QLineEdit name(QStringLiteral("Path constraint"));
-        QComboBox target;
-        target.setObjectName("path-constraint.target");
-        fill_rig_choices(target, paths, value.target);
-        QLineEdit chain;
-        chain.setObjectName("path-constraint.bones");
-        QStringList labels, selected_bones;
-        for (std::size_t i = 0; i < bones.size(); ++i)
-            labels << QStringLiteral("%1: %2").arg(i + 1).arg(rig_item_name(bones[i]));
-        for (auto id : value.path_bones) {
-            const auto bone = std::ranges::find(bones, id, &ObjectRecord::id);
-            if (bone != bones.end()) selected_bones << QString::number(bone - bones.begin() + 1);
-        }
-        chain.setText(selected_bones.join(", "));
-        QLabel palette(labels.join(", "));
-        palette.setWordWrap(true);
-        palette.setTextFormat(Qt::PlainText);
-        QDoubleSpinBox position, spacing, translation, rotation;
-        position.setObjectName("path-constraint.position");
-        spacing.setObjectName("path-constraint.spacing");
-        translation.setObjectName("path-constraint.translation");
-        rotation.setObjectName("path-constraint.rotation");
-        position.setRange(-1e12, 1e12);
-        spacing.setRange(-1e12, 1e12);
-        translation.setRange(0, 1);
-        rotation.setRange(0, 1);
-        for (auto* spin : {&position, &spacing, &translation, &rotation}) spin->setDecimals(6);
-        position.setValue(value.path_position);
-        spacing.setValue(value.path_spacing);
-        translation.setValue(value.mix);
-        rotation.setValue(value.path_rotation_mix);
-        QCheckBox position_percent("Position in percent"), spacing_percent("Spacing in percent"),
-            tangent("Follow tangent"), enabled("Enabled");
-        position_percent.setObjectName("path-constraint.position-percent");
-        spacing_percent.setObjectName("path-constraint.spacing-percent");
-        tangent.setObjectName("path-constraint.tangent");
-        position_percent.setChecked(value.path_position_percent);
-        spacing_percent.setChecked(value.path_spacing_percent);
-        tangent.setChecked(value.path_tangent);
-        enabled.setChecked(value.enabled);
-        QSpinBox order;
-        order.setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
-        order.setValue(value.order);
-        form.addRow("Name", &name);
-        form.addRow("Target path", &target);
-        form.addRow("Ordered bone numbers (comma separated)", &chain);
-        form.addRow("Bone numbers", &palette);
-        form.addRow("Position", &position);
-        form.addRow(&position_percent);
-        form.addRow("Spacing", &spacing);
-        form.addRow(&spacing_percent);
-        form.addRow(&tangent);
-        form.addRow("Translation mix", &translation);
-        form.addRow("Rotation mix", &rotation);
-        form.addRow("Evaluation order", &order);
-        form.addRow(&enabled);
-        run_rig_form(dialog, form, [&] {
-            auto edited = value;
-            edited.path_bones.clear();
-            for (const auto& item : chain.text().split(',')) {
-                bool ok = false;
-                const auto index = item.trimmed().toUInt(&ok);
-                if (!ok || index == 0 || index > bones.size()) { edited.path_bones.clear(); break; }
-                edited.path_bones.push_back(bones[index - 1].id);
+    QString object_name(ObjectId id) const {
+        const auto record = viewport_.document().object(id);
+        return record ? QString::fromStdString(record->name) : QString{};
+    }
+    double bone_length(ObjectId id) const {
+        const auto record = viewport_.document().object(id);
+        const auto* bone = record ? std::get_if<BoneDefinition>(&record->rig) : nullptr;
+        return bone ? bone->length : 0;
+    }
+    /// The two bones of an IK chain for the selection, or empty IDs. IK needs a length for both.
+    std::pair<ObjectId, ObjectId> ik_chain(ObjectId bone) const {
+        const auto parent_bone = [this](ObjectId id) {
+            const auto parent = viewport_.document().object(viewport_.document().object(id)->parent);
+            return parent && std::holds_alternative<BoneDefinition>(parent->rig) ? parent->id : ObjectId{};
+        };
+        const auto selected_ids = viewport_.selected_objects();
+        if (selected_ids.size() == 2)
+            for (const auto& [first, second] : {std::pair{selected_ids[0], selected_ids[1]}, std::pair{selected_ids[1], selected_ids[0]}})
+                if (viewport_.document().object(second) && parent_bone(second) == first && bone_length(second) > 0)
+                    return {first, second};
+        // Of several child bones, the one at the tip continues the limb.
+        ObjectId child;
+        double nearest = std::numeric_limits<double>::infinity();
+        const auto tip = viewport_.inspector_bone_tip(bone);
+        for (const auto id : child_bones(bone)) {
+            const auto world = viewport_.bone_world(id);
+            if (!tip || !world || bone_length(id) <= 0) continue;
+            const auto gap = std::hypot(world->translation.x - tip->x, world->translation.y - tip->y);
+            if (gap < nearest) {
+                nearest = gap;
+                child = id;
             }
-            edited.bone = edited.path_bones.empty() ? ObjectId{} : edited.path_bones.front();
-            edited.target = rig_choice(target, paths);
-            edited.path_position = position.value();
-            edited.path_spacing = spacing.value();
-            edited.path_position_percent = position_percent.isChecked();
-            edited.path_spacing_percent = spacing_percent.isChecked();
-            edited.path_tangent = tangent.isChecked();
-            edited.mix = translation.value();
-            edited.path_rotation_mix = rotation.value();
-            edited.enabled = enabled.isChecked();
-            edited.order = order.value();
-            const auto label = name.text().trimmed().toStdString();
-            std::vector<ProjectCommand> commands;
-            commands.emplace_back(CreateObject{label, rig, {}, {}, edited});
-            return commands;
-        });
+        }
+        if (child) return {bone, child};
+        const auto parent = parent_bone(bone);
+        return parent && bone_length(bone) > 0 ? std::pair{parent, bone} : std::pair<ObjectId, ObjectId>{};
     }
-
+    /// Creates the constraint as one undo step and selects it. Returns the problem, or an empty text.
+    QString place_constraint(const QString& name, ConstraintDefinition value) {
+        const auto rig = skeleton_owner(value.bone);
+        for (const auto& existing : rig_records<ConstraintDefinition>(rig)) {
+            const auto order = std::get<ConstraintDefinition>(existing.rig).order;
+            if (order < std::numeric_limits<int>::max()) value.order = std::max(value.order, order + 1);
+        }
+        const auto result = viewport_.document().execute(CreateObject{name.toStdString(), rig, {}, {}, std::move(value)});
+        if (!result) return QString::fromStdString(result.error().detail);
+        viewport_.select_object(result->created_objects.front());
+        viewport_.redraw();
+        say(QStringLiteral("%1 added").arg(name));
+        return {};
+    }
     void add_constraint(ConstraintKind kind) {
-        const auto bone = selected();
-        if (!bone || !std::holds_alternative<BoneDefinition>(bone->rig)) return;
-        auto rig = viewport_.document().object(bone->parent);
-        while (rig && std::holds_alternative<BoneDefinition>(rig->rig))
-            rig = viewport_.document().object(rig->parent);
-        if (!rig || !std::holds_alternative<SkeletonDefinition>(rig->rig)) return;
-        ConstraintDefinition definition;
-        definition.bone = bone->id;
-        definition.kind = kind;
-        for (const auto sibling : viewport_.document().children(rig->id)) {
-            const auto record = viewport_.document().object(sibling);
-            const auto* previous = record ? std::get_if<ConstraintDefinition>(&record->rig) : nullptr;
-            if (previous && previous->order < std::numeric_limits<int>::max())
-                definition.order = std::max(definition.order, previous->order + 1);
+        const auto record = selected();
+        if (!master_setup() || !record || !std::holds_alternative<BoneDefinition>(record->rig)) return;
+        viewport_.prepare_authoring_frame();
+        const auto bone = record->id;
+        const auto name = QString::fromStdString(record->name);
+        const auto world = viewport_.bone_world(bone);
+        if (!world) return say(QStringLiteral("Show the rig of this bone before you add a constraint."));
+        ConstraintDefinition value;
+        value.kind = kind;
+        value.bone = bone;
+        const auto place = [this](const QString& label, const ConstraintDefinition& definition) {
+            if (const auto problem = place_constraint(label, definition); !problem.isEmpty()) say(problem);
+        };
+        if (kind == ConstraintKind::physics) return place(name + QStringLiteral(" Physics"), value);
+        if (kind == ConstraintKind::aim) {
+            const auto axis = world->linear * Vector2{1, 0};
+            const auto size = std::hypot(axis.x, axis.y);
+            if (size == 0) return say(QStringLiteral("This bone has no direction. Its scale is zero."));
+            // In front of the tip, clear of the joint of a child bone.
+            const auto length = bone_length(bone);
+            value.position = world->translation + axis * (length > 0 ? 1.5 * length : 50 / size);
+            return place(name + QStringLiteral(" Aim"), value);
         }
-        if (const auto origin = viewport_.document().world_transform(bone->id))
-            definition.position = origin->translation + Vector2{60, 20};
-        create_constraint_dialog(rig->id, definition);
-    }
-    void create_constraint_dialog(ObjectId rig, const ConstraintDefinition& original) {
-        if (animating_() || viewport_.authoring_pose() || viewport_.previewed_character()) return;
-        auto& project = viewport_.document();
-        const auto document = project.id();
-        const auto session = viewport_.project_session();
-        const auto revision = project.revision();
-        const auto selected_target = viewport_.selected_object();
-
-        QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.constraint-dialog");
-        dialog.setWindowTitle("New Constraint");
-        QFormLayout layout(&dialog);
-        QLabel scope(rig_edit_scope(rig));
-        scope.setWordWrap(true);
-        layout.addRow(&scope);
-        QLineEdit label("Constraint");
-        label.setObjectName("constraint.name");
-        layout.addRow("Name", &label);
-        QComboBox kind;
-        kind.setObjectName("constraint.kind");
-        kind.addItems({"One-Bone IK / Aim", "Two-Bone IK", "Transform"});
-        kind.setCurrentIndex(static_cast<int>(original.kind));
-        layout.addRow("Type", &kind);
-
-        QComboBox bone, child, target;
-        bone.setObjectName("constraint.bone");
-        child.setObjectName("constraint.child");
-        target.setObjectName("constraint.target");
-        std::vector<ObjectId> bones, children;
-        const auto caption = [](const ObjectRecord& record) {
-            return QStringLiteral("%1 [%2]").arg(QString::fromStdString(record.name)).arg(record.id.sequence);
-        };
-        std::vector<ObjectId> pending{rig};
-        while (!pending.empty()) {
-            const auto parent = pending.back();
-            pending.pop_back();
-            const auto records = project.ordered_children(parent);
-            for (const auto candidate : records) {
-                const auto record = project.object(candidate);
-                if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
-                bones.push_back(candidate);
-                bone.addItem(caption(*record));
-                pending.push_back(candidate);
-            }
+        if (kind == ConstraintKind::two_bone) {
+            std::tie(value.bone, value.child) = ik_chain(bone);
+            const auto root = value.bone ? viewport_.bone_world(value.bone) : std::nullopt;
+            const auto joint = value.child ? viewport_.bone_world(value.child) : std::nullopt;
+            const auto tip = viewport_.inspector_bone_tip(value.child);
+            if (!root || !joint || !tip) return say(QStringLiteral("IK needs a bone and a child bone with a length."));
+            value.position = *tip;
+            const auto reach = *tip - root->translation, link = joint->translation - root->translation;
+            // The solver turns in the space of the parent, which a negative scale mirrors.
+            const auto mirrored = root->linear.determinant() *
+                viewport_.document().object(value.bone)->local.linear.determinant() < 0;
+            const auto side = (reach.x * link.y - reach.y * link.x) * (mirrored ? -1 : 1);
+            value.bend = side < 0 ? -1 : 1;
+            return place(object_name(value.child) + QStringLiteral(" IK"), value);
         }
-        const auto index = [](const std::vector<ObjectId>& ids, ObjectId value) {
-            const auto found = std::ranges::find(ids, value);
-            return found == ids.end() ? -1 : static_cast<int>(found - ids.begin());
-        };
-        const auto selected_bone = [&] {
-            return bone.currentIndex() < 0 ? ObjectId{} : bones[static_cast<std::size_t>(bone.currentIndex())];
-        };
-        bone.setCurrentIndex(index(bones, original.bone));
-        target.addItem("World point");
-        for (const auto candidate : bones) target.addItem(caption(*project.object(candidate)));
-        target.setCurrentIndex(original.target ? 1 + index(bones, original.target) : 0);
-        layout.addRow("Affected bone", &bone);
-        layout.addRow("Chain child", &child);
-        layout.addRow("Target", &target);
-
-        QSpinBox order;
-        order.setObjectName("constraint.order");
-        order.setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
-        order.setValue(original.order);
-        layout.addRow("Evaluation order", &order);
-        QCheckBox enabled("Enabled"), local("Local coordinates");
-        enabled.setChecked(original.enabled);
-        local.setChecked(original.local);
-        layout.addRow(&enabled);
-        layout.addRow(&local);
-        QComboBox bend;
-        bend.addItems({"Negative", "Positive"});
-        bend.setCurrentIndex(original.bend > 0 ? 1 : 0);
-        layout.addRow("Elbow bend", &bend);
-        QCheckBox compress, stretch;
-        QDoubleSpinBox softness;
-        compress.setObjectName("constraint.compress");
-        stretch.setObjectName("constraint.stretch");
-        softness.setObjectName("constraint.softness");
-        compress.setChecked(original.compress);
-        stretch.setChecked(original.stretch);
-        softness.setDecimals(10);
-        softness.setRange(0, std::max(1e12, original.softness));
-        softness.setValue(original.softness);
-        const auto initial_softness = softness.value();
-        layout.addRow("Compress", &compress);
-        layout.addRow("Stretch", &stretch);
-        layout.addRow("Softness (rig units)", &softness);
-
-
-        const std::array names{"Mix", "Point X", "Point Y", "Translation influence", "Rotation influence",
-                               "Scale influence", "Shear influence", "Offset translation X", "Offset translation Y",
-                               "Offset basis XX", "Offset basis XY", "Offset basis YX", "Offset basis YY"};
-        const auto& offset = original.offset;
-        const std::array values{original.mix, original.position.x, original.position.y, original.influences[0],
-                                original.influences[1], original.influences[2], original.influences[3],
-                                offset.translation.x, offset.translation.y, offset.linear.m00, offset.linear.m01,
-                                offset.linear.m10, offset.linear.m11};
-        std::array<QDoubleSpinBox, names.size()> fields;
-        auto initial = values;
-        for (std::size_t i = 0; i < fields.size(); ++i) {
-            const auto unit = i == 0 || (i >= 3 && i <= 6);
-            fields[i].setDecimals(10);
-            fields[i].setRange(unit ? 0 : std::min(-1e12, values[i]), unit ? 1 : std::max(1e12, values[i]));
-            fields[i].setValue(values[i]);
-            initial[i] = fields[i].value();
-            layout.addRow(QString::fromLatin1(names[i]), &fields[i]);
+        const auto rig = skeleton_owner(bone);
+        std::vector<std::pair<ObjectId, QString>> choices;
+        if (kind == ConstraintKind::path) {
+            for (const auto& slot : rig_records<SlotDefinition>(rig))
+                for (const auto id : viewport_.document().ordered_children(slot.id))
+                    if (const auto path = viewport_.document().object(id);
+                        path && std::holds_alternative<PathAttachmentDefinition>(path->rig))
+                        choices.emplace_back(id, rig_item_name(*path));
+            if (choices.empty()) return say(QStringLiteral("This rig has no path. Add a path to one of its slots first."));
+            const auto ids = viewport_.selected_objects();
+            for (const auto& candidate : rig_records<BoneDefinition>(rig))
+                if (std::ranges::find(ids, candidate.id) != ids.end()) value.path_bones.push_back(candidate.id);
+            if (value.path_bones.empty()) return;
+            value.bone = value.path_bones.front();
+            const auto label = object_name(value.bone) + QStringLiteral(" Path");
+            const auto follow = [this, value, label](ObjectId path) {
+                auto definition = value;
+                definition.target = path;
+                return place_constraint(label, definition);
+            };
+            if (choices.size() > 1)
+                return pick_bar_->open(QStringLiteral("Click the path that %1 should follow.").arg(object_name(value.bone)),
+                                       std::move(choices), follow);
+            if (const auto problem = follow(choices.front().first); !problem.isEmpty()) say(problem);
+            return;
         }
-        fields[0].setObjectName("constraint.mix");
-        fields[7].setObjectName("constraint.offset-x");
-        const auto update_context = [&] {
-            const auto two_bone = kind.currentIndex() == static_cast<int>(ConstraintKind::two_bone);
-            const auto transform = kind.currentIndex() == static_cast<int>(ConstraintKind::transform);
-            target.setItemText(0, transform ? "Choose a target bone" : "World point");
-            layout.setRowVisible(&child, two_bone);
-            layout.setRowVisible(&bend, two_bone);
-            layout.setRowVisible(&compress, two_bone);
-            layout.setRowVisible(&stretch, two_bone);
-            layout.setRowVisible(&softness, two_bone);
-            layout.setRowVisible(&local, transform);
-            for (std::size_t i = 1; i < fields.size(); ++i)
-                layout.setRowVisible(&fields[i], i < 3 ? !transform && target.currentIndex() == 0 : transform);
-        };
-        const auto populate_children = [&](ObjectId preferred) {
-            child.clear();
-            children.clear();
-            if (const auto parent = selected_bone())
-                for (const auto candidate : project.ordered_children(parent)) {
-                    const auto record = project.object(candidate);
-                    if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) continue;
-                    children.push_back(candidate);
-                    child.addItem(caption(*record));
-                }
-            child.setCurrentIndex(preferred ? index(children, preferred) : children.empty() ? -1 : 0);
-        };
-        populate_children(original.child);
-        update_context();
-        QObject::connect(&bone, &QComboBox::currentIndexChanged, &dialog, [&](int) { populate_children({}); });
-        QObject::connect(&kind, &QComboBox::currentIndexChanged, &dialog, [&](int) { update_context(); });
-        QObject::connect(&target, &QComboBox::currentIndexChanged, &dialog, [&](int) { update_context(); });
-
-        QLabel diagnostic;
-        diagnostic.setObjectName("constraint.diagnostic");
-        diagnostic.setWordWrap(true);
-        layout.addRow(&diagnostic);
-        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-        layout.addRow(&buttons);
-        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-            if (viewport_.project_session() != session || viewport_.document().revision() != revision ||
-                !master_setup() || viewport_.selected_object() != selected_target) {
-                diagnostic.setText("The rig changed. Reopen the constraint to edit the current revision.");
-                return;
-            }
-            auto value = original;
-            value.kind = static_cast<ConstraintKind>(kind.currentIndex());
-            value.bone = selected_bone();
-            value.child = value.kind == ConstraintKind::two_bone && child.currentIndex() >= 0
-                ? children[static_cast<std::size_t>(child.currentIndex())] : ObjectId{};
-            value.target = target.currentIndex() > 0 ? bones[static_cast<std::size_t>(target.currentIndex() - 1)] : ObjectId{};
-            value.order = order.value();
-            value.enabled = enabled.isChecked();
-            value.local = local.isChecked();
-            value.bend = bend.currentIndex() == 0 ? -1 : 1;
-            value.compress = value.kind == ConstraintKind::two_bone && compress.isChecked();
-            value.stretch = value.kind == ConstraintKind::two_bone && stretch.isChecked();
-            value.softness = value.kind != ConstraintKind::two_bone ? 0 :
-                softness.value() == initial_softness ? original.softness : softness.value();
-            auto edited = values;
-            for (std::size_t i = 0; i < fields.size(); ++i)
-                if (fields[i].value() != initial[i]) edited[i] = fields[i].value();
-            value.mix = edited[0];
-            value.position = {edited[1], edited[2]};
-            value.influences = {edited[3], edited[4], edited[5], edited[6]};
-            value.offset = {{edited[9], edited[10], edited[11], edited[12]}, {edited[7], edited[8]}};
-            if (label.text().trimmed().isEmpty()) {
-                diagnostic.setText("Enter a constraint name.");
-                return;
-            }
-            const ProjectCommand command = CreateObject{label.text().toStdString(), rig, {}, {}, value};
-            const auto result = project.execute(std::span{&command, 1}, {document, revision});
-            if (!result) {
-                diagnostic.setText(QString::fromStdString(result.error().detail));
-                return;
-            }
-            viewport_.select_object(result->created_objects.front());
-            viewport_.redraw();
-            dialog.accept();
+        // A bone cannot follow the bones that it moves itself.
+        std::set<ObjectId> moved{bone};
+        for (const auto& candidate : rig_records<BoneDefinition>(rig))
+            if (moved.contains(candidate.parent)) moved.insert(candidate.id);
+            else if (!moved.contains(candidate.id)) choices.emplace_back(candidate.id, rig_item_name(candidate));
+        if (choices.empty()) return say(QStringLiteral("This rig has no other bone to follow."));
+        pick_bar_->open(QStringLiteral("Click the bone that %1 should follow.").arg(name), std::move(choices),
+                        [this, value, name](ObjectId target) -> QString {
+            auto definition = value;
+            definition.target = target;
+            viewport_.prepare_authoring_frame();
+            const auto here = viewport_.bone_world(definition.bone), there = viewport_.bone_world(target);
+            const auto inverse = there ? there->inverse() : std::nullopt;
+            if (!here || !inverse) return QStringLiteral("The scale of this bone is zero. Choose another one.");
+            // The bone stays where it is and follows from there.
+            definition.offset = *inverse * *here;
+            return place_constraint(name + QStringLiteral(" Transform"), definition);
         });
-        dialog.exec();
     }
     QMainWindow& window_;
     Viewport& viewport_;
     input::ActionRegistry& actions_;
+    /// Asks for the bone or path of a new constraint. The window owns it.
+    PickBar* pick_bar_ = new PickBar(&window_, viewport_);
     std::function<bool()> animating_;
     std::function<bool(ObjectId, AnimationChannel)> keyed_here_;
     Project::Subscription subscription_;

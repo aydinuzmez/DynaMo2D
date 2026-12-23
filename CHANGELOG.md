@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Constraints are now added without a window. IK, Aim and Physics are created at once from the selected bone, with the IK target at the tip of the limb. A transform constraint asks you to click the bone to follow, and a path constraint asks only when the rig has several paths. The character stays in place, except on a path, and all settings are in the Inspector.
 - Trace image and Simple hull now open a bar below the viewport instead of a window. The new mesh is drawn on the character while you change Alpha and Detail. Apply or Enter creates it as one undo step, and Escape drops it.
 - Rotating a bone that IK or an aim constraint turns now moves the target with it, in Setup and in Animate. The second bone of an IK chain stops when the joint is straight. Animate also lets you drag the target in the viewport, and both write Target X and Y.
 - Objects added after a project is reopened now go last among their siblings in the hierarchy. Before, they could appear at a random place in the list.

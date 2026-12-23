@@ -2,6 +2,7 @@
 #include "workspaces.hpp"
 #include "animation_bar.hpp"
 #include "image_trace_bar.hpp"
+#include "pick_bar.hpp"
 #include "weight_fix_bar.hpp"
 #ifdef Q_OS_MACOS
 #include "dock_reopen_macos.hpp"
@@ -256,7 +257,7 @@ void Workspaces::build_tools(input::ActionRegistry& actions) {
     auto* center = window_.centralWidget();
     strip_ = new ToolStrip(center, actions);
     if (center && center->layout()) {
-        for (const auto* bar : {"dynamo.weight-fix", "dynamo.image-trace"})
+        for (const auto* bar : {"dynamo.weight-fix", "dynamo.image-trace", "dynamo.pick"})
             if (auto* widget = window_.findChild<QWidget*>(QString::fromLatin1(bar))) center->layout()->addWidget(widget);
         center->layout()->addWidget(strip_);
     }
@@ -606,6 +607,7 @@ void Workspaces::update_tools() {
         if (auto* fix = dynamic_cast<WeightFixBar*>(window_.findChild<QWidget*>("dynamo.weight-fix"))) fix->cancel();
     if (tab_ != input::EditorTab::mesh)
         if (auto* trace = dynamic_cast<ImageTraceBar*>(window_.findChild<QWidget*>("dynamo.image-trace"))) trace->cancel();
+    if (auto* pick = dynamic_cast<PickBar*>(window_.findChild<QWidget*>("dynamo.pick"))) pick->cancel();
     strip_->show_tab(tab_);
     update_tool_guidance();
     if (tab_changed_) tab_changed_(tab_);

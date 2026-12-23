@@ -3692,7 +3692,7 @@
   },
   {
    "id": "rig.aim_create",
-   "label": "Add One-Bone IK / Aim…",
+   "label": "Add One-Bone IK / Aim",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -3704,7 +3704,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:613",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Constraints"
   },
@@ -4028,7 +4028,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:617",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Constraints"
   },
@@ -4126,7 +4126,7 @@
   },
   {
    "id": "rig.ik_create",
-   "label": "Add IK Constraint…",
+   "label": "Add IK Constraint",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -4138,7 +4138,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:615",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Constraints"
   },
@@ -4192,13 +4192,13 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:622",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Constraints"
   },
   {
    "id": "rig.physics_constraint_create",
-   "label": "Add Physics Constraint…",
+   "label": "Add Physics Constraint",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -4210,7 +4210,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:620",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Constraints"
   },

@@ -169,6 +169,8 @@ class ViewportScene {
     [[nodiscard]] ProjectResult<MeshStageResult> inspect_viewport_stage(
         ObjectId attachment, std::uint64_t operation, std::optional<DeformerKind> implicit_kind) const;
     [[nodiscard]] std::uint64_t pose_generation() const noexcept { return pose_generation_; }
+    /// Transform of a bone on screen, after constraints.
+    [[nodiscard]] std::optional<Transform2D> bone_world(ObjectId id) const;
     /// Skeleton that owns a bone, constraint or attachment, or an empty ID.
     [[nodiscard]] ObjectId rig_of(ObjectId id) const;
     /// Nearest bone within `tolerance`. While a clip is shown its rig comes first. Otherwise `preferred` wins
