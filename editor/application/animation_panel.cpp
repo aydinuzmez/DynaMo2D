@@ -4000,7 +4000,11 @@ struct AnimationPanel::State {
         }
         std::map<std::pair<ObjectId, AnimationChannel>, double> staged;
         for (const auto& [bone, setup, original, value] : edits) {
-            if (value.translation != original.translation) {
+            // Turning a bone under a turned parent moves it by a rounding error, which is no edit.
+            const auto moved = [](double now, double before) {
+                return std::abs(now - before) > 1e-9 * std::max(1.0, std::abs(before));
+            };
+            if (moved(value.translation.x, original.translation.x) || moved(value.translation.y, original.translation.y)) {
                 staged[{bone, AnimationChannel::translation_x}] = value.translation.x - setup.translation.x;
                 staged[{bone, AnimationChannel::translation_y}] = value.translation.y - setup.translation.y;
             }
@@ -6500,6 +6504,10 @@ bool AnimationPanel::exercise_setup_preview() {
         return fail(__LINE__);
     if (!stage(Transform2D{{}, {5, 0}}) || s.pending.size() != 2 ||
         !s.pending.contains({bone, AnimationChannel::translation_x})) return fail(__LINE__);
+    // A turned parent leaves a rounding error in the position, which must not become a key. A tiny real move does.
+    const auto drifted = Transform2D::from_components({4e-14, -7e-15}, 0.4, {1, 1});
+    if (!stage(drifted) || s.pending.size() != 1 || !s.pending.contains({bone, AnimationChannel::rotation}) ||
+        !stage(Transform2D{{}, {1e-6, 0}}) || s.pending.size() != 2) return fail(__LINE__);
     if (!stage(Transform2D::from_components({}, 0, {2, 1})) || s.pending.size() != 2 ||
         !s.pending.contains({bone, AnimationChannel::scale_x})) return fail(__LINE__);
     s.discard_pending();

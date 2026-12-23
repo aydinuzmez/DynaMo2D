@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rotating a bone under a turned parent keys only its rotation. A rounding error in the position used to add Local X and Local Y keys as well.
 - **Undo** and **Redo** name what the step changed, such as **Undo Edit Slot** or **Undo Transform Bones**, and their buttons show the same text.
 - The left panel is called **Hierarchy**. It was **Rig hierarchy**.
 - Undo keeps only the changed parts of an animation, so long clips also reach 1000 steps.
