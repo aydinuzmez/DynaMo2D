@@ -5,11 +5,13 @@
 #include "animation_panel.hpp"
 #include "dock_tab_header.hpp"
 #include "property_rows.hpp"
+#include "skill_section.hpp"
 
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -148,6 +150,8 @@ void AgentPanel::build_connection(QWidget& content) {
         return proposal ? std::optional{ProposalList::current(viewport_.own_document(), *proposal)} : std::nullopt;
     };
     link_->changed = [this] { refresh_connection(); };
+    link_->skills = [this] { return skills_->available(); };
+    link_->analyzed = [this](AgentAnalysis analysis) { show_analysis(analysis); };
     connections_ = new QCheckBox(QStringLiteral("Allow agents to connect"), &content);
     connections_->setObjectName("dynamo.agent.connections");
     connections_->setToolTip(QStringLiteral("Programs on this computer can ask to read the open project. You allow each one."));
@@ -192,7 +196,62 @@ void AgentPanel::build_connection(QWidget& content) {
     help->hide();
     column_->addWidget(toggle);
     column_->addWidget(help);
+
+    skills_ = new SkillSection(&content);
+    column_->addWidget(skills_);
+    analysis_ = new QWidget(&content);
+    analysis_->setObjectName("dynamo.agent.analysis");
+    analysis_rows_ = new QVBoxLayout(analysis_);
+    analysis_rows_->setContentsMargins(12, 0, 0, 0);
+    analysis_rows_->setSpacing(6);
+    analysis_toggle_ = inspector::section_toggle(QStringLiteral("Analysis"), *analysis_, content);
+    analysis_toggle_->setObjectName("dynamo.agent.analysis.toggle");
+    column_->addWidget(analysis_toggle_);
+    column_->addWidget(analysis_);
+    clear_analysis();
     refresh_connection();
+}
+
+void AgentPanel::clear_analysis() {
+    while (auto* item = analysis_rows_->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    // Nothing to open before an agent sent one.
+    analysis_toggle_->hide();
+    analysis_->hide();
+}
+
+void AgentPanel::show_analysis(const AgentAnalysis& analysis) {
+    clear_analysis();
+    const auto add = [this](const QString& text, const char* name, const char* style) {
+        auto* label = plain_label(text, analysis_);
+        label->setObjectName(QString::fromLatin1(name));
+        label->setStyleSheet(QString::fromLatin1(style));
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        analysis_rows_->addWidget(label);
+    };
+    if (!analysis.questions.isEmpty()) {
+        add(QStringLiteral("Questions for you. Answer in %1.").arg(analysis.source), "dynamo.agent.analysis.ask", "font-weight: 600; color: #ffb870;");
+        for (const auto& question : analysis.questions) add(question, "dynamo.agent.analysis.question", "");
+    }
+    for (const auto& [title, text] : analysis.points) {
+        add(title, "dynamo.agent.analysis.title", "color: #9aa7b5;");
+        add(text, "dynamo.agent.analysis.text", "");
+    }
+    add(QStringLiteral("From %1. DynaMo cannot check these answers.").arg(analysis.source), "dynamo.agent.analysis.source", "color: #9aa7b5;");
+    const auto heading = QStringLiteral("Analysis: ") + (analysis.clip.size() > 40 ? analysis.clip.left(39) + QChar(0x2026) : analysis.clip);
+    analysis_toggle_->setText(QString(heading).replace('&', QStringLiteral("&&")));
+    analysis_toggle_->setAccessibleName(heading + QStringLiteral(" section"));
+    analysis_toggle_->show();
+    // Questions wait for the animator. Without them the section keeps the state that the animator chose.
+    if (!analysis.questions.isEmpty()) {
+        analysis_toggle_->setChecked(true);
+        show();
+        raise();
+        say(QStringLiteral("The agent has questions. They are in the Agent panel."));
+    }
+    analysis_->setVisible(analysis_toggle_->isChecked());
 }
 
 void AgentPanel::allow_connections(bool allowed, const std::filesystem::path& folder) {
@@ -279,7 +338,11 @@ void AgentPanel::sync() {
     if (viewport_.previewing_project()) return;
     const auto session = viewport_.project_session();
     const auto revision = viewport_.document().revision();
+    const auto path = viewport_.project_path();
+    skills_->open(viewport_.document().id(), path.isEmpty() ? std::filesystem::path{}
+                                                            : std::filesystem::path(QFileInfo(path).absolutePath().toStdString()));
     if (session != session_) {
+        clear_analysis();
         proposals_.clear();
         link_->project_changed();
         build_cards();

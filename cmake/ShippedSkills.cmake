@@ -13,5 +13,5 @@ function(dynamo_shipped_skills output)
         math(EXPR index "${index} + 1")
     endforeach()
     file(CONFIGURE OUTPUT "${output}" CONTENT
-"#include \"shipped_skills.hpp\"\n\nnamespace foundation {\nnamespace {\n${arrays}constexpr std::span<const unsigned char> skills[]{\n${entries}};\n} // namespace\nstd::span<const std::span<const unsigned char>> shipped_skills() { return skills; }\n} // namespace foundation\n" @ONLY)
+"#include \"skills.hpp\"\n\nnamespace foundation {\nnamespace {\n${arrays}constexpr std::span<const unsigned char> skills[]{\n${entries}};\n} // namespace\nstd::span<const std::span<const unsigned char>> shipped_skills() { return skills; }\n} // namespace foundation\n" @ONLY)
 endfunction()

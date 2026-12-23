@@ -118,7 +118,7 @@ target_link_libraries(foundation_editor PRIVATE foundation_core foundation_rende
 foundation_target(foundation_editor)
 target_compile_definitions(foundation_editor PRIVATE QT_NO_KEYWORDS)
 if(TARGET foundation_format)
-    target_sources(foundation_editor PRIVATE application/runtime_preview.cpp application/agent_panel.cpp application/agent_link.cpp application/agent_panel_smoke.cpp)
+    target_sources(foundation_editor PRIVATE application/runtime_preview.cpp application/agent_panel.cpp application/agent_link.cpp application/skill_section.cpp application/agent_panel_smoke.cpp)
     target_link_libraries(foundation_editor PRIVATE foundation_format foundation_mcp)
     target_compile_definitions(foundation_editor PRIVATE FOUNDATION_VIEWPORT_FORMAT)
 endif()

@@ -2,6 +2,7 @@
 
 #include "../viewport/viewport.hpp"
 #include "agent_commands.hpp"
+#include "agent_text.hpp"
 #include "foundation/project_format.hpp"
 
 #include <QFileInfo>
@@ -16,14 +17,6 @@ using Json = nlohmann::json;
 /// Before the animator allowed a program, it can only say its name.
 constexpr std::size_t max_greeting = 4096, max_request = 16 * 1024 * 1024;
 constexpr std::size_t max_details = 64 * 1024;
-
-/// Text of another program on one line, without signs that change how the text around it looks.
-QString shown_text(const std::string& text, qsizetype length) {
-    QString result;
-    for (const auto sign : QString::fromStdString(text).simplified())
-        if (sign.isPrint() || sign.isSurrogate()) result += sign;
-    return result.size() > length ? result.left(length - 1) + QChar(0x2026) : result;
-}
 
 /// The end of the connection notifier runs inside its own signal, so it is removed later.
 struct Later { void operator()(QSocketNotifier* object) const {
@@ -171,7 +164,7 @@ std::string AgentLink::answer(Connection& connection, const std::string& line) {
         const auto op = request.at("op").get<std::string>();
         if (op == "hello") {
             if (client.name.isEmpty()) {
-                client.name = shown_text(request.at("name").get<std::string>(), 60);
+                client.name = one_line(request.at("name").get<std::string>(), 60);
                 if (client.name.isEmpty()) client.name = QStringLiteral("Unnamed program");
                 if (changed) changed();
             }
@@ -199,7 +192,7 @@ std::string AgentLink::answer(Connection& connection, const std::string& line) {
             const auto& text = request.at("commands").get_ref<const std::string&>();
             auto commands = decode_agent_commands(text);
             if (!commands) return problem(commands.error().detail);
-            const auto title = shown_text(request.at("title").get<std::string>(), 160).toStdString();
+            const auto title = one_line(request.at("title").get<std::string>(), 160).toStdString();
             if (title.empty()) return problem("The proposal needs a title.");
             auto details = text.size() <= max_details ? Json::parse(text).dump(2)
                                                       : std::to_string(commands->size()) + " commands, too long to show";
@@ -207,6 +200,32 @@ std::string AgentLink::answer(Connection& connection, const std::string& line) {
             if (!id) return problem(id.error().detail);
             connection.offers.push_back({*id, title, {}});
             return Json{{"proposal", *id}}.dump();
+        }
+        if (op == "skills") {
+            auto list = Json::array();
+            for (const auto& [name, skill] : skills())
+                list.push_back({{"name", name}, {"version", skill.version}, {"description", skill.description},
+                                {"dependencies", skill.dependencies}, {"prompt", skill.prompt}});
+            return Json{{"skills", std::move(list)}}.dump();
+        }
+        if (op == "analysis") {
+            const auto& data = request.at("analysis");
+            const auto text = [&](const char* name) { return one_line(data.at(name).get<std::string>(), 2000); };
+            AgentAnalysis report{client.name, text("clip"), {}, {}};
+            const auto basis = data.at("view_basis").get<std::string>();
+            const auto view = text("view").replace('_', ' ') + (basis == "animator" ? QStringLiteral(", from the animator")
+                                                               : basis == "images"  ? QStringLiteral(", from the images")
+                                                                                    : QStringLiteral(", a guess"));
+            report.points = {{QStringLiteral("Action"), text("action")},           {QStringLiteral("View"), view},
+                             {QStringLiteral("Character"), text("character")},     {QStringLiteral("Style"), text("style")},
+                             {QStringLiteral("Rig"), text("rig_findings")},        {QStringLiteral("Missing"), text("missing")},
+                             {QStringLiteral("Deformation"), text("deformation")}, {QStringLiteral("Plan"), text("plan")}};
+            for (const auto& question : data.value("questions", Json::array())) {
+                if (report.questions.size() == 20) break;
+                report.questions.append(one_line(question.get<std::string>(), 500));
+            }
+            analyzed(std::move(report));
+            return Json::object().dump();
         }
         if (op == "proposals") {
             auto list = Json::array();

@@ -1,6 +1,6 @@
 # Agent panel
 
-Status: slices 1 and 3 are implemented and pass background tests on macOS. They have not been tried in a window or with a real agent. Slices 2 and 4 are a draft for owner review. This page details the [Agent panel](EDITOR_LAYOUT.md#agent-panel) of the editor layout and depends on Phase 09.
+Status: slices 1 and 3, and the skill list of slice 2, are implemented and pass background tests on macOS. They have not been tried in a window or with a real agent. The rest of slice 2 and slice 4 are a draft for owner review. This page details the [Agent panel](EDITOR_LAYOUT.md#agent-panel) of the editor layout and depends on Phase 09.
 
 ## Purpose
 
@@ -93,6 +93,16 @@ Slice 1 is useful without an agent and tests the hardest part first.
 - The Python console feeds the panel. The first comment line of a script names the proposal. Connected agents are the other source since slice 3.
 - Open: the editor does not show the name of an Undo step yet, and nobody has tried the keyboard order or a screen reader.
 
+### Skills and analysis as built
+
+- **Skills** lists the three drafts of DynaMo and the manifests in the `.dynamo-skills` folder next to the project file. **Read** opens the text in place.
+- Skills of DynaMo start on, and skills of the project start off. The editor keeps the switches for each project in its own settings, not in the project file. When the file of a project skill changes, it turns off again.
+- A skill whose needs are off is not used and says so. Its own switch stays, so it returns with them.
+- A connected agent gets only the skills that are on and usable. Before a connection it can read the drafts of DynaMo, whatever the switches say. A script is marked, never runs and is not sent.
+- A file that cannot be read, or that takes the name of another skill, is left out and the section says so.
+- **Analysis** shows the last analysis that an agent submitted, with its questions first. It is hidden until there is one and goes away with the project. Questions open the panel. The panel says that DynaMo cannot check the answers.
+- Open: **Add skill** does not exist yet. A project skill is a file that you write yourself.
+
 ### Slice 3 as built
 
 - **Allow agents to connect** is off at every start. While it is on, a program can ask. It says its name, and the panel opens with **Allow** and **Refuse**. Before Allow a program gets nothing except that it has to wait.
@@ -104,11 +114,11 @@ Slice 1 is useful without an agent and tests the hardest part first.
 - A proposal can contain new objects, new names, changed rig parts and keys. The connection refuses every other command, including deletion, files and settings.
 - When the project changes, the agent gets the new state with its next request, and its unfinished plan is withdrawn. During a preview it still reads the project, not the copy.
 - At most four programs are connected. If two editor windows allow agents, the agent is told to ask for one.
-- The server tells the agent to read the skills first and carries the three drafts of `mcp/skills`. The panel does not list them yet, and does not show the analysis.
+- The server tells the agent to read the skills first and carries the three drafts of `mcp/skills`.
 - Open: Windows has no connection yet. The commands have not been run against an installed Claude Code or Codex.
 
 ## Owner decisions
 
 1. **Where the conversation happens.** Decided on 2026-12-23: outside DynaMo, in a program such as Claude or Codex. DynaMo shows the proposals.
 2. **Apply without asking.** Decided on 2026-12-23: never. Every change waits for Apply, also a small one.
-3. **Phase.** Decided on 2026-12-23: slice 1 starts now. The owner started slice 3 on the same day. Slices 2 and 4 stay recommended for Phase 09. The v1.0 scope does not change until the owner approves it.
+3. **Phase.** Decided on 2026-12-23: slice 1 starts now. The owner started slice 3 and the skill list on the same day. The rest stays recommended for Phase 09. The v1.0 scope does not change until the owner approves it.

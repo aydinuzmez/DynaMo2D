@@ -104,7 +104,7 @@ if((FOUNDATION_EDITOR OR FOUNDATION_MCP) AND TARGET foundation_format)
     include(cmake/ShippedSkills.cmake)
     dynamo_shipped_skills("${CMAKE_CURRENT_BINARY_DIR}/shipped_skills.cpp")
     add_library(foundation_mcp STATIC engine/platform/mcp_server.cpp engine/platform/mcp_animation.cpp engine/platform/mcp_view.cpp
-        engine/platform/agent_client.cpp engine/platform/agent_commands.cpp "${CMAKE_CURRENT_BINARY_DIR}/shipped_skills.cpp"
+        engine/platform/agent_client.cpp engine/platform/agent_commands.cpp engine/platform/skills.cpp "${CMAKE_CURRENT_BINARY_DIR}/shipped_skills.cpp"
         engine/platform/local_socket_$<IF:$<PLATFORM_ID:Windows>,windows,posix>.cpp)
     target_include_directories(foundation_mcp PUBLIC engine/platform)
     target_link_libraries(foundation_mcp PUBLIC foundation_format nlohmann_json::nlohmann_json PRIVATE foundation_png)

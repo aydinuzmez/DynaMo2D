@@ -2,8 +2,11 @@
 #include "foundation/project_format.hpp"
 #include "local_socket.hpp"
 #include "mcp_animation.hpp"
+#include "skills.hpp"
 
 #include <gtest/gtest.h>
+
+#include <fstream>
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -146,11 +149,49 @@ TEST(AgentCommands, RefuseEverythingElse) {
     EXPECT_FALSE(decode_agent_commands(many + "]"));
 }
 
+TEST(Skills, NeedTheirVersionsAndNoCircles) {
+    const auto shipped = read_shipped_skills();
+    ASSERT_EQ(shipped.size(), 3U);
+    EXPECT_EQ(usable_skills(shipped), shipped);
+    auto chosen = shipped;
+    chosen.at("animation-principles").version = "2";
+    EXPECT_EQ(usable_skills(chosen).size(), 2U);
+    chosen.erase("animation-analysis");
+    EXPECT_TRUE(usable_skills(chosen).empty());
+    Skills circle;
+    ASSERT_TRUE(add_skill(circle, R"({"name":"a","version":"1","prompt":"A","dependencies":{"b":"1"}})"));
+    ASSERT_TRUE(add_skill(circle, R"({"name":"b","version":"1","prompt":["B","C"],"dependencies":{"a":"1"}})"));
+    EXPECT_EQ(circle.at("b").prompt, "B\nC\n");
+    EXPECT_TRUE(usable_skills(circle).empty());
+    EXPECT_FALSE(add_skill(circle, R"({"name":"a","version":"1","prompt":"Again"})"));
+    for (const auto* text : {"", "[]", R"({"name":"","version":"1","prompt":"A"})", R"({"name":"c","version":1,"prompt":"A"})",
+                             R"({"name":"c","version":"1"})", R"({"name":"c","version":"1","prompt":[1]})"})
+        EXPECT_FALSE(add_skill(circle, text)) << text;
+}
+
 #ifndef _WIN32
 struct Folder {
     std::filesystem::path path = std::filesystem::temp_directory_path() / ("dynamo-link-" + std::to_string(getpid()));
     ~Folder() { std::filesystem::remove_all(path); }
 };
+
+TEST(Skills, ReadPlainFilesOfTheProjectFolderOnly) {
+    const Folder project;
+    const auto folder = project.path / ".dynamo-skills";
+    ASSERT_TRUE(std::filesystem::create_directory(project.path));
+    EXPECT_TRUE(project_skill_files(project.path)->empty());
+    ASSERT_TRUE(std::filesystem::create_directory(folder));
+    std::ofstream(folder / "b.json") << "B";
+    std::ofstream(folder / "a.json") << std::string(64 * 1024 + 1, 'a');
+    std::ofstream(folder / "note.txt") << "No skill";
+    const auto files = project_skill_files(project.path);
+    ASSERT_TRUE(files);
+    ASSERT_EQ(files->size(), 2U);
+    EXPECT_FALSE(read_skill_file(files->at(0)));
+    EXPECT_EQ(read_skill_file(files->at(1)), "B");
+    std::filesystem::create_symlink(folder / "b.json", folder / "c.json");
+    EXPECT_FALSE(project_skill_files(project.path));
+}
 
 TEST(LocalSocket, ConnectsInAPrivateFolderOnly) {
     const Folder folder;

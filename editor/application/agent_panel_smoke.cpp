@@ -4,6 +4,7 @@
 #include "agent_link.hpp"
 #include "animation_panel.hpp"
 #include "foundation/project_format.hpp"
+#include "skill_section.hpp"
 #ifdef FOUNDATION_PYTHON
 #include "python_console.hpp"
 #endif
@@ -11,16 +12,21 @@
 #include <QCheckBox>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QSettings>
 #include <QTemporaryDir>
+#include <QToolButton>
 
 namespace foundation {
 
@@ -71,6 +77,56 @@ class Agent {
     bool instructed_{};
 };
 
+/// The skill list decides what the connected agent can read. Skills of the project wait for the animator.
+int exercise_skills(AgentPanel& panel, const QString& project_folder, Agent& agent) {
+    const auto readable = [&] {
+        QStringList names;
+        for (const auto& item : agent.read("read_skill")["skills"].toArray()) names.append(item.toObject()["name"].toString());
+        return names.join(',');
+    };
+    const auto box = [&](const char* name) -> QCheckBox* {
+        for (auto* found : panel.skills().findChildren<QCheckBox*>("dynamo.agent.skill"))
+            if (!found->parentWidget()->isHidden() && found->property("dynamo.skill") == QString::fromLatin1(name)) return found;
+        return nullptr;
+    };
+    const auto note = [&](const char* name) { return box(name)->parentWidget()->findChild<QLabel*>("dynamo.agent.skill.note")->text(); };
+    const auto write = [&](const char* file, const QByteArray& text) {
+        QFile out(project_folder + "/.dynamo-skills/" + file);
+        return out.open(QIODevice::WriteOnly) && out.write(text) == text.size();
+    };
+    const QString shipped = "animation-analysis,animation-principles,walk-cycle";
+    const QString all = "animation-analysis,animation-principles,style & more,walk-cycle";
+    if (readable() != shipped || !box("walk-cycle") || !box("walk-cycle")->isChecked()) return __LINE__;
+    // A project skill is listed, but the agent gets it only after the animator turned it on.
+    const QByteArray style = R"json({"name":"style & more","version":"1","prompt":"Snappy poses.","script":"submit([])","dependencies":{"walk-cycle":"1"}})json";
+    if (!QDir().mkpath(project_folder + "/.dynamo-skills") || !write("style.json", style)) return __LINE__;
+    if (readable() != shipped || !box("style & more") || box("style & more")->isChecked()) return __LINE__;
+    if (box("style & more")->text() != "style && more" || !note("style & more").contains("script never runs")) return __LINE__;
+    box("style & more")->click();
+    if (readable() != all) return __LINE__;
+    const auto text = agent.read("read_skill", {{"name", "style & more"}});
+    if (agent.failed || text["text"] != "Snappy poses." || text.contains("script")) return __LINE__;
+    // Without the principles, the skills that need them are not used. Their own switches stay.
+    box("animation-principles")->click();
+    if (readable() != "animation-analysis" || !box("walk-cycle")->isChecked() ||
+        !note("walk-cycle").contains("needs animation-principles") || !note("style & more").contains("needs walk-cycle")) return __LINE__;
+    if (agent.call("read_skill", {{"name", "walk-cycle"}}); !agent.failed) return __LINE__;
+    box("animation-principles")->click();
+    if (readable() != all) return __LINE__;
+    // Another text under the same name needs another permission.
+    if (!write("style.json", QByteArray(style).replace("Snappy", "Other")) || readable() != shipped || box("style & more")->isChecked()) return __LINE__;
+    // A project cannot replace a skill of DynaMo.
+    if (panel.findChild<QLabel*>("dynamo.agent.skills.problem")) return __LINE__;
+    if (!write("walk.json", R"({"name":"walk-cycle","version":"1","prompt":"Replaced"})")) return __LINE__;
+    if (agent.call("read_skill", {{"name", "walk-cycle"}}).contains("Replaced") || agent.failed ||
+        !panel.findChild<QLabel*>("dynamo.agent.skills.problem")) return __LINE__;
+    // The text opens in place.
+    auto* row = box("walk-cycle")->parentWidget();
+    row->findChild<QToolButton*>("dynamo.agent.skill.read")->click();
+    const auto* shown = row->findChild<QPlainTextEdit*>("dynamo.agent.skill.text");
+    return shown->isHidden() || !shown->toPlainText().startsWith("# ") ? __LINE__ : 0;
+}
+
 /// A connected agent reads, waits for Allow, proposes, and learns about the decision. Returns the line that failed.
 int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& folder, const QString& path, Agent& agent) {
     const auto button = [&](const char* name) -> QPushButton* {
@@ -106,6 +162,8 @@ int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& fo
             if (item.toObject()["name"] == "Arm") return item.toObject()["id"].toString();
         return QString{};
     }();
+    if (const auto line = exercise_skills(panel, QFileInfo(path).absolutePath(), agent)) return line;
+
     // Images are a permission of their own.
     const QJsonObject look{{"clip", walk}, {"frames", QJsonArray{0}}, {"bones", true}, {"focus", QJsonArray{arm}}};
     if (!agent.call("view_frames", look).contains("Images") || !agent.failed) return __LINE__;
@@ -114,8 +172,9 @@ int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& fo
     if (agent.call("view_frames", look); agent.failed) return __LINE__;
 
     // A plan stays with the agent until it is proposed. The project does not change before Apply.
-    const auto analyze = [&](const QString& clip) {
-        QJsonObject analysis{{"rig", rig["rig"]}, {"clip", clip}, {"view", "side"}, {"view_basis", "animator"}};
+    const auto analyze = [&](const QString& clip, const QJsonArray& questions = {}) {
+        QJsonObject analysis{{"rig", rig["rig"]}, {"clip", clip}, {"view", "three_quarter"}, {"view_basis", "guess"}, {"questions", questions}};
+        if (questions.isEmpty()) analysis["view_basis"] = "animator";
         for (const auto* point : {"action", "character", "style", "rig_findings", "missing", "deformation", "plan"}) analysis[point] = "Test answer";
         agent.call("submit_analysis", analysis);
         return !agent.failed;
@@ -123,7 +182,21 @@ int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& fo
     const auto keys = [&](double value) {
         return QJsonArray{QJsonObject{{"keys", QJsonArray{QJsonObject{{"part", arm}, {"channel", "rotation"}, {"frame", 6}, {"value", value}}}}}};
     };
-    if (arm.isEmpty() || !analyze(walk)) return __LINE__;
+    // The analysis is on the panel before the first proposal, and its questions open it.
+    const auto lines = [&](const char* name) {
+        QStringList texts;
+        for (const auto* label : panel.findChildren<QLabel*>(QString::fromLatin1(name))) texts.append(label->text());
+        return texts;
+    };
+    const auto* heading = panel.findChild<QToolButton*>("dynamo.agent.analysis.toggle");
+    const auto* report = panel.findChild<QWidget*>("dynamo.agent.analysis");
+    if (!heading->isHidden() || !report->isHidden()) return __LINE__;
+    panel.hide();
+    if (!analyze(walk, {"Is this a <b>calm</b> walk?"}) || panel.isHidden() || report->isHidden() || heading->text() != "Analysis: Walk") return __LINE__;
+    if (lines("dynamo.agent.analysis.question") != QStringList{"Is this a <b>calm</b> walk?"} ||
+        lines("dynamo.agent.analysis.title").size() != 8 || lines("dynamo.agent.analysis.text")[1] != "three quarter, a guess") return __LINE__;
+    if (arm.isEmpty() || !analyze(walk) || !lines("dynamo.agent.analysis.question").isEmpty() ||
+        lines("dynamo.agent.analysis.text")[1] != "three quarter, from the animator") return __LINE__;
     const auto revision = viewport.own_document().revision();
     auto plan = agent.read("preview_animation", {{"clip", walk}, {"steps", keys(40)}});
     if (agent.failed || !panel.proposals().items().empty()) return __LINE__;
@@ -163,6 +236,7 @@ int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& fo
     // Another project needs another permission.
     if (!viewport.open_project(path)) return __LINE__;
     panel.sync();
+    if (!heading->isHidden() || !report->isHidden() || !lines("dynamo.agent.analysis.text").isEmpty()) return __LINE__;
     if (!agent.call("read_rig").contains("not allowed") || !agent.failed || !button("dynamo.agent.refuse")) return __LINE__;
     button("dynamo.agent.refuse")->click();
     if (!agent.call("read_rig").contains("refused") || !agent.failed || !panel.link().clients().empty()) return __LINE__;
@@ -208,6 +282,7 @@ int run_agent_panel_smoke() {
     AnimationPanel animation(window, *viewport, actions);
     viewport->use_animation_panel(animation);
     AgentPanel panel(window, *viewport, animation);
+    panel.skills().use_settings(std::make_unique<QSettings>(files.filePath("settings.ini"), QSettings::IniFormat));
     animation.refresh();
     if (!panel.isHidden() || !panel.bar().isHidden()) return fail(__LINE__);
     const auto cards = [&](const char* name) {

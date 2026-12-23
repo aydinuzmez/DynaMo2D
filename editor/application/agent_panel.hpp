@@ -20,6 +20,8 @@ class QVBoxLayout;
 namespace foundation {
 
 class AgentLink;
+struct AgentAnalysis;
+class SkillSection;
 class AnimationPanel;
 class Viewport;
 
@@ -59,6 +61,9 @@ class AgentPanel final : public QDockWidget {
     /// Lets programs of this user ask for the project, or ends every connection. The folder is where they look for it.
     void allow_connections(bool allowed, const std::filesystem::path& folder);
     [[nodiscard]] AgentLink& link() const noexcept { return *link_; }
+    [[nodiscard]] SkillSection& skills() const noexcept { return *skills_; }
+    /// Shows what an agent found out about a clip, in place of the analysis before. Questions open the panel.
+    void show_analysis(const AgentAnalysis& analysis);
 
     [[nodiscard]] const ProposalList& proposals() const noexcept { return proposals_; }
     [[nodiscard]] ProposalId previewed() const noexcept { return previewed_; }
@@ -79,6 +84,7 @@ class AgentPanel final : public QDockWidget {
     void build_connection(QWidget& content);
     /// Shows who asks and who reads the project.
     void refresh_connection();
+    void clear_analysis();
     void build_cards();
     void refresh_cards();
     void add_card(const Proposal& proposal);
@@ -99,6 +105,10 @@ class AgentPanel final : public QDockWidget {
     QVBoxLayout* clients_{};
     std::vector<QWidget*> client_rows_;
     std::size_t waiting_clients_{};
+    SkillSection* skills_{};
+    QToolButton* analysis_toggle_{};
+    QWidget* analysis_{};
+    QVBoxLayout* analysis_rows_{};
     QVBoxLayout* column_{};
     QLabel* empty_{};
     std::vector<Card> cards_;

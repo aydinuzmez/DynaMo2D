@@ -2,8 +2,10 @@
 
 #include "foundation/proposals.hpp"
 #include "local_socket.hpp"
+#include "skills.hpp"
 
 #include <QObject>
+#include <QStringList>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -13,6 +15,14 @@ class QSocketNotifier;
 namespace foundation {
 
 class Viewport;
+
+/// What an agent found out about a clip before its first proposal, as text for the animator.
+struct AgentAnalysis {
+    QString source, clip;
+    /// A title and an answer for each point.
+    std::vector<std::pair<QString, QString>> points;
+    QStringList questions;
+};
 
 /// Lets agents of the same user read the open project and suggest changes, after the animator allowed each of them.
 /// It answers on the GUI thread and never changes the project. Allowing ends with the connection and with the project.
@@ -48,6 +58,10 @@ class AgentLink final : public QObject {
     std::function<ProjectResult<ProposalId>(ProposalRequest)> propose;
     /// True while the proposal is open and fits the project.
     std::function<std::optional<bool>(ProposalId)> is_current;
+    /// The skills that an agent can read now.
+    std::function<Skills()> skills;
+    /// Receives the analysis of a clip.
+    std::function<void(AgentAnalysis)> analyzed;
     /// Called when a program connects, asks, or leaves.
     std::function<void()> changed;
 

@@ -4,7 +4,7 @@
 #include "agent_commands.hpp"
 #include "mcp_server.hpp"
 #include "mcp_view.hpp"
-#include "shipped_skills.hpp"
+#include "skills.hpp"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -21,7 +21,6 @@ namespace foundation {
 namespace {
 using Json = nlohmann::json;
 constexpr std::string_view uri = "dynamo://project/snapshot";
-constexpr std::size_t max_manifest = 64 * 1024;
 /// Room for the keys of a whole clip.
 constexpr std::size_t max_message = 1024 * 1024;
 
@@ -44,25 +43,12 @@ std::string base64(std::span<const std::uint8_t> bytes) {
     return text;
 }
 
-struct Skill {
-    std::string name, version, prompt, script;
-    std::map<std::string, std::string> dependencies;
-    /// One sentence for lists.
-    std::string description{};
-};
-/// A prompt is one text or a list of its lines, which keeps long skills readable.
-std::string skill_prompt(const Json& prompt) {
-    if (!prompt.is_array()) return prompt.get<std::string>();
-    std::string text;
-    for (const auto& line : prompt) text += line.get<std::string>() + '\n';
-    return text;
-}
 class Session {
 public:
-    Session(std::unique_ptr<Project> project, std::filesystem::path file, bool apply, std::string script_skill, std::map<std::string, Skill> skills)
+    Session(std::unique_ptr<Project> project, std::filesystem::path file, bool apply, std::string script_skill, Skills skills)
         : project_(std::move(project)), file_(std::move(file)), apply_(apply), script_skill_(std::move(script_skill)), skills_(std::move(skills)) {}
     /// A session on the open project of a running editor.
-    Session(std::unique_ptr<mcp::EditorClient> editor, std::map<std::string, Skill> skills)
+    Session(std::unique_ptr<mcp::EditorClient> editor, Skills skills)
         : skills_(std::move(skills)), editor_(std::move(editor)) {}
 
     /// Follows the open project of the editor. The copy here changes only when the project did. A change withdraws the
@@ -117,18 +103,33 @@ public:
                 {"next", "The animator sees it in the Agent panel and decides. Say so, and wait for them."}};
     }
 
+    /// The skills that the animator left on. Without a connection these are the ones that came with DynaMo.
+    Skills available_skills() {
+        if (!editor_) return skills_;
+        Json answer;
+        try {
+            answer = editor_->ask({{"op", "skills"}});
+        } catch (const mcp::Refusal&) {
+            return skills_;
+        }
+        Skills result;
+        for (const auto& manifest : answer.at("skills")) static_cast<void>(add_skill(result, manifest.dump()));
+        return result;
+    }
+
     /// The skills in short, or the text of one.
-    Json read_skill(const Json& args) const {
+    Json read_skill(const Json& args) {
+        const auto available = available_skills();
         if (!args.contains("name")) {
             auto list = Json::array();
-            for (const auto& [name, skill] : skills_)
+            for (const auto& [name, skill] : available)
                 list.push_back({{"name", name}, {"description", skill.description.empty() ? skill.prompt : skill.description},
                                 {"version", skill.version}, {"needs", skill.dependencies}});
             return {{"skills", std::move(list)}};
         }
         const auto name = args.at("name");
-        if (!name.is_string() || !skills_.contains(name.get<std::string>())) throw mcp::Refusal{"There is no such skill."};
-        const auto& skill = skills_.at(name.get<std::string>());
+        if (!name.is_string() || !available.contains(name.get<std::string>())) throw mcp::Refusal{"There is no such skill."};
+        const auto& skill = available.at(name.get<std::string>());
         return {{"name", name}, {"version", skill.version}, {"needs", skill.dependencies}, {"text", skill.prompt}};
     }
 
@@ -263,6 +264,13 @@ public:
             throw mcp::Refusal{"Expected a list of texts for \"questions\"."};
         if (basis == "guess" && questions.empty())
             throw mcp::Refusal{"The view is a guess. Look at the images or ask the animator about it."};
+        if (editor_) {
+            // The animator reads it in the Agent panel, with names in place of identities.
+            auto shown = args;
+            const auto record = project_->object(parse_object_id(clip));
+            shown["clip"] = record ? record->name : clip;
+            static_cast<void>(editor_->ask({{"op", "analysis"}, {"analysis", std::move(shown)}}));
+        }
         analyzed_.insert({rig, clip});
         return {{"accepted", true}, {"clip", clip}, {"analysis", args},
                 {"next", questions.empty() ? "Show the animator a short report, then propose."
@@ -459,12 +467,15 @@ public:
                                                  {"text", snapshot()}}})}};
         } else if (method == "prompts/list") {
             auto prompts = Json::array();
-            for (const auto& [name, skill] : skills_)
+            for (const auto& [name, skill] : available_skills())
                 prompts.push_back({{"name", name}, {"description",
                     skill.description.empty() ? "Skill version " + skill.version : skill.description + " (version " + skill.version + ")"}});
             result = {{"prompts", std::move(prompts)}};
-        } else if (method == "prompts/get" && params.value("name", Json{}).is_string() && skills_.contains(params.at("name").get<std::string>())) {
-            const auto& skill = skills_.at(params.at("name").get<std::string>());
+        } else if (method == "prompts/get" && params.value("name", Json{}).is_string()) {
+            const auto available = available_skills();
+            const auto found = available.find(params.at("name").get<std::string>());
+            if (found == available.end()) { error(-32602, "There is no such skill"); return; }
+            const auto& skill = found->second;
             result = {{"messages", Json::array({{{"role", "user"}, {"content", {{"type", "text"}, {"text", skill.prompt}}}}})}};
         } else if (method == "tools/list") {
             const auto tool = [](const char* name, const char* description, Json properties, Json required) {
@@ -656,7 +667,7 @@ private:
     std::filesystem::path file_;
     bool apply_{};
     std::string script_skill_;
-    std::map<std::string, Skill> skills_;
+    Skills skills_;
     /// The running editor that has the project. Without one the project comes from `file_`.
     std::unique_ptr<mcp::EditorClient> editor_;
     std::uint64_t open_session_{};
@@ -683,26 +694,12 @@ private:
     bool ready_{};
 };
 
-std::map<std::string, Skill> basic_skills() {
+Skills basic_skills() {
     return {
         {"technical", {"technical", "1", "Inspect the project structure before proposing changes.", {}, {}}},
         {"artistic", {"artistic", "1", "Describe the intended animation pose and timing before editing.", {}, {}}},
         {"evaluation", {"evaluation", "1", "Inspect the current project and report observable results.", {}, {}}},
         {"refinement", {"refinement", "1", "Propose a small revision and preview its commands before Apply.", {}, {}}}};
-}
-
-bool add_skill(std::map<std::string, Skill>& skills, std::string_view body) {
-    try {
-        const auto entry = project_json::parse(body);
-        Skill skill{entry.at("name").get<std::string>(), entry.at("version").get<std::string>(),
-            skill_prompt(entry.at("prompt")), entry.value("script", std::string{}),
-            entry.value("dependencies", std::map<std::string, std::string>{}), entry.value("description", std::string{})};
-        if (skill.name.empty() || skill.version.empty() || skills.contains(skill.name)) return false;
-        const auto name = skill.name;
-        skills.emplace(name, std::move(skill));
-        return true;
-    } catch (const project_json::BadInput&) { return false; }
-      catch (const Json::exception&) { return false; }
 }
 
 /// Answers the requests on standard input, one in each line.
@@ -729,10 +726,7 @@ int serve(Session& session) {
 } // namespace
 
 int mcp_live(const std::filesystem::path& folder) {
-    auto skills = basic_skills();
-    for (const auto text : shipped_skills())
-        if (!add_skill(skills, {reinterpret_cast<const char*>(text.data()), text.size()})) return 2;
-    Session session(std::make_unique<mcp::EditorClient>(folder), std::move(skills));
+    Session session(std::make_unique<mcp::EditorClient>(folder), read_shipped_skills());
     return serve(session);
 }
 
@@ -744,13 +738,8 @@ int mcp_server(int argc, char** argv) {
     std::string script_skill;
     auto skills = basic_skills();
     const auto load_skill = [&](const std::filesystem::path& manifest) {
-        std::ifstream input(manifest, std::ios::binary);
-        std::string body(max_manifest + 1, '\0');
-        if (!input) return false;
-        input.read(body.data(), static_cast<std::streamsize>(body.size()));
-        if (input.bad() || input.gcount() > static_cast<std::streamsize>(max_manifest)) return false;
-        body.resize(static_cast<std::size_t>(input.gcount()));
-        return add_skill(skills, body);
+        const auto body = read_skill_file(manifest);
+        return body && add_skill(skills, *body);
     };
     for (int i = 3; i < argc; ++i) {
         const std::string_view option(argv[i]);
@@ -760,32 +749,15 @@ int mcp_server(int argc, char** argv) {
         else if (option == "--skill" && i + 1 < argc) {
             if (!load_skill(argv[++i])) return 2;
         } else if (option == "--project-skills") {
-            const auto folder = file.parent_path() / ".dynamo-skills";
-            std::error_code error;
-            const auto status = std::filesystem::symlink_status(folder, error);
-            if (error || !std::filesystem::is_directory(status)) return 2;
-            std::vector<std::filesystem::path> manifests;
-            for (auto iter = std::filesystem::directory_iterator(folder, error);
-                 !error && iter != std::filesystem::directory_iterator{}; iter.increment(error)) {
-                if (iter->path().extension() != ".json") continue;
-                if (!std::filesystem::is_regular_file(iter->symlink_status(error)) || error ||
-                    manifests.size() >= 64) return 2;
-                manifests.push_back(iter->path());
-            }
-            if (error) return 2;
-            std::ranges::sort(manifests);
-            for (const auto& manifest : manifests)
+            const auto manifests = project_skill_files(file.parent_path());
+            if (!manifests || !std::filesystem::is_directory(file.parent_path() / ".dynamo-skills")) return 2;
+            for (const auto& manifest : *manifests)
                 if (!load_skill(manifest)) return 2;
         } else return 2;
     }
-    for (const auto& [name, skill] : skills) {
-        for (const auto& [dependency, version] : skill.dependencies) {
-            const auto found = skills.find(dependency);
-            if (dependency == name || found == skills.end() || found->second.version != version) {
-                std::cerr << "Unresolved skill dependency.\n";
-                return 2;
-            }
-        }
+    if (usable_skills(skills).size() != skills.size()) {
+        std::cerr << "Unresolved skill dependency.\n";
+        return 2;
     }
 #ifndef FOUNDATION_PYTHON
     if (!script_skill.empty()) { std::cerr << "Skill scripts require Python support.\n"; return 2; }
