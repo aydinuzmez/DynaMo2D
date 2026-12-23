@@ -6938,6 +6938,8 @@ bool AnimationPanel::exercise_row_controls() {
         return s.curve->low < low && s.curve->high > high && s.curve->high - s.curve->low < (high - low) * 1.2 + 0.3;
     };
     if (!fits(x, 0, 10) || !fits(turn, 0, 90) || !fits(alpha, 1, 1)) return fail(__LINE__);
+    s.seek(end / 2);
+    s.draw();
     drag(order, reach + 25);
     pointer(order, QEvent::MouseButtonRelease, reach + 25);
     if (state(order).value != "2" || !s.actions.invoke("history.undo") || !s.pending.empty()) return fail(__LINE__);
