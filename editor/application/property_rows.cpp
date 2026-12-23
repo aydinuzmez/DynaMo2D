@@ -446,4 +446,20 @@ std::vector<QWidget*> PropertyRows::focus_order() const {
     return order;
 }
 
+std::optional<double> parse_number(QString text) {
+    bool valid = false;
+    const auto value = text.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&valid);
+    return valid && std::isfinite(value) ? std::optional(value) : std::nullopt;
+}
+
+void TextField::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Escape && isModified()) {
+        revert();
+        event->accept();
+        return;
+    }
+    QLineEdit::keyPressEvent(event);
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) event->accept();
+}
+
 } // namespace foundation::inspector

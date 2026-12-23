@@ -30,6 +30,19 @@ class PropertySpinBox final : public QDoubleSpinBox {
     QString textFromValue(double value) const override;
 };
 
+/// Accepts both decimal marks, so a typed point never turns 1.5 into 15.
+[[nodiscard]] std::optional<double> parse_number(QString text);
+
+/// A text field of a section. Escape drops the typed text through `revert`.
+class TextField final : public QLineEdit {
+  public:
+    using QLineEdit::QLineEdit;
+    std::function<void()> revert;
+
+  protected:
+    void keyPressEvent(QKeyEvent* event) override;
+};
+
 /// Drag a label to preview a value. Release applies it and Escape cancels it.
 class ScrubLabel final : public QLabel {
   public:

@@ -7,7 +7,9 @@
 #include <foundation/audio.hpp>
 #include <QFile>
 #include "animation_panel.hpp"
+#include "event_section.hpp"
 #include "key_section.hpp"
+#include "property_rows.hpp"
 #include "dock_tab_header.hpp"
 #include "menu_organizer.hpp"
 #ifdef FOUNDATION_PYTHON
@@ -254,12 +256,7 @@ bool write_timeline_capture(const QString& path, const QImage& screenshot) {
         file.write(reinterpret_cast<const char*>(png.data()), size) == size && file.commit();
 }
 
-/// Accepts both decimal marks, so a typed point never turns 1.5 into 15.
-std::optional<double> parse_number(QString text) {
-    bool valid = false;
-    const auto value = text.trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&valid);
-    return valid && std::isfinite(value) ? std::optional(value) : std::nullopt;
-}
+using inspector::parse_number;
 
 /// Rotation keys store radians. The editor shows and accepts degrees, as the Inspector does.
 bool shows_degrees(AnimationChannel channel) { return channel == AnimationChannel::rotation; }
@@ -905,6 +902,7 @@ struct AnimationCanvas final : QWidget {
     std::optional<GroupDrag> group_drag;
     std::optional<std::pair<AnimationTick, AnimationTick>> loop_range;
     bool open_key_settings{};
+    bool open_event_settings{};
     QPointF press_point;
     bool scrubbing{};
     bool duplicate_drag{};
@@ -1518,7 +1516,7 @@ struct AnimationCanvas final : QWidget {
         } else if (ripple) {
             drag_delta = time(event->position().x()) - ripple->anchor;
         } else if (event_pressed) {
-            event_drag = time(event->position().x());
+            event_drag = playhead_time(*event);
         } else if (scrubbing) {
             seek(playhead_time(*event));
         } else if (group_drag) {
@@ -1598,8 +1596,10 @@ struct AnimationCanvas final : QWidget {
         }
         if (std::exchange(event_pressed, false)) {
             const auto target = std::exchange(event_drag, std::nullopt);
+            const bool open = std::exchange(open_event_settings, false);
             if (target && outside_clip(event->position().x())) reject_outside_clip(selected_event, *target, false, true);
-            else if (target && selected_event && edit_event) edit_event(*selected_event, time(event->position().x()));
+            else if (target && selected_event && edit_event) edit_event(*selected_event, playhead_time(*event));
+            else if (open && edit_selected) edit_selected();
             return;
         }
         if (std::exchange(scrubbing, false)) return;
@@ -1675,11 +1675,13 @@ struct AnimationCanvas final : QWidget {
         // The second press can still start a drag, so settings open on release.
         mousePressEvent(event);
         open_key_settings = preview || (ripple && ripple->key);
+        open_event_settings = event_pressed;
     }
     void cancel_gesture() {
         ripple.reset();
         group_drag.reset();
         open_key_settings = false;
+        open_event_settings = false;
         event_pressed = false;
         event_drag.reset();
         scrubbing = false;
@@ -1730,6 +1732,7 @@ struct AnimationPanel::State {
     QToolButton* key_details{};
     /// Belongs to the panel until the Inspector takes it.
     QPointer<inspector::KeySection> key_section;
+    QPointer<inspector::EventSection> event_section;
     QLineEdit* filter{};
     QComboBox* property_type{};
     QTreeWidget* hierarchy{};
@@ -2553,6 +2556,7 @@ struct AnimationPanel::State {
     }
     void refresh_key_details() {
         key_section->set(selected_keys.empty() ? std::nullopt : key_view());
+        event_section->set(event_view());
         QString details;
         if (animating() && data && selected_keys.size() == 1) {
             for (const auto& row : data->tracks) {
@@ -3507,119 +3511,67 @@ struct AnimationPanel::State {
         else delete_keys();
     }
 
-    void edit_events() {
+    /// The selected event for the Inspector.
+    std::optional<inspector::EventView> event_view() const {
+        if (!animating() || !data || !timeline->selected_event) return std::nullopt;
+        const auto event = std::ranges::find(data->events, *timeline->selected_event, &AnimationEvent::id);
+        if (event == data->events.end()) return std::nullopt;
+        const auto frame = [this](AnimationTick time) {
+            return frame_text(static_cast<double>(time) * data->frames_per_second / animation_ticks_per_second);
+        };
+        inspector::EventView view{event->id, QString::fromStdString(event->name), frame(event->time), event->payload, {}};
+        for (const auto& row : data->events)
+            view.events.emplace_back(row.id, QStringLiteral("%1 · frame %2").arg(QString::fromStdString(row.name), frame(row.time)));
+        return view;
+    }
+    void select_event(std::uint64_t event) {
+        selected_keys.clear();
+        timeline->selected_event = event;
+        timeline->selection_changed();
+    }
+    /// Changes the selected event as one undo step. Returns the problem, or an empty text.
+    QString write_event(const std::function<void(AnimationEvent&)>& change) {
+        if (!animating() || !data || !timeline->selected_event) return {};
+        auto changed = *data;
+        const auto event = std::ranges::find(changed.events, *timeline->selected_event, &AnimationEvent::id);
+        if (event == changed.events.end()) return {};
+        change(*event);
+        return write_events(std::move(changed));
+    }
+    QString write_events(AnimationDefinition changed) {
+        std::ranges::sort(changed.events, {}, [](const auto& entry) { return std::pair{entry.time, entry.id}; });
+        if (changed.events == data->events) return {};
+        auto& project = viewport.document();
+        const auto result = project.execute(UpdateRig{id, std::move(changed)}, {project.id(), project.revision()});
+        if (!result) return QString::fromStdString(result.error().detail);
+        panel.refresh();
+        return {};
+    }
+    QString set_event_name(const QString& text) {
+        const auto name = text.trimmed().toStdString();
+        if (name.empty()) return QStringLiteral("Enter a name.");
+        return write_event([&](AnimationEvent& event) { event.name = name; });
+    }
+    QString set_event_frame(const QString& text) {
+        const auto position = parse_number(text);
+        const auto tick = position && data ? animation_time(*position, data->frames_per_second) : std::nullopt;
+        if (!tick || *tick < 0 || *tick > data->duration) return QStringLiteral("Enter a frame within the clip.");
+        return write_event([&](AnimationEvent& event) { event.time = *tick; });
+    }
+    /// Adds an event at the playhead, and shows its fields so that a name can be typed at once.
+    void add_event() {
         if (!animating() || !data) return;
         viewport.cancel_input();
-        playback.pause();
-        timer.stop();
+        pause_playback();
         incoming.reset();
-        const auto clip_id = id;
-        const auto session = viewport.project_session();
-        const auto& project = viewport.document();
-        const EditContext context{project.id(), project.revision()};
+        const auto watermark = viewport.document().animation_key_watermark(id);
+        if (watermark == std::numeric_limits<std::uint64_t>::max())
+            return reject_timing("The clip has no remaining event identities.");
         auto changed = *data;
-        const auto playhead = playback.time();
-        const auto watermark = project.animation_key_watermark(clip_id);
-        QDialog dialog(&panel);
-        dialog.setWindowTitle("Animation Events");
-        QFormLayout form(&dialog);
-        QComboBox event, type, boolean;
-        QLineEdit name, tick, value;
-        QLabel feedback;
-        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-        auto* remove = buttons.addButton("Delete Event", QDialogButtonBox::DestructiveRole);
-        event.setObjectName("events.event");
-        name.setObjectName("events.name");
-        tick.setObjectName("events.tick");
-        type.setObjectName("events.type");
-        value.setObjectName("events.value");
-        boolean.setObjectName("events.boolean");
-        event.addItem("New Event at Playhead");
-        for (const auto& row : changed.events)
-            event.addItem(QStringLiteral("%1 — %2 ticks").arg(QString::fromStdString(row.name)).arg(row.time));
-        type.addItems({"None", "Boolean", "Number", "Text"});
-        boolean.addItems({"False", "True"});
-        form.addRow("&Event", &event);
-        form.addRow("&Name", &name);
-        form.addRow("&Time (ticks)", &tick);
-        form.addRow("&Payload type", &type);
-        form.addRow("&Value", &value);
-        form.addRow("Boolean &value", &boolean);
-        form.addRow(&feedback);
-        form.addRow(&buttons);
-        const auto update_payload = [&] {
-            value.setEnabled(type.currentIndex() >= 2);
-            boolean.setEnabled(type.currentIndex() == 1);
-        };
-        const auto display = [&] {
-            const auto index = event.currentIndex();
-            remove->setEnabled(index > 0);
-            const auto row = index > 0 ? changed.events[static_cast<std::size_t>(index - 1)]
-                                      : AnimationEvent{0, playhead, {}, {}};
-            name.setText(QString::fromStdString(row.name));
-            tick.setText(QString::number(row.time));
-            type.setCurrentIndex(static_cast<int>(row.payload.index()));
-            value.clear();
-            if (const auto* text = std::get_if<std::string>(&row.payload)) value.setText(QString::fromStdString(*text));
-            if (const auto* number = std::get_if<double>(&row.payload)) value.setText(QString::number(*number, 'g', 17));
-            const auto* flag = std::get_if<bool>(&row.payload);
-            boolean.setCurrentIndex(flag && *flag ? 1 : 0);
-            feedback.clear();
-            update_payload();
-        };
-        QObject::connect(&type, &QComboBox::currentIndexChanged, &dialog, update_payload);
-        QObject::connect(&event, &QComboBox::currentIndexChanged, &dialog, display);
-        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
-            if (const auto index = event.currentIndex(); index > 0) {
-                changed.events.erase(changed.events.begin() + index - 1);
-                dialog.accept();
-            }
-        });
-        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-            const auto index = event.currentIndex();
-            bool valid_tick = false;
-            const auto time = tick.text().toLongLong(&valid_tick);
-            if (name.text().trimmed().isEmpty() || !valid_tick || time < 0 || time > changed.duration) {
-                feedback.setText("Enter a name and a time within the active clip.");
-                return;
-            }
-            if (index == 0 && watermark == std::numeric_limits<std::uint64_t>::max()) {
-                feedback.setText("The clip has no remaining event identities.");
-                return;
-            }
-            AnimationEvent row{index > 0 ? changed.events[static_cast<std::size_t>(index - 1)].id : watermark + 1,
-                               time, name.text().trimmed().toStdString(), {}};
-            switch (type.currentIndex()) {
-            case 1: row.payload = boolean.currentIndex() == 1; break;
-            case 2: {
-                bool valid_number = false;
-                const auto number = value.text().toDouble(&valid_number);
-                if (!valid_number || !std::isfinite(number)) {
-                    feedback.setText("Enter a finite numeric payload.");
-                    return;
-                }
-                row.payload = number;
-                break;
-            }
-            case 3: row.payload = value.text().toStdString(); break;
-            default: break;
-            }
-            if (index > 0) changed.events[static_cast<std::size_t>(index - 1)] = std::move(row);
-            else changed.events.push_back(std::move(row));
-            std::ranges::sort(changed.events, {}, [](const auto& entry) { return std::pair{entry.time, entry.id}; });
-            dialog.accept();
-        });
-        display();
-        if (dialog.exec() != QDialog::Accepted) return;
-        const auto& current = viewport.document();
-        if (!animating() || id != clip_id || viewport.project_session() != session ||
-            current.id() != context.document || current.revision() != context.revision ||
-            playback.time() != playhead || !data) {
-            status->setText("Animation event edit discarded because the active clip context changed.");
-            return;
-        }
-        if (changed.events != data->events) edit(UpdateRig{clip_id, std::move(changed)});
+        changed.events.push_back({watermark + 1, playback.time(), "Event", {}});
+        if (const auto problem = write_events(std::move(changed)); !problem.isEmpty()) return reject_timing(problem);
+        select_event(watermark + 1);
+        edit_keys();
     }
     void key_edit(AnimationKey key) {
         const auto index = channel_index();
@@ -4596,10 +4548,11 @@ struct AnimationPanel::State {
         }
         return edits.edits.empty() ? QString{} : write_keys(std::move(edits));
     }
-    /// Shows the fields of the selected keys in the Inspector and gives them keyboard focus.
+    /// Shows the fields of the selected keys or event in the Inspector and gives them keyboard focus.
     void edit_keys() {
         refresh_key_details();
-        if (!animating() || selected_keys.empty()) {
+        const bool event = event_view().has_value();
+        if (!animating() || (selected_keys.empty() && !event)) {
             status->setText("Select a key first.");
             return;
         }
@@ -4607,7 +4560,8 @@ struct AnimationPanel::State {
             inspector->show();
             inspector->raise();
         }
-        key_section->reveal();
+        if (event) event_section->reveal();
+        else key_section->reveal();
     }
 };
 
@@ -4625,6 +4579,7 @@ void AnimationPanel::sync_shortcut_hints(const input::ShortcutManager& shortcuts
 }
 
 QWidget* AnimationPanel::key_section() const { return state_->key_section; }
+QWidget* AnimationPanel::event_section() const { return state_->event_section; }
 
 void AnimationPanel::reload_preferences() {
     if (!state_) return;
@@ -4686,6 +4641,15 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
         [&s](Interpolation kind) { s.apply_interpolation(kind); return QString{}; },
         [&s](std::size_t index, double value) { return s.set_key_handle(index, value); }});
     s.key_section->setParent(panel);
+    s.event_section = new inspector::EventSection({
+        [&s](std::uint64_t event) { s.select_event(event); },
+        [&s](const QString& text) { return s.set_event_name(text); },
+        [&s](const QString& text) { return s.set_event_frame(text); },
+        [&s](inspector::EventView::Payload payload) {
+            return s.write_event([&](AnimationEvent& event) { event.payload = payload; });
+        },
+        [&s] { if (s.timeline->selected_event) s.change_event(*s.timeline->selected_event, {}); }});
+    s.event_section->setParent(panel);
     s.key_details = new KeyDetailsButton(panel);
     s.key_details->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     s.key_details->setObjectName("animation.key_details");
@@ -5171,8 +5135,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.key_tracks", "Key Selected Channels", {}, {}, [&s] { s.key_scope(3); });
     add("animation.key_shown", "Key Shown", "Keying", "Key Shown", [&s] { s.key_scope(2); });
     add("animation.create", "New Animation…", "New", "New Animation", [&s] { s.create(); });
-    registry.menu(*menu, {"animation.events", "Animation Events…", {}, {}, input::InputContext::global,
-        false, false, [&s](input::Trigger) { s.edit_events(); }, [&s] { return s.data.has_value(); },
+    registry.menu(*menu, {"animation.events", "New Event", {}, {}, input::InputContext::global,
+        false, false, [&s](input::Trigger) { s.add_event(); }, [&s] { return s.data.has_value(); },
         input::EditorMode::animate});
     add("animation.audio_import", "Import Audio Reference…", {}, {}, [&s] { s.import_audio(); });
     add("animation.audio_offset", "Audio Timing…", {}, {}, [&s] { s.offset_audio(); });
@@ -5946,6 +5910,7 @@ void AnimationPanel::register_views(QMenu& menu, input::ActionRegistry& registry
 AnimationPanel::~AnimationPanel() {
     // The Inspector can outlive this panel, and a field that loses the focus would still write.
     if (state_->key_section) state_->key_section->set(std::nullopt);
+    if (state_->event_section) state_->event_section->set(std::nullopt);
 }
 double AnimationPanel::deformation_value(ObjectId target, AnimationChannel channel, double setup) const {
     const auto& s = *state_;
@@ -9609,74 +9574,94 @@ bool AnimationPanel::exercise_events() {
     const auto clip_id = created->created_objects.front();
     if (!exercise_ffd_reopened_clip(clip_id, 24000)) return fail(__LINE__);
     const auto read = [&] { return std::get<AnimationDefinition>(project.object(clip_id)->rig); };
-    const auto submit = [&](int index, const char* name, AnimationTick tick, int type, const char* payload,
-                            bool cancel = false, bool erase = false) {
-        bool delivered = false;
-        QObject callbacks;
-        QTimer::singleShot(0, &callbacks, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* events = dialog->findChild<QComboBox*>("events.event");
-            auto* name_field = dialog->findChild<QLineEdit*>("events.name");
-            auto* tick_field = dialog->findChild<QLineEdit*>("events.tick");
-            auto* type_field = dialog->findChild<QComboBox*>("events.type");
-            auto* value = dialog->findChild<QLineEdit*>("events.value");
-            auto* boolean = dialog->findChild<QComboBox*>("events.boolean");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            if (!events || index >= events->count() || !name_field || !tick_field || !type_field ||
-                !value || !boolean || !buttons) { dialog->reject(); return; }
-            events->setCurrentIndex(index);
-            name_field->setText(QString::fromLatin1(name));
-            tick_field->setText(QString::number(tick));
-            type_field->setCurrentIndex(type);
-            value->setText(QString::fromLatin1(payload));
-            boolean->setCurrentIndex(1);
-            auto* button = buttons->button(cancel ? QDialogButtonBox::Cancel : QDialogButtonBox::Ok);
-            if (erase) {
-                const auto items = buttons->buttons();
-                const auto found = std::ranges::find_if(items, [&](auto* candidate) {
-                    return buttons->buttonRole(candidate) == QDialogButtonBox::DestructiveRole;
-                });
-                if (found == items.end()) { dialog->reject(); return; }
-                button = qobject_cast<QPushButton*>(*found);
-            }
-            if (!button || !button->isEnabled()) { dialog->reject(); return; }
-            delivered = true;
-            button->click();
-        });
-        return s.actions.invoke("animation.events") && delivered;
+    auto* section = s.event_section.data();
+    auto* name = section->findChild<QLineEdit*>("animation.event.name");
+    auto* frame = section->findChild<QLineEdit*>("animation.event.frame");
+    auto* value = section->findChild<QLineEdit*>("animation.event.value");
+    auto* type = section->findChild<QComboBox*>("animation.event.type");
+    auto* flag = section->findChild<QComboBox*>("animation.event.flag");
+    auto* choice = section->findChild<QComboBox*>("animation.event.choice");
+    auto* remove = section->findChild<QToolButton*>("animation.event.remove");
+    if (!name || !frame || !value || !type || !flag || !choice || !remove) return fail(__LINE__);
+    const auto pick = [](QComboBox& box, int index) {
+        box.setCurrentIndex(index);
+        box.activated(index);
+    };
+    const auto add = [&](AnimationTick at) {
+        s.seek(at);
+        s.draw();
+        return s.actions.invoke("animation.events") && !QApplication::activeModalWidget() && !section->isHidden();
     };
 
     auto expected = read();
-    if (!expected.events.empty()) return fail(__LINE__);
+    if (!expected.events.empty() || !section->isHidden()) return fail(__LINE__);
     const auto revision = project.revision();
     const auto history = project.history_usage();
-    if (!submit(0, "Cancelled", 24000, 0, "", true) || read() != expected ||
-        project.revision() != revision || project.history_usage().undo_entries != history.undo_entries ||
-        project.history_usage().redo_entries != history.redo_entries) return fail(__LINE__);
-    if (!submit(0, "Start", 0, 0, "") || !submit(0, "Flag", 24000, 1, "") ||
-        !submit(0, "Amount", 24000, 2, "2.5") || !submit(0, "End", 48000, 3, "done"))
-        return fail(__LINE__);
-    expected.events = {{1, 0, "Start", {}}, {2, 24000, "Flag", true},
-                       {3, 24000, "Amount", 2.5}, {4, 48000, "End", std::string("done")}};
+    // A new event stands at the playhead, and its name is ready for typing.
+    if (!add(24000) || project.revision() != revision + 1 || name->text() != "Event" || frame->text() != "12" ||
+        name->selectedText() != "Event" || !choice->isHidden() || !value->isHidden() || !flag->isHidden()) return fail(__LINE__);
+    type_key_field(*name, "Flag");
+    pick(*type, 1);
+    if (flag->isHidden() || !value->isHidden()) return fail(__LINE__);
+    pick(*flag, 1);
+    // Refused text changes nothing. Escape brings the old text back.
+    const auto refused = project.revision();
+    type_key_field(*name, "  ");
+    if (!section->problem().contains("Enter a name") || project.revision() != refused) return fail(__LINE__);
+    type_key_field(*frame, "25");
+    if (!section->problem().contains("within the clip") || project.revision() != refused) return fail(__LINE__);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    frame->setModified(true);
+    QCoreApplication::sendEvent(frame, &escape);
+    if (frame->text() != "12" || name->text() != "Flag" || !section->problem().isEmpty()) return fail(__LINE__);
+    if (!add(24000)) return fail(__LINE__);
+    type_key_field(*name, "Amount");
+    pick(*type, 2);
+    type_key_field(*value, "a lot");
+    if (!section->problem().contains("Enter a number") || value->isHidden()) return fail(__LINE__);
+    type_key_field(*value, "2,5");
+    // The number stays when it becomes text, and comes back.
+    pick(*type, 3);
+    if (value->text() != "2.5") return fail(__LINE__);
+    pick(*type, 2);
+    if (!add(48000)) return fail(__LINE__);
+    type_key_field(*name, "End");
+    pick(*type, 3);
+    type_key_field(*value, "done");
+    if (!add(24000)) return fail(__LINE__);
+    type_key_field(*name, "Start");
+    type_key_field(*frame, "0");
+    expected.events = {{4, 0, "Start", {}}, {1, 24000, "Flag", true},
+                       {2, 24000, "Amount", 2.5}, {3, 48000, "End", std::string("done")}};
     expected.last_identity = 4;
-    if (read() != expected || project.revision() != revision + 4 ||
-        project.history_usage().undo_entries != history.undo_entries + 4) return fail(__LINE__);
+    if (read() != expected || project.revision() != revision + 17 ||
+        project.history_usage().undo_entries != history.undo_entries + 17) return fail(__LINE__);
+    // The list reaches events that share a frame, and choosing one changes nothing.
     const auto events_revision = project.revision();
-    if (!submit(3, "Amount", 24000, 2, "2.5") || project.revision() != events_revision ||
-        !submit(3, "Amount edited", 12000, 2, "-3.25")) return fail(__LINE__);
+    if (choice->isHidden() || choice->count() != 4 || choice->itemText(2) != "Amount · frame 12") return fail(__LINE__);
+    pick(*choice, 2);
+    if (s.timeline->selected_event != 2 || name->text() != "Amount" || project.revision() != events_revision) return fail(__LINE__);
+    type_key_field(*name, "Amount");
+    if (project.revision() != events_revision) return fail(__LINE__);
+    type_key_field(*frame, "6");
     auto edited = expected;
-    edited.events[2] = {3, 12000, "Amount edited", -3.25};
+    edited.events[2].time = 12000;
     std::swap(edited.events[1], edited.events[2]);
-    if (read() != edited || project.revision() != events_revision + 1 ||
-        !s.actions.invoke("history.undo") || read() != expected ||
+    if (read() != edited || project.revision() != events_revision + 1 || name->text() != "Amount" ||
+        !s.actions.invoke("history.undo") || read() != expected || frame->text() != "12" ||
         !s.actions.invoke("history.redo") || read() != edited ||
-        !s.actions.invoke("history.undo") || read() != expected ||
-        !submit(3, "", 0, 0, "", false, true)) return fail(__LINE__);
+        !s.actions.invoke("history.undo") || read() != expected) return fail(__LINE__);
+    remove->click();
     auto removed = expected;
     removed.events.erase(removed.events.begin() + 2);
-    if (read() != removed || !s.actions.invoke("history.undo") || read() != expected)
+    if (read() != removed || !section->isHidden() || !s.actions.invoke("history.undo") || read() != expected)
         return fail(__LINE__);
+    // A selected key replaces the event in the Inspector.
+    s.select_event(1);
+    if (section->isHidden() || !s.key_section->isHidden()) return fail(__LINE__);
+    s.timeline->selected_event.reset();
+    s.timeline->selection_changed();
+    if (!section->isHidden()) return fail(__LINE__);
 
     s.timeline->zoom = 1;
     s.timeline->offset = 0;

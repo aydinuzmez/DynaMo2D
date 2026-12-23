@@ -182,7 +182,8 @@ the viewport and never covers the artwork.
 - Project images live in the hierarchy, in the **Images** folder, and are dragged into the viewport or onto a row. A
   drop into the viewport asks nothing and leaves the image loose until it is attached in the hierarchy. The bar never
   lists images. It only says what an image is for, or asks for the bone of **Attach to Bone…**.
-- The fields of selected animation keys are the first section of the Inspector. They need no window.
+- The fields of selected animation keys, or of a selected event, are the first section of the Inspector. They need no
+  window.
 - Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They

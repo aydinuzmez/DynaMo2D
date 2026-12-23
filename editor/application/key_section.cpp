@@ -4,7 +4,6 @@
 
 #include <QComboBox>
 #include <QFormLayout>
-#include <QKeyEvent>
 #include <QLineEdit>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -13,28 +12,6 @@
 #include <QVBoxLayout>
 
 namespace foundation::inspector {
-namespace {
-
-/// Escape drops the typed text.
-class KeyField final : public QLineEdit {
-  public:
-    using QLineEdit::QLineEdit;
-    std::function<void()> revert;
-
-  protected:
-    void keyPressEvent(QKeyEvent* event) override {
-        if (event->key() == Qt::Key_Escape && isModified()) {
-            revert();
-            event->accept();
-            return;
-        }
-        QLineEdit::keyPressEvent(event);
-        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) event->accept();
-    }
-};
-
-} // namespace
-
 KeySection::KeySection(Callbacks callbacks) : callbacks_(std::move(callbacks)) {
     setObjectName("dynamo.inspector.key");
     auto* column = new QVBoxLayout(this);
@@ -52,7 +29,7 @@ KeySection::KeySection(Callbacks callbacks) : callbacks_(std::move(callbacks)) {
     form_->addRow(context_);
 
     const auto text_field = [this](const char* object, const char* name) {
-        auto* field = new KeyField(body_);
+        auto* field = new TextField(body_);
         field->setObjectName(QString::fromLatin1(object));
         field->setAccessibleName(QString::fromLatin1(name));
         field->revert = [this] { show_view(); };

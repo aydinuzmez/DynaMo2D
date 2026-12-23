@@ -218,6 +218,19 @@ or the centralized `InputRouter` input model.
 - A double click on a key, the key readout of the Animation panel and **Key Properties** open the Inspector and focus the
   value. No window opens, so the character stays in view.
 
+### Add or edit an animation event
+
+- **New Event** in **+ Add** or the Clip menu puts an event at the playhead as one undo step and selects it. The Inspector
+  shows an **Event** section, and the name is ready for typing. No window opens.
+- **Name**, **Frame** and **Value type** apply with Enter or on leaving the field, each as one undo step. **Value type** is
+  None, Boolean, Number or Text, and the matching value field appears below it. A number and its text keep their content
+  when the type changes.
+- A click on a flag in the event row selects the event, and a double click focuses the name. **Event** lists every event of
+  the clip when there are several, so events on the same frame stay reachable.
+- **Delete event**, or Delete in the Dopesheet, removes it. An empty name, a frame outside the clip and a value that is not
+  a number are refused with a reason. Escape drops the typed text.
+- A dragged flag snaps to whole frames like a key. Shift, or Snap turned off, places it freely.
+
 ### Edit a linked character
 
 - Select a linked character in Setup. The sections change only this character. The rig stays as it is.

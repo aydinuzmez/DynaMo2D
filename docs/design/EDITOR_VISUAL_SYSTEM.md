@@ -182,7 +182,7 @@ The Animation detail table shows the representative task grouping:
 | Playback | `dynamo.animation-menu.playback` | Play Backward, Stop, Repeat; playhead and clip start/end; key and frame navigation; frame snapping and loop start/end |
 | Keying | `dynamo.animation-menu.keying` | Auto Key, Key Edited, Insert or Update Key…; key scopes; Key Physics Reset, Add Property, Copy Selected Bone Pose |
 | Keys | `dynamo.animation-menu.keys` | Copy, Cut, Paste, Paste as Stepped, Duplicate, Delete; offset, scale and reverse key times; interpolation choices and Key Properties |
-| Clip | `dynamo.animation-menu.clip` | Duration, Events; bone track; crossfade and mix preview; previous/next animation; ghosting and ghost options |
+| Clip | `dynamo.animation-menu.clip` | Duration, New Event; bone track; crossfade and mix preview; previous/next animation; ghosting and ghost options |
 | Audio | `dynamo.animation-menu.audio` | Import, timing, remove and export audio reference |
 | Timeline | `dynamo.animation-menu.timeline` | Dopesheet, Graph, Timeline; expand/collapse/refresh tracks; sync, channel lock and selection; timing modes |
 

@@ -2087,8 +2087,10 @@ class RigControls {
 
     void use_animation_panel(AnimationPanel& panel) {
         property_animation_ = &panel;
-        // Selected keys come before the selected object.
-        static_cast<QVBoxLayout*>(inspector_context_->parentWidget()->layout())->insertWidget(0, panel.key_section());
+        // Selected keys and events come before the selected object.
+        auto* layout = static_cast<QVBoxLayout*>(inspector_context_->parentWidget()->layout());
+        layout->insertWidget(0, panel.event_section());
+        layout->insertWidget(0, panel.key_section());
     }
 
     bool exercise_property_editors() {
