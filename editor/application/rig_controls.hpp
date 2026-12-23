@@ -15,6 +15,9 @@
 #include "menu_organizer.hpp"
 #include "hierarchy_menus.hpp"
 #include "tree_key_state.hpp"
+#include "row_notes.hpp"
+#include <QActionGroup>
+#include <QStyledItemDelegate>
 #include <QColorDialog>
 #include <QStackedWidget>
 #include <numbers>
@@ -136,59 +139,85 @@ class RigControls {
         search_row->addWidget(search_, 1);
         search_row->addWidget(add_button);
         layout->addLayout(search_row);
-        kind_filter_ = new QComboBox(panel);
+        // The type filter lies inside the search field, so the panel needs one line above the rows.
+        filter_button_ = new QToolButton(search_);
+        filter_button_->setObjectName("dynamo.hierarchy.filter");
+        filter_button_->setFocusPolicy(Qt::StrongFocus);
+        filter_button_->setProperty("dynamo.menuTrigger", true);
+        filter_button_->setPopupMode(QToolButton::InstantPopup);
+        filter_button_->setIconSize({16, 16});
+        filter_button_->setCursor(Qt::ArrowCursor);
+        filter_button_->setStyleSheet("QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 0 10px 0 2px; }"
+                                      "QToolButton:hover { background: #2e3642; }"
+                                      "QToolButton:focus { border-color: #9acbff; }"
+                                      "QToolButton[filtering=\"true\"] { background: #2b4560; }"
+                                      "QToolButton::menu-indicator { width: 7px; height: 7px; subcontrol-position: right center; right: 2px; }");
+        auto* in_search = new QHBoxLayout(search_);
+        in_search->setContentsMargins(0, 2, 2, 2);
+        in_search->addStretch(1);
+        in_search->addWidget(filter_button_);
+        search_->setTextMargins(0, 0, 32, 0);
+        auto search_colors = search_->palette();
+        search_colors.setColor(QPalette::PlaceholderText, QColor(0x94, 0xa0, 0xaf));
+        search_->setPalette(search_colors);
+        search_->installEventFilter(new EscapeClears(*search_));
+        kind_filter_ = new KindFilter(filter_button_);
+        kind_filter_->setObjectName("dynamo.hierarchy.filter-menu");
         kind_filter_->setAccessibleName("Hierarchy object type");
-        kind_filter_->addItems({"All types", "Object", "Skeleton", "Bone", "Slot", "Region", "Skin",
-                               "Constraint", "Character", "Animation", "Mesh", "Mesh attachment",
-                               "FFD vertex", "Warp", "Warp point", "Rig control", "Driven parameter",
-                               "Stack strength", "Attachments"});
-        constexpr std::pair<const char*, std::size_t> filter_icons[]{{"Object", 0U}, {"Skeleton", 1U}, {"Bone", 2U}, {"Slot", 3U},
+        kind_filter_->add("All types", ui::hierarchy_filter_icon());
+        constexpr std::pair<const char*, std::size_t> types[]{{"Object", 0U}, {"Skeleton", 1U}, {"Bone", 2U}, {"Slot", 3U},
             {"Region", 4U}, {"Skin", 5U}, {"Constraint", 6U}, {"Character", 7U}, {"Animation", 8U}, {"Mesh", 9U},
             {"Mesh attachment", 10U}, {"FFD vertex", 11U}, {"Warp", 12U}, {"Warp point", 13U}, {"Rig control", 14U},
             {"Driven parameter", 15U}, {"Stack strength", 16U}, {"Attachments", 4U}};
-        for (const auto& [text, kind] : filter_icons)
-            kind_filter_->setItemIcon(kind_filter_->findText(QString::fromLatin1(text)), ui::hierarchy_icon(kind));
-        auto* filter_row = new QHBoxLayout;
-        filter_row->addWidget(kind_filter_, 1);
-        for (const bool expand : {false, true}) {
-            auto* button = new QToolButton(panel);
-            button->setObjectName(expand ? "dynamo.hierarchy.expand" : "dynamo.hierarchy.collapse");
-            button->setText(expand ? QStringLiteral("⊞") : QStringLiteral("⊟"));
-            button->setAccessibleName(expand ? "Expand all" : "Collapse all");
-            button->setToolTip(expand ? "Expand all, except slots with one image" : "Collapse all");
-            button->setFocusPolicy(Qt::StrongFocus);
-            button->setStyleSheet("QToolButton { background: #262d38; border: 1px solid #343d49; border-radius: 4px; padding: 3px 6px; }"
-                                  "QToolButton:hover { background: #2e3642; }"
-                                  "QToolButton:pressed { background: #304a60; }"
-                                  "QToolButton:focus { border-color: #9acbff; }");
-            QObject::connect(button, &QToolButton::clicked, &connection_context_, [this, expand] {
+        for (const auto& [text, kind] : types) kind_filter_->add(QString::fromLatin1(text), ui::hierarchy_icon(kind));
+        kind_filter_->addSeparator();
+        for (const bool expand : {true, false}) {
+            auto* action = kind_filter_->addAction(expand ? QStringLiteral("Expand All") : QStringLiteral("Collapse All"));
+            action->setObjectName(expand ? "dynamo.hierarchy.expand" : "dynamo.hierarchy.collapse");
+            action->setToolTip(expand ? "Expand all, except slots with one image" : "Collapse all");
+            QObject::connect(action, &QAction::triggered, &connection_context_, [this, expand] {
                 if (expand) {
                     tree_->expandAll();
                     fold_single_images();
                 } else tree_->collapseAll();
             });
-            filter_row->addWidget(button);
         }
-        layout->addLayout(filter_row);
-        selection_visibility_ = new QLabel("0 objects selected", panel);
+        filter_button_->setMenu(kind_filter_);
+        const auto show_filter = [this] {
+            const bool active = kind_filter_->currentIndex() != 0;
+            const auto text = active ? QStringLiteral("Showing only: %1").arg(kind_filter_->currentText())
+                                     : QStringLiteral("Filter by type, expand or collapse");
+            filter_button_->setIcon(kind_filter_->currentIcon());
+            filter_button_->setToolTip(text);
+            filter_button_->setAccessibleName(text);
+            filter_button_->setProperty("filtering", active);
+            filter_button_->style()->unpolish(filter_button_);
+            filter_button_->style()->polish(filter_button_);
+        };
+        show_filter();
+        kind_filter_->changed = [this, show_filter] {
+            show_filter();
+            filter();
+        };
+        // This line shows only while a search or filter keeps the selection out of the list.
+        selection_notice_ = new QWidget(panel);
+        auto* selection_row = new QHBoxLayout(selection_notice_);
+        selection_row->setContentsMargins(4, 0, 0, 0);
+        selection_visibility_ = new QLabel(selection_notice_);
         selection_visibility_->setObjectName("dynamo.hierarchy.selection_visibility");
-        auto* selection_row = new QFormLayout;
-        selection_row->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        selection_row->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        selection_row->setVerticalSpacing(2);
-        reveal_selection_ = new QPushButton("Reveal", panel);
+        selection_visibility_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        reveal_selection_ = new QPushButton("Reveal", selection_notice_);
         reveal_selection_->setAccessibleName("Reveal Selection");
         reveal_selection_->setObjectName("dynamo.hierarchy.reveal_selection");
         reveal_selection_->setProperty("dynamo.localInput", true);
-        reveal_selection_->setToolTip("Clear filters and reveal the selected objects");
-        reveal_selection_->setEnabled(false);
-        selection_row->addRow(selection_visibility_, reveal_selection_);
-        layout->addLayout(selection_row);
+        reveal_selection_->setToolTip("Clear search and filter, and show the selected objects");
+        selection_row->addWidget(selection_visibility_, 1);
+        selection_row->addWidget(reveal_selection_);
+        layout->addWidget(selection_notice_);
+        selection_notice_->hide();
         QObject::connect(reveal_selection_, &QPushButton::clicked, &connection_context_, [this] {
             reveal_selection();
         });
-        QObject::connect(kind_filter_, &QComboBox::currentIndexChanged, &connection_context_,
-                         [this](int) { filter(); });
 
         auto* authoring_tree = new HierarchyTree(panel);
         authoring_tree->setMinimumHeight(authoring_tree->fontMetrics().height() * 3);
@@ -237,10 +266,10 @@ class RigControls {
         tree_->header()->setSectionResizeMode(3, QHeaderView::Fixed);
         tree_->header()->resizeSection(3, 24);
         tree_->header()->moveSection(3, 0);
-        tree_->headerItem()->setIcon(3, ui::hierarchy_eye_icon(true, true));
-        tree_->headerItem()->setToolTip(3, "Visibility");
         tree_->headerItem()->setData(3, Qt::AccessibleTextRole, "Visibility");
+        tree_->setHeaderHidden(true);
         tree_->setIconSize({16, 16});
+        tree_->setItemDelegate(new QuietRows(*authoring_tree, animating_));
         authoring_tree->toggle_visibility = [this](ObjectId object) { toggle_row_visibility(object); };
         authoring_tree->image_file = [this](AssetId image) {
             if (viewport_.can_load_artwork(image)) return image_path(image);
@@ -1559,9 +1588,9 @@ class RigControls {
         refresh();
         if (rig->childCount() != 3 || rig->child(2) != folders_.begin()->second) return fail(__LINE__);
         const auto press = [this](const char* name) {
-            auto* button = window_.findChild<QToolButton*>(QString::fromLatin1(name));
-            if (button) button->click();
-            return button != nullptr;
+            auto* action = kind_filter_->findChild<QAction*>(QString::fromLatin1(name));
+            if (action) action->trigger();
+            return action != nullptr;
         };
         if (!press("dynamo.hierarchy.collapse") || rig->isExpanded() || !press("dynamo.hierarchy.expand") ||
             !rig->isExpanded() || !folders_.begin()->second->isExpanded()) return fail(__LINE__);
@@ -1606,6 +1635,40 @@ class RigControls {
         if (!more) return fail(__LINE__);
         refresh();
         if (!press("dynamo.hierarchy.collapse") || !press("dynamo.hierarchy.expand") || !open(single)) return fail(__LINE__);
+        // Rows with the same name get a note, which follows a rename and undo.
+        const auto twins = project.execute(std::array<ProjectCommand, 4>{
+            CreateObject{"Arm", ids[0], {}, {}, BoneDefinition{}}, CreateObject{"Palm", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+            CreateObject{"Arm Back", ids[0], {}, {}, BoneDefinition{}}, CreateObject{"Palm", rig_transaction_ref(2), {}, {}, BoneDefinition{}}});
+        if (!twins) return fail(__LINE__);
+        refresh();
+        const auto note = [&](std::size_t row) { return items_.at(twins->created_objects[row])->data(0, note_role).toString(); };
+        if (!note(0).isEmpty() || !note(1).isEmpty() || note(3) != "Back" ||
+            items_.at(twins->created_objects[3])->data(0, Qt::AccessibleTextRole).toString() != "Palm, Bone, Back") return fail(__LINE__);
+        if (!project.execute(RenameObject{twins->created_objects[2], "Arm Far"})) return fail(__LINE__);
+        refresh();
+        if (note(3) != "Far") return fail(__LINE__);
+        if (!project.execute(RenameObject{twins->created_objects[3], "Hand"})) return fail(__LINE__);
+        refresh();
+        if (!note(3).isEmpty() || !project.undo()) return fail(__LINE__);
+        refresh();
+        if (note(3) != "Far") return fail(__LINE__);
+        // Less room for the list keeps the selected row in view.
+        tree_->expandAll();
+        select(twins->created_objects[3]);
+        const auto full = tree_->size();
+        auto* last = items_.at(twins->created_objects[3]);
+        tree_->resize(full.width(), tree_->visualItemRect(last).bottom() + 2 * tree_->frameWidth() + 4);
+        tree_->resize(full.width(), tree_->visualItemRect(last).height() * 3);
+        if (!tree_->viewport()->rect().contains(tree_->visualItemRect(last).center())) return fail(__LINE__);
+        tree_->resize(full);
+        // Escape empties the search and leaves the selection.
+        search_->setText("Palm");
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(search_, &escape);
+        if (!search_->text().isEmpty() || viewport_.selected_object() != twins->created_objects[3]) return fail(__LINE__);
+        for (int step = 0; step < 2; ++step)
+            if (!project.undo()) return fail(__LINE__);
+        refresh();
         // A project opens with its single-image slots closed.
         if (!project.undo()) return fail(__LINE__);
         needs_rebuild_ = true;
@@ -1718,16 +1781,18 @@ class RigControls {
             const auto history = project.history_usage();
             const auto dirty = project.dirty();
             search_->setText("Tracked child");
-            if (selection_visibility_->accessibleName() != "2 objects selected · 0 hidden by filters") return false;
+            if (selection_visibility_->accessibleName() != "2 objects selected · 0 hidden by filters" ||
+                !selection_notice_->isHidden()) return false;
             search_->setText("Parent bone");
-            if (selection_visibility_->accessibleName() != "2 objects selected · 1 hidden by filters") return false;
+            if (selection_visibility_->accessibleName() != "2 objects selected · 1 hidden by filters" ||
+                selection_notice_->isHidden() || selection_visibility_->text() != "1 of 2 selected not in list") return false;
             search_->clear();
             kind_filter_->setCurrentText("Slot");
             if (selection_visibility_->accessibleName() != "2 objects selected · 2 hidden by filters") return false;
             kind_filter_->setCurrentIndex(0);
             search_->setText("No matching selected row");
             if (selection_visibility_->accessibleName() != "2 objects selected · 2 hidden by filters" ||
-                !reveal_selection_->isEnabled() || !await_hierarchy_focus()) return false;
+                selection_visibility_->text() != "Selection not in list" || !await_hierarchy_focus()) return false;
             reveal_selection_->setFocus(Qt::TabFocusReason);
             if (!reveal_selection_->hasFocus()) return false;
             QKeyEvent press(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
@@ -1747,7 +1812,7 @@ class RigControls {
                 check(tree_->hasFocus(), "tree keyboard focus") &&
                 check(row->isSelected() && parent_row->isSelected() && tree_->selectedItems().size() == 2, "tree selection") &&
                 check(std::ranges::equal(viewport_.selected_objects(), expected), "ordered viewport selection") &&
-                check(selection_visibility_->text() == "2 objects selected" && reveal_selection_->accessibleName() == "Reveal Selection", "visibility count") &&
+                check(selection_notice_->isHidden() && reveal_selection_->accessibleName() == "Reveal Selection", "visibility count") &&
                 check(project.revision() == stamp && project.dirty() == dirty, "document state") &&
                 check(project.history_usage().undo_entries == history.undo_entries &&
                       project.history_usage().redo_entries == history.redo_entries, "history");
@@ -8982,6 +9047,7 @@ class RigControls {
                 for (const auto id : resequence)
                     if (!id || items_.contains(id)) reorder_rows(id);
                 if (!resequence.empty() || !insertions.empty() || !removals.empty()) finish_folders();
+                update_row_notes();
                 if (!resequence.empty() || !insertions.empty() || !removals.empty()) {
                     hierarchy_selection_dirty_ = true;
                     const auto row = items_.find(anchor);
@@ -9030,6 +9096,7 @@ class RigControls {
                 enqueue(key);
             }
             finish_folders();
+            update_row_notes();
             if (preserve_view) restore_expansion(expanded);
             else {
                 tree_->expandToDepth(2);
@@ -11829,6 +11896,55 @@ class RigControls {
     enum class DropPosition { above, onto, below };
     /// A short dim text at the end of a hierarchy row.
     static constexpr int note_role = Qt::UserRole + 6;
+    static constexpr int note_gap = 8;
+    /// Escape empties a search field. In an empty field the key keeps its usual meaning.
+    class EscapeClears final : public QObject {
+      public:
+        explicit EscapeClears(QLineEdit& field) : QObject(&field), field_(field) {}
+        bool eventFilter(QObject*, QEvent* event) override {
+            if (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride) return false;
+            const auto* key = static_cast<QKeyEvent*>(event);
+            if (key->key() != Qt::Key_Escape || key->modifiers() != Qt::NoModifier || field_.text().isEmpty()) return false;
+            if (event->type() == QEvent::KeyPress) field_.clear();
+            event->accept();
+            return true;
+        }
+
+      private:
+        QLineEdit& field_;
+    };
+    /// The type filter of the hierarchy: a menu with one checked type. The first entry shows every type.
+    class KindFilter final : public QMenu {
+      public:
+        explicit KindFilter(QWidget* parent) : QMenu(parent), group_(this) {
+            QObject::connect(&group_, &QActionGroup::triggered, this, [this](QAction* action) {
+                setCurrentIndex(static_cast<int>(group_.actions().indexOf(action)));
+            });
+        }
+        void add(const QString& text, const QIcon& icon) {
+            auto* action = addAction(icon, text);
+            action->setCheckable(true);
+            action->setChecked(group_.actions().isEmpty());
+            group_.addAction(action);
+        }
+        [[nodiscard]] int currentIndex() const { return index_; }
+        [[nodiscard]] QString currentText() const { return group_.actions().at(index_)->text(); }
+        [[nodiscard]] QIcon currentIcon() const { return group_.actions().at(index_)->icon(); }
+        void setCurrentIndex(int index) {
+            group_.actions().at(index)->setChecked(true);
+            if (std::exchange(index_, index) != index && changed) changed();
+        }
+        void setCurrentText(const QString& text) {
+            const auto actions = group_.actions();
+            for (qsizetype i = 0; i < actions.size(); ++i)
+                if (actions[i]->text() == text) return setCurrentIndex(static_cast<int>(i));
+        }
+        std::function<void()> changed;
+
+      private:
+        QActionGroup group_;
+        int index_{};
+    };
     /// The name field that lies on a hierarchy row.
     class RowName final : public QLineEdit {
       public:
@@ -11887,8 +12003,23 @@ class RigControls {
         std::function<void(ObjectId, const QStringList&)> drop_images;
         std::function<void(AssetId)> use_image;
         std::function<void()> painted;
+        /// The name as it fits beside its note. A long name is cut first, so the note that tells rows apart stays.
+        QString short_name(const QString& name, const QString& note, int width, bool selected) const {
+            const auto metrics = fontMetrics();
+            // The right end of a selected row belongs to its item menu.
+            const auto room = width - iconSize().width() - 8 - note_gap - metrics.horizontalAdvance(note) - (selected ? 28 : 2);
+            return metrics.elidedText(name, Qt::ElideRight, std::max(room, metrics.horizontalAdvance(QStringLiteral("MM…"))));
+        }
 
       protected:
+        void resizeEvent(QResizeEvent* event) override {
+            // A tab with less room for the list keeps the selected row in it.
+            const auto* item = currentItem();
+            const auto before = item ? visualItemRect(item) : QRect{};
+            const bool shown = before.isValid() && before.top() >= 0 && before.top() < event->oldSize().height();
+            QTreeWidget::resizeEvent(event);
+            if (shown && before.bottom() >= event->size().height()) scrollToItem(item);
+        }
         void mousePressEvent(QMouseEvent* event) override {
             const auto at = event->position().toPoint();
             auto* item = itemAt(at);
@@ -12030,14 +12161,12 @@ class RigControls {
             QTreeWidget::drawRow(painter, option, index);
             const auto note = index.siblingAtColumn(0).data(note_role).toString();
             if (note.isEmpty()) return;
-            // The note stays left of the item menu, and gives way to a long name.
             const auto cell = visualRect(index.siblingAtColumn(0));
-            const auto metrics = fontMetrics();
-            const auto name = metrics.horizontalAdvance(index.siblingAtColumn(0).data().toString()) + iconSize().width() + 16;
-            if (cell.width() - 28 - metrics.horizontalAdvance(note) < name) return;
+            const auto name = short_name(index.siblingAtColumn(0).data().toString(), note, cell.width(), selectionModel()->isSelected(index));
+            const auto left = iconSize().width() + 8 + fontMetrics().horizontalAdvance(name) + note_gap;
             painter->save();
-            painter->setPen(QColor(0x9a, 0xa6, 0xb5));
-            painter->drawText(cell.adjusted(0, 0, -28, 0), Qt::AlignRight | Qt::AlignVCenter, note);
+            painter->setPen(QColor(0x94, 0xa0, 0xaf));
+            painter->drawText(cell.adjusted(left, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, note);
             painter->restore();
         }
         void paintEvent(QPaintEvent* event) override {
@@ -12090,6 +12219,47 @@ class RigControls {
         std::optional<std::pair<QRect, DropPosition>> indicator_;
         std::optional<QPoint> image_press_;
 
+    };
+    /// Draws the rows calmly: type icons are dim until the pointer or the selection reaches them, and an open eye shows
+    /// only there. A crossed eye always shows.
+    class QuietRows final : public QStyledItemDelegate {
+      public:
+        QuietRows(HierarchyTree& tree, std::function<bool()> animating)
+            : QStyledItemDelegate(&tree), tree_(tree), animating_(std::move(animating)) {}
+
+      protected:
+        void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+            QStyledItemDelegate::initStyleOption(option, index);
+            const bool lit = option->state & (QStyle::State_MouseOver | QStyle::State_Selected);
+            if (index.column() == 3) {
+                // Animate cannot change the setup, so it only tells what is hidden there.
+                if (index.data(Qt::UserRole).toInt() != 2 && (!lit || animating_())) option->icon = {};
+                return;
+            }
+            if (index.column() != 0) return;
+            if (const auto note = index.data(note_role).toString(); !note.isEmpty())
+                option->text = tree_.short_name(option->text, note, option->rect.width(), option->state & QStyle::State_Selected);
+            // A picture of an image is no type icon.
+            if (!lit && index.data(Qt::DecorationRole).typeId() == QMetaType::QIcon) option->icon = dim(option->icon);
+        }
+
+      private:
+        QIcon dim(const QIcon& icon) const {
+            auto& result = dim_[icon.cacheKey()];
+            if (!result.isNull()) return result;
+            const auto full = icon.pixmap(QSize(16, 16), 3.0);
+            QPixmap quiet(full.size());
+            quiet.setDevicePixelRatio(full.devicePixelRatio());
+            quiet.fill(Qt::transparent);
+            QPainter painter(&quiet);
+            painter.setOpacity(0.6);
+            painter.drawPixmap(0, 0, full);
+            painter.end();
+            return result = QIcon(quiet);
+        }
+        HierarchyTree& tree_;
+        std::function<bool()> animating_;
+        mutable std::map<qint64, QIcon> dim_;
     };
 
     bool measure_tree_keys() {
@@ -12177,10 +12347,9 @@ class RigControls {
             if (tree_clip_) {
                 const auto source = viewport_.document().object(tree_clip_->clip().rig);
                 const auto owner = source ? QString::fromStdString(source->name) : QString{};
-                tree_->headerItem()->setToolTip(2, QStringLiteral("Keys at playhead / authored channels. Source rig: %1").arg(owner));
                 if (const auto row = items_.find(tree_clip_->id()); row != items_.end()) {
                     row->second->setText(2, "Active");
-                    row->second->setToolTip(2, "Active animation clip");
+                    row->second->setToolTip(2, QStringLiteral("Active animation clip\nSource rig: %1").arg(owner));
                 }
             }
         } else if (tick != tree_key_tick_) {
@@ -13115,13 +13284,17 @@ class RigControls {
         const auto* image = std::get_if<ReferenceImageDefinition>(&record.rig);
         const bool loose = image && image->loose;
         if (loose) item.setText(1, QStringLiteral("Loose image"));
-        item.setData(0, note_role, loose ? QStringLiteral("not attached") : QString{});
+        const bool can_repeat = std::holds_alternative<BoneDefinition>(record.rig) || std::holds_alternative<SlotDefinition>(record.rig);
+        if (!can_repeat) item.setData(0, note_role, loose ? QStringLiteral("not attached") : QString{});
         const auto details = constraint ? describe_constraint(*constraint)
             : loose ? QStringLiteral("Drag it onto a bone or slot. Until then no clip or export contains it.") : source;
         item.setToolTip(1, details);
         item.setToolTip(0, item.text(1) + QStringLiteral(" · ") + item.text(0) +
                                (details.isEmpty() ? QString{} : QLatin1Char('\n') + details));
-        item.setData(0, Qt::AccessibleTextRole, item.text(0) + QStringLiteral(", ") + item.text(1));
+        speak_row(item);
+        auto font = item.font(0);
+        font.setWeight(std::holds_alternative<SkeletonDefinition>(record.rig) ? QFont::DemiBold : QFont::Normal);
+        item.setFont(0, font);
         const auto* bone = std::get_if<BoneDefinition>(&record.rig);
         item.setIcon(0, ui::hierarchy_icon(record.rig.index(), bone ? bone->display_rgb : 0));
         auto definition = record.rig;
@@ -13132,28 +13305,65 @@ class RigControls {
         item.setToolTip(3, visible ? *visible ? "Hide" : "Show" : "");
         item.setForeground(0, visible && !*visible ? QBrush(QColor(0x7d, 0x89, 0x98)) : QBrush{});
     }
+    static void speak_row(QTreeWidgetItem& item) {
+        const auto note = item.data(0, note_role).toString();
+        item.setData(0, Qt::AccessibleTextRole, item.text(0) + QStringLiteral(", ") + item.text(1) +
+                                                    (note.isEmpty() ? QString{} : QStringLiteral(", ") + note));
+    }
+    /// Tells bones and slots with the same name apart inside each rig.
+    void update_row_notes() {
+        std::map<std::pair<QString, QString>, std::vector<QTreeWidgetItem*>> names;
+        for (const auto& [id, item] : items_)
+            if (const auto kind = item->text(1); kind == QLatin1String("Bone") || kind == QLatin1String("Slot"))
+                names[{kind, item->text(0)}].push_back(item);
+        const auto set_note = [](QTreeWidgetItem& item, const QString& note) {
+            if (item.data(0, note_role).toString() == note) return;
+            item.setData(0, note_role, note);
+            speak_row(item);
+        };
+        for (const auto& [name, rows] : names) {
+            if (rows.size() == 1) {
+                set_note(*rows.front(), {});
+                continue;
+            }
+            std::map<const QTreeWidgetItem*, std::vector<std::pair<QTreeWidgetItem*, std::vector<std::string>>>> rigs;
+            for (auto* row : rows) {
+                std::vector<std::string> path;
+                const auto* parent = row->parent();
+                for (; parent && parent->text(1) != QLatin1String("Skeleton"); parent = parent->parent())
+                    if (!is_folder(*parent)) path.push_back(parent->text(0).toStdString());
+                std::ranges::reverse(path);
+                rigs[parent].emplace_back(row, std::move(path));
+            }
+            for (const auto& [rig, members] : rigs) {
+                std::vector<ui::RowPath> paths;
+                for (const auto& member : members) paths.emplace_back(member.second.begin(), member.second.end());
+                const auto notes = ui::duplicate_row_notes(paths);
+                for (std::size_t i = 0; i < members.size(); ++i) set_note(*members[i].first, QString::fromStdString(notes[i]));
+            }
+        }
+    }
     void update_selection_visibility() {
         const auto selection = viewport_.selected_objects();
         const auto hidden = std::ranges::count_if(selection, [&](ObjectId id) {
             const auto item = items_.find(id);
             return item != items_.end() && item->second->isHidden();
         });
+        const auto count = static_cast<qlonglong>(selection.size());
         const auto summary = selection.size() == 1 ? QStringLiteral("1 object selected")
             : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(selection.size()));
         const auto text = summary + QStringLiteral(" · %1 hidden by filters").arg(hidden);
         if (selection_visibility_->accessibleName() != text) {
             selection_visibility_->setAccessibleName(text);
             selection_visibility_->setToolTip(text);
-            selection_visibility_->setText(hidden ? summary + QStringLiteral(" · %1 hidden").arg(hidden) : summary);
+            selection_visibility_->setText(hidden == count ? QStringLiteral("Selection not in list")
+                                                           : QStringLiteral("%1 of %2 selected not in list").arg(hidden).arg(count));
         }
-        reveal_selection_->setEnabled(std::ranges::any_of(selection, [&](ObjectId id) {
-            return items_.contains(id);
-        }));
+        selection_notice_->setVisible(hidden > 0);
     }
 
     void reveal_selection() {
         const QSignalBlocker block_search(search_);
-        const QSignalBlocker block_kind(kind_filter_);
         const QSignalBlocker block_tree(tree_);
         search_->clear();
         kind_filter_->setCurrentIndex(0);
@@ -13389,7 +13599,9 @@ class RigControls {
             refresh();
         }, true);
         add_action("search_clear", "Search - Clear", [this] { search_->clear(); });
-        add_action("tree_filter", "Tree Filter", [this] { kind_filter_->showPopup(); });
+        add_action("tree_filter", "Tree Filter", [this] {
+            kind_filter_->popup(filter_button_->mapToGlobal(QPoint(0, filter_button_->height())));
+        });
         add_action("tree_filter_bones", "Tree Filter - Bones", [this] { kind_filter_->setCurrentText("Bone"); });
         add_action("tree_filter_slots", "Tree Filter - Slots", [this] { kind_filter_->setCurrentText("Slot"); });
         add_action("tree_filter_attachments", "Tree Filter - Attachments",
@@ -14801,7 +15013,9 @@ class RigControls {
         ObjectId character;
     };
     std::optional<TreeMove> tree_move_;
-    QComboBox* kind_filter_{};
+    QToolButton* filter_button_{};
+    KindFilter* kind_filter_{};
+    QWidget* selection_notice_{};
     QLabel* selection_visibility_{};
     QPushButton* reveal_selection_{};
     std::optional<std::set<RowKey>> filter_expansion_;

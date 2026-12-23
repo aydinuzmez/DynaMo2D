@@ -189,6 +189,15 @@ QIcon hierarchy_folder_icon() {
     return icon;
 }
 
+QIcon hierarchy_filter_icon() {
+    static const auto icon = draw(QColor(0x94, 0xa0, 0xaf), [](QPainter& p) {
+        p.drawLine(QPointF(2.5, 4.5), QPointF(13.5, 4.5));
+        p.drawLine(QPointF(4.8, 8.2), QPointF(11.2, 8.2));
+        p.drawLine(QPointF(6.9, 11.9), QPointF(9.1, 11.9));
+    });
+    return icon;
+}
+
 QIcon hierarchy_eye_icon(bool visible, bool editable) {
     static std::array<QIcon, 4> cache;
     auto& icon = cache[(visible ? 2U : 0U) + (editable ? 1U : 0U)];

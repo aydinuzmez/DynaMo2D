@@ -427,6 +427,9 @@ bool InputRouter::eventFilter(QObject* target, QEvent* event) {
     }
     const bool hierarchy_search = target == QApplication::focusWidget() &&
         target->objectName() == QStringLiteral("dynamo.hierarchy.search");
+    // Escape empties a search first. In an empty field it keeps its usual meaning.
+    if (const auto* field = qobject_cast<const QLineEdit*>(target); hierarchy_search && field && !field->text().isEmpty() &&
+        key.key() == Qt::Key_Escape && key.modifiers() == Qt::NoModifier) return false;
     if (!hierarchy_search && (protected_input(target) || protected_input(QApplication::focusWidget())))
         return false;
     auto context = target == &viewport_ ? InputContext::viewport : InputContext::global;

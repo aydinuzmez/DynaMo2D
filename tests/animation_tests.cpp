@@ -2,6 +2,7 @@
 #include <array>
 #include "foundation/animation.hpp"
 #include "../editor/application/tree_key_state.hpp"
+#include "../editor/application/row_notes.hpp"
 
 #include <gtest/gtest.h>
 #include <numbers>
@@ -271,6 +272,25 @@ TEST(Animation, PasteReplacesOccupiedFramesAndKeepsTheirIdentity) {
     const auto unchanged = plan_key_paste(clip, same, 0, 5);
     EXPECT_TRUE(unchanged.edits.empty());
     EXPECT_EQ(unchanged.keys, (std::set<std::uint64_t>{1}));
+}
+TEST(HierarchyRows, NotesTellRepeatedNamesApart) {
+    using Notes = std::vector<std::string>;
+    const auto notes = [](std::vector<ui::RowPath> paths) { return ui::duplicate_row_notes(paths); };
+    // Only the odd one out gets a note.
+    EXPECT_EQ(notes({{"Root", "Upper Arm", "Lower Arm"}, {"Root", "Upper Arm Back", "Lower Arm"}}), (Notes{"", "Back"}));
+    EXPECT_EQ(notes({{"Root", "arm_left"}, {"Root", "arm_right"}}), (Notes{"left", "right"}));
+    // No shared word leaves the names of the parents.
+    EXPECT_EQ(notes({{"Root", "Head"}, {"Root", "Tail"}}), (Notes{"Head", "Tail"}));
+    EXPECT_EQ(notes({{"A B"}, {"B A"}}), (Notes{"A B", "B A"}));
+    // A parent that only one row has, and rows that nothing tells apart.
+    EXPECT_EQ(notes({{"Root"}, {"Root", "Arm Back"}}), (Notes{"", "Arm Back"}));
+    EXPECT_EQ(notes({{"Root", "Hand"}, {"Root", "Hand"}}), (Notes{"", ""}));
+    EXPECT_EQ(notes({{"Root", "Hand"}, {"Root", "Hand"}, {"Root", "Hand Back"}}), (Notes{"", "", "Back"}));
+    // Several splits add up.
+    EXPECT_EQ(notes({{"Arm", "Thumb"}, {"Arm", "Index"}, {"Arm Back", "Thumb"}, {"Arm Back", "Index"}}),
+              (Notes{"Thumb", "Index", "Back Thumb", "Back Index"}));
+    EXPECT_EQ(notes({{"Root"}}), Notes{""});
+    EXPECT_TRUE(notes({}).empty());
 }
 TEST(Animation, HierarchyKeyIndexFollowsAuthoredEditsAndHistory) {
     Fixture f;

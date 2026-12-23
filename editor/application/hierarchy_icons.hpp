@@ -11,6 +11,8 @@ namespace foundation::ui {
 QIcon hierarchy_icon(std::size_t kind, std::uint32_t bone_rgb = 0);
 /// Icon of a group of rows, which is not a project object.
 QIcon hierarchy_folder_icon();
+/// Funnel of the type filter.
+QIcon hierarchy_filter_icon();
 /// Open or crossed eye of the visibility column.
 QIcon hierarchy_eye_icon(bool visible, bool editable);
 

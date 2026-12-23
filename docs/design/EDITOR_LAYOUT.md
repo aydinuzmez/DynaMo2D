@@ -116,15 +116,41 @@ property table yet and are added in slice 3.
 ## Hierarchy
 
 A tree with colored type icons for bones, slots, images, constraints, draw order, skins, events, animations
-and audio. Icons differ in shape as well as color. The toolbar has type filters, search, collapse all, expand
-all and **+ Add**. Each row has a visibility control. The selected row shows a **⋯** button that opens the
-same menu as right click.
+and audio. Icons differ in shape as well as color. One line above the rows holds search and **+ Add**. The type
+filter, Expand All and Collapse All open from the button inside the search field. The selected row shows a **⋯**
+button that opens the same menu as right click.
+
+The list stays calm, so names carry it:
+
+- Type icons are dim until the pointer or the selection reaches their row.
+- An open eye shows only on the row under the pointer and on selected rows. A crossed eye always shows. Animate shows only
+  crossed eyes, because it cannot change the setup.
+- Bones and slots with the same name in one rig get a short grey note from the parents where their paths split. Only the
+  odd one out is marked: "Hand" and "Hand Back". When space is short the name is cut before the note.
+- There is no count and no column title. "Selection not in list" with **Reveal** shows only while a search or filter keeps
+  selected objects out of the list.
+- The list scrolls to what is selected on the character, and a tab with less room keeps the selected row in view.
+- Escape empties the search.
+
+### Next steps of the calm hierarchy
+
+Accepted after an animator and a designer review that used the editor. Each step is its own change, in this order.
+Planned work, not implemented:
+
+1. **Put Away** and **Put Away Others** take the selection and everything below it off the screen in every tab. It is not
+   drawn and not clickable, still animates, and is never saved, exported or undoable. The list keeps one closed row ending
+   in "away". Its key needs owner approval. The command that saves visibility is then called **Hide in Setup**.
+2. **Slot fields first in Properties.** A click on artwork opens its slot at the top, and a bone shows all its slots there
+   with their images and draw order.
+3. **The Animation panel follows the selection.** It scrolls to the selected part and highlights it.
+4. **A short list in Animate**: bones, constraints and controls of the current clip's rig. The Keys column goes, because
+   the Animation panel shows the same. This must not come before steps 2 and 3, which replace what it removes.
 
 Implemented under [#313](https://github.com/aydinuzmez/DynaMo2D/issues/313): colored type icons
-(`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand buttons, and folders for
+(`hierarchy_icons.cpp`), an eye per row for Setup visibility, collapse and expand commands, and folders for
 constraints, controls, skins, meshes, animations and project images. A folder groups rows in the panel only; it is not
 an object and is not saved. The type filter is a list with icons. Draw order, events and audio are not objects and have
-no folder.
+no folder. The calm list above is implemented too.
 
 A slot that holds one image and nothing else takes one row. It starts closed, and Expand all leaves it closed. Its arrow
 opens it. Selecting the image on the character opens it too, and it closes when a selection outside the list leaves it.

@@ -133,7 +133,8 @@ The right side shows why a tool is unavailable, followed by the authoring contex
 - **Constraint target**: a pink ring with four ticks and a line to the constrained chain.
 - **Grid**: quiet lines with stronger major lines and colored axes, always behind the character.
 - **Hierarchy icons**: one shape and color per object type, drawn in code by `hierarchy_icons.cpp`. Shape carries the
-  meaning on its own, so color is not required to tell types apart.
+  meaning on its own, so color is not required to tell types apart. They rest at 60% strength and reach full strength
+  under the pointer and on selected rows. Notes beside names use `#94a0af`, and only a crossed eye is orange.
 
 ## Surface placement rules
 
