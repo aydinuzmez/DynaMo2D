@@ -626,7 +626,7 @@ class RigControls {
             [this] { reveal_field("constraint.enabled"); }, input::EditorMode::setup, [this, constraint = one_of({6})] {
                 return master_setup() && constraint();
             });
-        add(menu, "editor.new.new_slot", "New", "New Slot", QStringLiteral("New Slot…"),
+        add(menu, "editor.new.new_slot", "New", "New Slot", QStringLiteral("New Slot"),
             [this] { create_slot(); }, input::EditorMode::setup, bone_on_master);
         add(menu, "rig.slot_configure", "", "", QStringLiteral("Slot Properties"),
             [this] { reveal_field("slot.parent"); }, input::EditorMode::setup, [this, slot = one_of({3})] {
@@ -642,24 +642,24 @@ class RigControls {
         }, input::EditorMode::setup, [this, reference = one_of({18})] {
             return master_setup() && viewport_.selected_objects().size() == 1 && reference();
         });
-        add(menu, "rig.attachment_path", "", "", QStringLiteral("New Bézier Path…"),
-            [this] { create_path(); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+        add(menu, "rig.attachment_path", "", "", QStringLiteral("New Bézier Path"),
+            [this] { create_slot_shape(SlotShape::path); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
         add(menu, "rig.path_configure", "", "", QStringLiteral("Path Properties"),
             [this] { reveal_list(*path_knots_); }, input::EditorMode::setup, [this, path = one_of({21})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && path();
             });
-        add(menu, "rig.attachment_clipping", "", "", QStringLiteral("New Clipping Attachment…"),
-            [this] { create_polygon(true); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+        add(menu, "rig.attachment_clipping", "", "", QStringLiteral("New Clipping Attachment"),
+            [this] { create_slot_shape(SlotShape::clipping); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
         add(menu, "rig.clipping_configure", "", "", QStringLiteral("Clipping Properties"),
             [this] { reveal_field("clipping.end_slot"); }, input::EditorMode::setup, [this, mask = one_of({20})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && mask();
             });
-        add(menu, "rig.attachment_hitbox", "", "", QStringLiteral("New Bounding Box Attachment…"),
-            [this] { create_polygon(false); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+        add(menu, "rig.attachment_hitbox", "", "", QStringLiteral("New Bounding Box Attachment"),
+            [this] { create_slot_shape(SlotShape::box); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
         add(menu, "rig.hitbox_configure", "", "", QStringLiteral("Bounding Box Properties"),
@@ -667,8 +667,8 @@ class RigControls {
                 return master_setup() && viewport_.selected_objects().size() == 1 && box();
             });
         add(menu, "rig.hitbox_bounds", "", "", QStringLiteral("Inspect Evaluated Bounds"), [this] { reveal_world_values(); }, {}, one_of({19}));
-        add(menu, "rig.attachment_point", "", "", QStringLiteral("New Point Attachment…"),
-            [this] { create_point_attachment(); }, input::EditorMode::setup, [this, slot = one_of({3})] {
+        add(menu, "rig.attachment_point", "", "", QStringLiteral("New Point Attachment"),
+            [this] { create_slot_shape(SlotShape::point); }, input::EditorMode::setup, [this, slot = one_of({3})] {
                 return master_setup() && viewport_.selected_objects().size() == 1 && slot();
             });
         add(menu, "rig.point_coordinates", "", "", QStringLiteral("Inspect Evaluated Point"), [this] { reveal_world_values(); }, {}, one_of({17}));
@@ -2795,14 +2795,12 @@ class RigControls {
         };
         const auto add_slot = [&](const QString& name) {
             viewport_.select_object(ids[1]);
-            return form("editor.new.new_slot", "dynamo.slot-dialog", [&](QDialog& dialog) {
-                const auto revision = project.revision();
-                if (!set_label(dialog, "")) return false;
-                dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
-                const auto* problem = dialog.findChild<QLabel*>("rig.problem");
-                return problem && !problem->text().isEmpty() && project.revision() == revision &&
-                    set_label(dialog, name);
-            }) ? viewport_.selected_object() : ObjectId{};
+            const auto revision = project.revision();
+            if (!actions_.invoke("editor.new.new_slot") || QApplication::activeModalWidget() ||
+                project.revision() != revision + 1) return ObjectId{};
+            const auto slot = viewport_.selected_object();
+            return project.object(slot)->name == "Artwork bone slot" && project.object(slot)->parent == ids[1] &&
+                project.execute(RenameObject{slot, name.toStdString()}) ? slot : ObjectId{};
         };
         const auto back = add_slot("Back slot"), front = add_slot("Front slot"), auxiliary = add_slot("Auxiliary slot");
         if (!back || !front || !auxiliary) return fail(__LINE__);
@@ -7037,35 +7035,30 @@ class RigControls {
         const auto path = directory.filePath("Clip.dynamo");
         if (!rig || !viewport_.save_project(path)) return fail(__LINE__);
         const auto ids = rig->created_objects;
-        const auto create = [&] {
-            bool delivered = false;
-            QObject callbacks;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "dynamo.clipping-dialog") return;
-                auto* points = dialog->findChild<QPlainTextEdit*>("hitbox.vertices");
-                auto* end = dialog->findChild<QComboBox*>("clipping.end-slot");
-                auto* invert = dialog->findChild<QCheckBox*>("clipping.inverse");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (points && end && invert && buttons && end->findText("Inclusive end", Qt::MatchStartsWith) >= 0) {
-                    end->setCurrentIndex(end->findText("Inclusive end", Qt::MatchStartsWith));
-                    points->setPlainText("-32 -32\n0 -32\n0 32\n-32 32");
-                    buttons->button(QDialogButtonBox::Ok)->click();
-                    delivered = !dialog->isVisible();
-                }
-                if (dialog->isVisible()) dialog->reject();
-            });
-            return actions_.invoke("rig.attachment_clipping") && delivered;
-        };
         viewport_.select_object(ids[2]);
-        if (!create()) return fail(__LINE__);
+        // The topmost slot has nothing to clip yet and keeps its image.
+        viewport_.select_object(ids[4]);
+        if (!actions_.invoke("rig.attachment_clipping") ||
+            !window_.statusBar()->currentMessage().contains("No slot lies above") ||
+            !window_.statusBar()->currentMessage().contains("still shows blue") || !project.undo()) return fail(__LINE__);
+        viewport_.select_object(ids[2]);
+        const auto mask_revision = project.revision();
+        const auto skin_before = project.object(ids[7]);
+        if (!actions_.invoke("rig.attachment_clipping") || QApplication::activeModalWidget() ||
+            project.revision() != mask_revision + 1) return fail(__LINE__);
         const auto mask = viewport_.selected_object();
+        const auto skin_after = project.object(ids[7]);
+        // The empty key of the slot shows the mask at once, and one undo step removes all of it.
+        if (std::get<SkinDefinition>(skin_after->rig).entries.back() != SkinEntry{ids[2], "mask", mask} ||
+            !project.undo() || project.object(mask) || project.object(ids[7]) != skin_before ||
+            !project.redo() || project.object(ids[7]) != skin_after) return fail(__LINE__);
+        auto half = std::get<ClippingAttachmentDefinition>(project.object(mask)->rig);
+        half.vertices = {{-32, -32}, {0, -32}, {0, 32}, {-32, 32}};
+        if (!project.execute(UpdateRig{mask, half})) return fail(__LINE__);
+        viewport_.select_object(mask);
         const auto normal = project.object(mask);
         if (!normal || normal->parent != ids[2] ||
             std::get<ClippingAttachmentDefinition>(normal->rig).end_slot != ids[3]) return fail(__LINE__);
-        auto skin = std::get<SkinDefinition>(project.object(ids[7])->rig);
-        skin.entries.push_back({ids[2], "mask", mask});
-        if (!project.execute(UpdateRig{ids[7], skin})) return fail(__LINE__);
         // Editing the mask opens the Inspector. Open it first so all frames share one viewport width.
         window_.findChild<QDockWidget*>("inspector")->show();
         QCoreApplication::processEvents();
@@ -7340,33 +7333,25 @@ class RigControls {
             CreateObject{"Path slot", ref(1), {}, {}, SlotDefinition{0, "path"}}});
         if (!fixture) return fail(__LINE__);
         const auto ids = fixture->created_objects;
-        const auto form = [&](bool accept) {
-            bool delivered = false;
-            QObject context;
-            QTimer::singleShot(0, &context, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "dynamo.path-dialog") return;
-                auto* knots = dialog->findChild<QPlainTextEdit*>("path.knots");
-                auto* mode = dialog->findChild<QCheckBox*>("path.closed");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (!knots || !mode || !buttons) { dialog->reject(); return; }
-                knots->setPlainText("1 -30 0 - -40 0 - -10 20 -\n2 30 0 2:1 10 20 2:1 40 0 -\n3 0 -25 - 20 -20 - -20 -20 -");
-                buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
-                delivered = !dialog->isVisible();
-                if (!delivered) {
-                    if (const auto* problem = dialog->findChild<QLabel*>("rig.problem")) qWarning() << problem->text();
-                    dialog->reject();
-                }
-            });
-            return actions_.invoke("rig.attachment_path") && delivered;
-        };
         viewport_.select_object(ids[3]);
         const auto revision = project.revision();
         const auto depth = project.history_usage().undo_entries;
-        if (!form(false) || project.revision() != revision ||
-            !form(true) || project.revision() != revision + 1 ||
+        if (!actions_.invoke("rig.attachment_clipping") || project.revision() != revision ||
+            !window_.statusBar()->currentMessage().contains("needs another slot")) return fail(__LINE__);
+        if (!actions_.invoke("rig.attachment_path") || QApplication::activeModalWidget() || project.revision() != revision + 1 ||
             project.history_usage().undo_entries != depth + 1) return fail(__LINE__);
         const auto id = viewport_.selected_object();
+        // A rig without a skin gets one, so the path is on screen at once.
+        const auto shown = [&] {
+            viewport_.prepare_authoring_frame();
+            return viewport_.evaluated_paths().size() == 1 && viewport_.evaluated_paths()[0].id == id;
+        };
+        if (!shown() || !project.undo() || project.object(id) || shown() || !project.redo() || !shown()) return fail(__LINE__);
+        PathAttachmentDefinition weighted;
+        weighted.knots = {{{1, 1}, {{-30, 0}}, {{-40, 0}}, {{-10, 20}}},
+                          {{1, 2}, {{30, 0}, {{ids[2], 1}}}, {{10, 20}, {{ids[2], 1}}}, {{40, 0}}},
+                          {{1, 3}, {{0, -25}}, {{20, -20}}, {{-20, -20}}}};
+        if (!project.execute(UpdateRig{id, weighted})) return fail(__LINE__);
         const auto open = project.object(id);
         if (!open) return fail(__LINE__);
         const auto& knots = std::get<PathAttachmentDefinition>(open->rig).knots;
@@ -7380,12 +7365,10 @@ class RigControls {
             std::get<PathAttachmentDefinition>(closed->rig).knots != knots ||
             !actions_.invoke("history.undo") || project.object(id) != open ||
             !actions_.invoke("history.redo") || project.object(id) != closed) return fail(__LINE__);
-        const auto mapped = project.execute(CreateObject{"Default", ids[0], {}, {},
-            SkinDefinition{true, {{ids[3], "path", id}}}});
         const auto clip = project.execute(CreateObject{"Move weighted control", {}, {}, {},
             AnimationDefinition{ids[0], 48000, 24, {},
                 {{ids[2], AnimationChannel::translation_y, {{1, 0, 12.}}}}}});
-        if (!mapped || !clip || !property_animation_) return fail(__LINE__);
+        if (!clip || !property_animation_) return fail(__LINE__);
         const auto clip_id = clip->created_objects.front();
         const auto evaluated = [&](double y) {
             viewport_.prepare_authoring_frame();
@@ -7512,46 +7495,22 @@ class RigControls {
                 {{ref(1), AnimationChannel::translation_x, {{1, 0, 0.}, {2, 48000, 12.}}}}}}});
         if (!fixture || !property_animation_) return fail(__LINE__);
         const auto ids = fixture->created_objects;
-        const auto form = [&](const char* action, const QString& name, const QString& polygon, bool accept, bool invalid = false) {
-            bool delivered = false;
-            QTimer::singleShot(0, &window_, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "dynamo.hitbox-dialog") return;
-                auto* label = dialog->findChild<QLineEdit*>("hitbox.name");
-                auto* points = dialog->findChild<QPlainTextEdit*>("hitbox.vertices");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (!label || !points || !buttons) { dialog->reject(); return; }
-                label->setText(name);
-                points->setPlainText(polygon);
-                delivered = true;
-                buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
-                if (invalid) {
-                    auto* error = dialog->findChild<QLabel*>("rig.problem");
-                    delivered = dialog->isVisible() && error && !error->text().isEmpty();
-                }
-                if (dialog->isVisible()) dialog->reject();
-            });
-            return actions_.invoke(action) && delivered;
+        const auto shape = [&](std::string name, std::vector<Vector2> points) {
+            const auto box = viewport_.selected_object();
+            return project.execute(std::vector<ProjectCommand>{
+                RenameObject{box, std::move(name)}, UpdateRig{box, BoundingBoxAttachmentDefinition{std::move(points)}}}).has_value();
         };
         viewport_.select_object(ids[2]);
         const auto revision = project.revision();
         const auto history = project.history_usage();
-        const auto dirty = project.dirty();
-        const auto unchanged = [&] {
-            return project.revision() == revision && project.dirty() == dirty &&
-                project.history_usage().undo_entries == history.undo_entries &&
-                project.history_usage().redo_entries == history.redo_entries;
-        };
-        if (!form("rig.attachment_hitbox", "A", "0 0\n4 0\n4 2\n0 2", false) || !unchanged() ||
-            !form("rig.attachment_hitbox", "A", "0 0\n4 2\n0 2\n4 0", true, true) || !unchanged() ||
-            !form("rig.attachment_hitbox", "A", "0 0\n4 0\n4 2\n0 2", true) ||
-            project.revision() != revision + 1 || project.history_usage().undo_entries != history.undo_entries + 1)
-            return fail(__LINE__);
+        if (!actions_.invoke("rig.attachment_hitbox") || QApplication::activeModalWidget() || project.revision() != revision + 1 ||
+            project.history_usage().undo_entries != history.undo_entries + 1 ||
+            !shape("A", {{0, 0}, {4, 0}, {4, 2}, {0, 2}})) return fail(__LINE__);
         const auto a = viewport_.selected_object();
         const auto original = project.object(a);
         if (!original || original->parent != ids[2] || original->asset ||
-            !actions_.invoke("history.undo") || project.object(a) ||
-            !actions_.invoke("history.redo") || project.object(a) != original) return fail(__LINE__);
+            !actions_.invoke("history.undo") || !actions_.invoke("history.undo") || project.object(a) ||
+            !actions_.invoke("history.redo") || !actions_.invoke("history.redo") || project.object(a) != original) return fail(__LINE__);
         viewport_.select_object(a);
         if (!actions_.invoke("rig.hitbox_configure")) return fail(__LINE__);
         for (const int row : {1, 2}) {
@@ -7564,13 +7523,15 @@ class RigControls {
             !actions_.invoke("history.undo") || !actions_.invoke("history.undo") || project.object(a) != original ||
             !actions_.invoke("history.redo") || !actions_.invoke("history.redo") || project.object(a) != edited) return fail(__LINE__);
         viewport_.select_object(ids[2]);
-        if (!form("rig.attachment_hitbox", "B", "0 0\n3 0\n0 3", true)) return fail(__LINE__);
+        // The slot shows A, so the second box joins the skin under its own key and says so.
+        if (!actions_.invoke("rig.attachment_hitbox") || !window_.statusBar()->currentMessage().contains("still shows A") ||
+            !shape("B", {{0, 0}, {3, 0}, {0, 3}})) return fail(__LINE__);
         const auto b = viewport_.selected_object();
         viewport_.select_object(ids[3]);
-        // Every slot in this skin starts with one key, so both boxes get their own.
-        for (const auto* name : {"A", "B"})
-            if (!actions_.invoke("rig.skin_configure") || !add_to_list(*skin_images_, name) || !enter_skin_key(name))
-                return fail(__LINE__);
+        if (std::get<SkinDefinition>(project.object(ids[3])->rig).entries.size() != 2 || !actions_.invoke("rig.skin_configure")) return fail(__LINE__);
+        refresh();
+        skin_images_->list().setCurrentRow(1);
+        if (!enter_skin_key("B")) return fail(__LINE__);
         const auto matches = [&](ObjectId expected, std::vector<Vector2> points, Vector2 minimum, Vector2 maximum) {
             viewport_.prepare_authoring_frame();
             const auto boxes = viewport_.evaluated_hitboxes();
@@ -7661,28 +7622,12 @@ class RigControls {
         const auto ids = fixture->created_objects;
         viewport_.select_object(ids[2]);
         const auto history = project.history_usage();
-        const auto name = [&](bool accept) {
-            bool delivered = false;
-            QObject callbacks;
-            QTimer::singleShot(0, &callbacks, [&] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog) return;
-                auto* field = dialog->findChild<QLineEdit*>("point.name");
-                auto* buttons = dialog->findChild<QDialogButtonBox*>();
-                if (!field || !buttons) { dialog->reject(); return; }
-                field->setText("Muzzle");
-                delivered = true;
-                buttons->button(accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
-                if (dialog->isVisible()) dialog->reject();
-            });
-            return actions_.invoke("rig.attachment_point") && delivered;
-        };
         const auto revision = project.revision();
-        if (!name(false) || project.revision() != revision || !name(true) ||
+        if (!actions_.invoke("rig.attachment_point") || QApplication::activeModalWidget() || project.revision() != revision + 1 ||
             project.history_usage().undo_entries != history.undo_entries + 1) return fail(__LINE__);
         const auto id = viewport_.selected_object();
         const auto point = project.object(id);
-        if (!point || point->name != "Muzzle" || point->parent != ids[2] ||
+        if (!point || point->name != "Point" || point->parent != ids[2] ||
             !std::holds_alternative<PointAttachmentDefinition>(point->rig) ||
             !actions_.invoke("history.undo") || project.object(id) ||
             !actions_.invoke("history.redo") || project.object(id) != point) return fail(__LINE__);
@@ -13340,196 +13285,121 @@ class RigControls {
         });
     }
 
-    void create_path() {
-        if (!master_setup() || viewport_.selected_objects().size() != 1) return;
+    /// Runs the commands as one undo step and selects the first new object. Returns the problem, or an empty text.
+    QString place_objects(std::span<const ProjectCommand> commands) {
+        const auto result = viewport_.document().execute(commands);
+        if (!result) return QString::fromStdString(result.error().detail);
+        viewport_.select_object(result->created_objects.front());
+        viewport_.redraw();
+        return {};
+    }
+    void create_slot() {
         const auto record = selected();
-        if (!record || !std::holds_alternative<SlotDefinition>(record->rig)) return;
-        const auto slot = record->id;
-        const auto bones = rig_records<BoneDefinition>(skeleton_owner(slot));
-        QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.path-dialog");
-        dialog.setWindowTitle("New Bézier Path");
-        QFormLayout form(&dialog);
-        QLineEdit name(QStringLiteral("Path"));
-        QCheckBox closed("Closed path");
-        closed.setObjectName("path.closed");
-        QPlainTextEdit points;
-        points.setObjectName("path.knots");
-        points.setAccessibleName("Bézier knots and control weights");
-        points.setPlainText("1 -30 0 - -40 0 - -10 20 -\n2 30 0 - 10 20 - 40 0 -");
-        QLabel hint("Each row: knot ID, then X Y weights for the anchor, incoming handle and outgoing handle. "
-                    "Use - for rigid controls or comma-separated bone:weight pairs.");
-        hint.setWordWrap(true);
-        form.addRow("Name", &name);
-        form.addRow(&closed);
-        form.addRow("Knots", &points);
-        form.addRow(&hint);
-        QStringList bone_labels;
-        for (std::size_t i = 0; i < bones.size(); ++i)
-            bone_labels << QStringLiteral("%1: %2").arg(i + 1).arg(rig_item_name(bones[i]));
-        QLabel palette(bone_labels.join(", "));
-        palette.setTextFormat(Qt::PlainText);
-        palette.setWordWrap(true);
-        form.addRow("Bone numbers", &palette);
-        run_rig_form(dialog, form, [&] {
-            PathAttachmentDefinition edited;
-            edited.closed = closed.isChecked();
-            for (const auto& line : points.toPlainText().split('\n', Qt::SkipEmptyParts)) {
-                const auto fields = line.simplified().split(' ');
-                bool valid = false;
-                const auto id = fields.size() == 10 ? fields[0].toULongLong(&valid) : 0;
-                if (!valid || !id) { edited.knots.clear(); break; }
-                PathKnot knot;
-                knot.id = {1, id};
-                int field = 1;
-                for (auto* control : {&knot.position, &knot.incoming, &knot.outgoing}) {
-                    bool x_ok = false, y_ok = false;
-                    control->position = {fields[field].toDouble(&x_ok), fields[field + 1].toDouble(&y_ok)};
-                    valid &= x_ok && y_ok;
-                    const auto& weights = fields[field + 2];
-                    if (weights != "-") for (const auto& weight : weights.split(',')) {
-                        const auto pair = weight.split(':');
-                        bool bone_ok = false, weight_ok = false;
-                        const auto index = pair.size() == 2 ? pair[0].toUInt(&bone_ok) : 0;
-                        const auto value = pair.size() == 2 ? pair[1].toDouble(&weight_ok) : 0;
-                        if (!bone_ok || !weight_ok || index == 0 || index > bones.size()) valid = false;
-                        else control->influences.push_back({bones[index - 1].id, value});
-                    }
-                    field += 3;
-                }
-                if (!valid) { edited.knots.clear(); break; }
-                edited.knots.push_back(std::move(knot));
-            }
-            return std::vector<ProjectCommand>{
-                CreateObject{name.text().trimmed().toStdString(), slot, {}, {}, std::move(edited)}};
-        });
+        if (!master_setup() || !record || !std::holds_alternative<BoneDefinition>(record->rig)) return;
+        SlotDefinition value;
+        for (const auto& slot : rig_records<SlotDefinition>(skeleton_owner(record->id)))
+            if (const auto order = std::get<SlotDefinition>(slot.rig).order; order < std::numeric_limits<int>::max())
+                value.order = std::max(value.order, order + 1);
+        const auto name = record->name + " slot";
+        const std::array<ProjectCommand, 1> command{CreateObject{name, record->id, {}, {}, value}};
+        const auto problem = place_objects(command);
+        say(problem.isEmpty() ? QStringLiteral("%1 added").arg(QString::fromStdString(name)) : problem);
     }
-
-    void create_polygon(bool mask) {
-        if (!master_setup() || viewport_.selected_objects().size() != 1) return;
-        const auto target = selected();
-        if (!target || !std::holds_alternative<SlotDefinition>(target->rig)) return;
-        const auto slot = target->id;
-        QDialog dialog(&window_);
-        dialog.setObjectName(mask ? "dynamo.clipping-dialog" : "dynamo.hitbox-dialog");
-        dialog.setWindowTitle(mask ? "New Clipping Attachment" : "New Bounding Box Attachment");
-        QFormLayout form(&dialog);
-        QLineEdit name(mask ? QStringLiteral("Mask") : QStringLiteral("Hitbox"));
-        name.setObjectName("hitbox.name");
-        QPlainTextEdit vertices;
-        vertices.setObjectName("hitbox.vertices");
-        vertices.setAccessibleName("Local polygon vertices");
-        vertices.setPlainText("-20 -20\n20 -20\n20 20\n-20 20");
-        form.addRow("Name", &name);
-        form.addRow("Local X Y per line (3–256, ordered)", &vertices);
-        QComboBox end;
-        end.setObjectName("clipping.end-slot");
-        QCheckBox inverse("Inverse clipping");
-        inverse.setObjectName("clipping.inverse");
-        std::vector<std::pair<ObjectId, QString>> slots;
-        if (mask) {
-            for (const auto& record : rig_records<SlotDefinition>(skeleton_owner(slot)))
-                if (record.id != slot) slots.emplace_back(record.id, rig_item_name(record));
-            fill_rig_choices(end, slots, ObjectId{});
-            form.addRow("Inclusive end slot", &end);
-            form.addRow(&inverse);
-        }
-        QLabel hint("Map this attachment to a skin key on its slot to activate it. Animate uses slot attachment keys.");
-        hint.setWordWrap(true);
-        form.addRow(&hint);
-        run_rig_form(dialog, form, [&] {
-            BoundingBoxAttachmentDefinition box;
-            for (const auto& line : vertices.toPlainText().split('\n', Qt::SkipEmptyParts)) {
-                const auto values = line.simplified().split(' ', Qt::SkipEmptyParts);
-                bool x_ok = false, y_ok = false;
-                if (values.size() == 2) {
-                    const auto x = values[0].toDouble(&x_ok), y = values[1].toDouble(&y_ok);
-                    if (x_ok && y_ok) box.vertices.push_back({x, y});
-                }
-                if (!x_ok || !y_ok || box.vertices.size() > 256) { box.vertices.clear(); break; }
-            }
-            RigDefinition definition = mask
-                ? RigDefinition{ClippingAttachmentDefinition{std::move(box.vertices), rig_choice(end, slots), inverse.isChecked()}}
-                : RigDefinition{std::move(box)};
-            return std::vector<ProjectCommand>{
-                CreateObject{name.text().trimmed().toStdString(), slot, {}, {}, std::move(definition)}};
-        });
-    }
-
-    void create_point_attachment() {
+    enum class SlotShape { clipping, box, path, point };
+    /// Adds a shape, path or point to the selected slot and shows it there when the slot is empty.
+    void create_slot_shape(SlotShape shape) {
         const auto slot = selected();
         if (!master_setup() || viewport_.selected_objects().size() != 1 || !slot ||
             !std::holds_alternative<SlotDefinition>(slot->rig)) return;
-        QDialog dialog(&window_);
-        dialog.setWindowTitle("New Point Attachment");
-        QFormLayout form(&dialog);
-        QLineEdit label("Point");
-        label.setObjectName("point.name");
-        form.addRow("&Name", &label);
-        run_rig_form(dialog, form, [&] {
-            return std::vector<ProjectCommand>{CreateObject{
-                label.text().trimmed().toStdString(), slot->id, {}, {}, PointAttachmentDefinition{}}};
-        });
-    }
-
-    void create_slot() {
-        if (!master_setup()) return;
-        const auto record = selected();
-        if (!record || !std::holds_alternative<BoneDefinition>(record->rig)) return;
-        const auto owner = skeleton_owner(record->id);
-        if (!owner) return;
-        auto slots = rig_records<SlotDefinition>(owner);
-        SlotDefinition value;
-        for (const auto& slot : slots)
-            if (const auto order = std::get<SlotDefinition>(slot.rig).order; order < std::numeric_limits<int>::max())
-                value.order = std::max(value.order, order + 1);
-        QDialog dialog(&window_);
-        dialog.setObjectName("dynamo.slot-dialog");
-        dialog.setWindowTitle("New Slot");
-        QFormLayout form(&dialog);
-        QLineEdit label(QStringLiteral("Slot"));
-        label.setObjectName("rig.name");
-        QComboBox parent;
-        parent.setObjectName("slot.bone");
-        std::vector<std::pair<ObjectId, QString>> bones;
-        for (const auto& bone : rig_records<BoneDefinition>(owner))
-            bones.emplace_back(bone.id, rig_item_name(bone));
-        fill_rig_choices(parent, bones, record->id);
-        QComboBox blend;
-        blend.setObjectName("slot.blend");
-        blend.addItems({"Normal", "Additive", "Multiply", "Screen"});
-        blend.setCurrentIndex(static_cast<int>(value.blend));
-        QCheckBox visible("Visible");
-        visible.setChecked(value.visible);
-        form.addRow("Name", &label);
-        form.addRow("Bone", &parent);
-        form.addRow("Blend", &blend);
-        std::array<QDoubleSpinBox, 3> secondary;
-        const std::array labels{"Secondary tint red", "Secondary tint green", "Secondary tint blue"};
-        std::array<double, 3> initial_secondary{};
-        for (std::size_t i = 0; i < secondary.size(); ++i) {
-            secondary[i].setObjectName(QStringLiteral("slot.secondary.%1").arg(i));
-            secondary[i].setRange(0, 1);
-            secondary[i].setDecimals(4);
-            secondary[i].setSingleStep(0.05);
-            secondary[i].setValue(value.secondary_tint[i]);
-            initial_secondary[i] = secondary[i].value();
-            form.addRow(labels[i], &secondary[i]);
+        const auto owner = skeleton_owner(slot->id);
+        const auto& project = viewport_.document();
+        auto slot_value = std::get<SlotDefinition>(slot->rig);
+        QString note;
+        // The slot shares the space of its bone, so the shape can follow the limb.
+        const auto length = bone_length(slot->parent);
+        const double start = length > 0 ? 0 : -20, end = length > 0 ? length : 20;
+        const double half = length > 0 ? length / 4 : 20;
+        const std::vector<Vector2> outline{{start, -half}, {end, -half}, {end, half}, {start, half}};
+        std::string base;
+        RigDefinition definition;
+        if (shape == SlotShape::clipping) {
+            base = "Mask";
+            // The slot that is drawn next, or the topmost other slot.
+            // Slots with the same order are drawn by ID.
+            const auto place = [](const ObjectRecord& record) {
+                return std::pair{std::get<SlotDefinition>(record.rig).order, record.id};
+            };
+            std::optional<std::pair<int, ObjectId>> above, below;
+            for (const auto& candidate : rig_records<SlotDefinition>(owner)) {
+                if (candidate.id == slot->id) continue;
+                if (place(candidate) > place(*slot)) above = above ? std::min(*above, place(candidate)) : place(candidate);
+                else below = below ? std::max(*below, place(candidate)) : place(candidate);
+            }
+            if (!above && !below) return say(QStringLiteral("A clipping shape needs another slot to clip. Add a slot first."));
+            if (!above) note = QStringLiteral("No slot lies above this one. Move it down in the draw order to clip.");
+            const auto last = above ? above->second : below->second;
+            definition = ClippingAttachmentDefinition{outline, last};
+        } else if (shape == SlotShape::box) {
+            base = "Box";
+            definition = BoundingBoxAttachmentDefinition{outline};
+        } else if (shape == SlotShape::path) {
+            base = "Path";
+            // An arc beside the bone stays visible and leaves the handles free to grab.
+            const auto reach = (end - start) / 4;
+            PathAttachmentDefinition path;
+            path.knots = {{{1, 1}, {{start, 0}}, {{start - reach, -reach}}, {{start + reach, reach}}},
+                          {{1, 2}, {{end, 0}}, {{end - reach, reach}}, {{end + reach, -reach}}}};
+            definition = std::move(path);
+        } else {
+            base = "Point";
+            definition = PointAttachmentDefinition{};
         }
-        form.addRow(&visible);
-        run_rig_form(dialog, form, [&] {
-            auto edited = value;
-            edited.blend = static_cast<RigBlend>(blend.currentIndex());
-            for (std::size_t i = 0; i < secondary.size(); ++i)
-                if (secondary[i].value() != initial_secondary[i])
-                    edited.secondary_tint[i] = secondary[i].value();
-            edited.visible = visible.isChecked();
-            const auto bone = rig_choice(parent, bones);
-            const auto name = label.text().toStdString();
-            std::vector<ProjectCommand> commands;
-            commands.emplace_back(CreateObject{name, bone, {}, {}, edited});
-            return commands;
+        const auto skins = rig_records<SkinDefinition>(owner);
+        const auto numbered = [&](const std::string& text, auto&& used) {
+            auto result = text;
+            for (int number = 2; used(result); ++number) result = text + " " + std::to_string(number);
+            return result;
+        };
+        const auto key_used = [&](const std::string& key) {
+            return std::ranges::any_of(skins, [&](const auto& skin) {
+                return std::ranges::any_of(std::get<SkinDefinition>(skin.rig).entries, [&](const SkinEntry& entry) {
+                    return entry.slot == slot->id && entry.key == key;
+                });
+            });
+        };
+        const auto name = numbered(base, [&](const std::string& text) {
+            return key_used(text) || std::ranges::any_of(project.children(slot->id), [&](ObjectId id) {
+                return project.object(id)->name == text;
+            });
         });
+        std::vector<ProjectCommand> commands{CreateObject{name, slot->id, {}, {}, std::move(definition)}};
+        // A point always has a position. The others need a key in a skin before the slot can show them.
+        if (shape != SlotShape::point) {
+            const bool occupied = !slot_value.key.empty() && key_used(slot_value.key);
+            const SkinEntry entry{slot->id, occupied || slot_value.key.empty() ? name : slot_value.key, rig_transaction_ref(0)};
+            const auto fallback = std::ranges::find_if(skins, [](const auto& skin) {
+                return std::get<SkinDefinition>(skin.rig).fallback;
+            });
+            if (fallback == skins.end()) {
+                commands.emplace_back(CreateObject{"Default", owner, {}, {}, SkinDefinition{true, {entry}}});
+            } else {
+                auto skin = std::get<SkinDefinition>(fallback->rig);
+                skin.entries.push_back(entry);
+                commands.emplace_back(UpdateRig{fallback->id, std::move(skin)});
+            }
+            if (slot_value.key.empty()) {
+                slot_value.key = name;
+                commands.emplace_back(UpdateRig{slot->id, slot_value});
+            }
+            if (occupied) {
+                if (!note.isEmpty()) note += ' ';
+                note += QStringLiteral("The slot still shows %1. Choose %2 as its Slot Image to show it.")
+                    .arg(QString::fromStdString(slot_value.key), QString::fromStdString(name));
+            }
+        }
+        if (const auto problem = place_objects(commands); !problem.isEmpty()) return say(problem);
+        const auto added = QStringLiteral("%1 added").arg(QString::fromStdString(name));
+        say(note.isEmpty() ? added : added + QStringLiteral(". ") + note);
     }
 
     void create_attachment(bool mesh) {
@@ -13851,12 +13721,10 @@ class RigControls {
             const auto order = std::get<ConstraintDefinition>(existing.rig).order;
             if (order < std::numeric_limits<int>::max()) value.order = std::max(value.order, order + 1);
         }
-        const auto result = viewport_.document().execute(CreateObject{name.toStdString(), rig, {}, {}, std::move(value)});
-        if (!result) return QString::fromStdString(result.error().detail);
-        viewport_.select_object(result->created_objects.front());
-        viewport_.redraw();
-        say(QStringLiteral("%1 added").arg(name));
-        return {};
+        const std::array<ProjectCommand, 1> command{CreateObject{name.toStdString(), rig, {}, {}, std::move(value)}};
+        const auto problem = place_objects(command);
+        if (problem.isEmpty()) say(QStringLiteral("%1 added").arg(name));
+        return problem;
     }
     void add_constraint(ConstraintKind kind) {
         const auto record = selected();

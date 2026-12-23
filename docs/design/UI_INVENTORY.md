@@ -421,7 +421,7 @@ Total: **353** registered actions across **10** menus or groups.
 | `editor.general.next_skin` | Next Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:717` | menu |
 | `editor.general.previous_skin` | Previous Skin | existing | yes |  | Skins |  |  | `editor/application/rig_controls.hpp:719` | menu |
 | `editor.new.new_skin` | New Skin… | existing | yes |  | Skins | Setup |  | `editor/application/rig_controls.hpp:689` | dialog |
-| `editor.new.new_slot` | New Slot… | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:628` | dialog |
+| `editor.new.new_slot` | New Slot | existing | yes |  | Slots | Setup |  | `editor/application/rig_controls.hpp:628` | menu |
 | `editor.selection.draw_order_bottom` | Draw Order Bottom | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:592` | menu |
 | `editor.selection.draw_order_down` | Draw Order Down | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:592` | menu |
 | `editor.selection.draw_order_down_5` | Draw Order Down (5) | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:592` | menu |
@@ -431,12 +431,12 @@ Total: **353** registered actions across **10** menus or groups.
 | `rig.aim_create` | Add One-Bone IK / Aim | existing | yes |  | Constraints | Setup |  | `editor/application/rig_controls.hpp:613` | menu |
 | `rig.animate_order_bottom` | Animate Group to Back | existing | yes |  | Slots | Animate |  | `editor/application/rig_controls.hpp:581` | menu |
 | `rig.animate_order_top` | Animate Group to Front | existing | yes |  | Slots | Animate |  | `editor/application/rig_controls.hpp:578` | menu |
-| `rig.attachment_clipping` | New Clipping Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:652` | dialog |
+| `rig.attachment_clipping` | New Clipping Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:652` | menu |
 | `rig.attachment_configure` | Image Properties | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:684` | menu |
-| `rig.attachment_hitbox` | New Bounding Box Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:660` | dialog |
+| `rig.attachment_hitbox` | New Bounding Box Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:660` | menu |
 | `rig.attachment_mesh` | New Mesh Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:676` | dialog |
-| `rig.attachment_path` | New Bézier Path… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:644` | dialog |
-| `rig.attachment_point` | New Point Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:669` | dialog |
+| `rig.attachment_path` | New Bézier Path | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:644` | menu |
+| `rig.attachment_point` | New Point Attachment | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:669` | menu |
 | `rig.attachment_region` | New Region Attachment… | existing | yes |  | Attachments | Setup |  | `editor/application/rig_controls.hpp:674` | dialog |
 | `rig.bone_compensate` | Compensated Bone Transform… | existing | yes |  | Bones and Objects | Setup |  | `editor/application/rig_controls.hpp:472` | dialog |
 | `rig.bone_create` | New Bone… | existing | yes |  |  | Setup |  | `editor/application/rig_controls.hpp:481` | dialog |

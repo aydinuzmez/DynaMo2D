@@ -176,7 +176,7 @@ the viewport and never covers the artwork.
   artwork. Alpha and Detail each have a slider and a number, and the two shapes can be switched in the bar. The bar
   shows the point and triangle counts and the affected rig. Apply or Enter writes one undo step and selects the mesh.
   Cancel, Escape or another tab drops it. Selecting another image previews that one.
-- Constraints are added without a dialog and their settings are in the Inspector. A transform constraint, and a path
+- Slots, clipping shapes, bounding boxes, paths, points and constraints are added without a dialog and their settings are in the Inspector. A transform constraint, and a path
   constraint in a rig with several paths, open a bar in the same place that asks for the bone or path to follow.
 - Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.

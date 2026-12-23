@@ -102,6 +102,15 @@ or the centralized `InputRouter` input model.
 - **Skin bones** and **Skin constraints** list the parts that work only with this skin. Each is offered once.
 - The lists appear for one skin in Setup while no linked character is previewed.
 
+### Add a slot, clipping shape, bounding box, path or point
+
+- Select a bone and choose **New Slot**. The slot goes on top of the draw order and is selected, so a shape, path or
+  point can follow at once from **+ Add** or its menu. Each is one undo step and becomes the selection.
+- A shape covers the length of the bone, and a path starts as an arc from one end to the other. A clipping shape clips the next slot in the draw order.
+- The new shape or path joins the fallback skin, and a rig without a skin gets one named **Default**. An empty slot
+  shows it at once. A slot that already shows something keeps it, and the status bar says how to change that.
+- A clipping shape needs a second slot. The status bar says so when there is none, or when no slot lies above.
+
 ### Edit a bounding box, clipping shape, path or point
 
 - **Points** lists the corners of a bounding box or clipping shape in order. Choose one to edit its X and Y below the

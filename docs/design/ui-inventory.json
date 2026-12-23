@@ -1768,7 +1768,7 @@
   },
   {
    "id": "editor.new.new_slot",
-   "label": "New Slot…",
+   "label": "New Slot",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -1780,7 +1780,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:628",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Slots"
   },
@@ -3764,7 +3764,7 @@
   },
   {
    "id": "rig.attachment_clipping",
-   "label": "New Clipping Attachment…",
+   "label": "New Clipping Attachment",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -3776,7 +3776,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:652",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Attachments"
   },
@@ -3800,7 +3800,7 @@
   },
   {
    "id": "rig.attachment_hitbox",
-   "label": "New Bounding Box Attachment…",
+   "label": "New Bounding Box Attachment",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -3812,7 +3812,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:660",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Attachments"
   },
@@ -3836,7 +3836,7 @@
   },
   {
    "id": "rig.attachment_path",
-   "label": "New Bézier Path…",
+   "label": "New Bézier Path",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -3848,13 +3848,13 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:644",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Attachments"
   },
   {
    "id": "rig.attachment_point",
-   "label": "New Point Attachment…",
+   "label": "New Point Attachment",
    "home": "Rig",
    "status": "existing",
    "toolbar": false,
@@ -3866,7 +3866,7 @@
    "availability": false,
    "source": "editor/application/rig_controls.hpp:669",
    "registered_through": "helper add",
-   "ui_owner": "dialog",
+   "ui_owner": "menu",
    "menu_entry": true,
    "menu_section": "Attachments"
   },
