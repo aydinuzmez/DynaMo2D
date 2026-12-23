@@ -9,6 +9,7 @@
 #include "animation_panel.hpp"
 #include "event_section.hpp"
 #include "key_section.hpp"
+#include "property_picker.hpp"
 #include "property_rows.hpp"
 #include "dock_tab_header.hpp"
 #include "menu_organizer.hpp"
@@ -83,6 +84,7 @@ struct TimelineLayout {
     static constexpr auto exclusive_timing_setting = "timeline/exclusiveTimingModes";
     static constexpr int channel_default_width = 262;
     static constexpr int channel_min_width = 120;
+    static constexpr int picker_width = 280;
     static constexpr int timeline_min_width = 180;
     static constexpr auto channel_width_setting = "timeline/channelWidth";
     static constexpr int divider_width = 4;
@@ -1792,6 +1794,10 @@ struct AnimationPanel::State {
     bool show_expanded_group_keys{};
     QPushButton* overview{};
     QAction* add_property_menu{};
+    PropertyPicker* property_picker{};
+    /// The rows of the property list. An empty track gets no first key.
+    std::vector<std::pair<ObjectId, AnimationChannel>> picker_properties;
+    bool picker_adds_empty_track{};
     QMenu* key_visibility_menu{};
     QMenu* key_display_menu{};
     QMenu* curve_visibility_menu{};
@@ -3908,109 +3914,83 @@ struct AnimationPanel::State {
             add_property_menu->setText(QStringLiteral("Add Property (%1)").arg(menu_detail));
         }
         add_property_menu->setEnabled(blocker.isEmpty());
+        if (property_picker && property_picker->isVisible()) {
+            if (!animating() || !data || !master_clip_context() || (!picker_adds_empty_track && timer.isActive()))
+                property_picker->hide();
+            else if (auto rows = picker_rows(); rows.empty()) property_picker->hide();
+            else property_picker->set(std::move(rows));
+        }
     }
 
-    void add_property() {
-        if (const auto blocker = add_property_blocker(); !blocker.isEmpty())
-            return reject_timing(blocker);
+    /// Reads the properties of the selected objects that can be animated.
+    std::vector<PropertyPicker::Row> picker_rows() {
+        std::vector<PropertyPicker::Row> rows;
+        picker_properties.clear();
         const auto& project = viewport.document();
-        const auto session = viewport.project_session();
-        const EditContext context{project.id(), project.revision()};
-        const auto clip = id;
-        const auto tick = playback.time();
-        const auto objects = std::ranges::to<std::vector<ObjectId>>(viewport.selected_objects());
-        const auto exists = [&](TrackId property) {
-            return std::ranges::any_of(data->tracks, [&](const auto& row) { return track_id(row) == property; });
-        };
-
-        QDialog dialog(&panel);
-        dialog.setObjectName("dynamo.timeline.property_picker");
-        dialog.setWindowTitle("Add Property");
-        auto* layout = new QVBoxLayout(&dialog);
-        auto* search = new QLineEdit(&dialog);
-        search->setPlaceholderText("Find a property");
-        search->setAccessibleName("Find an animation property");
-        layout->addWidget(search);
-        auto* list = new QTreeWidget(&dialog);
-        list->setObjectName("dynamo.timeline.property_choices");
-        list->setAccessibleName("Animation properties");
-        list->setHeaderLabels({"Object and property", "Status"});
-        list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-        list->setRootIsDecorated(false);
-        list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        layout->addWidget(list);
-        std::vector<TrackId> properties;
-        for (const auto object : objects) {
+        for (const auto object : viewport.selected_objects()) {
             const auto record = project.object(object);
             if (!record) continue;
             for (unsigned index = 0; index < static_cast<unsigned>(AnimationChannel::physics_reset); ++index) {
                 const auto channel = static_cast<AnimationChannel>(index);
-                if (!panel.can_edit_inspector_channel(object, channel)) continue;
-                const TrackId property{object, channel};
-                const auto label = QString::fromStdString(record->name) + " : " +
-                    QString::fromLatin1(animation_channel_info(channel).label);
-                auto* item = new QTreeWidgetItem(list, {label});
-                item->setData(0, Qt::UserRole, static_cast<int>(properties.size()));
-                if (exists(property)) {
-                    item->setText(1, "Already added");
-                    item->setFlags(item->flags() & ~Qt::ItemIsSelectable & ~Qt::ItemIsEnabled);
-                }
-                properties.push_back(property);
+                if (picker_adds_empty_track ? !animation_target_matches(channel, record->rig)
+                                            : !panel.can_edit_inspector_channel(object, channel)) continue;
+                rows.push_back({QString::fromStdString(record->name) + " : " +
+                                    QString::fromLatin1(animation_channel_info(channel).label),
+                                std::ranges::any_of(data->tracks, [&](const auto& track) {
+                                    return track_id(track) == TrackId{object, channel};
+                                })});
+                picker_properties.emplace_back(object, channel);
             }
         }
-        if (properties.empty()) return reject_timing("Select an animatable object in the active clip's rig.");
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        auto* apply = buttons->button(QDialogButtonBox::Ok);
-        apply->setText("Add First Keys");
-        apply->setEnabled(false);
-        layout->addWidget(buttons);
-        QObject::connect(list, &QTreeWidget::itemSelectionChanged, &dialog, [=] {
-            apply->setEnabled(!list->selectedItems().empty());
-        });
-        QObject::connect(search, &QLineEdit::textChanged, &dialog, [list](const QString& query) {
-            for (int i = 0; i < list->topLevelItemCount(); ++i) {
-                auto* item = list->topLevelItem(i);
-                const auto visible = item->text(0).contains(query, Qt::CaseInsensitive);
-                if (!visible) item->setSelected(false);
-                item->setHidden(!visible);
-            }
-        });
-        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        dialog.resize(450, 340);
-        if (dialog.exec() != QDialog::Accepted) return;
-
-        auto& current = viewport.document();
-        if (!master_clip_context() || viewport.project_session() != session ||
-            current.id() != context.document || current.revision() != context.revision || id != clip ||
-            playback.time() != tick || !std::ranges::equal(viewport.selected_objects(), objects))
-            return reject_timing("Add Property discarded because the animation context changed.");
-
-        EditAnimationKeys batch{clip, {}};
-        std::set<TrackId> tracks;
-        std::set<std::uint64_t> keys;
-        auto identity = current.animation_key_watermark(clip);
-        for (auto* item : list->selectedItems()) {
-            const auto property = properties[static_cast<std::size_t>(item->data(0, Qt::UserRole).toInt())];
-            if (exists(property) || !tracks.insert(property).second)
-                return reject_timing("Add Property rejected: a selected channel already exists.");
-            const auto [object, channel] = property;
-            const auto record = current.object(object);
-            if (!record || !panel.can_edit_inspector_channel(object, channel) ||
-                identity == std::numeric_limits<std::uint64_t>::max())
-                return reject_timing("Add Property rejected: a selected channel cannot be keyed.");
-            auto key = sample_key({object, channel, {}}, *record, ++identity, true);
-            keys.insert(key.id);
-            batch.edits.push_back({object, channel, key.id, std::move(key)});
+        return rows;
+    }
+    /// Opens the property list over the channel column.
+    void open_property_picker(bool empty_track) {
+        picker_adds_empty_track = empty_track;
+        auto rows = picker_rows();
+        if (rows.empty()) return reject_timing("Select an animatable object in the active clip's rig.");
+        property_picker->open(empty_track ? QStringLiteral("Choose a property to add its empty track.")
+                                          : QStringLiteral("Choose a property to add its first key at frame %1.")
+                                                .arg(frame_text(static_cast<double>(playback.time()) *
+                                                                data->frames_per_second / animation_ticks_per_second)),
+                              std::move(rows));
+    }
+    void add_property() {
+        if (const auto blocker = add_property_blocker(); !blocker.isEmpty())
+            return reject_timing(blocker);
+        open_property_picker(false);
+    }
+    /// Adds a property of the list with a key at the playhead, or as an empty track. Each one is one undo step.
+    void add_picked_property(std::size_t row) {
+        if (!animating() || !data || row >= picker_properties.size()) return;
+        const auto property = picker_properties[row];
+        const auto [object, channel] = property;
+        if (std::ranges::any_of(data->tracks, [&](const auto& track) { return track_id(track) == property; })) return;
+        if (picker_adds_empty_track) {
+            auto changed = *data;
+            changed.tracks.push_back({object, channel, {}});
+            return edit(UpdateRig{id, std::move(changed)});
         }
-        if (batch.edits.empty()) return;
-        const auto result = current.execute(batch, context);
+        if (const auto blocker = add_property_blocker(); !blocker.isEmpty())
+            return reject_timing(blocker);
+        auto& project = viewport.document();
+        const auto tick = playback.time();
+        const auto identity = project.animation_key_watermark(id);
+        const auto record = project.object(object);
+        if (!record || !panel.can_edit_inspector_channel(object, channel) ||
+            identity == std::numeric_limits<std::uint64_t>::max())
+            return reject_timing("Add Property rejected: this channel cannot be keyed.");
+        auto key = sample_key({object, channel, {}}, *record, identity + 1, true);
+        const std::set<TrackId> tracks{property};
+        const std::set<std::uint64_t> keys{key.id};
+        EditAnimationKeys batch{id, {}};
+        batch.edits.push_back({object, channel, key.id, std::move(key)});
+        const auto result = project.execute(batch, {project.id(), project.revision()});
         if (!result) return reject_timing(QString::fromStdString(result.error().detail));
-        if (pending_time == tick)
-            forget_pending(tracks);
+        if (pending_time == tick) forget_pending(tracks);
         revealed_properties = tracks;
-        selected_tracks = std::move(tracks);
-        selected_keys = std::move(keys);
+        selected_tracks = tracks;
+        selected_keys = keys;
         panel.refresh();
         filter->clear();
         property_type->setCurrentIndex(0);
@@ -4102,27 +4082,7 @@ struct AnimationPanel::State {
             mode();
     }
     void track() {
-        const auto node = viewport.document().object(viewport.selected_object());
-        if (!animating() || !data || !node)
-            return;
-        auto changed = *data;
-        QStringList names;
-        std::vector<AnimationChannel> properties;
-        for (unsigned i = 0; i < static_cast<unsigned>(AnimationChannel::physics_reset); ++i) {
-            const auto property = static_cast<AnimationChannel>(i);
-            if (animation_target_matches(property, node->rig)) {
-                names.push_back(QString::fromLatin1(animation_channel_info(property).label));
-                properties.push_back(property);
-            }
-        }
-        if (properties.empty())
-            return;
-        bool ok = false;
-        const auto label = QInputDialog::getItem(&panel, "Animation Track", "Property", names, 0, false, &ok);
-        if (!ok)
-            return;
-        changed.tracks.push_back({node->id, properties[static_cast<std::size_t>(names.indexOf(label))], {}});
-        edit(UpdateRig{id, std::move(changed)});
+        if (animating() && data) open_property_picker(true);
     }
     const AnimationTrack* active_track() const {
         const int current = channel_index();
@@ -4913,6 +4873,17 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     });
     s.channels->hide();
     layout->addWidget(tabs, 1);
+    s.property_picker = new PropertyPicker(panel, {
+        [&s](std::size_t row) { s.add_picked_property(row); },
+        [&s, panel, tabs, channel_pane] {
+            // The list covers the channel rows, below the transport and above the footer.
+            const int top = std::max(s.hierarchy->mapTo(panel, QPoint{}).y(), tabs->mapTo(panel, QPoint{}).y());
+            const int left = std::max(0, channel_pane->mapTo(panel, QPoint{}).x());
+            const int bottom = tabs->mapTo(panel, QPoint(0, tabs->height())).y();
+            const int width = std::min(std::max(channel_pane->width(), TimelineLayout::picker_width), panel->width() - left);
+            return QRect(left, top, width, std::max(0, bottom - top));
+        },
+        [&s] { s.hierarchy->setFocus(Qt::OtherFocusReason); }});
     auto* footer_bar = new TimelineFooter(panel);
     footer_bar->setObjectName("dynamo.timeline.footer");
     footer_bar->setProperty("timelineBar", true);
@@ -5131,7 +5102,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.audio_offset", "Audio Timing…", {}, {}, [&s] { s.offset_audio(); });
     add("animation.audio_remove", "Remove Audio Reference", {}, {}, [&s] { s.set_audio_reference({}, 0); });
     add("animation.audio_export", "Export Timeline Audio…", {}, {}, [&s] { s.export_audio(); });
-    add("animation.track", "New Bone Track…", {}, {}, [&s] { s.track(); });
+    add("animation.track", "New Empty Track", {}, {}, [&s] { s.track(); });
     add("animation.key", "Insert or Update Key…", {}, {}, [&s] { s.insert(); });
     add("animation.curve", "Key Properties", {}, {}, [&s] { s.edit_keys(); });
     for (const auto& [label, suffix, kind] : {
@@ -8135,42 +8106,32 @@ bool AnimationPanel::exercise_dopesheet_scale() {
     const auto open_picker = [&] {
         property_menu->trigger();
     };
+    auto* picker = s.property_picker;
+    auto* rows = picker->findChild<QTreeWidget*>("dynamo.timeline.property_choices");
+    auto* search = picker->findChild<QLineEdit*>("dynamo.timeline.property_search");
+    if (!rows || !search) return fail("Add Property list");
+    const auto property_row = [&]() -> QTreeWidgetItem* {
+        const auto label = " : " + QString::fromLatin1(animation_channel_info(property).label);
+        for (int index = 0; index < rows->topLevelItemCount(); ++index)
+            if (rows->topLevelItem(index)->text(0).endsWith(label)) return rows->topLevelItem(index);
+        return nullptr;
+    };
     const auto choose_property = [&](bool duplicate) {
-        bool checked = false;
-        QTimer delivery;
-        delivery.setSingleShot(true);
-        connect(&delivery, &QTimer::timeout, this, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || dialog->objectName() != "dynamo.timeline.property_picker") return;
-            auto* rows = dialog->findChild<QTreeWidget*>("dynamo.timeline.property_choices");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            auto* apply = buttons ? buttons->button(QDialogButtonBox::Ok) : nullptr;
-            if (rows && apply) {
-                const auto label = QString::fromLatin1(animation_channel_info(property).label);
-                for (int index = 0; index < rows->topLevelItemCount(); ++index) {
-                    auto* item = rows->topLevelItem(index);
-                    if (!item->text(0).endsWith(" : " + label)) continue;
-                    if (duplicate) {
-                        checked = !item->flags().testFlag(Qt::ItemIsEnabled) && !apply->isEnabled();
-                    } else {
-                        rows->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
-                        if (!apply->isEnabled()) {
-                            qWarning() << "Add Property picker could not select" << item->text(0) << item->text(1);
-                            break;
-                        }
-                        const auto screenshot = qEnvironmentVariable("DYNAMO_ADD_PROPERTY_SCREENSHOT");
-                        checked = screenshot.isEmpty() || write_timeline_capture(screenshot, dialog->grab().toImage());
-                        if (checked) { apply->click(); return; }
-                    }
-                    break;
-                }
-            }
-            if (!checked) qWarning() << "Add Property picker rows" << (rows ? rows->topLevelItemCount() : -1);
-            dialog->reject();
-        });
-        delivery.start(0);
         open_picker();
-        return checked;
+        if (QApplication::activeModalWidget() || picker->isHidden()) return false;
+        auto* item = property_row();
+        if (!item || item->flags().testFlag(Qt::ItemIsEnabled) == duplicate) return false;
+        const auto screenshot = qEnvironmentVariable("DYNAMO_ADD_PROPERTY_SCREENSHOT");
+        if (!duplicate && !screenshot.isEmpty() && !write_timeline_capture(screenshot, picker->grab().toImage()))
+            return false;
+        rows->itemClicked(item, 0);
+        // The list stays open for the next property, and shows this one as added.
+        return !picker->isHidden() && property_row() == item && item->text(1) == "Added" &&
+            !item->flags().testFlag(Qt::ItemIsEnabled);
+    };
+    const auto press = [](QWidget* target, int key) {
+        QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(target, &event);
     };
     if (!property_menu || !property_menu->isEnabled() ||
         property_menu->toolTip() != "Clip: Idle" || !property_menu->text().contains("Idle"))
@@ -8182,6 +8143,15 @@ bool AnimationPanel::exercise_dopesheet_scale() {
         return fail("Add Property explains missing selection before invocation");
     s.viewport.select_object(target_object);
     s.panel.refresh();
+    // Search narrows the list, Escape closes it, and neither changes the project.
+    open_picker();
+    search->setText("no such property");
+    press(search, Qt::Key_Return);
+    if (picker->isHidden() || rows->currentItem()) return fail("Add Property search without a match");
+    search->setText(QString::fromLatin1(animation_channel_info(property).label));
+    if (!rows->currentItem() || property_row()->isHidden()) return fail("Add Property search");
+    press(search, Qt::Key_Escape);
+    if (!picker->isHidden() || project.revision() != first_key_revision) return fail("Add Property Escape");
     if (!choose_property(false)) return fail("Add Property picker");
     const auto added_record = project.object(source_id);
     if (!added_record || project.revision() != first_key_revision + 1 ||
@@ -8217,20 +8187,12 @@ bool AnimationPanel::exercise_dopesheet_scale() {
     s.panel.refresh();
     const auto pin_revision = project.revision();
     const auto pin_history = project.history_usage();
-    bool opened_on_pin = false;
-    QTimer::singleShot(0, this, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (dialog && dialog->objectName() == "dynamo.timeline.property_picker") {
-            opened_on_pin = true;
-            dialog->reject();
-        }
-    });
     if (property_menu->isEnabled() ||
         !property_menu->toolTip().contains("Pinned source") || !property_menu->text().contains("Pinned source"))
         return fail("Add Property explains the pin before invocation");
     open_picker();
     QCoreApplication::processEvents();
-    if (opened_on_pin || project.revision() != pin_revision || project.object(source_id) != added_record ||
+    if (!picker->isHidden() || project.revision() != pin_revision || project.object(source_id) != added_record ||
         project.history_usage().undo_entries != pin_history.undo_entries ||
         project.history_usage().redo_entries != pin_history.redo_entries ||
         !property_menu->toolTip().contains("Clip: Idle"))

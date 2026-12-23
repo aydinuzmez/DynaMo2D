@@ -4,6 +4,7 @@
 
 - Selected animation keys are edited in the Inspector instead of a window. The **Key** section shows the frame, value, interpolation and Bézier handles, each change is one undo step, and the character stays in view. A double click on a key goes straight to its value.
 - The hierarchy has an **Images** folder with small pictures of the project images. Drag one, or a PNG from the file manager, into the viewport. The image stays loose where you drop it, at its own size, and one undo removes it. Drag it in the hierarchy onto a bone or slot, or use Attach to Bone, when it is ready, and it keeps its place. A folder image can also go straight onto a bone or slot row. A file from outside the project folder is copied into the project.
+- Add Property is now a searchable list inside the Animation panel instead of a window. It stays open, so several properties can be added one after another.
 - Several selected keys can now be moved by frames and spread by a factor in the Inspector. The two windows for this are gone.
 - Animation events are now edited in the Inspector instead of a window. New Event puts one at the playhead, ready for its name, and time is given in frames instead of ticks. A dragged event snaps to whole frames like a key.
 - The handles of an image now stay on it when a constraint, such as IK, moves its bone in Setup. Dragging such an image no longer makes it jump.

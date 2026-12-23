@@ -221,6 +221,16 @@ or the centralized `InputRouter` input model.
 - A double click on a key, the key readout of the Animation panel and **Key Properties** open the Inspector and focus the
   value. No window opens, so the character stays in view.
 
+### Add a property to animate
+
+- **Add Property** opens a searchable list over the channel column of the Animation panel. No window opens, and the
+  character and the keys stay in view.
+- A click on a property, or Enter, adds its first key at the playhead as one undo step. The list stays open for the next
+  property and marks this one as Added. The new channel is selected.
+- Typing narrows the list and Down moves into it. Escape, the close button or a click elsewhere closes it. It also closes
+  when playback starts or when nothing that can be animated is selected.
+- **New Empty Track** opens the same list and adds the track without a key.
+
 ### Add or edit an animation event
 
 - **New Event** in **+ Add** or the Clip menu puts an event at the playhead as one undo step and selects it. The Inspector
