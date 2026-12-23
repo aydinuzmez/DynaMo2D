@@ -136,6 +136,17 @@ or the centralized `InputRouter` input model.
 - **Mesh Tools** (`Option + E`) opens this section in Setup and the viewport FFD tool in Animate.
 - Faces, edges and outlines are edited with the Mesh tools, and weights with the brush, Fix weights or the Weights panel.
 
+### Create a mesh from an image
+
+- Select an image in Mesh and choose **Trace image** or **Simple hull**. A bar opens below the viewport, the new mesh is
+  drawn on the character above other artwork, and the pointer and camera keep working.
+- **Alpha** leaves out pixels that are more transparent. **Detail** adds points. The mesh changes while a slider is
+  dragged. The bar shows the counts and the affected rig, or why no mesh can be made.
+- Focus starts in the Alpha number. **Apply**, or Enter in the bar, creates the mesh as one undo step and selects it.
+  **Cancel**, Escape in the bar or viewport, or another tab drops it.
+- Selecting another image previews that one with the same settings. After any other edit, Apply shows the new result
+  first instead of writing it.
+
 ### Edit FFD points and texture coordinates in Setup
 
 - With **Vertices** active, a drag moves the mesh. **More > Edit FFD Offsets in Viewport** makes drags move the FFD points

@@ -3,6 +3,7 @@
 
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
+#include "image_trace_bar.hpp"
 #include "weight_fix_bar.hpp"
 #include "renderer/png.hpp"
 #include <foundation/deformation.hpp>
@@ -2055,6 +2056,8 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
     QObject::connect(weights_dock, &QDockWidget::visibilityChanged, fix_bar, [fix_bar](bool shown) {
         if (shown) fix_bar->cancel();
     });
+    auto* trace_bar = new ImageTraceBar(&window, viewport);
+    viewport.on_image_trace([trace_bar](bool hull) { trace_bar->open(hull); });
     static constexpr const char* mesh_root[] = {"mesh.edit", "mesh.edit_character_weights"};
     static constexpr const char* geometry[] = {
         "mesh.from_region", nullptr,

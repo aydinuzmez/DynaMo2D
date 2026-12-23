@@ -172,6 +172,11 @@ the viewport and never covers the artwork.
   shows the result while the settings change. Apply writes one undo step. Cancel, Escape or leaving the tool drops
   the preview. The fix covers the selected points, or the whole mesh when none is selected.
   Both commands stay available in Setup. Without a selected mesh the bar lists the visible ones and starts when one is chosen.
+- **Trace image** and **Simple hull** open a bar in the same place and draw the new mesh on the character, above other
+  artwork. Alpha and Detail each have a slider and a number, and the two shapes can be switched in the bar. The bar
+  shows the point and triangle counts and the affected rig. Apply or Enter writes one undo step and selects the mesh.
+  Cancel, Escape or another tab drops it. Selecting another image previews that one.
+- Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
   show and edit the same local values as the Inspector. ≠ marks objects with different values. In Animate the key

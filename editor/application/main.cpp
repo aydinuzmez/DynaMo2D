@@ -3,6 +3,7 @@
 #include "animation_bar.hpp"
 #include "animation_panel.hpp"
 #include "mesh_editor.hpp"
+#include "image_trace_bar.hpp"
 #include "weight_fix_bar.hpp"
 #include "foundation/core.hpp"
 #include "rig_controls.hpp"
@@ -3170,11 +3171,17 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
             qWarning().noquote() << "Shortcut conflict" << conflict;
         const auto* weights_dock = window.findChild<QDockWidget*>(QStringLiteral("dynamo.viewport-weights"));
         auto* fix_bar = dynamic_cast<foundation::WeightFixBar*>(window.findChild<QWidget*>("dynamo.weight-fix"));
+        auto* trace_bar = dynamic_cast<foundation::ImageTraceBar*>(window.findChild<QWidget*>("dynamo.image-trace"));
         router = std::make_unique<foundation::input::InputRouter>(
             actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
             [viewport](QEvent& event) { return viewport->route_pointer(event); },
-            [viewport, weights_dock, fix_bar](QObject* target) {
+            [viewport, weights_dock, fix_bar, trace_bar](QObject* target) {
                 const auto* widget = qobject_cast<QWidget*>(target);
+                if (trace_bar && trace_bar->isVisible() &&
+                    (target == viewport || (widget && trace_bar->isAncestorOf(widget)))) {
+                    trace_bar->cancel_later();
+                    return true;
+                }
                 if (fix_bar && fix_bar->isVisible() && !viewport->painting_weights() &&
                     (target == viewport || (widget && fix_bar->isAncestorOf(widget)))) {
                     fix_bar->cancel_later();

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Trace image and Simple hull now open a bar below the viewport instead of a window. The new mesh is drawn on the character while you change Alpha and Detail. Apply or Enter creates it as one undo step, and Escape drops it.
 - Rotating a bone that IK or an aim constraint turns now moves the target with it, in Setup and in Animate. The second bone of an IK chain stops when the joint is straight. Animate also lets you drag the target in the viewport, and both write Target X and Y.
 - Objects added after a project is reopened now go last among their siblings in the hierarchy. Before, they could appear at a random place in the list.
 - Mesh and Weights now select bones without moving them. Test pose, or a transform tool you choose there, still moves them. A right click in these tabs ends the brush or mesh tool and no longer turns on Rotate.

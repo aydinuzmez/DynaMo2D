@@ -964,104 +964,80 @@ bool Viewport::can_generate_alpha_mesh() const {
         scene_.images.contains(item->texture);
 }
 
-void Viewport::generate_alpha_mesh(bool convex_hull) {
-    if (!can_generate_alpha_mesh()) return;
+bool Viewport::editing_setup() const { return input_actions_ && input_actions_->mode() == input::EditorMode::setup; }
+
+QString Viewport::stage_image_trace(bool hull, int alpha_threshold, int detail) {
+    cancel_image_trace();
+    scene_.prepare();
+    if (!editing_setup() || !can_generate_alpha_mesh())
+        return QStringLiteral("Select a visible image without a mesh.");
     const auto target = selected_object();
     const auto item = std::ranges::find(scene_.items, target, &render::Item::id);
-    const auto image = scene_.images.at(item->texture);
+    const auto& image = *scene_.images.at(item->texture);
     const auto record = document().object(target);
-    const auto& region = std::get<RegionDefinition>(record->rig);
-    const EditContext context{document().id(), document().revision()};
-    const auto session = project_session();
-    const auto epoch = mesh_edit_context_epoch_;
-    const auto character = previewed_character();
+    auto generated = mesh_from_alpha(image.rgba, image.width, image.height, std::get<RegionDefinition>(record->rig).uv,
+                                     static_cast<std::uint32_t>(detail), static_cast<std::uint8_t>(alpha_threshold), hull);
+    if (!generated) return QString::fromStdString(generated.error().detail);
+    ImageTrace trace{{document().id(), document().revision()}, project_session(), target, previewed_character(),
+                     std::move(*generated), {}, {}};
+    std::map<MeshVertexId, std::size_t> indices;
+    for (const auto& vertex : trace.geometry.vertices) {
+        indices.emplace(vertex.id, trace.points.size());
+        trace.points.push_back(vertex.position);
+    }
+    std::map<std::pair<std::size_t, std::size_t>, int> uses;
+    for (const auto& face : trace.geometry.triangles)
+        for (std::size_t corner = 0; corner < 3; ++corner)
+            ++uses[std::minmax({indices.at(face.vertices[corner]), indices.at(face.vertices[(corner + 1) % 3])})];
+    for (const auto& [edge, count] : uses) trace.edges.push_back({edge.first, edge.second, count == 1});
+    const auto text = QStringLiteral("%1 points · %2 triangles").arg(trace.points.size()).arg(trace.geometry.triangles.size());
+    image_trace_ = std::move(trace);
+    const auto scope = write_scope(target);
+    return scope.isEmpty() ? text : text + QStringLiteral(" · ") + scope;
+}
 
-    QDialog dialog(QApplication::activeWindow());
-    dialog.setObjectName(QStringLiteral("mesh.alpha_generation"));
-    dialog.setWindowTitle(convex_hull ? QStringLiteral("Generate Image Hull") : QStringLiteral("Trace Image Alpha"));
-    QFormLayout form(&dialog);
-    auto* threshold = new QSpinBox(&dialog);
-    threshold->setRange(1, 255);
-    threshold->setValue(128);
-    threshold->setObjectName(QStringLiteral("mesh.alpha_threshold"));
-    auto* resolution = new QSpinBox(&dialog);
-    resolution->setRange(2, 64);
-    resolution->setValue(16);
-    resolution->setObjectName(QStringLiteral("mesh.alpha_resolution"));
-    form.addRow(QStringLiteral("Alpha threshold"), threshold);
-    form.addRow(QStringLiteral("Samples per axis"), resolution);
-    auto* preview = new QLabel(&dialog);
-    preview->setAccessibleName(QStringLiteral("Candidate geometry preview"));
-    form.addRow(preview);
-    auto* description = new QLabel(&dialog);
-    description->setWordWrap(true);
-    form.addRow(description);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    form.addRow(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    std::optional<MeshGeometry> candidate;
-    const auto update_preview = [&] {
-        auto generated = mesh_from_alpha(image->rgba, image->width, image->height, region.uv,
-            static_cast<std::uint32_t>(resolution->value()), static_cast<std::uint8_t>(threshold->value()), convex_hull);
-        candidate.reset();
-        QPixmap canvas(300, 240);
-        canvas.fill(QColor(30, 38, 47));
-        QPainter painter(&canvas);
-        const QRectF plot(12, 12, 276, 216);
-        const auto& crop = region.uv;
-        const QImage source(image->rgba.data(), static_cast<int>(image->width), static_cast<int>(image->height),
-            static_cast<qsizetype>(image->width) * 4, QImage::Format_RGBA8888);
-        painter.save();
-        painter.translate(plot.center());
-        painter.scale(crop[0] > crop[2] ? -1 : 1, crop[1] > crop[3] ? -1 : 1);
-        painter.drawImage(QRectF(-plot.width() / 2, -plot.height() / 2, plot.width(), plot.height()), source,
-            QRectF(std::min(crop[0], crop[2]) * image->width, std::min(crop[1], crop[3]) * image->height,
-                std::abs(crop[2] - crop[0]) * image->width, std::abs(crop[3] - crop[1]) * image->height));
-        painter.restore();
-        const auto point = [&](Vector2 uv) {
-            return QPointF(plot.left() + uv.x * plot.width(), plot.top() + uv.y * plot.height());
-        };
-        if (generated) {
-            painter.setPen(QColor(85, 214, 209));
-            for (const auto& face : generated->triangles) {
-                QPolygonF polygon;
-                for (const auto vertex : face.vertices)
-                    polygon << point(generated->vertices[vertex.sequence - 1].uv);
-                painter.drawPolygon(polygon);
-            }
-            description->setText(write_scope(target) + QStringLiteral(" · %1 vertices, %2 faces")
-                .arg(generated->vertices.size()).arg(generated->triangles.size()));
-            candidate = std::move(*generated);
-        } else {
-            description->setText(QString::fromStdString(generated.error().detail));
-        }
-        painter.end();
-        preview->setPixmap(canvas);
-        buttons->button(QDialogButtonBox::Ok)->setEnabled(candidate.has_value());
-    };
-    QObject::connect(threshold, &QSpinBox::valueChanged, &dialog, [&] { update_preview(); });
-    QObject::connect(resolution, &QSpinBox::valueChanged, &dialog, [&] { update_preview(); });
-    update_preview();
-    if (dialog.exec() != QDialog::Accepted || !candidate) return;
-    if (project_session() != session || mesh_edit_context_epoch_ != epoch || previewed_character() != character ||
-        selected_object() != target || input_actions_->mode() != input::EditorMode::setup ||
-        document().id() != context.document || document().revision() != context.revision) {
-        mesh_edit_message_ = QStringLiteral("Mesh generation cancelled because its authoring context changed.");
-        return;
-    }
-    const auto commands = mesh_from_region(document(), target, &*candidate);
-    if (!commands) {
-        mesh_edit_message_ = QString::fromStdString(commands.error().detail);
-        return;
-    }
-    const auto created = document().execute(*commands, context);
-    if (!created) {
-        mesh_edit_message_ = QString::fromStdString(created.error().detail);
-        return;
-    }
-    mesh_edit_message_.clear();
+bool Viewport::image_trace_ready() const {
+    return image_trace_ && editing_setup() && image_trace_->session == project_session() &&
+        image_trace_->context.document == scene_.document()->id() &&
+        image_trace_->context.revision == scene_.document()->revision() &&
+        image_trace_->image == selected_object() && image_trace_->character == previewed_character();
+}
+
+QString Viewport::apply_image_trace() {
+    if (!image_trace_ready()) return QStringLiteral("The image or project changed. Check the new result first.");
+    // A rejected result is dropped too, so that the bar keeps showing the reason.
+    const auto trace = std::move(*image_trace_);
+    cancel_image_trace();
+    const auto commands = mesh_from_region(document(), trace.image, &trace.geometry);
+    if (!commands) return QString::fromStdString(commands.error().detail);
+    const auto created = document().execute(*commands, trace.context);
+    if (!created) return QString::fromStdString(created.error().detail);
     select_object(created->created_objects.front());
+    return {};
+}
+
+void Viewport::cancel_image_trace() {
+    if (!image_trace_) return;
+    image_trace_.reset();
+    schedule_draw();
+}
+
+void Viewport::draw_image_trace(double unit) {
+    if (!image_trace_ready()) return;
+    const auto item = std::ranges::find(scene_.items, image_trace_->image, &render::Item::id);
+    if (item == scene_.items.end() || !item->visible || !item->mesh || item->mesh->vertices.empty()) return;
+    // The drawn image is a rectangle, and the points are fractions of its sides.
+    BoundingBox2D sides;
+    for (const auto& vertex : item->mesh->vertices) sides.expand({vertex.x, vertex.y});
+    std::vector<Vector2> points;
+    points.reserve(image_trace_->points.size());
+    for (const auto point : image_trace_->points)
+        points.push_back(item->transform.local_to_world({std::lerp(sides.minimum.x, sides.maximum.x, point.x),
+                                                         std::lerp(sides.minimum.y, sides.maximum.y, point.y)}));
+    for (const auto& edge : image_trace_->edges)
+        if (!edge.border) geometry_.line(points[edge.from], points[edge.to], unit, {0.4f, 0.84f, 0.98f, 0.5f});
+    for (const auto& edge : image_trace_->edges)
+        if (edge.border) geometry_.antialiased_line(points[edge.from], points[edge.to], 2 * unit, unit * 0.7, {1, 0.75f, 0.25f, 1});
 }
 
 std::vector<Viewport::LatticePoint> Viewport::lattice_points(ObjectId warp_id, bool editable_only) const {
@@ -5524,55 +5500,69 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
                 UpdateRig{region->id, image_region}})) return fail(__LINE__);
         scene_.prepare();
         const auto alpha_source = document().object(region->id);
-        bool alpha_dialog_delivered = false;
-        const auto modal = [&](bool accept, bool interrupt = false, int threshold_value = 150, int sample_count = 12, bool switch_mode = false,
-                               std::function<void()> before_confirm = {}, bool* confirmation_delivered = nullptr) {
-            alpha_dialog_delivered = false;
-            QTimer::singleShot(0, &dialog_callbacks, [&, accept, interrupt, threshold_value, sample_count, switch_mode, before_confirm, confirmation_delivered] {
-                trace_topology("dialog callback", "alpha generation");
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!dialog || dialog->objectName() != "mesh.alpha_generation") return;
-                alpha_dialog_delivered = true;
-                if (auto* threshold = dialog->findChild<QSpinBox*>("mesh.alpha_threshold")) threshold->setValue(threshold_value);
-                if (auto* resolution = dialog->findChild<QSpinBox*>("mesh.alpha_resolution")) resolution->setValue(sample_count);
-                if (interrupt) {
-                    select_object({});
-                    select_object(region->id);
-                }
-                if (switch_mode && (!input_actions_->invoke("animation.mode") ||
-                    input_actions_->mode() != input::EditorMode::animate ||
-                    !input_actions_->invoke("animation.mode"))) {
-                    dialog->reject();
-                    return;
-                }
-                if (before_confirm) before_confirm();
-                if (accept) {
-                    if (auto* box = dialog->findChild<QDialogButtonBox*>())
-                        if (auto* button = box->button(QDialogButtonBox::Ok); button && button->isEnabled()) {
-                            if (confirmation_delivered) *confirmation_delivered = true;
-                            button->click();
-                            return;
-                        }
-                }
-                dialog->reject();
-            });
+        auto* trace_bar = window.findChild<QWidget*>("dynamo.image-trace");
+        const auto trace_apply = trace_bar ? trace_bar->findChild<QPushButton*>("dynamo.image-trace.apply") : nullptr;
+        const auto trace_cancel = trace_bar ? trace_bar->findChild<QPushButton*>("dynamo.image-trace.cancel") : nullptr;
+        if (!trace_apply || !trace_cancel) return fail(__LINE__);
+        // Opens the bar, sets it, runs an optional interruption and then clicks Apply or Cancel.
+        const auto trace = [&](const char* action, bool accept, int alpha = 150, int detail = 12,
+                               const std::function<void()>& before_click = {}) {
+            if (!menu_action(action) || trace_bar->isHidden() || QApplication::activeModalWidget()) return false;
+            trace_bar->findChild<QSpinBox*>("dynamo.image-trace.alpha")->setValue(alpha);
+            trace_bar->findChild<QSpinBox*>("dynamo.image-trace.detail")->setValue(detail);
+            if (!image_trace_ready() || !trace_apply->isEnabled() ||
+                trace_bar->findChild<QToolButton*>("dynamo.image-trace.hull")->isChecked() !=
+                    (action == std::string_view("mesh.generate_hull"))) return false;
+            if (before_click) before_click();
+            (accept ? trace_apply : trace_cancel)->click();
+            return true;
         };
         const auto revision = document().revision();
         const auto usage = document().history_usage();
-        modal(false);
-        if (!menu_action("mesh.trace_image")) return fail(__LINE__);
-        if (!alpha_dialog_delivered) return fail(__LINE__);
-        if (document().revision() != revision || document().object(region->id) != alpha_source ||
-            document().history_usage().undo_entries != usage.undo_entries ||
-            document().history_usage().redo_entries != usage.redo_entries) return fail(__LINE__);
-        modal(true, true);
-        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || document().revision() != revision ||
-            document().history_usage().undo_entries != usage.undo_entries ||
-            !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
-        modal(true, false, 150, 12, true);
-        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || document().revision() != revision ||
-            document().history_usage().undo_entries != usage.undo_entries ||
-            !mesh_edit_message_.contains("authoring context changed")) return fail(__LINE__);
+        const auto unchanged = [&] {
+            return document().revision() == revision && document().object(region->id) == alpha_source &&
+                document().history_usage().undo_entries == usage.undo_entries &&
+                document().history_usage().redo_entries == usage.redo_entries;
+        };
+        if (!trace("mesh.trace_image", false) || !unchanged() || image_trace_ || trace_bar->isVisible()) return fail(__LINE__);
+        auto* trace_detail = trace_bar->findChild<QSpinBox*>("dynamo.image-trace.detail");
+        const auto press = [&](int key) {
+            QKeyEvent event(QEvent::KeyPress, key, {});
+            QCoreApplication::sendEvent(trace_detail, &event);
+            // Escape closes the bar after its key event.
+            for (int i = 0; i < 20 && trace_bar->isVisible(); ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            return trace_bar->isHidden() && !image_trace_;
+        };
+        if (!menu_action("mesh.trace_image") || !press(Qt::Key_Escape) || !unchanged()) return fail(__LINE__);
+        // The mesh stays on the image that is drawn, and more detail or a hull replaces it.
+        if (!trace("mesh.trace_image", false, 150, 12, [&] {
+                const auto drawn = std::ranges::find(scene_.items, region->id, &render::Item::id);
+                const auto box = render::bounds(*drawn);
+                BoundingBox2D traced;
+                BoundingBox2D sides;
+                for (const auto& vertex : drawn->mesh->vertices) sides.expand({vertex.x, vertex.y});
+                for (const auto point : image_trace_->points)
+                    traced.expand(drawn->transform.local_to_world({std::lerp(sides.minimum.x, sides.maximum.x, point.x),
+                                                                   std::lerp(sides.minimum.y, sides.maximum.y, point.y)}));
+                if (traced.minimum.x < box.minimum.x - 1e-3 || traced.maximum.x > box.maximum.x + 1e-3 ||
+                    traced.minimum.y < box.minimum.y - 1e-3 || traced.maximum.y > box.maximum.y + 1e-3 ||
+                    !frame("00a-alpha-preview")) trace_cancel->setObjectName("failed");
+                const auto points = image_trace_points();
+                trace_bar->findChild<QToolButton*>("dynamo.image-trace.hull")->click();
+                if (image_trace_points() >= points || !image_trace_ready()) trace_cancel->setObjectName("failed");
+            }) || trace_cancel->objectName() == "failed" || !unchanged()) return fail(__LINE__);
+        // Apply never writes a result that is not shown for the current image, project and mode.
+        if (!trace("mesh.trace_image", true, 150, 12, [&] { select_object({}); }) || !unchanged() ||
+            trace_apply->isEnabled() || trace_bar->isHidden()) return fail(__LINE__);
+        trace_cancel->click();
+        select_object(region->id);
+        if (!trace("mesh.trace_image", true, 150, 12, [&] {
+                static_cast<void>(input_actions_->invoke("animation.mode"));
+            }) || editing_setup() || !unchanged() || trace_bar->isVisible() || image_trace_ ||
+            !input_actions_->invoke("animation.mode")) return fail(__LINE__);
+        if (!menu_action("mesh.trace_image") || !press(Qt::Key_Return) || document().revision() != revision + 1 ||
+            document().history_usage().undo_entries != usage.undo_entries + 1 || !document().undo() ||
+            document().object(region->id) != alpha_source) return fail(__LINE__);
         struct AlphaCase {
             int threshold;
             int samples;
@@ -5585,8 +5575,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             scene_.prepare();
             const auto before = document().revision();
             const auto history = document().history_usage();
-            modal(true, false, sample.threshold, sample.samples);
-            if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || document().revision() != before + 1 ||
+            if (!trace("mesh.trace_image", true, sample.threshold, sample.samples) || document().revision() != before + 1 ||
                 document().history_usage().undo_entries != history.undo_entries + 1 ||
                 document().object(region->id) != alpha_source) return fail(__LINE__);
             const auto generated_id = selected_object();
@@ -5603,8 +5592,7 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             select_object(region->id);
             scene_.prepare();
             const auto before = document().revision();
-            modal(true);
-            if (!menu_action(action) || !alpha_dialog_delivered || document().revision() != before + 1 ||
+            if (!trace(action, true) || trace_bar->isVisible() || document().revision() != before + 1 ||
                 document().object(region->id) != alpha_source) return fail(__LINE__);
             const auto generated_id = selected_object();
             const auto generated = document().object(generated_id);
@@ -5865,15 +5853,15 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
             const auto owner_revision = document().revision();
             const auto owner_history = document().history_usage();
             bool owner_switched = false;
-            modal(true, false, 150, 12, false, [&] {
+            const bool traced = trace("mesh.trace_image", true, 150, 12, [&] {
                 preview_character({});
                 owner_switched = !previewed_character();
-                preview_character(owner->id);
-                owner_switched &= previewed_character() == owner->id;
                 select_object(region->id);
             });
-            if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || !owner_switched ||
-                !mesh_edit_message_.contains("authoring context changed") ||
+            trace_cancel->click();
+            preview_character(owner->id);
+            select_object(region->id);
+            if (!traced || !owner_switched ||
                 document().object(owner->id) != owner_before || document().object(region->id) != alpha_source ||
                 document().revision() != owner_revision ||
                 document().history_usage().undo_entries != owner_history.undo_entries ||
@@ -5883,15 +5871,15 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         const auto alpha_revision = document().revision();
         const auto alpha_history = document().history_usage();
         bool alpha_renamed = false;
-        modal(true, false, 150, 12, false, [&] {
-            alpha_renamed = document().execute(RenameObject{region->id, "Alpha preview revision fixture"}).has_value();
-        });
-        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || !alpha_renamed ||
-            !mesh_edit_message_.contains("authoring context changed") ||
+        // The click after another edit shows the new result first.
+        if (!trace("mesh.trace_image", true, 150, 12, [&] {
+                alpha_renamed = document().execute(RenameObject{region->id, "Alpha preview revision fixture"}).has_value();
+            }) || !alpha_renamed || !image_trace_ready() ||
             document().revision() != alpha_revision + 1 ||
             document().history_usage().undo_entries != alpha_history.undo_entries + 1 ||
             document().history_usage().redo_entries != 0 || !document().undo() ||
             document().object(region->id) != alpha_source) return fail(__LINE__);
+        trace_cancel->click();
         if (!document().undo() || !document().undo() || document().object(region->id) != region)
             return fail(__LINE__);
 #ifdef FOUNDATION_VIEWPORT_FORMAT
@@ -5901,12 +5889,8 @@ bool Viewport::exercise_viewport_topology(QWidget& window, const QString& direct
         mesh_edit_message_.clear();
         const auto alpha_session = project_session();
         bool alpha_reopened = false;
-        bool alpha_confirmed = false;
-        modal(true, false, 150, 12, false, [&] {
-            alpha_reopened = open_project(alpha_replacement_path);
-        }, &alpha_confirmed);
-        if (!menu_action("mesh.trace_image") || !alpha_dialog_delivered || !alpha_confirmed || !alpha_reopened ||
-            project_session() == alpha_session || !mesh_edit_message_.contains("authoring context changed") ||
+        if (!trace("mesh.trace_image", true, 150, 12, [&] { alpha_reopened = open_project(alpha_replacement_path); }) ||
+            !alpha_reopened || project_session() == alpha_session || trace_bar->isVisible() || image_trace_ ||
             document().revision() != alpha_saved_revision || document().history_usage().undo_entries != 0 ||
             document().history_usage().redo_entries != 0 || mesh_gesture_ || !mesh_selection_.empty())
             return fail(__LINE__);

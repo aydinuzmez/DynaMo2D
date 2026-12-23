@@ -815,6 +815,7 @@ void Viewport::draw() {
             }
         }
         draw_mesh_selection(unit);
+        draw_image_trace(unit);
         if (const auto gizmo = transform_gizmo()) draw_gizmo(*gizmo, unit);
     }
     if (box_) {
@@ -3368,9 +3369,9 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         InputContext::viewport, EditorMode::setup, [this] { return can_drag_vertex_uv(); });
     add("mesh.attachment_uv", "Texture Mapping", {}, {}, [this] { if (edit_attachment_uv_) edit_attachment_uv_(); },
         InputContext::viewport, EditorMode::setup, [this] { return can_adjust_attachment_uv(); });
-    add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { generate_alpha_mesh(false); },
+    add("mesh.trace_image", "Trace Image Alpha…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(false); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
-    add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { generate_alpha_mesh(true); },
+    add("mesh.generate_hull", "Generate Image Hull…", {}, {}, [this] { if (image_trace_opener_) image_trace_opener_(true); },
         InputContext::viewport, EditorMode::setup, [this] { return can_generate_alpha_mesh(); });
     add("ffd.foldover_overlay", "Toggle FFD Foldover Diagnostics", {}, {}, [this] {
         ffd_foldover_overlay_ = !ffd_foldover_overlay_;

@@ -379,6 +379,18 @@ class Viewport final : public QWindow {
     [[nodiscard]] std::vector<MeshVertexId> weight_fix_vertices() const;
     /// Vertices that the staged cleanup or copy changes, and vertices that it covers.
     [[nodiscard]] std::pair<std::size_t, std::size_t> weight_fix_counts() const;
+    /// Called with true for a simple hull when a command asks to create a mesh from the selected image.
+    void on_image_trace(std::function<void(bool)> open) { image_trace_opener_ = std::move(open); }
+    /// Previews a mesh from the pixels of the selected image on the character and describes it, or the problem.
+    [[nodiscard]] QString stage_image_trace(bool hull, int alpha_threshold, int detail);
+    /// True while the preview belongs to the current selection, project and character.
+    [[nodiscard]] bool image_trace_ready() const;
+    [[nodiscard]] std::size_t image_trace_points() const { return image_trace_ ? image_trace_->points.size() : 0; }
+    /// Writes the preview as one edit and selects the new mesh. Returns the problem, or an empty text.
+    [[nodiscard]] QString apply_image_trace();
+    void cancel_image_trace();
+    /// True outside Animate.
+    [[nodiscard]] bool editing_setup() const;
     [[nodiscard]] bool painting_weights() const { return paint_gesture_.has_value(); }
     /// Describe current boundary IDs and stage a master weld without changing the document.
     [[nodiscard]] QString boundary_weld_vertex_ids() const;
@@ -459,7 +471,20 @@ class Viewport final : public QWindow {
     void select_mesh_boundary_loop();
     void edit_viewport_mesh(MeshEdit operation);
     [[nodiscard]] bool can_generate_alpha_mesh() const;
-    void generate_alpha_mesh(bool convex_hull);
+    /// A mesh generated from the selected image, drawn above the artwork until it is applied or dropped.
+    struct ImageTrace {
+        EditContext context;
+        std::uint64_t session;
+        ObjectId image, character;
+        MeshGeometry geometry;
+        /// Points from the lower left to the upper right corner of the image.
+        std::vector<Vector2> points;
+        struct Edge { std::size_t from, to; bool border; };
+        std::vector<Edge> edges;
+    };
+    std::optional<ImageTrace> image_trace_;
+    std::function<void(bool)> image_trace_opener_;
+    void draw_image_trace(double unit);
     [[nodiscard]] bool can_adjust_attachment_uv() const;
     /// Drags the texture mapping of the selected mesh attachment in a preview dialog.
     void drag_attachment_uv();
