@@ -433,7 +433,7 @@ The open clip is renamed, duplicated and deleted from the Clip section of the An
 
 ## Draw order, dropped images and bone names
 
-**Slot Draw Order** opens a list in the Inspector instead of a window. It shows every slot of the rig from back to front while a slot or its image is selected, and a drag or the arrows move one slot in one undo step. Several slots together still move with the draw order commands.
+**Slot Draw Order** opens a list in the Inspector instead of a window. It shows every slot of the rig from back to front while a slot or its image is selected, and a drag or the arrows move the selected slots in one undo step.
 
 Several images dropped at once lie side by side around the place of the drop. A new bone below another one continues its name, such as Arm 2 below Arm. The first bone of a rig is Root.
 

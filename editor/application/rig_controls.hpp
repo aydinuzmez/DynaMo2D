@@ -2825,10 +2825,17 @@ class RigControls {
         if (!actions_.invoke("rig.draw_order") || QApplication::activeModalWidget() || slot_order_->isHidden() ||
             slot_order_->list().count() != 3 || slot_order_->list().currentRow() != 0 || !slot_order_->add().isHidden() ||
             !slot_order_->remove().isHidden()) return fail(__LINE__);
+        // Both selected slots move together in one undo step and stay selected.
+        slot_order_->down().click();
+        if (project.revision() != order_revision + 1 || order_of(auxiliary) != 0 || order_of(back) != 1 || order_of(front) != 2 ||
+            slot_order_->list().selectedItems().size() != 2 || slot_order_->list().currentRow() != 1 ||
+            slot_order_->down().isEnabled() || !slot_order_->up().isEnabled() || !project.undo()) return fail(__LINE__);
+        refresh();
+        const auto single_revision = project.revision();
         slot_order_->list().setCurrentRow(2);
         slot_order_->up().click();
         slot_order_->up().click();
-        if (project.revision() != order_revision + 2 || slot_order_->list().currentRow() != 0 || order_of(auxiliary) != 0 ||
+        if (project.revision() != single_revision + 2 || slot_order_->list().currentRow() != 0 || order_of(auxiliary) != 0 ||
             order_of(back) != 1 || order_of(front) != 2 || !project.undo() || !project.undo() || order_of(auxiliary) != 2)
             return fail(__LINE__);
         refresh();
@@ -12328,7 +12335,7 @@ class RigControls {
     void build_slot_order(QWidget& parent, QVBoxLayout& layout) {
         slot_order_ = new inspector::OrderedList("dynamo.inspector.slot.order",
             {.title = "Slots, back to front", .add = {}, .item = "slot",
-             .hint = "The last slot is drawn in front. Drag a slot, or move it with the arrows.",
+             .hint = "The last slot is drawn in front. Drag the selected slots, or move them with the arrows.",
              .unique = true, .arrange_only = true},
             [this](std::vector<inspector::Value> slots) {
                 const auto draft = draw_order();
@@ -12353,8 +12360,10 @@ class RigControls {
         // A new selection shows its place. Later the current row stays with the user.
         if (ordered_selection_ == draft->selected) return;
         ordered_selection_ = draft->selected;
-        const auto found = std::ranges::find_if(draft->slots, [&](const auto& slot) { return draft->selected.contains(slot.id); });
-        slot_order_->list().setCurrentRow(static_cast<int>(found - draft->slots.begin()));
+        std::vector<inspector::Value> chosen;
+        for (const auto& slot : draft->slots)
+            if (draft->selected.contains(slot.id)) chosen.emplace_back(slot.id);
+        slot_order_->select(chosen);
     }
 
     // Folders group rows by type. They exist only in the tree and are not project objects.
