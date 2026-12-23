@@ -52,8 +52,12 @@ using AnimationLoop = std::optional<std::pair<AnimationTick, AnimationTick>>;
                                                    const AnimationLoop& loop = {});
 struct LoopSmoothing {
     std::vector<AnimationKeyEdit> edits;
-    /// Moving channels that end on another value than they start with, or lack a key at an end of the loop.
+    /// Moving channels that end on another value than they start with.
     std::size_t open = 0;
+    /// Moving channels without a key at an end of the loop.
+    std::size_t missing = 0;
+    /// Channels that could join, but have a Linear key at an end.
+    std::size_t linear = 0;
 };
 /// Joins the curves at both ends of the loop, or of the whole clip without one. It changes only the outer handles of
 /// Bezier keys.

@@ -400,5 +400,24 @@ TEST(Animation, PlaybackMarkersLoopReverseAndIndependentClocks) {
     EXPECT_EQ(first.time(), 8000);
 }
 
+TEST(Animation, LoopSmoothingSaysWhyAChannelStaysOpen) {
+    AnimationDefinition clip{{}, 48};
+    const auto track = [](std::vector<AnimationKey> keys) { return AnimationTrack{{}, AnimationChannel::translation_x, std::move(keys)}; };
+    const auto key = [](std::uint64_t id, AnimationTick time, double value, Interpolation kind) {
+        AnimationKey result{id, time, value};
+        result.interpolation = kind;
+        return result;
+    };
+    using enum Interpolation;
+    clip.tracks = {track({key(1, 0, 0, linear), key(2, 24, 5, bezier), key(3, 48, 0, bezier)}),
+                   track({key(4, 0, 0, bezier), key(5, 24, 5, bezier)}),
+                   track({key(6, 0, 0, bezier), key(7, 48, 5, bezier)}),
+                   track({key(8, 0, 0, linear), key(9, 48, 0, linear)})};
+    const auto result = smooth_loop(clip);
+    EXPECT_EQ(result.linear, 1U);
+    EXPECT_EQ(result.missing, 1U);
+    EXPECT_EQ(result.open, 1U);
+}
+
 } // namespace
 } // namespace foundation

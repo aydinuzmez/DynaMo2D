@@ -4661,17 +4661,24 @@ struct AnimationPanel::State {
     void smooth_loop_ends() {
         if (!animating() || !data) return;
         auto smoothing = smooth_loop(*data);
-        const auto open = smoothing.open == 0 ? QString{}
-            : (smoothing.open == 1 ? QStringLiteral(" %1 channel starts and ends differently.")
-                                   : QStringLiteral(" %1 channels start and end differently.")).arg(smoothing.open);
+        const auto count = [](std::size_t channels, const char* one, const char* several) {
+            return channels ? QString::fromLatin1(channels == 1 ? one : several).arg(channels) : QString{};
+        };
+        const auto notes =
+            count(smoothing.linear, " %1 channel has a Linear key at the ends. Set it to Bezier and repeat.",
+                  " %1 channels have Linear keys at the ends. Set them to Bezier and repeat.") +
+            count(smoothing.missing, " %1 channel has no key at an end of the loop.",
+                  " %1 channels have no key at an end of the loop.") +
+            count(smoothing.open, " %1 channel starts and ends differently.", " %1 channels start and end differently.");
         const auto changed = smoothing.edits.size();
         if (changed) {
             const auto before = viewport.document().revision();
             edit(EditAnimationKeys{id, std::move(smoothing.edits)});
             if (viewport.document().revision() == before) return;
-            status->setText(QStringLiteral("Joined the curves at the ends of the loop.") + open);
+            status->setText(QStringLiteral("Joined the curves at the ends of the loop.") + notes);
         } else {
-            status->setText(QStringLiteral("No Bezier key at the ends of the loop needs a change.") + open);
+            status->setText((notes.isEmpty() ? QStringLiteral("The ends of the loop join already.")
+                                             : QStringLiteral("Nothing changed.")) + notes);
         }
     }
     /// Handles for a key that becomes Bezier. They follow the neighboring keys.

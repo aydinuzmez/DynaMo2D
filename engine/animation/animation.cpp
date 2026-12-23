@@ -360,10 +360,14 @@ LoopSmoothing smooth_loop(const AnimationDefinition& clip) {
             continue;
         const auto closed = closed_loop(track, loop);
         if (!closed) {
-            ++result.open;
+            const bool keyed = std::ranges::contains(track.keys, loop.first, &AnimationKey::time) &&
+                std::ranges::contains(track.keys, loop.second, &AnimationKey::time);
+            ++(keyed ? result.open : result.missing);
             continue;
         }
         const auto [first, last] = *closed;
+        if (track.keys[first].interpolation == Interpolation::linear ||
+            track.keys[last - 1].interpolation == Interpolation::linear) ++result.linear;
         const std::set<std::size_t> outer{first, last - 1};
         for (const auto index : outer) {
             auto key = track.keys[index];
