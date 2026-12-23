@@ -2814,11 +2814,13 @@ On `9344f53` the Release presets passed: background 139 of 139 and native, run s
 
 Fix weights, the follow-up to `e4f483f`, replaces a list of nine commands with Clean up and Copy from image in a bar below the viewport.
 `editor.gpu-weight-cleanup-smoke` checks the whole-mesh preview, a selection change while it is open, Escape, Cancel, Apply as one undo step and the end of the tool. `editor.gpu-mesh-smoke` checks the copy preview, the message for points that the other image does not cover, and Apply with Undo. Its first run failed because the new check compared the project revision after Undo; the check now compares the edited character.
-macOS ARM64 Release passed 139 of 139 background tests, these two tests, `editor.workspaces` and `editor.gpu-shared-rig-smoke`. The bar was viewed in the running editor at 1280 x 800, where Clean up was applied. Not run on this change: the full native preset, ASan and UBSan. Windows remains NOT VERIFIED.
+macOS ARM64 Release passed 139 of 139 background tests, these two tests, `editor.workspaces` and `editor.gpu-shared-rig-smoke`. The bar was viewed in the running editor at 1280 x 800, where Clean up was applied. ASan and UBSan were not run. Windows remains NOT VERIFIED.
 
 The default Animation panel height is now 30% of the window. At 1280 x 800 the panel went from about 296 to 264 px and the Animate viewport from about 380 to 412 px, measured on captures of the default layout. All six rows of the sample clip stayed visible. `editor.workspaces` now fails when the panel takes more than 45% of a 1080 x 640 window. Its first limit of 40% failed at 262 of 640 px, because Graph needs a canvas of 140 px; the limit was corrected. The workspace restart, three timeline and shared rig native tests passed.
 
 The first full native run on `d4bea93` passed 67 of 68. `editor.gpu-weight-cleanup-smoke` failed, and then in three of six repeats. The viewport drops a weight preview when it loses the focus, so reopening the bar could lose its preview for up to 100 ms and Apply could refuse a fix. The bar now moves the focus before it previews, and Apply stages an unchanged fix again. The test covers the focus change and passed 20 of 20 repeats after the correction.
+
+On `3982eb7` background passed 139 of 139. The first full native run passed 67 of 68: `editor.gpu-stack-controls-smoke` got no captured frame within its 2 s limit. The cause is not established. The test then passed 32 of 32 repeats, 22 of them with capture tracing, and a second full native run on the same commit passed 68 of 68. ASan and UBSan were not run on these changes.
 
  Rotating an IK-driven bone still changes nothing; only a message was added. The role did not test shortcuts, menus, playback smoothness or scale, shear and IK drags.
 

@@ -57,7 +57,7 @@ Overnight work on 2026-12-23, `2a2908d` to `fd95ce2` on top of `2e5e827`: viewpo
 
 Three owner-approved input changes followed: `a0c5f88` undoes the unkeyed pose before the project, `6e4cc5c` picks handles and bones before bone names and `9344f53` ends a tool with its tab. On `9344f53` the full Release presets passed: background 139 of 139 and native 68 of 68. They were pushed as `e4f483f` on 2026-12-23 after owner approval. Website run 51264458336 passed, and Foundation run 51264455338 passed on hosted Windows x64 in the headless and editor jobs.
 
-Local follow-up on `e4f483f`: Fix weights is one preview, apply or cancel flow in a bar below the viewport ([evidence](PHASE_07_VERIFICATION.md#workspace-tabs-and-viewport-tools)). It is not pushed. The full native preset has not run on it. The Animation panel's default height now follows the window, which leaves more room for the Animate viewport. Open: transform tools stay active in Mesh and Weights.
+Local follow-up on `e4f483f`: Fix weights is one preview, apply or cancel flow in a bar below the viewport ([evidence](PHASE_07_VERIFICATION.md#workspace-tabs-and-viewport-tools)). On `3982eb7` background passed 139 of 139 and native 68 of 68 on the second run; the first stopped on one capture timeout with no established cause. The owner approved the push on 2026-12-23. Check its Website and Foundation runs. The Animation panel's default height now follows the window, which leaves more room for the Animate viewport. Open: transform tools stay active in Mesh and Weights.
 
 ### Test routine
 
