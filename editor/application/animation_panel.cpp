@@ -9430,20 +9430,20 @@ bool AnimationPanel::exercise_timeline_layout() {
         return group != s.timeline->bone_keys.end() ? group->times : std::vector<AnimationTick>{};
     };
     if (root_ticks() != std::vector<AnimationTick>{0, 48000, 96000}) return fail(__LINE__);
-    QTreeWidgetItem* root_row = nullptr;
-    for (auto* row = s.hierarchy->topLevelItem(0); row; row = s.hierarchy->itemBelow(row)) {
-        if (row->data(0, Qt::UserRole).toULongLong() == root.scope &&
-            row->data(0, Qt::UserRole + 1).toULongLong() == root.sequence) {
-            root_row = row;
-            break;
+    // Expanding or collapsing a row rebuilds the list, so the row is looked up again each time.
+    const auto expand_root = [&](bool expanded) {
+        for (auto* row = s.hierarchy->topLevelItem(0); row; row = s.hierarchy->itemBelow(row)) {
+            if (row->data(0, Qt::UserRole).toULongLong() != root.scope ||
+                row->data(0, Qt::UserRole + 1).toULongLong() != root.sequence) continue;
+            row->setExpanded(expanded);
+            QCoreApplication::processEvents();
+            return true;
         }
-    }
-    if (!root_row) return fail(__LINE__);
-    root_row->setExpanded(false);
-    QCoreApplication::processEvents();
+        return false;
+    };
+    if (!expand_root(false)) return fail(__LINE__);
     if (root_ticks() != std::vector<AnimationTick>{0, single, 48000, 96000}) return fail(__LINE__);
-    root_row->setExpanded(true);
-    QCoreApplication::processEvents();
+    if (!expand_root(true)) return fail(__LINE__);
     // Last, because pasted keys advance the clip's identity counter even after Undo.
     if (!s.actions.invoke("history.undo") || !exercise_timeline_header()) return fail(__LINE__);
     qInfo("Native Timeline fractional fields, Overview selection, event history and bone summaries verified");
