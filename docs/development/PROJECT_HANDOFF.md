@@ -83,6 +83,8 @@ Pushed as `6d59b1b` on 2026-12-23. Website run 51427000506 passed. Foundation ru
 
 Local and not pushed: bone names take the corner of their joint that covers the fewest bones, start on the outer side of the rig and keep their place while it stays the clearest. Background passed 175 of 175 on macOS ARM64 Release. The check for this change, `exercise_bone_name_places`, is part of the native character pose test. It passed locally without a window on two characters. The corner search took 0.2 ms for 256 names and 256 bones on an Apple M4 Pro in one local measurement. NOT VERIFIED: any native window test on this change, name shapes with the system font, and Windows.
 
+Local and not pushed: a slot that holds one image takes one row in the hierarchy. It starts closed, Expand all leaves it closed, and selecting the image on the character opens it until the selection leaves it. Background passed 175 of 175 on macOS ARM64 Release. Its check in `exercise_hierarchy_folders` is part of the native `editor.workspaces` test and passed locally without a window. NOT VERIFIED: any native window test on this change, a real mouse and Windows. Next: the full native preset in an authorized window session, before a push.
+
 ### Test routine
 
 The owner approved the test routine in [AGENTS.md](../../AGENTS.md#local-test-execution) on 2026-12-22. The weekly checks last ran on 2026-12-22 on local changes based on `bf61766`, on macOS ARM64:

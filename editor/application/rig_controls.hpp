@@ -155,15 +155,17 @@ class RigControls {
             button->setObjectName(expand ? "dynamo.hierarchy.expand" : "dynamo.hierarchy.collapse");
             button->setText(expand ? QStringLiteral("⊞") : QStringLiteral("⊟"));
             button->setAccessibleName(expand ? "Expand all" : "Collapse all");
-            button->setToolTip(button->accessibleName());
+            button->setToolTip(expand ? "Expand all, except slots with one image" : "Collapse all");
             button->setFocusPolicy(Qt::StrongFocus);
             button->setStyleSheet("QToolButton { background: #262d38; border: 1px solid #343d49; border-radius: 4px; padding: 3px 6px; }"
                                   "QToolButton:hover { background: #2e3642; }"
                                   "QToolButton:pressed { background: #304a60; }"
                                   "QToolButton:focus { border-color: #9acbff; }");
             QObject::connect(button, &QToolButton::clicked, &connection_context_, [this, expand] {
-                if (expand) tree_->expandAll();
-                else tree_->collapseAll();
+                if (expand) {
+                    tree_->expandAll();
+                    fold_single_images();
+                } else tree_->collapseAll();
             });
             filter_row->addWidget(button);
         }
@@ -254,7 +256,12 @@ class RigControls {
         authoring_tree->use_image = [this](AssetId image) { use_image(image); };
         image_loader_ = new QTimer(tree_);
         QObject::connect(image_loader_, &QTimer::timeout, tree_, [this] { load_next_picture(); });
+        // A slot that the user opens or closes stays that way.
+        QObject::connect(tree_, &QTreeWidget::itemCollapsed, tree_, [this](QTreeWidgetItem* item) {
+            if (item_id(*item) == opened_slot_) opened_slot_ = {};
+        });
         QObject::connect(tree_, &QTreeWidget::itemExpanded, tree_, [this](QTreeWidgetItem* item) {
+            if (item_id(*item) == opened_slot_) opened_slot_ = {};
             if (item != images_folder()) return;
             // Opening the folder reads the files again, because they can change outside the editor.
             for (int i = 0; i < item->childCount(); ++i) item->child(i)->setData(0, Qt::UserRole + 5, false);
@@ -1558,7 +1565,53 @@ class RigControls {
         };
         if (!press("dynamo.hierarchy.collapse") || rig->isExpanded() || !press("dynamo.hierarchy.expand") ||
             !rig->isExpanded() || !folders_.begin()->second->isExpanded()) return fail(__LINE__);
-        qInfo("Hierarchy verified folders, the visibility eye, filtering and undo");
+        // A slot with one image takes one row until its image is needed.
+        const auto registered = project.execute(RegisterAsset{"single.png", {}});
+        if (!registered) return fail(__LINE__);
+        const auto picture = registered->created_assets.front();
+        const auto art = project.execute(std::array<ProjectCommand, 5>{
+            CreateObject{"Single slot", ids[2], {}, {}, SlotDefinition{.key = "one"}},
+            CreateObject{"Only image", rig_transaction_ref(0), {}, picture, RegionDefinition{.dimensions = {4, 4}}},
+            CreateObject{"Double slot", ids[2], {}, {}, SlotDefinition{.key = "two"}},
+            CreateObject{"Image A", rig_transaction_ref(2), {}, picture, RegionDefinition{.dimensions = {4, 4}}},
+            CreateObject{"Image B", rig_transaction_ref(2), {}, picture, RegionDefinition{.dimensions = {4, 4}}}});
+        if (!art) {
+            qWarning() << QString::fromStdString(art.error().detail);
+            return fail(__LINE__);
+        }
+        const auto single = art->created_objects[0], image = art->created_objects[1], twin = art->created_objects[2];
+        tree_->clearFocus();
+        const auto select = [&](ObjectId id) {
+            viewport_.select_object(id);
+            refresh();
+        };
+        const auto open = [&](ObjectId slot) { return items_.at(slot)->isExpanded(); };
+        select(ids[0]);
+        if (!press("dynamo.hierarchy.expand") || open(single) || !open(twin) || !items_.at(ids[2])->isExpanded())
+            return fail(__LINE__);
+        // Selecting the image opens the row, and leaving it closes the row again.
+        select(image);
+        if (!open(single) || !items_.at(image)->isSelected()) return fail(__LINE__);
+        select(single);
+        if (!open(single)) return fail(__LINE__);
+        select(ids[2]);
+        if (open(single) || !open(twin)) return fail(__LINE__);
+        // A slot that the user opened stays open.
+        items_.at(single)->setExpanded(true);
+        select(image);
+        select(ids[2]);
+        if (!open(single)) return fail(__LINE__);
+        // A second image makes it an ordinary slot, which Expand all opens.
+        const auto more = project.execute(CreateObject{"Second image", single, {}, picture, RegionDefinition{.dimensions = {4, 4}}});
+        if (!more) return fail(__LINE__);
+        refresh();
+        if (!press("dynamo.hierarchy.collapse") || !press("dynamo.hierarchy.expand") || !open(single)) return fail(__LINE__);
+        // A project opens with its single-image slots closed.
+        if (!project.undo()) return fail(__LINE__);
+        needs_rebuild_ = true;
+        refresh();
+        if (open(single)) return fail(__LINE__);
+        qInfo("Hierarchy verified folders, the visibility eye, single-image slots, filtering and undo");
         return true;
     }
 
@@ -8981,6 +9034,7 @@ class RigControls {
                 tree_->expandToDepth(2);
                 // A character opens with its bones in view.
                 for (const auto& [key, folder] : folders_) folder->setExpanded(false);
+                fold_single_images();
             }
             revision_ = project.revision();
             needs_rebuild_ = false;
@@ -9032,6 +9086,7 @@ class RigControls {
         inspected_tick_ = tick;
         if (rebuilt || hierarchy_selection_dirty_ || selection_changed) {
             hierarchy_selection_dirty_ = false;
+            follow_selected_image(selected_ids);
             tree_->clearSelection();
             tree_->setCurrentItem(items_.contains(id) ? items_.at(id) : nullptr, 0, QItemSelectionModel::NoUpdate);
             for (const auto selected_id : selected_ids)
@@ -12738,6 +12793,39 @@ class RigControls {
         refresh();
     }
 
+    /// True for the row of a slot that holds one image and nothing else. It stands for both.
+    static bool holds_single_image(const QTreeWidgetItem& item) {
+        if (item.text(1) != QLatin1String("Slot") || item.childCount() != 1) return false;
+        const auto* image = item.child(0);
+        return !image->childCount() &&
+            (image->text(1) == QLatin1String("Region") || image->text(1) == QLatin1String("Mesh attachment"));
+    }
+    void fold_single_images() {
+        opened_slot_ = {};
+        for (const auto& [id, item] : items_)
+            if (holds_single_image(*item)) item->setExpanded(false);
+    }
+    /// Opens the slot of a selected single image, and closes it again when the selection leaves it.
+    void follow_selected_image(std::span<const ObjectId> selection) {
+        const auto selected = [&](const QTreeWidgetItem& item) {
+            return std::ranges::find(selection, item_id(item)) != selection.end();
+        };
+        // Rows do not move under a pointer that works in the list, and a search keeps its own open rows.
+        if (opened_slot_ && !tree_->hasFocus() && !filter_expansion_) {
+            const auto row = items_.find(opened_slot_);
+            if (row == items_.end() || !holds_single_image(*row->second)) opened_slot_ = {};
+            else if (!selected(*row->second) && !selected(*row->second->child(0))) {
+                row->second->setExpanded(false);
+                opened_slot_ = {};
+            }
+        }
+        const auto image = selection.empty() ? items_.end() : items_.find(selection.front());
+        auto* slot = image == items_.end() ? nullptr : image->second->parent();
+        if (!slot || !holds_single_image(*slot) || slot->isExpanded()) return;
+        slot->setExpanded(true);
+        opened_slot_ = item_id(*slot);
+    }
+
     void insert_hierarchy_row(const ObjectRecord& record) {
         auto* container = row_container(record);
         auto* item = container ? new QTreeWidgetItem(container) : new QTreeWidgetItem(tree_);
@@ -14816,6 +14904,8 @@ class RigControls {
     std::shared_ptr<const CompiledAnimation> tree_clip_;
     AnimationTick tree_key_tick_{};
     bool hierarchy_selection_dirty_{};
+    /// The single-image slot that a selection opened, not the user.
+    ObjectId opened_slot_;
     QObject connection_context_;
 };
 } // namespace foundation

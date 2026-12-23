@@ -126,6 +126,10 @@ constraints, controls, skins, meshes, animations and project images. A folder gr
 an object and is not saved. The type filter is a list with icons. Draw order, events and audio are not objects and have
 no folder.
 
+A slot that holds one image and nothing else takes one row. It starts closed, and Expand all leaves it closed. Its arrow
+opens it. Selecting the image on the character opens it too, and it closes when a selection outside the list leaves it.
+Slots with several images, or with an image that has deformers, behave like other rows.
+
 **+ Add** groups: Bones, Artwork, Constraints, Character, Motion.
 
 ## Properties
