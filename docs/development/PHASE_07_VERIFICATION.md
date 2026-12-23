@@ -2846,6 +2846,17 @@ The full native run on `b48543f` passed 63 of 68. `editor.workspaces` still expe
 
 On 2026-12-23 a local change replaced the window for animation events with a section of the Inspector, and made a dragged event snap to whole frames. The event part of the native animation test was rewritten for it. It compiles, and background tests passed 142 of 142. **No native test has run on this change, and it has not been viewed in the editor.** The owner moved the native tests to the evening.
 
+Four more local changes on the same day removed the remaining windows of the Animation panel, except the confirmation of a bone transfer, the audio file choosers and the color choosers of the ghosts:
+
+| Commit | Change |
+| --- | --- |
+| `31bccd2` | Offset and scale of several key times are fields of the Inspector |
+| `5598c5e` | Add Property is a searchable list over the channel column |
+| `b5d494e` | Ghost settings and the mix preview are bars below the viewport. The pose cannot be edited or keyed during a mix |
+| `0199d78` | Names, speed, audio start, crossfades, length and frame rate are asked in the panel |
+
+Each one passed 142 of 142 Release background tests. On `0199d78` the ASan/UBSan background preset also passed 142 of 142. Their native tests were rewritten and compile, but **no native test has run on them and none has been viewed in the editor.**
+
 First failures on record. `editor.gpu-mesh-smoke` failed once in a full native run on `2a2908d`, at the boundary weld check. Repeats on the same Mac while it was in use passed 5 of 5 on the previous build and 3 of 5 on the new one, and 3 of 3 while idle. A covered window is suspected and unproven. `editor.workspaces` stopped intermittently because the clip preview test left its clip behind; the test now deletes it. With the screen locked, 14 native tests that need an active window fail, and the same 14 fail on the previous build. During the review changes, `editor.workspaces`, `editor.gpu-mesh-smoke` and `editor.gpu-mode-integration` failed because of the changes themselves and passed after the fixes. The full native run on `f2dcc87` passed 67 of 68. `editor.gpu-timeline-golden` differed only in the panel footer, where the Graph and Dopesheet style had changed on purpose. All differing pixels were inside the footer, the new captures were inspected and the reference images were replaced. On `fd95ce2` the full Release presets passed: background 139 of 139 and native, run serially with the screen unlocked, 68 of 68. With ASan and UBSan the background preset passed 139 of 139 on `f2dcc87`; the later commit changes only a tab style and the reference images.
 
 Fix weights commands need the Weights panel open. More Commands still repeats some tools. Users with a saved custom shortcut profile keep their bindings and do not receive the new defaults.
