@@ -5,9 +5,11 @@
 #include <QDockWidget>
 #include <QPointer>
 #include <QWindow>
+#include <filesystem>
 #include <functional>
 #include <vector>
 
+class QCheckBox;
 class QLabel;
 class QListWidget;
 class QMainWindow;
@@ -17,6 +19,7 @@ class QVBoxLayout;
 
 namespace foundation {
 
+class AgentLink;
 class AnimationPanel;
 class Viewport;
 
@@ -53,6 +56,10 @@ class AgentPanel final : public QDockWidget {
     /// Follows the project: proposals of a closed project go away and those of an edited one become stale.
     void sync();
 
+    /// Lets programs of this user ask for the project, or ends every connection. The folder is where they look for it.
+    void allow_connections(bool allowed, const std::filesystem::path& folder);
+    [[nodiscard]] AgentLink& link() const noexcept { return *link_; }
+
     [[nodiscard]] const ProposalList& proposals() const noexcept { return proposals_; }
     [[nodiscard]] ProposalId previewed() const noexcept { return previewed_; }
     [[nodiscard]] ProposalBar& bar() const noexcept { return *bar_; }
@@ -69,6 +76,9 @@ class AgentPanel final : public QDockWidget {
         QListWidget* objects{};
         QPushButton *preview{}, *apply{}, *discard{};
     };
+    void build_connection(QWidget& content);
+    /// Shows who asks and who reads the project.
+    void refresh_connection();
     void build_cards();
     void refresh_cards();
     void add_card(const Proposal& proposal);
@@ -83,6 +93,12 @@ class AgentPanel final : public QDockWidget {
     AnimationPanel& animation_;
     ProposalList proposals_;
     ProposalBar* bar_{};
+    AgentLink* link_{};
+    QCheckBox* connections_{};
+    QLabel* connection_state_{};
+    QVBoxLayout* clients_{};
+    std::vector<QWidget*> client_rows_;
+    std::size_t waiting_clients_{};
     QVBoxLayout* column_{};
     QLabel* empty_{};
     std::vector<Card> cards_;

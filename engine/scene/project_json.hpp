@@ -8,6 +8,8 @@ namespace foundation::project_json {
 
 using Json = nlohmann::json;
 [[nodiscard]] ObjectId rig_id(const Json& value,bool aliases,bool optional);
+/// The inverse of rig_id: an identity, {"created": index} for rig_transaction_ref, or null.
+[[nodiscard]] Json rig_reference(ObjectId value);
 [[nodiscard]] RigDefinition rig_definition(const Json& value,bool aliases);
 [[nodiscard]] Json rig_definition(const RigDefinition& definition);
 

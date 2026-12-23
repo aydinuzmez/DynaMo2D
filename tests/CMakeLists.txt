@@ -21,6 +21,11 @@ if(TARGET foundation_format)
     foundation_target(foundation_format_tests)
     gtest_discover_tests(foundation_format_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS background)
 
+    if(TARGET foundation_mcp)
+        target_sources(foundation_format_tests PRIVATE agent_tests.cpp)
+        target_link_libraries(foundation_format_tests PRIVATE foundation_mcp)
+    endif()
+
     if(TARGET foundation_headless)
         add_test(NAME headless.project_workflow
             COMMAND "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:foundation_headless>

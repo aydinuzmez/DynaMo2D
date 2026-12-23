@@ -1,13 +1,19 @@
 #include "agent_panel.hpp"
 
 #include "../viewport/viewport.hpp"
+#include "agent_link.hpp"
 #include "animation_panel.hpp"
 #include "dock_tab_header.hpp"
 #include "property_rows.hpp"
 
+#include <QCheckBox>
+#include <QClipboard>
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
 #include <QPlainTextEdit>
@@ -92,8 +98,10 @@ AgentPanel::AgentPanel(QMainWindow& window, Viewport& viewport, AnimationPanel& 
     content->setStyleSheet("#dynamo\\.agent\\.card { background: #1c2027; border: 1px solid #343d49; border-radius: 6px; }");
     column_ = new QVBoxLayout(content);
     column_->setSpacing(8);
+    build_connection(*content);
     empty_ = plain_label(QStringLiteral("No proposals. Changes that a script or an agent suggests appear here. "
                                         "The project stays as it is until you choose Apply."), content);
+    empty_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     empty_->setObjectName("dynamo.agent.empty");
     empty_->setStyleSheet("color: #9aa7b5;");
     column_->addWidget(empty_);
@@ -128,6 +136,139 @@ AgentPanel::~AgentPanel() {
     if (guard_) viewport_.on_project_preview_ended({});
 }
 
+void AgentPanel::build_connection(QWidget& content) {
+    link_ = new AgentLink(viewport_, this);
+    link_->propose = [this](ProposalRequest request) {
+        auto id = add(std::move(request));
+        if (id) say(QStringLiteral("A new proposal is in the Agent panel."));
+        return id;
+    };
+    link_->is_current = [this](ProposalId id) -> std::optional<bool> {
+        const auto* proposal = proposals_.find(id);
+        return proposal ? std::optional{ProposalList::current(viewport_.own_document(), *proposal)} : std::nullopt;
+    };
+    link_->changed = [this] { refresh_connection(); };
+    connections_ = new QCheckBox(QStringLiteral("Allow agents to connect"), &content);
+    connections_->setObjectName("dynamo.agent.connections");
+    connections_->setToolTip(QStringLiteral("Programs on this computer can ask to read the open project. You allow each one."));
+    connect(connections_, &QCheckBox::toggled, this, [this](bool on) { allow_connections(on, agent_folder()); });
+    column_->addWidget(connections_);
+    connection_state_ = plain_label({}, &content);
+    connection_state_->setObjectName("dynamo.agent.state");
+    connection_state_->setStyleSheet("color: #9aa7b5;");
+    column_->addWidget(connection_state_);
+    clients_ = new QVBoxLayout;
+    clients_->setSpacing(8);
+    column_->addLayout(clients_);
+
+    auto* help = new QWidget(&content);
+    auto* rows = new QVBoxLayout(help);
+    rows->setContentsMargins(12, 0, 0, 0);
+    rows->setSpacing(6);
+    rows->addWidget(plain_label(QStringLiteral("Run one of these commands in a terminal once. Then ask for a change in that program."), help));
+    const auto program = QStringLiteral("\"%1\" --mcp").arg(QCoreApplication::applicationFilePath());
+    const auto line = [&](const char* name, const QString& command) {
+        rows->addWidget(plain_label(QString::fromLatin1(name), help));
+        auto* row = new QHBoxLayout;
+        auto* text = new QLineEdit(command, help);
+        text->setReadOnly(true);
+        text->setCursorPosition(0);
+        text->setAccessibleName(QString::fromLatin1(name) + QStringLiteral(" command"));
+        auto* copy = new QPushButton(QStringLiteral("Copy"), help);
+        copy->setAccessibleName(QStringLiteral("Copy the command for ") + QString::fromLatin1(name));
+        connect(copy, &QPushButton::clicked, this, [this, command] {
+            QGuiApplication::clipboard()->setText(command);
+            say(QStringLiteral("The command is copied."));
+        });
+        row->addWidget(text, 1);
+        row->addWidget(copy);
+        rows->addLayout(row);
+    };
+    line("Claude Code", QStringLiteral("claude mcp add --scope user dynamo -- ") + program);
+    line("Codex", QStringLiteral("codex mcp add dynamo -- ") + program);
+    auto* toggle = inspector::section_toggle(QStringLiteral("How to connect"), *help, content);
+    toggle->setObjectName("dynamo.agent.help");
+    toggle->setChecked(false);
+    help->hide();
+    column_->addWidget(toggle);
+    column_->addWidget(help);
+    refresh_connection();
+}
+
+void AgentPanel::allow_connections(bool allowed, const std::filesystem::path& folder) {
+    QString problem;
+    if (allowed) problem = link_->open(folder);
+    else link_->close();
+    const QSignalBlocker quiet(connections_);
+    connections_->setChecked(link_->is_open());
+    refresh_connection();
+    if (!problem.isEmpty()) connection_state_->setText(problem);
+}
+
+void AgentPanel::refresh_connection() {
+    const bool focused = std::ranges::any_of(client_rows_, [this](const auto* row) { return row->isAncestorOf(window_.focusWidget()); });
+    for (auto* row : client_rows_) {
+        row->hide();
+        clients_->removeWidget(row);
+        // Its button can still be handling the click.
+        row->deleteLater();
+    }
+    client_rows_.clear();
+    const auto clients = link_->clients();
+    for (const auto& client : clients) {
+        const auto id = client.id;
+        auto* frame = new QWidget(connections_->parentWidget());
+        frame->setObjectName("dynamo.agent.card");
+        frame->setAttribute(Qt::WA_StyledBackground);
+        frame->setAccessibleName(QStringLiteral("Connection: ") + client.name);
+        auto* column = new QVBoxLayout(frame);
+        column->setContentsMargins(10, 8, 10, 8);
+        column->setSpacing(6);
+        auto* row = new QHBoxLayout;
+        const auto button = [&](const char* text, const char* name, bool allow) {
+            auto* added = new QPushButton(QString::fromLatin1(text), frame);
+            added->setObjectName(QString::fromLatin1(name));
+            added->setAccessibleDescription(client.name);
+            connect(added, &QPushButton::clicked, this, [this, id, allow] { link_->allow(id, allow); });
+            row->addWidget(added);
+        };
+        if (client.access == AgentLink::Access::waiting) {
+            auto* text = plain_label(QStringLiteral("%1 asks to read this project").arg(client.name), frame);
+            text->setStyleSheet("font-weight: 600;");
+            column->addWidget(text);
+            column->addWidget(plain_label(QStringLiteral("It gets names, structure, values and keys, and passes them to the service it runs on. "
+                                                         "It can suggest changes. You decide about each one."), frame));
+            button("Allow", "dynamo.agent.allow", true);
+            button("Refuse", "dynamo.agent.refuse", false);
+        } else {
+            auto* text = plain_label(QStringLiteral("%1 can read this project").arg(client.name), frame);
+            text->setStyleSheet("font-weight: 600;");
+            column->addWidget(text);
+            auto* images = new QCheckBox(QStringLiteral("Images"), frame);
+            images->setObjectName("dynamo.agent.images");
+            images->setToolTip(QStringLiteral("The program can also see the images of the character, and with them the frames of an animation"));
+            images->setChecked(client.images);
+            connect(images, &QCheckBox::toggled, this, [this, id](bool on) { link_->show_images(id, on); });
+            row->addWidget(images, 1);
+            button("Disconnect", "dynamo.agent.disconnect", false);
+        }
+        column->addLayout(row);
+        clients_->addWidget(frame);
+        client_rows_.push_back(frame);
+    }
+    connection_state_->setText(!link_->is_open() ? QStringLiteral("Off. No program can read the project.")
+                               : clients.empty() ? QStringLiteral("On. No program is connected.") : QString{});
+    connection_state_->setVisible(clients.empty());
+    const auto waiting = static_cast<std::size_t>(std::ranges::count(clients, AgentLink::Access::waiting, &AgentLink::Client::access));
+    if (waiting > waiting_clients_) {
+        show();
+        raise();
+        say(QStringLiteral("A program asks to read the project. Answer in the Agent panel."));
+    }
+    waiting_clients_ = waiting;
+    if (focused) connections_->setFocus(Qt::OtherFocusReason);
+}
+
 void AgentPanel::say(const QString& text) {
     // The viewport reports its metrics here too. Keep the message readable for its full time.
     window_.statusBar()->setProperty("dynamo.noticeUntil", QDateTime::currentMSecsSinceEpoch() + 6000);
@@ -140,6 +281,7 @@ void AgentPanel::sync() {
     const auto revision = viewport_.document().revision();
     if (session != session_) {
         proposals_.clear();
+        link_->project_changed();
         build_cards();
     } else if (revision != revision_) {
         refresh_cards();
@@ -229,6 +371,7 @@ ProjectResult<EditReceipt> AgentPanel::apply(ProposalId id) {
         say(QString::fromStdString(receipt.error().detail));
         return receipt;
     }
+    link_->decided(id, true);
     animation_.refresh();
     if (previewing) {
         if (position) view.clip = receipt->created_objects[static_cast<std::size_t>(*position)];
@@ -244,7 +387,9 @@ ProjectResult<EditReceipt> AgentPanel::apply(ProposalId id) {
 
 void AgentPanel::discard(ProposalId id) {
     if (previewed_ == id) end_preview();
-    if (proposals_.discard(id)) build_cards();
+    if (!proposals_.discard(id)) return;
+    link_->decided(id, false);
+    build_cards();
 }
 
 void AgentPanel::select(const Proposal& proposal, const ProposalChange& change) {

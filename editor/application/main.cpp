@@ -4,6 +4,8 @@
 #include "animation_panel.hpp"
 #ifdef FOUNDATION_VIEWPORT_FORMAT
 #include "agent_panel.hpp"
+#include "local_socket.hpp"
+#include "mcp_server.hpp"
 #endif
 #include "mesh_editor.hpp"
 #include "image_trace_bar.hpp"
@@ -3607,6 +3609,10 @@ int main(int argc, char** argv) {
         return foundation::exercise_layer_replacement() ? 0 : 1;
     }
 #endif
+    // An agent starts this process and talks to the open editor through it. It has no window.
+    if (argc > 1 && std::string_view(argv[1]) == "--mcp")
+        return foundation::mcp_live(argc == 4 && std::string_view(argv[2]) == "--agent-folder" ? std::filesystem::path(argv[3])
+                                                                                                : foundation::agent_folder());
     if (argc > 1 && std::string_view(argv[1]) == "--agent-panel-smoke") {
         if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "minimal");
         QApplication app(argc, argv);

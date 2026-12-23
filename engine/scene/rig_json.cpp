@@ -33,7 +33,7 @@ Vector2 pair(const Json& j) {
     return {x, y};
 }
 Json pair(Vector2 value) { return Json::array({value.x, value.y}); }
-Json id(ObjectId value) { return value ? Json(id_string(value)) : Json(nullptr); }
+Json id(ObjectId value) { return rig_reference(value); }
 template <typename Enum> Enum enumeration(const Json& j, int maximum) {
     const auto value = integer(j);
     if (value < 0 || value > maximum)
@@ -63,6 +63,13 @@ void write_sequence(Json& parent, const ImageSequence& sequence_value) {
                            {"rate", sequence_value.rate}, {"mode", static_cast<unsigned>(sequence_value.mode)}};
 }
 } // namespace
+
+Json rig_reference(ObjectId value) {
+    if (value) return id_string(value);
+    // A reference to an earlier create command of the same group. It never occurs in a stored project.
+    if (value.scope == 0 && value.sequence != 0) return {{"created", value.sequence - 1}};
+    return nullptr;
+}
 
 ObjectId rig_id(const Json& j, bool aliases, bool optional) {
     if (aliases && j.is_object()) {

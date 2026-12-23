@@ -10,8 +10,7 @@ int project_cli(int argc, char** argv);
 #endif
 
 #ifdef FOUNDATION_MCP
-#include <filesystem>
-namespace foundation { int mcp_server(int argc, char** argv); }
+#include "mcp_server.hpp"
 #endif
 
 int main(int argc, char** argv) {

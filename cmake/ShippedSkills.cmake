@@ -1,0 +1,17 @@
+# Writes the skills in mcp/skills into a source file, so that the editor carries them without extra files.
+function(dynamo_shipped_skills output)
+    file(GLOB skills CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/mcp/skills/*.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${skills})
+    set(arrays "")
+    set(entries "")
+    set(index 0)
+    foreach(skill IN LISTS skills)
+        file(READ "${skill}" bytes HEX)
+        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${bytes}")
+        string(APPEND arrays "constexpr unsigned char skill_${index}[]{${bytes}};\n")
+        string(APPEND entries "    {skill_${index}, sizeof(skill_${index})},\n")
+        math(EXPR index "${index} + 1")
+    endforeach()
+    file(CONFIGURE OUTPUT "${output}" CONTENT
+"#include \"shipped_skills.hpp\"\n\nnamespace foundation {\nnamespace {\n${arrays}constexpr std::span<const unsigned char> skills[]{\n${entries}};\n} // namespace\nstd::span<const std::span<const unsigned char>> shipped_skills() { return skills; }\n} // namespace foundation\n" @ONLY)
+endfunction()

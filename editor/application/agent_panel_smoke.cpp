@@ -1,21 +1,181 @@
 #include "agent_panel.hpp"
 
 #include "../viewport/viewport.hpp"
+#include "agent_link.hpp"
 #include "animation_panel.hpp"
 #include "foundation/project_format.hpp"
 #ifdef FOUNDATION_PYTHON
 #include "python_console.hpp"
 #endif
 
+#include <QCheckBox>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QProcess>
 #include <QPushButton>
 #include <QTemporaryDir>
 
 namespace foundation {
+
+namespace {
+
+/// An agent, as another program starts it. It reaches the panel only through the connection.
+class Agent {
+  public:
+    Agent(const QString& folder, const char* name) {
+        process_.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        process_.start(QCoreApplication::applicationFilePath(), {"--mcp", "--agent-folder", folder});
+        const auto hello = request("initialize", {{"protocolVersion", "2025-06-18"}, {"clientInfo", QJsonObject{{"name", name}}}});
+        instructed_ = hello["instructions"].toString().contains("propose_plan");
+        write({{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}});
+    }
+    ~Agent() {
+        process_.closeWriteChannel();
+        process_.waitForFinished(5000);
+    }
+    [[nodiscard]] bool instructed() const { return instructed_; }
+    /// The text of the answer. `failed` says whether the tool refused.
+    QString call(const char* tool, const QJsonObject& arguments = {}) {
+        const auto result = request("tools/call", {{"name", tool}, {"arguments", arguments}});
+        failed = result["isError"].toBool(true);
+        const auto content = result["content"].toArray();
+        last_text = content.isEmpty() ? QString{} : content.last().toObject()["text"].toString();
+        return last_text;
+    }
+    QJsonObject read(const char* tool, const QJsonObject& arguments = {}) {
+        return QJsonDocument::fromJson(call(tool, arguments).toUtf8()).object();
+    }
+    bool failed{};
+    QString last_text;
+
+  private:
+    void write(const QJsonObject& message) { process_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n'); }
+    QJsonObject request(const char* method, const QJsonObject& params) {
+        write({{"jsonrpc", "2.0"}, {"id", ++last_}, {"method", method}, {"params", params}});
+        QElapsedTimer time;
+        time.start();
+        // The editor answers the agent in this same loop.
+        while (!process_.canReadLine() && time.elapsed() < 10'000 && process_.state() != QProcess::NotRunning)
+            QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 20);
+        return QJsonDocument::fromJson(process_.readLine()).object()["result"].toObject();
+    }
+    QProcess process_;
+    int last_{};
+    bool instructed_{};
+};
+
+/// A connected agent reads, waits for Allow, proposes, and learns about the decision. Returns the line that failed.
+int exercise_connection(Viewport& viewport, AgentPanel& panel, const QString& folder, const QString& path, Agent& agent) {
+    const auto button = [&](const char* name) -> QPushButton* {
+        for (auto* found : panel.findChildren<QPushButton*>(QString::fromLatin1(name)))
+            if (!found->parentWidget()->isHidden()) return found;
+        return nullptr;
+    };
+    const auto place = std::filesystem::path(folder.toStdString());
+    if (!agent.instructed()) return __LINE__;
+    if (!agent.call("read_rig").contains("does not allow agents") || !agent.failed) return __LINE__;
+    // Skills need no connection.
+    if (!agent.call("read_skill", {{"name", "animation-principles"}}).contains("\\n") || agent.failed) return __LINE__;
+    if (agent.call("read_skill", {{"name", "none"}}); !agent.failed) return __LINE__;
+
+    panel.allow_connections(true, place);
+    if (!panel.link().is_open()) return __LINE__;
+    // The folder is closed to other users.
+    using std::filesystem::perms;
+    if ((std::filesystem::status(place).permissions() & (perms::group_all | perms::others_all)) != perms::none) return __LINE__;
+    panel.hide();
+    if (!agent.call("read_rig").contains("not allowed") || !agent.failed || panel.isHidden() || !button("dynamo.agent.allow")) return __LINE__;
+    if (panel.link().clients().size() != 1 || panel.link().clients()[0].name != "Test agent") return __LINE__;
+    button("dynamo.agent.allow")->click();
+    const auto rig = agent.read("read_rig");
+    if (agent.failed || rig["rig"].toString().isEmpty()) return __LINE__;
+    QString walk;
+    for (const auto& item : rig["clips"].toArray())
+        if (item.toObject()["name"] == "Walk") walk = item.toObject()["id"].toString();
+    if (walk.isEmpty()) return __LINE__;
+
+    const auto arm = [&] {
+        for (const auto& item : rig["parts"].toArray())
+            if (item.toObject()["name"] == "Arm") return item.toObject()["id"].toString();
+        return QString{};
+    }();
+    // Images are a permission of their own.
+    const QJsonObject look{{"clip", walk}, {"frames", QJsonArray{0}}, {"bones", true}, {"focus", QJsonArray{arm}}};
+    if (!agent.call("view_frames", look).contains("Images") || !agent.failed) return __LINE__;
+    for (auto* images : panel.findChildren<QCheckBox*>("dynamo.agent.images"))
+        if (!images->parentWidget()->isHidden()) images->click();
+    if (agent.call("view_frames", look); agent.failed) return __LINE__;
+
+    // A plan stays with the agent until it is proposed. The project does not change before Apply.
+    const auto analyze = [&](const QString& clip) {
+        QJsonObject analysis{{"rig", rig["rig"]}, {"clip", clip}, {"view", "side"}, {"view_basis", "animator"}};
+        for (const auto* point : {"action", "character", "style", "rig_findings", "missing", "deformation", "plan"}) analysis[point] = "Test answer";
+        agent.call("submit_analysis", analysis);
+        return !agent.failed;
+    };
+    const auto keys = [&](double value) {
+        return QJsonArray{QJsonObject{{"keys", QJsonArray{QJsonObject{{"part", arm}, {"channel", "rotation"}, {"frame", 6}, {"value", value}}}}}};
+    };
+    if (arm.isEmpty() || !analyze(walk)) return __LINE__;
+    const auto revision = viewport.own_document().revision();
+    auto plan = agent.read("preview_animation", {{"clip", walk}, {"steps", keys(40)}});
+    if (agent.failed || !panel.proposals().items().empty()) return __LINE__;
+    const auto offered = agent.read("propose_plan", {{"plan", plan["plan"]}, {"title", "Swing\nthe arm"}});
+    if (agent.failed || panel.proposals().items().size() != 1 || viewport.own_document().revision() != revision) return __LINE__;
+    const auto& request = panel.proposals().items().front().request;
+    if (request.title != "Swing the arm" || request.source != "Test agent" || request.details.empty()) return __LINE__;
+    if (agent.call("propose_plan", {{"plan", plan["plan"]}, {"title", "Again"}}); !agent.failed) return __LINE__;
+    const auto state = [&](int index) {
+        return agent.read("read_proposals")["proposals"].toArray().at(index).toObject()["state"].toString();
+    };
+    if (state(0) != "waiting") return __LINE__;
+    // The agent keeps reading the project itself while its proposal is previewed.
+    if (!panel.preview(static_cast<ProposalId>(offered["proposal"].toInteger()))) return __LINE__;
+    if (agent.call("read_clip", {{"clip", walk}}).contains("40.0") || agent.failed) return __LINE__;
+    if (!panel.apply(panel.previewed()) || state(0) != "applied" || viewport.document().undo_description() != "Swing the arm") return __LINE__;
+    if (!agent.call("read_clip", {{"clip", walk}}).contains("40.0") || agent.failed) return __LINE__;
+
+    // An edit of the animator withdraws a plan and makes an open card outdated.
+    plan = agent.read("preview_animation", {{"clip", walk}, {"steps", keys(20)}});
+    if (agent.failed || (agent.call("propose_plan", {{"plan", plan["plan"]}, {"title", "Swing less"}}), agent.failed)) return __LINE__;
+    plan = agent.read("preview_animation", {{"clip", walk}, {"steps", keys(10)}});
+    if (agent.failed || !viewport.document().undo()) return __LINE__;
+    if (agent.call("propose_plan", {{"plan", plan["plan"]}, {"title", "Late"}}); !agent.failed || state(1) != "outdated") return __LINE__;
+    panel.discard(panel.proposals().items().front().id);
+    if (state(1) != "discarded") return __LINE__;
+
+    // A new clip is analyzed once, and its first correction needs no other analysis.
+    if (!analyze("Wave")) return __LINE__;
+    plan = agent.read("preview_animation", {{"new_clip", QJsonObject{{"name", "Wave"}, {"rig", rig["rig"]}, {"frames", 12}}}, {"steps", keys(15)}});
+    if (agent.failed || (agent.call("propose_plan", {{"plan", plan["plan"]}, {"title", "Add a wave"}}), agent.failed)) return __LINE__;
+    const auto made = panel.apply(panel.proposals().items().front().id);
+    if (!made) return __LINE__;
+    const auto wave = QString::fromStdString(id_string(made->created_objects.at(0)));
+    if (agent.call("preview_animation", {{"clip", wave}, {"steps", keys(25)}}); agent.failed) return __LINE__;
+
+    // Another project needs another permission.
+    if (!viewport.open_project(path)) return __LINE__;
+    panel.sync();
+    if (!agent.call("read_rig").contains("not allowed") || !agent.failed || !button("dynamo.agent.refuse")) return __LINE__;
+    button("dynamo.agent.refuse")->click();
+    if (!agent.call("read_rig").contains("refused") || !agent.failed || !panel.link().clients().empty()) return __LINE__;
+    // Off ends the connection. On starts with a new question.
+    panel.allow_connections(false, place);
+    if (!agent.call("read_rig").contains("does not allow agents") || !agent.failed) return __LINE__;
+    panel.allow_connections(true, place);
+    if (!agent.call("read_rig").contains("not allowed") || panel.link().clients().size() != 1) return __LINE__;
+    panel.allow_connections(false, place);
+    return std::filesystem::is_empty(place) ? 0 : __LINE__;
+}
+
+} // namespace
 
 int run_agent_panel_smoke() {
     const auto fail = [](int line) {
@@ -158,6 +318,13 @@ int run_agent_panel_smoke() {
     if (!viewport->open_project(path) || viewport->previewing_project() || !panel.bar().isHidden()) return fail(__LINE__);
     panel.sync();
     if (!panel.proposals().items().empty()) return fail(__LINE__);
+#ifndef _WIN32
+    Agent agent(files.filePath("agents"), "Test agent");
+    if (const auto line = exercise_connection(*viewport, panel, files.filePath("agents"), path, agent)) {
+        qCritical().noquote() << "Last answer of the agent host:" << agent.last_text;
+        return fail(line);
+    }
+#endif
     qInfo("Proposal preview, Apply, Discard, stale state and one Undo step verified without a window");
     return 0;
 }

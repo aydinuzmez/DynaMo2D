@@ -1,6 +1,6 @@
 # Agent panel
 
-Status: slice 1 is implemented and passes background tests on macOS. It has not been tried in a window. Slices 2 to 4 are a draft for owner review. This page details the [Agent panel](EDITOR_LAYOUT.md#agent-panel) of the editor layout and depends on Phase 09.
+Status: slices 1 and 3 are implemented and pass background tests on macOS. They have not been tried in a window or with a real agent. Slices 2 and 4 are a draft for owner review. This page details the [Agent panel](EDITOR_LAYOUT.md#agent-panel) of the editor layout and depends on Phase 09.
 
 ## Purpose
 
@@ -65,7 +65,7 @@ If the project changes after the proposal, Apply is off and the card says "The p
 
 ## Connection
 
-The editor is the MCP server for the open project, on a local connection that only the current user can open. Any MCP client can connect. DynaMo has no built-in model, account or key field, which keeps it independent of a provider.
+The open project is reached over a local connection that only the current user can open. Any MCP client can connect. The MCP server itself is a second process without a window, which the client starts. DynaMo has no built-in model, account or key field, which keeps it independent of a provider.
 
 Without a connected agent the panel shows how to connect one and nothing else.
 
@@ -90,11 +90,25 @@ Slice 1 is useful without an agent and tests the hardest part first.
 - A proposal that changes a clip opens Animate on that clip. Discard and `Escape` return to the tab before.
 - A stale proposal stays refused after Undo, because the revision is compared and not the content.
 - At most 32 proposals are open. The panel opens when one arrives. A new object can be selected only during its preview.
-- The Python console feeds the panel. The first comment line of a script names the proposal. Builds without Python have no source of proposals until slice 3, and the panel stays empty there.
+- The Python console feeds the panel. The first comment line of a script names the proposal. Connected agents are the other source since slice 3.
 - Open: the editor does not show the name of an Undo step yet, and nobody has tried the keyboard order or a screen reader.
+
+### Slice 3 as built
+
+- **Allow agents to connect** is off at every start. While it is on, a program can ask. It says its name, and the panel opens with **Allow** and **Refuse**. Before Allow a program gets nothing except that it has to wait.
+- The name comes from the program and is not proof of who it is. Other users of the computer cannot connect.
+- Allow lasts until the program ends, the animator chooses **Disconnect**, or another project is opened. **Images** is a separate switch and starts off. It lets the program open the image files of the project and see frames.
+- **How to connect** has the commands for Claude Code and Codex with the path of this editor.
+- The program that the agent starts is the editor itself with `--mcp`. It works on a copy of the project, so a long request cannot hold up the editor. The editor only hands out the project and takes proposals.
+- An agent stages plans on its own side, looks at them, and sends a finished one with `propose_plan`. Only then a card appears. `read_proposals` tells the agent what the animator did.
+- A proposal can contain new objects, new names, changed rig parts and keys. The connection refuses every other command, including deletion, files and settings.
+- When the project changes, the agent gets the new state with its next request, and its unfinished plan is withdrawn. During a preview it still reads the project, not the copy.
+- At most four programs are connected. If two editor windows allow agents, the agent is told to ask for one.
+- The server tells the agent to read the skills first and carries the three drafts of `mcp/skills`. The panel does not list them yet, and does not show the analysis.
+- Open: Windows has no connection yet. The commands have not been run against an installed Claude Code or Codex.
 
 ## Owner decisions
 
 1. **Where the conversation happens.** Decided on 2026-12-23: outside DynaMo, in a program such as Claude or Codex. DynaMo shows the proposals.
 2. **Apply without asking.** Decided on 2026-12-23: never. Every change waits for Apply, also a small one.
-3. **Phase.** Decided on 2026-12-23: slice 1 starts now. Slices 2 to 4 stay recommended for Phase 09. The v1.0 scope does not change until the owner approves it.
+3. **Phase.** Decided on 2026-12-23: slice 1 starts now. The owner started slice 3 on the same day. Slices 2 and 4 stay recommended for Phase 09. The v1.0 scope does not change until the owner approves it.

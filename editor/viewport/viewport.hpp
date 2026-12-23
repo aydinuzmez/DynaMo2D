@@ -252,6 +252,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool previewing_project() const noexcept { return scene_.previewing_project(); }
     /// The project itself, also while a copy is shown.
     [[nodiscard]] const Project& own_document() const noexcept { return scene_.own_document(); }
+    /// The session of the project itself. project_session() differs while a copy is shown.
+    [[nodiscard]] std::uint64_t own_session() const noexcept { return previewing_project() ? own_session_ : project_session_; }
     /// Called after each preview, when the project is shown again.
     void on_project_preview_ended(std::function<void()> callback) { project_preview_ended_ = std::move(callback); }
     void new_project();

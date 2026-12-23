@@ -51,4 +51,18 @@ Pass the returned `plan` number to `view_frames`, `read_clip` and `read_poses` t
 
 The session reads the project file when it starts. It does not see unsaved work in the editor or later changes of the file, and Apply refuses a file with another revision. Apart from warps, setup poses, meshes, weights, constraints and new parts cannot be edited.
 
+### Open project of a running editor
+
+Start the editor with `--mcp`, or `foundation_headless mcp --live`, to work on the project that is open in DynaMo. The process has no window. It connects when a tool is called, so it can start before the editor. The animator turns on **Allow agents to connect** in the [Agent panel](../design/AGENT_PANEL.md) and allows each program.
+
+| Tool | Purpose |
+|---|---|
+| `propose_plan` | Sends the current plan with a `title` to the panel as a card. Replaces `apply_plan`, which this mode does not have |
+| `read_proposals` | State of the proposals of this connection: `waiting`, `outdated`, `applied` or `discarded` |
+| `read_skill` | Text of a skill, or the list. Also available for a project file |
+
+The other tools are the same. Every call first compares the revision with the editor and fetches the project when it changed. That withdraws the current plan and a staged warp. The analysis of a clip stays valid, unless another project was opened. `view_frames` needs the Images permission and a saved project.
+
+The connection is a Unix domain socket in a folder that belongs to the user with mode `0700`. Both sides also check the user of the other process. Requests are JSON lines: `hello`, `project`, `propose` and `proposals`. Before Allow a line can have 4 KiB, afterwards 16 MiB. Proposals carry a closed list of commands (`create`, `rename`, `rig_update` and `keys`), at most 512, and the editor validates them on a copy before it shows a card. Other programs of the same user can ask too, so the name in the panel is information and not authentication. Windows is not implemented.
+
 Use `--allow-apply` only when the connected client may write the selected project. Run this mode with a single project writer. The plan ID authorizes the client to apply the exact staged plan, subject to the stored document revision. It does not represent human approval. With Python enabled, `--allow-skill-script NAME` grants trusted code execution to the named startup-selected manifest. The script inherits host OS permissions even during preview. Transaction validation covers project commands.
