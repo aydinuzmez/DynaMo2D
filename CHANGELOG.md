@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A plain click on one of several selected keys leaves only that key selected. A drag still moves them all.
 - Clicking an object in the Animation list selects it on the character.
 - Rotation fields take angles beyond half a turn. Before, typing -205 became -20.
 - Duplicating a bone or slot keeps its images visible. The copied slots are added to the skins that show the originals.

@@ -905,6 +905,8 @@ struct AnimationCanvas final : QWidget {
     bool open_key_settings{};
     bool open_event_settings{};
     QPointF press_point;
+    /// Keys that stay selected when a plain press on a larger selection ends without a drag.
+    std::set<std::uint64_t> click_selection;
     bool scrubbing{};
     bool duplicate_drag{};
     struct Ripple { AnimationTick anchor; std::optional<std::uint64_t> key; bool overview; };
@@ -1359,6 +1361,7 @@ struct AnimationCanvas final : QWidget {
             return;
         group_drag.reset();
         open_key_settings = false;
+        click_selection.clear();
         press_point = event->position();
         if (scale_box && scale_selection == selected &&
             event->position().y() >= scale_box->top() && event->position().y() <= scale_box->bottom()) {
@@ -1421,6 +1424,7 @@ struct AnimationCanvas final : QWidget {
                 group_drag = GroupDrag{group->tick, group->keys.front(), event->position().x(), true};
             } else {
                 if (!add && !all) selected.clear();
+                if (!add && !command && !wants_ripple) click_selection = {group->keys.begin(), group->keys.end()};
                 selected.insert(group->keys.begin(), group->keys.end());
                 group_drag = GroupDrag{group->tick, group->keys.front(), event->position().x(), wants_ripple};
                 duplicate_drag = command && add;
@@ -1499,6 +1503,8 @@ struct AnimationCanvas final : QWidget {
         }
         if (!preview || !selected.contains(preview->id))
             selected.clear();
+        else if (event->modifiers() == Qt::NoModifier)
+            click_selection = {preview->id};
         if (preview)
             selected.insert(preview->id);
         selection_changed();
@@ -1614,6 +1620,8 @@ struct AnimationCanvas final : QWidget {
                     key.time = group->tick + delta;
                     edit(std::move(key), selected, false, duplicate_drag, unsnapped_drag);
                 }
+            } else if (!group->moving) {
+                finish_click(event->position());
             }
             update();
             return;
@@ -1667,9 +1675,19 @@ struct AnimationCanvas final : QWidget {
             if (original != track->keys.end() && *original != *key) {
                 if (outside_key_drag) reject_outside_clip(key->id, original->time, false, false);
                 else edit(std::move(*key), selected, graph, duplicate_drag, unsnapped_drag);
+            } else {
+                finish_click(event->position());
             }
         }
         update();
+    }
+    /// A plain click inside a larger selection leaves only the clicked keys selected. A drag keeps them all.
+    void finish_click(QPointF at) {
+        const auto keys = std::exchange(click_selection, {});
+        if (keys.empty() || keys == selected ||
+            (at - press_point).manhattanLength() >= QApplication::startDragDistance()) return;
+        selected = keys;
+        selection_changed();
     }
     void mouseDoubleClickEvent(QMouseEvent* event) override {
         if (graph || event->button() != Qt::LeftButton || event->modifiers() != Qt::NoModifier) return;
@@ -6896,6 +6914,21 @@ bool AnimationPanel::exercise_row_controls() {
     s.selected_only->setChecked(true);
     if (!click_row(bone) || s.viewport.selected_object() != slot) return fail(__LINE__);
     s.selected_only->setChecked(false);
+
+    // A click inside several selected keys leaves the clicked one. A drag still moves them all.
+    s.selected_tracks = {x};
+    s.refresh_channels();
+    s.draw();
+    const auto x_lane = std::ranges::find_if(s.timeline->lanes, [&](const auto& row) { return State::track_id(*row.track) == x; });
+    if (x_lane == s.timeline->lanes.end()) return fail(__LINE__);
+    const auto key_at = [&](AnimationTick tick) {
+        return QPointF(s.timeline->x(tick), s.timeline->lane_center(static_cast<std::size_t>(x_lane - s.timeline->lanes.begin())));
+    };
+    s.selected_keys = {1, 2, 3};
+    click_at(*s.timeline, key_at(end));
+    if (s.selected_keys != std::set<std::uint64_t>{2} || project.revision() != before_rows) return fail(__LINE__);
+    click_at(*s.timeline, key_at(0), Qt::ShiftModifier);
+    if (!s.selected_keys.contains(1) || !s.selected_keys.contains(2)) return fail(__LINE__);
 
     drag(order, reach + 25);
     pointer(order, QEvent::MouseButtonRelease, reach + 25);
