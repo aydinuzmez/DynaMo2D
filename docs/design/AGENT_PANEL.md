@@ -8,10 +8,10 @@ The animator says what should change, sees the result on the character, and deci
 
 ## Starting point
 
-- The headless MCP host reads a project and can stage and apply renames only. It opens a project file, not the project in the running editor.
+- The headless MCP host reads rigs, clips and evaluated poses. It stages renames and animation keys. It opens a project file, not the project in the running editor.
 - The Python console already prepares commands, shows them as text and applies them as one Undo step against the reviewed revision.
 - The Command API validates groups of edits, checks the expected revision and undoes a group as one step.
-- Two skill drafts exist in `mcp/skills`. The agent cannot carry them out before it can edit keys.
+- Two skill drafts exist in `mcp/skills`. The agent can carry them out as key proposals, but cannot see rendered frames.
 
 The panel needs a wider set of tools and a connection to the open project. It does not need a second way to edit.
 
@@ -74,7 +74,7 @@ Requests run on the owner thread of the project, like all other edits. A long re
 | Slice | Scope | Acceptance |
 |---|---|---|
 | 1. Proposals | Staging, preview, Apply, Discard and stale state in the panel, fed by the Python console | One Undo step, an unchanged project before Apply, stale proposals refused, background tests |
-| 2. Tools and skills | The skill list. MCP tools to read the rig and clips, and to stage transforms, keys, names and draw order | Schema tests, limits on size, refusal of paths and unknown commands |
+| 2. Tools and skills | The skill list. MCP tools to read the rig and clips and to stage keys and names exist in the headless host. Setup transforms and draw order remain | Schema tests, limits on size, refusal of paths and unknown commands |
 | 3. Connection | The running editor serves the open project locally | Access for the current user only, closing or changing the project ends open proposals |
 | 4. Real use | Context line and connection help in the panel | Keyboard, screen reader and an animator review of a real task from two different programs |
 

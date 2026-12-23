@@ -22,6 +22,22 @@ The [project edit schema](../api/schemas/project-edit.schema.json) describes typ
 
 Build with `FOUNDATION_MCP=ON` and run `foundation_headless mcp PROJECT`. Use `--skill MANIFEST` for an explicitly selected JSON skill or `--project-skills` to discover manifests under the project's `.dynamo-skills` directory. Manifests declare a unique `name`, a `version`, a `prompt` as one text or a list of lines, an optional `description` for lists, optional exact-version `dependencies` and an optional trusted Python `script`. Discovery exposes prompts without executing scripts.
 
-DynaMo ships two skill drafts in `mcp/skills`: `animation-principles` and `walk-cycle`, which depends on the first. Load each with `--skill`. They contain guidance only and no script. The host can still stage renames only, so an agent cannot carry them out yet, and their effect on the quality of an animation has not been measured.
+DynaMo ships two skill drafts in `mcp/skills`: `animation-principles` and `walk-cycle`, which depends on the first. Load each with `--skill`. They contain guidance only and no script. Their effect on the quality of an animation has not been measured.
 
-Use `--allow-apply` only when the connected client may write the selected project. Run this mode with a single project writer. The plan ID authorizes the client to apply the exact staged rename batch, subject to the stored document revision. It does not represent human approval. With Python enabled, `--allow-skill-script NAME` grants trusted code execution to the named startup-selected manifest. The script inherits host OS permissions even during preview. Transaction validation covers project commands.
+### Animation tools
+
+| Tool | Purpose |
+|---|---|
+| `read_rig` | Bones, slots, images, constraints and controls of a rig, the channels that can be keyed, and its clips. Without an argument it returns the only rig or a list of rigs |
+| `read_clip` | Length, frame rate, loop, events and keys by frame |
+| `read_poses` | Start, end and heading of bones on up to 120 frames, evaluated with constraints on the master rig with its setup skin |
+| `preview_animation` | Stages keys for a clip, or a new clip with keys, on a private copy |
+| `apply_plan` | Applies the current plan. Available with `--allow-apply` only |
+
+The tools use whole frames, degrees for rotation and shear, and channel names such as `move_x`, `rotation`, `image` and `target_x`. `preview_animation` takes `clip` or `new_clip`, up to 256 ordered `steps` and `join_loop`. A step has `keys` with `part`, `channel`, `frame`, `value` and an optional `curve` (`smooth`, `linear` or `stepped`), or `remove`, or `copy` with `from`, `until`, `to`, `sides` (`same`, `opposite` or `mirrored`) and `parts`. A step writes or copies up to 2000 keys and a message has up to 1 MiB. Smooth curves come from the same calculation as in the editor.
+
+Pass the returned `plan` number to `read_clip` and `read_poses` to inspect the result before Apply. One plan is open at a time, and a refused proposal also withdraws the plan before it. Apply commits one `EditAnimationKeys` or `CreateObject` command, and a new clip gets its lasting identity then, in `created`.
+
+The session reads the project file when it starts. It does not see unsaved work in the editor or later changes of the file, and Apply refuses a file with another revision. Setup poses, meshes, constraints and new parts cannot be edited, and the agent cannot see rendered frames.
+
+Use `--allow-apply` only when the connected client may write the selected project. Run this mode with a single project writer. The plan ID authorizes the client to apply the exact staged plan, subject to the stored document revision. It does not represent human approval. With Python enabled, `--allow-skill-script NAME` grants trusted code execution to the named startup-selected manifest. The script inherits host OS permissions even during preview. Transaction validation covers project commands.

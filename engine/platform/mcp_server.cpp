@@ -1,8 +1,12 @@
 #include "foundation/project_format.hpp"
 #include "../scene/project_json.hpp"
+#include "mcp_animation.hpp"
 #include <algorithm>
 #include <iostream>
 #include <fstream>
+#include <initializer_list>
+#include <optional>
+#include <set>
 #include <utility>
 #ifdef FOUNDATION_PYTHON
 #include "python_script.hpp"
@@ -12,7 +16,9 @@ namespace foundation {
 namespace {
 using Json = nlohmann::json;
 constexpr std::string_view uri = "dynamo://project/snapshot";
-constexpr std::size_t max_message = 64 * 1024;
+constexpr std::size_t max_manifest = 64 * 1024;
+/// Room for the keys of a whole clip.
+constexpr std::size_t max_message = 1024 * 1024;
 
 void send(const Json& response) { std::cout << response.dump() << '\n' << std::flush; }
 
@@ -38,8 +44,104 @@ public:
         return {{"content", Json::array({{{"type", "text"}, {"text", std::move(text)}}})}, {"isError", failed}};
     }
 
-    Json stage(const Json& commands) {
+    /// Runs the commands on a private copy and keeps them for Apply. Returns why they are refused, or nothing.
+    std::optional<std::string> prepare(std::vector<ProjectCommand> commands) {
+        const auto encoded = ProjectFormat::encode(*project_);
+        if (!encoded) return encoded.error().detail;
+        auto clone = ProjectFormat::decode(*encoded);
+        if (!clone) return clone.error().detail;
+        const auto validated = (*clone)->execute(commands, {project_->id(), project_->revision()});
+        if (!validated) return validated.error().detail;
+        created_ = validated->created_objects;
+        pending_ = std::move(commands);
+        preview_ = std::move(*clone);
+        ++plan_id_;
+        return {};
+    }
+    void drop_plan() {
         pending_.clear();
+        created_.clear();
+        preview_.reset();
+    }
+
+    /// The project, or the result of the current plan when the arguments name it.
+    const Project& viewed(const Json& args) const {
+        if (!args.contains("plan")) return *project_;
+        if (!preview_ || args.at("plan") != plan_id_) throw mcp::Refusal{"This plan is not the current one."};
+        return *preview_;
+    }
+
+    static std::set<ObjectId> part_set(const Json& args) {
+        std::set<ObjectId> parts;
+        const auto list = args.value("parts", Json::array());
+        if (!list.is_array()) throw mcp::Refusal{"Expected a list for \"parts\"."};
+        for (const auto& item : list) {
+            const auto id = item.is_string() ? parse_object_id(item.get<std::string>()) : ObjectId{};
+            if (!id) throw mcp::Refusal{"Expected part identities."};
+            parts.insert(id);
+        }
+        return parts;
+    }
+    static ObjectId identity(const Json& args, const char* name) {
+        const auto value = args.value(name, Json{});
+        return value.is_string() ? parse_object_id(value.get<std::string>()) : ObjectId{};
+    }
+
+    Json read_poses(const Json& args) const {
+        const auto list = args.value("frames", Json{});
+        if (!list.is_array()) throw mcp::Refusal{"Expected a list for \"frames\"."};
+        std::vector<double> frames;
+        for (const auto& frame : list) {
+            if (!frame.is_number()) throw mcp::Refusal{"Expected frame numbers."};
+            frames.push_back(frame.get<double>());
+        }
+        return mcp::describe_poses(viewed(args), identity(args, "clip"), frames, part_set(args));
+    }
+
+    Json preview_animation(const Json& args) {
+        drop_plan();
+        if (args.contains("clip") == args.contains("new_clip")) throw mcp::Refusal{"Name a clip or describe a new one."};
+        const bool create = args.contains("new_clip");
+        const auto steps = args.value("steps", Json::array()), join = args.value("join_loop", Json(false));
+        if (!steps.is_array() || steps.size() > 256) throw mcp::Refusal{"Expected up to 256 steps."};
+        if (!join.is_boolean()) throw mcp::Refusal{"Expected true or false for \"join_loop\"."};
+        if (!create && steps.empty() && !join.get<bool>()) throw mcp::Refusal{"The proposal has no steps."};
+        auto clip = identity(args, "clip");
+        const auto before = create ? mcp::new_clip(*project_, args.at("new_clip")) : mcp::find_clip(*project_, clip);
+        mcp::ClipDraft draft{before, create ? 0 : project_->animation_key_watermark(clip)};
+        auto notes = Json::array();
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            try {
+                if (auto note = mcp::run_step(*project_, draft, steps[i]); !note.empty()) {
+                    note["step"] = i + 1;
+                    notes.push_back(std::move(note));
+                }
+            } catch (const mcp::Refusal& refusal) {
+                throw mcp::Refusal{"Step " + std::to_string(i + 1) + ": " + refusal.text};
+            }
+        }
+        mcp::finish(draft, join.get<bool>());
+        const auto edits = mcp::key_changes(before, draft.clip);
+        auto summary = mcp::summarize(*project_, before, edits);
+        std::vector<ProjectCommand> commands;
+        if (create) {
+            const auto name = args.at("new_clip").value("name", Json{});
+            if (!name.is_string()) throw mcp::Refusal{"The new clip needs a name."};
+            commands.emplace_back(CreateObject{name.get<std::string>(), {}, {}, {}, std::move(draft.clip)});
+        } else {
+            if (edits.empty()) throw mcp::Refusal{"The proposal changes nothing."};
+            commands.emplace_back(EditAnimationKeys{clip, edits});
+        }
+        if (const auto refused = prepare(std::move(commands))) throw mcp::Refusal{*refused};
+        if (create) clip = created_.front();
+        Json result{{"plan", plan_id_}, {"document", id_string(project_->id())}, {"revision", project_->revision()},
+                    {"clip", id_string(clip)}, {"new", create}, {"keys", std::move(summary)}, {"applied", false}};
+        if (!notes.empty()) result["notes"] = std::move(notes);
+        return result;
+    }
+
+    Json stage(const Json& commands) {
+        drop_plan();
         if (!commands.is_array() || commands.empty() || commands.size() > 256)
             return content("Expected 1–256 rename commands.", true);
         std::vector<ProjectCommand> staged;
@@ -51,14 +153,7 @@ public:
             if (!object || !project_->object(object)) return content("Unknown object identity.", true);
             staged.emplace_back(RenameObject{object, command.at("name").get<std::string>()});
         }
-        const auto encoded = ProjectFormat::encode(*project_);
-        if (!encoded) return content(encoded.error().detail, true);
-        auto clone = ProjectFormat::decode(*encoded);
-        if (!clone) return content(clone.error().detail, true);
-        const auto validated = (*clone)->execute(staged, {project_->id(), project_->revision()});
-        if (!validated) return content(validated.error().detail, true);
-        pending_ = std::move(staged);
-        ++plan_id_;
+        if (const auto refused = prepare(std::move(staged))) return content(*refused, true);
         return content(Json{{"plan", plan_id_}, {"document", id_string(project_->id())},
                             {"revision", project_->revision()}, {"commands", commands}}.dump());
     }
@@ -68,6 +163,7 @@ public:
         if (pending_.empty() || args.value("plan", Json{}) != plan_id_)
             return content("A current preview plan is required.", true);
         const auto commands = std::exchange(pending_, {});
+        drop_plan();
         auto current = ProjectFormat::load(file_);
         if (!current) return content(current.error().detail, true);
         if ((*current)->id() != project_->id() || (*current)->revision() != project_->revision())
@@ -77,7 +173,10 @@ public:
         if (const auto saved = ProjectFormat::save(**current, file_); !saved)
             return content(saved.error().detail, true);
         project_ = std::move(*current);
-        return content(Json{{"revision", project_->revision()}, {"applied", true}}.dump());
+        Json answer{{"revision", project_->revision()}, {"applied", true}};
+        // A new clip gets its lasting identity here. The one in the plan belongs to the private copy.
+        for (const auto id : result->created_objects) answer["created"].push_back(id_string(id));
+        return content(answer.dump());
     }
 
     void receive(const Json& request) {
@@ -138,6 +237,38 @@ public:
             tools.push_back(tool("inspect_project", "Read project state", Json::object(), Json::array()));
             tools.push_back(tool("preview_rename", "Validate a batch against a private snapshot",
                 {{"commands", {{"type", "array"}, {"items", {{"type", "object"}}}}}}, Json::array({"commands"})));
+            const Json text{{"type", "string"}}, whole{{"type", "integer"}}, list_of_text{{"type", "array"}, {"items", text}};
+            const auto choice = [](Json values) { return Json{{"type", "string"}, {"enum", std::move(values)}}; };
+            const auto object = [](Json properties, Json required) {
+                return Json{{"type", "object"}, {"properties", std::move(properties)}, {"required", std::move(required)},
+                            {"additionalProperties", false}};
+            };
+            tools.push_back(tool("read_rig",
+                "Read the bones, slots, images, constraints and controls of a rig with the channels that can be keyed, and its clips",
+                {{"rig", text}}, Json::array()));
+            tools.push_back(tool("read_clip", "Read length, loop and keys of a clip by frame. Name a plan to read its result",
+                {{"clip", text}, {"parts", list_of_text}, {"plan", whole}}, Json::array({"clip"})));
+            tools.push_back(tool("read_poses",
+                "Read where bones start and end on 1 to 120 frames, after constraints. Name a plan to check its result",
+                {{"clip", text}, {"frames", {{"type", "array"}, {"items", {{"type", "number"}}}}}, {"parts", list_of_text}, {"plan", whole}},
+                Json::array({"clip", "frames"})));
+            const auto key = object({{"part", text}, {"channel", text}, {"frame", whole},
+                {"value", {{"description", "Degrees for rotation and shear. Text for the image channel"}}},
+                {"curve", choice({"smooth", "linear", "stepped"})}}, Json::array({"part", "channel", "frame", "value"}));
+            const auto removal = object({{"part", text}, {"channel", text}, {"frame", {{"type", "number"}}}},
+                                        Json::array({"part", "channel", "frame"}));
+            const auto copy = object({{"from", whole}, {"until", whole}, {"to", whole},
+                {"sides", choice({"same", "opposite", "mirrored"})}, {"parts", list_of_text}}, Json::array({"from", "to"}));
+            tools.push_back(tool("preview_animation",
+                "Stage key changes for a clip, or a new clip with keys, without changing the project. Steps run in order. A step "
+                "writes keys, removes keys, or copies a frame range, for the opposite side in a side view or mirrored in a front view. "
+                "A new clip has another identity after Apply, which apply_plan returns",
+                {{"clip", text},
+                 {"new_clip", object({{"name", text}, {"rig", text}, {"frames", whole}, {"fps", whole}, {"loop", {{"type", "boolean"}}}},
+                                     Json::array({"name", "rig", "frames"}))},
+                 {"steps", {{"type", "array"}, {"maxItems", 256}, {"items", object({{"keys", {{"type", "array"}, {"items", key}}},
+                     {"remove", {{"type", "array"}, {"items", removal}}}, {"copy", copy}}, Json::array())}}},
+                 {"join_loop", {{"type", "boolean"}}}}, Json::array()));
             if (apply_) tools.push_back(tool("apply_plan", "Apply a specific reviewed plan",
                 {{"plan", {{"type", "integer"}}}}, Json::array({"plan"})));
             if (!script_skill_.empty())
@@ -148,10 +279,37 @@ public:
             const auto args = params.value("arguments", Json::object());
             if (!args.is_object()) { error(-32602, "Expected tool arguments"); return; }
             if (name == "inspect_project" && args.empty()) result = content(snapshot());
+            else if (name == "read_rig" || name == "read_clip" || name == "read_poses" || name == "preview_animation") {
+                const auto known = [&](std::initializer_list<std::string_view> names) {
+                    for (const auto& [field, value] : args.items())
+                        if (!std::ranges::contains(names, field)) throw mcp::Refusal{"Unknown field \"" + field + "\"."};
+                };
+                try {
+                    Json answer;
+                    if (name == "read_rig") {
+                        known({"rig"});
+                        const auto rig = identity(args, "rig");
+                        if (args.contains("rig") && !rig) throw mcp::Refusal{"The rig does not exist."};
+                        answer = mcp::describe_rig(*project_, rig);
+                    } else if (name == "read_clip") {
+                        known({"clip", "parts", "plan"});
+                        answer = mcp::describe_clip(viewed(args), identity(args, "clip"), part_set(args));
+                    } else if (name == "read_poses") {
+                        known({"clip", "frames", "parts", "plan"});
+                        answer = read_poses(args);
+                    } else {
+                        known({"clip", "new_clip", "steps", "join_loop"});
+                        answer = preview_animation(args);
+                    }
+                    result = content(answer.dump());
+                } catch (const mcp::Refusal& refusal) {
+                    result = content(refusal.text, true);
+                }
+            }
             else if (name == "preview_rename" && args.size() == 1) result = stage(args.value("commands", Json{}));
             else if (name == "apply_plan" && args.size() == 1) result = apply_plan(args);
             else if (name == "preview_skill" && args.empty()) {
-                pending_.clear();
+                drop_plan();
                 result = content("Skill script permission was not granted.", true);
 #ifdef FOUNDATION_PYTHON
                 if (!script_skill_.empty()) {
@@ -175,6 +333,10 @@ private:
     std::map<std::string, Skill> skills_;
     std::uint64_t plan_id_{};
     std::vector<ProjectCommand> pending_;
+    /// Objects that the current plan creates.
+    std::vector<ObjectId> created_;
+    /// The project with the current plan carried out.
+    std::unique_ptr<Project> preview_;
     bool initialized_{};
     bool ready_{};
 };
@@ -192,10 +354,10 @@ int mcp_server(int argc, char** argv) {
         {"refinement", {"refinement", "1", "Propose a small revision and preview its commands before Apply.", {}, {}}}};
     const auto load_skill = [&](const std::filesystem::path& manifest) {
         std::ifstream input(manifest, std::ios::binary);
-        std::string body(max_message + 1, '\0');
+        std::string body(max_manifest + 1, '\0');
         if (!input) return false;
         input.read(body.data(), static_cast<std::streamsize>(body.size()));
-        if (input.bad() || input.gcount() > static_cast<std::streamsize>(max_message)) return false;
+        if (input.bad() || input.gcount() > static_cast<std::streamsize>(max_manifest)) return false;
         body.resize(static_cast<std::size_t>(input.gcount()));
         try {
             const auto entry = project_json::parse(body);
@@ -251,7 +413,7 @@ int mcp_server(int argc, char** argv) {
         return 2;
     auto project = ProjectFormat::load(file);
     if (!project) { std::cerr << project.error().detail << '\n'; return 1; }
-    if (apply) std::cerr << "Apply grants this client rename authority. Use a single project writer.\n";
+    if (apply) std::cerr << "Apply lets this client rename objects and change animation without asking. Use a single project writer.\n";
     if (!script_skill.empty()) std::cerr << "Authorized skill preview executes trusted Python with host OS permissions.\n";
     Session session(std::move(*project), file, apply, std::move(script_skill), std::move(skills));
     std::string line;

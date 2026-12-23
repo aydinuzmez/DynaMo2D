@@ -391,7 +391,7 @@
       },
       "filter": {
         "include": {
-          "name": "^(headless[.](python_script|mcp_workflow)|editor[.](python-console|gpu-dock-workspaces))$"
+          "name": "^(headless[.](python_script|mcp_workflow|mcp_animation)|editor[.](python-console|gpu-dock-workspaces))$"
         }
       }
     },

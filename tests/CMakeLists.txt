@@ -47,7 +47,9 @@ endif()
 if(FOUNDATION_MCP AND FOUNDATION_PYTHON AND TARGET foundation_headless)
     add_test(NAME headless.mcp_workflow COMMAND "${Python_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/mcp_workflow.py" $<TARGET_FILE:foundation_headless>)
-    set_tests_properties(headless.mcp_workflow PROPERTIES LABELS background TIMEOUT 20)
+    add_test(NAME headless.mcp_animation COMMAND "${Python_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/mcp_animation.py" $<TARGET_FILE:foundation_headless>)
+    set_tests_properties(headless.mcp_workflow headless.mcp_animation PROPERTIES LABELS background TIMEOUT 20)
 endif()
 
 # The inventory check reads the source tree only. It has not been verified on Windows.
