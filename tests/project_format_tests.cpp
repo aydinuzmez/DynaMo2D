@@ -211,15 +211,19 @@ TEST_F(ProjectFile, SiblingOrderingRoundTripsWithoutChangingRigEvaluationOrder) 
 }
 
 TEST(ProjectFormat, NewSiblingsStayLastAfterReopening) {
-    Project original;
-    const auto rig = original.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}})->created_objects.front();
+    ObjectId rig;
     std::vector<ObjectId> bones;
-    for (const auto* name : {"One", "Two", "Three"})
-        bones.push_back(original.execute(CreateObject{name, rig, {}, {}, BoneDefinition{}})->created_objects.front());
-    const auto text = ProjectFormat::encode(original).value();
+    std::string text;
     bool before = false, after = false;
-    // Each load takes a random scope, so the new identity sorts on either side of the old ones.
+    // Each project and each load takes a random scope, so the new identity sorts on either side of the old ones. A new
+    // project in every round keeps both sides equally likely.
     for (int round = 0; round < 64 && !(before && after); ++round) {
+        Project original;
+        rig = original.execute(CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}})->created_objects.front();
+        bones.clear();
+        for (const auto* name : {"One", "Two", "Three"})
+            bones.push_back(original.execute(CreateObject{name, rig, {}, {}, BoneDefinition{}})->created_objects.front());
+        text = ProjectFormat::encode(original).value();
         const auto loaded = ProjectFormat::decode(text);
         ASSERT_TRUE(loaded);
         auto& project = **loaded;
