@@ -58,6 +58,8 @@ struct Project::State {
     project_detail::Edges edges;
     mutable std::map<ObjectId, Transform2D> world_cache;
     std::list<project_detail::Journal> undo_entries;
+    /// Edits that the limits removed from the start of the history.
+    std::uint64_t trimmed_entries{};
     std::list<project_detail::Journal> redo_entries;
     std::vector<std::weak_ptr<const Listener>> listeners;
     HistoryLimits limits;

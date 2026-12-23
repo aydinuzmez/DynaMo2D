@@ -1583,6 +1583,7 @@ void Project::State::trim_history() noexcept {
            (undo_entries.size() > limits.entries || history_bytes > limits.estimated_bytes)) {
         history_bytes -= undo_entries.front().bytes;
         undo_entries.pop_front();
+        ++trimmed_entries;
     }
 }
 
@@ -1855,7 +1856,8 @@ std::string_view Project::redo_description() const noexcept {
 }
 
 HistoryUsage Project::history_usage() const noexcept {
-    return {state_->undo_entries.size(), state_->redo_entries.size(), state_->history_bytes};
+    return {state_->undo_entries.size(), state_->redo_entries.size(), state_->history_bytes,
+            state_->trimmed_entries + state_->undo_entries.size()};
 }
 
 Project::Subscription Project::subscribe(Listener listener) {

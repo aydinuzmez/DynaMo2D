@@ -429,7 +429,7 @@ A move of the playhead or another clip drops an unkeyed pose. The status line na
 
 ## Clip commands
 
-The open clip is renamed, duplicated and deleted from the Clip section of the Animation menu, or from the context menu of the clip list. A copy opens at once and offers its name in the panel. A deleted clip gives way to its neighbor, and Undo brings it back and opens it, so no question is asked. Undo of a new clip or a copy opens the clip that was open before.
+The open clip is renamed, duplicated and deleted from the Clip section of the Animation menu, or from the context menu of the clip list. A copy opens at once and offers its name in the panel. A deleted clip gives way to the clip that was open before it, and Undo brings it back and opens it, so no question is asked. Undo of a new clip or a copy opens the clip that was open before.
 
 ## Draw order, dropped images and bone names
 
@@ -439,7 +439,7 @@ Several images dropped at once lie side by side around the place of the drop. A 
 
 ## Export for Game Engine
 
-The project menu exports one rig with its clips and the textures it uses. The rig of the selection and a folder beside the project are filled in. An export to a new folder appears only when it is complete. The folder of an earlier export of the same rig is updated in place, and files that the engine added stay. A folder with other files is refused. The dialog returns to the last folder of the rig. A renamed rig keeps the file name of its first export, so the engine keeps its references. Sound and images that are not attached are left out, and the status line names them. Images that do not fit on pages of 2048 pixels get pages of 4096.
+The project menu exports one rig with its clips and the textures it uses. The rig of the selection and a folder beside the project are filled in. An export to a new folder appears only when it is complete. The folder of an earlier export of the same rig is updated in place, and files that the engine added stay. A folder with other files, or with the export of another rig, is refused. The dialog returns to the last folder of the rig. A renamed rig keeps the file name of its first export, so the engine keeps its references. Sound and images that are not attached are left out, and the status line names them. Images that do not fit on pages of 2048 pixels get pages of 4096.
 
 ## In-window project menu (#311)
 

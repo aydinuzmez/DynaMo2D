@@ -202,5 +202,21 @@ TEST(Project, NamesNewBonesAfterTheirPlace) {
     EXPECT_EQ(new_bone_name(project, other), "Root");
 }
 
+TEST(Project, HistoryPositionKeepsCountingWhenTheHistoryIsFull) {
+    Project project;
+    const auto object = project.execute(CreateObject{"Object"}).value().created_objects.front();
+    for (int i = 0; i < 150; ++i) ASSERT_TRUE(project.execute(RenameObject{object, "Name " + std::to_string(i)}));
+    const auto full = project.history_usage();
+    EXPECT_LT(full.undo_entries, 151U);
+    EXPECT_EQ(full.position, 151U);
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.history_usage().position, 150U);
+    ASSERT_TRUE(project.redo());
+    EXPECT_EQ(project.history_usage().position, 151U);
+    ASSERT_TRUE(project.undo());
+    ASSERT_TRUE(project.execute(RenameObject{object, "Other"}));
+    EXPECT_EQ(project.history_usage().position, 151U);
+}
+
 } // namespace
 } // namespace foundation

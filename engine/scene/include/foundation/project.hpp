@@ -597,6 +597,9 @@ struct HistoryUsage {
     std::size_t undo_entries;
     std::size_t redo_entries;
     std::size_t estimated_bytes;
+    /// Edits below the current state, including those that the limits removed. Every edit and Redo adds one and Undo takes
+    /// one away, also when the history is full.
+    std::uint64_t position{};
 };
 
 /// Counts of authored records, independent of visibility and runtime instances.
