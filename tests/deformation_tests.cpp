@@ -282,6 +282,34 @@ TEST(Deformation, AlphaMeshPreservesSampledHolesAndIslands) {
     EXPECT_FALSE(mesh_from_alpha(rgba, 5, 5, {0, 0, 0, 1}, 5, 128, false));
 }
 
+TEST(Deformation, CoarseAlphaMeshCoversEveryVisiblePixel) {
+    // A thin diagonal misses the center of most cells of a coarse grid.
+    constexpr unsigned size = 30;
+    std::vector<std::uint8_t> rgba(std::size_t{size} * size * 4);
+    for (unsigned i = 0; i < size; ++i) rgba[(std::size_t{i} * size + (i + 3) % size) * 4 + 3] = 255;
+    for (const bool flipped : {false, true})
+        for (const bool hull : {false, true}) {
+            const std::array<double, 4> crop = flipped ? std::array{1., 1., 0., 0.} : std::array{0., 0., 1., 1.};
+            const auto mesh = mesh_from_alpha(rgba, size, size, crop, 4, 128, hull);
+            ASSERT_TRUE(mesh) << mesh.error().detail;
+            const auto uv = [&](MeshVertexId id) { return std::ranges::find(mesh->vertices, id, &MeshVertex::id)->uv; };
+            for (unsigned i = 0; i < size; ++i) {
+                Vector2 pixel{((i + 3) % size + 0.5) / size, (i + 0.5) / size};
+                if (flipped) pixel = {1 - pixel.x, 1 - pixel.y};
+                EXPECT_TRUE(std::ranges::any_of(mesh->triangles, [&](const MeshTriangle& triangle) {
+                    int left = 0, right = 0;
+                    for (std::size_t corner = 0; corner < 3; ++corner) {
+                        const auto a = uv(triangle.vertices[corner]), b = uv(triangle.vertices[(corner + 1) % 3]);
+                        const auto side = (b.x - a.x) * (pixel.y - a.y) - (b.y - a.y) * (pixel.x - a.x);
+                        left += side > 1e-12;
+                        right += side < -1e-12;
+                    }
+                    return !left || !right;
+                })) << "pixel " << i << " hull " << hull << " flipped " << flipped;
+            }
+        }
+}
+
 TEST(Deformation, BindAndWeightedAffineSkinning) {
     const Transform2D first{{}, {1, 2}};
     const Transform2D second{{-2, 0.5, 0, 3}, {4, 5}};

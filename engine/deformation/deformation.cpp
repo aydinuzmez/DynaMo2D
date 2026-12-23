@@ -475,13 +475,24 @@ ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
     const auto face = [&](std::array<MeshVertexId, 3> corners) {
         result.triangles.push_back({{1, result.triangles.size() + 1}, corners});
     };
+    // The pixels of one grid cell along an axis. A cell counts when any of its pixels is visible, so a coarse grid
+    // covers the artwork instead of cutting its edges.
+    const auto span = [](double from, double to, std::uint32_t cell, std::uint32_t cells, std::uint32_t pixels) {
+        const auto a = std::lerp(from, to, static_cast<double>(cell) / cells) * pixels;
+        const auto b = std::lerp(from, to, (cell + 1.0) / cells) * pixels;
+        const auto first = std::min(pixels - 1, static_cast<std::uint32_t>(std::min(a, b) + 1e-9));
+        const auto last = std::min(pixels, static_cast<std::uint32_t>(std::ceil(std::max(a, b) - 1e-9)));
+        return std::pair{first, std::max(first + 1, last)};
+    };
     for (std::uint32_t y = 0; y < rows; ++y) {
-        const auto v = std::lerp(crop[1], crop[3], (y + 0.5) / rows);
-        const auto row = std::min(height - 1, static_cast<std::uint32_t>(v * height));
+        const auto [top, bottom] = span(crop[1], crop[3], y, rows, height);
         for (std::uint32_t x = 0; x < columns; ++x) {
-            const auto u = std::lerp(crop[0], crop[2], (x + 0.5) / columns);
-            const auto col = std::min(width - 1, static_cast<std::uint32_t>(u * width));
-            if (rgba[(std::size_t{row} * width + col) * 4 + 3] < threshold) continue;
+            const auto [left, right] = span(crop[0], crop[2], x, columns, width);
+            bool visible = false;
+            for (auto row = top; row < bottom && !visible; ++row)
+                for (auto col = left; col < right && !visible; ++col)
+                    visible = rgba[(std::size_t{row} * width + col) * 4 + 3] >= threshold;
+            if (!visible) continue;
             const auto a = vertex({x, y + 1}), b = vertex({x + 1, y + 1});
             const auto c = vertex({x + 1, y}), d = vertex({x, y});
             if (!convex_hull) {

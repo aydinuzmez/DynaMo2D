@@ -81,7 +81,8 @@ class CompiledMesh {
     std::span<const std::array<MeshVertexId, 2>> constraints);
 
 /// Sample straight-alpha RGBA within a normalized crop. Generate an editable grid silhouette
-/// that retains sampled holes and islands, or its convex hull. Positions and UVs are region-local.
+/// that covers every visible pixel and retains holes and islands of at least one cell, or its convex hull.
+/// Positions and UVs are region-local.
 [[nodiscard]] ProjectResult<MeshGeometry> mesh_from_alpha(std::span<const std::uint8_t> rgba,
     std::uint32_t width, std::uint32_t height, std::array<double, 4> crop,
     std::uint32_t resolution, std::uint8_t threshold, bool convex_hull);

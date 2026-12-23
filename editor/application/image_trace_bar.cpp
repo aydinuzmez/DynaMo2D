@@ -79,7 +79,7 @@ ImageTraceBar::ImageTraceBar(QWidget* parent, Viewport& viewport) : QWidget(pare
     };
     threshold_ = setting(QStringLiteral("Alpha"), "dynamo.image-trace.alpha", 1, 255, 128,
                          QStringLiteral("Leave out pixels that are more transparent than this"));
-    detail_ = setting(QStringLiteral("Detail"), "dynamo.image-trace.detail", 2, 64, 16,
+    detail_ = setting(QStringLiteral("Detail"), "dynamo.image-trace.detail", 2, 64, 8,
                       QStringLiteral("More detail follows the shape more closely and adds points"));
     settings->addStretch(1);
 
