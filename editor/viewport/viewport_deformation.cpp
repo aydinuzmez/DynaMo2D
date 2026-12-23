@@ -5013,6 +5013,11 @@ bool Viewport::exercise_ffd_stage_one(const QString& artifact, bool cold, bool p
             !deformation_animation_->exercise_ffd_pending(ids[6], AnimationChannel::ffd_x, 1) ||
             deformation_animation_->exercise_pending_snapshot().second.size() != pending.second.size() + 1)
             return fail(__LINE__);
+        // The two unkeyed changes are newer than the Auto Key edit, so Undo takes them back first.
+        for (int step = 0; step < 2; ++step)
+            if (!can_step_pose(false) || !input_actions_->invoke("history.undo") ||
+                document().revision() != revision + 1) return fail(__LINE__);
+        if (deformation_animation_->exercise_pending_snapshot() != pending || can_step_pose(false)) return fail(__LINE__);
         if (!input_actions_->invoke("history.undo") || document().object(ids[8]) != baseline_clip ||
             document().history_usage().undo_entries != before_auto_history.undo_entries ||
             document().history_usage().redo_entries != 1 ||

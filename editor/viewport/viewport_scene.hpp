@@ -24,6 +24,10 @@ class ViewportScene {
     using AnimationAdjust = std::function<bool(AdjustPhase, char, std::span<const BoneTransformEdit>)>;
     AnimationAdjust animation_adjust;
     void clear_animation_edits();
+    struct PosedBone { ObjectId bone, owner; Transform2D value; };
+    /// The unkeyed bone pose that is drawn over the clip.
+    [[nodiscard]] std::vector<PosedBone> animation_pose() const;
+    void restore_animation_pose(std::span<const PosedBone> posed);
     void animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                       std::span<const AnimationPreviewValue> preview = {});
     void blend_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time, double weight);

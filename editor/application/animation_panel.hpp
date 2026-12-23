@@ -44,6 +44,11 @@ class AnimationPanel final : public QDockWidget {
     /// Keys these channels at the playhead in one undo step. Unkeyed edits are included, and an existing key
     /// changes only when its value was edited. Returns false when nothing was keyed.
     bool key_channels(std::span<const std::pair<ObjectId, AnimationChannel>> channels);
+    /// Undoes or redoes the latest unkeyed change of the pose. Returns false when a project edit comes first.
+    bool step_pose(bool redo);
+    [[nodiscard]] bool can_step_pose(bool redo) const;
+    /// Refreshes the panel after the project history moved from `before`.
+    void follow_history(Revision before);
     void pause_deformation_playback();
     void stage_deformation(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);
     void stage_inspector_values(std::span<const AnimationPreviewValue> values, bool isolate_auto_key = false);

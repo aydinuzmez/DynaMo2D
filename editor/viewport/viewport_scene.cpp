@@ -589,6 +589,24 @@ void ViewportScene::clear_animation_edits() {
     if (!dirty_)
         evaluate_rigs();
 }
+std::vector<ViewportScene::PosedBone> ViewportScene::animation_pose() const {
+    std::vector<PosedBone> result;
+    for (const auto& [bone, owner] : animation_edits_)
+        if (const auto found = rigs_.find(owner); found != rigs_.end())
+            if (const auto value = found->second.pose->bone_override(bone)) result.push_back({bone, owner, *value});
+    return result;
+}
+void ViewportScene::restore_animation_pose(std::span<const PosedBone> posed) {
+    for (const auto& [bone, owner] : animation_edits_)
+        if (const auto found = rigs_.find(owner); found != rigs_.end())
+            found->second.pose->clear_override(bone);
+    animation_edits_.clear();
+    for (const auto& [bone, owner, value] : posed)
+        if (const auto found = rigs_.find(owner); found != rigs_.end() && found->second.pose->override_bone(bone, value))
+            animation_edits_.insert_or_assign(bone, owner);
+    if (!dirty_)
+        evaluate_rigs();
+}
 void ViewportScene::animate_clip(std::shared_ptr<const CompiledAnimation> clip, AnimationTick time,
                                  std::span<const AnimationPreviewValue> preview) {
     if ((animation_ != clip || animation_time_ != time) && !animation_edits_.empty())

@@ -164,6 +164,14 @@ class Viewport final : public QWindow {
         scene_.ghosting(active);
         schedule_draw();
     }
+    [[nodiscard]] std::vector<ViewportScene::PosedBone> animation_pose() const { return scene_.animation_pose(); }
+    void restore_animation_pose(std::span<const ViewportScene::PosedBone> bones) {
+        scene_.prepare();
+        scene_.restore_animation_pose(bones);
+        schedule_draw();
+    }
+    /// True when Undo or Redo changes the unkeyed pose instead of the project.
+    [[nodiscard]] bool can_step_pose(bool redo) const;
     void clear_animation_edits() {
         scene_.clear_animation_edits();
         schedule_draw();

@@ -1544,6 +1544,17 @@ struct AnimationPanel::State {
     ViewportScene::GhostOptions ghost_options;
     std::map<std::pair<ObjectId, AnimationChannel>, std::variant<double, std::string>> pending;
     AnimationTick pending_time{};
+    /// The unkeyed state before one change, and the length of the project history at that moment.
+    struct PoseStep {
+        decltype(pending) values;
+        std::vector<ViewportScene::PosedBone> bones;
+        std::size_t project_edits{};
+    };
+    static constexpr std::size_t pose_step_limit = 256;
+    std::vector<PoseStep> pose_undo, pose_redo;
+    std::vector<ViewportScene::PosedBone> posed_bones;
+    /// Redo ends when the project changes in another way than through its history.
+    Revision pose_redo_revision{};
     QString event_notice;
     std::vector<AnimationKeyEdit> clipboard;
     ObjectId clipboard_rig;
@@ -2290,10 +2301,37 @@ struct AnimationPanel::State {
         key_details->setAccessibleName("Edit selected keys. " + context);
     }
 
+    void discard_pending() {
+        pending.clear();
+        pose_undo.clear();
+        pose_redo.clear();
+        posed_bones.clear();
+    }
+    /// Call before a change of `pending`.
+    void begin_pose_step() {
+        if (pending_time != playback.time()) discard_pending();
+        pending_time = playback.time();
+        pose_redo.clear();
+        if (pose_undo.size() == pose_step_limit) pose_undo.erase(pose_undo.begin());
+        pose_undo.push_back({pending, posed_bones, viewport.document().history_usage().undo_entries});
+    }
+    /// These channels have keys now, so no earlier unkeyed value may return.
+    void forget_pending(const auto& keyed) {
+        for (const auto& channel : keyed) {
+            pending.erase(channel);
+            for (auto& step : pose_undo) step.values.erase(channel);
+        }
+        pose_redo.clear();
+        posed_bones.clear();
+        for (auto& step : pose_undo) step.bones.clear();
+        for (std::size_t i = pose_undo.size(); i-- > 0;)
+            if (pose_undo[i].values == (i + 1 < pose_undo.size() ? pose_undo[i + 1].values : pending))
+                pose_undo.erase(pose_undo.begin() + static_cast<std::ptrdiff_t>(i));
+    }
     void draw() {
         refresh_add_property();
         if (pending_time != playback.time())
-            pending.clear();
+            discard_pending();
         std::vector<AnimationPreviewValue> deformation_preview;
         for (const auto& [target, value] : pending)
             if (target.second >= AnimationChannel::tint_r) {
@@ -2576,7 +2614,7 @@ struct AnimationPanel::State {
             timeline->selected_event.reset();
             viewport.cancel_animated_mesh_gesture();
             collapsed.clear();
-            pending.clear();
+            discard_pending();
             selected_keys.clear();
             selected_tracks.clear();
             revealed_properties.clear();
@@ -3085,8 +3123,12 @@ struct AnimationPanel::State {
             status->setText(QString::fromStdString(result.error().detail));
             return false;
         }
-        if (only.empty()) pending.clear();
-        else for (const auto& value : only) pending.erase({value.target, value.channel});
+        if (only.empty()) discard_pending();
+        else {
+            std::set<std::pair<ObjectId, AnimationChannel>> keyed;
+            for (const auto& value : only) keyed.emplace(value.target, value.channel);
+            forget_pending(keyed);
+        }
         viewport.clear_animation_edits();
         panel.refresh();
         return true;
@@ -3213,9 +3255,9 @@ struct AnimationPanel::State {
                 staged[{bone, AnimationChannel::shear_y}] = 0;
             }
         }
-        if (pending_time != playback.time()) pending.clear();
-        pending_time = playback.time();
+        begin_pose_step();
         for (const auto& [key, value] : staged) pending.insert_or_assign(key, value);
+        posed_bones = viewport.animation_pose();
         if (auto_key) key_pending();
         else draw();
         return true;
@@ -3443,7 +3485,7 @@ struct AnimationPanel::State {
         const auto result = current.execute(batch, context);
         if (!result) return reject_timing(QString::fromStdString(result.error().detail));
         if (pending_time == tick)
-            for (const auto& property : tracks) pending.erase(property);
+            forget_pending(tracks);
         revealed_properties = tracks;
         selected_tracks = std::move(tracks);
         selected_keys = std::move(keys);
@@ -5450,11 +5492,47 @@ bool AnimationPanel::key_channels(std::span<const std::pair<ObjectId, AnimationC
         return false;
     }
     if (staged)
-        for (const auto& channel : channels) s.pending.erase(channel);
+        s.forget_pending(channels);
     s.viewport.clear_animation_edits();
     refresh();
     s.draw();
     return true;
+}
+
+bool AnimationPanel::can_step_pose(bool redo) const {
+    const auto& s = *state_;
+    if (!s.animating() || !s.data || s.pending_time != s.playback.time()) return false;
+    const auto& steps = redo ? s.pose_redo : s.pose_undo;
+    if (steps.empty()) return false;
+    const auto& project = s.viewport.document();
+    if (redo && project.revision() != s.pose_redo_revision) return false;
+    // Project edits made after the pose change are undone before it and redone after it.
+    const auto edits = project.history_usage().undo_entries;
+    return redo ? edits >= steps.back().project_edits : edits <= steps.back().project_edits;
+}
+
+bool AnimationPanel::step_pose(bool redo) {
+    if (!can_step_pose(redo)) return false;
+    auto& s = *state_;
+    auto& from = redo ? s.pose_redo : s.pose_undo;
+    auto& to = redo ? s.pose_undo : s.pose_redo;
+    auto step = std::move(from.back());
+    from.pop_back();
+    to.push_back({std::move(s.pending), std::move(s.posed_bones), step.project_edits});
+    s.pending = std::move(step.values);
+    s.posed_bones = std::move(step.bones);
+    s.pose_redo_revision = s.viewport.document().revision();
+    s.viewport.restore_animation_pose(s.posed_bones);
+    s.draw();
+    return true;
+}
+
+void AnimationPanel::follow_history(Revision before) {
+    auto& s = *state_;
+    if (s.pose_redo_revision == before) s.pose_redo_revision = s.viewport.document().revision();
+    refresh();
+    // The compiled clip is new after a project edit, which drops the shown pose.
+    if (s.animating() && !s.pending.empty()) s.viewport.restore_animation_pose(s.posed_bones);
 }
 
 bool AnimationPanel::transition_active() const noexcept { return bool(state_->incoming); }
@@ -5498,9 +5576,7 @@ void AnimationPanel::stage_authoring_values(std::span<const AnimationPreviewValu
     }
     auto prior_pending = isolate_auto_key && s.auto_key ? s.pending : decltype(s.pending){};
     const auto prior_tick = s.pending_time;
-    if (s.pending_time != s.playback.time())
-        s.pending.clear();
-    s.pending_time = s.playback.time();
+    if (!values.empty()) s.begin_pose_step();
     for (const auto& value : values) {
         auto& pending = s.pending[{value.target, value.channel}];
         if (value.attachment) pending = *value.attachment;
@@ -5510,6 +5586,7 @@ void AnimationPanel::stage_authoring_values(std::span<const AnimationPreviewValu
         if (!s.key_pending(isolate_auto_key ? values : std::span<const AnimationPreviewValue>{}) && isolate_auto_key) {
             s.pending = std::move(prior_pending);
             s.pending_time = prior_tick;
+            if (!s.pose_undo.empty()) s.pose_undo.pop_back();
         }
     } else {
         s.draw();
@@ -5603,7 +5680,7 @@ bool AnimationPanel::exercise_setup_preview() {
     s.auto_key = false;
     const auto setup = Transform2D{};
     const auto stage = [&](Transform2D value) {
-        s.pending.clear();
+        s.discard_pending();
         const std::array posed{ViewportScene::BoneTransformEdit{bone, setup, setup, value}};
         return s.bone_edit(posed);
     };
@@ -5614,8 +5691,32 @@ bool AnimationPanel::exercise_setup_preview() {
         !s.pending.contains({bone, AnimationChannel::translation_x})) return fail(__LINE__);
     if (!stage(Transform2D::from_components({}, 0, {2, 1})) || s.pending.size() != 2 ||
         !s.pending.contains({bone, AnimationChannel::scale_x})) return fail(__LINE__);
-    s.pending.clear();
+    s.discard_pending();
     s.draw();
+    // Undo takes back the unkeyed pose before the project below it, and Redo returns both in order.
+    const auto pose_x = [&](double value) {
+        const std::array posed{UpdateTransform{bone, Transform2D{{}, {value, 0}}}};
+        return s.viewport.apply_authoring_transforms(posed);
+    };
+    const auto shown = [&](double value) { return std::abs(x() - value) < 0.001; };
+    const auto rest = x();
+    const auto before_pose = project.revision();
+    if (!pose_x(rest + 5) || !shown(rest + 5) || !pose_x(rest + 9) || !shown(rest + 9) || project.revision() != before_pose)
+        return fail(__LINE__);
+    if (!project.execute(RenameObject{bone, "Later edit"})) return fail(__LINE__);
+    refresh();
+    const auto named = [&](const char* name) { return project.object(bone)->name == name; };
+    if (!s.actions.invoke("history.undo") || !named("Painted bone") || !shown(rest + 9)) return fail(__LINE__);
+    if (!s.actions.invoke("history.undo") || !shown(rest + 5) || s.pending.empty()) return fail(__LINE__);
+    if (!s.actions.invoke("history.undo") || !shown(rest) || !s.pending.empty() || !named("Painted bone")) return fail(__LINE__);
+    if (!s.actions.invoke("history.redo") || !shown(rest + 5) || !s.actions.invoke("history.redo") || !shown(rest + 9) ||
+        !named("Painted bone")) return fail(__LINE__);
+    if (!s.actions.invoke("history.redo") || !named("Later edit") || !shown(rest + 9)) return fail(__LINE__);
+    // Another frame drops the pose, so Undo reaches the project again.
+    s.seek(s.playback.time() == 0 ? animation_ticks_per_second / 4 : 0);
+    s.draw();
+    if (can_step_pose(false) || !s.actions.invoke("history.undo") || !named("Painted bone")) return fail(__LINE__);
+    const auto after_pose = project.revision();
     // The footer shows the interpolation of the selected keys.
     const auto lit = [&](Interpolation kind) {
         return std::ranges::all_of(s.curve_actions, [&](const auto& entry) {
@@ -5628,7 +5729,7 @@ bool AnimationPanel::exercise_setup_preview() {
     s.selected_keys.clear();
     s.refresh_key_details();
     if (std::ranges::any_of(s.curve_actions, [](const auto& entry) { return entry.second->isChecked(); })) return fail(__LINE__);
-    if (!s.actions.invoke("workspace.rigging") || project.revision() != revision + 1) return fail(__LINE__);
+    if (!s.actions.invoke("workspace.rigging") || project.revision() != after_pose) return fail(__LINE__);
     // The next checks share this project and expect their own clip to become current.
     if (!project.execute(DeleteObject{created->created_objects.front()})) return fail(__LINE__);
     refresh();
@@ -5669,7 +5770,7 @@ void AnimationPanel::refresh() {
         s.viewport_session = session;
         s.selected_tracks.clear();
         s.selected_keys.clear();
-        s.pending.clear();
+        s.discard_pending();
     }
     if (!source_changed && s.revision == project.revision()) {
         s.refresh_add_property();

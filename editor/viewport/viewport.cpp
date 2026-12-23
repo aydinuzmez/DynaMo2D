@@ -240,6 +240,9 @@ ObjectId Viewport::hovered_bone() const {
     if (gizmo_part(*outline_pointer_) != GizmoPart::none || scene_.pick_target(world, 11 / camera_.zoom)) return {};
     return pick_bone(world);
 }
+bool Viewport::can_step_pose(bool redo) const {
+    return deformation_animation_ && deformation_animation_->can_step_pose(redo);
+}
 ObjectId Viewport::pick_bone(Vector2 world) const {
     return scene_.pick_bone(world, 8 / camera_.zoom, picked_rig());
 }
@@ -3112,15 +3115,21 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
         auto* action = registry.menu(view_menu, {id, label, "General", label, InputContext::global,
             false, false, [this, redo](Trigger) {
                 cancel_input();
+                // An unkeyed pose is newer than the setup below it, so it goes first.
+                if (deformation_animation_ && deformation_animation_->step_pose(redo)) return;
                 const auto revision = document().revision();
                 scene_.history(redo);
                 if (deformation_animation_ && document().revision() != revision)
-                    deformation_animation_->refresh();
+                    deformation_animation_->follow_history(revision);
                 schedule_draw();
             }});
         if (action) QObject::connect(&view_menu, &QMenu::aboutToShow, action, [this, action, label, redo] {
             const auto description = redo ? document().redo_description() : document().undo_description();
             const auto base = QString::fromLatin1(label);
+            if (can_step_pose(redo)) {
+                action->setText(base + QStringLiteral(" Pose Change"));
+                return;
+            }
             action->setText(description.empty() ? base : base + u' ' +
                 QString::fromUtf8(description.data(), static_cast<qsizetype>(description.size())));
         });

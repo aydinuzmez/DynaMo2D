@@ -2081,7 +2081,8 @@ class EditorWindow final : public QMainWindow {
         setWindowModified(viewport->project_dirty());
         if (project_bar) {
             const auto history = viewport->document().history_usage();
-            project_bar->sync_document(path, isWindowModified(), history.undo_entries != 0, history.redo_entries != 0);
+            project_bar->sync_document(path, isWindowModified(), history.undo_entries != 0 || viewport->can_step_pose(false),
+                                       history.redo_entries != 0 || viewport->can_step_pose(true));
         }
     }
 
