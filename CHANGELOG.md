@@ -11,6 +11,7 @@
 - Animation events are now edited in the Inspector instead of a window. New Event puts one at the playhead, ready for its name, and time is given in frames instead of ticks. A dragged event snaps to whole frames like a key.
 - The handles of an image now stay on it when a constraint, such as IK, moves its bone in Setup. Dragging such an image no longer makes it jump.
 - Meshes, reference images and skins are now added without a window. A mesh attachment asks for the mesh first when the rig has several. A new skin is created at once and filled in the Inspector.
+- Paste Keys to Opposite Side swaps a copied pose between the left and right, or front and rear, parts of a rig. Copy the first contact pose of a walk cycle and paste it halfway to get the second one.
 - Loops no longer stop for a moment where they repeat. Smooth Loop Start and End, in the Keys menu and the clip options, joins the curves of channels that start and end on the same value.
 - Pasting keys onto frames that already have keys now replaces them instead of refusing the paste. The status line says how many were replaced, and one undo returns them.
 - Meshes can now be bound to several bones in the editor. Bind bones in Weights lets you click the bones on the character. Auto weights gives each point to its nearest bone and blends around the joints, with the result shown while you change Blend. Both are one undo step. The older button in the Weights panel is now called Assign to Nearest Bone Start.

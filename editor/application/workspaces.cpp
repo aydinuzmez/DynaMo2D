@@ -994,7 +994,7 @@ bool Workspaces::exercise_panels(const input::ActionRegistry& actions, const inp
             new_animation_at_top = true;
         }
     }
-    if (!new_animation_at_top || animation_entries != 75 ||
+    if (!new_animation_at_top || animation_entries != 76 ||
         animation_sections != QStringList{"Playback", "Keying", "Keys", "Clip", "Audio", "Timeline"})
         return fail(__LINE__);
     const auto animation_section_has = [&](const QString& title, const char* id) {

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include "foundation/animation.hpp"
 #include "../editor/application/tree_key_state.hpp"
 
@@ -65,6 +66,49 @@ TEST(Animation, SmoothHandlesEaseEndsAndPassThroughKeys) {
     EXPECT_EQ(smooth_handles(track, 1), AnimationKey{}.handles);
     track.keys = {{1, 0, std::string{"a"}}, {2, 100, std::string{"b"}}};
     EXPECT_EQ(smooth_handles(track, 0), AnimationKey{}.handles);
+}
+TEST(Animation, OppositeSideNamesFollowWordsAndKeepTheirCase) {
+    using Names = std::vector<std::string>;
+    EXPECT_EQ(opposite_side_names("Left arm"), Names{"Right arm"});
+    EXPECT_EQ(opposite_side_names("hand_L"), Names{"hand_R"});
+    EXPECT_EQ(opposite_side_names("r.foot"), Names{"l.foot"});
+    EXPECT_EQ(opposite_side_names("armLeft2"), Names{"armRight2"});
+    EXPECT_EQ(opposite_side_names("RIGHT LEG"), Names{"LEFT LEG"});
+    EXPECT_EQ(opposite_side_names("front-thigh"), (Names{"rear-thigh", "back-thigh"}));
+    EXPECT_EQ(opposite_side_names("Rear thigh"), Names{"Front thigh"});
+    for (const auto* name : {"Torso", "Cleft", "Bright eye", "Leftover", "Lower arm", "Background", "HandL", ""})
+        EXPECT_TRUE(opposite_side_names(name).empty()) << name;
+}
+TEST(Animation, SwappingSidesMovesKeysBetweenMatchingParts) {
+    Project project;
+    const auto root = rig_transaction_ref(0);
+    const auto ids = project.execute(std::vector<ProjectCommand>{
+        CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}}, CreateObject{"Torso", root, {}, {}, BoneDefinition{}},
+        CreateObject{"Left arm", rig_transaction_ref(1), {}, {}, BoneDefinition{}},
+        CreateObject{"Right arm", rig_transaction_ref(1), {}, {}, BoneDefinition{}},
+        CreateObject{"Left ear", root, {}, {}, BoneDefinition{}},
+        CreateObject{"Left leg", root, {}, {}, BoneDefinition{}}, CreateObject{"Right leg", root, {}, {}, BoneDefinition{}},
+        CreateObject{"Right leg", root, {}, {}, BoneDefinition{}},
+        CreateObject{"Left arm", rig_transaction_ref(2), {}, {}, SlotDefinition{}},
+        CreateObject{"Other", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Right ear", rig_transaction_ref(9), {}, {}, BoneDefinition{}}}).value().created_objects;
+    constexpr auto turn = AnimationChannel::rotation;
+    const auto key = [](ObjectId target, AnimationChannel channel, double value) {
+        return AnimationKeyEdit{target, channel, 1, AnimationKey{1, 0, value}};
+    };
+    const std::vector<AnimationKeyEdit> keys{key(ids[1], turn, 1), key(ids[2], turn, 2), key(ids[3], turn, 3),
+        key(ids[4], turn, 4), key(ids[6], turn, 5), key(ids[7], turn, 6),
+        {ids[8], AnimationChannel::attachment, 1, AnimationKey{1, 0, std::string{"hand"}}}};
+    const auto swapped = swap_sides(project, ids[0], keys);
+    ASSERT_EQ(swapped.keys.size(), 6u);
+    const std::array expected{ids[1], ids[3], ids[2], ids[4], ids[6], ids[7]};
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_EQ(swapped.keys[i].target, expected[i]) << i;
+        EXPECT_EQ(swapped.keys[i].value, keys[i].value) << i;
+    }
+    // An ear of another rig and one of two legs with the same name are no match.
+    EXPECT_EQ(swapped.unmatched, (std::vector<ObjectId>{ids[4], ids[6], ids[7]}));
+    EXPECT_EQ(swapped.skipped, 1u);
 }
 TEST(Animation, SmoothLoopKeepsAnEvenSpeedAcrossItsEnds) {
     constexpr auto smooth = Interpolation::bezier;

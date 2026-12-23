@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <set>
 
@@ -275,6 +276,77 @@ std::array<double, 4> smooth_handles(const AnimationTrack& track, std::size_t ke
     handles[1] = start / slope / 3;
     handles[3] = 1 - end / slope / 3;
     return handles;
+}
+
+std::vector<std::string> opposite_side_names(std::string_view name) {
+    struct Pair { std::string_view from, to; };
+    static constexpr Pair words[] = {{"left", "right"}, {"right", "left"}, {"front", "rear"}, {"front", "back"},
+                                     {"rear", "front"}, {"back", "front"}, {"near", "far"}, {"far", "near"},
+                                     {"l", "r"}, {"r", "l"}};
+    const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
+    const auto letter = [&](char c) { return upper(c) || (c >= 'a' && c <= 'z'); };
+    const auto lowered = [&](char c) { return upper(c) ? static_cast<char>(c - 'A' + 'a') : c; };
+    const auto raised = [&](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; };
+    std::vector<std::string> names;
+    for (const auto& [from, to] : words)
+        for (std::size_t at = 0; at + from.size() <= name.size(); ++at) {
+            const auto word = name.substr(at, from.size());
+            if (!std::ranges::equal(word, from, {}, lowered)) continue;
+            const auto end = at + from.size();
+            // A single letter needs a separator. A word can also start or end at a capital letter.
+            const bool camel = from.size() > 1;
+            if (at && letter(name[at - 1]) && !(camel && upper(name[at]) && !upper(name[at - 1]))) continue;
+            if (end < name.size() && letter(name[end]) && !(camel && upper(name[end]) && !upper(name[end - 1]))) continue;
+            std::string other(to);
+            if (upper(word.front())) other.front() = raised(other.front());
+            if (word.size() > 1 && std::ranges::all_of(word, upper)) std::ranges::transform(other, other.begin(), raised);
+            names.push_back(std::string(name.substr(0, at)) + other + std::string(name.substr(end)));
+        }
+    return names;
+}
+
+SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const AnimationKeyEdit> keys) {
+    std::map<std::pair<std::size_t, std::string>, std::vector<ObjectId>> named;
+    std::vector<ObjectId> pending{rig};
+    while (!pending.empty()) {
+        const auto parent = pending.back();
+        pending.pop_back();
+        for (const auto child : project.children(parent)) {
+            pending.push_back(child);
+            if (const auto record = project.object(child)) named[{record->rig.index(), record->name}].push_back(child);
+        }
+    }
+    const auto single_match = [&](ObjectId id) -> std::optional<ObjectId> {
+        const auto record = project.object(id);
+        if (!record) return {};
+        std::optional<ObjectId> match;
+        for (const auto& name : opposite_side_names(record->name)) {
+            const auto found = named.find({record->rig.index(), name});
+            if (found == named.end()) continue;
+            if (match || found->second.size() != 1) return {};
+            match = found->second.front();
+        }
+        return match;
+    };
+    SwappedKeys result;
+    for (auto key : keys) {
+        using enum AnimationTarget;
+        const auto target = animation_channel_info(key.channel).target;
+        if (key.channel == AnimationChannel::attachment || key.channel == AnimationChannel::draw_order ||
+            (target != bone && target != slot && target != constraint && target != control)) {
+            ++result.skipped;
+            continue;
+        }
+        const auto match = single_match(key.target);
+        // Both parts have to name each other, so that two parts never share one.
+        if (match && single_match(*match) == key.target) key.target = *match;
+        else if (const auto record = project.object(key.target);
+                 record && !opposite_side_names(record->name).empty() &&
+                 !std::ranges::contains(result.unmatched, key.target))
+            result.unmatched.push_back(key.target);
+        result.keys.push_back(std::move(key));
+    }
+    return result;
 }
 
 LoopSmoothing smooth_loop(const AnimationDefinition& clip) {

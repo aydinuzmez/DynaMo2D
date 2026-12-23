@@ -71,6 +71,20 @@ struct KeyPastePlan {
 [[nodiscard]] KeyPastePlan plan_key_paste(const AnimationDefinition& clip, std::span<const AnimationKeyEdit> keys,
                                           AnimationTick offset, std::uint64_t watermark);
 
+/// Names of the matching part on the other side: left and right, L and R, front and rear or back, near and far.
+/// A side counts only as a word of its own, also in names like armLeft. Empty when the name has no side.
+[[nodiscard]] std::vector<std::string> opposite_side_names(std::string_view name);
+struct SwappedKeys {
+    std::vector<AnimationKeyEdit> keys;
+    /// Targets that name a side but have no single match in the rig. Their keys keep their target.
+    std::vector<ObjectId> unmatched;
+    /// Left out keys of attachments, draw order and mesh shapes, which belong to one side.
+    std::size_t skipped = 0;
+};
+/// Gives the keys of each side to the matching part on the other side of the rig. Values stay the same, as a walk
+/// cycle needs for its second half. Parts without a side keep their keys.
+[[nodiscard]] SwappedKeys swap_sides(const Project& project, ObjectId rig, std::span<const AnimationKeyEdit> keys);
+
 enum class AnimationBlend { override_value, additive };
 struct AnimationLayer {
     const CompiledAnimation* clip{};
