@@ -2735,7 +2735,7 @@ Behavior changes: each value is its own undo step. The former dialogs took all p
 - Existing warp, stack and target tests now use the sections and direct commands. The stack test lets the window settle before its first capture because the command now opens the Inspector. Its pixel limits are unchanged. The restart integration test restores the saved Inspector visibility after that command. The four captures were inspected.
 - Background preset: 134 of 134. UI inventory suite: 17 of 17. Not built on Windows.
 - Native preset on the final code, run serially: no single run passed completely. The first passed 65 of 67. `editor.gpu-ffd-stage-one-smoke` and `editor.gpu-ffd-foldover-playback-smoke` failed after their window lost exposure, then passed 3 of 3 repeats and the second run. The second passed 66 of 67. `editor.gpu-first-frame-recovery` crashed once. Every test passed in at least one of the two runs.
-- The crash is in Qt's queued macOS `displayLayer` callback while the fixture hides its window container. The CPU container case was alternated with a build of `91993ab`: 3 crashes in 154 runs with this change and 3 in 154 without it. It is therefore not caused by this change. It is unresolved.
+- The crash is in Qt's queued macOS `displayLayer` callback while the fixture hides its window container. The CPU container case was alternated with a build of `91993ab`: 3 crashes in 154 runs with this change and 3 in 154 without it. It is therefore not caused by this change. It was unresolved until `1e023e0` found the cause on 2026-12-23, see [the evidence](#mirrored-keys-names-texture-coordinates-and-first-steps).
 
 Behavior changes: each value is its own undo step. Adding a warp no longer asks for its settings first. A new point starts without an offset. Moves and edits that would break the Skinning rule are disabled instead of answered with a message. Warp Lattice Values keeps its dialog because the viewport tool cannot rotate or scale several warp points. Deformation Properties keeps its dialog for driven parameters and controls.
 
@@ -2936,6 +2936,16 @@ A second review read the code of these commits without opening the editor and fo
 On `8d0979b` the background preset passed 153 of 153 in Release and with ASan/UBSan, without memory errors. The first run of the extended export test failed because its loose image had no file. Its data was corrected. The native preset has not run.
 
 A third reading found seven defects in these fixes, and `c9cd709` to `b36f8a8` correct them. The slot list kept earlier slots selected and moved them along. With a full history of 100 edits, Undo returned to an old pose before it took back the last edit. A key on another frame lost a dropped pose. An export could replace the file of another rig with the same name. The remaining three concern Undo in Setup, the clip that opens after a deletion, and a refused clip command. `Project.HistoryPositionKeepsCountingWhenTheHistoryIsFull` and `editor.runtime-export` cover the history and the export. The other checks are written into window tests and have NOT RUN. The reading also found a mistake in the written draw order check, which was corrected. On `b36f8a8` the background preset passed 154 of 154 in Release and with ASan/UBSan, without memory errors.
+
+### Mirrored keys, names, texture coordinates and first steps
+
+Commits `1940d31` to `1e023e0`:
+
+- `1940d31` pastes keys mirrored left to right for the other side. `Animation.MirroredKeysReflectThePoseLeftToRight` covers turns, positions, IK targets and bends, parts without a side, and a return to the first pose.
+- `32c1870` takes names in the hierarchy row and deletes without a question. `e14f4d3` opens texture coordinates beside the character. `99f7b45` shows the first steps of an empty project. Their checks are written into window tests and have NOT RUN. Nobody has viewed them on screen.
+- `1e023e0` fixes the crash in Qt's queued `displayLayer` callback. Qt queues work for its own Metal layer and does not retain it. The editor replaced and released that layer for the first frame, so the queued work used freed memory. This can affect any start of the editor, not only the recovery fixture. The new `editor.metal-layer` test shows no window. It crashed in 30 of 30 runs with the same call stack before the fix and passed 30 of 30 after it. The earlier failures of `editor.gpu-first-frame-recovery` stay on record. Its repeated native run with the fix is open. The separate exposure loss before the first frame is not explained by this.
+
+On `1e023e0` the background preset passed 156 of 156 in Release and with ASan/UBSan, without memory errors.
 
 ## In-window project menu
 
