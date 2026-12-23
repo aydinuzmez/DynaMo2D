@@ -139,6 +139,41 @@ TEST(Project, AssetValidationAndHistoryBudget) {
     EXPECT_TRUE(project.validate());
 }
 
+TEST(Project, StepNamesSayWhatChanged) {
+    Project project;
+    const auto run = [&](const std::vector<ProjectCommand>& commands) {
+        const auto result = project.execute(commands);
+        EXPECT_TRUE(result) << result.error().detail;
+        return result ? result->created_objects : std::vector<ObjectId>{};
+    };
+    const auto ids = run({CreateObject{"Rig", {}, {}, {}, SkeletonDefinition{}},
+        CreateObject{"Arm", rig_transaction_ref(0), {}, {}, BoneDefinition{}},
+        CreateObject{"Hand", rig_transaction_ref(1), {}, {}, BoneDefinition{}}});
+    ASSERT_EQ(ids.size(), 3U);
+    EXPECT_EQ(project.undo_description(), "Create Objects");
+    const auto slots = run({CreateObject{"Back", ids[1], {}, {}, SlotDefinition{}},
+                            CreateObject{"Front", ids[1], {}, {}, SlotDefinition{}}});
+    ASSERT_EQ(slots.size(), 2U);
+    EXPECT_EQ(project.undo_description(), "Create Slots");
+    run({UpdateRig{slots[0], SlotDefinition{.order = 3}}});
+    EXPECT_EQ(project.undo_description(), "Edit Slot");
+    run({UpdateTransform{ids[1], {{}, {1, 0}}}, UpdateTransform{ids[2], {{}, {2, 0}}}});
+    EXPECT_EQ(project.undo_description(), "Transform Bones");
+    run({UpdateTransform{ids[1], {{}, {3, 0}}}, RenameObject{ids[1], "Upper arm"}});
+    EXPECT_EQ(project.undo_description(), "Edit Bone");
+    run({UpdateTransform{ids[1], {{}, {4, 0}}}, CreateObject{"Finger", ids[2], {}, {}, BoneDefinition{}}});
+    EXPECT_EQ(project.undo_description(), "Create Bone");
+    run({RenameObject{ids[1], "Arm"}, RenameObject{slots[0], "Behind"}});
+    EXPECT_EQ(project.undo_description(), "Rename Objects");
+    run({DeleteObject{slots[1]}});
+    EXPECT_EQ(project.undo_description(), "Delete Slot");
+    ASSERT_TRUE(project.undo());
+    EXPECT_EQ(project.redo_description(), "Delete Slot");
+    EXPECT_EQ(project.undo_description(), "Rename Objects");
+    ASSERT_TRUE(project.execute(RenameObject{slots[0], "Named"}, {project.id(), project.revision(), "Own name"}));
+    EXPECT_EQ(project.undo_description(), "Own name");
+}
+
 TEST(Project, DefaultHistoryKeepsAThousandEditsAndForgetsTheOldest) {
     Project project;
     const auto object = add(project, "Start");

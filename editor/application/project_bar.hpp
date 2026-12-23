@@ -27,6 +27,8 @@ class ProjectBar final : public QToolBar {
     void open_menu();
     /// Mirrors document state without changing the project or native title.
     void sync_document(const QString& path, bool dirty, bool can_undo, bool can_redo);
+    /// Names the steps that Undo and Redo go to, as their buttons show them.
+    void sync_history(const QString& undo, const QString& redo);
     /// Marks the active workspace tab.
     void sync_tab(input::EditorTab tab);
     /// Updates display text after a shortcut profile change.

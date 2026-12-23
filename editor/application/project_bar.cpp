@@ -515,6 +515,12 @@ bool ProjectBar::exercise() {
     const auto path = name_->toolTip();
     const auto dirty = !modified_->isHidden();
     const auto undo = undo_->isEnabled(), redo = redo_->isEnabled();
+    // The buttons name the step and keep their shortcuts.
+    const auto undo_name = undo_->accessibleName(), redo_name = redo_->accessibleName();
+    sync_history("Undo Edit Slot", "Redo Pose Change");
+    const bool named = undo_->toolTip().startsWith("Undo Edit Slot · ") && redo_->toolTip().startsWith("Redo Pose Change · ");
+    sync_history(undo_name, redo_name);
+    if (!named || !undo_->toolTip().startsWith(undo_name)) return false;
     sync_document({}, false, false, false);
     bool ok = name_->accessibleName() == "Untitled" && modified_->isHidden();
     auto note = [&ok, reported = false](int line) mutable {
@@ -619,6 +625,14 @@ void ProjectBar::open_menu() {
     menu->setActiveAction(find_menu_action(*menu, "project.new"));
 }
 
+namespace {
+/// The name of a button with its shortcut.
+void show_hint(QToolButton& button) {
+    const auto shortcut = button.accessibleDescription();
+    button.setToolTip(button.accessibleName() + (shortcut.isEmpty() ? QString{} : " · " + shortcut));
+}
+} // namespace
+
 void ProjectBar::sync_tab(input::EditorTab tab) {
     if (auto* button = tabs_[static_cast<std::size_t>(tab)]) button->setChecked(true);
 }
@@ -627,9 +641,16 @@ void ProjectBar::sync_hints(const input::ShortcutManager& shortcuts) {
     for (auto* button : findChildren<QToolButton*>()) {
         const auto id = button->property("commandId").toString();
         if (id.isEmpty()) continue;
-        const auto hint = shortcuts.binding_text(id);
-        button->setToolTip(button->accessibleName() + (hint.isEmpty() ? QString{} : " · " + hint));
-        button->setAccessibleDescription(hint);
+        button->setAccessibleDescription(shortcuts.binding_text(id));
+        show_hint(*button);
+    }
+}
+
+void ProjectBar::sync_history(const QString& undo, const QString& redo) {
+    for (const auto& [button, text] : {std::pair{undo_, undo}, std::pair{redo_, redo}}) {
+        if (!button || button->accessibleName() == text) continue;
+        button->setAccessibleName(text);
+        show_hint(*button);
     }
 }
 

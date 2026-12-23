@@ -12533,7 +12533,10 @@ class RigControls {
             slot.mapped().order = static_cast<int>(i);
             commands.emplace_back(UpdateRig{ids[i], std::move(slot.mapped())});
         }
-        if (!commands.empty()) static_cast<void>(edit_batch(commands, draft.context));
+        if (commands.empty()) return;
+        auto context = draft.context;
+        context.description = "Change Draw Order";
+        static_cast<void>(edit_batch(commands, context));
     }
     void move_draw_order(int delta, bool animate = false) {
         const auto draft = draw_order(animate);

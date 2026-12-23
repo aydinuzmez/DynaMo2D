@@ -91,7 +91,9 @@ Local and not pushed: the undo history keeps 1000 steps and 256 MiB by default, 
 
 Local and not pushed: a clip edit keeps only the changed keys, tracks and events in the undo history. A key edit in a clip with 21,600 keys takes 1.6 kB, down from 3.8 MB. Background passed 178 of 178 on macOS ARM64 Release. The 116 `foundation_tests` passed with ASan and UBSan. A new test makes up to 600 random clip edits and compares every state on two rounds of undo and redo. NOT VERIFIED: the rest of the sanitizer preset, Windows.
 
-Native macOS ARM64 Release on `b994405` passed 70 of 70 on the first attempt, with no input during the run. It covers the draw order list, the larger history and the smaller clip steps. Next: owner approval for the push, after Foundation run 51426863708 ends.
+Native macOS ARM64 Release on `b994405` passed 70 of 70 on the first attempt, with no input during the run. It covers the draw order list, the larger history and the smaller clip steps. The owner approved a push of these commits when Foundation run 51426863708 has ended.
+
+Local and not pushed, made after that native run: the left panel is titled Hierarchy, by owner request, and Undo and Redo name what a step changed. Background passed 179 of 179 on macOS ARM64 Release. A temporary probe without a window showed the new names on both buttons after a real edit. The new button check in `ProjectBar::exercise` did not run, because the function needs the native macOS menu before it. NOT VERIFIED: a native window test on these two changes, and Windows.
 
 ### Test routine
 

@@ -259,6 +259,82 @@ void drop_whole_clips(Journal& journal) noexcept {
     for (const auto& entry : journal.clips) journal.objects.erase(entry.first);
 }
 
+/// The kind of an object as step names show it, for one object and for several.
+std::pair<std::string_view, std::string_view> kind_names(const RigDefinition& rig) {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, std::variant_size_v<RigDefinition>> names{{
+        {"Object", "Objects"}, {"Skeleton", "Skeletons"}, {"Bone", "Bones"}, {"Slot", "Slots"}, {"Image", "Images"},
+        {"Skin", "Skins"}, {"Constraint", "Constraints"}, {"Character", "Characters"}, {"Animation", "Animations"},
+        {"Mesh", "Meshes"}, {"Mesh", "Meshes"}, {"FFD Point", "FFD Points"}, {"Warp", "Warps"},
+        {"Warp Point", "Warp Points"}, {"Rig Control", "Rig Controls"}, {"Driven Parameter", "Driven Parameters"},
+        {"Deformer Strength", "Deformer Strengths"}, {"Point", "Points"}, {"Reference Image", "Reference Images"},
+        {"Bounding Box", "Bounding Boxes"}, {"Clipping Attachment", "Clipping Attachments"}, {"Path", "Paths"}}};
+    return names[rig.index()];
+}
+
+/// Names a step after its commands and the kind of the objects that they name, such as "Edit Slot" or "Delete Bones".
+std::string step_name(std::span<const ProjectCommand> commands, const Journal& journal) {
+    constexpr std::array<std::string_view, std::variant_size_v<ProjectCommand>> descriptions{
+        "Create", "Delete", "Rename", "Transform", "Reparent",
+        "Reorder Objects", "Edit Project Metadata", "Edit Project Settings", "Register Asset", "Remove Asset",
+        "Assign Asset", "Edit", "Duplicate Bone", "Duplicate Rig", "Duplicate Hierarchy",
+        "Make Character Unique", "Edit Animation Keys", "Duplicate Animation", "Edit Mesh Vertices",
+        "Split Mesh Edge", "Flip Mesh Edge", "Add Mesh Vertex", "Add Mesh Face", "Remove Mesh Elements",
+        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset"};
+    const auto joined = [](std::string_view verb, std::string_view noun) {
+        return std::string(verb) + ' ' + std::string(noun);
+    };
+    std::set<ObjectId> ids;
+    std::set<std::string_view> kinds;
+    std::string_view plural;
+    const auto add_kind = [&](const RigDefinition& rig) {
+        const auto names = kind_names(rig);
+        kinds.insert(names.first);
+        plural = names.second;
+    };
+    const auto add_object = [&](ObjectId id) {
+        const auto* change = lookup(journal.objects, id);
+        if (change && ids.insert(id).second) add_kind(change->after ? change->after->rig : change->before->rig);
+    };
+    const auto noun = [&](std::size_t count) {
+        return kinds.size() != 1 ? (count == 1 ? std::string_view{"Object"} : std::string_view{"Objects"})
+                                 : count == 1 ? *kinds.begin() : plural;
+    };
+    const auto type = commands.front().index();
+    if (std::ranges::all_of(commands, [type](const auto& command) { return command.index() == type; })) {
+        std::size_t created = 0;
+        bool named = false;
+        for (const auto& command : commands)
+            std::visit([&]<typename Command>(const Command& value) {
+                if constexpr (std::is_same_v<Command, CreateObject>) {
+                    named = true;
+                    ++created;
+                    add_kind(value.rig);
+                } else if constexpr (std::is_same_v<Command, DeleteObject> || std::is_same_v<Command, RenameObject> ||
+                                     std::is_same_v<Command, UpdateTransform> || std::is_same_v<Command, ReparentObject> ||
+                                     std::is_same_v<Command, UpdateRig>) {
+                    named = true;
+                    add_object(value.id);
+                }
+            }, command);
+        return named ? joined(descriptions[type], noun(created + ids.size())) : std::string(descriptions[type]);
+    }
+    // Commands of several types. New objects name the step, or else the one kind that all changed objects have.
+    const auto first = std::ranges::find_if(commands, [](const auto& command) {
+        return std::holds_alternative<CreateObject>(command); });
+    const bool deletes = std::ranges::any_of(commands, [](const auto& command) {
+        return std::holds_alternative<DeleteObject>(command); });
+    if (first != commands.end() && !deletes)
+        return joined("Create", kind_names(std::get<CreateObject>(*first).rig).first);
+    if (first == commands.end() && !journal.metadata && !journal.settings) {
+        for (const auto& [id, change] : journal.objects) {
+            static_cast<void>(change);
+            add_object(id);
+        }
+        if (kinds.size() == 1) return joined("Edit", noun(ids.size()));
+    }
+    return "Edit Project";
+}
+
 Transform2D effective_parent(Transform2D parent,const ObjectRecord& record) {
     if (const auto bone=std::get_if<BoneDefinition>(&record.rig)) return inherited_transform(parent,bone->inheritance);
     return parent;
@@ -1919,17 +1995,7 @@ ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> comm
     if (journal.objects.empty() && journal.assets.empty() && !journal.settings && !journal.metadata) return receipt;
     for (const auto& [id, change] : journal.objects) if (!change.before) receipt.created_objects.push_back(id);
     for (const auto& [id, change] : journal.assets) if (!change.before) receipt.created_assets.push_back(id);
-    constexpr std::array<std::string_view, std::variant_size_v<ProjectCommand>> descriptions{
-        "Create Object", "Delete Object", "Rename Object", "Transform Objects", "Reparent Object",
-        "Reorder Objects", "Edit Project Metadata", "Edit Project Settings", "Register Asset", "Remove Asset",
-        "Assign Asset", "Edit Rig Properties", "Duplicate Bone", "Duplicate Rig", "Duplicate Hierarchy",
-        "Make Character Unique", "Edit Animation Keys", "Duplicate Animation", "Edit Mesh Vertices",
-        "Split Mesh Edge", "Flip Mesh Edge", "Add Mesh Vertex", "Add Mesh Face", "Remove Mesh Elements",
-        "Triangulate Mesh", "Weld Mesh Boundary", "Relink Asset"};
-    const auto type = commands.front().index();
-    journal.description = !context.description.empty() ? std::move(context.description)
-        : std::string(std::ranges::all_of(commands, [type](const auto& command) { return command.index() == type; })
-            ? descriptions[type] : "Edit Project");
+    journal.description = !context.description.empty() ? std::move(context.description) : step_name(commands, journal);
     journal.before_token = state.token;
     journal.after_token = state.revision + 1;
     for (const auto& [id, change] : journal.objects)

@@ -2122,6 +2122,9 @@ class EditorWindow final : public QMainWindow {
                                                                 : viewport->document().history_usage();
             project_bar->sync_document(path, isWindowModified(), history.undo_entries != 0 || viewport->can_step_pose(false),
                                        history.redo_entries != 0 || viewport->can_step_pose(true));
+            const bool preview = viewport->previewing_project();
+            project_bar->sync_history(preview ? QStringLiteral("Undo") : viewport->history_label(false),
+                                      preview ? QStringLiteral("Redo") : viewport->history_label(true));
         }
     }
 

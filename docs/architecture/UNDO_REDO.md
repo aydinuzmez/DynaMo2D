@@ -6,6 +6,10 @@ Configure entry count and estimated bytes through `HistoryLimits`. The defaults 
 
 For continuous editing, a host can accumulate a gesture preview outside the authoritative project and submit the final values as one command group. Gesture coalescing across separate commits is future work. History is local to the open session and is absent from project files.
 
+## Step names
+
+`undo_description()` and `redo_description()` name the next step. An edit can bring its own name in `EditContext::description`. Otherwise the name joins the command with the kind of the changed objects, such as Edit Slot or Delete Bones. A step with several kinds says Objects. A step with several commands is named after its new objects, or after the one kind that it changes, and is called Edit Project in other cases. The Undo and Redo menu items and buttons show these names.
+
 ## What a clip edit keeps
 
 An edited clip is stored as a `ClipDelta` (`engine/scene/clip_delta.hpp`): its settings on both sides, the changed range of keys in each changed track, the added and removed tracks with their places, and the changed range of events. Undo and redo rebuild the other side from the current clip, and only then publish it. An edit that touches every key, such as retiming a whole clip, still keeps all of them. Reordered tracks count as replaced. Other records, including meshes, are kept whole before and after an edit.

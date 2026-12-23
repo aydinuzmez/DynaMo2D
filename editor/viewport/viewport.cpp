@@ -248,6 +248,14 @@ ObjectId Viewport::hovered_bone() const {
 bool Viewport::can_step_pose(bool redo) const {
     return deformation_animation_ && deformation_animation_->can_step_pose(redo);
 }
+QString Viewport::history_label(bool redo) const {
+    const auto base = redo ? QStringLiteral("Redo") : QStringLiteral("Undo");
+    if (can_step_pose(redo)) return base + QStringLiteral(" Pose Change");
+    const auto& project = *scene_.document();
+    const auto description = redo ? project.redo_description() : project.undo_description();
+    return description.empty() ? base : base + u' ' +
+        QString::fromUtf8(description.data(), static_cast<qsizetype>(description.size()));
+}
 ObjectId Viewport::pick_bone(Vector2 world) const {
     return scene_.pick_bone(world, 8 / camera_.zoom, bone_picked_ ? scene_.rig_of(mesh_attachment_) : picked_rig());
 }
@@ -2227,12 +2235,12 @@ bool Viewport::exercise_input(QWidget& host) {
         const auto original = document().object(id);
         if (!original || !document().execute(RenameObject{id, original->name + " fixture"})) return false;
         const auto refresh_labels = [&] { return QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection); };
-        if (!refresh_labels() || (*undo)->text() != "Undo Rename Object" || (*redo)->text() != "Redo") return false;
+        if (!refresh_labels() || !(*undo)->text().startsWith("Undo Rename ") || (*redo)->text() != "Redo") return false;
         (*undo)->trigger();
-        if (document().object(id) != original || !refresh_labels() || (*redo)->text() != "Redo Rename Object") return false;
+        if (document().object(id) != original || !refresh_labels() || !(*redo)->text().startsWith("Redo Rename ")) return false;
         (*redo)->trigger();
         if (document().object(id)->name != original->name + " fixture" || !refresh_labels() ||
-            (*undo)->text() != "Undo Rename Object" || (*redo)->text() != "Redo") return false;
+            !(*undo)->text().startsWith("Undo Rename ") || (*redo)->text() != "Redo") return false;
         qInfo("Native history descriptions follow Undo and Redo transactions");
         return true;
     }
@@ -3507,15 +3515,8 @@ void Viewport::register_input(input::ActionRegistry& registry, QMenu& view_menu)
                     deformation_animation_->follow_history(revision);
                 schedule_draw();
             }});
-        if (action) QObject::connect(&view_menu, &QMenu::aboutToShow, action, [this, action, label, redo] {
-            const auto description = redo ? document().redo_description() : document().undo_description();
-            const auto base = QString::fromLatin1(label);
-            if (can_step_pose(redo)) {
-                action->setText(base + QStringLiteral(" Pose Change"));
-                return;
-            }
-            action->setText(description.empty() ? base : base + u' ' +
-                QString::fromUtf8(description.data(), static_cast<qsizetype>(description.size())));
+        if (action) QObject::connect(&view_menu, &QMenu::aboutToShow, action, [this, action, redo] {
+            action->setText(history_label(redo));
         });
     };
     history("history.undo", "Undo", false);

@@ -195,6 +195,8 @@ class Viewport final : public QWindow {
     }
     /// True when Undo or Redo changes the unkeyed pose instead of the project.
     [[nodiscard]] bool can_step_pose(bool redo) const;
+    /// "Undo" or "Redo" with the name of the step that it goes to.
+    [[nodiscard]] QString history_label(bool redo) const;
     /// Whether the pointer and the arrow keys can move objects. Mesh and Weights only select them, except in
     /// Test pose or after a transform tool is chosen there.
     [[nodiscard]] bool transforms_enabled() const;
