@@ -7,6 +7,7 @@
 #include <foundation/audio.hpp>
 #include <QFile>
 #include "animation_panel.hpp"
+#include "key_section.hpp"
 #include "dock_tab_header.hpp"
 #include "menu_organizer.hpp"
 #ifdef FOUNDATION_PYTHON
@@ -205,23 +206,6 @@ struct TimelineTransport final : QWidget {
     }
 };
 
-struct KeyEditorDialog final : QDialog {
-    using QDialog::QDialog;
-    QPointer<QLineEdit> value;
-    QPointer<QComboBox> interpolation;
-    QPointer<QDoubleSpinBox> first_handle;
-
-    bool focusNextPrevChild(bool next) override {
-        // Some platform tab policies skip non-editable combo boxes.
-        if (interpolation && interpolation->isVisible() &&
-            ((next && value && value->hasFocus()) || (!next && first_handle && first_handle->hasFocus()))) {
-            interpolation->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
-            return true;
-        }
-        return QDialog::focusNextPrevChild(next);
-    }
-};
-
 struct TimelineNumber final : QLineEdit {
     using QLineEdit::QLineEdit;
     std::function<void()> reset;
@@ -248,6 +232,15 @@ struct TimelineNumber final : QLineEdit {
         }
     }
 };
+
+/// Types into a field of the key section like a user and accepts the text.
+void type_key_field(QLineEdit& field, const QString& text) {
+    field.setFocus(Qt::OtherFocusReason);
+    field.selectAll();
+    field.insert(text);
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QCoreApplication::sendEvent(&field, &press);
+}
 
 bool write_timeline_capture(const QString& path, const QImage& screenshot) {
     if (screenshot.isNull()) return false;
@@ -1735,6 +1728,8 @@ struct AnimationPanel::State {
     QToolButton* key_button{};
     QToolButton* pending_button{};
     QToolButton* key_details{};
+    /// Belongs to the panel until the Inspector takes it.
+    QPointer<inspector::KeySection> key_section;
     QLineEdit* filter{};
     QComboBox* property_type{};
     QTreeWidget* hierarchy{};
@@ -2557,6 +2552,7 @@ struct AnimationPanel::State {
         settings.setValue("ghost/v1/textured", ghost_options.textured);
     }
     void refresh_key_details() {
+        key_section->set(selected_keys.empty() ? std::nullopt : key_view());
         QString details;
         if (animating() && data && selected_keys.size() == 1) {
             for (const auto& row : data->tracks) {
@@ -4517,157 +4513,101 @@ struct AnimationPanel::State {
         }
         edit(std::move(edits));
     }
-    void change_curve() {
-        if (!animating() || !data || selected_keys.empty()) return;
-        const auto session = viewport.project_session();
-        const auto stamp = viewport.document().revision();
-        const auto clip = id;
-        const auto selected = selected_keys;
-        EditAnimationKeys edits{clip, {}};
-        bool stepped_only = false;
-        for (const auto& track : data->tracks) {
-            for (const auto& key : track.keys) {
-                if (!selected.contains(key.id)) continue;
-                edits.edits.push_back({track.target, track.channel, key.id, key});
-                const auto record = viewport.document().object(track.target);
-                const auto* control = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
-                stepped_only |= track.channel == AnimationChannel::attachment ||
-                    track.channel == AnimationChannel::draw_order || track.channel == AnimationChannel::ik_bend ||
-                    (track.channel == AnimationChannel::control_value && control &&
-                     control->kind != ControlValueKind::scalar);
-            }
+    /// Whether keys of this channel always hold their value until the next key.
+    bool stepped_channel(ObjectId target, AnimationChannel channel) const {
+        const auto record = viewport.document().object(target);
+        const auto* control = record ? std::get_if<ControlDefinition>(&record->rig) : nullptr;
+        return channel == AnimationChannel::attachment || channel == AnimationChannel::draw_order ||
+            channel == AnimationChannel::ik_bend ||
+            (channel == AnimationChannel::control_value && control && control->kind != ControlValueKind::scalar);
+    }
+    /// The selected keys for the Inspector.
+    std::optional<inspector::KeyView> key_view() const {
+        const auto edits = selected_timing_edits().edits;
+        if (edits.empty()) return std::nullopt;
+        inspector::KeyView view;
+        const auto& first = *edits.front().value;
+        view.interpolation = first.interpolation;
+        view.handles = first.handles;
+        for (const auto& entry : edits) {
+            view.keys.push_back(entry.id);
+            view.stepped_only |= stepped_channel(entry.target, entry.channel);
+            if (view.interpolation != entry.value->interpolation) view.interpolation.reset();
+            view.handles_differ |= entry.value->handles != first.handles;
         }
-        if (edits.edits.empty()) return;
-        const auto initial = *edits.edits.front().value;
-        KeyEditorDialog dialog(&panel);
-        dialog.setWindowTitle("Edit Selected Key Interpolation");
-        dialog.setObjectName("animation.interpolation.dialog");
-        QFormLayout form(&dialog);
-        QLabel count(&dialog);
-        count.setObjectName("animation.key.context");
-        count.setTextFormat(Qt::PlainText);
-        count.setWordWrap(true);
-        count.setMaximumWidth(420);
-        count.setText(QStringLiteral("%1 keys selected").arg(edits.edits.size()));
-        form.addRow(&count);
-        const bool single = edits.edits.size() == 1;
-        QLineEdit frame, value;
-        const auto fps = data->frames_per_second;
-        const auto duration = data->duration;
-        const auto* numeric = std::get_if<double>(&initial.value);
-        double factor = 1, initial_number = 0;
-        QString initial_text;
-        std::set<AnimationTick> occupied;
-        if (single) {
-            dialog.setWindowTitle("Edit Selected Key");
-            const auto& entry = edits.edits.front();
-            const auto object = viewport.document().object(entry.target);
-            const auto channel = QString::fromLatin1(animation_channel_info(entry.channel).label);
-            count.setText(QStringLiteral("1 key selected · ") +
-                          (object ? QString::fromStdString(object->name) + " / " : QString{}) + channel);
-            for (const auto& track : data->tracks)
-                if (track.target == entry.target && track.channel == entry.channel)
-                    for (const auto& key : track.keys)
-                        if (key.id != initial.id) occupied.insert(key.time);
-            frame.setObjectName("animation.key.frame");
-            value.setObjectName("animation.key.value");
-            frame.setText(QString::number(static_cast<double>(initial.time) * fps / animation_ticks_per_second, 'g', 17));
-            const bool degrees = numeric && shows_degrees(entry.channel);
-            if (numeric) initial_number = *numeric;
-            factor = display_factor(entry.channel);
-            value.setText(degrees ? QString::number(*numeric * factor, 'g', 12) : numeric ? QString::number(*numeric, 'g', 17) : QString::fromStdString(std::get<std::string>(initial.value)));
-            value.setReadOnly(!numeric || stepped_only);
-            form.addRow("&Frame", &frame);
-            form.addRow(degrees ? "&Value (degrees)" : "&Value", &value);
-            initial_text = value.text();
+        if (edits.size() > 1) {
+            view.context = QStringLiteral("%1 keys selected").arg(edits.size());
+            return view;
         }
-        QComboBox mode(&dialog);
-        mode.setObjectName("animation.interpolation.mode");
-        mode.setAccessibleName("Interpolation");
-        mode.addItem("Stepped");
-        if (!stepped_only) mode.addItems({"Linear", "Bézier"});
-        mode.setCurrentIndex(stepped_only ? 0 : static_cast<int>(initial.interpolation));
-        mode.setFocusPolicy(Qt::StrongFocus);
-        dialog.value = single ? &value : nullptr;
-        dialog.interpolation = &mode;
-        form.addRow("&Interpolation", &mode);
-        if (single) QWidget::setTabOrder(&value, &mode);
-        QLabel units("Bézier handles use fractions of the interval between keys. "
-                     "Time runs from 0 to 1. Value runs from 0 at the first key to 1 at the next and can overshoot.", &dialog);
-        units.setWordWrap(true);
-        units.setMaximumWidth(420);
-        form.addRow(&units);
-        constexpr std::array labels{"First time", "First value", "Second time", "Second value"};
-        const auto initial_handles = initial.interpolation == Interpolation::bezier
-            ? initial.handles : new_handles(edits.edits.front());
-        std::array<QDoubleSpinBox*, 4> handles{};
-        for (std::size_t index = 0; index < handles.size(); ++index) {
-            auto* field = new QDoubleSpinBox(&dialog);
-            handles[index] = field;
-            field->setObjectName(QStringLiteral("animation.interpolation.handle.%1").arg(index));
-            field->setAccessibleName(QString::fromLatin1(labels[index]));
-            field->setAccessibleDescription(index % 2 ? "Fraction of the value change, from -16 to 16"
-                                                       : "Fraction of elapsed time, from 0 to 1");
-            field->setToolTip(field->accessibleDescription());
-            field->setDecimals(6);
-            field->setRange(index % 2 ? -16.0 : 0.0, index % 2 ? 16.0 : 1.0);
-            field->setValue(initial_handles[index]);
-            form.addRow(QString::fromLatin1(labels[index]), field);
+        const auto& entry = edits.front();
+        const auto object = viewport.document().object(entry.target);
+        view.context = (object ? QString::fromStdString(object->name) + " / " : QString{}) +
+            QString::fromLatin1(animation_channel_info(entry.channel).label);
+        view.frame = QString::number(static_cast<double>(first.time) * data->frames_per_second / animation_ticks_per_second, 'g', 10);
+        const auto* number = std::get_if<double>(&first.value);
+        view.degrees = number && shows_degrees(entry.channel);
+        view.value_editable = number && !view.stepped_only;
+        view.value = number ? QString::number(*number * display_factor(entry.channel), 'g', 10)
+                            : QString::fromStdString(std::get<std::string>(first.value));
+        return view;
+    }
+    /// Writes changed keys as one undo step. Returns the problem, or an empty text.
+    QString write_keys(EditAnimationKeys edits) {
+        auto& project = viewport.document();
+        const auto result = project.execute(std::move(edits), {project.id(), project.revision()});
+        if (!result) return QString::fromStdString(result.error().detail);
+        panel.refresh();
+        return {};
+    }
+    QString set_key_frame(const QString& text) {
+        auto edits = selected_timing_edits();
+        if (edits.edits.size() != 1) return {};
+        auto& entry = edits.edits.front();
+        const auto position = parse_number(text);
+        const auto tick = position ? animation_time(*position, data->frames_per_second) : std::nullopt;
+        if (!tick || *tick < 0 || *tick > data->duration) return QStringLiteral("Enter a frame within the clip.");
+        for (const auto& track : data->tracks)
+            if (track.target == entry.target && track.channel == entry.channel)
+                for (const auto& key : track.keys)
+                    if (key.id != entry.id && key.time == *tick)
+                        return QStringLiteral("This channel already has a key at that frame.");
+        if (entry.value->time == *tick) return {};
+        entry.value->time = *tick;
+        return write_keys(std::move(edits));
+    }
+    QString set_key_value(const QString& text) {
+        auto edits = selected_timing_edits();
+        if (edits.edits.size() != 1) return {};
+        auto& entry = edits.edits.front();
+        const auto number = parse_number(QString(text).remove(QChar(0xb0)));
+        if (!number) return QStringLiteral("Enter a number.");
+        const auto value = *number / display_factor(entry.channel);
+        if (entry.value->value == std::variant<double, std::string>{value}) return {};
+        entry.value->value = value;
+        return write_keys(std::move(edits));
+    }
+    QString set_key_handle(std::size_t index, double value) {
+        auto edits = selected_timing_edits();
+        std::erase_if(edits.edits, [&](const auto& entry) { return entry.value->handles[index] == value; });
+        for (auto& entry : edits.edits) {
+            entry.value->handles[index] = value;
+            if (entry.value->handles[0] > entry.value->handles[2])
+                return QStringLiteral("The first handle time must not exceed the second one.");
         }
-        dialog.first_handle = handles.front();
-        QWidget::setTabOrder(&mode, handles.front());
-        QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        QLabel error(&dialog);
-        error.setWordWrap(true);
-        form.addRow(&error);
-        form.addRow(&buttons);
-        const auto refresh_fields = [&] {
-            const bool bezier = mode.currentIndex() == static_cast<int>(Interpolation::bezier);
-            units.setVisible(bezier);
-            for (auto* field : handles) field->setEnabled(bezier);
-            if (single) {
-                const auto position = parse_number(frame.text());
-                const auto tick = position ? animation_time(*position, fps) : std::nullopt;
-                const auto number = parse_number(value.text());
-                QString reason;
-                if (!tick || *tick < 0 || *tick > duration) reason = "Enter a frame within the clip.";
-                else if (occupied.contains(*tick)) reason = "This channel already has a key at that frame.";
-                else if (numeric && !number) reason = "Enter a finite value.";
-                if (!reason.isEmpty()) {
-                    buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
-                    error.setText(reason);
-                    return;
-                }
-                edits.edits.front().value->time = *tick;
-                if (numeric) {
-                    // Untouched text keeps the stored value bit for bit.
-                    edits.edits.front().value->value = value.text() == initial_text ? initial_number : *number / factor;
-                }
-            }
-            const bool valid = !bezier || handles[0]->value() <= handles[2]->value();
-            buttons.button(QDialogButtonBox::Ok)->setEnabled(valid);
-            error.setText(valid ? QString{} : QStringLiteral("First handle time must not exceed second handle time."));
-        };
-        for (auto* field : {&frame, &value})
-            QObject::connect(field, &QLineEdit::textChanged, &dialog, refresh_fields);
-        QObject::connect(&mode, &QComboBox::currentIndexChanged, &dialog, refresh_fields);
-        for (auto* field : handles) QObject::connect(field, &QDoubleSpinBox::valueChanged, &dialog, refresh_fields);
-        QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        refresh_fields();
-        if (dialog.exec() != QDialog::Accepted) return;
-        if (!animating() || viewport.project_session() != session || viewport.document().revision() != stamp ||
-            id != clip || selected_keys != selected) {
-            status->setText("The selection or animation changed. No keys were edited.");
+        return edits.edits.empty() ? QString{} : write_keys(std::move(edits));
+    }
+    /// Shows the fields of the selected keys in the Inspector and gives them keyboard focus.
+    void edit_keys() {
+        refresh_key_details();
+        if (!animating() || selected_keys.empty()) {
+            status->setText("Select a key first.");
             return;
         }
-        for (auto& entry : edits.edits) {
-            entry.value->interpolation = static_cast<Interpolation>(mode.currentIndex());
-            if (entry.value->interpolation == Interpolation::bezier)
-                for (std::size_t index = 0; index < handles.size(); ++index)
-                    entry.value->handles[index] = handles[index]->value();
+        if (auto* inspector = panel.window()->findChild<QDockWidget*>("inspector")) {
+            inspector->show();
+            inspector->raise();
         }
-        edit(std::move(edits));
+        key_section->reveal();
     }
 };
 
@@ -4683,6 +4623,8 @@ void AnimationPanel::sync_shortcut_hints(const input::ShortcutManager& shortcuts
     for (auto* action : findChildren<QAction*>()) update(action);
     for (auto* button : findChildren<QToolButton*>()) update(button);
 }
+
+QWidget* AnimationPanel::key_section() const { return state_->key_section; }
 
 void AnimationPanel::reload_preferences() {
     if (!state_) return;
@@ -4738,6 +4680,12 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     panel_menu->setToolTip("Playback, timing, key, clip and view options");
     panel_menu->setPopupMode(QToolButton::InstantPopup);
     view_tabs->setAccessibleDescription("Dopesheet active");
+    s.key_section = new inspector::KeySection({
+        [&s](const QString& text) { return s.set_key_frame(text); },
+        [&s](const QString& text) { return s.set_key_value(text); },
+        [&s](Interpolation kind) { s.apply_interpolation(kind); return QString{}; },
+        [&s](std::size_t index, double value) { return s.set_key_handle(index, value); }});
+    s.key_section->setParent(panel);
     s.key_details = new KeyDetailsButton(panel);
     s.key_details->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     s.key_details->setObjectName("animation.key_details");
@@ -5232,7 +5180,7 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
     add("animation.audio_export", "Export Timeline Audio…", {}, {}, [&s] { s.export_audio(); });
     add("animation.track", "New Bone Track…", {}, {}, [&s] { s.track(); });
     add("animation.key", "Insert or Update Key…", {}, {}, [&s] { s.insert(); });
-    add("animation.curve", "Edit Interpolation…", {}, {}, [&s] { s.change_curve(); });
+    add("animation.curve", "Key Properties", {}, {}, [&s] { s.edit_keys(); });
     for (const auto& [label, suffix, kind] : {
              std::tuple{"Stepped", "stepped", Interpolation::stepped},
              {"Linear", "linear", Interpolation::linear}, {"Bezier", "bezier", Interpolation::bezier}}) {
@@ -5890,8 +5838,8 @@ AnimationPanel::AnimationPanel(QMainWindow& owner, Viewport& viewport, input::Ac
             s.drag(std::move(key), selected, graph, duplicate, unsnapped);
         };
         canvas->snap_tick = [&s](AnimationTick tick) { return s.nearest_frame(tick); };
-        // Leave the mouse handler before the modal dialog opens.
-        canvas->edit_selected = [this, &s] { QTimer::singleShot(0, this, [&s] { s.change_curve(); }); };
+        // Leave the mouse handler before the keyboard focus moves.
+        canvas->edit_selected = [this, &s] { QTimer::singleShot(0, this, [&s] { s.edit_keys(); }); };
     }
     connect(s.filter, &QLineEdit::textChanged, this, [&s] {
         s.refresh_channels();
@@ -5995,7 +5943,10 @@ void AnimationPanel::register_views(QMenu& menu, input::ActionRegistry& registry
     sync();
 }
 
-AnimationPanel::~AnimationPanel() = default;
+AnimationPanel::~AnimationPanel() {
+    // The Inspector can outlive this panel, and a field that loses the focus would still write.
+    if (state_->key_section) state_->key_section->set(std::nullopt);
+}
 double AnimationPanel::deformation_value(ObjectId target, AnimationChannel channel, double setup) const {
     const auto& s = *state_;
     if (s.pending_time == s.playback.time())
@@ -8445,28 +8396,17 @@ bool AnimationPanel::exercise_timeline_header() {
     s.channels->setCurrentIndex(0);
     s.draw();
     for (const auto* timing : {"animation.timing_shift", "animation.timing_offset"}) {
-        bool opened = false;
-        QTimer watcher;
-        watcher.setInterval(1);
-        connect(&watcher, &QTimer::timeout, this, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* position = dialog->findChild<QLineEdit*>("animation.key.frame");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            if (position && buttons) {
-                position->setText("5,5");
-                opened = buttons->button(QDialogButtonBox::Ok)->isEnabled();
-            }
-            dialog->reject();
-        });
         if (!s.actions.invoke(timing) || mode_state->isHidden()) return fail(__LINE__);
         const QPointF key{s.timeline->x(s.active_track()->keys.front().time), s.timeline->track_center()};
-        watcher.start();
         mouse(QEvent::MouseButtonDblClick, key);
         mouse(QEvent::MouseButtonRelease, key);
         QCoreApplication::processEvents();
-        watcher.stop();
-        if (!opened || *s.data != original || !s.actions.invoke(timing) || !mode_state->isHidden()) return fail(__LINE__);
+        auto* position = s.key_section->findChild<QLineEdit*>("animation.key.frame");
+        if (QApplication::activeModalWidget() || !position->isVisible() || *s.data != original) return fail(__LINE__);
+        type_key_field(*position, "5,5");
+        s.timeline->setFocus(Qt::OtherFocusReason);
+        if (s.active_track()->keys.front().time != animation_time(5.5, s.data->frames_per_second) ||
+            !s.actions.invoke("history.undo") || *s.data != original || !s.actions.invoke(timing) || !mode_state->isHidden()) return fail(__LINE__);
     }
     // Playback that stops because of an edit also leaves the playhead on a frame.
     if (!s.actions.invoke("animation.play_forward")) return fail(__LINE__);
@@ -8596,21 +8536,13 @@ bool AnimationPanel::exercise_timeline_header() {
         std::abs(s.curve->y(-std::numbers::pi) - s.curve->axis_y(-180)) > 1e-9 ||
         std::abs(s.curve->value(s.curve->axis_y(-90)) + std::numbers::pi / 2) > 1e-9) return fail(__LINE__);
     const auto edit_value = [&](const QString& shown, const QString& typed) {
-        bool matched = false;
-        QTimer::singleShot(0, this, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* field = dialog->findChild<QLineEdit*>("animation.key.value");
-            auto* position = dialog->findChild<QLineEdit*>("animation.key.frame");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            matched = field && position && buttons && field->text().startsWith(shown);
-            if (!matched) { dialog->reject(); return; }
-            if (typed.isEmpty()) position->setText("1");
-            else field->setText(typed);
-            buttons->button(QDialogButtonBox::Ok)->click();
-        });
-        s.change_curve();
-        return matched;
+        s.edit_keys();
+        auto* field = s.key_section->findChild<QLineEdit*>("animation.key.value");
+        if (!field->isVisible() || !field->text().startsWith(shown)) return false;
+        if (typed.isEmpty()) type_key_field(*s.key_section->findChild<QLineEdit*>("animation.key.frame"), "1");
+        else type_key_field(*field, typed);
+        s.timeline->setFocus(Qt::OtherFocusReason);
+        return s.key_section->problem().isEmpty();
     };
     const auto value_of = [&](std::uint64_t key) {
         return std::get<double>(std::ranges::find(s.active_track()->keys, key, &AnimationKey::id)->value);
@@ -8715,50 +8647,49 @@ bool AnimationPanel::exercise_timeline_layout() {
         const auto objects = object_count == 1 ? QStringLiteral("1 object selected")
             : QStringLiteral("%1 objects selected").arg(static_cast<qulonglong>(object_count));
         if (!s.viewport.status().contains(objects)) return fail(__LINE__);
-        bool rejected_collision = false;
-        QTimer::singleShot(0, this, [&] {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            auto* frame = dialog->findChild<QLineEdit*>("animation.key.frame");
-            auto* value = dialog->findChild<QLineEdit*>("animation.key.value");
-            auto* buttons = dialog->findChild<QDialogButtonBox*>();
-            auto* context = dialog->findChild<QLabel*>("animation.key.context");
-            if (!context || !context->isVisible() || !context->text().startsWith("1 key selected · ") ||
-                !context->text().contains(QString::fromLatin1(animation_channel_info(row.channel).label)) ||
-                !frame || !value || !buttons) { dialog->reject(); return; }
-            auto* mode = dialog->findChild<QComboBox*>("animation.interpolation.mode");
-            auto* first = dialog->findChild<QDoubleSpinBox*>("animation.interpolation.handle.0");
-            qInfo() << "Timeline focus policy" << QApplication::styleHints()->tabFocusBehavior();
-            if (!mode || !first) { dialog->reject(); return; }
-            const auto previous = mode->currentIndex();
-            mode->setCurrentIndex(static_cast<int>(Interpolation::bezier));
-            frame->setFocus(Qt::TabFocusReason);
-            if (!send_key(Qt::Key_Tab) || !value->hasFocus() ||
-                !send_key(Qt::Key_Tab) || !mode->hasFocus() ||
-                !send_key(Qt::Key_Tab) || !first->hasFocus() ||
-                !send_key(Qt::Key_Backtab, Qt::ShiftModifier) || !mode->hasFocus() ||
-                !send_key(Qt::Key_Backtab, Qt::ShiftModifier) || !value->hasFocus()) {
-                qWarning() << "Timeline focus path interrupted at" << QApplication::focusWidget();
-                dialog->reject();
-                return;
-            }
-            mode->setCurrentIndex(previous);
-            auto* ok = buttons->button(QDialogButtonBox::Ok);
-            frame->setText(QString::number(double(row.keys[1].time) * s.data->frames_per_second / animation_ticks_per_second));
-            rejected_collision = !ok->isEnabled();
-            frame->setText("1");
-            value->setText("3.25");
-            if (ok->isEnabled()) ok->click();
-            else dialog->reject();
-        });
+        const auto label = QString::fromLatin1(animation_channel_info(row.channel).label);
+        const auto taken = QString::number(double(row.keys[1].time) * s.data->frames_per_second / animation_ticks_per_second);
         s.key_details->setFocus(Qt::TabFocusReason);
         if (!send_key(Qt::Key_Space)) return fail(__LINE__);
         QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, {});
         QApplication::sendEvent(s.key_details, &release);
-        if (!rejected_collision ||
-            s.data->tracks.front().keys.front().time != animation_time(1, s.data->frames_per_second) ||
-            std::get<double>(s.data->tracks.front().keys.front().value) != 3.25 ||
-            !s.actions.invoke("history.undo") || project.object(clip) != original) return fail(__LINE__);
+        auto* context = s.key_section->findChild<QLabel*>("animation.key.context");
+        auto* frame = s.key_section->findChild<QLineEdit*>("animation.key.frame");
+        auto* value = s.key_section->findChild<QLineEdit*>("animation.key.value");
+        auto* mode = s.key_section->findChild<QComboBox*>("animation.interpolation.mode");
+        auto* first = s.key_section->findChild<QDoubleSpinBox*>("animation.interpolation.handle.0");
+        if (QApplication::activeModalWidget() || !context->isVisible() || !context->text().endsWith(" / " + label) ||
+            !value->hasFocus()) return fail(__LINE__);
+        const auto key_revision = project.revision();
+        // A used frame, a wrong number and Escape change nothing.
+        type_key_field(*frame, taken);
+        if (!s.key_section->problem().contains("already has a key")) return fail(__LINE__);
+        const auto shown_frame = [&] { return s.key_view()->frame.value(); };
+        if (!send_key(Qt::Key_Escape) || frame->text() != shown_frame() || !s.key_section->problem().isEmpty()) return fail(__LINE__);
+        type_key_field(*value, "1..2");
+        if (!s.key_section->problem().contains("Enter a number") || project.revision() != key_revision) return fail(__LINE__);
+        value->setText(s.key_view()->value.value());
+        // Tab goes through every field and back, also over the list.
+        mode->setCurrentIndex(static_cast<int>(Interpolation::bezier));
+        mode->activated(static_cast<int>(Interpolation::bezier));
+        if (!first->isVisible()) return fail(__LINE__);
+        frame->setFocus(Qt::TabFocusReason);
+        if (!send_key(Qt::Key_Tab) || !value->hasFocus() || !send_key(Qt::Key_Tab) || !mode->hasFocus() ||
+            !send_key(Qt::Key_Tab) || !first->hasFocus() || !send_key(Qt::Key_Backtab, Qt::ShiftModifier) ||
+            !mode->hasFocus() || !send_key(Qt::Key_Backtab, Qt::ShiftModifier) || !value->hasFocus()) {
+            qWarning() << "Key section focus path interrupted at" << QApplication::focusWidget();
+            return fail(__LINE__);
+        }
+        type_key_field(*frame, "1");
+        type_key_field(*value, "3.25");
+        const auto& edited = s.data->tracks.front().keys.front();
+        if (edited.time != animation_time(1, s.data->frames_per_second) || std::get<double>(edited.value) != 3.25)
+            return fail(__LINE__);
+        s.timeline->setFocus(Qt::OtherFocusReason);
+        // Each change is one undo step.
+        for (auto steps = project.revision() - key_revision; steps > 0; --steps)
+            if (!s.actions.invoke("history.undo")) return fail(__LINE__);
+        if (project.object(clip) != original) return fail(__LINE__);
         const int fps = s.data->frames_per_second == 30 ? 24 : 30;
         QTimer::singleShot(0, this, [fps] {
             if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
@@ -9168,32 +9099,37 @@ bool AnimationPanel::exercise() {
         key.interpolation = Interpolation::bezier;
         key.handles = values;
     }
-    bool invalid_blocked = false;
-    QTimer::singleShot(0, this, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog || dialog->objectName() != "animation.interpolation.dialog") return;
-        auto* mode = dialog->findChild<QComboBox*>("animation.interpolation.mode");
-        auto* buttons = dialog->findChild<QDialogButtonBox*>();
-        std::array<QDoubleSpinBox*, 4> fields{};
-        for (std::size_t index = 0; index < fields.size(); ++index)
-            fields[index] = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("animation.interpolation.handle.%1").arg(index));
-        if (!mode || !buttons || std::ranges::find(fields, nullptr) != fields.end()) { dialog->reject(); return; }
-        mode->setCurrentIndex(static_cast<int>(Interpolation::bezier));
-        if (!fields[0]->accessibleDescription().contains("elapsed time") ||
-            !fields[1]->toolTip().contains("value change")) { dialog->reject(); return; }
-        fields[0]->setValue(1);
-        fields[2]->setValue(0);
-        invalid_blocked = !buttons->button(QDialogButtonBox::Ok)->isEnabled();
-        for (std::size_t index = 0; index < fields.size(); ++index) fields[index]->setValue(values[index]);
-        buttons->button(QDialogButtonBox::Ok)->click();
-    });
-    if (!s.actions.invoke("animation.curve") || !invalid_blocked ||
-        s.viewport.document().object(s.id) != expected || s.viewport.document().revision() != batch_revision + 1 ||
-        s.viewport.document().history_usage().undo_entries != batch_history.undo_entries + 1 ||
-        !s.actions.invoke("history.undo") || s.viewport.document().object(s.id) != batch_before ||
-        !s.actions.invoke("history.redo") || s.viewport.document().object(s.id) != expected ||
-        !s.actions.invoke("history.undo") || s.viewport.document().object(s.id) != batch_before)
+    if (!s.actions.invoke("animation.curve") || QApplication::activeModalWidget()) return failed(__LINE__);
+    auto* key_mode = s.key_section->findChild<QComboBox*>("animation.interpolation.mode");
+    std::array<QDoubleSpinBox*, 4> handle_fields{};
+    for (std::size_t index = 0; index < handle_fields.size(); ++index)
+        handle_fields[index] = s.key_section->findChild<QDoubleSpinBox*>(QStringLiteral("animation.interpolation.handle.%1").arg(index));
+    if (!key_mode->isVisible() || s.key_section->findChild<QLineEdit*>("animation.key.frame")->isVisible() ||
+        !handle_fields[0]->accessibleDescription().contains("elapsed time") ||
+        !handle_fields[1]->toolTip().contains("value change")) return failed(__LINE__);
+    key_mode->activated(static_cast<int>(Interpolation::bezier));
+    const auto set_handle = [&](std::size_t index, double number) {
+        handle_fields[index]->setValue(number);
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(handle_fields[index], &press);
+    };
+    set_handle(2, values[2]);
+    // The first handle cannot pass the second one.
+    const auto before_invalid = s.viewport.document().revision();
+    set_handle(0, 1);
+    if (!s.key_section->problem().contains("must not exceed") || s.viewport.document().revision() != before_invalid ||
+        handle_fields[0]->value() > values[2]) return failed(__LINE__);
+    for (const std::size_t index : {0u, 1u, 3u}) set_handle(index, values[index]);
+    const auto batch_steps = s.viewport.document().revision() - batch_revision;
+    if (s.viewport.document().object(s.id) != expected || !batch_steps || batch_steps > 5 ||
+        s.viewport.document().history_usage().undo_entries != batch_history.undo_entries + batch_steps)
         return failed(__LINE__);
+    for (const auto& [command, state] : {std::pair{"history.undo", batch_before},
+                                         {"history.redo", std::optional{expected}}, {"history.undo", batch_before}}) {
+        for (auto step = batch_steps; step > 0; --step)
+            if (!s.actions.invoke(command)) return failed(__LINE__);
+        if (s.viewport.document().object(s.id) != state) return failed(__LINE__);
+    }
     s.selected_keys = selection_before_batch;
     if (auto* focused = QApplication::focusWidget()) focused->clearFocus();
     qInfo("Native Graph multi-channel numeric interpolation, invalid handles and exact history verified");
@@ -9270,21 +9206,14 @@ bool AnimationPanel::exercise() {
         !s.selected_keys.contains(copy->id) || !s.actions.invoke("history.undo") || *s.data != original_clip ||
         !s.actions.invoke("history.redo")) return failed(__LINE__);
     const auto copied_clip = *s.data;
-    bool settings_opened = false;
-    // The dialog opens from a queued call after the release, so watch for it in the same loop.
-    QTimer watcher;
-    watcher.setInterval(1);
-    connect(&watcher, &QTimer::timeout, this, [&] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        settings_opened = dialog->objectName() == "animation.interpolation.dialog";
-        dialog->reject();
-    });
-    watcher.start();
     gesture(QEvent::MouseButtonDblClick, 4000, Qt::LeftButton, Qt::LeftButton, {});
     gesture(QEvent::MouseButtonRelease, 4000, Qt::LeftButton, {}, {});
+    // The fields get the focus from a queued call after the release.
     QCoreApplication::processEvents();
-    watcher.stop();
+    const bool settings_opened = !QApplication::activeModalWidget() &&
+        s.key_section->findChild<QLineEdit*>("animation.key.frame")->isVisible() &&
+        s.key_section->isAncestorOf(QApplication::focusWidget());
+    s.timeline->setFocus(Qt::OtherFocusReason);
     if (!settings_opened || *s.data != copied_clip || s.selected_keys.size() != 1 ||
         !s.actions.invoke("history.undo") || *s.data != original_clip)
         return failed(__LINE__);

@@ -12,6 +12,8 @@ class AnimationPanel final : public QDockWidget {
     void refresh();
     /// Reloads persisted editor preferences without modifying the project or its history.
     void reload_preferences();
+    /// Fields of the selected keys. The Inspector shows them.
+    [[nodiscard]] QWidget* key_section() const;
     /// Refreshes timeline command hints from the active shortcut profile.
     void sync_shortcut_hints(const input::ShortcutManager& shortcuts);
     [[nodiscard]] std::shared_ptr<const CompiledAnimation> hierarchy_clip() const;

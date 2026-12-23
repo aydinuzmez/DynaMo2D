@@ -2082,7 +2082,11 @@ class RigControls {
         refresh();
     }
 
-    void use_animation_panel(AnimationPanel& panel) { property_animation_ = &panel; }
+    void use_animation_panel(AnimationPanel& panel) {
+        property_animation_ = &panel;
+        // Selected keys come before the selected object.
+        static_cast<QVBoxLayout*>(inspector_context_->parentWidget()->layout())->insertWidget(0, panel.key_section());
+    }
 
     bool exercise_property_editors() {
         const auto fail = [](int line) { qWarning() << "Inspector property workflow failed" << line; return false; };

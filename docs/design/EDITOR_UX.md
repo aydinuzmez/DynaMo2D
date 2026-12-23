@@ -200,6 +200,19 @@ or the centralized `InputRouter` input model.
 - **More > Drag Vertex UV…** shows the vertices over the texture. Click or box-select them, hold `Shift` to add or remove
   one, and drag or use the arrow keys. **OK** applies the change as one undo step and **Cancel** discards it.
 
+### Edit animation keys
+
+- Select keys in the Dopesheet or the Graph. The Inspector shows a **Key** section above the object, or **Keys (3)** for
+  three keys. It is hidden without a selected key and outside Animate.
+- One key shows its object and channel, **Frame**, **Value** and **Interpolation**. Rotation is in degrees. Several keys
+  show only what they share: **Interpolation** reads Mixed when they differ, and a change applies to all of them.
+- **Bézier** adds the four handle fields. A key that becomes Bézier gets handles that follow its neighbors.
+- Enter, or leaving a field, applies a change as one undo step. Escape drops the typed text. A frame outside the clip, a
+  frame with another key of the channel, a value that is not a number and a first handle after the second are refused
+  with a reason.
+- A double click on a key, the key readout of the Animation panel and **Key Properties** open the Inspector and focus the
+  value. No window opens, so the character stays in view.
+
 ### Edit a linked character
 
 - Select a linked character in Setup. The sections change only this character. The rig stays as it is.
@@ -347,7 +360,7 @@ Expose the visible curve channels in Graph. Retain Dopesheet hierarchy, events, 
 
 ### Timeline interaction follow-up (#311)
 
-Identify the selected channel in the key dialog and describe normalized Bézier handles. Distinguish current time, key selection and object count. Preserve tab focus and keyboard access to the active surface.
+Identify the selected channel in the Key section of the Inspector and describe normalized Bézier handles. Distinguish current time, key selection and object count. Preserve tab focus and keyboard access to the active surface.
 
 ### Timeline keyboard and selection follow-up (#311)
 

@@ -181,6 +181,7 @@ the viewport and never covers the artwork.
   constraint in a rig with several paths, open a bar in the same place that asks for the bone or path to follow.
 - Project images live in the hierarchy, in the **Images** folder, and are dragged onto the character or a row. The bar
   never lists images. It only says what an image is for, or asks for the bone when none is below a dropped image.
+- The fields of selected animation keys are the first section of the Inspector. They need no window.
 - Settings of a temporary operation belong in this bar. Lasting properties belong in the Inspector.
 - Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They

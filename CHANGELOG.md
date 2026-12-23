@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Selected animation keys are edited in the Inspector instead of a window. The **Key** section shows the frame, value, interpolation and Bézier handles, each change is one undo step, and the character stays in view. A double click on a key goes straight to its value.
 - The hierarchy has an **Images** folder with small pictures of the project images. Drag one onto the character, a bone or a slot, or drag a PNG from the file manager into the viewport. The image stays where you drop it, at its own size, and one undo removes it. A file from outside the project folder is copied into the project.
 - Meshes, reference images and skins are now added without a window. A mesh attachment asks for the mesh first when the rig has several. A new skin is created at once and filled in the Inspector.
 - Slots, clipping shapes, bounding boxes, paths and points are now added without a window. A slot goes on top of the draw order. Shapes and paths start at the size of the bone, join the skin and show at once in an empty slot. A slot that already shows something keeps it. One undo removes everything, and all settings are in the Inspector.
