@@ -32,15 +32,18 @@ DynaMo ships three skill drafts in `mcp/skills`: `animation-analysis`, `animatio
 | `read_clip` | Length, frame rate, loop, events and keys by frame |
 | `read_poses` | Start, end and heading of bones on up to 120 frames, evaluated with constraints on the master rig with its setup skin |
 | `submit_analysis` | Records the action, view, character, style, rig findings, missing parts, deformation and plan of a clip |
+| `preview_warp` | Stages a warp on one image with controls that drive it. A plain image becomes a mesh |
 | `preview_animation` | Stages keys for a clip, or a new clip with keys, on a private copy |
 | `apply_plan` | Applies the current plan. Available with `--allow-apply` only |
 
 The tools use whole frames, degrees for rotation and shear, and channel names such as `move_x`, `rotation`, `image` and `target_x`. `preview_animation` takes `clip` or `new_clip`, up to 256 ordered `steps` and `join_loop`. A step has `keys` with `part`, `channel`, `frame`, `value` and an optional `curve` (`smooth`, `linear` or `stepped`), or `remove`, or `copy` with `from`, `until`, `to`, `sides` (`same`, `opposite` or `mirrored`) and `parts`. A step writes or copies up to 2000 keys and a message has up to 1 MiB. Bone translation follows the axes of the parent, and `read_rig` gives their direction as `move_x_direction`. Smooth curves come from the same calculation as in the editor.
 
+`preview_warp` takes an `image` and 1 to 8 `controls`, each with a `name` and `points`. A point has a place such as `top left` and a move in `x` and `y`, both as seen in the setup pose. The host converts them to the axes of the image. It uses the first enabled warp of three by three points of the mesh, or adds a smooth one, and creates the missing points, the controls and their drives. A plain image gets an even mesh of six by six cells on its bone, and skins and characters that show it use the mesh from then on. Pass the plan as `setup_plan` to `preview_animation` to key the controls before Apply. Both then form one group of commands. The setup stays available for further attempts until Apply or the next warp. `read_poses` returns the bounds of mesh images named in `parts`.
+
 An agent has to analyze a clip before it proposes keys for it. In each session it reads the rig with `read_rig` and answers every point of `submit_analysis` for that clip, or `preview_animation` is refused. A guessed view needs a question to the animator. The host returns the answers so that they can be shown. It cannot check that they are true or that the animator was asked.
 
 Pass the returned `plan` number to `read_clip` and `read_poses` to inspect the result before Apply. One plan is open at a time, and a refused proposal also withdraws the plan before it. Apply commits one `EditAnimationKeys` or `CreateObject` command, and a new clip gets its lasting identity then, in `created`.
 
-The session reads the project file when it starts. It does not see unsaved work in the editor or later changes of the file, and Apply refuses a file with another revision. Setup poses, meshes, constraints and new parts cannot be edited, and the agent cannot see rendered frames.
+The session reads the project file when it starts. It does not see unsaved work in the editor or later changes of the file, and Apply refuses a file with another revision. Apart from warps, setup poses, meshes, weights, constraints and new parts cannot be edited, and the agent cannot see rendered frames.
 
 Use `--allow-apply` only when the connected client may write the selected project. Run this mode with a single project writer. The plan ID authorizes the client to apply the exact staged plan, subject to the stored document revision. It does not represent human approval. With Python enabled, `--allow-skill-script NAME` grants trusted code execution to the named startup-selected manifest. The script inherits host OS permissions even during preview. Transaction validation covers project commands.

@@ -20,7 +20,8 @@ struct Refusal { std::string text; };
 /// Length, frame rate, loop and every key of a clip by frame. Angles are in degrees.
 /// Empty `parts` stands for every part.
 [[nodiscard]] Json describe_clip(const Project& project, ObjectId clip, const std::set<ObjectId>& parts = {});
-/// World positions of the bones on some frames, after constraints. Empty `parts` stands for every bone.
+/// World positions of the bones on some frames, after constraints, and the bounds of the deformed mesh images in `parts`.
+/// Empty `parts` stands for every bone.
 [[nodiscard]] Json describe_poses(const Project& project, ObjectId clip, const std::vector<double>& frames,
                                   const std::set<ObjectId>& parts);
 
@@ -45,5 +46,17 @@ void finish(ClipDraft& draft, bool join_loop);
 [[nodiscard]] std::vector<AnimationKeyEdit> key_changes(const AnimationDefinition& before, const AnimationDefinition& after);
 /// Counts and part names of key edits for the person who reviews them.
 [[nodiscard]] Json summarize(const Project& project, const AnimationDefinition& before, std::span<const AnimationKeyEdit> edits);
+
+/// Commands that let an image bend, with what they do.
+struct WarpPlan {
+    std::vector<ProjectCommand> commands;
+    Json report;
+};
+/// Sets up a warp of three by three points on an image, driven by new controls, from {image, controls}. A plain image
+/// becomes a mesh first. The request names points and moves as they are seen on the screen in the setup, whatever the
+/// direction of the image. A point that is already there is used again.
+[[nodiscard]] WarpPlan plan_warp(const Project& project, const Json& request);
+/// Names objects of a group of commands by command instead of by identity, so that one group can create and animate them.
+void refer_to_created(AnimationDefinition& clip, std::span<const ProjectCommand> commands, std::span<const ObjectId> created);
 
 } // namespace foundation::mcp

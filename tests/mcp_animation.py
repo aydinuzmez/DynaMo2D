@@ -63,9 +63,95 @@ def analysis(rig, clip, **changes):
             "missing": "none", "deformation": "none, all parts are stiff", "plan": "Contact on 0, 12 and 24"} | changes
 
 
+def warp_run(executable, folder):
+    """A plain image learns to bend. It lies along an upright bone, so its own axes differ from the screen."""
+    project = folder / "warp.dynamo"
+    created = json.loads(subprocess.check_output([executable, "new", project]))
+
+    def create(name, rig, parent=None, transform=(1, 0, 0, 1, 0, 0)):
+        command = {"type": "create", "name": name, "rig": rig, "transform": list(transform)}
+        return command | ({"parent": {"created": parent}} if parent is not None else {})
+
+    image = {"kind": "region", "dimensions": [100, 60], "pivot": [0.5, 0.5], "uv": [0, 0, 1, 1], "tint": [1, 1, 1, 1], "visible": True}
+    entry = {"slot": {"created": 2}, "key": "body", "region": {"created": 3}}
+    edit = {"document": created["document"], "revision": created["revision"], "operations": [
+        {"commands": [{"type": "register_asset", "path": "body.png"}]}]}
+    receipt = json.loads(subprocess.check_output([executable, "edit", project], input=json.dumps(edit).encode()))
+    asset = receipt["operations"][0]["assets"][0]
+    edit = {"document": created["document"], "revision": receipt["revision"], "operations": [{"commands": [
+        create("Hero", {"kind": "skeleton"}),
+        create("Spine", {"kind": "bone", "length": 100, "inheritance": 0, "visible": True, "display_rgb": 0}, 0, (0, -1, 1, 0, 0, 0)),
+        create("Body", {"kind": "slot", "order": 0, "key": "body", "visible": True, "tint": [1, 1, 1, 1], "blend": 0}, 1),
+        create("Body image", image, 2, (1, 0, 0, 1, 50, 0)) | {"asset": asset},
+        create("Look", {"kind": "skin", "fallback": True, "entries": [entry]}, 0)]}]}
+    receipt = json.loads(subprocess.check_output([executable, "edit", project], input=json.dumps(edit).encode()))
+    hero, spine, _, body, _ = receipt["operations"][0]["objects"]
+    untouched = project.read_bytes()
+    controls = [{"name": "Stretch", "points": [{"at": "top left", "y": 10}, {"at": "top", "y": 10}, {"at": "top right", "y": 10}]},
+                {"name": "Lean", "points": [{"at": "top left", "x": 8}, {"at": "top", "x": 8}, {"at": "top right", "x": 8}]}]
+
+    with Session(executable, project, "--allow-apply") as agent:
+        agent.refused("preview_warp", "Analyze a clip", image=body, controls=controls)
+        agent.call("read_rig", rig=hero)
+        agent.call("submit_analysis", **analysis(hero, "Breathe"))
+
+        def bad(reason, *points, **changes):
+            agent.refused("preview_warp", reason, **({"image": body, "controls": [{"name": "Bend", "points": list(points)}]} | changes))
+
+        bad("Name an image", {"at": "top", "y": 1}, image=spine)
+        bad("A point is", {"at": "north", "y": 1})
+        bad("does not move", {"at": "top"})
+        bad("a point twice", {"at": "top", "y": 1}, {"at": "top", "x": 1})
+        bad("1 to 9 points")
+        bad("1 to 8 controls", controls=[])
+        bad("already has a control", controls=[controls[0], controls[0]])
+        agent.refused("preview_animation", "not the current one", new_clip={"name": "Breathe", "rig": hero, "frames": 24}, setup_plan=1)
+
+        warp = agent.call("preview_warp", image=body, controls=controls)
+        assert warp["new_mesh"] and warp["new_warp"] and not warp["applied"]
+        stretch, lean = (control["id"] for control in warp["controls"])
+        keys = [{"part": stretch, "channel": "control", "frame": 0, "value": 0},
+                {"part": stretch, "channel": "control", "frame": 12, "value": 1},
+                {"part": stretch, "channel": "control", "frame": 13, "value": 0},
+                {"part": lean, "channel": "control", "frame": 13, "value": 0},
+                {"part": lean, "channel": "control", "frame": 24, "value": 1}]
+        clip = {"name": "Breathe", "rig": hero, "frames": 24}
+        # The same warp serves a second try of the keys.
+        for attempt in range(2):
+            plan = agent.call("preview_animation", new_clip=clip, steps=[{"keys": keys}], setup_plan=warp["plan"])
+            poses = agent.call("read_poses", plan=plan["plan"], frames=[0, 12, 24], parts=[warp["mesh_image"]])["poses"]
+            rest, up, side = (pose["images"][0] for pose in poses)
+            assert [rest[edge] for edge in ("left", "right", "bottom", "top")] == [-30, 30, 0, 100]
+            assert up["top"] > 104 and near(up["bottom"], 0) and near(up["left"], -30) and near(up["right"], 30)
+            assert side["right"] > 33 and near(side["top"], 100) and near(side["bottom"], 0)
+        assert project.read_bytes() == untouched
+        agent.call("apply_plan", plan=plan["plan"])
+        agent.refused("preview_animation", "not the current one", new_clip=clip, setup_plan=warp["plan"])
+
+        # One step brought the mesh, the warp, the controls and the clip.
+        assert json.loads(project.read_bytes())["revision"] == receipt["revision"] + 1
+        rig = agent.call("read_rig", rig=hero)
+        [mesh] = [part["id"] for part in rig["parts"] if part["kind"] == "mesh image"]
+        [clip] = [item["id"] for item in rig["clips"]]
+        poses = agent.call("read_poses", clip=clip, frames=[12], parts=[mesh])["poses"]
+        assert near(poses[0]["images"][0]["top"], up["top"])
+        # Another control uses the points that are there, and a clip that exists can use it in the same proposal.
+        more = agent.call("preview_warp", image=mesh, controls=[{"name": "Squash", "points": [{"at": "top", "y": -5}, {"at": "left", "x": -5}]}])
+        assert not more["new_mesh"] and not more["new_warp"]
+        key = {"part": more["controls"][0]["id"], "channel": "control", "frame": 0, "value": 1}
+        plan = agent.call("preview_animation", clip=clip, steps=[{"keys": [key]}], setup_plan=more["plan"])
+        assert plan["keys"]["added"] == 1 and not plan["new"]
+        agent.call("apply_plan", plan=plan["plan"])
+        rig = agent.call("read_rig", rig=hero)
+        assert sorted(part["name"] for part in rig["parts"] if part["kind"] == "warp point") == [
+            f"Body image Mesh Warp {at}" if at == "left" else f"Body image Warp {at}" for at in ("left", "top", "top left", "top right")]
+        assert agent.call("read_poses", clip=clip, frames=[0], parts=[mesh])["poses"][0]["images"][0]["left"] < -31
+
+
 def run():
     executable = sys.argv[1]
     with tempfile.TemporaryDirectory() as tmp:
+        warp_run(executable, Path(tmp))
         project = Path(tmp) / "project.dynamo"
         created = json.loads(subprocess.check_output([executable, "new", project]))
 
@@ -201,7 +287,7 @@ def run():
             bad("Name a clip", new_clip=walk)
             agent.refused("preview_animation", "rig does not exist", new_clip=walk | {"rig": left})
             agent.refused("preview_animation", "100000 frames", new_clip=walk | {"frames": 0})
-            agent.refused("read_poses", "bones only", clip=clip, frames=[0], parts=[eyes])
+            agent.refused("read_poses", "bones and mesh images only", clip=clip, frames=[0], parts=[eyes])
             agent.refused("read_poses", "1 to 120 frames", clip=clip, frames=[0] * 121)
             assert project.read_bytes() == saved
         # Another session has to study the clip again.
@@ -216,6 +302,7 @@ def run():
             # A refused proposal also withdraws the one before it.
             agent.refused("read_clip", "not the current one", clip=clip, plan=plan["plan"])
             assert project.read_bytes() == saved
+        print("Agent sets up a warp and keys it.")
         print("Agent reads a rig, proposes a walk, checks its poses and applies it once")
 
 

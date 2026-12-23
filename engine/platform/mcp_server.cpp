@@ -63,6 +63,24 @@ public:
         ++plan_id_;
         return {};
     }
+    /// Stages key changes on top of a staged warp. The preview keeps the identities that the agent already knows, and
+    /// the complete group is checked on a fresh copy as Apply will run it.
+    std::optional<std::string> prepare_on_setup(ProjectCommand change, AnimationDefinition clip, ObjectId clip_id, const std::string& name) {
+        const auto encoded = ProjectFormat::encode(*setup_.project);
+        if (!encoded) return encoded.error().detail;
+        auto shown = ProjectFormat::decode(*encoded);
+        if (!shown) return shown.error().detail;
+        const auto changed = (*shown)->execute(std::move(change), {(*shown)->id(), (*shown)->revision()});
+        if (!changed) return changed.error().detail;
+        auto all = setup_.commands;
+        mcp::refer_to_created(clip, setup_.commands, setup_.created);
+        if (clip_id) all.emplace_back(UpdateRig{clip_id, std::move(clip)});
+        else all.emplace_back(CreateObject{name, {}, {}, {}, std::move(clip)});
+        if (const auto refused = prepare(std::move(all))) return refused;
+        created_ = changed->created_objects;
+        preview_ = std::move(*shown);
+        return {};
+    }
     void drop_plan() {
         pending_.clear();
         created_.clear();
@@ -146,8 +164,40 @@ public:
                                              " For the others, say what you assume."}};
     }
 
+    Json preview_warp(const Json& args) {
+        drop_plan();
+        setup_ = {};
+        const auto plan = mcp::plan_warp(*project_, args);
+        const auto rig = parse_object_id(plan.report.at("rig").get<std::string>());
+        if (std::ranges::none_of(analyzed_, [&](const auto& item) { return item.first == rig; }))
+            throw mcp::Refusal{"Analyze a clip of this rig first. Read the rig and call submit_analysis."};
+        if (const auto refused = prepare(plan.commands)) throw mcp::Refusal{*refused};
+        const auto encoded = ProjectFormat::encode(*preview_);
+        if (!encoded) throw mcp::Refusal{encoded.error().detail};
+        auto kept = ProjectFormat::decode(*encoded);
+        if (!kept) throw mcp::Refusal{kept.error().detail};
+        setup_ = {plan_id_, plan.commands, created_, std::move(*kept)};
+        auto result = plan.report;
+        for (const auto id : created_) {
+            const auto record = preview_->object(id);
+            if (!record) continue;
+            if (std::holds_alternative<MeshAttachmentDefinition>(record->rig)) result["mesh_image"] = id_string(id);
+            if (std::holds_alternative<ControlDefinition>(record->rig))
+                for (auto& control : result.at("controls"))
+                    if (control.at("name") == record->name) control["id"] = id_string(id);
+        }
+        if (!result.contains("mesh_image")) result["mesh_image"] = args.at("image");
+        result["plan"] = plan_id_;
+        result["applied"] = false;
+        return result;
+    }
+
     Json preview_animation(const Json& args) {
         drop_plan();
+        const bool on_setup = args.contains("setup_plan");
+        if (on_setup && (!setup_.project || args.at("setup_plan") != setup_.plan))
+            throw mcp::Refusal{"This warp is not the current one."};
+        const auto& base = on_setup ? *setup_.project : *project_;
         if (args.contains("clip") == args.contains("new_clip")) throw mcp::Refusal{"Name a clip or describe a new one."};
         const bool create = args.contains("new_clip");
         const auto steps = args.value("steps", Json::array()), join = args.value("join_loop", Json(false));
@@ -155,16 +205,16 @@ public:
         if (!join.is_boolean()) throw mcp::Refusal{"Expected true or false for \"join_loop\"."};
         if (!create && steps.empty() && !join.get<bool>()) throw mcp::Refusal{"The proposal has no steps."};
         auto clip = identity(args, "clip");
-        const auto before = create ? mcp::new_clip(*project_, args.at("new_clip")) : mcp::find_clip(*project_, clip);
+        const auto before = create ? mcp::new_clip(base, args.at("new_clip")) : mcp::find_clip(base, clip);
         const auto name = create ? args.at("new_clip").value("name", Json{}) : Json(id_string(clip));
         if (!name.is_string()) throw mcp::Refusal{"The new clip needs a name."};
         if (!analyzed_.contains({before.rig, name.get<std::string>()}))
             throw mcp::Refusal{"Analyze this clip first. Read the rig and call submit_analysis."};
-        mcp::ClipDraft draft{before, create ? 0 : project_->animation_key_watermark(clip)};
+        mcp::ClipDraft draft{before, create ? 0 : base.animation_key_watermark(clip)};
         auto notes = Json::array();
         for (std::size_t i = 0; i < steps.size(); ++i) {
             try {
-                if (auto note = mcp::run_step(*project_, draft, steps[i]); !note.empty()) {
+                if (auto note = mcp::run_step(base, draft, steps[i]); !note.empty()) {
                     note["step"] = i + 1;
                     notes.push_back(std::move(note));
                 }
@@ -174,15 +224,18 @@ public:
         }
         mcp::finish(draft, join.get<bool>());
         const auto edits = mcp::key_changes(before, draft.clip);
-        auto summary = mcp::summarize(*project_, before, edits);
+        auto summary = mcp::summarize(base, before, edits);
         std::vector<ProjectCommand> commands;
+        const auto finished = draft.clip;
         if (create) {
             commands.emplace_back(CreateObject{name.get<std::string>(), {}, {}, {}, std::move(draft.clip)});
         } else {
             if (edits.empty()) throw mcp::Refusal{"The proposal changes nothing."};
             commands.emplace_back(EditAnimationKeys{clip, edits});
         }
-        if (const auto refused = prepare(std::move(commands))) throw mcp::Refusal{*refused};
+        const auto refused = on_setup ? prepare_on_setup(std::move(commands.front()), finished, clip, name.get<std::string>())
+                                      : prepare(std::move(commands));
+        if (refused) throw mcp::Refusal{*refused};
         if (create) clip = created_.front();
         plan_clip_ = clip;
         Json result{{"plan", plan_id_}, {"document", id_string(project_->id())}, {"revision", project_->revision()},
@@ -224,6 +277,7 @@ public:
         if (const auto saved = ProjectFormat::save(**current, file_); !saved)
             return content(saved.error().detail, true);
         project_ = std::move(*current);
+        setup_ = {};
         Json answer{{"revision", project_->revision()}, {"applied", true}};
         // A new clip gets its lasting identity here. The one in the plan belongs to the private copy.
         for (const auto id : result->created_objects) {
@@ -326,6 +380,17 @@ public:
                  {"questions", list_of_text}},
                 Json::array({"rig", "clip", "action", "view", "view_basis", "character", "style", "rig_findings", "missing",
                              "deformation", "plan"})));
+            const auto move = object({{"at", choice({"top left", "top", "top right", "left", "middle", "right", "bottom left", "bottom", "bottom right"})},
+                {"x", {{"type", "number"}}}, {"y", {{"type", "number"}}}}, Json::array({"at"}));
+            tools.push_back(tool("preview_warp",
+                "Stage a warp on one image so that it can bend, stretch and squash, driven by new controls. A plain image becomes a mesh. "
+                "Points and moves are named as seen on the screen in the setup. A move is what the control does at 1, and at -1 the "
+                "opposite. The surface follows smoothly and moves less than its points. Key the controls with preview_animation and "
+                "setup_plan. Needs submit_analysis",
+                {{"image", point("Identity of an image or mesh image from read_rig")},
+                 {"controls", {{"type", "array"}, {"maxItems", 8}, {"items", object({{"name", text}, {"description", text},
+                     {"points", {{"type", "array"}, {"items", move}}}}, Json::array({"name", "points"}))}}}},
+                Json::array({"image", "controls"})));
             const auto key = object({{"part", text}, {"channel", text}, {"frame", whole},
                 {"value", {{"description", "Degrees for rotation and shear. Text for the image channel"}}},
                 {"curve", {{"type", "string"}, {"enum", {"smooth", "linear", "stepped"}},
@@ -344,7 +409,9 @@ public:
                                      Json::array({"name", "rig", "frames"}))},
                  {"steps", {{"type", "array"}, {"maxItems", 256}, {"items", object({{"keys", {{"type", "array"}, {"items", key}}},
                      {"remove", {{"type", "array"}, {"items", removal}}}, {"copy", copy}}, Json::array())}}},
-                 {"join_loop", {{"type", "boolean"}}}}, Json::array()));
+                 {"join_loop", {{"type", "boolean"}}},
+                 {"setup_plan", {{"type", "integer"}, {"description", "Plan of preview_warp. Its controls can be keyed, and Apply does both"}}}},
+                Json::array()));
             if (apply_) tools.push_back(tool("apply_plan", "Apply a specific reviewed plan",
                 {{"plan", {{"type", "integer"}}}}, Json::array({"plan"})));
             if (!script_skill_.empty())
@@ -355,7 +422,8 @@ public:
             const auto args = params.value("arguments", Json::object());
             if (!args.is_object()) { error(-32602, "Expected tool arguments"); return; }
             if (name == "inspect_project" && args.empty()) result = content(snapshot());
-            else if (name == "read_rig" || name == "read_clip" || name == "read_poses" || name == "submit_analysis" || name == "preview_animation") {
+            else if (name == "read_rig" || name == "read_clip" || name == "read_poses" || name == "submit_analysis" || name == "preview_warp" ||
+                     name == "preview_animation") {
                 const auto known = [&](std::initializer_list<std::string_view> names) {
                     for (const auto& [field, value] : args.items())
                         if (!std::ranges::contains(names, field)) throw mcp::Refusal{"Unknown field \"" + field + "\"."};
@@ -379,8 +447,10 @@ public:
                     } else if (name == "read_poses") {
                         known({"clip", "frames", "parts", "plan"});
                         answer = read_poses(args);
+                    } else if (name == "preview_warp") {
+                        answer = preview_warp(args);
                     } else {
-                        known({"clip", "new_clip", "steps", "join_loop"});
+                        known({"clip", "new_clip", "steps", "join_loop", "setup_plan"});
                         answer = preview_animation(args);
                     }
                     result = content(answer.dump());
@@ -418,6 +488,13 @@ private:
     /// Rigs that were read, and the clips that were analyzed by identity or by the name of a new clip.
     std::set<ObjectId> studied_;
     std::set<std::pair<ObjectId, std::string>> analyzed_;
+    /// The last staged warp. Key proposals can build on it until it is applied or replaced.
+    struct Setup {
+        std::uint64_t plan{};
+        std::vector<ProjectCommand> commands;
+        std::vector<ObjectId> created;
+        std::unique_ptr<Project> project;
+    } setup_;
     /// Objects that the current plan creates.
     std::vector<ObjectId> created_;
     /// The clip that the current plan changes, as named in the preview.
@@ -500,7 +577,7 @@ int mcp_server(int argc, char** argv) {
         return 2;
     auto project = ProjectFormat::load(file);
     if (!project) { std::cerr << project.error().detail << '\n'; return 1; }
-    if (apply) std::cerr << "Apply lets this client rename objects and change animation without asking. Use a single project writer.\n";
+    if (apply) std::cerr << "Apply lets this client rename objects, set up warps and change animation without asking. Use a single project writer.\n";
     if (!script_skill.empty()) std::cerr << "Authorized skill preview executes trusted Python with host OS permissions.\n";
     Session session(std::move(*project), file, apply, std::move(script_skill), std::move(skills));
     std::string line;
