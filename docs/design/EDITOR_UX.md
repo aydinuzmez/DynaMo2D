@@ -127,7 +127,7 @@ or the centralized `InputRouter` input model.
   **Select FFD point** when the vertex already has one.
 - **After each stage** lists where every deformation stage leaves the vertex in the current pose, also while animating.
 - **Mesh Tools** (`Option + E`) opens this section in Setup and the viewport FFD tool in Animate.
-- Faces, edges and outlines are edited with the Mesh tools, and weights in the Weights panel.
+- Faces, edges and outlines are edited with the Mesh tools, and weights with the brush, Fix weights or the Weights panel.
 
 ### Edit FFD points and texture coordinates in Setup
 

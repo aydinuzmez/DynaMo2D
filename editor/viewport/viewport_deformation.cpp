@@ -1473,19 +1473,21 @@ bool Viewport::weight_cleanup_ready() const {
         previewed_character() == staged.target.character && weight_brush_.locked == staged.locks;
 }
 
-QString Viewport::stage_weight_cleanup(WeightCleanupOptions options) {
+QString Viewport::stage_weight_cleanup(WeightCleanupOptions options, bool all_when_empty) {
     cancel_boundary_weld();
     cancel_weight_cleanup();
     cancel_weight_copy();
     if (!input_actions_ || input_actions_->mode() != input::EditorMode::setup || paint_gesture_ || !weight_tool_active())
         return QStringLiteral("Weight cleanup requires an idle Setup Weights tool.");
-    if (mesh_selection_.empty()) return QStringLiteral("Select vertices before previewing weight cleanup.");
+    const bool all = all_when_empty && weight_fix_vertices().empty();
+    if (mesh_selection_.empty() && !all) return QStringLiteral("Select vertices before previewing weight cleanup.");
     auto target = weight_target();
     if (!target) return QStringLiteral("The selected weight source is unavailable.");
-    if (mesh_selection_topology_ != target->geometry.topology_revision)
+    if (!all && mesh_selection_topology_ != target->geometry.topology_revision)
         return QStringLiteral("The selected vertices belong to an older mesh topology.");
     std::vector<MeshVertexId> selected;
-    for (const auto& element : mesh_selection_) {
+    if (all) for (const auto& vertex : target->geometry.vertices) selected.push_back(vertex.id);
+    else for (const auto& element : mesh_selection_) {
         if (element[0] >= target->geometry.vertices.size() || element[0] != element[1] || element[0] != element[2])
             return QStringLiteral("Weight cleanup requires a current vertex selection.");
         selected.push_back(target->geometry.vertices[element[0]].id);
@@ -1580,6 +1582,21 @@ std::vector<MeshVertexId> Viewport::selected_weight_vertices(const WeightTarget&
     return selected;
 }
 
+std::vector<MeshVertexId> Viewport::weight_fix_vertices() const {
+    const auto target = weight_target();
+    return target ? selected_weight_vertices(*target) : std::vector<MeshVertexId>{};
+}
+
+std::pair<std::size_t, std::size_t> Viewport::weight_fix_counts() const {
+    const auto covered = [&](const WeightTarget& target) {
+        const auto selected = selected_weight_vertices(target).size();
+        return selected ? selected : target.geometry.vertices.size();
+    };
+    if (weight_cleanup_) return {weight_cleanup_->rows.size(), covered(weight_cleanup_->target)};
+    if (weight_copy_) return {weight_copy_->rows.size(), covered(weight_copy_->target)};
+    return {};
+}
+
 QString Viewport::weight_copy_vertex_ids(ObjectId source) const {
     const auto target = source ? weight_target(source) : weight_target();
     if (!target) return {};
@@ -1652,7 +1669,8 @@ bool Viewport::weight_copy_ready() const {
     return project_session() == staged.session && mesh_edit_context_epoch_ == staged.epoch &&
         scene_.document()->id() == staged.context.document && scene_.document()->revision() == staged.context.revision &&
         mesh_attachment_ == staged.target.attachment && previewed_character() == staged.target.character &&
-        weight_brush_.locked == staged.locks && selected_weight_vertices(staged.target) == staged.selection;
+        weight_brush_.locked == staged.locks &&
+        selected_weight_vertices(staged.target) == (staged.all ? std::vector<MeshVertexId>{} : staged.selection);
 }
 
 namespace {
@@ -1670,11 +1688,12 @@ QString Viewport::stage_weight_copy(ObjectId source_id, std::span<const WeightCo
     return stage_weight_transfer(source_id, pairs);
 }
 
-QString Viewport::stage_weight_projection(ObjectId source_id) {
-    return stage_weight_transfer(source_id, std::nullopt);
+QString Viewport::stage_weight_projection(ObjectId source_id, bool all_when_empty) {
+    return stage_weight_transfer(source_id, std::nullopt, all_when_empty);
 }
 
-QString Viewport::stage_weight_transfer(ObjectId source_id, std::optional<std::span<const WeightCopyPair>> pairs) {
+QString Viewport::stage_weight_transfer(ObjectId source_id, std::optional<std::span<const WeightCopyPair>> pairs,
+                                         bool all_when_empty) {
     cancel_boundary_weld();
     cancel_weight_copy();
     cancel_weight_cleanup();
@@ -1686,6 +1705,8 @@ QString Viewport::stage_weight_transfer(ObjectId source_id, std::optional<std::s
     if (!target || !source || (pairs && target->geometry.bones.empty()))
         return QStringLiteral("Choose a source attachment and select the target vertices of a bound mesh.");
     auto selection = selected_weight_vertices(*target);
+    const bool all = all_when_empty && selection.empty();
+    if (all) for (const auto& vertex : target->geometry.vertices) selection.push_back(vertex.id);
     if (selection.empty())
         return pairs ? QStringLiteral("Select current target vertices before previewing weight copy.")
                      : QStringLiteral("Select current target vertices before previewing weight projection.");
@@ -1727,7 +1748,7 @@ QString Viewport::stage_weight_transfer(ObjectId source_id, std::optional<std::s
         rows.emplace(edit.vertex, std::move(row));
     }
     WeightCopyPreview staged{std::move(*target), {document().id(), document().revision()}, project_session(),
-        mesh_edit_context_epoch_, weight_brush_.locked, std::move(selection), pin,
+        mesh_edit_context_epoch_, weight_brush_.locked, std::move(selection), all, pin,
         *source_attachment, *source_mesh, *target_attachment, *target_mesh, std::move(rows), {}, projection};
     std::unique_ptr<Project> fresh;
     if (pin) {
@@ -10613,6 +10634,32 @@ bool Viewport::exercise_weight_copy_dock(QWidget& window, bool pinned, bool proj
             document().history_usage().redo_entries != 0) return fail(__LINE__);
         qInfo("Native weight projection Preview and Apply matched authored placement and character offset");
 
+        // The bar below the viewport copies the same weights, and refuses points that the source does not cover.
+        if (!stage_alignment()) return fail(__LINE__);
+        auto* fix = window.findChild<QWidget*>("dynamo.weight-fix");
+        auto* fix_source = fix ? fix->findChild<QComboBox*>("dynamo.weight-fix.source") : nullptr;
+        auto* fix_apply = fix ? fix->findChild<QPushButton*>("dynamo.weight-fix.apply") : nullptr;
+        auto* fix_message = fix ? fix->findChild<QLabel*>("dynamo.weight-fix.message") : nullptr;
+        if (!fix_source || !fix_apply || !fix_message || !invoke("mesh.copy_weights") || !fix->isVisible() ||
+            dock->isVisible() || fix_source->findData(id_text(from)) < 0) return fail(__LINE__);
+        fix_source->setCurrentIndex(fix_source->findData(id_text(from)));
+        const auto fix_before = state();
+        const auto fix_owner = document().object(actor);
+        if (!weight_copy_ready() || !fix_apply->isEnabled() || !fix_message->text().startsWith("1 of 1 selected points change") ||
+            weight_copy_->rows != ViewportScene::BrushWeights{{t1, aligned_row}}) return fail(__LINE__);
+        mesh_selection_.clear();
+        if (!wait_for([&] { return !fix_apply->isEnabled(); }) || weight_copy_ready() ||
+            !fix_message->text().contains("does not cover all of these points") || state() != fix_before)
+            return fail(__LINE__);
+        mesh_selection_ = {{1, 1, 1}};
+        if (!wait_for([&] { return fix_apply->isEnabled(); })) return fail(__LINE__);
+        fix_apply->click();
+        const auto fixed_target = weight_target();
+        if (fix->isVisible() || !fixed_target || fixed_target->geometry.vertices[1].influences != aligned_row ||
+            document().history_usage().undo_entries != std::get<2>(fix_before) + 1 ||
+            !invoke("history.undo") || document().object(actor) != fix_owner) return fail(__LINE__);
+        qInfo("Weight copy bar previewed, explained an uncovered selection and applied one undo step");
+
         for (const auto endpoint : {from, to}) {
             if (!stage_alignment()) return fail(__LINE__);
             auto owner = std::get<CharacterDefinition>(document().object(actor)->rig);
@@ -11449,6 +11496,65 @@ bool Viewport::exercise_weight_cleanup_dock(QWidget& window) {
     preview->click();
     if (!status->text().contains("already clean") || apply->isEnabled() ||
         state() != already_clean || read_fixture() != fixture_bytes) return fail(__LINE__);
+
+    // The bar below the viewport fixes the whole mesh when no point is selected.
+    if (!open_project(fixture) || !open_dock(owner) || !set_lock(false)) return fail(__LINE__);
+    auto* fix = window.findChild<QWidget*>("dynamo.weight-fix");
+    auto* fix_threshold = fix ? fix->findChild<QDoubleSpinBox*>("dynamo.weight-fix.threshold") : nullptr;
+    auto* fix_limit = fix ? fix->findChild<QSpinBox*>("dynamo.weight-fix.limit") : nullptr;
+    auto* fix_message = fix ? fix->findChild<QLabel*>("dynamo.weight-fix.message") : nullptr;
+    auto* fix_apply = fix ? fix->findChild<QPushButton*>("dynamo.weight-fix.apply") : nullptr;
+    auto* fix_cancel = fix ? fix->findChild<QPushButton*>("dynamo.weight-fix.cancel") : nullptr;
+    const auto settled = [](auto condition) {
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (!condition() && elapsed.elapsed() < 500) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        return condition();
+    };
+    if (!fix_threshold || !fix_limit || !fix_message || !fix_apply || !fix_cancel || !mesh_selection_.empty() ||
+        !input_actions_->invoke("mesh.clean_weights") || !fix->isVisible() || dock->isVisible()) return fail(__LINE__);
+    const auto untouched = state();
+    fix_threshold->setValue(0);
+    fix_limit->setValue(1);
+    if (!weight_cleanup_ready() || !fix_apply->isEnabled() || !fix_message->text().contains("of 3 points change") ||
+        state() != untouched) {
+        qWarning() << fix_message->text() << fix_limit->maximum();
+        return fail(__LINE__);
+    }
+    const auto fixed_rows = weight_cleanup_->rows;
+    // Selecting a point narrows the fix at once.
+    mesh_selection_ = {{0, 0, 0}};
+    mesh_selection_topology_ = inherited.topology_revision;
+    if (!settled([&] { return fix_message->text().contains("of 1 selected points change"); }) ||
+        weight_cleanup_->rows.size() != 1) return fail(__LINE__);
+    mesh_selection_.clear();
+    if (!settled([&] { return weight_cleanup_ready() && weight_cleanup_->rows == fixed_rows; })) return fail(__LINE__);
+    // Escape drops the preview and keeps the tool and the selected object.
+    const auto chosen = selected_object();
+    QKeyEvent escape_down(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(fix_threshold, &escape_down);
+    if (!settled([&] { return !fix->isVisible(); }) || weight_cleanup_ready() || !weight_tool_active() ||
+        selected_object() != chosen || state() != untouched ||
+        !input_actions_->invoke("mesh.clean_weights") || !weight_cleanup_ready()) return fail(__LINE__);
+    fix_cancel->click();
+    if (fix->isVisible() || weight_cleanup_ready() || scene_.previewed_weight_vertices() || state() != untouched ||
+        !input_actions_->invoke("mesh.clean_weights")) return fail(__LINE__);
+    fix_apply->click();
+    const auto fixed = weight_target();
+    if (fix->isVisible() || !fixed || document().revision() != std::get<1>(untouched) + 1 ||
+        document().history_usage().undo_entries != std::get<3>(untouched) + 1 ||
+        std::ranges::any_of(fixed->geometry.vertices, [&](const MeshVertex& vertex) {
+            const auto row = fixed_rows.find(vertex.id);
+            return row != fixed_rows.end() && vertex.influences != row->second;
+        }) || !document().undo() || document().object(owner) != owner_before) return fail(__LINE__);
+    // The bar ends with the tool.
+    if (!input_actions_->invoke("mesh.clean_weights") || !fix->isVisible() || !input_actions_->invoke("animation.mode") ||
+        !settled([&] { return !fix->isVisible(); }) || weight_cleanup_ready() ||
+        !input_actions_->invoke("animation.mode")) return fail(__LINE__);
+    fix_threshold->setValue(1);
+    fix_limit->setValue(0);
+    qInfo("Weight cleanup bar previewed the whole mesh, followed the selection and applied one undo step");
+    if (!open_project(files.filePath("cleanup-linked.dynamo")) || !open_dock(owner)) return fail(__LINE__);
 
     auto* mode = dock->findChild<QComboBox*>("weights.mode");
     auto* radius = dock->findChild<QDoubleSpinBox*>("weights.radius");

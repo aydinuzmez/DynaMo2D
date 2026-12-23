@@ -1675,7 +1675,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1176",
+   "source": "editor/application/main.cpp:1177",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -1689,7 +1689,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3148",
+   "source": "editor/application/main.cpp:3149",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1702,7 +1702,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3153",
+   "source": "editor/application/main.cpp:3154",
    "registered_through": "registry.add",
    "ui_owner": "dialog",
    "menu_entry": true
@@ -1743,7 +1743,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3162",
+   "source": "editor/application/main.cpp:3163",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -1818,7 +1818,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3150",
+   "source": "editor/application/main.cpp:3151",
    "registered_through": "registry.add",
    "ui_owner": "menu",
    "menu_entry": true
@@ -2618,68 +2618,68 @@
    "label": "Apply Boundary Weld",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1896",
+   "source": "editor/application/mesh_editor.cpp:1897",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.apply_weight_cleanup",
    "label": "Apply Weight Cleanup",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1647",
+   "source": "editor/application/mesh_editor.cpp:1648",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.apply_weight_copy",
    "label": "Apply Explicit Weight Copy",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1766",
+   "source": "editor/application/mesh_editor.cpp:1767",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.apply_weight_projection",
    "label": "Apply Weight Projection",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1771",
+   "source": "editor/application/mesh_editor.cpp:1772",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.attachment_uv",
@@ -2707,7 +2707,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1300",
+   "source": "editor/application/mesh_editor.cpp:1301",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2718,6 +2718,23 @@
    "label": "Cancel Boundary Weld",
    "home": "Mesh",
    "status": "existing",
+   "toolbar": false,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:1905",
+   "registered_through": "registry.add",
+   "ui_owner": "menu",
+   "menu_entry": true
+  },
+  {
+   "id": "mesh.clean_weights",
+   "label": "Clean Up Weights…",
+   "home": "Mesh",
+   "status": "existing",
    "toolbar": true,
    "mode": {
     "setup": true,
@@ -2725,7 +2742,24 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1904",
+   "source": "editor/application/mesh_editor.cpp:2053",
+   "registered_through": "registry.add",
+   "ui_owner": "viewport-tools",
+   "menu_entry": false
+  },
+  {
+   "id": "mesh.copy_weights",
+   "label": "Copy Weights from Image…",
+   "home": "Mesh",
+   "status": "existing",
+   "toolbar": true,
+   "mode": {
+    "setup": true,
+    "animate": false,
+    "basis": "literal"
+   },
+   "availability": false,
+   "source": "editor/application/mesh_editor.cpp:2055",
    "registered_through": "registry.add",
    "ui_owner": "viewport-tools",
    "menu_entry": false
@@ -2742,7 +2776,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1303",
+   "source": "editor/application/mesh_editor.cpp:1304",
    "registered_through": "helper action",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -2756,7 +2790,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1363",
+   "source": "editor/application/mesh_editor.cpp:1364",
    "registered_through": "registry.add (loop)",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -2774,7 +2808,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1258",
+   "source": "editor/application/mesh_editor.cpp:1259",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2788,7 +2822,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1280",
+   "source": "editor/application/mesh_editor.cpp:1281",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2838,7 +2872,7 @@
    "toolbar": true,
    "mode": null,
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:1501",
+   "source": "editor/application/mesh_editor.cpp:1502",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2856,7 +2890,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1495",
+   "source": "editor/application/mesh_editor.cpp:1496",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2874,7 +2908,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1212",
+   "source": "editor/application/mesh_editor.cpp:1213",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2888,7 +2922,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1283",
+   "source": "editor/application/mesh_editor.cpp:1284",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2902,7 +2936,7 @@
    "toolbar": true,
    "mode": null,
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:1232",
+   "source": "editor/application/mesh_editor.cpp:1233",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2920,7 +2954,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1460",
+   "source": "editor/application/mesh_editor.cpp:1461",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -2952,7 +2986,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1520",
+   "source": "editor/application/mesh_editor.cpp:1521",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2966,7 +3000,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1298",
+   "source": "editor/application/mesh_editor.cpp:1299",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2980,7 +3014,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1236",
+   "source": "editor/application/mesh_editor.cpp:1237",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -2991,68 +3025,68 @@
    "label": "Preview Boundary Weld",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1870",
+   "source": "editor/application/mesh_editor.cpp:1871",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.preview_weight_cleanup",
    "label": "Preview Selected Weight Cleanup",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1637",
+   "source": "editor/application/mesh_editor.cpp:1638",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.preview_weight_copy",
    "label": "Preview Explicit Weight Copy",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1728",
+   "source": "editor/application/mesh_editor.cpp:1729",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.preview_weight_projection",
    "label": "Preview Weight Projection",
    "home": "Mesh",
    "status": "existing",
-   "toolbar": true,
+   "toolbar": false,
    "mode": {
     "setup": true,
     "animate": false,
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1751",
+   "source": "editor/application/mesh_editor.cpp:1752",
    "registered_through": "registry.add",
-   "ui_owner": "viewport-tools",
-   "menu_entry": false
+   "ui_owner": "menu",
+   "menu_entry": true
   },
   {
    "id": "mesh.show_stack",
@@ -3062,7 +3096,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1296",
+   "source": "editor/application/mesh_editor.cpp:1297",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3080,7 +3114,7 @@
     "basis": "literal"
    },
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:1523",
+   "source": "editor/application/mesh_editor.cpp:1524",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3098,7 +3132,7 @@
     "basis": "literal"
    },
    "availability": true,
-   "source": "editor/application/mesh_editor.cpp:2035",
+   "source": "editor/application/mesh_editor.cpp:2036",
    "registered_through": "registry.menu",
    "ui_owner": "viewport-tools",
    "menu_entry": true,
@@ -3426,7 +3460,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1277",
+   "source": "editor/application/mesh_editor.cpp:1278",
    "registered_through": "helper action",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3440,7 +3474,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1075",
+   "source": "editor/application/main.cpp:1076",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3454,7 +3488,7 @@
    "toolbar": false,
    "mode": null,
    "availability": true,
-   "source": "editor/application/main.cpp:938",
+   "source": "editor/application/main.cpp:939",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3468,7 +3502,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1073",
+   "source": "editor/application/main.cpp:1074",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3482,7 +3516,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:916",
+   "source": "editor/application/main.cpp:917",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3496,7 +3530,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:934",
+   "source": "editor/application/main.cpp:935",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3510,7 +3544,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:935",
+   "source": "editor/application/main.cpp:936",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3524,7 +3558,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:922",
+   "source": "editor/application/main.cpp:923",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3538,7 +3572,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1074",
+   "source": "editor/application/main.cpp:1075",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3552,7 +3586,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1053",
+   "source": "editor/application/main.cpp:1054",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3566,7 +3600,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1063",
+   "source": "editor/application/main.cpp:1064",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3580,7 +3614,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1049",
+   "source": "editor/application/main.cpp:1050",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3594,7 +3628,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1081",
+   "source": "editor/application/main.cpp:1082",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3608,7 +3642,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:1077",
+   "source": "editor/application/main.cpp:1078",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3622,7 +3656,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:936",
+   "source": "editor/application/main.cpp:937",
    "registered_through": "helper add",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -3636,7 +3670,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:937",
+   "source": "editor/application/main.cpp:938",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3650,7 +3684,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:915",
+   "source": "editor/application/main.cpp:916",
    "registered_through": "helper add",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -3686,7 +3720,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1398",
+   "source": "editor/application/mesh_editor.cpp:1399",
    "registered_through": "registry.menu",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4052,7 +4086,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1363",
+   "source": "editor/application/mesh_editor.cpp:1364",
    "registered_through": "registry.add (loop)",
    "ui_owner": "dialog",
    "menu_entry": true,
@@ -4260,7 +4294,7 @@
     "basis": "literal"
    },
    "availability": false,
-   "source": "editor/application/mesh_editor.cpp:1384",
+   "source": "editor/application/mesh_editor.cpp:1385",
    "registered_through": "registry.menu",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4497,7 +4531,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:197",
+   "source": "editor/application/main.cpp:198",
    "registered_through": "registry.menu",
    "ui_owner": "dialog",
    "menu_entry": true
@@ -4523,7 +4557,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:211",
+   "source": "editor/application/main.cpp:212",
    "registered_through": "registry.menu",
    "ui_owner": "dialog",
    "menu_entry": true
@@ -4676,7 +4710,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3085",
+   "source": "editor/application/main.cpp:3086",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4708,7 +4742,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3088",
+   "source": "editor/application/main.cpp:3089",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4736,7 +4770,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3086",
+   "source": "editor/application/main.cpp:3087",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4750,7 +4784,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3084",
+   "source": "editor/application/main.cpp:3085",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -4764,7 +4798,7 @@
    "toolbar": false,
    "mode": null,
    "availability": false,
-   "source": "editor/application/main.cpp:3087",
+   "source": "editor/application/main.cpp:3088",
    "registered_through": "registry.add (loop)",
    "ui_owner": "menu",
    "menu_entry": true,
@@ -7094,44 +7128,16 @@
    "menu_title": "Fix weights",
    "menu": [
     {
+     "id": "mesh.clean_weights",
+     "label": "Clean up…"
+    },
+    {
+     "id": "mesh.copy_weights",
+     "label": "Copy from image…"
+    },
+    {
      "id": "mesh.show_weights",
      "label": "Open Weights Panel"
-    },
-    {
-     "id": "mesh.preview_weight_cleanup",
-     "label": null
-    },
-    {
-     "id": "mesh.apply_weight_cleanup",
-     "label": null
-    },
-    {
-     "id": "mesh.preview_weight_copy",
-     "label": null
-    },
-    {
-     "id": "mesh.apply_weight_copy",
-     "label": null
-    },
-    {
-     "id": "mesh.preview_weight_projection",
-     "label": null
-    },
-    {
-     "id": "mesh.apply_weight_projection",
-     "label": null
-    },
-    {
-     "id": "mesh.preview_boundary_weld",
-     "label": null
-    },
-    {
-     "id": "mesh.apply_boundary_weld",
-     "label": null
-    },
-    {
-     "id": "mesh.cancel_boundary_weld",
-     "label": null
     }
    ]
   },

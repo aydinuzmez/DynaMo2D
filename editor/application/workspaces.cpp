@@ -253,7 +253,10 @@ void Workspaces::set_main_window_minimized(bool minimized) {
 void Workspaces::build_tools(input::ActionRegistry& actions) {
     auto* center = window_.centralWidget();
     strip_ = new ToolStrip(center, actions);
-    if (center && center->layout()) center->layout()->addWidget(strip_);
+    if (center && center->layout()) {
+        if (auto* fix = window_.findChild<QWidget*>("dynamo.weight-fix")) center->layout()->addWidget(fix);
+        center->layout()->addWidget(strip_);
+    }
     animation_bar_ = new AnimationBar(window_, actions);
     // Qt reports this while it rearranges docks, so wait until it has finished.
     QObject::connect(docks_[2], &QDockWidget::visibilityChanged, animation_bar_, [this] { update_animation_bar(); },

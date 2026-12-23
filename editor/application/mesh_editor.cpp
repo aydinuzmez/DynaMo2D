@@ -3,6 +3,7 @@
 
 #include "animation_panel.hpp"
 #include "menu_organizer.hpp"
+#include "weight_fix_bar.hpp"
 #include "renderer/png.hpp"
 #include <foundation/deformation.hpp>
 #include <foundation/skeleton.hpp>
@@ -2038,6 +2039,24 @@ void register_mesh_editor(QMainWindow& window, Viewport& viewport, AnimationPane
         }, [&viewport, &registry] {
             return viewport.weight_tool_active() || registry.available("tool.weights");
         }, input::EditorMode::setup});
+    // The window places the bar between the viewport and its tools.
+    auto* fix_bar = new WeightFixBar(&window, viewport);
+    const auto open_fix = [&viewport, &registry, weights_dock, fix_bar](WeightFixBar::Fix fix) {
+        if (!viewport.weight_tool_active() && !registry.invoke("tool.weights")) return;
+        // The panel previews the same weights, so only one of them stays open.
+        weights_dock->hide();
+        fix_bar->open(fix);
+    };
+    const auto can_fix = [&viewport, &registry] {
+        return viewport.weight_tool_active() || registry.available("tool.weights");
+    };
+    registry.add({"mesh.clean_weights", "Clean Up Weights…", "Mesh", {}, input::InputContext::global, false, false,
+        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::clean); }, can_fix, input::EditorMode::setup});
+    registry.add({"mesh.copy_weights", "Copy Weights from Image…", "Mesh", {}, input::InputContext::global, false, false,
+        [open_fix](input::Trigger) { open_fix(WeightFixBar::Fix::copy); }, can_fix, input::EditorMode::setup});
+    QObject::connect(weights_dock, &QDockWidget::visibilityChanged, fix_bar, [fix_bar](bool shown) {
+        if (shown) fix_bar->cancel();
+    });
     static constexpr const char* mesh_root[] = {"mesh.edit", "mesh.edit_character_weights"};
     static constexpr const char* geometry[] = {
         "mesh.from_region", nullptr,

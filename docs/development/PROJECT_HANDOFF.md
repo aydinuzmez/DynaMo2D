@@ -55,7 +55,9 @@ Next: owner review of slices 1 to 4 in the running editor. Decide whether the an
 
 Overnight work on 2026-12-23, `2a2908d` to `fd95ce2` on top of `2e5e827`: viewport bones and handles, hierarchy icons and folders, the clip preview in Weights, selection where rigs overlap, smooth Bezier starts, the Don't move switch and the changes from an animator review. [Results, first failures and owner decisions](PHASE_07_VERIFICATION.md#workspace-tabs-and-viewport-tools). The full Release presets passed on `fd95ce2`: background 139 of 139 and native 68 of 68. The native preset needs an unlocked screen. The owner approved the push for a clean run, and it was pushed as `b94f722`. Website run 51251362544 passed. Foundation run 51251278060 passed on hosted Windows x64 in the headless and editor jobs. This is hosted evidence, not native Windows acceptance.
 
-Three owner-approved input changes followed: `a0c5f88` undoes the unkeyed pose before the project, `6e4cc5c` picks handles and bones before bone names and `9344f53` ends a tool with its tab. On `9344f53` the full Release presets passed: background 139 of 139 and native 68 of 68. Their push needs owner approval. Open: the Animate viewport is small at 1280 x 800, and transform tools stay active in Mesh and Weights.
+Three owner-approved input changes followed: `a0c5f88` undoes the unkeyed pose before the project, `6e4cc5c` picks handles and bones before bone names and `9344f53` ends a tool with its tab. On `9344f53` the full Release presets passed: background 139 of 139 and native 68 of 68. They were pushed as `e4f483f` on 2026-12-23 after owner approval. Website run 51264458336 passed, and Foundation run 51264455338 passed on hosted Windows x64 in the headless and editor jobs.
+
+Local follow-up on `e4f483f`: Fix weights is one preview, apply or cancel flow in a bar below the viewport ([evidence](PHASE_07_VERIFICATION.md#workspace-tabs-and-viewport-tools)). It is not pushed. The full native preset has not run on it. Open: the Animate viewport is small at 1280 x 800, and transform tools stay active in Mesh and Weights.
 
 ### Test routine
 

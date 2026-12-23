@@ -58,7 +58,7 @@ Context limits a group to the element being edited: bones, mesh points or warp g
 | Mesh | Create mesh | always | Trace image (`mesh.trace_image`), Simple hull (`mesh.generate_hull`), From image… (`mesh.from_region`) |  |
 | Mesh | Warp grid | warp | Move (`warp.translate`), Rotate (`warp.rotate`), Scale (`warp.scale`), Soft select (`warp.soft.toggle`) | More: `warp.soft.radius`, `warp.soft.exponent`, `warp.clear_offsets` |
 | Weights | Brush | always | Paint (`tool.weights`), Add (`mesh.viewport_weight_add`), Subtract (`mesh.viewport_weight_subtract`), Replace (`mesh.viewport_weight_replace`), Smooth (`mesh.viewport_weight_smooth`), Use bone (`mesh.viewport_weight_bone`) |  |
-| Weights | Check | always | Test pose (`character.pose_mode`) | Fix weights: Open Weights Panel (`mesh.show_weights`), `mesh.preview_weight_cleanup`, `mesh.apply_weight_cleanup`, `mesh.preview_weight_copy`, `mesh.apply_weight_copy`, `mesh.preview_weight_projection`, `mesh.apply_weight_projection`, `mesh.preview_boundary_weld`, `mesh.apply_boundary_weld`, `mesh.cancel_boundary_weld` |
+| Weights | Check | always | Test pose (`character.pose_mode`) | Fix weights: Clean up… (`mesh.clean_weights`), Copy from image… (`mesh.copy_weights`), Open Weights Panel (`mesh.show_weights`) |
 | Animate | Bones | always | Move (`tool.translate`), Rotate (`tool.rotate`), Scale (`tool.scale`), Shear (`tool.shear`) |  |
 | Animate | Shape | always | Mesh points (`mesh.viewport_vertices`), Warp grid (`mesh.viewport_warp`) |  |
 | Animate | Axes | bones | Local (`editor.tools.local_axes`), World (`editor.tools.world_axes`) |  |
@@ -182,7 +182,7 @@ Pre-built nested submenu **Animation Dock Width** (`dynamo.workspace-menu.animat
 
 ## Existing action homes
 
-Total: **351** registered actions across **10** menus or groups.
+Total: **353** registered actions across **10** menus or groups.
 
 | Menu | Actions | Setup only | Animate only | Dynamic mode | Availability predicate |
 |---|---:|---:|---:|---:|---:|
@@ -190,7 +190,7 @@ Total: **351** registered actions across **10** menus or groups.
 | Application | 4 | 0 | 0 | 0 | 0 |
 | File | 17 | 0 | 0 | 0 | 1 |
 | Hierarchy | 24 | 0 | 0 | 0 | 24 |
-| Mesh | 30 | 14 | 4 | 0 | 4 |
+| Mesh | 32 | 16 | 4 | 0 | 4 |
 | Rig | 67 | 51 | 2 | 0 | 0 |
 | Settings | 3 | 0 | 0 | 0 | 0 |
 | View | 92 | 14 | 2 | 0 | 0 |
@@ -304,32 +304,32 @@ Total: **351** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `editor.about` | About DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3148` | menu |
-| `editor.command_search` | Search Commands… | existing | yes |  |  |  |  | `editor/application/main.cpp:3153` | dialog |
-| `editor.main_menu` | DynaMo Main Menu | existing | yes |  |  |  |  | `editor/application/main.cpp:3162` | menu |
-| `editor.quit` | Quit DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3150` | menu |
+| `editor.about` | About DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3149` | menu |
+| `editor.command_search` | Search Commands… | existing | yes |  |  |  |  | `editor/application/main.cpp:3154` | dialog |
+| `editor.main_menu` | DynaMo Main Menu | existing | yes |  |  |  |  | `editor/application/main.cpp:3163` | menu |
+| `editor.quit` | Quit DynaMo | existing | yes |  |  |  |  | `editor/application/main.cpp:3151` | menu |
 
 #### File
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1176` | menu |
-| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1075` | dialog |
-| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:938` | dialog |
-| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1073` | dialog |
-| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:916` | menu |
-| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:934` | dialog |
-| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:935` | dialog |
-| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:922` | dialog |
-| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1074` | dialog |
-| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1053` | dialog |
-| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1063` | dialog |
-| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:1049` | dialog |
-| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:1081` | dialog |
-| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1077` | dialog |
-| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:936` | menu |
-| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:937` | dialog |
-| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:915` | dialog |
+| `diagnostics.panel` | Toggle Diagnostics | existing | yes |  | Docks |  |  | `editor/application/main.cpp:1177` | menu |
+| `project.atlas` | Export Texture Atlas… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1076` | dialog |
+| `project.browse_assets` | Browse Project Assets… | existing | yes |  | Project |  | yes | `editor/application/main.cpp:939` | dialog |
+| `project.merge` | Merge Project… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1074` | dialog |
+| `project.new` | New Project | existing | yes |  |  |  |  | `editor/application/main.cpp:917` | menu |
+| `project.open` | Open… | existing | yes |  |  |  |  | `editor/application/main.cpp:935` | dialog |
+| `project.open_browse` | Browse for Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:936` | dialog |
+| `project.open_recent` | Open Recent… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:923` | dialog |
+| `project.png_export` | Export Frames or Animation… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1075` | dialog |
+| `project.psd_import` | Import Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1054` | dialog |
+| `project.psd_reimport` | Reimport Layered PSD… | existing | yes |  | Import and Merge |  |  | `editor/application/main.cpp:1064` | dialog |
+| `project.python_console` | Python Console… | existing | yes |  | Scripting |  |  | `editor/application/main.cpp:1050` | dialog |
+| `project.recover` | Recover Project… | existing | yes |  | Project |  |  | `editor/application/main.cpp:1082` | dialog |
+| `project.runtime_preview` | Preview Runtime Package… | existing | yes |  | Export and Preview |  |  | `editor/application/main.cpp:1078` | dialog |
+| `project.save` | Save | existing | yes |  |  |  |  | `editor/application/main.cpp:937` | menu |
+| `project.save_as` | Save As… | existing | yes |  |  |  |  | `editor/application/main.cpp:938` | dialog |
+| `project.welcome` | Welcome… | existing | yes |  | Recent and Welcome |  |  | `editor/application/main.cpp:916` | dialog |
 
 #### Hierarchy
 
@@ -364,36 +364,38 @@ Total: **351** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `mesh.apply_boundary_weld` | Apply Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1896` | viewport-tools |
-| `mesh.apply_weight_cleanup` | Apply Weight Cleanup | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1647` | viewport-tools |
-| `mesh.apply_weight_copy` | Apply Explicit Weight Copy | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1766` | viewport-tools |
-| `mesh.apply_weight_projection` | Apply Weight Projection | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1771` | viewport-tools |
-| `mesh.bind_stack_strength` | Animate Stage Strength | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1300` | menu |
-| `mesh.cancel_boundary_weld` | Cancel Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1904` | viewport-tools |
-| `mesh.create_drive` | Add Driven Parameter… | existing | yes |  | Deformation and Controls | Setup |  | `editor/application/mesh_editor.cpp:1303` | dialog |
-| `mesh.create_rig_control` | Add Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1363` | dialog |
-| `mesh.create_warp` | Add Warp | existing | yes |  | Warp | Setup |  | `editor/application/mesh_editor.cpp:1258` | menu |
-| `mesh.create_warp_point` | Add Warp Control Point | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1280` | menu |
-| `mesh.edit` | Edit Mesh in Viewport | existing | yes | yes |  |  | yes | `editor/application/mesh_editor.cpp:1501` | viewport-tools |
-| `mesh.edit_character_weights` | Edit Character Weights | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1495` | menu |
-| `mesh.edit_deformation` | Edit Deformation Properties | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1212` | menu |
-| `mesh.edit_stack` | Deformer Order | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1283` | menu |
-| `mesh.edit_warp_lattice` | Edit Warp Lattice in Viewport | existing | yes | yes | Warp |  | yes | `editor/application/mesh_editor.cpp:1232` | viewport-tools |
-| `mesh.from_region` | Create Mesh from Region… | existing | yes | yes | Geometry | Setup |  | `editor/application/mesh_editor.cpp:1460` | viewport-tools |
-| `mesh.inspect_geometry` | Mesh Vertex Values | existing | yes |  | Geometry |  |  | `editor/application/mesh_editor.cpp:1520` | menu |
-| `mesh.inspect_stages` | Deformation Stage Values | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1298` | menu |
-| `mesh.inspect_warp_lattice` | Warp Point Values | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1236` | menu |
-| `mesh.preview_boundary_weld` | Preview Boundary Weld | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1870` | viewport-tools |
-| `mesh.preview_weight_cleanup` | Preview Selected Weight Cleanup | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1637` | viewport-tools |
-| `mesh.preview_weight_copy` | Preview Explicit Weight Copy | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1728` | viewport-tools |
-| `mesh.preview_weight_projection` | Preview Weight Projection | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:1751` | viewport-tools |
-| `mesh.show_stack` | Deformer Stack | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1296` | menu |
-| `mesh.show_tools` | Mesh Tools | existing | yes |  | Geometry | Animate | yes | `editor/application/mesh_editor.cpp:1523` | menu |
-| `mesh.show_weights` | Weights | existing | yes | yes | Geometry | Setup | yes | `editor/application/mesh_editor.cpp:2035` | viewport-tools |
-| `mesh.warp_targets` | Warp Targets | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1277` | menu |
-| `rig.animate_control` | Animate Rig Control Value… | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1398` | dialog |
-| `rig.edit_control` | Edit Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1363` | dialog |
-| `rig.reset_control` | Reset Rig Control to Setup | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1384` | menu |
+| `mesh.apply_boundary_weld` | Apply Boundary Weld | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1897` | menu |
+| `mesh.apply_weight_cleanup` | Apply Weight Cleanup | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1648` | menu |
+| `mesh.apply_weight_copy` | Apply Explicit Weight Copy | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1767` | menu |
+| `mesh.apply_weight_projection` | Apply Weight Projection | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1772` | menu |
+| `mesh.bind_stack_strength` | Animate Stage Strength | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1301` | menu |
+| `mesh.cancel_boundary_weld` | Cancel Boundary Weld | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1905` | menu |
+| `mesh.clean_weights` | Clean Up Weights… | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2053` | viewport-tools |
+| `mesh.copy_weights` | Copy Weights from Image… | existing | no | yes |  | Setup |  | `editor/application/mesh_editor.cpp:2055` | viewport-tools |
+| `mesh.create_drive` | Add Driven Parameter… | existing | yes |  | Deformation and Controls | Setup |  | `editor/application/mesh_editor.cpp:1304` | dialog |
+| `mesh.create_rig_control` | Add Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1364` | dialog |
+| `mesh.create_warp` | Add Warp | existing | yes |  | Warp | Setup |  | `editor/application/mesh_editor.cpp:1259` | menu |
+| `mesh.create_warp_point` | Add Warp Control Point | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1281` | menu |
+| `mesh.edit` | Edit Mesh in Viewport | existing | yes | yes |  |  | yes | `editor/application/mesh_editor.cpp:1502` | viewport-tools |
+| `mesh.edit_character_weights` | Edit Character Weights | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1496` | menu |
+| `mesh.edit_deformation` | Edit Deformation Properties | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1213` | menu |
+| `mesh.edit_stack` | Deformer Order | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1284` | menu |
+| `mesh.edit_warp_lattice` | Edit Warp Lattice in Viewport | existing | yes | yes | Warp |  | yes | `editor/application/mesh_editor.cpp:1233` | viewport-tools |
+| `mesh.from_region` | Create Mesh from Region… | existing | yes | yes | Geometry | Setup |  | `editor/application/mesh_editor.cpp:1461` | viewport-tools |
+| `mesh.inspect_geometry` | Mesh Vertex Values | existing | yes |  | Geometry |  |  | `editor/application/mesh_editor.cpp:1521` | menu |
+| `mesh.inspect_stages` | Deformation Stage Values | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1299` | menu |
+| `mesh.inspect_warp_lattice` | Warp Point Values | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1237` | menu |
+| `mesh.preview_boundary_weld` | Preview Boundary Weld | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1871` | menu |
+| `mesh.preview_weight_cleanup` | Preview Selected Weight Cleanup | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1638` | menu |
+| `mesh.preview_weight_copy` | Preview Explicit Weight Copy | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1729` | menu |
+| `mesh.preview_weight_projection` | Preview Weight Projection | existing | yes |  |  | Setup |  | `editor/application/mesh_editor.cpp:1752` | menu |
+| `mesh.show_stack` | Deformer Stack | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1297` | menu |
+| `mesh.show_tools` | Mesh Tools | existing | yes |  | Geometry | Animate | yes | `editor/application/mesh_editor.cpp:1524` | menu |
+| `mesh.show_weights` | Weights | existing | yes | yes | Geometry | Setup | yes | `editor/application/mesh_editor.cpp:2036` | viewport-tools |
+| `mesh.warp_targets` | Warp Targets | existing | yes |  | Warp |  |  | `editor/application/mesh_editor.cpp:1278` | menu |
+| `rig.animate_control` | Animate Rig Control Value… | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1399` | dialog |
+| `rig.edit_control` | Edit Rig Control… | existing | yes |  | Deformation and Controls |  |  | `editor/application/mesh_editor.cpp:1364` | dialog |
+| `rig.reset_control` | Reset Rig Control to Setup | existing | yes |  | Deformation and Controls | Animate |  | `editor/application/mesh_editor.cpp:1385` | menu |
 
 #### Rig
 
@@ -471,9 +473,9 @@ Total: **351** registered actions across **10** menus or groups.
 
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
-| `settings.editor` | Editor Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:197` | dialog |
+| `settings.editor` | Editor Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:198` | dialog |
 | `settings.shortcuts` | Keyboard Shortcuts… | existing | yes |  |  |  |  | `editor/application/shortcut_settings.cpp:422` | dialog |
-| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:211` | dialog |
+| `settings.viewport` | Viewport Preferences… | existing | yes |  |  |  |  | `editor/application/main.cpp:212` | dialog |
 
 #### View
 
@@ -577,12 +579,12 @@ Total: **351** registered actions across **10** menus or groups.
 | Action id | Label | Status | Menu entry | Viewport tools | Menu section | Mode | Availability | Source | ui_owner |
 |---|---|---|---|---|---|---|---|---|---|
 | `view.animations` | Animations | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5360` | menu |
-| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3085` | menu |
+| `view.inspector` | Inspector | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3086` | menu |
 | `view.playback` | Playback Controls | existing | yes |  | Animation | Animate |  | `editor/application/animation_panel.cpp:5373` | menu |
-| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3088` | menu |
-| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3086` | menu |
-| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3084` | menu |
-| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3087` | menu |
+| `view.rig_controls` | Rig Controls | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3089` | menu |
+| `view.tools` | Tools | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3087` | menu |
+| `view.tree` | Tree | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3085` | menu |
+| `view.viewport_display` | Viewport Display | existing | yes |  | Docks |  |  | `editor/application/main.cpp:3088` | menu |
 
 #### Workspace
 

@@ -33,10 +33,10 @@ A command lives beside the thing it affects. Each command has one primary home. 
 | Hierarchy row menu | Commands on the selected object | 23 | 11 |
 | Properties | Values and settings of the selected object | 29 | 29 |
 | Controls panel | Rig control sliders | 4 | 3 |
-| Viewport tools | Tools for the active tab | 63 | 12 |
+| Viewport tools | Tools for the active tab | 54 | 12 |
 | View button | Display switches and camera commands | 19 | 1 |
 | Animation panel | Playback, keys, curves, clips and audio | 64 | 12 |
-| Panels menu | Panel visibility and saved layouts | 20 | 3 |
+| Panels menu | Panel visibility, saved layouts and the Weights panel's own commands | 29 | 3 |
 | Shortcut only | Keyboard variants, listed in Shortcut Settings | 35 | 0 |
 | **Total** | | **304** | **109** |
 
@@ -165,11 +165,13 @@ the viewport and never covers the artwork.
   Mesh and Animate. Transform tools stay active in every tab.
 - **Bone** names the bone being painted and lists the bones of the mesh. Selecting an unbound bone keeps the current
   one and shows a message.
-- **Fix weights** offers cleanup, copy and projection. Each is one flow that previews, then applies or cancels.
+- **Fix weights** offers Clean up and Copy from image. Each opens a bar between the viewport and the tools. The mesh
+  shows the result while the settings change. Apply writes one undo step. Cancel, Escape or leaving the tool drops
+  the preview. The fix covers the selected points, or the whole mesh when none is selected.
+- Copying single points by ID and boundary welding stay in the Weights panel, with their own preview and apply commands.
 - **Transform values** follow the active tool: X and Y for Move and Scale, the angle for Rotate and X for Shear. They
   show and edit the same local values as the Inspector. ≠ marks objects with different values. In Animate the key
   button keys the shown values (`animation.key_transform`).
-- **Fix weights** is a list for now: it holds the existing preview, apply and cancel commands, which need the Weights panel open.
 - The **View** button holds display switches, camera commands and image reload.
 
 ## Animation panel
@@ -262,8 +264,9 @@ performance evidence does not exist for this design.
 Generated from the 304 actions listed in `ui-inventory.json` at design time. Slice 1 found 39 more registered
 actions that the inventory had missed: the four window-level actions below, 24 hierarchy navigation actions
 (`editor.tree.*`), five draw order steps and six Dopesheet and Graph interpolation shortcuts. The tree
-and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 350, including the later `warp.translate`,
-`warp.rotate`, `warp.scale`, `ffd.edit_offsets`, `mesh.drag_vertex_uv` and `animation.key_transform`. The counts in this document exclude those 46.
+and interpolation groups are Shortcut only, and the draw order steps are in the slot's item menu. It also added `editor.command_search`. The inventory now lists 353, including the later `warp.translate`,
+`warp.rotate`, `warp.scale`, `ffd.edit_offsets`, `mesh.drag_vertex_uv`,
+`animation.key_transform`, `tool.keep_children`, `mesh.clean_weights` and `mesh.copy_weights`. The counts in this document exclude those 49.
 
 | Action | Home |
 |---|---|
@@ -299,9 +302,9 @@ and interpolation groups are Shortcut only, and the draw order steps are in the 
 
 `mesh.create_drive`, `rig.animate_control`, `rig.edit_control`, `rig.reset_control`
 
-### Viewport tools (63)
+### Viewport tools (54)
 
-`character.commit_pose`, `character.pose_mode`, `character.reset_pose`, `editor.tools.local_axes`, `editor.tools.world_axes`, `ffd.clear_offsets`, `ffd.copy_pose`, `ffd.paste_pose`, `ffd.reset_to_setup`, `ffd.rotate`, `ffd.scale`, `ffd.scale_x`, `ffd.scale_y`, `ffd.soft.exponent`, `ffd.soft.radius`, `ffd.soft.toggle`, `ffd.translate`, `mesh.apply_boundary_weld`, `mesh.apply_weight_cleanup`, `mesh.apply_weight_copy`, `mesh.apply_weight_projection`, `mesh.cancel_boundary_weld`, `mesh.drag_attachment_uv`, `mesh.edit`, `mesh.edit_warp_lattice`, `mesh.from_region`, `mesh.generate_hull`, `mesh.preview_boundary_weld`, `mesh.preview_weight_cleanup`, `mesh.preview_weight_copy`, `mesh.preview_weight_projection`, `mesh.stack_viewport_controls`, `mesh.trace_image`, `mesh.viewport_add_face`, `mesh.viewport_delete`, `mesh.viewport_edges`, `mesh.viewport_faces`, `mesh.viewport_flip`, `mesh.viewport_insert`, `mesh.viewport_select_boundary_loop`, `mesh.viewport_split`, `mesh.viewport_triangulate`, `mesh.viewport_triangulate_outline`, `mesh.viewport_uv`, `mesh.viewport_vertices`, `mesh.viewport_warp`, `mesh.viewport_weight_add`, `mesh.viewport_weight_bone`, `mesh.viewport_weight_replace`, `mesh.viewport_weight_smooth`, `mesh.viewport_weight_subtract`, `rig.bone_compensate`, `tool.create`, `tool.rotate`, `tool.scale`, `tool.shear`, `tool.translate`, `tool.weights`, `warp.clear_offsets`, `warp.reset_to_setup`, `warp.soft.exponent`, `warp.soft.radius`, `warp.soft.toggle`
+`character.commit_pose`, `character.pose_mode`, `character.reset_pose`, `editor.tools.local_axes`, `editor.tools.world_axes`, `ffd.clear_offsets`, `ffd.copy_pose`, `ffd.paste_pose`, `ffd.reset_to_setup`, `ffd.rotate`, `ffd.scale`, `ffd.scale_x`, `ffd.scale_y`, `ffd.soft.exponent`, `ffd.soft.radius`, `ffd.soft.toggle`, `ffd.translate`, `mesh.drag_attachment_uv`, `mesh.edit`, `mesh.edit_warp_lattice`, `mesh.from_region`, `mesh.generate_hull`, `mesh.stack_viewport_controls`, `mesh.trace_image`, `mesh.viewport_add_face`, `mesh.viewport_delete`, `mesh.viewport_edges`, `mesh.viewport_faces`, `mesh.viewport_flip`, `mesh.viewport_insert`, `mesh.viewport_select_boundary_loop`, `mesh.viewport_split`, `mesh.viewport_triangulate`, `mesh.viewport_triangulate_outline`, `mesh.viewport_uv`, `mesh.viewport_vertices`, `mesh.viewport_warp`, `mesh.viewport_weight_add`, `mesh.viewport_weight_bone`, `mesh.viewport_weight_replace`, `mesh.viewport_weight_smooth`, `mesh.viewport_weight_subtract`, `rig.bone_compensate`, `tool.create`, `tool.rotate`, `tool.scale`, `tool.shear`, `tool.translate`, `tool.weights`, `warp.clear_offsets`, `warp.reset_to_setup`, `warp.soft.exponent`, `warp.soft.radius`, `warp.soft.toggle`
 
 ### View button (19)
 
@@ -311,9 +314,9 @@ and interpolation groups are Shortcut only, and the draw order steps are in the 
 
 `animation.add_property`, `animation.audio_export`, `animation.audio_offset`, `animation.audio_remove`, `animation.auto_key`, `animation.collapse_all`, `animation.copy_keys`, `animation.curve`, `animation.curve_frame`, `animation.curve_visibility`, `animation.cut_keys`, `animation.delete_keys`, `animation.duplicate_keys`, `animation.duration`, `animation.expand_all`, `animation.first_key`, `animation.focus_playhead`, `animation.frame_rate`, `animation.interpolation.bezier`, `animation.interpolation.linear`, `animation.interpolation.stepped`, `animation.key`, `animation.key_active`, `animation.key_display_options`, `animation.key_edited`, `animation.key_selected`, `animation.key_shown`, `animation.key_tracks`, `animation.key_visibility`, `animation.last_key`, `animation.lock_channels`, `animation.loop_end`, `animation.loop_start`, `animation.mix_preview`, `animation.next_frame`, `animation.next_key`, `animation.offset_time`, `animation.paste_hold`, `animation.paste_keys`, `animation.pause`, `animation.physics_reset`, `animation.play_forward`, `animation.play_reverse`, `animation.playback_speed`, `animation.previous_frame`, `animation.previous_key`, `animation.remove_track`, `animation.repeat`, `animation.restart`, `animation.reverse_time`, `animation.scale_time`, `animation.seek_end`, `animation.seek_start`, `animation.select_channel_target`, `animation.show_dopesheet`, `animation.show_graph`, `animation.snap`, `animation.stop`, `animation.sync_time_views`, `animation.timing_adjust`, `animation.timing_offset`, `animation.timing_shift`, `animation.track`, `animation.transition`
 
-### Panels menu (20)
+### Panels menu (29)
 
-`animation.show_timeline`, `character.show_rigs`, `diagnostics.panel`, `mesh.show_stack`, `mesh.show_tools`, `mesh.show_weights`, `view.animations`, `view.inspector`, `view.playback`, `view.rig_controls`, `view.slot_color`, `view.tools`, `view.tree`, `view.viewport_display`, `workspace.deformation`, `workspace.open_custom`, `workspace.rename_custom`, `workspace.reset`, `workspace.rig_controls`, `workspace.save_as`
+`animation.show_timeline`, `character.show_rigs`, `diagnostics.panel`, `mesh.apply_boundary_weld`, `mesh.apply_weight_cleanup`, `mesh.apply_weight_copy`, `mesh.apply_weight_projection`, `mesh.cancel_boundary_weld`, `mesh.preview_boundary_weld`, `mesh.preview_weight_cleanup`, `mesh.preview_weight_copy`, `mesh.preview_weight_projection`, `mesh.show_stack`, `mesh.show_tools`, `mesh.show_weights`, `view.animations`, `view.inspector`, `view.playback`, `view.rig_controls`, `view.slot_color`, `view.tools`, `view.tree`, `view.viewport_display`, `workspace.deformation`, `workspace.open_custom`, `workspace.rename_custom`, `workspace.reset`, `workspace.rig_controls`, `workspace.save_as`
 
 ### Shortcut only (35)
 

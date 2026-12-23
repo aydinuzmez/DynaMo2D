@@ -93,7 +93,7 @@ class SurfaceInventoryTests(unittest.TestCase):
             self.assertIn(action["ui_owner"], {"viewport-tools", "view-button", "project-bar",
                                                  "animation-panel", "dialog", "menu"})
         without_menu = {a["id"] for a in actions if not a["menu_entry"]}
-        self.assertEqual(len(without_menu), 36)
+        self.assertEqual(len(without_menu), 29)
         self.assertLessEqual(without_menu, set(designer.TOOL_IDS) | set(designer.VIEW_IDS) | set(designer.PANEL_CONTROLS))
 
     def test_every_action_has_one_home(self):

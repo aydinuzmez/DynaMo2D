@@ -3,6 +3,7 @@
 #include "animation_bar.hpp"
 #include "animation_panel.hpp"
 #include "mesh_editor.hpp"
+#include "weight_fix_bar.hpp"
 #include "foundation/core.hpp"
 #include "rig_controls.hpp"
 #include "workspaces.hpp"
@@ -3168,11 +3169,17 @@ int run_editor(int argc, char** argv, const QElapsedTimer& startup, QElapsedTime
         for (const auto& conflict : shortcuts->conflicts())
             qWarning().noquote() << "Shortcut conflict" << conflict;
         const auto* weights_dock = window.findChild<QDockWidget*>(QStringLiteral("dynamo.viewport-weights"));
+        auto* fix_bar = dynamic_cast<foundation::WeightFixBar*>(window.findChild<QWidget*>("dynamo.weight-fix"));
         router = std::make_unique<foundation::input::InputRouter>(
             actions, *shortcuts, window, *viewport, [viewport] { viewport->cancel_input(); },
             [viewport](QEvent& event) { return viewport->route_pointer(event); },
-            [viewport, weights_dock](QObject* target) {
+            [viewport, weights_dock, fix_bar](QObject* target) {
                 const auto* widget = qobject_cast<QWidget*>(target);
+                if (fix_bar && fix_bar->isVisible() && !viewport->painting_weights() &&
+                    (target == viewport || (widget && fix_bar->isAncestorOf(widget)))) {
+                    fix_bar->cancel_later();
+                    return true;
+                }
                 return weights_dock && widget && weights_dock->isAncestorOf(widget) &&
                     (viewport->weight_copy_ready() || viewport->boundary_weld_ready());
             });

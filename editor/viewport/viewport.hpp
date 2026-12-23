@@ -340,7 +340,8 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString inspect_weight_selection() const;
     enum class WeightAssignment { numeric, automatic, inherit };
     [[nodiscard]] QString assign_viewport_weights(WeightAssignment operation, double value = 0);
-    [[nodiscard]] QString stage_weight_cleanup(WeightCleanupOptions options);
+    /// Stages one cleanup preview. all_when_empty fixes the whole mesh when no vertex is selected.
+    [[nodiscard]] QString stage_weight_cleanup(WeightCleanupOptions options, bool all_when_empty = false);
     [[nodiscard]] QString apply_weight_cleanup();
     [[nodiscard]] bool weight_cleanup_ready() const;
     void cancel_weight_cleanup();
@@ -349,10 +350,17 @@ class Viewport final : public QWindow {
     [[nodiscard]] QString weight_copy_vertex_ids(ObjectId source = {}) const;
     /// Stage or commit one exact Setup Weights batch using the captured authoring context.
     [[nodiscard]] QString stage_weight_copy(ObjectId source, std::span<const WeightCopyPair> pairs);
-    [[nodiscard]] QString stage_weight_projection(ObjectId source);
+    [[nodiscard]] QString stage_weight_projection(ObjectId source, bool all_when_empty = false);
     [[nodiscard]] QString apply_weight_copy();
     [[nodiscard]] bool weight_copy_ready() const;
     void cancel_weight_copy();
+    /// The mesh attachment of the Weights tool.
+    [[nodiscard]] ObjectId weight_attachment() const { return mesh_attachment_; }
+    /// Selected vertices of the current topology. Empty means that a weight fix covers the whole mesh.
+    [[nodiscard]] std::vector<MeshVertexId> weight_fix_vertices() const;
+    /// Vertices that the staged cleanup or copy changes, and vertices that it covers.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> weight_fix_counts() const;
+    [[nodiscard]] bool painting_weights() const { return paint_gesture_.has_value(); }
     /// Describe current boundary IDs and stage a master weld without changing the document.
     [[nodiscard]] QString boundary_weld_vertex_ids() const;
     [[nodiscard]] QString stage_boundary_weld(std::vector<MeshWeldPair> pairs);
@@ -538,6 +546,7 @@ class Viewport final : public QWindow {
         std::uint64_t session, epoch;
         std::vector<ObjectId> locks;
         std::vector<MeshVertexId> selection;
+        bool all;
         std::optional<ExternalRigPin> pin;
         ObjectRecord source_attachment, source_mesh, target_attachment, target_mesh;
         ViewportScene::BrushWeights rows;
@@ -570,7 +579,8 @@ class Viewport final : public QWindow {
                                             EditContext context, const Project* fresh_pin = nullptr);
     [[nodiscard]] std::optional<WeightTarget> weight_target(ObjectId attachment) const;
     [[nodiscard]] std::vector<MeshVertexId> selected_weight_vertices(const WeightTarget& target) const;
-    [[nodiscard]] QString stage_weight_transfer(ObjectId source, std::optional<std::span<const WeightCopyPair>> pairs);
+    [[nodiscard]] QString stage_weight_transfer(ObjectId source, std::optional<std::span<const WeightCopyPair>> pairs,
+                                               bool all_when_empty = false);
     [[nodiscard]] const Project* weight_copy_project() const;
     [[nodiscard]] WeightCopyScope weight_copy_scope(const WeightCopyPreview& staged, const Project& source) const;
     [[nodiscard]] QString weight_copy_disclosure(const WeightCopyPreview& staged) const;

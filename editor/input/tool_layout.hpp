@@ -66,11 +66,8 @@ inline constexpr ToolItem brush[] = {
     {"mesh.viewport_weight_replace", "Replace"}, {"mesh.viewport_weight_smooth", "Smooth"},
     {"mesh.viewport_weight_bone", "Use bone"}};
 inline constexpr ToolItem weight_fixes[] = {
-    {"mesh.show_weights", "Open Weights Panel"}, {nullptr},
-    {"mesh.preview_weight_cleanup"}, {"mesh.apply_weight_cleanup"}, {nullptr},
-    {"mesh.preview_weight_copy"}, {"mesh.apply_weight_copy"}, {nullptr},
-    {"mesh.preview_weight_projection"}, {"mesh.apply_weight_projection"}, {nullptr},
-    {"mesh.preview_boundary_weld"}, {"mesh.apply_boundary_weld"}, {"mesh.cancel_boundary_weld"}};
+    {"mesh.clean_weights", "Clean up…"}, {"mesh.copy_weights", "Copy from image…"}, {nullptr},
+    {"mesh.show_weights", "Open Weights Panel"}};
 inline constexpr ToolItem animate_bones[] = {
     {"tool.translate", "Move"}, {"tool.rotate", "Rotate"}, {"tool.scale", "Scale"}, {"tool.shear", "Shear"}};
 inline constexpr ToolItem animate_shape[] = {
