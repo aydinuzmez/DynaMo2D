@@ -141,6 +141,33 @@ std::size_t size_of(const Properties& properties) {
     return total;
 }
 
+std::size_t key_bytes(const std::vector<AnimationKey>& keys) {
+    auto bytes = keys.capacity() * sizeof(AnimationKey);
+    for (const auto& key : keys)
+        if (const auto value = std::get_if<std::string>(&key.value)) bytes += value->capacity();
+    return bytes;
+}
+
+std::size_t event_bytes(const std::vector<AnimationEvent>& events) {
+    auto bytes = events.capacity() * sizeof(AnimationEvent);
+    for (const auto& event : events) {
+        bytes += event.name.capacity();
+        if (const auto payload = std::get_if<std::string>(&event.payload)) bytes += payload->capacity();
+    }
+    return bytes;
+}
+
+std::size_t clip_bytes(const ClipDelta& clip) {
+    auto bytes = clip.before.name.capacity() + clip.after.name.capacity() +
+                 clip.changed.capacity() * sizeof(ClipDelta::Keys) +
+                 (clip.removed.capacity() + clip.added.capacity()) * sizeof(ClipDelta::Track) +
+                 event_bytes(clip.events.before) + event_bytes(clip.events.after);
+    for (const auto& track : clip.changed) bytes += key_bytes(track.keys.before) + key_bytes(track.keys.after);
+    for (const auto* tracks : {&clip.removed, &clip.added})
+        for (const auto& track : *tracks) bytes += key_bytes(track.value.keys);
+    return bytes;
+}
+
 std::size_t rig_bytes(const RigDefinition& definition) {
     if (const auto drive = std::get_if<DriveDefinition>(&definition))
         return drive->response.capacity() * sizeof(ResponseKey);
@@ -178,17 +205,8 @@ std::size_t rig_bytes(const RigDefinition& definition) {
         return bytes;
     }
     if (const auto clip = std::get_if<AnimationDefinition>(&definition)) {
-        auto bytes = clip->tracks.capacity() * sizeof(AnimationTrack) +
-                     clip->events.capacity() * sizeof(AnimationEvent);
-        for (const auto& track : clip->tracks) {
-            bytes += track.keys.capacity() * sizeof(AnimationKey);
-            for (const auto& key : track.keys)
-                if (const auto value = std::get_if<std::string>(&key.value)) bytes += value->capacity();
-        }
-        for (const auto& event : clip->events) {
-            bytes += event.name.capacity();
-            if (const auto payload = std::get_if<std::string>(&event.payload)) bytes += payload->capacity();
-        }
+        auto bytes = clip->tracks.capacity() * sizeof(AnimationTrack) + event_bytes(clip->events);
+        for (const auto& track : clip->tracks) bytes += key_bytes(track.keys);
         return bytes;
     }
     if (const auto character=std::get_if<CharacterDefinition>(&definition)) {
@@ -219,6 +237,7 @@ std::size_t journal_bytes(const Journal& journal) {
         if (change.before) total += change.before->name.capacity()+rig_bytes(change.before->rig);
         if (change.after) total += change.after->name.capacity()+rig_bytes(change.after->rig);
     }
+    for (const auto& entry : journal.clips) total += sizeof(entry) + 3 * sizeof(void*) + clip_bytes(entry.second);
     for (const auto& entry : journal.assets) {
         const auto& change = entry.second;
         total += sizeof(entry) + 3 * sizeof(void*);
@@ -233,6 +252,11 @@ std::size_t journal_bytes(const Journal& journal) {
         total += size_of(journal.settings->first) + size_of(journal.settings->second);
     }
     return total;
+}
+
+/// Drops the whole records of the clips that `clips` describes.
+void drop_whole_clips(Journal& journal) noexcept {
+    for (const auto& entry : journal.clips) journal.objects.erase(entry.first);
 }
 
 Transform2D effective_parent(Transform2D parent,const ObjectRecord& record) {
@@ -1661,7 +1685,21 @@ ProjectResult<EditReceipt> Project::State::replay(EditKind kind, EditContext con
     auto& source = kind == EditKind::undo ? undo_entries : redo_entries;
     auto& destination = kind == EditKind::undo ? redo_entries : undo_entries;
     if (source.empty()) return fail(no_history, "No entry is available");
-    const auto event = publish(source.back(), kind);
+    auto& journal = source.back();
+    const bool reverse = kind == EditKind::undo;
+    std::map<ObjectId, Delta<ObjectRecord>> whole;
+    for (const auto& [id, clip] : journal.clips) {
+        const auto& current = objects.at(id);
+        auto other = clip.apply(current, reverse);
+        whole.emplace(id, reverse ? Delta<ObjectRecord>{std::move(other), current}
+                                  : Delta<ObjectRecord>{current, std::move(other)});
+    }
+    struct Restore {
+        Journal& journal;
+        ~Restore() { drop_whole_clips(journal); }
+    } restore{journal};
+    journal.objects.merge(whole);
+    const auto event = publish(journal, kind);
     destination.splice(destination.end(), source, std::prev(source.end()));
     notify(event);
     return EditReceipt{event.revision, {}, {}};
@@ -1894,7 +1932,10 @@ ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> comm
             ? descriptions[type] : "Edit Project");
     journal.before_token = state.token;
     journal.after_token = state.revision + 1;
-    journal.bytes = journal_bytes(journal);
+    for (const auto& [id, change] : journal.objects)
+        if (change.before && change.after && std::holds_alternative<AnimationDefinition>(change.before->rig) &&
+            std::holds_alternative<AnimationDefinition>(change.after->rig))
+            journal.clips.try_emplace(id, *change.before, *change.after);
     std::list<Journal> prepared;
     prepared.push_back(std::move(journal));
     std::map<std::uint64_t, std::size_t> scopes;
@@ -1902,6 +1943,8 @@ ProjectResult<EditReceipt> Project::execute(std::span<const ProjectCommand> comm
         scopes.emplace(state.identity_scope, state.issued_scopes.size());
     }
     const auto event = state.publish(prepared.back(), EditKind::transaction);
+    drop_whole_clips(prepared.back());
+    prepared.back().bytes = journal_bytes(prepared.back());
     state.issued_scopes.merge(scopes);
     state.next_id = draft.next;
     for (const auto& entry : state.redo_entries) state.history_bytes -= entry.bytes;

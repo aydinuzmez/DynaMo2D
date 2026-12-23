@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <numbers>
+#include <random>
 
 namespace foundation {
 namespace {
@@ -39,6 +40,99 @@ struct Fixture {
         right = receipt.created_objects[4];
     }
 };
+TEST(Animation, HistoryRestoresEveryStateOfAClipExactly) {
+    Fixture fixture;
+    auto& project = fixture.project;
+    std::vector<ObjectId> bones{fixture.bone};
+    for (int i = 0; i < 5; ++i)
+        bones.push_back(project.execute(CreateObject{"Bone", fixture.rig, {}, {}, BoneDefinition{}}).value().created_objects[0]);
+    constexpr std::array channels{AnimationChannel::rotation, AnimationChannel::translation_x,
+                                  AnimationChannel::translation_y, AnimationChannel::scale_x};
+    std::mt19937 random(7);
+    const auto pick = [&](std::size_t count) { return static_cast<std::size_t>(random() % count); };
+    std::vector<ObjectRecord> states{*project.object(fixture.clip)};
+    std::array<int, 8> applied{};
+    for (int step = 0; step < 600; ++step) {
+        auto next = states.back();
+        auto& clip = std::get<AnimationDefinition>(next.rig);
+        std::vector<ProjectCommand> commands;
+        const auto kind = pick(8);
+        switch (kind) {
+        case 0: // A new track at any place.
+        case 1: {
+            AnimationTrack track{bones[pick(bones.size())], channels[pick(channels.size())], {}};
+            if (std::ranges::any_of(clip.tracks, [&](const auto& other) {
+                    return other.target == track.target && other.channel == track.channel; })) continue;
+            for (std::size_t key = 0; key <= pick(6); ++key)
+                track.keys.push_back({++clip.last_identity, static_cast<AnimationTick>(key * 1000), 1.0 + static_cast<double>(pick(9))});
+            clip.tracks.insert(clip.tracks.begin() + static_cast<std::ptrdiff_t>(pick(clip.tracks.size() + 1)), std::move(track));
+            break;
+        }
+        case 2: // Several tracks go at once.
+            std::erase_if(clip.tracks, [&](const auto&) { return pick(4) == 0; });
+            break;
+        case 3: // Values change in several tracks.
+            for (auto& track : clip.tracks)
+                if (pick(2) == 0) track.keys[pick(track.keys.size())].value = 1.0 + static_cast<double>(pick(90));
+            break;
+        case 4: // A key goes and the rest moves up.
+            for (auto& track : clip.tracks)
+                if (track.keys.size() > 1 && pick(3) == 0)
+                    track.keys.erase(track.keys.begin() + static_cast<std::ptrdiff_t>(pick(track.keys.size())));
+            break;
+        case 5: // The same tracks in another order.
+            std::ranges::shuffle(clip.tracks, random);
+            break;
+        case 6: // Events, clip settings and the name.
+            if (!clip.events.empty() && pick(2) == 0) clip.events.erase(clip.events.begin());
+            clip.events.push_back({++clip.last_identity, 48000, "Event " + std::to_string(step), std::string("payload")});
+            clip.frames_per_second = 12 + static_cast<unsigned>(pick(40));
+            clip.loop = pick(2) == 0 ? std::nullopt : std::optional{std::pair<AnimationTick, AnimationTick>{0, 24000}};
+            commands.push_back(RenameObject{fixture.clip, "Clip " + std::to_string(step)});
+            break;
+        default: // A bone moves in the same step.
+            if (clip.tracks.empty()) continue;
+            clip.tracks.front().keys.front().value = 1.0 + static_cast<double>(step);
+            commands.push_back(UpdateTransform{bones[1], {{}, {static_cast<double>(step), 1}}});
+        }
+        commands.push_back(UpdateRig{fixture.clip, clip});
+        const auto revision = project.revision();
+        const auto edited = project.execute(commands);
+        ASSERT_TRUE(edited) << kind << ": " << edited.error().detail;
+        if (project.revision() == revision) continue;
+        ++applied[kind];
+        states.push_back(*project.object(fixture.clip));
+    }
+    for (std::size_t kind = 0; kind < applied.size(); ++kind) EXPECT_GT(applied[kind], 10) << kind;
+    for (int round = 0; round < 2; ++round) {
+        for (auto state = states.size() - 1; state > 0; --state) {
+            ASSERT_TRUE(project.undo());
+            ASSERT_EQ(*project.object(fixture.clip), states[state - 1]) << state;
+        }
+        for (std::size_t state = 1; state < states.size(); ++state) {
+            ASSERT_TRUE(project.redo());
+            ASSERT_EQ(*project.object(fixture.clip), states[state]) << state;
+        }
+    }
+    EXPECT_TRUE(project.validate());
+}
+
+TEST(Animation, OneKeyEditKeepsOnlyThatKeyInTheHistory) {
+    Fixture fixture;
+    auto clip = std::get<AnimationDefinition>(fixture.project.object(fixture.clip)->rig);
+    for (int key = 2; key < 5000; ++key)
+        clip.tracks[1].keys.push_back({static_cast<std::uint64_t>(key + 100), key * 48000, static_cast<double>(key)});
+    clip.duration = 5000 * 48000;
+    clip.last_identity = 6000;
+    ASSERT_TRUE(fixture.project.execute(UpdateRig{fixture.clip, clip}));
+    const auto before = fixture.project.history_usage().estimated_bytes;
+    ASSERT_TRUE(fixture.project.execute(EditAnimationKeys{fixture.clip,
+        {{fixture.bone, AnimationChannel::rotation, 3, AnimationKey{3, 0, 0.5}}}}));
+    EXPECT_LT(fixture.project.history_usage().estimated_bytes - before, 4096U);
+    ASSERT_TRUE(fixture.project.undo());
+    EXPECT_EQ(std::get<AnimationDefinition>(fixture.project.object(fixture.clip)->rig), clip);
+}
+
 TEST(Animation, SmoothHandlesEaseEndsAndPassThroughKeys) {
     const auto near = [](const std::array<double, 4>& actual, const std::array<double, 4>& expected) {
         for (std::size_t i = 0; i < 4; ++i) EXPECT_NEAR(actual[i], expected[i], 1e-12) << i;

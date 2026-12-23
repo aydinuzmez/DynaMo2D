@@ -6,14 +6,18 @@ Configure entry count and estimated bytes through `HistoryLimits`. The defaults 
 
 For continuous editing, a host can accumulate a gesture preview outside the authoritative project and submit the final values as one command group. Gesture coalescing across separate commits is future work. History is local to the open session and is absent from project files.
 
+## What a clip edit keeps
+
+An edited clip is stored as a `ClipDelta` (`engine/scene/clip_delta.hpp`): its settings on both sides, the changed range of keys in each changed track, the added and removed tracks with their places, and the changed range of events. Undo and redo rebuild the other side from the current clip, and only then publish it. An edit that touches every key, such as retiming a whole clip, still keeps all of them. Reordered tracks count as replaced. Other records, including meshes, are kept whole before and after an edit.
+
 ## Measured size of one step
 
 `ProjectHistoryKeyEdit` in `benchmarks/project_benchmarks.cpp` changes one key again and again. Measured on macOS ARM64 Release on 2026-12-23:
 
-| Keys in the clip | Estimated size of one step | Steps kept by the defaults |
-|---|---|---|
-| 360 | 65 kB | 1000 |
-| 2,400 | 427 kB | 627 |
-| 21,600 | 3.8 MB | 69 |
+| Keys in the clip | Whole clips | Changed parts only | Steps kept by the defaults |
+|---|---|---|---|
+| 360 | 65 kB | 1.6 kB | 1000 |
+| 2,400 | 427 kB | 1.6 kB | 1000 |
+| 21,600 | 3.8 MB | 1.6 kB | 1000 |
 
-A key edit is large because the journal keeps the whole clip before and after it. Edits of a mesh keep the whole mesh in the same way. Moving or renaming one bone takes about 1 kB. In a separate measurement on that day, the memory in use grew 7 to 20 percent more than the estimate. Keeping only the changed track or vertices is future work.
+Undo rebuilds the clip and takes longer for it. In a separate measurement with 21,600 keys it rose from 0.10 ms to 0.25 ms. Moving or renaming one bone takes about 1 kB. Moving one point of a mesh with 1,024 points takes 578 kB. Keeping only the changed vertices is future work.

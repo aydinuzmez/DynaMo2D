@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clip_delta.hpp"
 #include "foundation/project.hpp"
 
 #include <list>
@@ -17,6 +18,8 @@ using Edges = std::set<std::pair<ObjectId, ObjectId>>;
 struct Journal {
     std::string description;
     std::map<ObjectId, Delta<ObjectRecord>> objects;
+    /// Edited clips. In the history they are here and not in `objects`. A replay puts both sides back for its duration.
+    std::map<ObjectId, ClipDelta> clips;
     std::map<AssetId, Delta<AssetRecord>> assets;
     std::optional<std::pair<ProjectMetadata, ProjectMetadata>> metadata;
     std::optional<std::pair<Properties, Properties>> settings;
