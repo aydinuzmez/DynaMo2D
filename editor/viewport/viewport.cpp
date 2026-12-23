@@ -305,6 +305,20 @@ void Viewport::draw_bones(double unit) {
         }
 }
 
+/// How many bones the rectangle covers on the screen.
+static int covered_bones(const QRectF& bounds, std::span<const QLineF> bones) {
+    const std::array sides{QLineF(bounds.topLeft(), bounds.topRight()), QLineF(bounds.topRight(), bounds.bottomRight()),
+                           QLineF(bounds.bottomRight(), bounds.bottomLeft()), QLineF(bounds.bottomLeft(), bounds.topLeft())};
+    return static_cast<int>(std::ranges::count_if(bones, [&](const QLineF& bone) {
+        const auto [left, right] = std::minmax({bone.x1(), bone.x2()});
+        const auto [top, bottom] = std::minmax({bone.y1(), bone.y2()});
+        if (right < bounds.left() || left > bounds.right() || bottom < bounds.top() || top > bounds.bottom()) return false;
+        return bounds.contains(bone.p1()) || bounds.contains(bone.p2()) || std::ranges::any_of(sides, [&](const QLineF& side) {
+            return side.intersects(bone) == QLineF::BoundedIntersection;
+        });
+    }));
+}
+
 void Viewport::append_bone_names(double unit) {
     const auto hovered = hovered_bone();
     QStringList names;
@@ -376,6 +390,17 @@ void Viewport::append_bone_names(double unit) {
         bone_name_lines_ = names;
         bone_name_dpr_ = dpr;
     }
+    std::vector<QLineF> shafts;
+    // Names of a rig start on the side that faces away from its middle.
+    std::map<ObjectId, std::pair<double, int>> middles;
+    std::map<ObjectId, ObjectId> rigs;
+    for (const auto& bone : scene_.bones) {
+        const auto from = camera_.screen(bone.origin), to = camera_.screen(bone.tip);
+        shafts.emplace_back(from.x, from.y, to.x, to.y);
+        auto& [sum, count] = middles[rigs[bone.id] = scene_.rig_of(bone.id)];
+        sum += from.x;
+        ++count;
+    }
     for (std::size_t i = 0; i < origins.size(); ++i) {
         auto mesh = render::quad(static_cast<float>(label_width * unit), static_cast<float>(label_height * unit));
         const auto column = static_cast<float>(i % static_cast<std::size_t>(columns));
@@ -413,11 +438,25 @@ void Viewport::append_bone_names(double unit) {
         };
         for (int ring = 0; ring <= (keep ? 4 : 0) && bounds.isEmpty(); ++ring) {
             const auto offset = ring * (label_height + 3);
-            for (const auto& corner : corners) {
+            // The clearest corner wins. An equal one keeps the last place, and then the side away from the rig's middle.
+            const auto& [sum, count] = middles[rigs[bone]];
+            const std::size_t outward = screen.x < sum / count - 1 ? 1 : 0;
+            const auto last = bone_name_corners_.find(bone);
+            std::array<std::tuple<int, bool, bool, std::size_t>, 4> order;
+            for (std::size_t corner = 0; corner < order.size(); ++corner) {
+                const QRectF at(corners[corner] + QPointF(0, corner < 2 ? -offset : offset), label_size);
+                order[corner] = {covered_bones(at, shafts), last == bone_name_corners_.end() || last->second != corner,
+                                 corner % 2 != outward, corner};
+            }
+            std::ranges::sort(order);
+            for (const auto& candidate_place : order) {
+                const auto place = std::get<3>(candidate_place);
+                const auto& corner = corners[place];
                 const bool above = corner.y() < screen.y;
                 const QRectF candidate(corner + QPointF(0, above ? -offset : offset), label_size);
                 if (!fits(candidate) || (!keep && misleading(candidate))) continue;
                 bounds = candidate;
+                bone_name_corners_[bone] = place;
                 if (ring > 0) {
                     const auto edge = bounds.center().x() > screen.x ? bounds.left() : bounds.right();
                     geometry_.line(origin, camera_.world({edge, bounds.center().y()}), unit,
@@ -1415,7 +1454,55 @@ bool Viewport::exercise_bone_names() {
             if (&label != &other && (label.bone == other.bone || label.bounds.intersects(other.bounds)))
                 return false;
     }
-    return exercise_bone_hover();
+    return exercise_bone_name_places() && exercise_bone_hover();
+}
+bool Viewport::exercise_bone_name_places() {
+    // Real bones of one rig stand at places where the clearest corner is known.
+    std::vector<ViewportScene::BoneOverlay> bones;
+    for (const auto& bone : scene_.bones)
+        if (bones.size() < 4 && bone.in_active_clip && scene_.rig_of(bone.id) == scene_.rig_of(scene_.bones.front().id) &&
+            std::ranges::find(bones, bone.id, &ViewportScene::BoneOverlay::id) == bones.end()) bones.push_back(bone);
+    if (bones.size() < 4) return false;
+    const auto saved_bones = scene_.bones;
+    const auto saved_selection = std::exchange(selected_, {});
+    const auto saved_pointer = std::exchange(outline_pointer_, {});
+    const auto restore = qScopeGuard([&] {
+        scene_.bones = saved_bones;
+        selected_ = saved_selection;
+        outline_pointer_ = saved_pointer;
+        bone_name_corners_.clear();
+        bone_label_hits_.clear();
+        schedule_draw();
+    });
+    const Vector2 middle{width() / 2., height() / 2.};
+    const auto place = [&](std::size_t index, Vector2 from, Vector2 to) {
+        bones[index].origin = camera_.world(middle + from);
+        bones[index].tip = camera_.world(middle + to);
+    };
+    // Reports on which side of its joint each name is: -1 left, 1 right, 0 not drawn.
+    const auto sides = [&](std::size_t count) {
+        scene_.bones.assign(bones.begin(), bones.begin() + static_cast<std::ptrdiff_t>(count));
+        bone_label_hits_.clear();
+        append_bone_names(1 / camera_.zoom);
+        std::array<int, 3> found{};
+        for (const auto& label : bone_label_hits_)
+            for (std::size_t i = 0; i < found.size(); ++i)
+                if (label.bone == bones[i].id)
+                    found[i] = label.bounds.center().x() < camera_.screen(bones[i].origin).x ? -1 : 1;
+        return found;
+    };
+    const auto arm = std::min(200., width() / 2. - 100);
+    place(0, {-arm, 0}, {-arm, 60});
+    place(1, {0, 0}, {0, 60});
+    place(2, {arm, 0}, {arm, 60});
+    bone_name_corners_.clear();
+    const bool outward = sides(3) == std::array{-1, 1, 1};
+    // A bone beside the left joint covers its outer side, and the name stays on the other side afterwards.
+    place(3, {-arm - 20, -60}, {-arm - 20, 60});
+    const bool clear = sides(4)[0] == 1;
+    const bool steady = sides(3)[0] == 1;
+    if (!outward || !clear || !steady) qWarning() << "Bone name places failed" << outward << clear << steady;
+    return outward && clear && steady;
 }
 bool Viewport::exercise_bone_hover() {
     const auto saved_pointer = outline_pointer_;

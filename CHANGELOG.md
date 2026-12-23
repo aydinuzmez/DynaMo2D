@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bone names cover less of the character. A name takes the corner of its joint that covers the fewest bones, prefers the outer side of the rig, and keeps its place during playback while that place stays clear.
 - Entries of **+ Add** that cannot run say on the right what they need, such as `Select a bone`.
 - The Mesh tab draws the edges of the selected mesh before a tool is chosen, so a mesh made with Trace image, Simple hull or From image is visible at once.
 - Trace image, Simple hull and From image in the Mesh tab also work while a slot is selected. They use the image that the slot shows.

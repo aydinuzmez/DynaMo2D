@@ -299,6 +299,7 @@ class Viewport final : public QWindow {
     [[nodiscard]] bool exercise_first_bone();
     [[nodiscard]] bool exercise_bone_tool(ObjectId interrupt_character = {}, bool replace_document = false);
     [[nodiscard]] bool exercise_bone_names();
+    [[nodiscard]] bool exercise_bone_name_places();
     /// Clicks through the name of another bone at a bone, at an empty place and, on request, at a handle.
     /// Presses on the middle of a selected bone and drags. Returns whether the bone starts to move.
     [[nodiscard]] bool exercise_bone_drag(ObjectId bone);
@@ -791,6 +792,8 @@ class Viewport final : public QWindow {
     std::vector<ObjectId> highlighted_bones_;
     struct BoneLabelHit { QRectF bounds; ObjectId bone; };
     std::vector<BoneLabelHit> bone_label_hits_;
+    /// The corner of its joint where each bone name was last drawn. A name moves only when another corner is clearer.
+    std::map<ObjectId, std::size_t> bone_name_corners_;
     /// The name under the pointer in the previous frame. A click selects its bone.
     ObjectId hovered_label_;
     std::vector<double> bone_name_widths_;
